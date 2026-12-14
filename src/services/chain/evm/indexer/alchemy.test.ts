@@ -835,7 +835,7 @@ describe('receipt cache (metered-provider economy)', () => {
 // listOlder: the API's own pageKey, per direction, with both categories on the
 // same page.
 //
-// Verified live against the gateway on 2026-08-25 (BNB Chain, the owner's
+// Verified live against the gateway on 2026-08-25 (BNB Chain, a real
 // address): three pages of 200 rows each, reaching from block 117,450,593 back
 // to 9,234,327, every row carrying its own `category`. On Base the same walk
 // runs out and the cursor comes back null.

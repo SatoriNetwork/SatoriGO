@@ -7,8 +7,8 @@
 // @polkadot/types over the saved spec-470 metadata; substrate-interface 1.8.1
 // agrees on every address):
 //
-//   KEY_VECTORS         the design's table verbatim, plus the two rows Set A
-//                       had to compute (passphrase "TREZOR" pass-through, a
+//   KEY_VECTORS         the design's table verbatim, plus the two rows computed
+//                       with xcheck2.mjs (passphrase "TREZOR" pass-through, a
 //                       24-word phrase with non-zero entropy), each equal to
 //                       polkadot.js in the same run.
 //   SPEC470_DIGEST      what GET /tao/main/runtime serves for spec 470,
@@ -85,7 +85,7 @@ export const KEY_VECTORS: readonly KeyVector[] = [
     miniSecret: 'b43c67f1b354a8c17e73d8b483f349f3a3549a4ee730ef08fbbd577d4decf064',
     publicKey: 'baa4036a6b212012c67b91fd47c2e3e64b65bbd538969544c71b2f905227374c',
     ss58: '5GHRV8fpuNjWCxfoRjCBc1BqY33ddAHs9DVdkhwccAjY71pN',
-    source: 'computed by Set A (xcheck2.mjs); equal to polkadot.js mnemonicToMiniSecret(phrase, "TREZOR") and addFromUri(phrase + "///TREZOR"). Proves the salt pass-through',
+    source: 'computed with xcheck2.mjs; equal to polkadot.js mnemonicToMiniSecret(phrase, "TREZOR") and addFromUri(phrase + "///TREZOR"). Proves the salt pass-through',
   },
   {
     name: 'legal-winner-24',
@@ -94,7 +94,7 @@ export const KEY_VECTORS: readonly KeyVector[] = [
     miniSecret: 'f02cdc109954e34cd3f0c60fdb0c97ffb3a934ad1cc9a4df87b8417024b8bdbe',
     publicKey: '5294e5a4859a235bed10b8a38cf5e832f1a2b560c36533a36200fc4cba1ad171',
     ss58: '5Dvz1qwrSmKZkD82LgS7mrsgJSQMExLp3eZHHwfm7MqKs3nd',
-    source: 'computed by Set A (xcheck2.mjs); equal to polkadot.js. Non-zero 32-byte entropy: proves the 24-word path is not the 16-byte one padded',
+    source: 'computed with xcheck2.mjs; equal to polkadot.js. Non-zero 32-byte entropy: proves the 24-word path is not the 16-byte one padded',
   },
   {
     name: 'legal-winner-24-TREZOR',
@@ -103,7 +103,7 @@ export const KEY_VECTORS: readonly KeyVector[] = [
     miniSecret: 'bbaf46f044dfca3560712240253ce26eabd7f4996bb241409697a292c673e3a7',
     publicKey: 'dc30aeb76d66f32c20fa33e5e8d8894d095e281be79dcce85385f0aae67e702c',
     ss58: '5H3QrTUbPZncGwkgUeTGXWerJnzRXJGbw1Rz3XYT4APTNT51',
-    source: 'computed by Set A (xcheck2.mjs); equal to polkadot.js',
+    source: 'computed with xcheck2.mjs; equal to polkadot.js',
   },
 ];
 
@@ -193,6 +193,19 @@ export const SPEC470_DIGEST = {
   ],
   node: 'https://entrypoint-finney.opentensor.ai',
   finalizedHeight: 9168527,
+};
+
+/** GET /tao/main/runtime as answered on 2026-12-14 (spec 502, tx 3): the
+ *  same fields with CheckPqBinding before CheckMetadataHash. */
+export const SPEC502_DIGEST = {
+  ...SPEC470_DIGEST,
+  specVersion: 502,
+  transactionVersion: 3,
+  signedExtensions: [
+    ...SPEC470_DIGEST.signedExtensions.slice(0, 12),
+    'CheckPqBinding',
+    'CheckMetadataHash',
+  ],
 };
 
 /**

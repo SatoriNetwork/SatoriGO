@@ -192,7 +192,7 @@ describe('X Coin wallet with lottery winnings', () => {
     expect((await svc.listAddresses()).map((a) => a.address)).toContain(w.key2.address);
   });
 
-  // The owner's wallet, 2026-11-18: the desktop wallet moved the lottery to the
+  // A real wallet, 2026-11-18: the desktop wallet moved the lottery to the
   // next key long after the import, and the wallet had been locked and reopened
   // since. The scan runs from a fresh service that only unlocked.
   it('a reopened wallet finds a reward key that came into use after the import', async () => {

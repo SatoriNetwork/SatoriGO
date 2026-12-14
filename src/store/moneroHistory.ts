@@ -1,4 +1,4 @@
-// The store's history read path for the open Monero wallet (§15 Set C). Maps
+// The store's history read path for the open Monero wallet (§15). Maps
 // the wallet's own scan (host.history(), MoneroTxRecord[]) into the generic
 // LiveTransaction[] shape every other chain's Activity screen already reads —
 // see design §10 Activity: "straight from the wallet's own scan; there is no

@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * The per-asset Activity list (owner, live testing 2026-08-25: "there is no
- * pagination in activities, I checked for USDT on EVM BNB"). This screen is
- * the surface he meant: the main Activity tab has had prev/next since 1.2, and
+ * The per-asset Activity list (live testing 2026-08-25: no pagination
+ * in Activity, seen with USDT on EVM BNB). This screen is the
+ * surface in question: the main Activity tab has had prev/next since 1.2, and
  * THIS one rendered every matching transaction in one unbroken scroll with no
  * controls at all.
  *

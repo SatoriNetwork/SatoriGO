@@ -97,8 +97,8 @@ export function formatAmount(
 /**
  * LIST-ROW text for a balance: the digits a one-line row can carry, so the
  * fiat value and the 24h chip beside it never get squeezed or overlapped by an
- * 18-decimal EVM balance (owner, 2026-08-21: "the price overlaps the up/down
- * percent on Epix"). MetaMask does the same on its asset list (a few
+ * 18-decimal EVM balance (2026-08-21: the price overlapped the up/down
+ * percent on Epix). MetaMask does the same on its asset list (a few
  * significant digits, "<0.000001" for dust, full precision on the detail
  * screen); this wallet's version:
  *

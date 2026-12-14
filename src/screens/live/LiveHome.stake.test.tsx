@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * LiveHome's STAKING entry (owner, 2026-08-24: "stake powinno byc dostepne z
- * glownego ekranu obok send receive, i informacja ile mamy stakowanych a ile
- * dostepnych").
+ * LiveHome's STAKING entry (2026-08-24: Stake must be available on the main
+ * screen beside Send and Receive, with how much is staked and how much is
+ * available).
  *
  * What these tests protect:
  *   - the Stake action sits beside Send and Receive on a chain whose registry

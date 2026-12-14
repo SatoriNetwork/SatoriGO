@@ -13,7 +13,7 @@
 // kept zipping dist/<target>, which for chrome is the LOADED development
 // directory and for the other two targets does not exist: the chrome package
 // would have been the wrong artefact and the other two would have failed at the
-// manifest check. And a package must now carry the EVM engine (owner, 2026-08-27),
+// manifest check. And a package must now carry the EVM engine (2026-08-27),
 // which a build without --evm does not.
 import AdmZip from 'adm-zip';
 import { spawnSync } from 'node:child_process';

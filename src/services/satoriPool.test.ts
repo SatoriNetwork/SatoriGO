@@ -8,6 +8,7 @@ import {
   sortPoolsForDisplay,
   filterPools,
   paginatePools,
+  isFeaturedPool,
   POOLS_PER_PAGE,
   SatoriOfflineError,
   SatoriServerError,
@@ -345,5 +346,68 @@ describe('paginatePools', () => {
     const p = paginatePools(pools, 1, 5);
     expect(p.items).toHaveLength(5);
     expect(p.totalPages).toBe(5);
+  });
+});
+
+describe('featured pools in the display order', () => {
+  const addr = (n: number) => '0x' + n.toString(16).padStart(40, '0');
+  const regular = [
+    pool(addr(1), null, 1),
+    pool(addr(2), 'Beta Pool', 20),
+    pool(addr(3), 'Alpha Pool', 10),
+    pool(addr(4), null, 4),
+    pool(addr(5), 'Gamma Pool', 30),
+  ];
+
+  it('puts present featured pools first, in the featured order, and leaves the rest as before', () => {
+    const sorted = sortPoolsForDisplay(regular, [addr(5), addr(4)]);
+    expect(sorted.map((p) => p.address)).toEqual([
+      addr(5), // featured #1
+      addr(4), // featured #2
+      addr(3), // named, 10
+      addr(2), // named, 20
+      addr(1), // unnamed, 1
+    ]);
+  });
+
+  it('ignores a featured address that is not in the open list', () => {
+    const missing = addr(99);
+    const sorted = sortPoolsForDisplay(regular, [missing, addr(1)]);
+    expect(sorted.map((p) => p.address)).toEqual([addr(1), addr(3), addr(2), addr(5), addr(4)]);
+  });
+
+  it('matches addresses case-insensitively', () => {
+    const upper = pool('0x' + 'AB'.repeat(20), null, 50);
+    const sorted = sortPoolsForDisplay([...regular, upper], ['0x' + 'ab'.repeat(20)]);
+    expect(sorted[0]).toBe(upper);
+    expect(isFeaturedPool(upper.address, ['0x' + 'ab'.repeat(20)])).toBe(true);
+  });
+
+  it('matches by address only, never by alias', () => {
+    const lookalike = pool(addr(7), addr(5), 0);
+    const sorted = sortPoolsForDisplay([...regular, lookalike], [addr(5)]);
+    expect(sorted[0].address).toBe(addr(5));
+    expect(isFeaturedPool(lookalike.address, [addr(5)])).toBe(false);
+  });
+
+  it('an empty featured list gives exactly the regular order', () => {
+    expect(sortPoolsForDisplay(regular, [])).toEqual(sortPoolsForDisplay(regular));
+  });
+
+  it('pagination counts featured pools on page 1 and shifts the rest', () => {
+    const many = Array.from({ length: 25 }, (_, i) => pool(addr(100 + i), null, i));
+    const featured = [addr(124), addr(123)];
+    const p1 = paginatePools(many, 1, POOLS_PER_PAGE, featured);
+    expect(p1.items.map((p) => p.address).slice(0, 3)).toEqual([addr(124), addr(123), addr(100)]);
+    expect(p1.total).toBe(25);
+    expect(p1.totalPages).toBe(3);
+    const p3 = paginatePools(many, 3, POOLS_PER_PAGE, featured);
+    expect(p3.items.map((p) => p.address)).toEqual([addr(118), addr(119), addr(120), addr(121), addr(122)]);
+  });
+
+  it('a filter that drops a featured pool leaves the remaining order intact', () => {
+    const filtered = filterPools(regular, 'pool'); // named pools only
+    const p = paginatePools(filtered, 1, POOLS_PER_PAGE, [addr(4), addr(5)]);
+    expect(p.items.map((x) => x.address)).toEqual([addr(5), addr(3), addr(2)]);
   });
 });

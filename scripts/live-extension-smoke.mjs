@@ -27,8 +27,8 @@ import os from 'node:os';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The STORE build (no EVM engine): dist/store/chrome since 2026-08-25. It used
-// to share dist/chrome with the EVM build, which is how a gate could leave the
-// owner's loaded extension without EVM for a minute (see scripts/build.mjs).
+// to share dist/chrome with the EVM build, which is how a gate could leave
+// the loaded extension without EVM for a minute (see scripts/build.mjs).
 const distDir = path.join(root, 'dist', 'store', 'chrome');
 const shotsDir = path.join(root, 'docs', 'screenshots');
 mkdirSync(shotsDir, { recursive: true });
@@ -340,7 +340,7 @@ try {
     check(true, 'no notification banner when the gateway publishes none (home renders clean)');
   } else {
     // A live notice sits between the Block/Synced status row and the centred
-    // hero block (owner's placement 2026-08-25), as a direct child of the tab
+    // hero block (placement fixed 2026-08-25), as a direct child of the tab
     // panel, never as a stray or duplicated banner somewhere else.
     const placed = await page.evaluate(() => {
       const panel = document.querySelector('[data-testid="live-tab-panel-assets"]');
@@ -885,7 +885,7 @@ try {
 
   // Appearance: "Open as side panel" (services/sidePanel.ts).
   //
-  // THE PANEL IS THE DEFAULT MODE since 2026-08-28 (owner's call), so this block
+  // THE PANEL IS THE DEFAULT MODE since 2026-08-28, so this block
   // reads the other way round from the one it replaces: a fresh profile starts
   // docked, the first click turns it OFF, and the second puts it back. Turning
   // it off must restore the popup and store an EXPLICIT false, which is the
@@ -1155,10 +1155,19 @@ try {
   await byId('live-settings').waitFor({ timeout: 10_000 });
 
   // Security sub-screen: require-password default, auto-lock select, reveals.
+  // A fresh profile starts with "Require password to send" OFF: the review
+  // screen's button sends, with no password field and no "I understand" tick.
+  // The empty vector seed cannot reach a confirm step, so the default is
+  // checked on the switch itself; the send checks below then run with it ON,
+  // switched through the toggle the way a user does, so they keep covering the
+  // password-and-tick path.
   await byId('live-settings-row-security').click({ timeout: 10_000 });
   await byId('live-set-require-pw').waitFor({ timeout: 10_000 });
   const reqPwChecked = await byId('live-set-require-pw').getAttribute('aria-checked');
-  check(reqPwChecked === 'true', `settings: require-password defaults on (aria-checked=${reqPwChecked})`);
+  check(reqPwChecked === 'false', `settings: require-password defaults off on a fresh install (aria-checked=${reqPwChecked})`);
+  await byId('live-set-require-pw').click({ timeout: 10_000 });
+  const reqPwOn = await byId('live-set-require-pw').getAttribute('aria-checked');
+  check(reqPwOn === 'true', `settings: require-password switched on through the toggle (aria-checked=${reqPwOn})`);
 
   // Auto-lock (new in 1.7.0): the select exists and defaults to 5 minutes.
   check((await byId('live-autolock-select').count()) === 1, 'settings: auto-lock select present');
@@ -1492,7 +1501,7 @@ try {
   await byId('live-wallet-switcher').click({ timeout: 10_000 });
   await byId('live-wallet-item-0').waitFor({ timeout: 10_000 });
   const switcherText = await page.locator('.menu-pop').innerText();
-  // Since 1.6.2 a switcher row is the name and the address only (owner: the
+  // Since 1.6.2 a switcher row is the name and the address only (the
   // badges were crowding the name out), so the pk wallet is told by its name.
   check(/key wallet/i.test(switcherText) && !/\bPK\b|Seed/.test(switcherText), `pk import: the switcher names the pk wallet, with no badge on the name line ("${switcherText.replace(/\s+/g, ' ').slice(0, 80)}")`);
 
@@ -1561,7 +1570,7 @@ try {
   await page.screenshot({ path: path.join(shotsDir, '26-live-passwordless.png') });
 
   // --- Ravencoin wallet: chain scoping + the native-send dispatch ------------
-  // Two regressions this section pins down, both found by the owner's live test:
+  // Two regressions this section pins down, both found in live testing:
   //   1. buildSend dispatched on a literal 'EVR', so native RVN went down the
   //      ASSET path -> `Asset "RVN" was not found on the Ravencoin network.`
   //      at review. The Review click below is the ONLY thing that exercises the
@@ -1576,6 +1585,8 @@ try {
   await byId('live-onboarding').waitFor({ timeout: 10_000 });
   await page.getByRole('button', { name: /Create new wallet/i }).click();
   await byId('live-create').waitFor({ timeout: 10_000 });
+  // The network picker is one line that opens its list (1.8.1).
+  await byId('toggle-live-create-chain').click({ timeout: 10_000 });
   await page
     .locator('[data-testid^="live-create-chain"]')
     .filter({ hasText: /Ravencoin/i })
@@ -1749,6 +1760,7 @@ try {
     await byId('live-onboarding').waitFor({ timeout: 10_000 });
     await page.getByRole('button', { name: /Import recovery phrase/i }).click({ timeout: 10_000 });
     await byId('live-import-input').waitFor({ timeout: 10_000 });
+    await byId('toggle-live-import-chain').click({ timeout: 10_000 });
     await byId(`live-import-chain-${chain.pick}`).click({ timeout: 10_000 });
     await byId('live-wallet-name').fill(chain.name);
     await byId('live-import-input').fill(VECTOR_MNEMONIC);
@@ -2034,7 +2046,7 @@ try {
   await page.screenshot({ path: path.join(shotsDir, '41-live-force-app-password-open.png') });
 
   // The state is now VISIBLE, not inferred. The Home switcher is scoped to the
-  // ACTIVE CHAIN (the owner's rule: crossing chains is the chain switcher's job),
+  // ACTIVE CHAIN (the rule: crossing chains is the chain switcher's job),
   // so it can only speak for this chain's wallet here; the whole list is checked
   // on the lock screen and in Settings > Wallets below.
   await byId('live-wallet-switcher').click({ timeout: 10_000 });

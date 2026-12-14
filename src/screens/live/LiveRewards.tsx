@@ -10,6 +10,7 @@ import { AlertTriangle, CheckCircle, ChevronLeft, Info, RefreshCw } from 'lucide
 import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { PasswordField } from '../../components/TextField';
+import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
 import { activeEvmChain, useLiveStore } from '../../store/liveStore';
 import { satoriLockText } from '../../store/evmSend';
@@ -63,6 +64,11 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
 
   const isPasswordless = wallets.find((w) => w.id === activeWalletId)?.passwordless ?? false;
   const requirePassword = requirePasswordToSend && !isPasswordless;
+  // With "Require password to send" on, the confirm step also asks for the
+  // "I understand" tick before its button works. Off, the review itself is the
+  // confirmation: a plain notice stands where the tick was, and pressing the
+  // button arms the broadcast gate for that one attempt.
+  const askConfirmTick = requirePasswordToSend;
   const { snapshot, evrKey, plan, planning, loading, error } = rewards;
   const planSatoriMove = useLiveStore((s) => s.planSatoriMove);
   const ticker = chain?.nativeTicker ?? 'ETH';
@@ -240,18 +246,22 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
 
           <div className="section-label">Confirm</div>
           <div className="card" style={{ marginBottom: 14 }}>
-            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={armed}
-                onChange={(e) => setArmed(e.target.checked)}
-                data-testid="live-rewards-arm"
-                style={{ marginTop: 2 }}
-              />
-              <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                I understand this sends a real transaction on {chain?.displayName} and cannot be undone.
-              </span>
-            </label>
+            {askConfirmTick ? (
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={armed}
+                  onChange={(e) => setArmed(e.target.checked)}
+                  data-testid="live-rewards-arm"
+                  style={{ marginTop: 2 }}
+                />
+                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
+                  I understand this sends a real transaction on {chain?.displayName} and cannot be undone.
+                </span>
+              </label>
+            ) : (
+              <SendFinalNotice>This sends a real transaction on {chain?.displayName} and cannot be undone.</SendFinalNotice>
+            )}
           </div>
 
           {requirePassword && (
@@ -288,7 +298,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
             <Button
               block
               variant="danger"
-              disabled={!armed || blocked}
+              disabled={(askConfirmTick && !armed) || blocked}
               loading={confirming}
               onClick={() => void handleConfirm()}
               data-testid="live-rewards-confirm"

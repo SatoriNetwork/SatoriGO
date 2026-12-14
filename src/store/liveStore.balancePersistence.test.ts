@@ -1,4 +1,4 @@
-// "Sometimes only the one main coin loads" (owner, live testing 2026-08-25),
+// "Sometimes only the one main coin loads" (live testing 2026-08-25),
 // at the level of the store that produced it.
 //
 // Reproduced live on 2026-08-25 against the real gateway: with the popup open,

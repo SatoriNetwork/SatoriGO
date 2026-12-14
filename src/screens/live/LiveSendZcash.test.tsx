@@ -5,8 +5,7 @@
  * file's own build/broadcast logic is covered by zcashSend.test.ts; this
  * file exercises the SCREEN: form validation and hand-off, the review step's
  * numbers and expiry, the arm + password gate, and the success step). The
- * real liveStore.ts does not carry a `zcash` slice yet (Set D's wiring lands
- * separately, §15) — same not-yet-wired-store discipline as
+ * store is a minimal fake, the same discipline as
  * LiveSendMonero.test.tsx / LiveReceiveZcash.test.tsx.
  */
 
@@ -199,7 +198,8 @@ describe('LiveSendZcash', () => {
     await waitFor(() => expect(screen.getByText(/Ask the recipient for a transparent address/)).toBeTruthy());
   });
 
-  it('Confirm & Send is disabled until the arm checkbox is checked', async () => {
+  it('with Require password to send on, Confirm & Send is disabled until the arm checkbox is checked', async () => {
+    hoisted.state.requirePasswordToSend = true;
     zcashSendMock.build.mockResolvedValue(plan);
     renderScreen();
     fireEvent.change(screen.getByTestId('live-zec-send-to'), { target: { value: ADDR } });
@@ -256,8 +256,7 @@ describe('LiveSendZcash', () => {
     fireEvent.change(screen.getByTestId('live-zec-send-to'), { target: { value: ADDR } });
     fireEvent.change(screen.getByTestId('live-zec-send-amount'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('live-zec-send-submit'));
-    await waitFor(() => expect(screen.getByTestId('live-zec-arm-checkbox')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('live-zec-arm-checkbox'));
+    await waitFor(() => expect(screen.getByTestId('live-zec-broadcast')).toBeTruthy());
     fireEvent.click(screen.getByTestId('live-zec-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-zec-send-txid').textContent).toContain('the-real-txid'));
     expect(hoisted.state.confirmZcashSend).toHaveBeenCalledWith(plan, { to: ADDR });
@@ -275,8 +274,7 @@ describe('LiveSendZcash', () => {
     fireEvent.change(screen.getByTestId('live-zec-send-to'), { target: { value: ADDR } });
     fireEvent.change(screen.getByTestId('live-zec-send-amount'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('live-zec-send-submit'));
-    await waitFor(() => expect(screen.getByTestId('live-zec-arm-checkbox')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('live-zec-arm-checkbox'));
+    await waitFor(() => expect(screen.getByTestId('live-zec-broadcast')).toBeTruthy());
     fireEvent.click(screen.getByTestId('live-zec-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-zec-send-unknown')).toBeTruthy());
     // The wallet's own txid (a ZIP-244 digest) is what Activity looks up.
@@ -298,8 +296,7 @@ describe('LiveSendZcash', () => {
     fireEvent.change(screen.getByTestId('live-zec-send-to'), { target: { value: ADDR } });
     fireEvent.change(screen.getByTestId('live-zec-send-amount'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('live-zec-send-submit'));
-    await waitFor(() => expect(screen.getByTestId('live-zec-arm-checkbox')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('live-zec-arm-checkbox'));
+    await waitFor(() => expect(screen.getByTestId('live-zec-broadcast')).toBeTruthy());
     fireEvent.click(screen.getByTestId('live-zec-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-zec-send-error').textContent).toMatch(/rejected this transaction/));
     expect(screen.getByTestId('live-zec-send-review')).toBeTruthy();
@@ -370,4 +367,18 @@ describe('LiveSendZcash', () => {
     expect(friendlyZcashSendError(new Error('boom'))).toBe('boom');
     expect(friendlyZcashSendError('not an error')).toMatch(/Something went wrong/);
   });
+  it('with Require password to send off, the review has no tick and no password field, and one click arms the gate and sends', async () => {
+    zcashSendMock.build.mockResolvedValue(plan);
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-zec-send-to'), { target: { value: ADDR } });
+    fireEvent.change(screen.getByTestId('live-zec-send-amount'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('live-zec-send-submit'));
+    await waitFor(() => expect(screen.getByTestId('live-zec-broadcast')).not.toBeDisabled());
+    expect(screen.queryByTestId('live-zec-arm-checkbox')).toBeNull();
+    expect(screen.queryByTestId('live-zec-send-password')).toBeNull();
+    expect(screen.getByTestId('live-send-notice').textContent).toMatch(/^This sends real .+ and cannot be undone\.$/);
+    fireEvent.click(screen.getByTestId('live-zec-broadcast'));
+    await waitFor(() => expect(hoisted.state.arm).toHaveBeenCalledWith(true));
+  });
+
 });

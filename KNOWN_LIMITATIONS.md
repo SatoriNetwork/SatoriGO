@@ -1,15 +1,15 @@
 # Known limitations
 
-Current, honest limitations of the wallet (v1.8.0).
+Current, honest limitations of the wallet (v1.9.0).
 
 Satori GO is a non-custodial multi-chain wallet. Eight coin networks and four
 EVM networks ship in this version, and every one of them has had a funded send
-confirmed by the owner on mainnet (item 7). Nothing below is marketing.
+confirmed on mainnet (item 7). Nothing below is marketing.
 
 ## Security / trust
 
 1. **No formal external audit.** The code has had repeated internal adversarial
-   review, including a multi-agent security pass over the 1.3.0 changes, but not
+   review, including a security pass over the 1.3.0 changes, but not
    a professional third-party audit. It moves real mainnet funds. **Do a small
    test send before a large one.**
 2. **Message signing is not origin-bound.** A malicious site can ask you to sign
@@ -43,16 +43,14 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
 
 ## Chains
 
-7. **Every network has an owner-verified funded send.** The seven coin
+7. **Every network has a manually verified funded send.** The seven coin
    networks that shipped in 1.3.x were confirmed 2026-08-16; Neoxa, Ethereum
    and Epix were confirmed 2026-08-27, which is what let this release call them
    supported rather than present. Each
    was also verified for parameters, address derivation, address validation,
    balance reading, fee estimation and transaction building against live servers
    and independent sources, and the segwit signing path is proven against a real
-   on-chain transaction. The funded sends were run by the project owner
-   personally, not by an automated suite, so they are recorded here as
-   owner-verified. There is still no automated end-to-end send test on any
+   on-chain transaction. The funded sends were run by hand, not by an automated suite, so they are recorded here as manually verified. There is still no automated end-to-end send test on any
    chain, because that would mean broadcasting real transactions from CI. Test
    small first on any chain you have not used yourself.
 8. **Sending is P2PKH and native segwit only.** P2SH addresses are refused on
@@ -124,15 +122,15 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
       Caveat three: the X Coin desktop wallet gives the lottery the next
       receive key of the phrase and can move on to another one after a
       restart, so rewards can start landing on an address this wallet has not
-      derived yet (seen on the owner's wallet on 2026-11-18: 285,000 XFER on
+      derived yet (seen on a real wallet on 2026-11-18: 285,000 XFER on
       the next key were missing from the balance). Since 1.8.0 the address
       scan is repeated on every unlock of an X Coin wallet, after the first
       balance read. Between unlocks a new key is not noticed; Settings >
       Addresses > Scan for used addresses runs the same scan by hand. The
       repeat is tested with a scripted server, and has not yet been watched
       picking up a real key change.
-    - **One kind of send is owner-verified, two are not.** A send of XFER paid
-      from lottery rewards was confirmed by the owner on mainnet on 2026-11-13
+    - **One kind of send is manually verified, two are not.** A send of XFER paid
+      from lottery rewards was confirmed on mainnet on 2026-11-13
       (1.7.23), which is the pay-to-pubkey signing path. A send paid from coins
       on an ordinary address, and a send of an X Coin token, have not had a
       funded test: they use the same code as the other Ravencoin-family
@@ -140,7 +138,7 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
       and the fee policy are verified against the chain's source and live
       data. Test small first.
     - **One server.** The wallet reaches X Coin through the Satori GO gateway
-      and the owner's own node; no public server exists to fall back to. The
+      and our own node; no public server exists to fall back to. The
       chain itself depends on a single block-signing node, which is why it
       carries the young-network notice.
 
@@ -269,7 +267,7 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
     for prices: while it is unreachable, no price refreshes.
 26. **WojakCoin's explorer link is verified by a human, not by this project's
     tooling.** Its host answers 403 to automated requests, including a real
-    headless browser, so the URL format was confirmed by the owner opening a
+    headless browser, so the URL format was confirmed by a person opening a
     transaction page. Every other chain's explorer was verified here against a
     live transaction.
 27. **The native coin and SATORIEVR cannot be removed** from the Evrmore asset
@@ -290,7 +288,7 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
     worker, `strict_min_version` 128.0 chosen from verified compatibility data,
     and it declares that the wallet collects no data. `addons-linter` passes with
     zero errors, and the build installs as a temporary add-on on real Firefox.
-    The owner has manually clicked through a full release on Firefox. What is
+    A full release has been clicked through manually on Firefox. What is
     missing is an **automated** Firefox end-to-end gate: the Chrome live and dApp
     smokes remain the only automated ones, so Firefox regressions rely on manual
     re-testing.
@@ -342,8 +340,8 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
     Electrum port), so like Ravencoin it is wired to the Satori GO gateway alone,
     with no fallback (item 34).
 
-    The server behind that gateway route was supplied to the owner rather than
-    run by him. It was probed before it was trusted: it reports Neoxa's own
+    The server behind that gateway route was supplied by a third party rather than run
+    by the project. It was probed before it was trusted: it reports Neoxa's own
     genesis hash, so it is not the wildcard host that answers Neoxa hostnames
     with Bitcoin, and it answers the asset dialect including the asset-scoped
     balance reads. It also offers no TLS port, which was established three ways
@@ -355,7 +353,7 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
     and none of them can make this wallet accept a bad broadcast, because the
     wallet compares the answer to the transaction id it computed itself. They
     can lie about a balance or a history, and with no fallback there is nothing
-    to cross-check against. The owner accepted this knowingly (2026-08-27) while
+    to cross-check against. This was accepted knowingly (2026-08-27) while
     an SSL port is requested from the operator.
 36. **Neoxa and BitcoinGold share an address prefix, and no check can see
     through it.** Both use base58 version byte 38, so a Neoxa address and a
@@ -387,8 +385,8 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
     other coin network prefers the gateway and only falls back on an outage.
 
     Two fixes are in motion. The operator has been asked to raise the limit for
-    the gateway's address, which would restore the bridge as it stands. And the
-    project owner is standing up his own WojakCoin node, which removes the
+    the gateway's address, which would restore the bridge as it stands. And our
+    own WojakCoin node is being stood up, which removes the
     problem rather than negotiating with it: our own server behind the gateway,
     the way Evrmore and Ravencoin already work, with no third party's per-source
     limit in the path. It goes in once it has finished syncing. Until one of
@@ -411,7 +409,7 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
 
 39. **Monero scans only while the wallet window is open, and received Monero
     is spendable only after 10 confirmations.** (Funded sends both ways were
-    confirmed by the owner on 2026-10-02.) Monero locks every new output, the
+    confirmed on 2026-10-02.) Monero locks every new output, the
     change of your own send included, for 10 blocks, about 20 minutes; until
     then Home shows the amount as "unlocking". Reading a Monero balance needs the view key, which
     stays in the open wallet window, so there are no desktop notifications for
@@ -423,8 +421,8 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
     (monero-ts), which needs 'wasm-unsafe-eval' in the extension's CSP and adds
     about 3.6 MB to the package.
 
-40. **Zcash is transparent-only.** (Funded sends both ways were confirmed by
-    the owner on 2026-10-02.) The wallet derives one t1 address per phrase (plus fourteen watched
+40. **Zcash is transparent-only.** (Funded sends both ways were confirmed
+    on 2026-10-02.) The wallet derives one t1 address per phrase (plus fourteen watched
     ones), so a balance on it is public, like Bitcoin. Shielded pools and
     unified addresses are not supported: a u1 recipient without a transparent
     part and a zs1 recipient are refused, and a coinbase (mining) output in the
@@ -434,12 +432,15 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
     no desktop notifications for incoming Zcash.
 
 41. **Bittensor shows only the sends made from this wallet.** (Funded sends
-    were confirmed by the owner on 2026-10-02.) The balance is always read from the network,
+    were confirmed on 2026-10-02.) The balance is always read from the network,
     but incoming transfers are not listed: v1 records local sends and links to
     the full history on taostats.io. Staking, delegation and the Bittensor EVM
     layer are out of scope. Sending is blocked with a notice if the network
     changes its transaction format before the wallet is updated; balance and
-    receive keep working. There are no desktop notifications for incoming TAO.
+    receive keep working. That happened once: the network's runtime 502 added
+    an extension, `CheckPqBinding`, which blocked sending in 1.8.0; this
+    version knows it. No funded send has been made on runtime 502. There are
+    no desktop notifications for incoming TAO.
 
 42. **window.ethereum is new and has had no funded test on mainnet yet.**
     A transaction a site requests is simulated before it can be confirmed. The
@@ -497,6 +498,39 @@ confirmed by the owner on mainnet (item 7). Nothing below is marketing.
     is 0 and switched off in this build; the code for it is present (the fee
     would come off the token received, through the router's own fee call,
     which caps it at 1%) and SATORI bought on Base is exempt from it.
+
+44. **NEB is weeks old, and sending it from this wallet has had one funded
+    test.** The transaction format was checked against several hundred real NEB
+    transactions and the address derivation against the NEB project's own
+    wallet, and on 2026-12-14 NEB was received and sent with Satori GO.
+    That is a single test on a young network whose rules still change at
+    announced heights, so start with small amounts. The address of a wallet made from a recovery phrase comes from
+    Satori GO's own derivation (SLIP-0010 Ed25519, coin type 5129538): the NEB
+    project's wallet has no recovery phrases, so it opens that address only
+    from the secret key Settings can show. One address per wallet. One payment
+    at a time: the network refuses to spend an unconfirmed output, so Send
+    waits for the last payment's block, and for up to an hour when the answer
+    to a send was lost on the way. Mining rewards cannot be spent for 100
+    blocks. One payment holds at most 255 outputs, so a wallet that received
+    more than that (a miner's) empties in several payments. Closing a key,
+    attaching it to a post-quantum key and multisig are not offered, and an
+    address that other software closed or attached cannot be sent from here.
+    Payments to post-quantum addresses (neb1q...) work only once the network
+    reports them active. Balances come from the gateway's NEB node and
+    Activity from its history index: when the index is behind, the balance is
+    still current and Activity says so. There is no public block explorer to
+    link to. The price comes from a single exchange.
+
+45. **Block Zero is young, and has had one funded test.** It is a 2026
+    Bitcoin Core fork with a short history, and it is reached only through the
+    Satori GO gateway and the one server behind it: the project runs no public
+    Electrum server, so when the gateway cannot reach it, Block Zero shows as
+    offline. There is no market price for BLOZ, so balances show without a
+    fiat value. Addresses are native segwit (bz1q...) at m/84'/1112297306'/0'/0/i:
+    the project registers no coin type and its own wallet has no recovery
+    phrase, so the coin type is Satori GO's own choice. On 2026-12-18
+    BLOZ was received and sent with Satori GO; mining rewards paid to a
+    wallet address have not been tried. Start with small amounts.
 
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,

@@ -5,10 +5,9 @@
 // generic LiveReceive.tsx (one address, QR, copy) than to Monero's
 // subaddress picker.
 //
-// Carries the owner's 2026-09-28 OVERRIDE (design §1): with no Taostats fetch
+// Carries the 2026-09-28 OVERRIDE (design §1): with no Taostats fetch
 // in v1, this screen is also where the "Full history on taostats.io" link
-// lives (see the Set C report — no chain-agnostic Activity screen exists in
-// this Set's owned files to wire it into instead).
+// lives (no chain-agnostic Activity screen exists to wire it into instead).
 
 import { CheckCircle, ExternalLink } from 'lucide-react';
 import { ChevronLeft } from 'lucide-react';
@@ -84,7 +83,7 @@ export function LiveReceiveTao({ onBack }: LiveReceiveTaoProps) {
           </div>
         </div>
 
-        {/* Owner-approval-needed copy (design §10): the one line that names
+        {/* Copy that needs sign-off (design §10): the one line that names
             btcli and polkadot.js, so a reviewer of this send/receive pair can
             find it in one place. */}
         <p className="text-dim" style={{ fontSize: 12, margin: '0 2px 14px', lineHeight: 1.5 }}>

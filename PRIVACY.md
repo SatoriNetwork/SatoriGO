@@ -62,6 +62,7 @@ on the internet, your IP address and the time you asked.
 |---|---|---|
 | Prices | About once a minute while a wallet window is open and visible | Nothing about you. It is the same lookup for every user. |
 | Notices from us (the message banner) | About once a minute while a wallet window is open | Nothing about you. |
+| Featured staking pools | When the Satori staking screen opens or is refreshed | Nothing about you. It is the same list for every user and carries no address. |
 | Pictures inside a notice | When a notice with a picture is shown | Which notice was displayed. See the correction below. |
 | Blockchain bridge for Evrmore, Ravencoin, Bitcoin, Litecoin, Dogecoin, Bitcoin Gold S and Wojak | Whenever balances or history are read, and when you broadcast a transaction. Also once a minute in the background if you leave "notify me about incoming funds" on | Identifiers derived from your wallet addresses, the asset names you hold, transaction ids, and the signed transactions you confirmed. |
 | EVM networks (Base, BNB Chain, Ethereum, Epix), if you have an account on one | Balance and history refreshes, and while you fill in a send form | Your address; the recipient address you type, because the wallet checks whether it is a contract before you send; and the signed transaction. |

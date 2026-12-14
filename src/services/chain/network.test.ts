@@ -78,7 +78,7 @@ describe('per-chain default pools', () => {
       expect(ep.wssUrl).toBeUndefined();
       expect(ep.protocols).toBeUndefined();
     }
-    // The owner's own nodes are reached DIRECTLY here, which is exactly what a
+    // Our own nodes are reached DIRECTLY here, which is exactly what a
     // gateway build must not do.
     expect(PUBLIC_ELECTRUM_SERVERS[0].host).toBe('electrumx1.satorinet.io');
     expect(buildEvrElectrumPool()).toEqual(PUBLIC_ELECTRUM_SERVERS);
@@ -467,8 +467,8 @@ describe('setElectrumServers is isolated per chain', () => {
 // Neoxa: bridge-only like Ravencoin, and isolated from every other chain.
 //
 // This suite runs in the DEVELOPMENT shape (no gateway define, see
-// vitest.config.ts), where Neoxa has no direct node to list yet — the owner's is
-// being stood up — so its pool is empty here. The gateway shape, where it is the
+// vitest.config.ts), where Neoxa has no direct node to list yet — ours is being
+// stood up — so its pool is empty here. The gateway shape, where it is the
 // bridge and nothing else, is covered in network.gateway.test.ts.
 //
 // The failure mode being guarded against is not a Neoxa that cannot connect (a

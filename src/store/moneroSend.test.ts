@@ -13,7 +13,7 @@ vi.mock('../services/chain/monero/address', () => ({
   isValidMoneroAddress: (a: string) => a.startsWith('4') && a.length > 20,
 }));
 
-// Small, honest stand-ins for Set A's real fees.ts contract (12-decimal piconero
+// Small, honest stand-ins for the real fees.ts contract (12-decimal piconero
 // scale, an absolute 0.05 XMR cap that REFUSES rather than clamps).
 vi.mock('../services/chain/monero/fees', () => {
   const MONERO_MAX_FEE_PICO = 50_000_000_000n;

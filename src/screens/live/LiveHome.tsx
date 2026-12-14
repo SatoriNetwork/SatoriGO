@@ -85,6 +85,7 @@ import { groupActivityByDay } from './activityDays';
 import { stakingRowLabel } from './stakingRowLabel';
 import { useShortViewport } from './shortViewport';
 import { MoneroSyncProgress } from './MoneroSyncProgress';
+import { syncCounts } from './moneroSyncEta';
 import { moneroUnlockHint } from './moneroUnlock';
 
 /**
@@ -625,8 +626,8 @@ function BalanceRow({
         </button>
       )}
       <TokenIcon assetId={asset.name} size={compact ? 28 : 32} />
-      {/* TWO LINES, the way MetaMask lays a token out (owner, 2026-11-11: "the
-          asset name must be visible, there is too much in one line"). Line 1 is
+      {/* TWO LINES, the way MetaMask lays a token out (2026-11-11: the asset
+          name must be visible, there was too much in one line). Line 1 is
           the NAME on the left and the AMOUNT on the right, and nothing else:
           the name gets every pixel the amount does not need. Line 2 is the
           quiet one: the 24h move and any badge under the name, the fiat value
@@ -820,8 +821,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const [showAddAsset, setShowAddAsset] = useState(false);
   const [showWalletMenu, setShowWalletMenu] = useState(false);
   const [deleteWalletId, setDeleteWalletId] = useState<string | null>(null);
-  // Inline rename in the switcher (owner, 2026-08-19: "let the user rename
-  // these accounts right in the list, simply"). One row at a time; Enter or
+  // Inline rename in the switcher (2026-08-19: accounts can be
+  // renamed right in the list, simply). One row at a time; Enter or
   // the check saves, Escape or the X cancels; an empty name is ignored (keeps
   // the old one), same as Settings.
   const renameWallet = useLiveStore((s) => s.renameWallet);
@@ -898,8 +899,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     </div>
   );
   /** What a switcher row shows: the account's mark, its NAME on a line of its
-   *  own, and its address under it. Nothing else shares the name's line (owner,
-   *  2026-11-11: the kind, chain and password chips were crowding the name out).
+   *  own, and its address under it. Nothing else shares the name's line
+   *  (2026-11-11: the kind, chain and password chips were crowding the name out).
    *  What those chips said is in the row's tooltip and in Settings > Wallets. */
   const walletRowBody = (w: { id: string; address: string; active?: boolean }, label: string, i: number) => (
     <>
@@ -1233,7 +1234,10 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const isTaoActive = activeFamily() === 'substrate';
   const taoSlice = useLiveStore((s) => s.tao);
   const dismissExpiredZcashSends = useLiveStore((s) => s.dismissExpiredZcashSends);
-  const isEngineActive = isMoneroActive || isZcashActive || isTaoActive;
+  // NEB is the sixth family (docs/design/neb-engine.md §10): its own slice too.
+  const isNebActive = activeFamily() === 'neb';
+  const nebSlice = useLiveStore((s) => s.neb);
+  const isEngineActive = isMoneroActive || isZcashActive || isTaoActive || isNebActive;
   // Human name of the chain in use (banners, wallet-name fallback). EVM-aware:
   // comes from the store's chain helper so a new chain (UTXO or EVM) names
   // itself with no edit here.
@@ -1247,7 +1251,9 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
         ? zcashSlice.chain.homepage
         : isTaoActive
           ? taoSlice.chain.homepage
-          : networkFor(activeChainId()).homepage;
+          : isNebActive
+            ? nebSlice.chain.homepage
+            : networkFor(activeChainId()).homepage;
   const activeChainHomepageHost = activeChainHomepage
     ? activeChainHomepage.replace(/^https?:\/\//i, '').replace(/\/$/, '')
     : '';
@@ -1264,14 +1270,14 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // "New" chip in the chain list, which never goes away.
   // BOTH FAMILIES. It used to be UTXO-only because the sentence said "little
   // mining power", which is a proof-of-WORK claim and would have been simply
-  // untrue on a proof-of-stake chain like Epix. The owner's call (2026-08-26)
+  // untrue on a proof-of-stake chain like Epix. The decision (2026-08-26)
   // was to drop that clause rather than the notice: what the user needs to know
   // is that a young network can stop producing blocks and strand a payment,
   // which is true of a thin chain however it reaches consensus.
   const activeChainIsYoung = isEvmActive
     ? (activeEvmChain({ evm })?.young ?? false)
     : isEngineActive
-      ? false // Monero, Zcash and Bittensor are not young networks; their rows are "New" here only (§10)
+      ? isNebActive // NEB is weeks old; Monero, Zcash and Bittensor are not young networks (their rows are "New" only)
       : isYoungChain(networkFor(activeChainId()));
   const [youngNoticeDismissed, setYoungNoticeDismissed] = useState(false);
   useEffect(() => {
@@ -1304,8 +1310,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     flattenGroups(walletNodes).map((w, i) => [w.id, i] as const),
   );
   const activeIsEvmSeed = isEvmSeedAccount(activeWallet);
-  // Keeping a long switcher usable (owner, 2026-08-19: "after login the list is
-  // a mass"): the seed you are IN shows its accounts; every OTHER seed is one
+  // Keeping a long switcher usable (2026-08-19: after login the list was an unmanageable
+  // mass): the seed you are IN shows its accounts; every OTHER seed is one
   // collapsed row ("N accounts") with a chevron, like the lock screen; and past
   // a handful of rows a search box filters by name or address (the filter
   // ignores collapsing). Toggles and the query reset when the menu closes.
@@ -1337,8 +1343,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const selectWallet = (id: string) => {
     setShowWalletMenu(false);
     if (id !== activeWalletId) {
-      // Switching the wallet/account lands on the WALLET tab (owner,
-      // 2026-08-19: it is the wallet's main page): staying on Activity showed
+      // Switching the wallet/account lands on the WALLET tab
+      // (2026-08-19: it is the wallet's main page): staying on Activity showed
       // the new account through the lens of the old question.
       if (tab !== 'assets') openTab('assets');
       void switchWallet(id);
@@ -1440,6 +1446,11 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   }, [assets, pinnedAssets, hiddenAssets, assetOrder, prices, nativeTicker, registryVersion]);
   const nativeRow = displayAssets.find((a) => a.isNative);
   const firstLoad = loadingRefresh && assets.length === 0;
+  // A Monero wallet's own scan is what fills it in. While it runs the hero
+  // shows what is known (nothing yet on a new wallet) instead of a grey
+  // placeholder that would last as long as the scan does.
+  const moneroScanning = isMoneroActive && (moneroSlice.status === 'syncing' || moneroSlice.status === 'opening');
+  const moneroFirstScan = moneroScanning && !moneroSlice.balance;
 
   // "Hide zero balances": a VIEW filter over the rows above, applied last so
   // pins, hides and ordering are unaffected. The native coin is never dropped —
@@ -1453,7 +1464,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const hiddenZeroCount = displayAssets.length - visibleAssets.length;
 
   // -------------------------------------------------------------------------
-  // EDIT MODE for the asset list (owner, 2026-08-25: an edit icon beside the
+  // EDIT MODE for the asset list (2026-08-25: an edit icon beside the
   // Assets label; pressing it puts a drag handle and a tick beside every token,
   // so the list can be REORDERED and several tokens removed in one action).
   //
@@ -1748,15 +1759,15 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     setSelectedAssets(clearSelection());
   };
 
-  // A LIST WORTH MAKING ROOM FOR (owner, live testing 2026-08-25: "you can see
-  // only one token and have to scroll it, it looks very bad when someone has a
-  // lot of tokens"). Measured in the 400x600 toolbar popup before the change:
+  // A LIST WORTH MAKING ROOM FOR (live testing 2026-08-25: only one token
+  // was visible and it had to be scrolled, which looks bad for a wallet with
+  // many tokens). Measured in the 400x600 toolbar popup before the change:
   // the coin mark, the balance, the total and the Send/Receive row take 270 of
   // the 394px the screen has, the list is squeezed to its 64px floor and
   // exactly ONE 42px row is visible. Three rows is where that starts to hurt,
   // so from there the hero gives way and the list takes the pixels back; below
-  // it the roomy hero is kept, which is the short-list look the owner asked for
-  // yesterday.
+  // it the roomy hero is kept, which is the intended short-list
+  // look.
   //
   // BOTH conditions, never one: a SHORT viewport is what makes the trade
   // necessary (a side panel is a whole browser window tall and has room for the
@@ -1779,7 +1790,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
 
   // ONE status surface: the block pill's dot + the sync-status text beside it,
   // both driven by deriveSyncStatus. The separate brand-row LED was removed
-  // (owner request): it repeated the exact state this dot already shows. That
+  // because it repeated the exact state this dot already shows. That
   // makes driving the pill from the DERIVED ledState — not from the raw
   // network.state as before — load-bearing: 'stale' (chain stopped producing
   // blocks) used to ride only on that LED, and it must stay visible here.
@@ -1788,7 +1799,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // the priority order between these signals.
   // Tip age is computed HERE, not inside the derivation, so that stays pure.
   const tipAgeMs = network?.tipTime != null ? Date.now() - network.tipTime : null;
-  const syncStatus = deriveSyncStatus({
+  const derivedSyncStatus = deriveSyncStatus({
     offline,
     loadingRefresh,
     syncing,
@@ -1797,6 +1808,19 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     lastSyncAt,
     tipAgeMs,
   });
+  // The Monero scan is its own sync: the header says so for as long as it runs,
+  // in the form the transaction-history sync uses ("Syncing 120/3,400"), even
+  // when the last scan left a green "Synced" behind.
+  const moneroScanCounts = moneroScanning && moneroSlice.sync ? syncCounts(moneroSlice.sync) : null;
+  const syncStatus: ReturnType<typeof deriveSyncStatus> = moneroScanning
+    ? moneroScanCounts
+      ? {
+          ledState: 'syncing',
+          label: `Syncing ${moneroScanCounts.done.toLocaleString('en-US')}/${moneroScanCounts.total.toLocaleString('en-US')}`,
+          tooltip: `Syncing the Monero chain: ${moneroScanCounts.done.toLocaleString('en-US')} of ${moneroScanCounts.total.toLocaleString('en-US')} blocks`,
+        }
+      : { ledState: 'syncing', label: 'Syncing…', tooltip: 'Syncing…' }
+    : derivedSyncStatus;
   const ledState = syncStatus.ledState;
   // Mapping lives in syncStatus.ts so the compact pill on the Activity and
   // Settings tabs cannot drift from this one.
@@ -1842,18 +1866,31 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
 
   // The header's status words. Synced says nothing: the green dot is the whole
   // message, and the block height is in its tooltip.
-  const headerStatusLabel = offline ? 'Offline' : !network ? 'Connecting…' : ledState === 'connected' ? null : syncStatus.label;
+  const headerStatusLabel = moneroScanning
+    ? syncStatus.label
+    : offline
+      ? 'Offline'
+      : !network
+        ? 'Connecting…'
+        : ledState === 'connected'
+          ? null
+          : syncStatus.label;
+  // The block the pill names: the chain tip, or on a Monero scan the height the
+  // scan has reached once it has one.
+  const pillBlock = moneroScanning ? (moneroSlice.sync?.height ?? null) : network ? network.blockHeight : null;
 
   // The hero's two figures. With a price the total leads and the coin follows;
   // without one the coin's balance is the hero, as it always was.
-  const fiatFirst = !firstLoad && hasPrice;
+  const fiatFirst = !firstLoad && !moneroFirstScan && hasPrice;
   // Monero's figure is the UNLOCKED balance, what can be spent now; the locked
   // remainder is named under it (the Monero engine design notes §10).
   const heroNativeText = hideBalances
     ? MASKED
     : isMoneroActive && moneroSlice.balance
       ? fmtBase(moneroSlice.balance.unlocked, 12)
-      : nativeRow
+      : moneroFirstScan
+        ? '\u2026'
+        : nativeRow
         ? fmtBase(nativeRow.amountBase, nativeRow.scale)
         : '0';
   const heroNativeTitle =
@@ -1900,7 +1937,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
           narrow, and the wordmark was spending exactly the width the chain name
           and the wallet name need at 320px. The brand still names itself on the
           lock screen and in the footer at the bottom of this screen.
-          NO status LED here (owner request): it duplicated the state dot the
+          NO status LED here: it duplicated the state dot the
           block pill below already shows, and the sync-status text sits on that
           same pill row — one status surface instead of two. */}
       <div className="app-header">
@@ -1916,8 +1953,16 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
         <span
           className={`header-status pill state-${pillState}`}
           data-testid="live-network-pill"
-          data-block={network ? String(network.blockHeight) : undefined}
-          title={network && !offline ? `Block ${network.blockHeight.toLocaleString()} · ${syncStatus.tooltip}` : syncStatus.tooltip}
+          data-block={pillBlock !== null ? String(pillBlock) : undefined}
+          title={
+            moneroScanning
+              ? pillBlock !== null
+                ? `Block ${pillBlock.toLocaleString()} · ${syncStatus.tooltip}`
+                : syncStatus.tooltip
+              : network && !offline
+                ? `Block ${network.blockHeight.toLocaleString()} · ${syncStatus.tooltip}`
+                : syncStatus.tooltip
+          }
           role="img"
           aria-label={headerStatusLabel ?? syncStatus.label}
         >
@@ -2264,7 +2309,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
            `has-notice` is the third of the same kind: while an owner-authored
            notice is on screen it drops the centred block's TOP auto margin, so
            the hero hugs the notice instead of centring in the height left under
-           it (owner, 2026-08-25). Absent when there is no notice, which is what
+           it (2026-08-25). Absent when there is no notice, which is what
            keeps the plain case exactly as it was. */
         className={
           tab === 'assets'
@@ -2322,7 +2367,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
         {tab === 'assets' ? (
           <>
             {/* Network status + address. The chain-name line that used to sit
-                under the pill is GONE (owner request): the chain is already
+                under the pill is GONE: the chain is already
                 named — with its coin mark — in the header's chain-switcher
                 chip, so stating it twice bought nothing. */}
             {/* This row is the top edge of the assets tab and stays put: the
@@ -2355,8 +2400,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
               </div>
             </div>
 
-            {/* Owner-authored notice, right under the Block / Synced row (owner's
-                placement 2026-08-25: more room here than over the coin, and the
+            {/* Owner-authored notice, right under the Block / Synced row (placement
+                2026-08-25: more room here than over the coin, and the
                 centred block below just shifts down). Top-anchored above the
                 centred hero, not inside it. Renders nothing when there is none,
                 so nothing shifts on a wallet with no notice. Shown regardless of
@@ -2400,8 +2445,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                   glance. Chains WITH a list already show the coin in its row, so
                   repeating it there would just be noise. */}
               {/* The big coin mark above the hero, on EVERY chain. It used to
-                  show only where no asset list follows (BTC/LTC/DOGE); the
-                  owner wanted the same face on Epix and the rest (2026-08-25):
+                  show only where no asset list follows (BTC/LTC/DOGE); since 2026-08-25 the same face shows on Epix and the rest:
                   one look, whatever the chain. */}
               {/* The mark's size is a PROP, not a stylesheet rule (TokenIcon
                   sizes its frame inline), so the compact figure lives here
@@ -2443,7 +2487,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                 </div>
               )}
               <div className="hero-label">{fiatFirst ? 'Total balance' : `${nativeTicker} Balance`}</div>
-              {firstLoad ? (
+              {firstLoad && !moneroScanning ? (
                 <Skeleton width={160} height={36} style={{ margin: '4px auto' }} />
               ) : fiatFirst ? (
                 <>
@@ -2547,6 +2591,11 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                       )}`
                     : null}
                 </div>
+                {moneroFirstScan && (
+                  <div className="text-faint" style={{ fontSize: 11, marginTop: 4 }} data-testid="live-xmr-balance-pending">
+                    Balance appears when the scan finishes.
+                  </div>
+                )}
                 <div
                   data-testid="live-xmr-sync"
                   data-state={moneroSlice.status}
@@ -2644,6 +2693,58 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
               </div>
             )}
 
+            {/* THE NEB BODY (docs/design/neb-engine.md §10): the hero is
+                spendable plus maturing; what cannot be spent yet, a payment
+                waiting for a block and a closed key are named under it.
+                data-spendable and data-maturing are what
+                scripts/neb-extension-smoke.mjs reads. */}
+            {isNebActive && (
+              <div
+                data-testid="live-neb-home"
+                data-state={nebSlice.status === 'idle' ? 'refreshing' : nebSlice.status}
+                style={{ textAlign: 'center', marginBottom: tightList ? 4 : 8 }}
+              >
+                <div
+                  data-testid="live-neb-balance"
+                  data-spendable-base={nebSlice.snapshot ? nebSlice.snapshot.spendableTotal.toString() : ''}
+                  data-maturing-base={nebSlice.snapshot ? nebSlice.snapshot.maturingTotal.toString() : ''}
+                  className="text-dim"
+                  style={{ fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {nebSlice.snapshot && nebSlice.snapshot.maturingTotal > 0n && !hideBalances
+                    ? `${fmtBase(nebSlice.snapshot.maturingTotal, 8)} NEB maturing (mining rewards)`
+                    : null}
+                </div>
+                <div
+                  data-testid="live-neb-status"
+                  className="text-faint"
+                  style={{ fontSize: 11, marginTop: 4, lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {nebSlice.status === 'ready' && nebSlice.snapshot
+                    ? `Balance at block ${nebSlice.snapshot.info.blocks.toLocaleString()}.`
+                    : nebSlice.status === 'error'
+                      ? 'Could not refresh NEB.'
+                      : 'Refreshing from the NEB network.'}
+                </div>
+                {nebSlice.pendingSend && (
+                  <div className="text-faint" style={{ fontSize: 11, marginTop: 4 }} data-testid="live-neb-pending-send">
+                    A payment is waiting for its block. The next one can be sent after it confirms.
+                  </div>
+                )}
+                {nebSlice.snapshot && nebSlice.snapshot.lock.state !== 'open' && (
+                  <div className="banner warning" role="alert" style={{ fontSize: 11, marginTop: 4 }} data-testid="live-neb-lock-state">
+                    This address has been {nebSlice.snapshot.lock.state === 'closed' ? 'closed' : 'attached to another key'} on
+                    the NEB network. Satori GO cannot send from it.
+                  </div>
+                )}
+                {nebSlice.status === 'error' && (
+                  <div className="banner warning" role="alert" style={{ fontSize: 11, marginTop: 4 }} data-testid="live-neb-error">
+                    {nebSlice.error ?? 'Could not reach NEB through the gateway.'}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* THE BITTENSOR BODY (the Bittensor engine design notes §10):
                 `free` is the hero (the native row); the reserved part and a
                 pending send are named under it. data-free-rao and
@@ -2716,7 +2817,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                 Receive
               </button>
               {/* Stake, beside Send and Receive and with the same weight, on a
-                  chain whose registry row carries `staking` (owner, 2026-08-24:
+                  chain whose registry row carries `staking` (2026-08-24:
                   it belongs on the main screen, not only inside the coin's
                   detail). It opens the SAME screen the asset detail does. */}
               {/* Swap, on a chain this build pins a Uniswap deployment for. */}
@@ -2966,7 +3067,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
               </div>
             </div>
             {/* Bittensor Activity is the sends made from this wallet only (the
-                owner's no-Taostats rule for v1): say so, always, or a received
+                no-Taostats rule for v1): say so, always, or a received
                 transfer reads as missing from history. */}
             {isTaoActive && address && (
               <div className="banner info" style={{ marginTop: 6, marginBottom: 8, fontSize: 11 }} data-testid="live-tao-activity-note">
@@ -2977,6 +3078,14 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                   </a>
                   .
                 </span>
+              </div>
+            )}
+            {/* NEB Activity comes from the gateway's history index, the balance
+                from the node: when the index is behind or away, say which of
+                the two the user can still trust. */}
+            {isNebActive && nebSlice.historyError && (
+              <div className="banner info" style={{ marginTop: 6, marginBottom: 8, fontSize: 11 }} data-testid="live-neb-activity-error">
+                <span>{nebSlice.historyError}</span>
               </div>
             )}
             {/* A Zcash send the tip let expire (Zcash design §4.5/§6.5): it can

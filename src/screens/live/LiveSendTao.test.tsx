@@ -10,10 +10,9 @@
  * The store fields `taoSend` / `loadingTaoSend` / `buildTaoSend` /
  * `confirmTaoSend` / `clearTaoSend` mirror `evmSend` / `loadingEvmSend` /
  * `quoteEvmSend` / `confirmEvmSend` / `clearEvmSend` exactly (the EVM
- * pattern, not Monero's direct-call one) — see taoSend.ts's file header and
- * the Set C report for why. They DO NOT EXIST on the real liveStore.ts yet
- * (Set D wires them in), so this test stands in a minimal fake with exactly
- * the shape this screen expects.
+ * pattern, not Monero's direct-call one) — see taoSend.ts's file header for
+ * why. This test stands in a minimal fake store with exactly the shape this
+ * screen expects.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -173,7 +172,7 @@ describe('LiveSendTao', () => {
     expect(screen.getByTestId('live-tao-send-total').textContent).toContain('1.000083124');
   });
 
-  it('shows an inline field error when buildTaoSend rejects (any Set B TaoSendError code)', async () => {
+  it('shows an inline field error when buildTaoSend rejects (any TaoSendError code)', async () => {
     hoisted.state.buildTaoSend.mockRejectedValue(new TaoSendError('bad-call', 'Enter a valid Bittensor address.'));
     renderScreen();
     fireEvent.change(screen.getByTestId('live-tao-send-to'), { target: { value: 'bad' } });
@@ -193,7 +192,8 @@ describe('LiveSendTao', () => {
     await waitFor(() => expect(screen.getByTestId('live-tao-send-warning-0').textContent).toBe('Sends the rest of your balance.'));
   });
 
-  it('Confirm & Send is disabled until the arm checkbox is checked', async () => {
+  it('with Require password to send on, Confirm & Send is disabled until the arm checkbox is checked', async () => {
+    hoisted.state.requirePasswordToSend = true;
     hoisted.state.buildTaoSend.mockImplementation(async () => {
       hoisted.state.taoSend = plan;
     });
@@ -257,8 +257,7 @@ describe('LiveSendTao', () => {
     fireEvent.change(screen.getByTestId('live-tao-send-to'), { target: { value: TO } });
     fireEvent.change(screen.getByTestId('live-tao-send-amount'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('live-tao-send-submit'));
-    await waitFor(() => expect(screen.getByTestId('live-tao-arm-checkbox')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('live-tao-arm-checkbox'));
+    await waitFor(() => expect(screen.getByTestId('live-tao-broadcast')).toBeTruthy());
     fireEvent.click(screen.getByTestId('live-tao-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-tao-send-hash').textContent).toContain('the-real-hash'));
     const link = screen.getByTestId('live-tao-send-explorer-link') as HTMLAnchorElement;
@@ -275,8 +274,7 @@ describe('LiveSendTao', () => {
     fireEvent.change(screen.getByTestId('live-tao-send-to'), { target: { value: TO } });
     fireEvent.change(screen.getByTestId('live-tao-send-amount'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('live-tao-send-submit'));
-    await waitFor(() => expect(screen.getByTestId('live-tao-arm-checkbox')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('live-tao-arm-checkbox'));
+    await waitFor(() => expect(screen.getByTestId('live-tao-broadcast')).toBeTruthy());
     fireEvent.click(screen.getByTestId('live-tao-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-tao-send-error').textContent).toContain('not enough TAO for the fee'));
     expect(screen.getByTestId('live-tao-send-review')).toBeTruthy();
@@ -309,7 +307,7 @@ describe('LiveSendTao', () => {
 });
 
 describe('friendlyTaoSendError', () => {
-  it('passes a Set B TaoSendError/TaoRuntimeChangedError message through unchanged', () => {
+  it('passes a TaoSendError/TaoRuntimeChangedError message through unchanged', () => {
     const err = new TaoSendError('bad-call', 'Bittensor updated its network; update Satori GO to send.');
     expect(friendlyTaoSendError(err)).toBe('Bittensor updated its network; update Satori GO to send.');
   });
@@ -325,4 +323,20 @@ describe('friendlyTaoSendError', () => {
   it('passes an unrecognised error through unchanged', () => {
     expect(friendlyTaoSendError(new Error('some other node error'))).toBe('some other node error');
   });
+  it('with Require password to send off, the review has no tick and no password field, and one click arms the gate and sends', async () => {
+    hoisted.state.buildTaoSend.mockImplementation(async () => {
+      hoisted.state.taoSend = plan;
+    });
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-tao-send-to'), { target: { value: TO } });
+    fireEvent.change(screen.getByTestId('live-tao-send-amount'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('live-tao-send-submit'));
+    await waitFor(() => expect(screen.getByTestId('live-tao-broadcast')).not.toBeDisabled());
+    expect(screen.queryByTestId('live-tao-arm-checkbox')).toBeNull();
+    expect(screen.queryByTestId('live-tao-send-password')).toBeNull();
+    expect(screen.getByTestId('live-send-notice').textContent).toMatch(/^This sends real .+ and cannot be undone\.$/);
+    fireEvent.click(screen.getByTestId('live-tao-broadcast'));
+    await waitFor(() => expect(hoisted.state.arm).toHaveBeenCalledWith(true));
+  });
+
 });

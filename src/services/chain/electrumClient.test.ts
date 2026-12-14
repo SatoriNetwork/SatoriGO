@@ -288,8 +288,8 @@ describe('WssElectrumClient.connect', () => {
 
   it('2d-ter. Neoxa: the bridge is the only endpoint, and a 404 route degrades honestly (1.4.0)', async () => {
     // THE CURRENT REAL STATE OF THIS CHAIN, not a hypothetical. Neoxa is offered
-    // in the UI, but the gateway has no `neox` upstream configured yet (the
-    // owner's node is being stood up), so /electrum/neox answers 404 and the
+    // in the UI, but the gateway has no `neox` upstream configured yet (our
+    // node is being stood up), so /electrum/neox answers 404 and the
     // WebSocket handshake fails. What must NOT happen: a throw that escapes, a
     // silent "connected", or a fall-through onto some other chain's servers.
     //
@@ -317,7 +317,7 @@ describe('WssElectrumClient.connect', () => {
     expect(client.isConnected()).toBe(false);
     client.close();
 
-    // Reconnecting later (once the owner's node is behind the bridge) tries the
+    // Reconnecting later (once our node is behind the bridge) tries the
     // same single endpoint again rather than remembering the failure.
     MockWebSocket.instances = [];
     const retry = new WssElectrumClient(buildNeoxElectrumPool(GW, GW_TOKEN), {

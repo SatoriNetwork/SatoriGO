@@ -1,7 +1,7 @@
 // How long until Monero's locked amount becomes spendable. Monero locks every
 // new output (a payment received, or the change of your own send) for 10
 // blocks; at about 2 minutes a block that is ~20 minutes. Shown next to the
-// "unlocking" amount on Home so it does not read as stuck (owner, 2026-10-02).
+// "unlocking" amount on Home so it does not read as stuck (2026-10-02).
 
 /** Blocks a new Monero output stays locked (the protocol's default). */
 export const MONERO_UNLOCK_BLOCKS = 10;

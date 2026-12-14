@@ -48,8 +48,8 @@ export interface ElectrumEndpoint {
 // text frame), so nothing in the protocol layer changes: only the endpoint and
 // the subprotocol pair below.
 //
-// The shape is the same on every chain that has a public pool (owner's
-// decision, 2026-08-25): the BRIDGE FIRST, then that chain's public wss servers
+// The shape is the same on every chain that has a public pool (decision,
+// 2026-08-25): the BRIDGE FIRST, then that chain's public wss servers
 // unchanged behind it. A gateway outage must never stop someone's Bitcoin, so
 // the public pool is never dropped. Ravencoin is the ONE exception and it is
 // deliberate: it has no acceptable public fallback at all (see the note on
@@ -68,7 +68,7 @@ export const GATEWAY_ELECTRUM_PROTOCOL = 'satori-v1';
  *  SAME keys the gateway is configured with; adding a chain here without the
  *  matching gateway route just means the bridge attempt fails and the chain's
  *  public pool serves it, which is the designed fallback, not a breakage. */
-export type GatewayElectrumChainKey = 'evr' | 'rvn' | 'btc' | 'ltc' | 'doge' | 'btgs' | 'wjk' | 'neox' | 'btcb2' | 'xfer';
+export type GatewayElectrumChainKey = 'evr' | 'rvn' | 'btc' | 'ltc' | 'doge' | 'btgs' | 'wjk' | 'neox' | 'btcb2' | 'xfer' | 'bloz';
 const GATEWAY_ELECTRUM_CHAIN_KEYS: readonly GatewayElectrumChainKey[] = [
   'evr',
   'rvn',
@@ -82,8 +82,11 @@ const GATEWAY_ELECTRUM_CHAIN_KEYS: readonly GatewayElectrumChainKey[] = [
   'neox',
   // Bitcoin BLAKE2b: gateway upstream electrum.bitcoinxor.org:50002 since 2026-09-07.
   'btcb2',
-  // X Coin: the owner's own ElectrumX behind the gateway since 2026-11-12.
+  // X Coin: our own ElectrumX behind the gateway since 2026-11-12.
   'xfer',
+  // Block Zero: no public Electrum server exists, so the bridge is its only
+  // server. Until the gateway carries this route the chain reads as unreachable.
+  'bloz',
 ];
 
 /** The bridge URL for a chain, '' when this build has no gateway. https -> wss
@@ -190,7 +193,7 @@ const EVR_SATORI_NODE: ElectrumEndpoint = {
   host: 'electrumx1.satorinet.io', wssPort: 50004, sslPort: 50002, network: 'mainnet',
 };
 /** The public Evrmore pool. Stays in BOTH build shapes: a gateway outage must
- *  not brick EVR, it must only cost the wallet the owner's node. */
+ *  not brick EVR, it must only cost the wallet our own node. */
 const EVR_PUBLIC_FALLBACKS: ElectrumEndpoint[] = [
   { host: 'electrum1-mainnet.evrmorecoin.org', wssPort: 50004, sslPort: 50002, network: 'mainnet' },
   { host: 'electrum2-mainnet.evrmorecoin.org', wssPort: 50004, sslPort: 50002, network: 'mainnet' },
@@ -198,7 +201,7 @@ const EVR_PUBLIC_FALLBACKS: ElectrumEndpoint[] = [
 
 /** The Evrmore pool for a given gateway configuration, most-preferred first.
  *
- *  GATEWAY BUILD: [bridge, evrmorecoin1, evrmorecoin2]. The owner's node
+ *  GATEWAY BUILD: [bridge, evrmorecoin1, evrmorecoin2]. Our own node
  *  (electrumx1.satorinet.io) is reached ONLY through the bridge, never as a
  *  direct host, so it is not listed separately; the two public evrmorecoin.org
  *  nodes stay as fallbacks.
@@ -218,8 +221,8 @@ export function buildEvrElectrumPool(
 export const PUBLIC_ELECTRUM_SERVERS: ElectrumEndpoint[] = buildEvrElectrumPool();
 
 /** Ravencoin ElectrumX servers exposing browser-usable wss:// (valid TLS cert).
- *  EXACTLY ONE endpoint: the owner's pending self-hosted, Cloudflare-fronted node
- *  on port 443 (rvnx.satorinet.io). It is being deployed by the owner.
+ *  EXACTLY ONE endpoint: the pending self-hosted, Cloudflare-fronted node
+ *  on port 443 (rvnx.satorinet.io). It is still being deployed.
  *
  *  DO NOT add cipig (electrum{1,2,3}.cipig.net) or any generic public Ravencoin
  *  ElectrumX as an RVN fallback: cipig runs PLAIN (upstream) ElectrumX which
@@ -242,7 +245,7 @@ const RVN_SATORI_NODE: ElectrumEndpoint = {
  *  which rejects the asset dialect this wallet depends on). Ravencoin through
  *  the gateway therefore has NO fallback by design: a gateway outage takes RVN
  *  offline rather than silently breaking asset balances.
- *  NO GATEWAY (development): unchanged, the owner's node direct. */
+ *  NO GATEWAY (development): unchanged, our own node direct. */
 export function buildRvnElectrumPool(
   gateway: string = GATEWAY_URL,
   token: string = GATEWAY_CLIENT_TOKEN,
@@ -361,7 +364,7 @@ export const PUBLIC_LTC_ELECTRUM_SERVERS: ElectrumEndpoint[] = buildLtcElectrumP
  *  penalised; one gives it none. Until that changes the fallback carries the
  *  chain, which is why WojakCoin works in the wallet while its bridge does not.
  *
- *  THE OWNER IS STANDING UP HIS OWN WJK NODE (2026-08-28), which ends this
+ *  OUR OWN WJK NODE IS BEING STOOD UP (2026-08-28), which ends this
  *  properly: our own node behind the gateway, the way Evrmore and Ravencoin
  *  already work, and no third party's per-source limit in the path. It goes in
  *  as a `wjk` upstream once it has finished syncing. When it does, probe it the
@@ -485,8 +488,8 @@ export function buildDogeElectrumPool(
 export const PUBLIC_DOGE_ELECTRUM_SERVERS: ElectrumEndpoint[] = buildDogeElectrumPool();
 
 /** Neoxa (NEOX) ElectrumX. Wired EXACTLY like Ravencoin: the gateway bridge and
- *  nothing else, with the owner's own node behind it. That node is being stood up
- *  by the owner; until its address reaches the gateway config the bridge route
+ *  nothing else, with our own node behind it. That node is still being
+ *  stood up; until its address reaches the gateway config the bridge route
  *  answers 404 and this chain simply has no reachable server. That is the same
  *  state any chain is in when its server is down, and it is handled by the same
  *  code path rather than by anything Neoxa-specific.
@@ -525,7 +528,7 @@ export const PUBLIC_DOGE_ELECTRUM_SERVERS: ElectrumEndpoint[] = buildDogeElectru
  *  sha256d of the header is not the block hash on this chain. Then confirm the
  *  dialect: blockchain.asset.get_meta must ANSWER, not error.
  *
- *  LIVE SINCE 2026-08-26, on a node the owner was given rather than one he runs.
+ *  LIVE SINCE 2026-08-26, on a node handed to the project rather than one it runs.
  *  The gateway's `neox` row is 88.99.30.253:50011 (plain TCP), and every check
  *  above was run against it live with scripts/electrumx-probe.ts before it was
  *  wired, then repeated THROUGH the public bridge afterwards (tip 2,233,350,
@@ -563,7 +566,7 @@ const NEOX_PUBLIC_FALLBACKS: ElectrumEndpoint[] = [];
  *  GATEWAY BUILD: [bridge] and nothing else, the Ravencoin shape. That single
  *  entry is deliberate and is NOT an oversight to be "fixed" by adding a public
  *  node: read the single-dialect warning above first.
- *  NO GATEWAY (development): EMPTY, because the owner's node has no published
+ *  NO GATEWAY (development): EMPTY, because our own node has no published
  *  address yet. The day it has one, a development build can list it directly here
  *  the way RVN_SATORI_NODE is listed, and a release build needs no change at all:
  *  it already goes through the bridge.
@@ -609,8 +612,8 @@ export function buildBtcb2ElectrumPool(
 export const PUBLIC_BTCB2_ELECTRUM_SERVERS: ElectrumEndpoint[] = buildBtcb2ElectrumPool();
 
 // ---------------------------------------------------------------------------
-// X COIN (XFER): the owner's own node and ElectrumX (patched for this chain,
-// see satorigo-gateway nodes/README.md), plain TCP on his LAN, bridged at
+// X COIN (XFER): our own node and ElectrumX (patched for this chain, see
+// satorigo-gateway nodes/README.md), plain TCP on the LAN, bridged at
 // /electrum/xfer since 2026-11-12. ASSET DIALECT, single-dialect like Ravencoin
 // and Neoxa, so the pool is the bridge alone and the same rule applies: nothing
 // goes here that is not an asset-aware ElectrumX built for X Coin. No public
@@ -628,6 +631,26 @@ export function buildXferElectrumPool(
 }
 
 export const PUBLIC_XFER_ELECTRUM_SERVERS: ElectrumEndpoint[] = buildXferElectrumPool();
+
+// ---------------------------------------------------------------------------
+// BLOCK ZERO (BLOZ): PLAIN dialect (no assets), a Bitcoin Core fork. The
+// project runs no public Electrum server, so the pool is the gateway bridge at
+// /electrum/bloz alone, the Bitcoin BLAKE2b shape. A public fallback goes here
+// the day one exists with a wss:// listener and the genesis
+// 44c1a8c8…d66c13bd.
+// ---------------------------------------------------------------------------
+const BLOZ_PUBLIC_FALLBACKS: ElectrumEndpoint[] = [];
+
+/** The Block Zero pool: [bridge] in a gateway build, empty without one. */
+export function buildBlozElectrumPool(
+  gateway: string = GATEWAY_URL,
+  token: string = GATEWAY_CLIENT_TOKEN,
+): ElectrumEndpoint[] {
+  const bridge = gatewayElectrumEndpoint('bloz', gateway, token);
+  return bridge ? [bridge] : BLOZ_PUBLIC_FALLBACKS;
+}
+
+export const PUBLIC_BLOZ_ELECTRUM_SERVERS: ElectrumEndpoint[] = buildBlozElectrumPool();
 
 /** The URL a client opens for an endpoint. The gateway bridge carries its own
  *  full URL (it lives behind a path); every plain node is `host:port`. */
@@ -736,7 +759,8 @@ type PoolKey =
   | 'bitcoinblake2b-mainnet'
   // Same safety requirement as Neoxa's key: without it an X Coin client would
   // be handed the Evrmore pool, whose answers have the same shape.
-  | 'xfer-mainnet';
+  | 'xfer-mainnet'
+  | 'blockzero-mainnet';
 function poolKey(chainId?: string): PoolKey {
   if (!chainId) return 'evrmore';
   // networkFor falls back to Evrmore mainnet for any unrecognised id, so an
@@ -751,6 +775,7 @@ function poolKey(chainId?: string): PoolKey {
   if (resolved === 'neoxa-mainnet') return 'neoxa-mainnet';
   if (resolved === 'bitcoinblake2b-mainnet') return 'bitcoinblake2b-mainnet';
   if (resolved === 'xfer-mainnet') return 'xfer-mainnet';
+  if (resolved === 'blockzero-mainnet') return 'blockzero-mainnet';
   return 'evrmore';
 }
 
@@ -773,6 +798,7 @@ export function electrumServersStorageKey(chainId?: string): string {
   if (key === 'neoxa-mainnet') return `${ELECTRUM_SERVERS_STORAGE_KEY}:neoxa-mainnet`;
   if (key === 'bitcoinblake2b-mainnet') return `${ELECTRUM_SERVERS_STORAGE_KEY}:bitcoinblake2b-mainnet`;
   if (key === 'xfer-mainnet') return `${ELECTRUM_SERVERS_STORAGE_KEY}:xfer-mainnet`;
+  if (key === 'blockzero-mainnet') return `${ELECTRUM_SERVERS_STORAGE_KEY}:blockzero-mainnet`;
   return ELECTRUM_SERVERS_STORAGE_KEY;
 }
 
@@ -797,6 +823,8 @@ export const DEFAULT_NEOX_ELECTRUM_SERVER_URLS: string[] = PUBLIC_NEOX_ELECTRUM_
 export const DEFAULT_BTCB2_ELECTRUM_SERVER_URLS: string[] = PUBLIC_BTCB2_ELECTRUM_SERVERS.map(electrumWssUrl);
 /** The built-in default X COIN pool as `wss://host:port` URL strings (UI/reset). */
 export const DEFAULT_XFER_ELECTRUM_SERVER_URLS: string[] = PUBLIC_XFER_ELECTRUM_SERVERS.map(electrumWssUrl);
+/** The built-in default BLOCK ZERO pool as `wss://host:port` URL strings (UI/reset). */
+export const DEFAULT_BLOZ_ELECTRUM_SERVER_URLS: string[] = PUBLIC_BLOZ_ELECTRUM_SERVERS.map(electrumWssUrl);
 
 /** Built-in default endpoints for a chain (Evrmore vs Ravencoin vs Bitcoin Gold
  *  vs Litecoin vs WojakCoin vs Bitcoin vs Dogecoin). */
@@ -810,6 +838,7 @@ function defaultPoolFor(key: PoolKey): ElectrumEndpoint[] {
   if (key === 'neoxa-mainnet') return PUBLIC_NEOX_ELECTRUM_SERVERS;
   if (key === 'bitcoinblake2b-mainnet') return PUBLIC_BTCB2_ELECTRUM_SERVERS;
   if (key === 'xfer-mainnet') return PUBLIC_XFER_ELECTRUM_SERVERS;
+  if (key === 'blockzero-mainnet') return PUBLIC_BLOZ_ELECTRUM_SERVERS;
   return PUBLIC_ELECTRUM_SERVERS;
 }
 
@@ -845,6 +874,8 @@ function bridgeKeyFor(key: PoolKey): GatewayElectrumChainKey {
       return 'btcb2';
     case 'xfer-mainnet':
       return 'xfer';
+    case 'blockzero-mainnet':
+      return 'bloz';
     case 'evrmore':
       return 'evr';
   }

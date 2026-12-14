@@ -1,12 +1,10 @@
 /**
  * @vitest-environment jsdom
  *
- * LiveReceiveZcash against a MOCKED store: the real liveStore.ts does not
- * carry a `zcash` slice yet (Set D's wiring lands separately, §15), so this
- * test stands in a minimal fake with exactly the shape the Set D surface
- * promises (`zcash: { chain, snapshot, error, status }`, `wallets`,
- * `activeWalletId`), the same discipline LiveReceiveMonero.test.tsx already
- * uses for its own not-yet-wired `monero` slice.
+ * LiveReceiveZcash against a MOCKED store: this test
+ * stands in a minimal fake with exactly the shape the screen reads
+ * (`zcash: { chain, snapshot, error, status }`, `wallets`, `activeWalletId`),
+ * the same discipline LiveReceiveMonero.test.tsx uses for its `monero` slice.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -1,0 +1,157 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * LiveRewards: the review step of a Satori claim. The screen never builds or
+ * signs anything itself; the plan comes from the store and the store actions
+ * are vi.fn set into the REAL store through useLiveStore.setState. These tests
+ * pin what the confirm step asks for under "Require password to send".
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+// The store module constructs a real LiveWalletService at import time; stub it
+// so that construction is inert (same reason as LiveStakeEvm.test.tsx).
+vi.mock('../../services/chain/liveWallet', () => {
+  class BroadcastGatedError extends Error {}
+  class LiveWalletService {
+    allowBroadcast = false;
+    network() {
+      return 'mainnet';
+    }
+    async exists() {
+      return true;
+    }
+    isUnlocked() {
+      return true;
+    }
+    async listWallets() {
+      return [];
+    }
+    getProvider() {
+      return {};
+    }
+    lock() {}
+  }
+  return { LiveWalletService, BroadcastGatedError };
+});
+
+vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
+
+import { LiveRewards } from './LiveRewards';
+import { useLiveStore } from '../../store/liveStore';
+import { EMPTY_SATORI_REWARDS } from '../../store/satoriRewards';
+import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+
+const ADDRESS = '0x9858EfFD8358a6e59aC649c53F6e26311b4Cda94';
+const CONTRACT = '0x1111111111111111111111111111111111111111';
+
+const BASE_INFO = {
+  key: 'base',
+  chainId: 8453,
+  displayName: 'Base',
+  nativeTicker: 'ETH',
+  nativeDecimals: 18,
+  explorerTxUrl: 'https://basescan.org/tx/{txid}',
+  homepage: 'https://example.test',
+  young: false,
+  recentlyAdded: false,
+  feeModel: 'eip1559' as const,
+  l1DataFee: true,
+  indexer: null,
+  alchemy: false,
+  trustWalletChain: null,
+  tokenListSlug: null,
+  defaultTokens: [],
+};
+
+function makePlan() {
+  const quote = { estimatedTotal: 10_000_000_000_000n, maxTotal: 20_000_000_000_000n };
+  return {
+    chainKey: 'base',
+    chainId: 8453,
+    from: ADDRESS,
+    to: CONTRACT,
+    value: 0n,
+    data: new Uint8Array(),
+    description: 'Claim 5 SATORI in rewards.',
+    level: 'normal',
+    quotes: { slow: quote, normal: quote, fast: quote },
+    quote,
+    unsigned: {},
+    shortfall: null,
+    capRefusal: null,
+    kind: 'rewards',
+    amountBase: 5n * 10n ** 18n,
+    amountIsLowerBound: false,
+  };
+}
+
+function setUp(requirePasswordToSend: boolean) {
+  const calls: string[] = [];
+  const arm = vi.fn((on: boolean) => calls.push(`arm:${on}`));
+  const confirmSatoriClaim = vi.fn(async () => {
+    calls.push('confirm');
+    return { txid: '0xabc', explorerUrl: 'https://basescan.org/tx/0xabc', chainKey: 'base' };
+  });
+  const verifyPassword = vi.fn(async (pw: string) => pw === 'right');
+  useLiveStore.setState({
+    evm: { ...useLiveStore.getState().evm, chains: [BASE_INFO], activeChainKey: 'base' },
+    satoriRewards: { ...EMPTY_SATORI_REWARDS, plan: makePlan() },
+    wallets: [
+      { id: 'w1', name: 'Base', network: 'mainnet', createdAt: 0, active: true, kind: 'seed', address: ADDRESS, passwordless: false, family: 'evm', evmChainKey: 'base' },
+    ],
+    activeWalletId: 'w1',
+    address: ADDRESS,
+    assets: [{ name: 'ETH', amountBase: 10n ** 18n, scale: 18, decimals: 18, isNative: true }],
+    requirePasswordToSend,
+    arm,
+    verifyPassword,
+    confirmSatoriClaim,
+    refreshSatoriRewards: vi.fn(async () => {}),
+    clearSatoriClaim: vi.fn(),
+    selectSatoriClaimFeeLevel: vi.fn(async () => {}),
+  } as never);
+  return { calls, confirmSatoriClaim, verifyPassword };
+}
+
+beforeEach(() => {
+  setStorageForTests(new MemoryStorageAdapter());
+});
+
+afterEach(cleanup);
+
+describe('LiveRewards confirm step', () => {
+  it('with Require password to send off: a notice, no tick, no password, and one click arms the gate and claims', async () => {
+    const { calls, confirmSatoriClaim, verifyPassword } = setUp(false);
+    render(<LiveRewards onBack={() => {}} />);
+    expect(screen.getByTestId('live-rewards-review')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-rewards-arm')).toBeNull();
+    expect(screen.queryByTestId('live-rewards-password')).toBeNull();
+    expect(screen.getByTestId('live-send-notice')).toHaveTextContent('This sends a real transaction on Base and cannot be undone.');
+    const confirm = screen.getByTestId('live-rewards-confirm');
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirmSatoriClaim).toHaveBeenCalledTimes(1));
+    expect(calls.indexOf('arm:true')).toBeLessThan(calls.indexOf('confirm'));
+    expect(verifyPassword).not.toHaveBeenCalled();
+  });
+
+  it('with Require password to send on: the tick and the password are both required', async () => {
+    const { confirmSatoriClaim } = setUp(true);
+    render(<LiveRewards onBack={() => {}} />);
+    expect(screen.queryByTestId('live-send-notice')).toBeNull();
+    const confirm = screen.getByTestId('live-rewards-confirm');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByTestId('live-rewards-arm'));
+    expect(confirm).toBeEnabled();
+    fireEvent.change(screen.getByTestId('live-rewards-password'), { target: { value: 'wrong' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Incorrect password'));
+    expect(confirmSatoriClaim).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('live-rewards-password'), { target: { value: 'right' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirmSatoriClaim).toHaveBeenCalledTimes(1));
+  });
+});

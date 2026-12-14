@@ -97,6 +97,15 @@ import avalancheLogoUrl from '../assets/avalanche-logo.png';
 // so it reads on the dark theme and on the light one alike. A network mark
 // only: the chain's coin is ETH, which keeps the ETH mark.
 import robinhoodLogoUrl from '../assets/robinhood-logo.svg';
+// NEB mark, network and coin alike: the project's own glyph on its own
+// near-black (#0a0a0a), the composition of the site's app icon
+// (https://neuralenginebyte.org/apple-touch-icon.png). Built at 256x256 from
+// the project's symbol-only file https://neuralenginebyte.org/logo-mark.png
+// (scaled, shape and colour unchanged), fetched 2026-12-15. No branding slot:
+// a fixed mark.
+import nebLogoUrl from '../assets/neb-logo.png';
+// Block Zero (BLOZ) mark: the project's application icon from the v1.0.0-rc40 release archive (share/icons/block-zero-256.png).
+import blozLogoUrl from '../assets/bloz-logo.png';
 
 export function officialLogoUrl(slot: LogoSlot): string {
   if (slot === 'satori') return satoriLogoUrl;
@@ -218,6 +227,8 @@ const STATIC_MARKS: Readonly<Record<string, { src: string; alt: string }>> = Obj
   // Robinhood Chain pays gas in ETH, so like Base it has a network mark of
   // its own and no branding slot (the coin is ETH).
   'EVM:ROBINHOOD': { src: robinhoodLogoUrl, alt: 'Robinhood Chain' },
+  NEB: { src: nebLogoUrl, alt: 'NEB' },
+  BLOZ: { src: blozLogoUrl, alt: 'BLOZ' },
 });
 
 /** Same frame as BrandLogo (style + size follow the branding settings), for a

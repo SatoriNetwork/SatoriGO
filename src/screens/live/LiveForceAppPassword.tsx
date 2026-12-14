@@ -4,8 +4,8 @@
 // that opens with NO PASSWORD AT ALL, and no app password on this device to
 // protect it with. `passwordless: true` means the vault is encrypted under an
 // EMPTY passphrase, so the seed is effectively at rest in the clear and anyone
-// who can use this computer can spend from it. The owner chose to REQUIRE the
-// password rather than nudge for it, so this screen has no skip, no dismiss and
+// who can use this computer can spend from it. The password is REQUIRED
+// rather than nudged for, so this screen has no skip, no dismiss and
 // no route around it: LiveApp renders it INSTEAD of the whole wallet, and the
 // only way past is setting the password.
 //

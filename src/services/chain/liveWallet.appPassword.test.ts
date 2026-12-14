@@ -1,6 +1,6 @@
 // THE APP PASSWORD, at the service level (the app-password design notes §4-§6).
 //
-// The owner's binding constraint is that an update must never strand a wallet
+// The binding constraint is that an update must never strand a wallet
 // created before it, so most of this file is about what must NOT happen:
 //   * a v1 record stays readable forever, and a wallet whose password is never
 //     supplied stays v1, stays listed and still opens later;

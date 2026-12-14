@@ -24,7 +24,7 @@
 // WASM is instantiated from bytes embedded in the worker). WITHOUT it the
 // output must contain none of that: no monero/ module in any chunk
 // (vite.config.ts), no MONERO_MARKERS in the emitted JS, no worker files, and
-// the committed CSP byte for byte. Owner decision 2026-09-28: ON for every
+// the committed CSP byte for byte. Decision 2026-09-28: ON for every
 // package (`npm run build*` passes it); this script still verifies both ways.
 import { spawnSync } from 'node:child_process';
 import { cpSync, copyFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -43,12 +43,12 @@ const evm = process.argv.includes('--evm');
 const monero = process.argv.includes('--monero');
 // Where the output goes, which since 2026-08-27 is NO LONGER decided by --evm.
 // It used to be: a build without the engine was "the store build" and went to
-// dist/store/<target>. The owner's call that EVM ships to the store removed the
+// dist/store/<target>. The decision that EVM ships to the store removed the
 // thing those two directories were distinguishing, so the flag that picks the
 // directory is now the one that says what the build is FOR.
 //   --package  -> dist/store/<target>, the three packages that get uploaded
-//   (default)  -> dist/<target>, and dist/chrome is the directory the owner has
-//                 loaded in the browser
+//   (default)  -> dist/<target>, and dist/chrome is the directory loaded
+//                 in the browser
 const pkg = process.argv.includes('--package');
 
 // Strings that exist ONLY inside src/services/chain/evm/ (registry hosts, the
@@ -373,14 +373,14 @@ run(node, [tscBin, '--noEmit']);
 
 // WHERE A BUILD LANDS, and why the two kinds do not share a directory.
 //
-// `dist/<target>` is what a developer (and the owner) loads unpacked, and an
+// `dist/<target>` is what a developer (and the operator) loads unpacked, and an
 // unpacked extension's id is derived from its PATH: changing the directory
 // changes the id, which would orphan the wallet data already in that profile.
 // So dist/chrome must keep its name AND must always be the EVM build.
 //
 // Package builds go to dist/store/<target>, and they carry the EVM engine now
 // like every other build does. The separate directory is still worth keeping:
-// writing ANY build over dist/chrome mid-gate reloads the owner's extension
+// writing ANY build over dist/chrome mid-gate reloads the loaded extension
 // under it, and a build without the engine landing there used to make the EVM
 // chains vanish from the wallet (it happened repeatedly, 2026-08-25). The
 // refusal below is what keeps that impossible; the directory split is what
@@ -393,7 +393,7 @@ for (const target of targets) {
   console.log(`build ${target}${evm ? ' (EVM enabled)' : ''}${monero ? ' (Monero enabled)' : ''}...`);
   const relOut = outDirFor(target);
   // The guard, stated as a rule rather than a convention: a build with no EVM
-  // engine may never land in the directory the owner has loaded. The same for
+  // engine may never land in the directory loaded in the browser. The same for
   // Monero since 2026-09-28: it ships in every package, so a flagless build
   // landing there would make the Monero wallet vanish from the loaded
   // extension exactly as the EVM chains once did (2026-08-25).

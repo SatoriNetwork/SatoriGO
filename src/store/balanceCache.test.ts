@@ -1,6 +1,6 @@
 // The rule that stops a failed or partial balance read from blanking tokens
-// the wallet already knew about (owner, 2026-08-25: "not all the tokens that
-// were there always load, sometimes only the one main coin"), and the store
+// the wallet already knew about (2026-08-25: not all the tokens that were
+// there always loaded, sometimes only the one main coin), and the store
 // that keeps those rows across a popup close.
 
 import { beforeEach, describe, expect, it } from 'vitest';

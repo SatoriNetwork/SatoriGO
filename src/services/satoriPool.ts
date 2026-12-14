@@ -163,13 +163,36 @@ export async function fetchOpenPools(): Promise<PoolInfo[]> {
 
 // ---- pure UI helpers: sort / filter / paginate (unit-tested, no I/O) --------
 
+/** True when `address` is in the featured list. Matched by address only,
+ *  case-insensitively, never by alias: an alias is free text any pool can set. */
+export function isFeaturedPool(address: string, featured: readonly string[] = []): boolean {
+  if (featured.length === 0) return false;
+  const a = address.toLowerCase();
+  return featured.some((f) => f.toLowerCase() === a);
+}
+
 /**
- * Display sort: pools WITH a non-empty alias first, then unnamed pools —
- * commission ascending within each group. Pure + exported so both the UI and
- * unit tests share the exact same order (never sorted twice differently).
+ * Display sort. Featured pools that are present in `pools` come first, in the
+ * order of `featured`; a featured address with no matching pool is ignored.
+ * Every other pool follows in the regular order: pools WITH a non-empty alias
+ * first, then unnamed pools, commission ascending within each group. Pure +
+ * exported so both the UI and unit tests share the exact same order (never
+ * sorted twice differently).
  */
-export function sortPoolsForDisplay(pools: PoolInfo[]): PoolInfo[] {
+export function sortPoolsForDisplay(pools: PoolInfo[], featured: readonly string[] = []): PoolInfo[] {
+  const rank = new Map<string, number>();
+  featured.forEach((f, i) => {
+    const key = f.toLowerCase();
+    if (!rank.has(key)) rank.set(key, i);
+  });
   return [...pools].sort((a, b) => {
+    const aRank = rank.get(a.address.toLowerCase());
+    const bRank = rank.get(b.address.toLowerCase());
+    if (aRank !== undefined || bRank !== undefined) {
+      if (aRank === undefined) return 1;
+      if (bRank === undefined) return -1;
+      if (aRank !== bRank) return aRank - bRank;
+    }
     const aNamed = a.alias ? 0 : 1;
     const bNamed = b.alias ? 0 : 1;
     if (aNamed !== bNamed) return aNamed - bNamed;
@@ -208,16 +231,21 @@ export interface PoolsPage {
 export const POOLS_PER_PAGE = 10;
 
 /**
- * Sort (named-first, commission asc) + paginate a pool list. `page` is
- * 1-based and clamped into range, so an out-of-range page (e.g. stale after a
- * search narrows the list) never returns an empty page when a valid one
- * exists. Pure + exported for tests; the UI additionally calls `filterPools`
- * before this when a search query is active.
+ * Sort (featured first, then named-first, commission asc) + paginate a pool
+ * list. `page` is 1-based and clamped into range, so an out-of-range page (e.g.
+ * stale after a search narrows the list) never returns an empty page when a
+ * valid one exists. Pure + exported for tests; the UI additionally calls
+ * `filterPools` before this when a search query is active.
  */
-export function paginatePools(pools: PoolInfo[], page: number, pageSize: number = POOLS_PER_PAGE): PoolsPage {
-  // Sort (named-first, commission asc) THEN reuse the generic paginate helper so
-  // the page-clamp/slice logic lives in exactly one place (activityFeed.paginate).
-  return paginate(sortPoolsForDisplay(pools), page, pageSize);
+export function paginatePools(
+  pools: PoolInfo[],
+  page: number,
+  pageSize: number = POOLS_PER_PAGE,
+  featured: readonly string[] = [],
+): PoolsPage {
+  // Sort THEN reuse the generic paginate helper so the page-clamp/slice logic
+  // lives in exactly one place (activityFeed.paginate).
+  return paginate(sortPoolsForDisplay(pools, featured), page, pageSize);
 }
 
 /**

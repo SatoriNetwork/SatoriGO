@@ -6,7 +6,7 @@
  * The Satori GO gateway's Electrum bridge is a REQUIRED row: it reads as the
  * gateway, carries the same "Required" chip the EVM endpoint rows do, and has
  * no Remove button, because on Ravencoin it is the only server there is and on
- * Evrmore it is the only route to the owner's node. Servers the user adds are
+ * Evrmore it is the only route to our own node. Servers the user adds are
  * ordinary rows: still addable, still removable, still tried after it.
  *
  * services/gateway is mocked so the build defines look like a store build (they
@@ -184,7 +184,7 @@ describe('Settings > Network with the gateway Electrum bridge', () => {
   }, 30_000);
 
   it('Bitcoin lists the bridge as a Required row and KEEPS both public cipig fallbacks (1.4.0)', async () => {
-    // The owner's rule for every chain except Ravencoin: the bridge is
+    // The rule for every chain except Ravencoin: the bridge is
     // preferred and required, the public pool stays as the fallback, because a
     // gateway outage must never stop someone's Bitcoin.
     await state().importWallet(VECTOR_MNEMONIC, PW, 'BTC', 'bitcoin-mainnet');

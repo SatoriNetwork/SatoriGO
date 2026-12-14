@@ -1,10 +1,10 @@
-// taoHistory.ts is LOCAL ONLY (the owner's 2026-09-28 OVERRIDE, design §1: no
-// Taostats fetch in v1) and is a thin mapper over Set B's real
+// taoHistory.ts is LOCAL ONLY (the 2026-09-28 OVERRIDE, design §1: no
+// Taostats fetch in v1) and is a thin mapper over the real
 // services/chain/substrate/historyClient.ts (loadTaoHistory already owns
 // storage, normalization and the empty-on-failure contract) — see the file
 // header for why recordTaoSend/updateTaoSend are NOT reimplemented here.
 // loadTaoHistory/formatTao are mocked down to the shapes this file actually
-// uses so this test does not depend on Set B's real storage backend.
+// uses so this test does not depend on the real storage backend.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { TaoTransfer } from '../services/chain/substrate';

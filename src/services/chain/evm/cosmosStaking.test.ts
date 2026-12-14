@@ -49,7 +49,7 @@ const EPIX = evmChainByKey('epix');
 if (!EPIX?.staking) throw new Error('epix staking row missing from the registry');
 const CFG = EPIX.staking;
 
-/** The owner's funded account, and the validator used for every live probe. */
+/** The funded test account, and the validator used for every live probe. */
 const OWNER = '0x1Ed2c7D71FbEb281073343aC2d317433679D0153';
 const VALOPER = 'epixvaloper1qxt7awul3cyvgf2ku08k3n3nqn7lsqvsm7ryjw';
 const VALOPER_2 = 'epixvaloper1qjynz59x6c0y2l5cf7gtyl8arjpg0k0rejn0lk';
@@ -76,7 +76,7 @@ describe('1. selectors: every literal equals keccak of its canonical signature',
 });
 
 describe('2. bech32: one account, three envelopes', () => {
-  it('LIVE VECTOR: the owner 0x address derives to the epix1 address whose bank balance matched eth_getBalance exactly', () => {
+  it('LIVE VECTOR: the funded 0x address derives to the epix1 address whose bank balance matched eth_getBalance exactly', () => {
     // GET https://api.epix.zone/cosmos/bank/v1beta1/balances/epix1rmfv04clh6egzpengwkz6vt5xdne6q2nxxtg4x
     //   -> {"balances":[{"denom":"aepix","amount":"999998319999999947500"}]}
     // eth_getBalance(0x1Ed2...0153) -> 0x3635c3b5d2636632ec = 999998319999999947500
@@ -220,7 +220,7 @@ describe('4. decoders: the exact bytes the chain answered', () => {
     expect(result.sharesRaw).toBe(41944485374850759379098n * 10n ** 18n);
   });
 
-  it('LIVE VECTOR: an empty delegation (the owner had none) reads as zero of the bond denom, not as an error', () => {
+  it('LIVE VECTOR: an empty delegation (this account had none) reads as zero of the bond denom, not as an error', () => {
     // eth_call delegation(0x1Ed2..., 'epixvaloper1qxt7...') on 2026-08-24.
     const empty =
       '0x0000000000000000000000000000000000000000000000000000000000000000' +
@@ -725,7 +725,7 @@ describe('7. decodeStakingCall: reading a staking transaction back from its call
 // 8. decodeWithdrawnRewards: how much a CLAIM actually withdrew
 //
 // The calldata says which validator; only the RECEIPT says how much. Both
-// vectors below are the owner's OWN claims, read from the gateway indexer and
+// vectors below are real claims, read from the gateway indexer and
 // then from https://evmrpc.epix.zone with eth_getTransactionReceipt on
 // 2026-08-24, and pasted here verbatim.
 // ---------------------------------------------------------------------------
@@ -734,7 +734,7 @@ describe('7. decodeStakingCall: reading a staking transaction back from its call
  *  block 5293592, status 0x1. Its calldata named
  *  epixvaloper1lxn5tg46sude4e0y568mu6ek89ljqjz3m0he4x, whose 20 bytes ARE
  *  topics[2]; the amount is 0.0440086 EPIX, the scale of the pending rewards
- *  the owner reported. */
+ *  seen in the field. */
 const LIVE_CLAIM_LOG = Object.freeze({
   address: '0x0000000000000000000000000000000000000801',
   topics: [
@@ -776,7 +776,7 @@ describe('8. decodeWithdrawnRewards: the amount a claim withdrew, from its recei
     );
   });
 
-  it('LIVE VECTOR: the owner\'s real claim receipt decodes to 0.0440086 EPIX', () => {
+  it('LIVE VECTOR: a real claim receipt decodes to 0.0440086 EPIX', () => {
     expect(claim([LIVE_CLAIM_LOG])).toBe(LIVE_CLAIM_AMOUNT);
     // The validator in topics[2] is the one the transaction's own calldata
     // named: the same 20 bytes the bech32 operator address carries.

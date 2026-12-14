@@ -29,7 +29,7 @@ describe('stakingRowLabel', () => {
   });
 
   it("a claim shows the amount its RECEIPT reported, and points the arrow inwards", () => {
-    // The owner's real claim: 0.0440086 EPIX, read from the receipt's
+    // A real claim: 0.0440086 EPIX, read from the receipt's
     // WithdrawDelegatorReward event (store/evmHistory.ts fills this in).
     const claimed = label({ kind: 'claim', validator: VALOPER, amountBase: 44_008_664_215_885_200n });
     expect(claimed.title).toBe('Claimed rewards');

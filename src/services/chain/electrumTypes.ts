@@ -49,6 +49,14 @@ export interface ElectrumClient {
    *  time (Evrmore vs Ravencoin). Only the concrete wss client implements it; the
    *  in-memory test fakes omit it. Callers must use optional-call (`?.`). */
   setPoolChain?(chainId: string): void;
+  /** OPTIONAL: lift the reconnect backoff so the NEXT connect attempt runs at
+   *  once (a user action such as a manual refresh). The failure count is kept,
+   *  so a failure right after grows the delay instead of restarting it. */
+  retryNow?(): void;
+  /** OPTIONAL: close the socket now when no request is in flight, so a context
+   *  that has finished with a chain stops holding a connection to it. The next
+   *  request reconnects on demand. A no-op while a request is pending. */
+  releaseWhenIdle?(): void;
 }
 
 export type ElectrumClientFactory = () => ElectrumClient;

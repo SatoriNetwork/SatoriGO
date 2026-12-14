@@ -167,8 +167,8 @@ export class EvmIndexerError extends Error {
 
 /**
  * One page of history OLDER than everything served so far, from either family
- * (owner, live testing 2026-08-25: "there is no pagination in activities, I
- * checked for USDT on EVM BNB"). Native transactions and token transfers come
+ * (live testing 2026-08-25: no pagination in Activity, seen
+ * with USDT on EVM BNB). Native transactions and token transfers come
  * back together, because both families answer them in ONE round trip when they
  * are asked for together and the caller wants both on the same page.
  */

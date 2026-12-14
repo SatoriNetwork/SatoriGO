@@ -138,7 +138,7 @@ describe('LiveAppLock', () => {
     expect(screen.queryByTestId('live-lock-selected')).toBeNull();
     expect(screen.queryByTestId('live-lock-wallets')).toBeNull();
     expect(screen.queryByTestId('live-lock-change')).toBeNull();
-    // The line under the name is a tagline (owner, 2026-08-26), so it is shown
+    // The line under the name is a tagline (2026-08-26), so it is shown
     // whatever the wallet count is and says nothing about a wallet.
     expect(screen.getByTestId('live-app-lock-sub')).toHaveTextContent('The future is here');
   });

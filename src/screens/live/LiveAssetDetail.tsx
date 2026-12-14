@@ -429,8 +429,8 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
         )}
 
         {/* This asset's activity. PAGED, exactly like the main Activity tab
-            (owner, live testing 2026-08-25: "there is no pagination in
-            activities, I checked for USDT on EVM BNB" — this screen was the
+            (live testing 2026-08-25: no pagination in Activity,
+            seen with USDT on EVM BNB; this screen was the
             one that had none, and simply rendered every matching row in one
             unbroken scroll). Same page size, same controls, same "Load older"
             on the last page, because it is the same component. */}

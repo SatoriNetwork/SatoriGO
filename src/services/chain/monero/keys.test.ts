@@ -295,7 +295,7 @@ function keysHex(mnemonic: string, passphrase: string, scheme: Bip39MoneroScheme
 
 describe('constants', () => {
   it('ships the Cake Wallet (Exodus-style) scheme on coin type 128', () => {
-    // Owner decision 2026-09-28. Changing this after release makes every
+    // Decision 2026-09-28. Changing this after release makes every
     // user's Monero wallet open empty; this pin makes the change deliberate.
     expect(MONERO_BIP39_SCHEME).toBe('cake-exodus');
     expect(MONERO_COIN_TYPE).toBe(128);

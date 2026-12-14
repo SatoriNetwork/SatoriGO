@@ -41,6 +41,7 @@ import {
   BITCOINGOLD_MAINNET,
   BITCOIN_MAINNET,
   BITCOIN_BLAKE2B_MAINNET,
+  BLOCKZERO_MAINNET,
   EVRMORE_MAINNET,
   LITECOIN_MAINNET,
   RAVENCOIN_MAINNET,
@@ -264,6 +265,7 @@ const CHAINS: EvrmoreNetwork[] = [
   WOJAKCOIN_MAINNET,
   BITCOIN_MAINNET,
   BITCOIN_BLAKE2B_MAINNET,
+  BLOCKZERO_MAINNET,
 ];
 
 let seed: Uint8Array;
@@ -346,6 +348,8 @@ describe('A) seed import: derivation path matches the advertised address format'
     // address on both chains. Replay protection is in the signature, not the
     // address (see the BTCB2 block in chainParams and txBuilder.unified.test).
     'bitcoinblake2b-mainnet': { purpose: 84, coin: 0, prefix: 'bc1' },
+    // Block Zero: no registered coin type, so the wallet's own "BLOZ" value.
+    'blockzero-mainnet': { purpose: 84, coin: 1112297306, prefix: 'bz1q' },
   };
 
   for (const net of CHAINS) {

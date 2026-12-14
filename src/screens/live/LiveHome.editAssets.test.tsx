@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * The asset list's EDIT MODE (owner, 2026-08-25: an edit icon by the Assets
+ * The asset list's EDIT MODE (2026-08-25: an edit icon by the Assets
  * label; pressing it puts a drag handle and a tick on every token so the list
  * can be reordered and several tokens removed at once).
  *

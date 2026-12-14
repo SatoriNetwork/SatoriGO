@@ -19,7 +19,8 @@ import {
 import { networkFor, type EvrmoreNetwork } from '../../services/chain/chainParams';
 import { classifyPrivateKeyOrigin, wifVersionByte } from '../../services/chain/keys';
 import { isEvmChainTarget } from '../../store/evmChains';
-import { ChainPicker, CHAIN_OPTIONS, type ChainChoice } from './ChainPicker';
+import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
+import { NEB_TARGET } from '../../store/nebChain';
 
 type Step = 'choose' | 'create-form' | 'mnemonic' | 'import-form' | 'pk-form' | 'xmr-import-form';
 
@@ -451,7 +452,7 @@ function CreateForm({ onBack }: { onBack(): void }) {
   const addingWallet = useLiveStore((s) => s.addingWallet);
   const error = useLiveStore((s) => s.error);
   const [name, setName] = useState('');
-  const [network, setNetwork] = useState<ChainChoice>('mainnet');
+  const [network, setNetwork] = useState<PickerChainId>('mainnet');
   // Chains switched off in expert Settings are not offered for a new wallet.
   const hiddenChains = useLiveStore((s) => s.hiddenChains);
   // Empty in a build without the EVM engine, which drops the picker back to
@@ -942,7 +943,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
   const importWallet = useLiveStore((s) => s.importWallet);
   const addingWallet = useLiveStore((s) => s.addingWallet);
   const [name, setName] = useState('');
-  const [network, setNetwork] = useState<ChainChoice>('mainnet');
+  const [network, setNetwork] = useState<PickerChainId>('mainnet');
   // Chains switched off in expert Settings are not offered for a new wallet.
   const hiddenChains = useLiveStore((s) => s.hiddenChains);
   // Empty in a build without the EVM engine, which drops the picker back to
@@ -1108,9 +1109,13 @@ function ImportForm({ onBack }: { onBack(): void }) {
 
 function PkImportForm({ onBack }: { onBack(): void }) {
   const importPrivateKeyWallet = useLiveStore((s) => s.importPrivateKeyWallet);
+  const importNebKeyWallet = useLiveStore((s) => s.importNebKeyWallet);
   const addingWallet = useLiveStore((s) => s.addingWallet);
   const [name, setName] = useState('');
-  const [network, setNetwork] = useState<ChainChoice>('mainnet');
+  const [network, setNetwork] = useState<PickerChainId>('mainnet');
+  // NEB is the one row of this form whose key is not a secp256k1 key (64 hex,
+  // Ed25519): every UTXO/EVM path below is behind `!nebPicked`.
+  const nebPicked = network === NEB_TARGET;
   // Chains switched off in expert Settings are not offered for a new wallet.
   const hiddenChains = useLiveStore((s) => s.hiddenChains);
   // Empty in a build without the EVM engine, which drops the picker back to
@@ -1126,13 +1131,21 @@ function PkImportForm({ onBack }: { onBack(): void }) {
 
   // Recomputed as the user types or switches chain, so the warning is on screen
   // BEFORE they submit rather than arriving as a surprise at the last click.
-  const notice = useMemo(() => pkChainNotice(pk, network), [pk, network]);
+  const notice = useMemo(
+    () =>
+      nebPicked
+        ? pk.trim() && !/^[0-9a-fA-F]{64}$/.test(pk.trim())
+          ? { error: 'A NEB secret key is exactly 64 hexadecimal characters.' }
+          : {}
+        : pkChainNotice(pk, network as ChainChoice),
+    [pk, network, nebPicked],
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError('');
     if (!pk.trim()) {
-      setLocalError('Enter a private key (WIF or hex).');
+      setLocalError(nebPicked ? 'Enter a NEB secret key (64 hexadecimal characters).' : 'Enter a private key (WIF or hex).');
       return;
     }
     // Checked before the password fields: this is about the key they pasted, and
@@ -1156,9 +1169,17 @@ function PkImportForm({ onBack }: { onBack(): void }) {
     }
     setLoading(true);
     try {
-      await importPrivateKeyWallet(pk.trim(), noPassword ? '' : password, name, network);
+      if (nebPicked) await importNebKeyWallet(pk.trim(), noPassword ? '' : password, name);
+      else await importPrivateKeyWallet(pk.trim(), noPassword ? '' : password, name, network as ChainChoice);
     } catch (err) {
-      setLocalError(mapPkError(err instanceof Error ? err.message : 'Import failed'));
+      const msg = err instanceof Error ? err.message : 'Import failed';
+      setLocalError(
+        nebPicked
+          ? msg === 'already-added'
+            ? 'This NEB key is already in the wallet.'
+            : 'That is not a valid NEB secret key. Paste the 64 hexadecimal characters.'
+          : mapPkError(msg),
+      );
     }
     setLoading(false);
   };
@@ -1195,11 +1216,11 @@ function PkImportForm({ onBack }: { onBack(): void }) {
       />
 
       <div className="field" style={{ marginBottom: 13 }}>
-        <label>Private key (WIF or hex)</label>
+        <label>{nebPicked ? 'NEB secret key (64 hexadecimal characters)' : 'Private key (WIF or hex)'}</label>
         <div className="control" style={{ alignItems: 'flex-start', padding: '10px 12px' }}>
           <textarea
             rows={3}
-            placeholder="Kx... / L... / 5... or 64-char hex"
+            placeholder={nebPicked ? '64-char hex' : 'Kx... / L... / 5... or 64-char hex'}
             value={pk}
             onChange={(e) => setPk(e.target.value)}
             data-testid="live-pk-input"
@@ -1307,7 +1328,7 @@ export function LiveOnboarding() {
   // The arrival class is dropped the moment its animation finishes: keeping it
   // would keep the mark composited as a GPU texture rasterised at CSS size,
   // which Windows display scaling then stretches into standing pixelation
-  // (owner, lock screen, 2026-08-25). Plain DOM after arrival = native-DPI crisp.
+  // (lock screen, 2026-08-25). Plain DOM after arrival = native-DPI crisp.
   const [markArrived, setMarkArrived] = useState(false);
   const markProps = {
     className: markArrived ? 'welcome-mark' : 'welcome-mark welcome-mark-arrive',

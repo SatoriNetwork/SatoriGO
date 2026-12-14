@@ -3,7 +3,7 @@
 // digest at `GET <gateway>/tao/<set>/runtime` (the Bittensor engine design
 // notes §5.1, §7).
 //
-// There is no history route: owner decision 2026-09-28, no Taostats in v1.
+// There is no history route: decision 2026-09-28, no Taostats in v1.
 // Activity is the sends this wallet recorded itself (historyClient.ts).
 //
 // Rules, the same ones monero/rpc.ts and evm/rpc.ts state for their traffic:
@@ -345,7 +345,7 @@ export function defaultTaoRpc(nodeSet: string = TAO_DEFAULT_NODE_SET, opts: TaoR
 }
 
 /**
- * The gateway's `/runtime` JSON (§7.2) to a typed digest: Set A's strict
+ * The gateway's `/runtime` JSON (§7.2) to a typed digest: the strict
  * profile parser (profile.ts parseTaoRuntimeProfile; it refuses an extrinsic
  * version other than 4 or a balance other than u64 outright) plus where the
  * digest came from. Any shape problem is a `TaoRpcError('format')`, which the

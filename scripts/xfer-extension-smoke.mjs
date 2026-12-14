@@ -48,6 +48,7 @@ try {
 
   const option = byId('live-import-chain-xfer-mainnet');
   check((await option.count()) === 1, 'the import chain picker offers X Coin');
+  await byId('toggle-live-import-chain').click({ timeout: 10_000 });
   await option.scrollIntoViewIfNeeded();
   await option.click();
   await page.screenshot({ path: path.join(shotsDir, 'xfer-import-picker.png') });

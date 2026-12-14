@@ -1,12 +1,12 @@
 // Where the Monero wallet runs (the Monero engine design notes §6.3 and §6.4).
 //
-// THE ONE FILE THAT DECIDES IT. v1 (owner decision, 2026-09-28): a dedicated
+// THE ONE FILE THAT DECIDES IT. v1 (decision, 2026-09-28): a dedicated
 // Worker spawned by the UI page (popup, side panel or full-page tab), alive
 // only while that page is open and the wallet is unlocked. The private view
 // key, and the spend key for the life of the open wallet, live in that
 // worker's WASM heap and nowhere else: never the background service worker,
 // never an offscreen document, never a content script (AGENTS.md golden rule
-// 4). If the owner later chooses an offscreen document (scans with the popup
+// 4). If an offscreen document is later chosen (scans with the popup
 // closed, needs the `offscreen` permission), this file is where that switch
 // goes; scanner.ts only ever asks for "a worker".
 //

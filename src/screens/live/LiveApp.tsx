@@ -27,6 +27,8 @@ import { LiveSendZcash } from './LiveSendZcash';
 import { LiveReceiveZcash } from './LiveReceiveZcash';
 import { LiveSendTao } from './LiveSendTao';
 import { LiveReceiveTao } from './LiveReceiveTao';
+import { LiveSendNeb } from './LiveSendNeb';
+import { LiveReceiveNeb } from './LiveReceiveNeb';
 import { NavProvider, type HomeTab, type NavSection } from './LiveNav';
 
 // THE MONERO SCREENS ARE LAZY, AND ONLY BEHIND THE FLAG. LiveSendMonero (via
@@ -256,7 +258,7 @@ export function LiveApp() {
   // purpose (the app-password design notes §12).
   //
   // This user has a wallet whose seed is at rest under an EMPTY passphrase and
-  // no app password to protect it with. The owner's decision is that this must
+  // no app password to protect it with. The decision is that this must
   // stop being a state the wallet can be opened in, so the screen REPLACES the
   // whole app: there is no wallet behind it, no nav, no switcher, no settings,
   // and no branch below can render while the phase holds. It is entered only by
@@ -316,6 +318,7 @@ export function LiveApp() {
   const isMoneroActive = activeFamilyNow === 'monero';
   const isZcashActive = activeFamilyNow === 'zcash';
   const isTaoActive = activeFamilyNow === 'substrate';
+  const isNebActive = activeFamilyNow === 'neb';
 
   if (subView.name === 'receive') {
     const asset = subView.asset;
@@ -329,6 +332,7 @@ export function LiveApp() {
     }
     if (isZcashActive) return wrap(<LiveReceiveZcash onBack={onBack} />);
     if (isTaoActive) return wrap(<LiveReceiveTao onBack={onBack} />);
+    if (isNebActive) return wrap(<LiveReceiveNeb onBack={onBack} />);
     return wrap(<LiveReceive initialAsset={asset} onBack={onBack} />);
   }
 
@@ -345,6 +349,7 @@ export function LiveApp() {
     }
     if (isZcashActive) return wrap(<LiveSendZcash onBack={onBack} onDone={onDone} />);
     if (isTaoActive) return wrap(<LiveSendTao onBack={onBack} onDone={onDone} />);
+    if (isNebActive) return wrap(<LiveSendNeb onBack={onBack} onDone={onDone} />);
     const SendScreen = activeFamilyNow === 'evm' ? LiveSendEvm : LiveSend;
     return wrap(<SendScreen asset={asset} onBack={onBack} onDone={onDone} />);
   }

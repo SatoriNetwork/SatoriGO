@@ -1,10 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * LiveReceiveMonero against a MOCKED store: the real liveStore.ts does not
- * carry a `monero` slice yet (Set D's wiring lands separately, §15), so this
- * test stands in a minimal fake with exactly the shape the Set D surface
- * promises (`monero: { chain, host, balance, sync, error }`) and a fake
+ * LiveReceiveMonero against a MOCKED store: this test
+ * stands in a minimal fake with exactly the shape the screen reads from the
+ * liveStore `monero` slice (`monero: { chain, host, balance, sync, error }`) and a fake
  * MoneroWalletHost, rather than pulling in the whole real store.
  */
 

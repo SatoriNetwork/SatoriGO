@@ -17,6 +17,7 @@ import { AlertTriangle, ArrowDown, ArrowDownUp, ChevronDown, ChevronLeft, Info, 
 import { TokenIcon } from '../../components/BrandLogo';
 import { Button } from '../../components/Button';
 import { PasswordField, TextField } from '../../components/TextField';
+import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { formatAmount, formatListAmount, parseAmount } from '../../services/chain/amounts';
 import { displaySymbol } from '../../services/displaySymbol';
 import { formatFiatValue } from '../../services/fiat';
@@ -234,6 +235,11 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
 
   const isPasswordless = wallets.find((w) => w.id === activeWalletId)?.passwordless ?? false;
   const requirePassword = requirePasswordToSend && !isPasswordless;
+  // With "Require password to send" on, the confirm step also asks for the
+  // "I understand" tick before its button works. Off, the review itself is the
+  // confirmation: a plain notice stands where the tick was, and pressing the
+  // button arms the broadcast gate for that one attempt.
+  const askConfirmTick = requirePasswordToSend;
 
   const resetReview = () => {
     setArmed(false);
@@ -553,10 +559,14 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
                 </span>
               </label>
             )}
-            <label className="swap-tick">
-              <input type="checkbox" checked={armed} onChange={(e) => setArmed(e.target.checked)} data-testid="live-swap-arm" />
-              <span>I understand this sends a real transaction on {chain.displayName} and cannot be undone.</span>
-            </label>
+            {askConfirmTick ? (
+              <label className="swap-tick">
+                <input type="checkbox" checked={armed} onChange={(e) => setArmed(e.target.checked)} data-testid="live-swap-arm" />
+                <span>I understand this sends a real transaction on {chain.displayName} and cannot be undone.</span>
+              </label>
+            ) : (
+              <SendFinalNotice>This sends a real transaction on {chain.displayName} and cannot be undone.</SendFinalNotice>
+            )}
           </div>
 
           {requirePassword && (
@@ -592,7 +602,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
             <Button variant="secondary" onClick={backFromReview}>Back</Button>
             <Button
               block
-              disabled={!armed || blocked || (needsAck && !ackImpact)}
+              disabled={(askConfirmTick && !armed) || blocked || (needsAck && !ackImpact)}
               loading={confirming}
               onClick={() => void handleConfirm()}
               data-testid="live-swap-confirm"

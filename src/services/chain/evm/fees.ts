@@ -469,8 +469,8 @@ function perGasOf(fee: EvmFee): bigint {
  * the noise of the L1 base fee moving before inclusion, and the largest fields
  * make the single figure an upper bound for the others (never an
  * understatement). It was one call per level until the public Base RPC
- * answered the three-call batch with "-32016 over rate limit" on the owner's
- * first real send: two round trips of one and one call each is what a public
+ * answered the three-call batch with "-32016 over rate limit" on a first
+ * real send: two round trips of one and one call each is what a public
  * endpoint tolerates.
  */
 async function readL1DataFees(

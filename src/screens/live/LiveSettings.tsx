@@ -67,9 +67,10 @@ import {
 } from '../../services/storageStats';
 import { lastCacheWriteError, lastHistoryFetchError } from '../../services/chain/txCache';
 import { networkFor } from '../../services/chain/chainParams';
-import { MONERO_NETWORK, ZCASH_NETWORK, TAO_NETWORK } from '../../services/chain/engine';
+import { MONERO_NETWORK, ZCASH_NETWORK, TAO_NETWORK, NEB_NETWORK } from '../../services/chain/engine';
 import { ZCASH_CHAIN } from '../../store/zcashChain';
 import { TAO_CHAIN } from '../../store/taoChain';
+import { NEB_CHAIN } from '../../store/nebChain';
 import { isGatewayElectrumUrl } from '../../services/chain/network';
 import { CHAIN_OPTIONS } from './ChainPicker';
 import {
@@ -449,6 +450,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const removeWallet = useLiveStore((s) => s.removeWallet);
   const revealMnemonic = useLiveStore((s) => s.revealMnemonic);
   const revealPrivateKey = useLiveStore((s) => s.revealPrivateKey);
+  const revealNebSecret = useLiveStore((s) => s.revealNebSecret);
   const addresses = useLiveStore((s) => s.addresses);
   const addressScan = useLiveStore((s) => s.addressScan);
   const scanForUsedAddresses = useLiveStore((s) => s.scanForUsedAddresses);
@@ -827,12 +829,18 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   // reveal is the ordinary recovery-phrase reveal (the phrase IS their secret).
   const isZcashWallet = activeWallet?.family === 'zcash';
   const isTaoWallet = activeWallet?.family === 'substrate';
-  const isEngineWallet = isMoneroWallet || isZcashWallet || isTaoWallet;
+  // A NEB wallet (every build): one address, the gateway's own node, and a
+  // secret key that CAN be exported (64 hex, what the NEB project's own
+  // wallet imports), from a phrase sibling and from an imported key alike.
+  const isNebWallet = activeWallet?.family === 'neb';
+  const isEngineWallet = isMoneroWallet || isZcashWallet || isTaoWallet || isNebWallet;
   const engineChainRow = isZcashWallet
     ? { target: ZCASH_NETWORK, route: 'zec', displayName: ZCASH_CHAIN.displayName, nodeSet: ZCASH_CHAIN.defaultNodeSet, nodeSets: ZCASH_CHAIN.nodeSets, coinType: 133, path: "m/44'/133'/0'/0/0", note: 'Zcash has no Electrum servers. Balances, history and sends go through the Satori GO gateway to a lightwalletd node set, which cannot be edited here.' }
     : isTaoWallet
       ? { target: TAO_NETWORK, route: 'tao', displayName: TAO_CHAIN.displayName, nodeSet: TAO_CHAIN.defaultNodeSet, nodeSets: TAO_CHAIN.nodeSets, coinType: null, path: 'root account (no path)', note: 'Bittensor has no Electrum servers. Balances and sends go through the Satori GO gateway to a subtensor node set, which cannot be edited here.' }
-      : null;
+      : isNebWallet
+        ? { target: NEB_NETWORK, route: 'neb', displayName: NEB_CHAIN.displayName, nodeSet: NEB_CHAIN.defaultNodeSet, nodeSets: NEB_CHAIN.nodeSets, coinType: 5129538, path: isPkWallet ? 'imported key (no path)' : "m/44'/5129538'/0'/0'/0'", note: 'NEB has no Electrum servers. Balances, history and sends go through the Satori GO gateway to a NEB node, which cannot be edited here.' }
+        : null;
 
   const handleChangePassword = async () => {
     setPwError('');
@@ -923,7 +931,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         <RevealSecretModal
           kind={revealKind}
           noPassword={isPasswordless}
-          reveal={(pw) => (revealKind === 'seed' ? revealMnemonic(pw) : revealPrivateKey(pw))}
+          reveal={(pw) => (revealKind === 'seed' ? revealMnemonic(pw) : isNebWallet ? revealNebSecret(pw) : revealPrivateKey(pw))}
           onClose={() => setRevealKind(null)}
           notes={
             <>
@@ -941,6 +949,16 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               {revealKind === 'seed' && isEvmSeedAccount(activeWallet) && (
                 <p className="text-dim" style={{ fontSize: 12, margin: '0 0 10px', lineHeight: 1.5 }}>
                   These words restore every account of this wallet (Account 1, 2, ...).
+                </p>
+              )}
+              {revealKind === 'key' && isNebWallet && (
+                <p
+                  className="text-dim"
+                  style={{ fontSize: 12, margin: '0 0 10px', lineHeight: 1.5 }}
+                  data-testid="live-reveal-neb-key-note"
+                >
+                  The NEB secret key of this address: 64 characters, the form the NEB project&apos;s own wallet imports.
+                  Anyone who has it can spend from this address.
                 </p>
               )}
             </>
@@ -1105,7 +1123,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       // A Zcash wallet shows ONE address (its fourteen other watch addresses
       // are read, never offered, the Zcash engine design notes §6.2) and a
       // Bittensor wallet is one account: neither has a derive or scan control.
-      if (id === 'addresses' && (isZcashWallet || isTaoWallet)) return false;
+      if (id === 'addresses' && (isZcashWallet || isTaoWallet || isNebWallet)) return false;
       return id === 'addressBook' || settingsMode === 'expert' || !EXPERT_ONLY.has(id as SettingsSection);
     };
 
@@ -1331,11 +1349,13 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         </p>
       )}
 
-      {section === 'addresses' && (isZcashWallet || isTaoWallet) && (
+      {section === 'addresses' && (isZcashWallet || isTaoWallet || isNebWallet) && (
         <p className="text-faint" data-testid="live-addresses-engine" style={{ fontSize: 11, margin: '0 2px 4px', lineHeight: 1.5 }}>
           {isZcashWallet
             ? 'A Zcash wallet shows one transparent address. Payments to it are public, like Bitcoin.'
-            : 'A Bittensor wallet is one account with one address.'}
+            : isNebWallet
+              ? 'A NEB wallet is one account with one address. Change from a payment returns to it.'
+              : 'A Bittensor wallet is one account with one address.'}
         </p>
       )}
 
@@ -1518,7 +1538,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               These words restore every account of this wallet (Account 1, 2, ...).
             </p>
           )}
-          {isPkWallet && (
+          {isPkWallet && !isNebWallet && (
             <p className="text-faint" style={{ fontSize: 11, margin: '0 2px 10px', lineHeight: 1.5 }}>
               This is a Satori (single-key) wallet. It has a private key but no recovery phrase.
             </p>
@@ -1530,16 +1550,16 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               when sending" when it moved to the app password), and the send path
               is `requirePasswordToSend && !exempt`. Two switches asking the same
               question in two places read as a duplicate and hide that the
-              general one simply does not apply here (owner, 2026-08-26), so the
+              general one simply does not apply here (2026-08-26), so the
               exemption is stated on the row it overrides, next to the setting it
               overrides, rather than only in the wallet's own card. */}
           <div className="list-row">
             <span className="row-main">
               <span className="row-title">Require password to send</span>
               <span className="row-desc">
-                {sendPasswordExempt
-                  ? `On for your other wallets. ${activeWallet?.name ?? 'This wallet'} is set to send with nothing typed, so this does not apply to it.`
-                  : 'Ask for your password before every broadcast.'}
+                {sendPasswordExempt && requirePasswordToSend
+                  ? `On for your other wallets. ${activeWallet?.name ?? 'This wallet'} is set to send with nothing typed, so it asks only for the confirmation tick.`
+                  : 'Ask for your password and a confirmation tick before every send.'}
               </span>
             </span>
             <Toggle
@@ -2109,9 +2129,9 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           {/* An EVM chain has no Electrum pool: everything it reads goes through
               the Satori GO gateway (one host, the provider key stays on the
               server). That endpoint is shown, never edited: removing it would
-              leave the chain with nothing to talk to. (Owner, 2026-08-20: "Epix
-              has no Electrum server, it has our gateway, and that must not be
-              editable".) */}
+              leave the chain with nothing to talk to. (Requirement, 2026-08-20: Epix
+              has no Electrum server, it has our gateway, and that endpoint must not
+              be editable.) */}
           <p
             className="text-faint"
             data-testid="live-network-chain-caption"
@@ -2347,7 +2367,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               // The Satori GO gateway bridge. Shown as the gateway and marked
               // Required, exactly like the EVM endpoint rows above: on
               // Ravencoin it is the only server there is, and on Evrmore it is
-              // the only way to the owner's node, so it has no Remove button.
+              // the only way to our own node, so it has no Remove button.
               // Servers the user adds are ordinary rows and stay removable.
               const isBridge = isGatewayElectrumUrl(url);
               const dotColor =
@@ -2696,6 +2716,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             [
               { target: ZCASH_NETWORK, family: 'zcash', displayName: ZCASH_CHAIN.displayName, ticker: ZCASH_CHAIN.nativeTicker },
               { target: TAO_NETWORK, family: 'substrate', displayName: TAO_CHAIN.displayName, ticker: TAO_CHAIN.nativeTicker },
+              { target: NEB_NETWORK, family: 'neb', displayName: NEB_CHAIN.displayName, ticker: NEB_CHAIN.nativeTicker },
             ] as const
           ).map((row) => {
             const blocked = chainHideBlockedReason(row.target, activeChainTarget());
@@ -2947,6 +2968,10 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               <span className="row-desc" data-testid="live-diag-coin-type">
                 {isMoneroWallet && moneroWordsImport ? (
                   'Imported from 25 Monero words. The words are the spend key; nothing is derived from a phrase.'
+                ) : isNebWallet ? (
+                  isPkWallet
+                    ? 'Imported from a NEB secret key. Nothing is derived from a phrase.'
+                    : 'SLIP-0010 Ed25519 from the recovery phrase, coin type 5129538. Satori GO own derivation: the NEB project wallet has no recovery phrase.'
                 ) : isTaoWallet ? (
                   // The Bittensor account is the phrase's root: sr25519 from
                   // the phrase's entropy, no SLIP-44 path, as btcli derives it.

@@ -1,5 +1,5 @@
 // Bittensor as the STORE and the UI see it (the Bittensor engine design,
-// docs/design/bittensor-engine.md §8/§15 Set C).
+// docs/design/bittensor-engine.md §8/§15).
 //
 // Exactly one row, mirroring moneroChains.ts in shape: Bittensor has no
 // second/third Substrate-family chain in this wallet yet (§8: "A second
@@ -13,7 +13,7 @@
 //
 // Chain id for the switcher/picker: Bittensor gets ONE fixed target string,
 // 'tao:mainnet' (engine.ts's TAO_NETWORK, duplicated here as a literal so this
-// file needs no import from Set D — the two are asserted equal in tests on
+// file needs no import from engine.ts — the two are asserted equal in tests on
 // both sides, the same discipline moneroChains.ts uses for MONERO_TARGET).
 
 /** The chain id used everywhere a Bittensor row is addressed: the switcher,
@@ -32,8 +32,8 @@ export function isTaoChainTarget(id: string | null | undefined): id is TaoChainT
  *  friends) reads. Deliberately its own shape rather than EvmChainInfo or
  *  MoneroChainInfo (design §11: "A second Substrate chain would add a
  *  profile, not an engine" — this row names the FAMILY's one chain, not the
- *  family's mechanics, which live in services/chain/substrate/tao.ts,
- *  Set A). Field names and literal types match §15 Set C exactly. */
+ *  family's mechanics, which live in services/chain/substrate/tao.ts).
+ *  Field names and literal types match §15 exactly. */
 export interface TaoChainInfo {
   key: 'bittensor';
   displayName: 'Bittensor';
@@ -44,13 +44,13 @@ export interface TaoChainInfo {
   /** '{txid}' replaced with the extrinsic hash. Candidate from design §6,
    *  NOT YET independently confirmed to resolve a real extrinsic page (the
    *  page is a client-rendered SPA; a plain fetch answers 200 for any path,
-   *  proving nothing). Design §12.3 step 4 defers the final check to the
-   *  owner's funded send ("the explorer link resolves — this settles the URL
+   *  proving nothing). Design §12.3 step 4 defers the final check
+   *  to a funded send ("the explorer link resolves — this settles the URL
    *  question of §6"); until then this is the documented candidate, with the
    *  account-page fallback (explorerAccountUrl) always usable regardless. */
   explorerTxUrl: string;
   /** '{address}' replaced with the SS58 address. This is the v1 "history"
-   *  surface per the owner's 2026-09-28 OVERRIDE (design §1): no Taostats
+   *  surface per the 2026-09-28 OVERRIDE (design §1): no Taostats
    *  fetch in the wallet, only local sends plus this per-address link to
    *  taostats.io for full history. */
   explorerAccountUrl: string;
@@ -60,7 +60,7 @@ export interface TaoChainInfo {
   defaultNodeSet: string;
   /** Never a thin/new-chain caution banner: Bittensor itself is not new. */
   young: false;
-  /** The "New" chip in the switcher. Cleared 2026-11-13 (owner): the chip
+  /** The "New" chip in the switcher. Cleared 2026-11-13: the chip
    *  marks the newest chain only. */
   recentlyAdded: boolean;
 }
@@ -102,9 +102,9 @@ export function taoExplorerTxUrl(hash: string): string {
 }
 
 /** Explorer link for an SS58 address: the "Full history on taostats.io" link
- *  the owner's OVERRIDE asks for on Activity (design §1), and used on the
- *  Receive screen here since this Set does not own any chain-agnostic
- *  Activity screen to wire it into directly (see the Set C report). */
+ *  the OVERRIDE asks for on Activity (design §1), and used on the
+ *  Receive screen, since there is no chain-agnostic Activity screen to wire
+ *  it into directly. */
 export function taoExplorerAccountUrl(address: string): string {
   return TAO_CHAIN.explorerAccountUrl.replace('{address}', address);
 }

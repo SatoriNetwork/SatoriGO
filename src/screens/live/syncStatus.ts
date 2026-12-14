@@ -66,7 +66,7 @@ export interface SyncStatus {
  *      the initial-load flags have all cleared.
  *   3. loadingRefresh / syncing !== 'idle' / no network yet -> "Syncing…"
  *   4. connected + idle + lastSyncAt set   -> green LED, "Synced" (the
- *      "fully synced" signal the owner asked for)
+ *      "fully synced" signal)
  *   5. connected + idle + lastSyncAt null  -> "Syncing…" (right after unlock,
  *      before the first background sync has completed this session)
  * Pure + exported so this can be unit-tested without mounting the screen.

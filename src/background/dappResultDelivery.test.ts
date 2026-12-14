@@ -430,7 +430,7 @@ describe('a parked request that never got an answer', () => {
   });
 
   it('when the approval is GONE (wallet closed without deciding), rejects the old request to its tab and lets the new one through', async () => {
-    // The owner's case: sign requested, wallet window closed, sign requested
+    // The case: sign requested, wallet window closed, sign requested
     // again -> used to be approval-already-open ("Could not reach the wallet").
     wallets('w-1');
     localData.set(APPROVALS, [{ origin: ORIGIN, walletId: 'w-1' }]);

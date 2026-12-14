@@ -4,7 +4,7 @@
 // and LiveSendEvm.tsx and were missing from the Monero send entirely; one
 // component set is what keeps a Monero send feeling like every other send.
 //
-// CHAIN SCOPING IS THE CALLER'S JOB (the owner's rule): the screen hands in
+// CHAIN SCOPING IS THE CALLER'S JOB (the rule): the screen hands in
 // wallets and contacts it has already filtered to the active chain
 // (walletsOnChain, isSpendableAddress / isValidMoneroAddress / the EVM check).
 // These components only draw what they are given and fill the recipient.

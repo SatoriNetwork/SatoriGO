@@ -1,14 +1,14 @@
-// The Monero send path (§15 Set C): plan, then broadcast. Mirrors evmSend.ts's
+// The Monero send path (§15): plan, then broadcast. Mirrors evmSend.ts's
 // shape (one builder every caller goes through, gate -> sign -> relay in
 // broadcast) but everything money-shaped — decoy selection, the real fee,
 // signing — happens inside monero-ts/wallet2 through the open MoneroWalletHost
-// (Set B), never here. This file's job is the same as evmSend.ts's: turn
+// (scanner.ts), never here. This file's job is the same as evmSend.ts's: turn
 // screen-shaped text into a call the host understands, and turn the host's
 // answer into a plan the review screen can only display, never re-derive.
 //
 // UNLIKE evmSend.ts, there is no provider/from argument: there is exactly ONE
 // open Monero wallet per page (§6.3), held in the liveStore `monero` slice
-// (Set D surface), and both functions here read it from there rather than
+// and both functions here read it from there rather than
 // taking it as a parameter — the send screen never touches a MoneroWalletHost
 // directly.
 
@@ -134,8 +134,9 @@ export async function buildMoneroSendPlan(input: MoneroSendInput): Promise<Moner
 
 /**
  * Relay an already-built plan. No arming/caps logic lives here (unlike EVM's
- * broadcastEvmPlan): the mainnet arming gate is the screen's own checkbox +
- * password step (§10, same discipline as every other Send screen), and there
+ * broadcastEvmPlan): the mainnet gate is the screen's own confirm step (its
+ * review, plus the checkbox and password when "Require password to send" is
+ * on; §10, same discipline as every other Send screen), and there
  * is no fee market to re-check at the moment of broadcast — the fee is fixed
  * the moment createTx ran, above.
  */

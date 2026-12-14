@@ -1,6 +1,6 @@
 // The Activity list's paging controls, in ONE place so the two surfaces that
-// show transactions cannot drift apart (owner, live testing 2026-08-25: "there
-// is no pagination in activities, I checked for USDT on EVM BNB" — the main
+// show transactions cannot drift apart (live testing 2026-08-25: no
+// pagination in Activity, seen with USDT on EVM BNB; the main
 // Activity tab had prev/next, the per-asset list on the token's own screen had
 // nothing at all and simply rendered every matching row).
 //

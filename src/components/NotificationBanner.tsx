@@ -36,8 +36,8 @@
 // invariant is that the user can always get back to their balance, whatever the
 // feed says. A dismissible notice keeps its X and needs no collapse control.
 //
-// GEOMETRY (owner, live, 2026-08-25: "the dots sit in different places as it
-// rotates"). Notices are not the same size: bodies wrap to different numbers of
+// GEOMETRY (seen live, 2026-08-25: the dots sat in different places as it
+// rotated). Notices are not the same size: bodies wrap to different numbers of
 // lines and only some carry a picture, so a banner sized to whichever notice is
 // on screen changed height every 3 seconds and dragged the indicator with it.
 // The fix is that the banner is sized to the TALLEST notice in the set, always:
@@ -99,7 +99,7 @@ export const NOTIF_ROTATE_MS = 3_000;
 export const NOTIF_ATTRIBUTION = 'Message from Satori Network';
 
 /** The one thing no message from anyone will ever legitimately ask for. Fixed
- *  here too, and shown under every notice: the owner cannot edit it away, so a
+ *  here too, and shown under every notice: the operator cannot edit it away, so a
  *  notice asking for a recovery phrase argues with the line below it. */
 export const NOTIF_SAFETY_LINE = 'Satori GO will never ask for your recovery phrase.';
 

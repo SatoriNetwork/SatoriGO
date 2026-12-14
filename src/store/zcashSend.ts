@@ -1,8 +1,8 @@
-// The Zcash send path (docs/design/zcash-engine.md §4, §6.5, §15 Set C): plan,
+// The Zcash send path (docs/design/zcash-engine.md §4, §6.5, §15): plan,
 // then broadcast. Mirrors moneroSend.ts's shape (validate -> build -> review;
 // broadcast is a separate step the arming UI gates) but everything
 // money-shaped happens in pure TS here rather than inside a worker: input
-// selection, ZIP-317 fee, ZIP-244 signing all run inside Set A's
+// selection, ZIP-317 fee, ZIP-244 signing all run inside
 // `buildZcashTx` (services/chain/zcash/builder.ts), and this file's job is
 // the same as moneroSend.ts's — turn screen-shaped text into that call, and
 // turn its answer into a plan the review screen only displays, never
@@ -11,7 +11,7 @@
 // UNLIKE moneroSend.ts, there is no open host holding a live key: Zcash keys
 // exist only for the moment a send is built (§9), read fresh via
 // `zcashKeysOfActive()` — the store's thin wrapper around
-// LiveWalletService.zcashKeysOfActive() (Set D's liveWallet.ts contract,
+// LiveWalletService.zcashKeysOfActive() (liveWallet.ts contract,
 // §15), mirroring the `restoreHeight` / `moneroNodeSet` mirroring pattern
 // WalletSummary already uses for Monero: this file never imports
 // liveWallet.ts or the service singleton directly, only the store action.
@@ -37,7 +37,7 @@ import { zeroZcashKeys, type ZcashKeys } from '../services/chain/zcash/keys';
 export interface ZcashSendInput {
   to: string;
   /** As typed. Ignored when `sweep` is true, same convention as Monero's
-   *  send input (Set B nothing to parse for a sweep of every spendable UTXO). */
+   *  send input (nothing to parse for a sweep of every spendable UTXO). */
   amount: string;
   sweep: boolean;
 }
@@ -98,7 +98,7 @@ function activeChain() {
 /**
  * Build a plan: validate the recipient (§3.2, refusing §3.3's shapes with
  * their exact message) and the amount, then sign a real transaction through
- * Set A's builder against the live snapshot already in the store (branch id
+ * buildZcashTx against the live snapshot already in the store (branch id
  * and tip come from nowhere else — see docs/design/zcash-engine.md §4.1: a
  * hardcoded branch id must never exist). Throws ZcashSendError for
  * everything a caller must show inline.
@@ -109,7 +109,7 @@ export async function buildZcashSendPlan(input: ZcashSendInput): Promise<ZcashSe
     throw new ZcashSendError('invalid-address', 'Recipient address is required.');
   }
   try {
-    // decodeZcashAddress (Set A, address.ts) throws ZcashAddressError with the
+    // decodeZcashAddress (address.ts) throws ZcashAddressError with the
     // exact §3.3 user-facing wording already on `.message` for every refusal
     // shape (shielded, unified, testnet, checksum, format) — isValidZcashRecipient
     // is exactly "this does not throw", so decoding directly here gets both

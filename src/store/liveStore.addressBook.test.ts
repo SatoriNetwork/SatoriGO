@@ -1,4 +1,4 @@
-// The address book is CHAIN-SCOPED (the owner's rule for every recipient
+// The address book is CHAIN-SCOPED (the rule for every recipient
 // picker): a contact is valid only for the chain that is active when it is
 // saved. The regressions this guards, both found by the 1.4.3 audit:
 //   - a bc1q... (Bitcoin) address was saved as an "Evrmore" contact, because

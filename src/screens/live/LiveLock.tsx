@@ -44,7 +44,7 @@ export function LiveLock(_props: LiveLockProps) {
   // The arrival class is dropped the moment its animation finishes: keeping it
   // would keep the mark composited as a GPU texture rasterised at CSS size,
   // which Windows display scaling then stretches into standing pixelation
-  // (owner, lock screen, 2026-08-25). Plain DOM after arrival = native-DPI crisp.
+  // (lock screen, 2026-08-25). Plain DOM after arrival = native-DPI crisp.
   const [markArrived, setMarkArrived] = useState(false);
   const markProps = {
     className: markArrived ? 'welcome-mark' : 'welcome-mark welcome-mark-arrive',
@@ -199,7 +199,7 @@ export function LiveLock(_props: LiveLockProps) {
 
   /** The quiet SECOND line of a list row: chain, address, and which password
    *  opens it. These used to be chips on the name's own line and were crowding
-   *  the name out (owner, 2026-11-11); the words are unchanged, only quieter. */
+   *  the name out (2026-11-11); the words are unchanged, only quieter. */
   const rowSub = (
     w: { address?: string; passwordless?: boolean; noSendPassword?: boolean; appProtected?: boolean },
     chain: string,
@@ -455,7 +455,7 @@ export function LiveLock(_props: LiveLockProps) {
   if (view === 'wallets') {
     return (
       <div className="app-frame screen-enter" data-testid="live-lock">
-      {/* Which build this is, readable before unlocking (owner, 2026-11-11). */}
+      {/* Which build this is, readable before unlocking (2026-11-11). */}
       <span className="lock-version" data-testid="live-lock-version">v{getAppVersion()}</span>
         <ConstellationField variant="calm" />
         <div className="lock-screen lock-screen-list">
@@ -483,7 +483,7 @@ export function LiveLock(_props: LiveLockProps) {
 
   return (
     <div className="app-frame screen-enter" data-testid="live-lock">
-      {/* Which build this is, readable before unlocking (owner, 2026-11-11). */}
+      {/* Which build this is, readable before unlocking (2026-11-11). */}
       <span className="lock-version" data-testid="live-lock-version">v{getAppVersion()}</span>
       {/* The same network as the first-run screen, turned down (fewer dots,
           slower, dimmer), so unlocking feels like re-entering the same world.
@@ -496,8 +496,7 @@ export function LiveLock(_props: LiveLockProps) {
             header brand block on LiveHome (BrandLogo "satori" slot + "Satori
             GO" wordmark) plus the same tagline used on LiveHome's footer. */}
         <div className="lock-brand">
-          {/* The same breathing glow the welcome mark carries: the owner asked
-              for the welcome treatment here too (2026-08-25). */}
+          {/* The same breathing glow the welcome mark carries: the lock screen gets the welcome treatment too (2026-08-25). */}
           <span {...markProps}>
             <BrandLogo slot="satori" size={88} alt="Satori Network" />
           </span>

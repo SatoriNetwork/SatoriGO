@@ -88,7 +88,7 @@ describe('removalDescription', () => {
     expect(removalDescription(['A', 'B', 'C', 'D', 'E'])).toContain('A, B, C and 2 more are');
   });
 
-  it('carries no em-dash (owner copy rule)', () => {
+  it('carries no em-dash (copy rule)', () => {
     expect(removalDescription(['A', 'B', 'C', 'D'])).not.toContain('—');
   });
 });

@@ -3,10 +3,10 @@ import { ZCASH_TARGET, isZcashChainTarget, ZCASH_CHAIN, zcashChainInfo, zcashExp
 
 describe('ZCASH_TARGET / isZcashChainTarget', () => {
   it('is the fixed engine.ts-shaped target string', () => {
-    // engine.ts (Set D) is expected to define ZCASH_NETWORK = 'zec:mainnet'
+    // engine.ts defines ZCASH_NETWORK = 'zec:mainnet'
     // (FIXED DECISIONS: target 'zec:mainnet'); this literal must match it.
     // Duplicated on purpose (moneroChains.ts does the same for MONERO_TARGET)
-    // so this file needs no import from Set D.
+    // so this file needs no import from engine.ts.
     expect(ZCASH_TARGET).toBe('zec:mainnet');
   });
 

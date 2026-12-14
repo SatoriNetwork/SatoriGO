@@ -81,7 +81,7 @@ export function LiveAppLock() {
 
   return (
     <div className="app-frame screen-enter" data-testid="live-app-lock">
-      {/* Which build this is, readable before unlocking (owner, 2026-11-11). */}
+      {/* Which build this is, readable before unlocking (2026-11-11). */}
       <span className="lock-version" data-testid="live-lock-version">v{getAppVersion()}</span>
       <ConstellationField variant="calm" />
       <div className="lock-screen">
@@ -95,13 +95,12 @@ export function LiveAppLock() {
           <span className="brand-title">Satori GO</span>
         </div>
 
-        {/* The owner asked for less on this screen (2026-08-26): a bigger mark
+        {/* This screen was cut back (2026-08-26): a bigger mark
             and plain copy. It is the first thing seen on every open, it asks
             for one thing, and the mark already says whose wallet this is, so
             the "Wallet Locked" heading and the sentence explaining the password
             are gone.
-            The line under the name is a TAGLINE now, at the owner's request
-            (2026-08-26), not the note about picking a wallet next: it therefore
+            The line under the name is a TAGLINE now (2026-08-26), not the note about picking a wallet next: it therefore
             no longer depends on how many wallets there are. */}
         <p className="lock-account" data-testid="live-app-lock-sub">
           The future is here.

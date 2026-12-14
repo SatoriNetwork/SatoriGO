@@ -1,7 +1,7 @@
 // How an Activity row reads when the transaction was a NATIVE STAKING call.
 //
-// The owner's ask (2026-08-24): "w activity powinna byc historia co staked co
-// nie i gdzie" - Activity must say which transaction staked, which unstaked,
+// The requirement (2026-08-24):
+// Activity must say which transaction staked, which unstaked,
 // and WITH WHOM. A staking call has value 0 and a `to` that is a precompile, so
 // without this it lists as "Sent 0 EPIX to 0x...0800", which says nothing.
 //

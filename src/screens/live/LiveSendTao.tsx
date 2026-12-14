@@ -5,16 +5,14 @@
 // LiveSendMonero.tsx.
 //
 // A NOTE ON WHERE THE SIGNING HAPPENS (see taoSend.ts's file header for the
-// full reasoning): buildTaoSendPlan/broadcastTaoPlan (this Set's taoSend.ts)
+// full reasoning): buildTaoSendPlan/broadcastTaoPlan (taoSend.ts)
 // need the account's mini secret, which only LiveWalletService can produce
 // and only liveStore.ts ever touches (mirroring how LiveSendEvm.tsx never
 // calls evmSend.ts directly either — it goes through store actions that
 // inject `svc.signEvmTransaction`). So, like LiveSendEvm.tsx, this screen
 // calls STORE ACTIONS (`buildTaoSend` / `confirmTaoSend` / `clearTaoSend`,
 // mirroring `quoteEvmSend` / `confirmEvmSend` / `clearEvmSend` exactly) rather
-// than taoSend.ts's functions directly. THOSE ACTIONS DO NOT EXIST YET on the
-// real liveStore.ts (Set D wires them in) — see the Set C report for the
-// exact shape this screen expects.
+// than taoSend.ts's functions directly. THOSE ACTIONS live on the liveStore.
 //
 // What is genuinely different because the chain is different:
 //   - MAX is transfer_all, not a computed "balance minus a fee estimate"
@@ -30,6 +28,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle, Clock } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
+import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, walletsOnChain } from '../../store/liveStore';
 import type { TaoSendPlan } from '../../store/taoSend';
@@ -62,7 +61,7 @@ export const TAO_MAX_FEE_ALLOWANCE_RAO = 100_000n;
 
 /** The amount Max fills in: what can be spent minus the fee allowance (with
  *  its margin), never below zero. A concrete, editable number rather than an
- *  empty "send the rest" sweep (owner, 2026-10-02). */
+ *  empty "send the rest" sweep (2026-10-02). */
 export function taoMaxFill(spendableRao: bigint): bigint {
   const room = spendableRao - taoFeeWithMargin(TAO_MAX_FEE_ALLOWANCE_RAO);
   return room > 0n ? room : 0n;
@@ -97,7 +96,7 @@ function looksLikeTaoAddress(address: string): boolean {
 
 /** A raw Bittensor/gateway error -> a sentence a user can act on. UNLIKE
  *  friendlyMoneroSendError, this does NOT pattern-match the message text to
- *  reword it: Set A/B (services/chain/substrate) already write every error
+ *  reword it: services/chain/substrate already write every error
  *  in plain English for its exact cause — TaoSendError and
  *  TaoRuntimeChangedError's messages (design §4.5, §4.4) and TaoRpcError's
  *  ("The Bittensor network is unreachable...", "...rate limiting...", "...did
@@ -130,6 +129,11 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
   const activeWallet = wallets.find((w) => w.id === activeWalletId);
   const isPasswordless = (activeWallet?.passwordless ?? false) || (activeWallet?.noSendPassword ?? false);
   const requirePassword = requirePasswordToSend && !isPasswordless;
+  // With "Require password to send" on, the confirm step also asks for the
+  // "I understand" tick before its button works. Off, the review itself is the
+  // confirmation: a plain notice stands where the tick was, and pressing the
+  // button arms the broadcast gate for that one attempt.
+  const askConfirmTick = requirePasswordToSend;
 
   const account = tao?.account ?? null;
   const spendableRao = account?.spendable ?? 0n;
@@ -256,6 +260,8 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
         return;
       }
     }
+    // No tick armed the gate on this setting: the press itself is the arming act.
+    if (!askConfirmTick) arm(true);
 
     setBroadcasting(true);
     try {
@@ -273,7 +279,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
     }
   };
 
-  // Once broadcast, `tao.pending` (Set D surface, design §15: TaoInclusion)
+  // Once broadcast, `tao.pending` (liveStore slice, design §15: TaoInclusion)
   // is the store's own view of the poll broadcastTaoPlan started; this screen
   // only reflects it, matching the "waiting for inclusion" state design §10
   // describes.
@@ -348,7 +354,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
   }
 
   if (step === 'review' && plan) {
-    const sendDisabled = !armed;
+    const sendDisabled = askConfirmTick && !armed;
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
@@ -399,41 +405,45 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
           <div className="send-cta">
             <div className="section-label">Confirm &amp; Send</div>
             <div className="card" style={{ marginBottom: 14 }}>
-              <div
-                role="checkbox"
-                aria-checked={armed}
-                tabIndex={0}
-                data-testid="live-tao-arm-checkbox"
-                onClick={() => handleArmToggle(!armed)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    handleArmToggle(!armed);
-                  }
-                }}
-                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-              >
+              {askConfirmTick ? (
                 <div
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 5,
-                    border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
-                    background: armed ? 'var(--danger-bg)' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: 1,
-                    transition: 'all 0.15s',
+                  role="checkbox"
+                  aria-checked={armed}
+                  tabIndex={0}
+                  data-testid="live-tao-arm-checkbox"
+                  onClick={() => handleArmToggle(!armed)}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      handleArmToggle(!armed);
+                    }
                   }}
+                  style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
                 >
-                  {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  <div
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 5,
+                      border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
+                      background: armed ? 'var(--danger-bg)' : 'transparent',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      marginTop: 1,
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  </div>
+                  <span style={{ fontSize: 12, lineHeight: 1.5 }}>
+                    I understand this sends real TAO and cannot be undone.
+                  </span>
                 </div>
-                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                  I understand this sends real TAO and cannot be undone.
-                </span>
-              </div>
+              ) : (
+                <SendFinalNotice>This sends real TAO and cannot be undone.</SendFinalNotice>
+              )}
             </div>
 
             {requirePassword && (
@@ -591,7 +601,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
 
 /** rao (9 decimals) -> a plain decimal string, for the "Available" line.
  *  Local and tiny on the same principle as LiveSendMonero's piconeroToText:
- *  Set A's formatTao does the SAME job for every number this screen actually
+ *  formatTao does the SAME job for every number this screen actually
  *  SENDS (the plan review), this one only ever fills a read-only line. */
 function formatRaoForDisplay(rao: bigint): string {
   const s = rao.toString().padStart(10, '0');

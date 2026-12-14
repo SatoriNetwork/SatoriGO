@@ -11,7 +11,7 @@
  * clicks its way in from here. So the assertions below are about what those
  * depend on: the three actions, in order, with their labels and testids intact.
  *
- * The copy assertions are the owner's two standing rules made testable: the
+ * The copy assertions are two standing rules made testable: the
  * identity line is "non-custodial multi-chain wallet made by Satori Network"
  * and it names no chain, and no user-facing string in this screen carries an
  * em-dash.
@@ -116,8 +116,8 @@ describe('first-run welcome step', () => {
   it('staggers the entrance without touching the actions themselves', () => {
     render(<LiveOnboarding />);
     const root = screen.getByTestId('live-onboarding');
-    // The mark sails in ONCE on its own one-shot arrival (owner, 2026-08-25:
-    // "to its final position, once, no loop"), so it is no longer one of the
+    // The mark sails in ONCE on its own one-shot arrival (2026-08-25: it moves
+    // to its final position once, with no loop), so it is no longer one of the
     // staggered risers.
     expect(root.querySelector('.welcome-mark')?.className).toContain('welcome-mark-arrive');
     // ...and the class is DROPPED when the arrival finishes, so the mark stops

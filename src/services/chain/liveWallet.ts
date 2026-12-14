@@ -20,6 +20,7 @@ import {
   DOGECOIN_MAINNET,
   NEOXA_MAINNET,
   XFER_MAINNET,
+  BLOCKZERO_MAINNET,
   supportsAssets,
   feePolicyFor,
   type EvrmoreNetwork,
@@ -116,6 +117,7 @@ import {
   MONERO_NETWORK,
   ZCASH_NETWORK,
   TAO_NETWORK,
+  NEB_NETWORK,
   loadEvmModules,
   loadMoneroModules,
   moneroPhraseUsedBefore,
@@ -134,6 +136,10 @@ import { zcashKeysFromSeed, zcashWatchAddresses, cloneZcashKeys, zeroZcashKeys, 
 import { deleteZcashHistory } from './zcash/historyCache';
 import { miniSecretFromMnemonic, accountFromMiniSecret, zeroSubstrateAccount, type SubstrateAccount } from './substrate/keys';
 import { deleteTaoHistory } from './substrate/historyClient';
+// The NEB engine: no build flag either (docs/design/neb-engine.md §8). Only
+// the key layer and the send-log deleter are needed here.
+import { nebSecretFromSeed, nebAccountFromSecret, parseNebSecretHex, nebSecretToHex, zeroNebAccount, type NebAccount } from './neb/keys';
+import { deleteNebSends } from './neb/sendLog';
 import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../gateway';
 import { bytesToHex } from '@noble/hashes/utils';
 
@@ -154,16 +160,18 @@ export type LiveNetworkId =
   // rather than fail. That exact bug shipped once, for Dogecoin.
   | 'neoxa-mainnet'
   | 'bitcoinblake2b-mainnet'
-  | 'xfer-mainnet';
+  | 'xfer-mainnet'
+  | 'blockzero-mainnet';
 
 /** Re-exported from engine.ts (its home): the `network` sentinel of an EVM account. */
-export { EVM_NETWORK, MONERO_NETWORK, ZCASH_NETWORK, TAO_NETWORK };
+export { EVM_NETWORK, MONERO_NETWORK, ZCASH_NETWORK, TAO_NETWORK, NEB_NETWORK };
 export type StoredNetworkId =
   | LiveNetworkId
   | typeof EVM_NETWORK
   | typeof MONERO_NETWORK
   | typeof ZCASH_NETWORK
-  | typeof TAO_NETWORK;
+  | typeof TAO_NETWORK
+  | typeof NEB_NETWORK;
 
 /** The EVM modules once loaded through the build flag (null in a build without
  *  the engine). Type only; the value arrives via loadEvmModules(). */
@@ -1055,6 +1063,14 @@ export class LiveWalletService implements WalletEngine {
    */
   private substrateAccount: SubstrateAccount | null = null;
   /**
+   * ACTIVE NEB wallet: the 32-byte Ed25519 secret, its public key, lock data
+   * and address (docs/design/neb-engine.md §8). Derived from the BIP39 seed at
+   * unlock for a seed sibling (SLIP-0010, m/44'/5129538'/0'/0'/0'), or read
+   * from the vault for an imported key; zeroed on lock(). nebAccountOfActive()
+   * hands the builder a copy.
+   */
+  private nebAccount: NebAccount | null = null;
+  /**
    * The wallet THIS PAGE is on. Every "the ACTIVE wallet" method in this file
    * means this one, and activeWalletId() answers it synchronously.
    *
@@ -1270,7 +1286,7 @@ export class LiveWalletService implements WalletEngine {
     // A Monero, Zcash or Bittensor wallet has no UTXO chain either: the
     // Electrum side stays idle exactly as it does for an EVM account (each of
     // them reads and relays through the gateway).
-    if (this.activeFamily === 'monero' || this.activeFamily === 'zcash' || this.activeFamily === 'substrate') return;
+    if (this.activeFamily === 'monero' || this.activeFamily === 'zcash' || this.activeFamily === 'substrate' || this.activeFamily === 'neb') return;
     this.setActiveNetwork(this.utxoNetworkOf(entry.network));
   }
 
@@ -1279,7 +1295,7 @@ export class LiveWalletService implements WalletEngine {
    *  resolves to Evrmore mainnet only for read paths that cannot get here (every
    *  activation is family-gated). */
   private utxoNetworkOf(network: StoredNetworkId): LiveNetworkId {
-    return network === EVM_NETWORK || network === MONERO_NETWORK || network === ZCASH_NETWORK || network === TAO_NETWORK
+    return network === EVM_NETWORK || network === MONERO_NETWORK || network === ZCASH_NETWORK || network === TAO_NETWORK || network === NEB_NETWORK
       ? 'mainnet'
       : network;
   }
@@ -1344,6 +1360,7 @@ export class LiveWalletService implements WalletEngine {
     this.dropMoneroKeys();
     this.dropZcashKeys();
     this.dropSubstrateAccount();
+    this.dropNebAccount();
     this.moneroKeys = keys;
     this.activeKind = 'seed';
   }
@@ -1368,6 +1385,7 @@ export class LiveWalletService implements WalletEngine {
     this.dropMoneroKeys();
     this.dropZcashKeys();
     this.dropSubstrateAccount();
+    this.dropNebAccount();
     this.zcashKeys = keys;
     this.activeKind = 'seed';
   }
@@ -1388,6 +1406,7 @@ export class LiveWalletService implements WalletEngine {
     this.dropMoneroKeys();
     this.dropZcashKeys();
     this.dropSubstrateAccount();
+    this.dropNebAccount();
     this.substrateAccount = account;
     this.activeKind = 'seed';
   }
@@ -1396,6 +1415,59 @@ export class LiveWalletService implements WalletEngine {
     if (this.substrateAccount) {
       zeroSubstrateAccount(this.substrateAccount);
       this.substrateAccount = null;
+    }
+  }
+
+  /** Make a NEB account the active in-memory secret (same zeroing rule).
+   *  `kind` is the entry's: 'seed' for a sibling, 'pk' for an imported key. */
+  private setActiveNebAccount(account: NebAccount, kind: 'seed' | 'pk'): void {
+    this.seed?.fill(0);
+    this.seed = null;
+    this.pk?.fill(0);
+    this.pk = null;
+    this.dropMoneroKeys();
+    this.dropZcashKeys();
+    this.dropSubstrateAccount();
+    this.dropNebAccount();
+    this.nebAccount = account;
+    this.activeKind = kind;
+  }
+
+  private dropNebAccount(): void {
+    if (this.nebAccount) {
+      zeroNebAccount(this.nebAccount);
+      this.nebAccount = null;
+    }
+  }
+
+  /**
+   * The NEB account a vault plaintext opens to. A seed entry holds the BIP39
+   * phrase: SLIP-0010 Ed25519 over its 64-byte seed, account 0 (the path is
+   * fixed forever, docs/design/neb-engine.md §2). A key entry holds the 64-hex
+   * secret itself. The seed and the intermediate secret are wiped here; the
+   * account is a fresh object the caller owns.
+   */
+  private async nebAccountFromVault(secret: string, kind: 'seed' | 'pk'): Promise<NebAccount> {
+    if (kind === 'pk') {
+      const raw = parseNebSecretHex(secret);
+      try {
+        return nebAccountFromSecret(raw);
+      } finally {
+        raw.fill(0);
+      }
+    }
+    const { mnemonic, passphrase } = decodeSeedSecret(secret);
+    if (isLegacyMoneroSecret(mnemonic)) throw new Error('not-a-seed-wallet');
+    const seed = await mnemonicToSeed(mnemonic, passphrase);
+    try {
+      const raw = nebSecretFromSeed(seed);
+      try {
+        return nebAccountFromSecret(raw);
+      } finally {
+        raw.fill(0);
+      }
+    } finally {
+      seed.fill(0);
     }
   }
 
@@ -1439,6 +1511,8 @@ export class LiveWalletService implements WalletEngine {
         return BITCOIN_BLAKE2B_MAINNET;
       case 'xfer-mainnet':
         return XFER_MAINNET;
+      case 'blockzero-mainnet':
+        return BLOCKZERO_MAINNET;
       case 'mainnet':
       default:
         return EVRMORE_MAINNET;
@@ -1549,6 +1623,9 @@ export class LiveWalletService implements WalletEngine {
     sealing?: SessionKeySealing,
   ): Promise<void> {
     const isEvm = family?.family === 'evm';
+    // A NEB wallet made or imported from a phrase of its own (not a sibling):
+    // the same entry shape addNebAccount writes, with its own vault.
+    const isNeb = family?.family === 'neb';
     // Load (and thereby require) the engine BEFORE anything is written: a build
     // without it must fail here, not after a vault exists for an unusable wallet.
     const evm = isEvm ? await this.requireEvm() : null;
@@ -1562,6 +1639,15 @@ export class LiveWalletService implements WalletEngine {
     const secretText = encodeSeedSecret(mnemonic, passphrase);
     const v1Vault = sessionSealed ? null : await createVault(secretText, passwordless ? NO_PASSWORD : password);
     const seed = await mnemonicToSeed(mnemonic, passphrase);
+    let nebAccount: NebAccount | null = null;
+    if (isNeb) {
+      const raw = nebSecretFromSeed(seed);
+      try {
+        nebAccount = nebAccountFromSecret(raw);
+      } finally {
+        raw.fill(0);
+      }
+    }
     // The id and the default name are the two things that depend on WHAT ELSE is
     // in the store, so they are decided inside the write, on the store the write
     // is actually based on. Another page that added a wallet during the scrypt
@@ -1597,6 +1683,23 @@ export class LiveWalletService implements WalletEngine {
           seedGroup: address.toLowerCase(),
           ...(origin ? { origin } : {}),
         };
+      } else if (nebAccount) {
+        const address = nebAccount.address;
+        if (store.wallets.some((w) => (w.family ?? 'utxo') === 'neb' && w.address === address)) {
+          throw new Error('You already have a NEB wallet for this recovery phrase.');
+        }
+        created = {
+          id,
+          name: walletName,
+          network: NEB_NETWORK,
+          vault,
+          createdAt: Date.now(),
+          kind: 'seed',
+          address,
+          passwordless,
+          family: 'neb',
+          ...(origin ? { origin } : {}),
+        };
       } else {
         const net = this.netFor(network);
         const address = deriveAddress(seed, net, 0, 0, 0).address;
@@ -1619,13 +1722,21 @@ export class LiveWalletService implements WalletEngine {
     } catch (e) {
       // Nothing was written: the seed derived above must not outlive the call.
       seed.fill(0);
+      if (nebAccount) zeroNebAccount(nebAccount);
       throw e;
     }
     if (entry === NO_WRITE) {
       seed.fill(0);
+      if (nebAccount) zeroNebAccount(nebAccount);
       throw new Error('could not save the wallet');
     }
     this.activateEntry(entry);
+    if (nebAccount) {
+      // A NEB wallet unlocks to its one account; the BIP39 seed is not kept.
+      seed.fill(0);
+      this.setActiveNebAccount(nebAccount, 'seed');
+      return;
+    }
     this.setActiveSeed(seed);
   }
 
@@ -1707,7 +1818,7 @@ export class LiveWalletService implements WalletEngine {
    * Import an EVM private key as a NEW single-address EVM account, make it active
    * and unlock it. Raw hex (64 chars, optional 0x: what MetaMask exports) or a WIF:
    * a WIF wraps the same secp256k1 key, so an Evrmore key lands on the Base address
-   * of that key, the one Satori keeps its rewards for (owner's call, 2026-11-04).
+   * of that key, the one Satori keeps its rewards for (2026-11-04).
    * The vault stores the canonical bare hex so unlock() parses it the same way it
    * parses a seed-wallet's key.
    */
@@ -1773,7 +1884,7 @@ export class LiveWalletService implements WalletEngine {
    * so that wallet's seed is effectively at rest in the clear and anyone with
    * this computer can spend from it. An app password is the only thing in this
    * release that fixes it, so a user in this state is REQUIRED to set one before
-   * the wallet opens. The owner chose that over a dismissible nudge.
+   * the wallet opens. That was chosen over a dismissible nudge.
    *
    * EXACTLY TWO CONDITIONS, and the third clause is not a third condition:
    * `setAppPassword()` REFUSES while any wallet is already v2 with no app record
@@ -2352,6 +2463,7 @@ export class LiveWalletService implements WalletEngine {
     // histories (chrome.storage.local, keyed by wallet id).
     const droppedZcash: string[] = [];
     const droppedSubstrate: string[] = [];
+    const droppedNeb: string[] = [];
     try {
       written = await this.updateStore((store) => {
         if (mode === 'merge') {
@@ -2365,12 +2477,14 @@ export class LiveWalletService implements WalletEngine {
         droppedMonero.length = 0;
         droppedZcash.length = 0;
         droppedSubstrate.length = 0;
+        droppedNeb.length = 0;
         for (const w of store.wallets) {
           if (kept.has(w.id)) continue;
           const family = w.family ?? 'utxo';
           if (family === 'monero') droppedMonero.push(w.id);
           else if (family === 'zcash') droppedZcash.push(w.id);
           else if (family === 'substrate') droppedSubstrate.push(w.id);
+          else if (family === 'neb') droppedNeb.push(w.id);
         }
         store.wallets = pending.store.wallets;
         store.activeId = pending.store.activeId || (pending.store.wallets[0]?.id ?? '');
@@ -2403,6 +2517,7 @@ export class LiveWalletService implements WalletEngine {
           .catch(() => {});
       }
       for (const id of droppedSubstrate) await deleteTaoHistory(id).catch(() => {});
+      for (const id of droppedNeb) await deleteNebSends(id).catch(() => {});
     }
     return { ok: true, wallets: written === NO_WRITE ? 0 : written };
   }
@@ -2818,6 +2933,20 @@ export class LiveWalletService implements WalletEngine {
       const account = this.substrateAccountFromSecret(secret);
       this.setActiveSubstrateAccount(account);
       address = account.address;
+    } else if ((entry.family ?? 'utxo') === 'neb') {
+      // A NEB sibling (the phrase) or an imported NEB key (64 hex): either way
+      // the one Ed25519 account is what it unlocks to; no BIP39 seed is kept.
+      const kind = entry.kind === 'pk' ? 'pk' : 'seed';
+      const account = await this.nebAccountFromVault(secret, kind);
+      // The stored address is public and decides what the read side asks the
+      // gateway about. A vault that opens to another address is refused rather
+      // than shown under the wrong balance.
+      if (entry.address && entry.address !== account.address) {
+        zeroNebAccount(account);
+        throw new Error('This NEB wallet does not match its saved address.');
+      }
+      this.setActiveNebAccount(account, kind);
+      address = account.address;
     } else if (entry.kind === 'pk') {
       const { privateKey, compressed } = parsePrivateKey(secret);
       this.setActivePk(privateKey, compressed);
@@ -3085,6 +3214,7 @@ export class LiveWalletService implements WalletEngine {
     this.dropMoneroKeys();
     this.dropZcashKeys();
     this.dropSubstrateAccount();
+    this.dropNebAccount();
     this.seed = seed;
     this.activeKind = 'seed';
   }
@@ -3096,6 +3226,7 @@ export class LiveWalletService implements WalletEngine {
     this.dropMoneroKeys();
     this.dropZcashKeys();
     this.dropSubstrateAccount();
+    this.dropNebAccount();
     this.pk = privateKey;
     this.pkCompressed = compressed;
     this.activeKind = 'pk';
@@ -3109,6 +3240,7 @@ export class LiveWalletService implements WalletEngine {
     this.dropMoneroKeys();
     this.dropZcashKeys();
     this.dropSubstrateAccount();
+    this.dropNebAccount();
     this.allowBroadcast = false;
   }
 
@@ -3118,7 +3250,8 @@ export class LiveWalletService implements WalletEngine {
       this.pk !== null ||
       this.moneroKeys !== null ||
       this.zcashKeys !== null ||
-      this.substrateAccount !== null
+      this.substrateAccount !== null ||
+      this.nebAccount !== null
     );
   }
 
@@ -3182,8 +3315,8 @@ export class LiveWalletService implements WalletEngine {
         (entry.kind ?? 'seed') === 'seed' &&
         !!entry.seedGroup &&
         current?.seedGroup === entry.seedGroup;
-      // Switching WALLETS never switches CHAINS (owner, 2026-08-19: "the wallet
-      // must not change the network by itself"): when both sides are EVM and the
+      // Switching WALLETS never switches CHAINS (2026-08-19: the wallet must
+      // not change the network by itself): when both sides are EVM and the
       // session is on an EVM chain, the target account adopts the chain the user
       // is LOOKING AT, not the one it last remembered. Chain changes stay the
       // chain switcher's job alone.
@@ -3253,6 +3386,7 @@ export class LiveWalletService implements WalletEngine {
       const wasMonero = family === 'monero';
       const wasZcash = family === 'zcash';
       const wasSubstrate = family === 'substrate';
+      const wasNeb = family === 'neb';
       store.wallets.splice(idx, 1);
       if (wasStoreActive) store.activeId = store.wallets.length > 0 ? store.wallets[0].id : '';
       const droppedAppKey = store.wallets.length === 0 && !!store.appKey;
@@ -3263,7 +3397,7 @@ export class LiveWalletService implements WalletEngine {
       const promoted = wasOurs
         ? (store.wallets.find((w) => w.id === store.activeId) ?? store.wallets[0])
         : undefined;
-      return { droppedAppKey, promoted: promoted ? { ...promoted } : null, wasMonero, wasZcash, wasSubstrate };
+      return { droppedAppKey, promoted: promoted ? { ...promoted } : null, wasMonero, wasZcash, wasSubstrate, wasNeb };
     });
     if (removed === NO_WRITE) return;
     if (wasOurs) {
@@ -3296,6 +3430,8 @@ export class LiveWalletService implements WalletEngine {
         .catch(() => {});
     }
     if (removed.wasSubstrate) await deleteTaoHistory(id).catch(() => {});
+    // A NEB wallet's local send log (`neb:sends:<id>`, public data).
+    if (removed.wasNeb) await deleteNebSends(id).catch(() => {});
   }
 
   // --- reveal secrets (password-gated) ------------------------------------
@@ -3375,7 +3511,8 @@ export class LiveWalletService implements WalletEngine {
     // words revealSecret() answers. A Zcash or Bittensor sibling's one secret
     // is its recovery phrase (revealMnemonic); no per-address key is offered.
     const family = entry.family ?? 'utxo';
-    if (family === 'monero' || family === 'zcash' || family === 'substrate') return null;
+    // A NEB wallet's key is not a WIF: revealNebSecret() answers its 64 hex.
+    if (family === 'monero' || family === 'zcash' || family === 'substrate' || family === 'neb') return null;
     const secret = await this.revealEntrySecret(store, entry, password);
     if (secret === null) return null;
     if (entry.kind === 'pk') return secret; // stored value is already the canonical WIF (or the raw hex key for EVM)
@@ -3473,6 +3610,9 @@ export class LiveWalletService implements WalletEngine {
     if (this.activeFamily === 'substrate') {
       throw new Error('deriveKey is a UTXO operation; the active wallet is a Bittensor wallet');
     }
+    if (this.activeFamily === 'neb') {
+      throw new Error('deriveKey is a UTXO operation; the active wallet is a NEB wallet');
+    }
     if (this.activeKind === 'pk') {
       if (!this.pk) throw new Error('Live wallet is locked');
       return this.notePubkey(privateKeyToDerived(this.pk, this.net, this.pkCompressed));
@@ -3491,13 +3631,15 @@ export class LiveWalletService implements WalletEngine {
   getAddress(index = 0): string {
     if (this.activeFamily === 'evm') return this.evmAddress();
     // ONE primary address per Monero wallet: subaddresses are the scanner's
-    // (Set B) and Receive's business, never a derivation index here.
+    // (monero/scanner.ts) and Receive's business, never a derivation index here.
     if (this.activeFamily === 'monero') return this.moneroModules().primaryAddress(this.requireMoneroKeys());
     // ONE shown address per Zcash wallet (/0/0, also the change address); the
     // other fourteen are watched, never offered (the Zcash engine design notes
     // §6.2). One account per Bittensor wallet.
     if (this.activeFamily === 'zcash') return this.requireZcashKeys().primary.address;
     if (this.activeFamily === 'substrate') return this.requireSubstrateAccount().address;
+    // ONE address per NEB account; change returns to it.
+    if (this.activeFamily === 'neb') return this.requireNebAccount().address;
     return this.deriveKey(index).address;
   }
 
@@ -3926,9 +4068,170 @@ export class LiveWalletService implements WalletEngine {
     }
   }
 
+  // --- NEB (family 'neb', docs/design/neb-engine.md §8) ----------------------
+
+  private requireNebAccount(): NebAccount {
+    if (this.activeFamily !== 'neb' || !this.nebAccount) throw new Error('Live wallet is locked');
+    return this.nebAccount;
+  }
+
+  /** A COPY of the active NEB account for the transaction builder. The caller
+   *  zeroes the copy with zeroNebAccount as soon as the signatures are made.
+   *  Throws when locked or when the active wallet is not a NEB wallet. */
+  nebAccountOfActive(): NebAccount {
+    // nebAccountFromSecret copies the secret and re-derives the public parts.
+    return nebAccountFromSecret(this.requireNebAccount().secret);
+  }
+
+  /**
+   * The 64-hex secret of the ACTIVE NEB wallet, behind the same password gate
+   * as every other reveal: the vault is opened with `password` here, the
+   * secret in memory is never what is returned. This is the value the
+   * project's own wallet imports, so whoever sees it can spend. Null on a
+   * wrong password or when the active wallet is not a NEB wallet.
+   */
+  async revealNebSecret(password: string): Promise<string | null> {
+    const store = await this.loadStore();
+    const entry = this.sessionEntry(store);
+    if (!entry || (entry.family ?? 'utxo') !== 'neb') return null;
+    const secret = await this.revealEntrySecret(store, entry, password);
+    if (secret === null) return null;
+    const account = await this.nebAccountFromVault(secret, entry.kind === 'pk' ? 'pk' : 'seed');
+    try {
+      if (entry.address && entry.address !== account.address) return null;
+      return nebSecretToHex(account.secret);
+    } finally {
+      zeroNebAccount(account);
+    }
+  }
+
+  /**
+   * "Add NEB": a SIBLING entry of the ACTIVE, UNLOCKED seed wallet
+   * `sourceWalletId`, a byte-for-byte vault copy, the addZcashAccount shape. No
+   * new secret is stored: the account is re-derived from the BIP39 seed at
+   * every unlock, and here from the seed already in memory (or, when the
+   * active wallet is a sibling that kept no seed, from the vault opened with
+   * the password the switcher collected). Throws 'locked', 'wrong-password',
+   * 'not-a-seed-wallet' and 'already-added' as the other sibling actions do.
+   */
+  async addNebAccount(sourceWalletId: string, name?: string, opts?: { password?: string }): Promise<WalletSummary> {
+    const store = await this.loadStore();
+    const source = store.wallets.find((w) => w.id === sourceWalletId);
+    if (!source) throw new Error('unknown-wallet');
+    const sourceFamily = source.family ?? 'utxo';
+    if ((source.kind ?? 'seed') !== 'seed' || sourceFamily === 'neb') throw new Error('not-a-seed-wallet');
+    if (this.activeId !== sourceWalletId || this.activeKind !== 'seed' || !this.isUnlocked()) throw new Error('locked');
+    let account: NebAccount;
+    if (this.seed) {
+      const raw = nebSecretFromSeed(this.seed);
+      try {
+        account = nebAccountFromSecret(raw);
+      } finally {
+        raw.fill(0);
+      }
+    } else {
+      if (opts?.password === undefined) throw new Error('locked');
+      const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password);
+      if (secret === null) throw new Error('wrong-password');
+      account = await this.nebAccountFromVault(secret, 'seed');
+    }
+    try {
+      const address = account.address;
+      const created = await this.updateStore((fresh) => {
+        const src = fresh.wallets.find((w) => w.id === sourceWalletId);
+        if (!src) throw new Error('unknown-wallet');
+        if (fresh.wallets.some((w) => (w.family ?? 'utxo') === 'neb' && w.address === address)) {
+          throw new Error('already-added');
+        }
+        const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
+        if (!src.seedGroup) src.seedGroup = seedGroup;
+        const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
+        const walletName = name?.trim() || `${src.name} (NEB)`;
+        const entry: WalletEntry = {
+          id,
+          name: walletName,
+          network: NEB_NETWORK,
+          vault: { ...src.vault },
+          createdAt: Date.now(),
+          kind: 'seed',
+          address,
+          passwordless: src.passwordless ?? false,
+          ...(src.noSendPassword ? { noSendPassword: true } : {}),
+          family: 'neb',
+          seedGroup,
+          ...(src.origin !== undefined ? { origin: src.origin } : {}),
+        };
+        fresh.wallets.push(entry);
+        fresh.activeId = id;
+        return entry;
+      });
+      if (created === NO_WRITE) throw new Error('could not save the wallet');
+      this.activateEntry(created);
+      this.setActiveNebAccount(account, 'seed');
+      return this.summaryOf(created);
+    } catch (e) {
+      if (this.nebAccount !== account) zeroNebAccount(account);
+      throw e;
+    }
+  }
+
+  /**
+   * Import a NEB secret (64 hexadecimal characters, what the project's own
+   * wallet exports) as a NEW single-address NEB wallet, make it active and
+   * unlock it. The vault stores the canonical lowercase hex. A v1 vault under
+   * `password` (or the empty passphrase for a passwordless wallet), exactly as
+   * a WIF import; an app password, when one is set, takes it over at the next
+   * unlock like any other v1 entry. Throws 'already-added' when a NEB wallet
+   * with this address exists, and the key parser's own error for bad input.
+   */
+  async importNebKey(secretHex: string, password: string, name?: string): Promise<WalletSummary> {
+    const raw = parseNebSecretHex(secretHex);
+    let account: NebAccount;
+    let canonical: string;
+    try {
+      account = nebAccountFromSecret(raw);
+      canonical = nebSecretToHex(raw);
+    } finally {
+      raw.fill(0);
+    }
+    try {
+      const address = account.address;
+      const existing = await this.loadStore();
+      if (existing.wallets.some((w) => (w.family ?? 'utxo') === 'neb' && w.address === address)) throw new Error('already-added');
+      const passwordless = password.length === 0;
+      const vault = await createVault(canonical, passwordless ? NO_PASSWORD : password);
+      canonical = '';
+      const created = await this.updateStore((store) => {
+        if (store.wallets.some((w) => (w.family ?? 'utxo') === 'neb' && w.address === address)) throw new Error('already-added');
+        const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
+        const entry: WalletEntry = {
+          id,
+          name: name?.trim() || `NEB wallet ${store.wallets.filter((w) => (w.family ?? 'utxo') === 'neb').length + 1}`,
+          network: NEB_NETWORK,
+          vault,
+          createdAt: Date.now(),
+          kind: 'pk',
+          address,
+          passwordless,
+          family: 'neb',
+        };
+        store.wallets.push(entry);
+        store.activeId = id;
+        return entry;
+      });
+      if (created === NO_WRITE) throw new Error('could not save the wallet');
+      this.activateEntry(created);
+      this.setActiveNebAccount(account, 'pk');
+      return this.summaryOf(created);
+    } catch (e) {
+      if (this.nebAccount !== account) zeroNebAccount(account);
+      throw e;
+    }
+  }
+
   // --- enabling a chain with the app key the session holds ------------------
   //
-  // OWNER REQUEST (2026-10-04): an app-protected wallet that is already open
+  // REQUIREMENT (2026-10-04): an app-protected wallet that is already open
   // adds a network without asking for the password again. The app password is
   // what protects the new entry, exactly as it protects the wallet it came from.
   //
@@ -4546,6 +4849,8 @@ export class LiveWalletService implements WalletEngine {
     if (this.activeFamily === 'evm') return [{ index: 0, address: this.evmAddress() }];
     // One primary address on Monero too (subaddresses live in the scanner).
     if (this.activeFamily === 'monero') return [{ index: 0, address: this.getAddress(0) }];
+    // One address per NEB account as well.
+    if (this.activeFamily === 'neb') return [{ index: 0, address: this.getAddress(0) }];
     const keys = await this.allKeys();
     const receiveCount = await this.receiveKeyCount();
     return keys.map((k, i) =>
@@ -4821,6 +5126,13 @@ export class LiveWalletService implements WalletEngine {
     } catch {
       // ignore — best-effort teardown
     }
+  }
+
+  /** Let the next Electrum connect run at once even while the client is
+   *  backing off after refused attempts. For user-initiated reads only (a
+   *  manual refresh); the periodic poll must keep honouring the backoff. */
+  retryConnectionNow(): void {
+    this.client.retryNow?.();
   }
 
   // --- sending (build+sign; broadcast gated) -------------------------------

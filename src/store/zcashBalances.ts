@@ -1,5 +1,5 @@
 // The store's read path for the active Zcash wallet (docs/design/zcash-engine.md
-// §6, §15 Set C). Mirrors refreshMoneroWallet in spirit (a refresh reads
+// §6, §15). Mirrors refreshMoneroWallet in spirit (a refresh reads
 // through the ONE open gateway host) but UNLIKE Monero there is no worker /
 // MoneroWalletHost to hold open: Zcash's key and transaction layer is pure TS
 // with no WASM (§13), so there is nothing to "open" — a refresh derives
@@ -11,7 +11,7 @@
 // snapshot on failure: ZcashSnapshot.info carries the live consensus branch
 // id and tip height that a later send signs against (§4.1), and a snapshot
 // with an invented branch id would be actively dangerous to build a
-// transaction from. A read failure THROWS instead, and the caller (Set D's
+// transaction from. A read failure THROWS instead, and the caller (the store's
 // refresh() action, which owns the `zcash` slice's status/error fields) is
 // the one that turns that into "offline" for the UI — the same shape
 // evmSend.ts's and moneroSend.ts's own Error subclasses already use for the
@@ -36,7 +36,7 @@ const ZEC_DECIMALS = 8;
  * The active wallet's public watch-address list (§6.2, fifteen addresses,
  * `/0/0..9` and `/1/0..4`), or null when `walletId` is not the active, open,
  * Zcash wallet. Reads `WalletSummary.zcashWatch` — the mirror of
- * `WalletEntry.zcashWatch` Set D's liveWallet.ts keeps public on the entry,
+ * `WalletEntry.zcashWatch` liveWallet.ts keeps public on the entry,
  * the same "Monero only" mirroring pattern WalletSummary already uses for
  * `restoreHeight` / `moneroNodeSet` (liveWallet.ts) — rather than a live host
  * object, because reading a balance never needs a key here.

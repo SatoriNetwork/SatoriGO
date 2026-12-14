@@ -253,14 +253,32 @@ describe('LiveSwap', () => {
     expect(screen.getByTestId('live-swap-review-details').textContent).toContain('USDC › SATORI');
     expect(screen.getByTestId('live-swap-review-details').textContent).toContain('Fast');
     expect(screen.queryByTestId('live-swap-ack-impact')).toBeNull();
+    // Require password to send is off: no tick, no password, the button is live.
+    expect(screen.queryByTestId('live-swap-arm')).toBeNull();
+    expect(screen.queryByTestId('live-swap-password')).toBeNull();
+    expect(screen.getByTestId('live-send-notice').textContent).toContain('This sends a real transaction on');
     const confirm = screen.getByTestId('live-swap-confirm') as HTMLButtonElement;
-    expect(confirm.disabled).toBe(true);
-    fireEvent.click(screen.getByTestId('live-swap-arm'));
+    expect(confirm.disabled).toBe(false);
     fireEvent.click(confirm);
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(onBack).not.toHaveBeenCalled();
     expect(spies.arm.mock.calls.map((c) => c[0])).toEqual([true, false]);
     expect(spies.confirmSwap).toHaveBeenCalledWith(false);
+  });
+
+  it('review: with Require password to send on, the swap needs the tick and the password', async () => {
+    const verifyPassword = vi.fn(async () => true);
+    setup({ quote: QUOTE, plan: swapPlan(40) });
+    act(() => storeMod.useLiveStore.setState({ requirePasswordToSend: true, verifyPassword } as never));
+    expect(screen.queryByTestId('live-send-notice')).toBeNull();
+    const confirm = screen.getByTestId('live-swap-confirm') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('live-swap-arm'));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.change(screen.getByTestId('live-swap-password'), { target: { value: 'pw' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(spies.confirmSwap).toHaveBeenCalledTimes(1));
+    expect(verifyPassword).toHaveBeenCalledWith('pw');
   });
 
   it('review: a swap carrying a signed permit says the approval is inside it', () => {
@@ -275,7 +293,6 @@ describe('LiveSwap', () => {
   it('review: a high or unmeasured price impact needs its own tick', () => {
     setup({ quote: QUOTE, plan: swapPlan(2100) });
     const confirm = screen.getByTestId('live-swap-confirm') as HTMLButtonElement;
-    fireEvent.click(screen.getByTestId('live-swap-arm'));
     expect(confirm.disabled).toBe(true);
     expect(screen.getByTestId('live-swap-review').textContent).toContain('moves the price by 21%');
     fireEvent.click(screen.getByTestId('live-swap-ack-impact'));
@@ -288,7 +305,6 @@ describe('LiveSwap', () => {
 
   it('review: a plan the account cannot pay for cannot be confirmed', () => {
     setup({ quote: QUOTE, plan: { ...swapPlan(40), shortfall: 'Not enough ETH for the fee.' } as SwapPlan });
-    fireEvent.click(screen.getByTestId('live-swap-arm'));
     expect((screen.getByTestId('live-swap-confirm') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('live-swap-shortfall').textContent).toContain('Not enough ETH');
   });
@@ -303,7 +319,6 @@ describe('LiveSwap', () => {
     expect(screen.queryByTestId('live-swap-review-receive')).toBeNull();
     expect(screen.getByTestId('live-swap-confirm').textContent).toBe('Approve USDC');
     expect(screen.getByTestId('live-swap-review-pay').textContent).toContain('2 USDC');
-    fireEvent.click(screen.getByTestId('live-swap-arm'));
     fireEvent.click(screen.getByTestId('live-swap-confirm'));
     await waitFor(() => expect(screen.getByTestId('live-swap-waiting-approval')).toBeTruthy());
     // Still on the swap page: the second step is done here.
@@ -341,7 +356,6 @@ describe('LiveSwap', () => {
       return null;
     });
     act(() => storeMod.useLiveStore.setState({ swap: { ...state().swap, plan: APPROVE_PLAN } }));
-    fireEvent.click(screen.getByTestId('live-swap-arm'));
     fireEvent.click(screen.getByTestId('live-swap-confirm'));
     await waitFor(() => expect(screen.getByTestId('live-swap-waiting-approval')).toBeTruthy());
     await waitFor(() => expect(spies.swapAllowanceReady).toHaveBeenCalledTimes(1), { timeout: 6000 });
@@ -389,7 +403,6 @@ describe('LiveSwap', () => {
 
   it('review: a swap priced more than two minutes ago cannot be confirmed until it is priced again', () => {
     setup({ quote: QUOTE, plan: { ...swapPlan(40), plannedAt: Date.now() - 121_000 } as SwapPlan });
-    fireEvent.click(screen.getByTestId('live-swap-arm'));
     expect((screen.getByTestId('live-swap-confirm') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('live-swap-stale').textContent).toContain('out of date');
     fireEvent.click(screen.getByTestId('live-swap-replan'));

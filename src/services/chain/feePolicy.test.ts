@@ -32,6 +32,10 @@ const UNMEASURABLE_CHAIN_IDS: readonly ChainId[] = [
   // Its policy is sourced from the chain's OWN validation.h instead, and that is
   // what the dedicated describe block near the bottom of this file pins.
   'neoxa-mainnet',
+  // Block Zero's only server is the gateway bridge, whose route is not live,
+  // so its estimate has not been read. Its policy is the Bitcoin-shaped one,
+  // pinned in chainParams.blockzero.test.ts.
+  'blockzero-mainnet',
 ];
 
 const MEASURED_ESTIMATE_SAT_PER_BYTE: Partial<Record<ChainId, number>> = {
@@ -49,7 +53,7 @@ const MEASURED_ESTIMATE_SAT_PER_BYTE: Partial<Record<ChainId, number>> = {
   // BELOW Dogecoin's 1000 sat/byte params floor either day, which is exactly
   // why the DOGE policy must never take its floor from the server.
   'dogecoin-mainnet': 967.35,
-  // X Coin, measured 2026-11-12 on the owner's own ElectrumX: estimatefee(2) =
+  // X Coin, measured 2026-11-12 on our own ElectrumX: estimatefee(2) =
   // 0.01 XFER/kB, which is exactly the relay floor (blocks are nearly empty).
   'xfer-mainnet': 1000.0,
 };
@@ -78,7 +82,7 @@ describe('CHAIN_FEE_POLICIES invariants (all nine chains + testnet)', () => {
   it('covers every ChainId exactly once', () => {
     // Record<ChainId, …> already enforces this at compile time; this pins the
     // runtime count so a type-system workaround would still fail a test.
-    expect(ALL_CHAIN_IDS).toHaveLength(11);
+    expect(ALL_CHAIN_IDS).toHaveLength(12);
   });
 
   it('has a measured estimate for every chain except the closed unmeasurable list', () => {

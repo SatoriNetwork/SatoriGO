@@ -1,37 +1,35 @@
-// The Bittensor send path (Bittensor engine design §15 Set C): plan, then
-// broadcast. This file is a THIN UI-shaped wrapper: Set B's
-// services/chain/substrate/sender.ts (which landed after this file's first
-// draft — see the Set C report) already owns everything money-shaped —
+// The Bittensor send path (Bittensor engine design §15): plan, then
+// broadcast. This file is a THIN UI-shaped wrapper:
+// services/chain/substrate/sender.ts already owns everything money-shaped —
 // planTaoSend (runtime guard, checkpoint, nonce, sign, fee, fee cap, the
 // below-minimum/bad-call checks), sendTaoPlan (rebuild-when-stale,
 // pre-flight-with-one-rebuild, the fee-changed and insufficient checks,
 // submit) and pollTaoInclusion. This file's job is the same as
-// evmSend.ts/moneroSend.ts's: turn screen-shaped text into a call Set B
-// understands, and turn Set B's plan into the strings the review screen
-// shows — never re-implement what Set B already does.
+// evmSend.ts/moneroSend.ts's: turn screen-shaped text into a call
+// sender.ts understands, and turn its plan into the strings the review screen
+// shows — never re-implement what sender.ts already does.
 //
 // A DELIBERATE DEVIATION FROM THE DESIGN'S LITERAL §15 SIGNATURES, flagged
-// here and in the Set C report: the design shows
+// here: the design shows
 //   buildTaoSendPlan(input: TaoSendInput): Promise<TaoSendPlanView>
 //   broadcastTaoPlan(view: TaoSendPlanView): Promise<{ hash: string }>
 // with no account/rpc argument, the same shape moneroSend.ts uses (reading
 // the open host straight out of the `monero` liveStore slice). Substrate has
 // no such host: signing needs the SubstrateAccount (mini secret) that only
-// LiveWalletService.substrateAccountOfActive() can produce (design §15 Set D
-// surface), and only liveStore.ts ever holds that service instance (confirmed
+// LiveWalletService.substrateAccountOfActive() can produce (design §15), and only liveStore.ts ever holds that service instance (confirmed
 // by reading the codebase: evmSend.ts's broadcastEvmPlan takes its `sign`
 // callback as an explicit argument for exactly this reason, injected by
 // liveStore.ts's `svc.signEvmTransaction`; no store or screen file anywhere
 // else touches LiveWalletService directly). So these two functions take an
-// explicit `TaoSendDeps` argument that Set D's liveStore.ts is expected to
-// build as `{ rpc: taoRpcClient(), account: svc.substrateAccountOfActive(),
+// explicit `TaoSendDeps` argument that liveStore.ts
+// builds as `{ rpc: taoRpcClient(), account: svc.substrateAccountOfActive(),
 // walletId }` right before calling them — the EVM pattern, not the Monero
 // one.
 //
-// ERRORS: this file re-throws Set B's own `TaoSendError` (codes: 'bad-call',
+// ERRORS: this file re-throws sender.ts's own `TaoSendError` (codes: 'bad-call',
 // 'below-minimum', 'fee-too-high', 'fee-changed', 'payment', 'insufficient',
 // 'invalid', 'rejected') and `TaoRuntimeChangedError` unchanged rather than
-// wrapping them in a second, competing error type — Set B's codes and
+// wrapping them in a second, competing error type — sender.ts's codes and
 // messages are already what a review/error screen needs. This file adds its
 // own errors ONLY for checks that happen before a call exists at all
 // (garbage recipient text, unparsable amount).
@@ -84,7 +82,7 @@ export interface TaoSendPlan {
   to: string;
   sweep: boolean;
   /** The amount used to build the call (0 for a sweep: transfer_all's exact
-   *  payout is computed on-chain). Set B's `plan.account.spendable - plan.fee`
+   *  payout is computed on-chain). `plan.account.spendable - plan.fee`
    *  is the display/record ESTIMATE for a sweep, computed in buildTaoSendPlan. */
   amountRao: bigint;
   feeTao: string;
@@ -94,7 +92,7 @@ export interface TaoSendPlan {
    *  display works (the exact payout is not knowable client-side). */
   totalTao: string;
   /** Non-fatal notes the review screen shows above Confirm & Send (e.g. the
-   *  ED-dust note on a sweep, or a shortfall Set B will refuse at broadcast).
+   *  ED-dust note on a sweep, or a shortfall sender.ts will refuse at broadcast).
    *  A reason the send CANNOT proceed at ALL is thrown, never put here. */
   warnings: string[];
 }
@@ -118,9 +116,9 @@ function resolveProfile(deps: Pick<TaoSendDeps, 'profile'>): TaoRuntimeProfile {
 /**
  * Build a plan: validate the recipient's TEXT (SS58 prefix 42 only, design
  * §9) and the amount's text before anything reaches the network, build the
- * call, then hand off to Set B's planTaoSend for everything money-shaped
+ * call, then hand off to planTaoSend for everything money-shaped
  * (runtime guard, checkpoint, nonce, sign, fee, the below-minimum and fee-cap
- * checks). Throws Set B's TaoSendError / TaoRuntimeChangedError for anything
+ * checks). Throws TaoSendError / TaoRuntimeChangedError for anything
  * a caller must show inline, and a plain Error only for text that never
  * reaches a call (garbage amount text).
  */
@@ -167,7 +165,7 @@ export async function buildTaoSendPlan(deps: TaoSendDeps, input: TaoSendInput): 
     // in the form, with the largest amount that does fit: sendTaoPlan would
     // refuse it at Confirm anyway, and typing the whole "Available" figure
     // (which is before the fee) then read as "the wallet cannot send"
-    // (owner, 2026-10-02). A sweep never has a shortfall of its own.
+    // (2026-10-02). A sweep never has a shortfall of its own.
     if (!input.sweep) {
       const room = plan.account.spendable - taoFeeWithMargin(plan.fee);
       throw new TaoSendError(
@@ -182,7 +180,7 @@ export async function buildTaoSendPlan(deps: TaoSendDeps, input: TaoSendInput): 
 
   // A sweep's exact payout is only known on-chain; the review shows a
   // sentence rather than a number (see TaoSendPlan.amountTao), but the local
-  // history record still needs a bigint estimate — the same one Set B's
+  // history record still needs a bigint estimate — the same one the
   // taoShortfall math is built on: spendable minus the fee, never negative.
   const sweepEstimate = plan.account.spendable > plan.fee ? plan.account.spendable - plan.fee : 0n;
 
@@ -199,7 +197,7 @@ export async function buildTaoSendPlan(deps: TaoSendDeps, input: TaoSendInput): 
 }
 
 /**
- * Relay an already-built plan through Set B's sendTaoPlan (rebuild-if-stale,
+ * Relay an already-built plan through sendTaoPlan (rebuild-if-stale,
  * pre-flight with one rebuild on a nonce race, the fee-changed and
  * insufficient checks, submit), record the send locally (pending), and start
  * (fire-and-forget) polling for inclusion so the local record can be updated

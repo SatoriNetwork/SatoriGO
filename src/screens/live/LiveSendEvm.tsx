@@ -21,6 +21,7 @@ import { RecipientRiskBanners } from '../../components/RecipientRiskBanners';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
+import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { useLiveStore, activeEvmChain, walletsOnChain } from '../../store/liveStore';
 import { assessRecipient } from '../../services/recipientRisk';
 import { formatAmount } from '../../services/chain/amounts';
@@ -138,6 +139,11 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
   // the old `passwordless` flag once a wallet moves to the app password (§6).
   const isPasswordless = (activeWallet?.passwordless ?? false) || (activeWallet?.noSendPassword ?? false);
   const requirePassword = requirePasswordToSend && !isPasswordless;
+  // With "Require password to send" on, the confirm step also asks for the
+  // "I understand" tick before its button works. Off, the review itself is the
+  // confirmation: a plain notice stands where the tick was, and pressing the
+  // button arms the broadcast gate for that one attempt.
+  const askConfirmTick = requirePasswordToSend;
 
   // --- recipient risk ------------------------------------------------------
   // Answered live from state the wallet already holds, on every keystroke, as
@@ -253,7 +259,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
     // is not imported from evm/fees.ts.
     const perGas = quote.fee.type === 'eip1559' ? quote.fee.maxFeePerGas : quote.fee.gasPrice;
     const perGasLabel = quote.fee.type === 'eip1559' ? 'max fee per gas' : 'gas price';
-    const sendDisabled = !armed || !!plan.shortfall || !!plan.capRefusal;
+    const sendDisabled = (askConfirmTick && !armed) || !!plan.shortfall || !!plan.capRefusal;
 
     const handleArmToggle = (val: boolean) => {
       setArmed(val);
@@ -411,41 +417,45 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
           <div className="send-cta">
             <div className="section-label">Confirm &amp; Send</div>
             <div className="card" style={{ marginBottom: 14 }}>
-              <div
-                role="checkbox"
-                aria-checked={armed}
-                tabIndex={0}
-                data-testid="live-arm-checkbox"
-                onClick={() => handleArmToggle(!armed)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    handleArmToggle(!armed);
-                  }
-                }}
-                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-              >
+              {askConfirmTick ? (
                 <div
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 5,
-                    border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
-                    background: armed ? 'var(--danger-bg)' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: 1,
-                    transition: 'all 0.15s',
+                  role="checkbox"
+                  aria-checked={armed}
+                  tabIndex={0}
+                  data-testid="live-arm-checkbox"
+                  onClick={() => handleArmToggle(!armed)}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      handleArmToggle(!armed);
+                    }
                   }}
+                  style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
                 >
-                  {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  <div
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 5,
+                      border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
+                      background: armed ? 'var(--danger-bg)' : 'transparent',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      marginTop: 1,
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  </div>
+                  <span style={{ fontSize: 12, lineHeight: 1.5 }}>
+                    I understand this sends real {amountUnit} and cannot be undone.
+                  </span>
                 </div>
-                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                  I understand this sends real {amountUnit} and cannot be undone.
-                </span>
-              </div>
+              ) : (
+                <SendFinalNotice>This sends real {amountUnit} and cannot be undone.</SendFinalNotice>
+              )}
             </div>
 
             {requirePassword && (

@@ -3,7 +3,7 @@
 //   npx vite-node scripts/electrumx-probe.ts -- <host> <port> <chainId> [tls]
 //   npx vite-node scripts/electrumx-probe.ts -- 88.99.30.253 50011 neoxa-mainnet
 //
-// Written when the owner was handed a third-party Neoxa server and the honest
+// Written when a third-party Neoxa server was handed over and the honest
 // answer to "will it work" was not "probably". It speaks the RAW Electrum
 // protocol over TCP (newline-delimited JSON-RPC, which is what the gateway's
 // bridge speaks upstream) and calls EVERY method this wallet actually uses,
@@ -61,15 +61,17 @@ const GENESIS: Record<string, string> = {
   // a 164-byte v2 header above height 961640, never by block 0.
   'bitcoinblake2b-mainnet': '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
   'neoxa-mainnet': '0000000a50fdaaf22f1c98b8c61559e15ab2269249aa1fb20683180703cdbf07',
-  // X Coin: NiftyRaven/x-coin chainparams.cpp, matched by the owner's node.
+  // X Coin: NiftyRaven/x-coin chainparams.cpp, matched against a running node.
   'xfer-mainnet': '7c790cdb7a233c020cb71346082709a185eb6577643a327349112d425a712beb',
+  // Block Zero: Rexemre/blockzero-core chainparams.cpp at v1.0.0-rc40.
+  'blockzero-mainnet': '44c1a8c852b3eda21966e1ddb6b0807e22488dffe8a270bf24bf1fa2d66c13bd',
   'wojakcoin-mainnet': '000000004536a4f8fa9d88f0001ca9f9825f8d9fd3ba6383a2f030c0427bf085',
   'bitcoingold-mainnet': '0000000d1c5a497963a46c0348cb4346779c52d9e1d7cc8b5efb1be0a4a0f964',
   'litecoin-mainnet': '12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2',
   'dogecoin-mainnet': '1a91e3dace36e2be3bf030a65679fe821aa1d6ef92e7c9902eb318182c355691',
   'bitcoin-mainnet': '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
   // Evrmore and Ravencoin are ABSENT ON PURPOSE. This repo records no sourced
-  // genesis for either, and the first draft of this file carried a guess for
+  // genesis for either, and an earlier version of this file carried a guess for
   // both that was actually BitcoinGold's: it would have reported a healthy
   // Evrmore server as the wrong chain. Add them only from the chain's own
   // chainparams.cpp assert, the way every value above was taken.

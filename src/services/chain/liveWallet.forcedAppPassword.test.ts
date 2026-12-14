@@ -3,7 +3,7 @@
 //
 // A wallet with `passwordless: true` holds its seed under an EMPTY passphrase:
 // effectively in the clear, spendable by anyone who can use the computer. The
-// owner's decision is that such an install must be REQUIRED to set an app
+// decision is that such an install must be REQUIRED to set an app
 // password at launch, with no skip. This file pins the three things that makes
 // safe or unsafe:
 //

@@ -2,8 +2,7 @@
 // cached public address (liveStore `wallets`), never an open host: Substrate
 // has no worker the way Monero does (design §13). liveStore.ts and the
 // services/chain/substrate barrel are mocked down to the shapes this file
-// actually uses so this test does not depend on Set A/B/D's real code, which
-// has not landed yet.
+// actually uses so this test does not depend on their real code.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

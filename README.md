@@ -19,8 +19,8 @@ of them from the same onboarding flow. Chains
 are described by parameters rather than by name, so support is a data entry
 rather than a special case.
 
-Every one of them has had a funded send confirmed on mainnet by the project
-owner's own testing (the first seven coin networks on 2026-08-16, Base and BNB
+Every one of them has had a funded send confirmed on mainnet by manual
+testing (the first seven coin networks on 2026-08-16, Base and BNB
 Chain on 2026-08-18, Neoxa, Ethereum and Epix on 2026-08-27, and Bitcoin
 BLAKE2b on 2026-09-07), on top of the
 automated verification of derivation, address validation, balance reading, fee
@@ -33,7 +33,7 @@ Listed in the order the wallet shows them. "Assets" means the chain has its own
 on-chain token layer that the wallet reads; the others carry their native coin
 only. "Funded send" records whether a real transaction has been sent and
 confirmed by a person, which is the bar this project treats as proof. Every one
-of them has been, by the owner's own testing rather than by an automated run.
+of them has been, by manual testing rather than by an automated run.
 
 **Coin networks.** Each derives its own address from the wallet you already
 have, with its own servers, block explorer and fee rules.
@@ -82,8 +82,7 @@ signature format (SIGHASH_UNIFIED), which Bitcoin does not accept, so nothing
 sent there can be replayed onto Bitcoin. The reverse is outside the wallet's
 control until the coins have been sent to yourself once on the BLAKE2b chain.
 It reaches the wallet through a single server behind the gateway and is priced
-from the NonKYC BTCB2/USDT market. A funded send to a legacy address was
-confirmed by the owner on 2026-09-07, the day the network shipped.
+from the NonKYC BTCB2/USDT market. A funded send to a legacy address was confirmed on 2026-09-07, the day the network shipped.
 
 Any network can be hidden from the switcher in expert Settings, so a wallet that
 only uses two of them need not scroll past the rest.
@@ -112,7 +111,7 @@ offline while it is unreachable. You can add your own server for either in
 Settings > Network. `KNOWN_LIMITATIONS.md` records which networks are currently
 reaching the chain some other way and what that costs.
 
-Version **1.8.0**. (The canonical version lives in each target's manifest under
+Version **1.9.0**. (The canonical version lives in each target's manifest under
 `platforms/<target>/manifest.json`; this line is informational and can lag —
 check the manifest if in doubt.)
 
@@ -145,8 +144,11 @@ first**. See the in‑app note under **Settings → About**.
   Nothing about any of them reaches a server, so a forgotten password has no
   reset anyone can send you: the code, the file and your recovery phrase are the
   three ways back, and the wallet says so where you set the password.
-- Mainnet transactions are built + signed locally and broadcast behind an explicit
-  **Confirm & Send** step (with your password unless the wallet is passwordless).
+- Mainnet transactions are built + signed locally and broadcast only from an
+  explicit review step that shows the recipient, the amount and the fee; its
+  confirm button sends. **Require password to send** (Settings, Locking; off by
+  default) adds the wallet password and an "I understand" tick to every send.
+  While the wallet is unlocked, auto-lock is what protects it.
 - The network fee is clamped against a hostile server: an untrusted estimate is
   forced into that chain's own floor/ceiling band before it can be used, and the
   EVM networks carry a per-network cap of their own.
@@ -495,7 +497,7 @@ window.ethereum.on('chainChanged', (chainId) => console.log('now on', chainId));
 
 ## Documentation
 
-Start here if you're picking this project up (human or AI):
+Start here if you're picking this project up:
 
 | Doc | What it's for |
 |---|---|

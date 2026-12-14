@@ -727,7 +727,7 @@ export function DappApproval({ requestId, hosted = false, onDone, session }: Dap
 
   // WALLET LOCKED, HOSTED, KEYS NEEDED: do not put a password box over the
   // lock screen. The lock screen stays; a strip says who is waiting and why;
-  // the approval appears the moment the user unlocks (the owner's flow:
+  // the approval appears the moment the user unlocks (the flow:
   // unlock once, then sign, then back in the wallet, 2026-09-07).
   if (hosted && session && !session.unlocked && (isSign || isSend)) {
     return (
@@ -865,7 +865,7 @@ export function DappApproval({ requestId, hosted = false, onDone, session }: Dap
             </p>
             <div className="section-label" style={{ marginTop: 0, flexShrink: 0 }}>Wallet to connect</div>
             {/* A dropdown, not a list: the approval stays ONE screen however many
-                wallets there are (the owner's rule, 2026-09-07). */}
+                wallets there are (rule, 2026-09-07). */}
             {choices.length > 1 && (
               <div style={{ marginBottom: 10, flexShrink: 0 }} data-testid="dapp-wallet-picker">
                 <select

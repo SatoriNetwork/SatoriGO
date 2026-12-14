@@ -13,6 +13,7 @@ import {
   RAVENCOIN_MAINNET,
   BITCOINGOLD_MAINNET,
   BITCOIN_MAINNET,
+  BLOCKZERO_MAINNET,
   CHAIN_FEE_POLICIES,
 } from './chainParams';
 import { FEE_OPTION_TARGET_BLOCKS } from './feePolicy';
@@ -343,6 +344,35 @@ describe('LiveWalletService', () => {
     // Cross-chain recipients stay rejected: an Evrmore address is not spendable here.
     const evrAddr = deriveAddress(seed, EVRMORE_MAINNET, 0, 0, 0).address;
     await expect(svc.buildEvrSend(evrAddr, 1_000n)).rejects.toThrow('unsupported-address-type');
+  });
+
+  it('a blockzero-mainnet wallet derives bz1q addresses at its own path and builds a WITNESS-signed send', async () => {
+    const seed = await mnemonicToSeed(VECTOR_MNEMONIC);
+    const own = deriveAddress(seed, BLOCKZERO_MAINNET, 0, 0, 0);
+    expect(own.path).toBe("m/84'/1112297306'/0'/0/0");
+    expect(own.address.startsWith('bz1q')).toBe(true);
+
+    const ownScriptHex = bytesToHex(addressToScript(own.address));
+    const client = fakeClient(
+      [{ tx_hash: 'c'.repeat(64), tx_pos: 0, height: 26000, value: 500_000_000 }],
+      ownScriptHex,
+    );
+    const svc = new LiveWalletService(client);
+    await svc.import(VECTOR_MNEMONIC, 'pw', 'blockzero-mainnet', 'BLOZ wallet');
+    expect(svc.network()).toBe('blockzero-mainnet');
+    expect(svc.getAddress(0)).toBe(own.address);
+
+    const recipient = deriveAddress(seed, BLOCKZERO_MAINNET, 0, 0, 1).address;
+    const plan = await svc.buildEvrSend(recipient, 100_000_000n);
+    expect(plan.built.rawHex.slice(8, 12)).toBe('0001');
+    expect(plan.built.txid).not.toBe(plan.built.wtxid);
+    expect(plan.feeSats).toBeGreaterThan(0n);
+    expect(client.broadcasted).toHaveLength(0);
+
+    await expect(svc.buildAssetSend(recipient, 'ANYTHING', 1n)).rejects.toThrow('assets-not-supported');
+    // A BitcoinGold address is not payable from Block Zero, and the reverse.
+    const btgsAddr = deriveAddress(seed, BITCOINGOLD_MAINNET, 0, 0, 0).address;
+    await expect(svc.buildEvrSend(btgsAddr, 1_000n)).rejects.toThrow('unsupported-address-type');
   });
 
   it('builds + signs a real EVR send from synthetic UTXOs (no broadcast)', async () => {

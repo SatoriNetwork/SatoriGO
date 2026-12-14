@@ -79,15 +79,15 @@ const MAX_COUNT_HEX = '0x64';
 /** Default `receiptLimit`: how many of the address's own sends get a receipt
  *  lookup (and therefore a real fee) per `listTransactions` call. Ten, not
  *  more: Alchemy meters compute units per SECOND and a receipt batch lands in
- *  the same second as the transfers batch; the owner saw "exceeded its compute
- *  units per second capacity" in the dashboard with a larger figure. */
+ *  the same second as the transfers batch; "exceeded its compute
+ *  units per second capacity" showed up in the dashboard with a larger figure. */
 const DEFAULT_RECEIPT_LIMIT = 10;
 
 const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 /** Every way a throttled provider words it: public nodes ("rate limit", "too
  *  many requests"), HTTP 429 after the rpc client's own retries ("rate
  *  limited: HTTP 429"), and Alchemy's "exceeded its compute units per second
- *  capacity ... throughput". The owner saw the last one classified as a
+ *  capacity ... throughput". The last one was seen classified as a
  *  REFUSAL (2026-08-19), which reads as "history is gone" instead of "again in
  *  a moment". */
 const RATE_LIMIT_RE = /rate limit|rate limited|429|too many|compute units|capacity|throughput/i;
@@ -408,10 +408,10 @@ class AlchemyIndexer implements EtherscanIndexer {
   }
 
   /**
-   * Older pages, through the API's own `pageKey` (owner, live testing
-   * 2026-08-25: "there is no pagination in activities, I checked for USDT on
-   * EVM BNB". Verified live the same day against the gateway for his address
-   * on BNB Chain: 100 sent transfers, a pageKey, and a second page of 100 more
+   * Older pages, through the API's own `pageKey` (live testing
+   * 2026-08-25: no pagination in Activity, seen with USDT on EVM BNB).
+   * Verified live the same day against the gateway for a real address on
+   * BNB Chain: 100 sent transfers, a pageKey, and a second page of 100 more
    * reaching back from block 109,745,356 to 34,208,015. All of that existed
    * and none of it was reachable.)
    *

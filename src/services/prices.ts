@@ -64,7 +64,7 @@ export interface PriceQuote {
   /** 24h move in PERCENT (2.4 = +2.4%). Absent when the source has none. */
   change24h?: number;
   /** Which source the gateway used for this ticker, when it says. Free-form:
-   *  the owner can configure a custom source per ticker. */
+   *  a custom source can be configured per ticker. */
   source?: string;
 }
 
@@ -193,7 +193,7 @@ export async function fetchSatorinetQuote(): Promise<PriceQuote | undefined> {
  *  no price this round and the store keeps whatever it had. Unknown fields and
  *  unknown TICKERS are both fine: extra tickers are kept as published. */
 /** New ticker -> the key the gateway may still publish it under. Bitcoin
- *  BLAKE2b became XBT on 2026-10-02 (owner: the exchanges moved to it); older
+ *  BLAKE2b became XBT on 2026-10-02 (the exchanges moved to it); older
  *  wallets keep asking for BTCB2, so the gateway serves both for a while. */
 export const RENAMED_TICKERS: Readonly<Record<string, string>> = { XBT: 'BTCB2' };
 

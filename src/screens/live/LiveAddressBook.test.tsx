@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * The address book LIST is chain-scoped, like saving already was (the owner's
- * rule for every recipient picker). The 1.4.3 audit's V09/V10: an Evrmore
+ * The address book LIST is chain-scoped, like saving already was (the rule
+ * for every recipient picker). The 1.4.3 audit's V09/V10: an Evrmore
  * wallet listed the Monero and Bitcoin contacts it could never send to. The
  * list must show only the contacts valid on the active chain, and the others
  * must stay in the book (a filter, never a delete).

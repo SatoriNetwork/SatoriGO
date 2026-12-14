@@ -67,7 +67,7 @@ export function cosmosSelector(signature: string): string {
  * github.com/cosmos/evm `precompiles/staking/abi.json` (fetched 2026-08-24).
  *
  * VERIFIED LIVE on 2026-08-24 against https://evmrpc.epix.zone (chain id 1916),
- * from the owner's account 0x1Ed2c7D71FbEb281073343aC2d317433679D0153, which
+ * from the funded account 0x1Ed2c7D71FbEb281073343aC2d317433679D0153, which
  * held ~999.998 EPIX and NO delegation at the time:
  *
  *   delegate             eth_estimateGas of 1 aepix to a bonded validator
@@ -79,10 +79,10 @@ export function cosmosSelector(signature: string): string {
  *                        delegation for (address, validator) tuple". That
  *                        message is the proof: an unknown selector or an
  *                        argument list the precompile could not decode never
- *                        reaches the module's own check. The owner held no
+ *                        reaches the module's own check. That account held no
  *                        delegation, so this is the correct answer.
  *   delegation           eth_call answered shares 0 and Coin{"aepix", 0} for
- *                        the owner, and for a validator's own self-delegation
+ *                        that account, and for a validator's own self-delegation
  *                        it answered shares 41944485374850759379098e18 and
  *                        Coin{"aepix", 41944485374850759379098}, matching that
  *                        validator's REST delegation response EXACTLY.
@@ -143,7 +143,7 @@ const BECH32_LIMIT = 90;
  * BIP-173 encoding of the 20 bytes, unlike the segwit addresses in keys.ts
  * which prepend a version and switch checksum constants above v0.
  *
- * CROSS-CHECKED LIVE (2026-08-24): the owner's 0x1Ed2c7D71FbEb281073343aC2d317433679D0153
+ * CROSS-CHECKED LIVE (2026-08-24): the account 0x1Ed2c7D71FbEb281073343aC2d317433679D0153
  * derives to epix1rmfv04clh6egzpengwkz6vt5xdne6q2nxxtg4x, and the chain's bank
  * module reported that address holding 999998319999999947500 aepix, the exact
  * wei figure eth_getBalance answered for the 0x form in the same second.
@@ -551,8 +551,8 @@ export function decodeDecCoins(returnData: string): Array<CosmosCoin & { precisi
 //
 // The encoders above turn an intention into bytes. This turns bytes back into
 // the intention, so Activity can say what a transaction did and to whom rather
-// than listing it as an anonymous "contract interaction" (owner, 2026-08-24:
-// "w activity powinna byc historia co staked co nie i gdzie").
+// than listing it as an anonymous "contract interaction" (2026-08-24: Activity
+// must show the history of what was staked, what was not, and where).
 //
 // NEVER THROWS. Everything it is handed is foreign data: an indexer's row, a
 // node's answer, a transaction somebody else composed. Anything it cannot read
@@ -652,7 +652,7 @@ export function decodeStakingCallHex(input: unknown): StakingCallInfo | null {
 // transaction, and only at the cost of one eth_getTransactionReceipt.
 //
 // VERIFIED ON CHAIN before a line of this was written (2026-08-24), against the
-// owner's two real claims on Epix from 0x1Ed2c7D71FbEb281073343aC2d317433679D0153:
+// two real claims on Epix from 0x1Ed2c7D71FbEb281073343aC2d317433679D0153:
 //
 //   0xe82c12e1...b2a4  log[0] from 0x...0801
 //     topics[0] 0xcf871d3149ad677b268b0238a4ffc6d4008f48a11e73468d05ff00e75f204035
@@ -662,7 +662,7 @@ export function decodeStakingCallHex(input: unknown): StakingCallInfo | null {
 //
 // topics[2] is the 0x form of `epixvaloper1lxn5tg46sude4e0y568mu6ek89ljqjz3m0he4x`,
 // the very validator named in that transaction's own calldata, and the magnitude
-// matches the ~0.03 EPIX the owner had pending. The second claim decoded to
+// matches the ~0.03 EPIX that was pending. The second claim decoded to
 // 81137014486010529 aepix (0.0811 EPIX) for a second validator, same shape.
 // ---------------------------------------------------------------------------
 
@@ -691,7 +691,7 @@ export function cosmosEventTopic(signature: string): string {
  */
 export const COSMOS_DISTRIBUTION_EVENTS = Object.freeze({
   /** WithdrawDelegatorReward(address indexed, address indexed, uint256).
-   *  MATCHED AGAINST THE OWNER'S REAL CLAIM (see the block above). */
+   *  MATCHED AGAINST A REAL CLAIM (see the block above). */
   withdrawDelegatorReward: '0xcf871d3149ad677b268b0238a4ffc6d4008f48a11e73468d05ff00e75f204035',
   /** ClaimRewards(address indexed, uint256). */
   claimRewards: '0x1f89f96333d3133000ee447473151fa9606543368f02271c9d95ae14f13bcc67',

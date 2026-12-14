@@ -365,8 +365,9 @@ describe('4. review: the words, the figures, and the arming gate', () => {
     expect(screen.getByTestId('live-stake-review-fee')).toHaveTextContent('0.00296718 EPIX');
   });
 
-  it('the ARMING GATE is real: Confirm is dead until the box is ticked, and ticking it arms the service', () => {
+  it('with Require password to send on, Confirm is dead until the box is ticked, and ticking it arms the service', () => {
     const state = withPlan();
+    useLiveStore.setState({ requirePasswordToSend: true });
     render(<LiveStakeEvm onBack={() => {}} />);
     const confirm = screen.getByTestId('live-stake-broadcast');
     expect(confirm).toBeDisabled();
@@ -375,16 +376,52 @@ describe('4. review: the words, the figures, and the arming gate', () => {
     expect(screen.getByTestId('live-stake-broadcast')).toBeEnabled();
   });
 
+  it('with Require password to send on, the password is asked and a wrong one sends nothing', async () => {
+    const state = withPlan();
+    const verifyPassword = vi.fn(async () => false);
+    useLiveStore.setState({
+      requirePasswordToSend: true,
+      verifyPassword,
+      wallets: [{ ...evmWallet(), passwordless: false }],
+    });
+    render(<LiveStakeEvm onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId('live-stake-arm-checkbox'));
+    fireEvent.change(screen.getByTestId('live-stake-password'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByTestId('live-stake-broadcast'));
+    await waitFor(() => expect(screen.getByTestId('live-stake-password-error')).toBeInTheDocument());
+    expect(verifyPassword).toHaveBeenCalledWith('wrong');
+    expect(state.confirmEvmStake).not.toHaveBeenCalled();
+  });
+
+  it('with Require password to send off, there is no tick and no password field: one click arms the gate and sends', async () => {
+    const calls: string[] = [];
+    const state = withPlan();
+    const arm = vi.fn((on: boolean) => calls.push(`arm:${on}`));
+    const confirmEvmStake = vi.fn(async () => {
+      calls.push('confirm');
+      return { txid: '0xabc', explorerUrl: 'https://scan.epix.zone/tx/0xabc', chainKey: 'epix' };
+    });
+    useLiveStore.setState({ arm, confirmEvmStake, wallets: [{ ...evmWallet(), passwordless: false }] });
+    render(<LiveStakeEvm onBack={() => {}} />);
+    expect(screen.queryByTestId('live-stake-arm-checkbox')).toBeNull();
+    expect(screen.queryByTestId('live-stake-password')).toBeNull();
+    expect(screen.getByTestId('live-send-notice')).toHaveTextContent('This sends a real transaction on');
+    expect(screen.getByTestId('live-stake-broadcast')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('live-stake-broadcast'));
+    await waitFor(() => expect(confirmEvmStake).toHaveBeenCalledTimes(1));
+    expect(calls.indexOf('arm:true')).toBeLessThan(calls.indexOf('confirm'));
+    expect(state.verifyPassword).not.toHaveBeenCalled();
+  });
+
   it('an unstake review repeats the unbonding warning: it is the last screen before the lock-up is real', () => {
     withPlan({ action: 'undelegate', description: 'Unstake 1 EPIX from OneNov | Restake (epixvaloper1qx...m7ryjw).' });
     render(<LiveStakeEvm onBack={() => {}} />);
     expect(screen.getByTestId('live-stake-unbonding-note')).toHaveTextContent('21 days');
   });
 
-  it('a FEE-CAP refusal keeps Confirm dead even when the box is ticked', () => {
+  it('a FEE-CAP refusal keeps Confirm dead', () => {
     withPlan({ capRefusal: 'Refusing to sign: the fee on Epix exceeds the cap.' });
     render(<LiveStakeEvm onBack={() => {}} />);
-    fireEvent.click(screen.getByTestId('live-stake-arm-checkbox'));
     expect(screen.getByTestId('live-stake-cap-refusal')).toHaveTextContent('exceeds the cap');
     expect(screen.getByTestId('live-stake-broadcast')).toBeDisabled();
   });
@@ -392,15 +429,13 @@ describe('4. review: the words, the figures, and the arming gate', () => {
   it('a shortfall keeps Confirm dead too', () => {
     withPlan({ shortfall: 'Not enough EPIX to pay the network fee.' });
     render(<LiveStakeEvm onBack={() => {}} />);
-    fireEvent.click(screen.getByTestId('live-stake-arm-checkbox'));
     expect(screen.getByTestId('live-stake-shortfall')).toBeInTheDocument();
     expect(screen.getByTestId('live-stake-broadcast')).toBeDisabled();
   });
 
-  it('Confirm broadcasts once armed and lands on the transaction hash with an explorer link', async () => {
+  it('Confirm broadcasts and lands on the transaction hash with an explorer link', async () => {
     const state = withPlan();
     render(<LiveStakeEvm onBack={() => {}} />);
-    fireEvent.click(screen.getByTestId('live-stake-arm-checkbox'));
     fireEvent.click(screen.getByTestId('live-stake-broadcast'));
     await waitFor(() => expect(state.confirmEvmStake).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByTestId('live-stake-txid')).toHaveTextContent('0xabc'));
@@ -410,7 +445,6 @@ describe('4. review: the words, the figures, and the arming gate', () => {
   it('a double click sends once', async () => {
     const state = withPlan();
     render(<LiveStakeEvm onBack={() => {}} />);
-    fireEvent.click(screen.getByTestId('live-stake-arm-checkbox'));
     fireEvent.click(screen.getByTestId('live-stake-broadcast'));
     fireEvent.click(screen.getByTestId('live-stake-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-stake-txid')).toHaveTextContent('0xabc'));
@@ -420,14 +454,13 @@ describe('4. review: the words, the figures, and the arming gate', () => {
   it('Back off the review clears the plan and disarms', () => {
     const state = withPlan();
     render(<LiveStakeEvm onBack={() => {}} />);
-    fireEvent.click(screen.getByTestId('live-stake-arm-checkbox'));
     fireEvent.click(screen.getByTestId('live-stake-review-back'));
     expect(state.clearEvmStake).toHaveBeenCalled();
     expect(state.arm).toHaveBeenLastCalledWith(false);
   });
 });
 
-describe('5. sorting the validator list (owner, 2026-08-24)', () => {
+describe('5. sorting the validator list (2026-08-24)', () => {
   // Four validators whose three orders are all DIFFERENT, so a test that passes
   // is proving the sort and not an accident of the fixture. The diacritic and
   // the lowercase moniker are there on purpose: "A-Z" must mean the alphabet a

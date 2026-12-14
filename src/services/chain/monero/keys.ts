@@ -55,7 +55,7 @@ export type MoneroNetwork = 'mainnet' | 'stagenet' | 'testnet';
 export type Bip39MoneroScheme = 'cake-exodus' | 'ledger' | 'trezor';
 
 /**
- * The one that ships (owner decision 2026-09-28: Cake Wallet compatible).
+ * The one that ships (decision 2026-09-28: Cake Wallet compatible).
  * Changing it after release orphans every user's funds view: the same phrase
  * would open a different, empty wallet and the funds would look gone.
  */

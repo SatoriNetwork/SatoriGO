@@ -1,7 +1,7 @@
 // "Enable <chain>" with NO password on an open app-protected wallet
-// (owner request 2026-10-04), at the service level.
+// (2026-10-04), at the service level.
 //
-// The owner's constraint: fully compatible with existing wallets, no user may
+// The constraint: fully compatible with existing wallets, no user may
 // lose access to any wallet, no vault format changes, and when in doubt fail
 // closed and keep asking for the password. So most of this file is about what
 // must NOT happen:

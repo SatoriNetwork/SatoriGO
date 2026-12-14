@@ -28,7 +28,7 @@ vi.mock('../../store/liveStore', () => {
 
 vi.mock('../../services/chain/monero/rpc', () => ({
   estimateHeightForDate: (date: Date) => {
-    // A tiny stand-in for Set B's real estimator: further back => a lower
+    // A tiny stand-in for the real estimator: further back => a lower
     // height, clamped at 0 — enough to prove the date field DRIVES the
     // height field, without depending on the real 120s-block-time formula.
     const days = Math.max(0, (Date.now() - date.getTime()) / 86_400_000);

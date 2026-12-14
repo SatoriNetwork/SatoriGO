@@ -9,9 +9,9 @@ vi.mock('./liveStore', () => ({
   useLiveStore: { getState: () => ({ monero: { host: hoisted.host } }) },
 }));
 
-// formatXmr mirrors Set A's real contract (exact decimal text, 12 places,
+// formatXmr mirrors the real contract in monero/fees (exact decimal text, 12 places,
 // trailing zeros trimmed) closely enough to exercise the conversion boundary
-// without importing the not-yet-landed module.
+// without importing the real module.
 vi.mock('../services/chain/monero/fees', () => ({
   formatXmr: (pico: bigint) => {
     const s = pico.toString().padStart(13, '0');

@@ -2,7 +2,7 @@
 // from Live Settings. Addresses are validated with the chain layer before saving.
 // The Send screen reuses the same store list via its inline contacts picker.
 //
-// CHAIN-SCOPED, list and save alike (the owner's rule for every recipient
+// CHAIN-SCOPED, list and save alike (the rule for every recipient
 // picker): the list shows only the contacts valid on the ACTIVE chain, through
 // the same predicate that gates saving (contactsForChain / isValidContactAddress).
 // An Evrmore wallet listing Monero contacts it could never send to was the

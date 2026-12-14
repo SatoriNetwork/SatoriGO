@@ -15,7 +15,7 @@
 //     manifest change, which is a new store review. Nothing in this module
 //     adds a host to the manifest, grants network access, or is fetched from:
 //     this file is pure data. No request may be sent to any host named here
-//     until the owner approves it and it lands in the manifest in phase 2.
+//     until it is approved and it lands in the manifest in phase 2.
 //
 // (b) BSC's `feeModel: 'legacy'` BELOW WAS CONFIRMED LIVE ON 2026-08-18, AND
 //     IS STILL A CLAIM THAT AGES. `eth_feeHistory(4, latest, [25,75])` on
@@ -156,7 +156,7 @@ export interface EvmChain {
    *  `young` does (chainParams.ts isYoungChain). Absent means established.
    *
    *  That notice used to be UTXO-only because it claimed "little mining power",
-   *  which would be false here; the clause is gone (owner, 2026-08-26) and what
+   *  which would be false here; the clause is gone (2026-08-26) and what
    *  remains is true of any thin chain: it can stop producing blocks, and a
    *  payment then waits. */
   young?: boolean;
@@ -229,7 +229,7 @@ export const EVM_CHAINS: readonly EvmChain[] = Object.freeze([
     // (txlist / tokentx) WITHOUT an API key (verified live 2026-08-18).
     // Etherscan V2 would be one host for every chain but answers "Free API
     // access is not supported for this chain" without a key, and a key inside
-    // an extension is public; that trade is the owner's to make (phase 4 record).
+    // an extension is public; that trade is a product decision (phase 4 record).
     indexer: { family: 'blockscout', baseUrl: 'https://base.blockscout.com/api' },
     // Circle's native USDC on Base: symbol USDC, 6 decimals, supply ~4.2e9
     // (read 2026-08-18 via eth_call symbol/decimals/totalSupply).
@@ -261,13 +261,13 @@ export const EVM_CHAINS: readonly EvmChain[] = Object.freeze([
     // NO indexer yet: BscScan V1 is retired, Etherscan V2 needs an API key, and
     // Blockscout does not host BNB Chain, so this build cannot list history
     // here and says so (the EVM engine design notes, section 5, option 3). Sends
-    // made from this wallet still show, recorded locally. Owner decision pending.
+    // made from this wallet still show, recorded locally. Decision pending.
     // Binance-Peg BSC-USD (Tether): symbol USDT, 18 decimals (NOT 6 as on
     // Ethereum), supply ~9.2e9 (read 2026-08-18 via eth_call).
     defaultTokens: [{ address: '0x55d398326f99059fF775485246999027B3197955', symbol: 'USDT', decimals: 18 }],
   }),
-  // Phase 6, first chain (owner's go 2026-08-19 after enabling eth-mainnet in
-  // his Alchemy app; live-verified the same evening: eth_chainId 0x1,
+  // Phase 6, first chain (go-ahead 2026-08-19 after enabling eth-mainnet in
+  // the Alchemy app; live-verified the same evening: eth_chainId 0x1,
   // eth_feeHistory carries baseFeePerGas so the fee model IS EIP-1559, the
   // Transfers and Token APIs answer, the ENS registry has code).
   freezeChain({
@@ -336,7 +336,7 @@ export const EVM_CHAINS: readonly EvmChain[] = Object.freeze([
     feeModel: 'eip1559',
     // No l1DataFee: this is its own L1, it posts calldata nowhere.
     // Marked "New" in the chain list, and carrying Home's caution notice
-    // (owner, 2026-08-26): the newest chain here, and a thin one.
+    // (2026-08-26): the newest chain here, and a thin one.
     young: true,
     indexer: { family: 'blockscout', baseUrl: 'https://scan.epix.zone/api/v1' },
     // No ERC-20 contracts exist on this chain yet (checked 2026-08-20), so
@@ -345,7 +345,7 @@ export const EVM_CHAINS: readonly EvmChain[] = Object.freeze([
     // NATIVE STAKING (2026-08-24). Epix is a cosmos/evm chain, so x/staking and
     // x/distribution answer EVM calls at the static precompile addresses below.
     // Verified live against https://evmrpc.epix.zone on 2026-08-24 from the
-    // owner's account 0x1Ed2c7D71FbEb281073343aC2d317433679D0153:
+    // funded account 0x1Ed2c7D71FbEb281073343aC2d317433679D0153:
     //   eth_call delegation(address,string)          -> shares 0, Coin{"aepix",0}
     //   eth_call unbondingDelegation(address,string) -> empty entries tuple
     //   eth_call delegationTotalRewards(address)     -> two empty arrays
@@ -353,7 +353,7 @@ export const EVM_CHAINS: readonly EvmChain[] = Object.freeze([
     // and undelegate / redelegate / withdrawDelegatorRewards answered the
     // precompile's OWN business-logic revert ("no delegation for (address,
     // validator) tuple") rather than "invalid method", which is what proves the
-    // selector reached the right method and its arguments decoded (the owner
+    // selector reached the right method and its arguments decoded (that account
     // held no delegation at the time). Full table in cosmosStaking.ts.
     staking: {
       kind: 'cosmos-evm',
@@ -370,7 +370,7 @@ export const EVM_CHAINS: readonly EvmChain[] = Object.freeze([
     },
   }),
   // Avalanche C-Chain (docs/design/avalanche.md), added for the release after
-  // 1.5.0 (owner's go 2026-09-28 after enabling avax-mainnet in his Alchemy
+  // 1.5.0 (go-ahead 2026-09-28 after enabling avax-mainnet in the Alchemy
   // app; the gateway's `avalanche` row went live the same day). Live-verified
   // 2026-09-29 through https://network.satorigo.app/evm/avalanche/rpc:
   // eth_chainId 0xa86a (43114); eth_feeHistory(4, latest, [25,75]) carries a
@@ -407,8 +407,8 @@ export const EVM_CHAINS: readonly EvmChain[] = Object.freeze([
   }),
   // Robinhood Chain (docs/design/robinhood.md), an Ethereum L2 on Arbitrum
   // Nitro (Arbitrum Orbit), public mainnet since 2026-07-01. Added 2026-10-02
-  // for 1.5.0. The gateway's `robinhood` row is NOT live yet: the owner still
-  // enables robinhood-mainnet in his Alchemy app and adds the row. Live-verified
+  // for 1.5.0. The gateway's `robinhood` row is NOT live yet: robinhood-mainnet
+  // still has to be enabled in the Alchemy app and the row added. Live-verified
   // 2026-10-02 against the public RPC below: eth_chainId 0x1237 (4663);
   // eth_feeHistory(4, latest, [25,75]) carries a non-zero baseFeePerGas on every
   // block (about 0.033 gwei, rewards 0), so the fee model is EIP-1559;

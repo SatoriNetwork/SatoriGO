@@ -9,6 +9,86 @@ and release commits.
 
 ---
 
+## 1.9.0
+
+### NEB
+
+- NEB (neuralenginebyte.org) is a new network in the list. Create or import a
+  NEB wallet from a recovery phrase, add NEB to a wallet you already have, or
+  import a NEB secret key as a wallet of its own. One address per wallet;
+  change from a payment returns to it.
+- Receive, send (25%, 50%, 75% or Max of the balance), and a full Activity list with received payments and
+  mining rewards. Mining rewards show as maturing until the network lets them
+  be spent.
+- The network fee is shown before you confirm and is the exact fee paid.
+- One payment at a time: the network does not allow spending an unconfirmed
+  output, so Send waits until your last payment is in a block.
+- Settings can show the NEB secret key of the address, in the form the NEB
+  project's own wallet imports.
+- NEB is a very young network. Start with small amounts.
+
+### Block Zero
+
+- Block Zero (bloz.org, BLOZ) is a new network in the list. Create or import a
+  Block Zero wallet from a recovery phrase, or add Block Zero to a wallet you
+  already have.
+- Receive to a native segwit address (bz1q...), send, and see your payments in
+  Activity, with links to the Block Zero explorer.
+- No price is shown for BLOZ yet: balances appear without a fiat value.
+- Block Zero is a young network. Start with small amounts.
+
+### Sending
+
+- Sending no longer asks for your password and an "I understand" tick. The
+  review screen shows the recipient, the amount and the fee, and one click on
+  its button sends. This applies to every send, swap, stake and claim, and to
+  a site's send request approved in the open, unlocked wallet.
+- To be asked again, turn on Require password to send in Settings, Locking:
+  it brings back both the password and the tick.
+- While the wallet is unlocked, auto-lock is what protects it, so keep it set
+  to a time that suits you.
+
+### Choosing a network
+
+- Creating or importing a wallet now shows the chosen network on one line that
+  opens a list with a search box, in place of the large grid of buttons.
+
+### Connections
+
+- The wallet keeps fewer server connections open. A connection to a network
+  that nothing is using is closed after 45 seconds and reopened when needed,
+  and the background check for incoming funds reads one network at a time.
+- When a server refuses a connection, the wallet waits before trying again (1,
+  2, 4 seconds and so on, up to 30) instead of retrying at once on every read.
+  Pressing refresh tries immediately. This removes the case where the network
+  opened last showed as offline for a minute.
+
+### Monero
+
+- During the first scan of a new wallet the home screen now says that the
+  balance appears when the scan finishes, in place of an empty grey block, and
+  the block number follows the scan.
+- The status next to the block number says Syncing while a scan is running. It
+  no longer says Synced above a progress bar that is still moving.
+
+### Bittensor
+
+- Sending TAO works again. The network added an entry to its transaction
+  format and the wallet, by design, refused to sign a format it did not know.
+  The new entry adds no bytes to a transaction; the wallet now lists it.
+
+### Staking
+
+- The pool list can place pools chosen by Satori GO first. The rest of the
+  list is ordered as before: named pools first, then by commission.
+
+### Adding a network
+
+- A wallet that has its own password is told how to stop being asked for it
+  each time a network is added: set an app password in Settings, Security.
+
+---
+
 ## 1.8.0
 
 ### Swap inside the wallet
@@ -1038,6 +1118,5 @@ explanation of what that risk means for your coins.
 ### Worth knowing
 
 `KNOWN_LIMITATIONS.md` is kept deliberately honest and is worth a minute of your
-time. Every one of the seven networks has had a funded send confirmed on mainnet
-by the owner personally, but there is still no automated end-to-end send test,
+time. Every one of the seven networks has had a funded send confirmed on mainnet by hand, but there is still no automated end-to-end send test,
 and some of these networks are small. Test with a small amount first.

@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { ChainPicker, CHAIN_OPTIONS, chainOptionsFor, type ChainChoice } from './ChainPicker';
+import { ChainPicker, CHAIN_OPTIONS, chainOptionsFor, type ChainChoice, type PickerChainId } from './ChainPicker';
 import type { EvmChainInfo } from '../../store/evmChains';
 import { NEOXA_MAINNET, chainsShareDerivation, networkFor } from '../../services/chain/chainParams';
 
@@ -70,7 +70,7 @@ function Harness({
   secretKind?: 'phrase' | 'key';
   evmChains?: readonly EvmChainInfo[];
 }) {
-  const [value, setValue] = useState<ChainChoice>(initial);
+  const [value, setValue] = useState<PickerChainId>(initial);
   return (
     <ChainPicker
       value={value}
@@ -130,7 +130,7 @@ describe('ChainPicker', () => {
     expect(screen.queryByTestId('test-chain-privacy-note')).toBeNull();
   });
 
-  it('keeps the OWNER-SPECIFIED display order (the header switcher reads this same array)', () => {
+  it('keeps the DELIBERATE display order (the header switcher reads this same array)', () => {
     // Pinned as data, not DOM, so a "helpful" alphabetical sort of
     // CHAIN_OPTIONS fails here even if every option still renders.
     expect(CHAIN_OPTIONS.map((o) => o.value)).toEqual([
@@ -144,6 +144,7 @@ describe('ChainPicker', () => {
       'neoxa-mainnet',
       'bitcoinblake2b-mainnet',
       'xfer-mainnet',
+      'blockzero-mainnet',
     ]);
   });
 
@@ -249,7 +250,7 @@ describe('hidden networks', () => {
     render(
       <ChainPicker value="mainnet" onChange={() => {}} testIdPrefix="test-chain" secretKind="phrase" />,
     );
-    expect(screen.getAllByTestId(/^test-chain-/).length).toBe(10);
+    expect(screen.getAllByTestId(/^test-chain-/).length).toBe(12);
   });
 });
 
@@ -270,7 +271,7 @@ describe('EVM chains', () => {
 
     render(<Harness evmChains={[]} />);
     expect(screen.queryByTestId('test-chain-evm:base')).toBeNull();
-    expect(screen.getAllByTestId(/^test-chain-/).length).toBe(10);
+    expect(screen.getAllByTestId(/^test-chain-/).length).toBe(12);
   });
 
   it('offers a row per EVM chain when evmChains is non-empty, and selecting one emits its evm:<key> target', () => {
@@ -325,6 +326,35 @@ describe('long list (1.6.7): a filter over a scrolling box', () => {
     expect([...left].sort()).toEqual(['test-chain-litecoin-mainnet', 'test-chain-mainnet']);
     // Clearing the filter brings every chain back.
     fireEvent.change(screen.getByTestId('filter-test-chain'), { target: { value: '' } });
-    expect(screen.getAllByTestId(/^test-chain-/).length).toBe(10);
+    expect(screen.getAllByTestId(/^test-chain-/).length).toBe(12);
+  });
+});
+
+describe('one line that opens a list (1.8.1)', () => {
+  it('is closed until the toggle is pressed, shows the chosen network, and closes on a pick', () => {
+    render(<Harness />);
+    const toggle = screen.getByTestId('toggle-test-chain');
+    const menu = toggle.nextElementSibling as HTMLElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(menu.hidden).toBe(true);
+    expect(toggle.textContent).toContain('Evrmore');
+    fireEvent.click(toggle);
+    expect(menu.hidden).toBe(false);
+    fireEvent.click(screen.getByTestId('test-chain-litecoin-mainnet'));
+    expect(menu.hidden).toBe(true);
+    expect(toggle.textContent).toContain('Litecoin');
+    expect(toggle.getAttribute('data-value')).toBe('litecoin-mainnet');
+  });
+
+  it('offers NEB and explains where its address comes from', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId('test-chain-neb:mainnet'));
+    expect(screen.getByTestId('toggle-test-chain').textContent).toContain('NEB');
+    expect(screen.getByTestId('test-chain-neb-note').textContent).toMatch(/derived from the recovery phrase by Satori GO/);
+  });
+
+  it('does not offer NEB when it is hidden in Settings', () => {
+    render(<ChainPicker hidden={['neb:mainnet']} value="mainnet" onChange={() => {}} testIdPrefix="test-chain" secretKind="phrase" />);
+    expect(screen.queryByTestId('test-chain-neb:mainnet')).toBeNull();
   });
 });

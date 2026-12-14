@@ -423,3 +423,76 @@ it('preview size constant matches a typical 1-input 2-output legacy transaction'
   const { estimateTxBytes } = await import('../../services/chain/txBuilder');
   expect(BigInt(estimateTxBytes(1, 2))).toBe(TYPICAL_BYTES);
 });
+
+describe('LiveSend confirm step and Require password to send', () => {
+  beforeEach(() => {
+    h.network = 'mainnet'; // Evrmore
+    h.feeEstimate = flatEstimate('evrmore-mainnet', 1650n, 1000n, 10_000n);
+  });
+
+  /** A wallet that has a password, so only the setting decides what is asked. */
+  function setUp(requirePasswordToSend: boolean) {
+    const calls: string[] = [];
+    const arm = vi.fn((on: boolean) => calls.push(`arm:${on}`));
+    const broadcast = vi.fn(async () => {
+      calls.push('broadcast');
+      return 'ef'.repeat(32);
+    });
+    const verifyPassword = vi.fn(async (pw: string) => pw === 'right');
+    const base = walletState('mainnet', 'EVR');
+    useLiveStore.setState({
+      ...base,
+      wallets: [{ ...base.wallets[0], passwordless: false }],
+      txs: [],
+      addresses: [],
+      address: '',
+      requirePasswordToSend,
+      arm,
+      broadcast,
+      verifyPassword,
+      refresh: vi.fn(async () => {}),
+    } as never);
+    return { calls, arm, broadcast, verifyPassword };
+  }
+
+  async function toReview() {
+    render(<LiveSend onBack={() => {}} />);
+    await screen.findByTestId('live-fee-amount');
+    fillAndSubmit(EVR_RECIPIENT);
+    await screen.findByTestId('live-send-review');
+  }
+
+  it('off: a plain notice instead of the tick, no password field, and one click arms the gate and sends', async () => {
+    const { calls, broadcast, verifyPassword } = setUp(false);
+    await toReview();
+    expect(screen.queryByTestId('live-arm-checkbox')).toBeNull();
+    expect(screen.queryByTestId('live-send-password')).toBeNull();
+    expect(screen.getByTestId('live-send-notice')).toHaveTextContent('This sends real EVR and cannot be undone.');
+    const send = screen.getByTestId('live-broadcast');
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await waitFor(() => expect(broadcast).toHaveBeenCalledTimes(1));
+    expect(calls.indexOf('arm:true')).toBeLessThan(calls.indexOf('broadcast'));
+    expect(calls[calls.length - 1]).toBe('arm:false');
+    expect(verifyPassword).not.toHaveBeenCalled();
+  });
+
+  it('on: the tick and the password are both required, and a wrong password sends nothing', async () => {
+    const { broadcast, verifyPassword } = setUp(true);
+    await toReview();
+    expect(screen.queryByTestId('live-send-notice')).toBeNull();
+    const send = screen.getByTestId('live-broadcast');
+    expect(send).toBeDisabled();
+    fireEvent.click(screen.getByTestId('live-arm-checkbox'));
+    expect(send).toBeEnabled();
+    fireEvent.change(screen.getByTestId('live-send-password'), { target: { value: 'wrong' } });
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.getByTestId('live-send-password-error')).toBeInTheDocument());
+    expect(broadcast).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('live-send-password'), { target: { value: 'right' } });
+    fireEvent.click(send);
+    await waitFor(() => expect(broadcast).toHaveBeenCalledTimes(1));
+    expect(verifyPassword).toHaveBeenLastCalledWith('right');
+  });
+});

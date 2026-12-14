@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * The "more below" scroll affordance (owner, live testing 2026-08-25: in the
+ * The "more below" scroll affordance (live testing 2026-08-25: in the
  * popup an overflowing asset list showed no scrollbar and no hint that content
  * continued below).
  *

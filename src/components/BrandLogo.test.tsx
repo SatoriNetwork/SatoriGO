@@ -111,6 +111,15 @@ describe('TokenIcon', () => {
     expect(container.querySelector('[data-logo-slot="neox"]')).not.toBeNull();
   });
 
+  it('draws the Block Zero mark for a BLOZ asset id, case-insensitively', () => {
+    for (const id of ['BLOZ', 'bloz']) {
+      const { container, unmount } = render(<TokenIcon assetId={id} />);
+      expect(container.querySelector('[data-static-mark="BLOZ"]')).not.toBeNull();
+      expect(container.querySelector('img')?.getAttribute('alt')).toBe('BLOZ');
+      unmount();
+    }
+  });
+
   it('draws the Robinhood Chain network mark for evm:robinhood, distinct from its coin (ETH)', () => {
     const { container } = render(<TokenIcon assetId="evm:robinhood" />);
     const frame = container.querySelector('[data-static-mark="Robinhood Chain"]');

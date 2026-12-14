@@ -1,19 +1,15 @@
 // The store's read path for a Bittensor account (Bittensor engine design,
-// docs/design/bittensor-engine.md §15 Set C). Mirrors evmBalances.ts's shape
+// docs/design/bittensor-engine.md §15). Mirrors evmBalances.ts's shape
 // more than moneroBalances.ts's: like an EVM account, a Substrate account is
 // ONE address read statelessly through the gateway (no worker, no persistent
 // host to sync — design §13, "the gateway is HTTP and the wallet polls"), so
 // a refresh needs only the cached public address and a stateless RPC client,
 // not an open host held in the store.
 //
-// DEPENDS ON Set A (services/chain/substrate/tao.ts: TAO_PROFILE,
-// TAO_EXISTENTIAL_DEPOSIT) and Set B (services/chain/substrate/rpc.ts,
-// reader.ts: taoRpc, readTaoAccount, checkRuntime) through the barrel
-// `services/chain/substrate` that Set D owns (index.ts). Those files do not
-// exist yet at the time this file was written (Sets A/B/D land later, design
-// §15: "Set D wires them in, one merge at a time, in the order A, B, C"), so
-// this module will not type-check or run until they do. See the Set C report
-// for the exact names this file expects from that barrel.
+// DEPENDS ON services/chain/substrate/tao.ts (TAO_PROFILE,
+// TAO_EXISTENTIAL_DEPOSIT) and services/chain/substrate/rpc.ts, reader.ts
+// (taoRpc, readTaoAccount, checkRuntime), all reached through the barrel
+// `services/chain/substrate` (index.ts).
 
 import { useLiveStore } from './liveStore';
 import { taoRpc, readTaoAccount, checkRuntime } from '../services/chain/substrate';
@@ -59,12 +55,12 @@ export interface TaoRefreshResult {
   runtime: ProfileVerdict;
   /**
    * Why the read did not complete, in plain words, or null when it did. NOT
-   * in the design's literal §15 Set C snippet (`{ account, assets, runtime }`
-   * has no error field) — added here because a caller (Set D's liveStore.ts)
+   * in the design's literal §15 snippet (`{ account, assets, runtime }`
+   * has no error field) — added here because a caller (liveStore.ts)
    * needs to tell "this account genuinely has 0 TAO" apart from "the gateway
    * could not be reached", exactly the distinction moneroBalances.ts's
-   * MoneroRefreshResult.error already draws for the Monero trio. Flagged in
-   * the Set C report as an additive deviation from the literal type.
+   * MoneroRefreshResult.error already draws for the Monero trio. An additive
+   * deviation from the literal type.
    */
   error: string | null;
 }
@@ -104,7 +100,7 @@ function describeError(err: unknown): string {
  * Bittensor wallet. Never throws: a read failure (gateway unreachable, node
  * refused) degrades to the offline shape with `error` set, exactly as
  * refreshMoneroWallet/refreshEvmWallet already do for their chains — the
- * caller (Set D) is expected to keep the LAST KNOWN account on an error
+ * caller (liveStore.ts) is expected to keep the LAST KNOWN account on an error
  * result rather than blank the screen, the same rule evmBalances.ts's
  * `assets: null` sentinel exists for.
  *
@@ -131,7 +127,7 @@ export async function refreshTaoWallet(walletId: string, profile: TaoRuntimeProf
     return {
       account,
       assets: assetRowsFor(account),
-      // ProfileVerdict has no 'unknown' member (design §15 Set A): a failed
+      // ProfileVerdict has no 'unknown' member (design §15): a failed
       // runtime read here is not treated as evidence of a layout change. The
       // authoritative guard is the one taoSend.ts runs fresh immediately
       // before every send (design §4.5 step 1); this value only drives the

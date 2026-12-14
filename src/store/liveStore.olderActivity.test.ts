@@ -1,12 +1,12 @@
 // "There is no pagination in activities, I checked for USDT on EVM BNB"
-// (owner, live testing 2026-08-25), at the level of the store.
+// (live testing 2026-08-25), at the level of the store.
 //
 // Two separate things were missing and only one of them was pagination:
 //
 //   1. The per-asset Activity list had NO paging at all (that half is in
 //      LiveAssetDetail.test.tsx).
 //   2. NOTHING could reach past the FIRST page the history source served. On
-//      BNB Chain, verified live against the gateway the same day, the owner's
+//      BNB Chain, verified live against the gateway the same day, the
 //      address had 100 transfers per direction on that page and the API held
 //      at least two more pages behind it, reaching back from block 109,745,356
 //      to 34,208,015. All of it existed; none of it was reachable.
@@ -139,7 +139,7 @@ const BSC_INFO = {
 };
 
 /** One Activity row, `n` blocks back from the tip. `asset` lets a test build a
- *  USDT row (the owner's example) as easily as a native one. */
+ *  USDT row (a real example) as easily as a native one. */
 const row = (n: number, asset = 'BNB'): LiveTransaction => ({
   txid: '0x' + n.toString(16).padStart(64, '0'),
   asset,

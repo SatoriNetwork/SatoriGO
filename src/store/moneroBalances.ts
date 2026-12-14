@@ -1,13 +1,12 @@
 // The store's read path for the open Monero wallet (the Monero engine design,
-// §15 Set C). Mirrors evmBalances.ts's refreshEvmWallet in spirit: a refresh
+// §15). Mirrors evmBalances.ts's refreshEvmWallet in spirit: a refresh
 // never throws, degrades to an offline-shaped result on failure, and reads
 // through the ONE open host rather than opening a second one.
 //
 // UNLIKE evmBalances.ts, this file takes no address/provider argument: there is
 // no re-derivation to do and no stateless RPC client to hand back. The single
 // live MoneroWalletHost — the worker-backed wallet, unlocked in THIS page, with
-// the private view key inside it — lives in the liveStore `monero` slice (Set D
-// surface, §15), and every function here reads it from there. That is also why
+// the private view key inside it — lives in the liveStore `monero` slice (§15), and every function here reads it from there. That is also why
 // `walletId` is a parameter rather than assumed: a stale host (the wallet was
 // switched or locked mid-flight) must not be read as if it were the one the
 // caller asked about — see the guard in `withOpenHost` below.
@@ -61,8 +60,8 @@ export interface MoneroRefreshResult {
   /** Why the scan did not complete, in the host's own words, or null when it
    *  did. The balance beside it is then the LAST KNOWN one (or the offline
    *  shape), which the store shows as such rather than as current. Added by
-   *  Set D: the store needs the reason for its sync status line, and a result
-   *  that degrades silently could not carry it. */
+   *  The store needs the reason for its sync status line, and a result that
+   *  degrades silently could not carry it. */
   error: string | null;
 }
 

@@ -14,18 +14,19 @@ import {
   TAO_SPEC_VERSION,
   TAO_TRANSACTION_VERSION,
 } from './tao';
-import { SPEC470_DIGEST } from './testing/fixtures';
+import { SPEC470_DIGEST, SPEC502_DIGEST } from './testing/fixtures';
 
 describe('the pinned profile', () => {
-  it('is spec 470 / tx 1 on the Finney genesis with Balances at 5 and thirteen extensions', () => {
+  it('is spec 470 / tx 1 on the Finney genesis with Balances at 5 and fourteen extensions', () => {
     expect(TAO_PROFILE.specName).toBe('node-subtensor');
     expect(TAO_SPEC_VERSION).toBe(470);
     expect(TAO_TRANSACTION_VERSION).toBe(1);
     expect(TAO_GENESIS).toBe('0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03');
     expect(TAO_PROFILE.balances).toEqual({ pallet: 5, transfer_allow_death: 0, transfer_keep_alive: 3, transfer_all: 4 });
-    expect(TAO_PROFILE.signedExtensions).toHaveLength(13);
+    expect(TAO_PROFILE.signedExtensions).toHaveLength(14);
     expect(TAO_PROFILE.signedExtensions[4]).toBe('CheckMortality');
-    expect(TAO_PROFILE.signedExtensions[12]).toBe('CheckMetadataHash');
+    expect(TAO_PROFILE.signedExtensions[12]).toBe('CheckPqBinding');
+    expect(TAO_PROFILE.signedExtensions[13]).toBe('CheckMetadataHash');
     expect(TAO_PROFILE.extrinsicVersion).toBe(4);
     expect(TAO_PROFILE.balanceBytes).toBe(8);
     expect(TAO_PROFILE.ss58).toBe(42);
@@ -38,16 +39,23 @@ describe('the pinned profile', () => {
     expect(Object.isFrozen(TAO_SIGNED_EXTENSIONS)).toBe(true);
   });
 
-  it("equals the gateway's digest of the spec-470 metadata", () => {
-    const live = parseTaoRuntimeProfile(SPEC470_DIGEST);
-    expect(live).toEqual({ ...TAO_PROFILE, signedExtensions: [...TAO_SIGNED_EXTENSIONS] });
+  it("equals the gateway's digest of spec 502 in everything but the versions", () => {
+    const live = parseTaoRuntimeProfile(SPEC502_DIGEST);
+    expect(live).toEqual({ ...TAO_PROFILE, specVersion: 502, transactionVersion: 3, signedExtensions: [...TAO_SIGNED_EXTENSIONS] });
     expect(sameLayout(TAO_PROFILE, live)).toBe(true);
-    expect(compareProfiles(TAO_PROFILE, live)).toBe('same');
+    expect(compareProfiles(TAO_PROFILE, live)).toBe('version-only');
+    expect(compareProfiles(TAO_PROFILE, withVersions(live, { specVersion: 470, transactionVersion: 1 }))).toBe('same');
+  });
+
+  it('the spec-470 digest, one extension short, is a layout change', () => {
+    const old = parseTaoRuntimeProfile(SPEC470_DIGEST);
+    expect(old.signedExtensions).toHaveLength(13);
+    expect(compareProfiles(TAO_PROFILE, old)).toBe('layout-changed');
   });
 });
 
 describe('compareProfiles', () => {
-  const live = (): TaoRuntimeProfile => parseTaoRuntimeProfile(SPEC470_DIGEST);
+  const live = (): TaoRuntimeProfile => parseTaoRuntimeProfile(SPEC502_DIGEST);
 
   it('a spec bump (471) or tx bump with an equal layout is version-only', () => {
     expect(compareProfiles(TAO_PROFILE, { ...live(), specVersion: 471 })).toBe('version-only');
@@ -98,7 +106,7 @@ describe('compareProfiles', () => {
   });
 
   it('genesis comparison ignores hex case', () => {
-    expect(compareProfiles(TAO_PROFILE, { ...live(), genesis: TAO_GENESIS.toUpperCase().replace('0X', '0x') })).toBe('same');
+    expect(compareProfiles(TAO_PROFILE, { ...live(), genesis: TAO_GENESIS.toUpperCase().replace('0X', '0x') })).toBe('version-only');
   });
 });
 

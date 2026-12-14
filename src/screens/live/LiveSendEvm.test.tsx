@@ -330,7 +330,6 @@ describe('LiveSendEvm, review step', () => {
     useLiveStore.setState({ evmSend: makePlan(), arm, confirmEvmSend });
 
     render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
-    fireEvent.click(screen.getByTestId('live-arm-checkbox'));
     fireEvent.click(screen.getByTestId('live-broadcast'));
 
     await waitFor(() => expect(confirmEvmSend).toHaveBeenCalledTimes(1));
@@ -355,13 +354,30 @@ describe('LiveSendEvm, review step', () => {
     useLiveStore.setState({ evmSend: makePlan(), arm, confirmEvmSend });
 
     render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
-    fireEvent.click(screen.getByTestId('live-arm-checkbox'));
     fireEvent.click(screen.getByTestId('live-broadcast'));
 
     await waitFor(() => expect(confirmEvmSend).toHaveBeenCalledTimes(1));
     expect(await screen.findByTestId('live-send-error')).toHaveTextContent('insufficient funds');
     expect(arm).toHaveBeenLastCalledWith(false);
     expect(screen.queryByTestId('live-review-txid')).toBeNull();
+  });
+
+  it('6c. with Require password to send off the review has no tick and no password field, and Send is live', () => {
+    useLiveStore.setState({ evmSend: makePlan(), wallets: [{ ...evmWallet('w1', WALLET_ADDRESS), passwordless: false }] });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    expect(screen.queryByTestId('live-arm-checkbox')).toBeNull();
+    expect(screen.queryByTestId('live-send-password')).toBeNull();
+    expect(screen.getByTestId('live-send-notice').textContent).toMatch(/^This sends real .+ and cannot be undone\.$/);
+    expect(screen.getByTestId('live-broadcast')).toBeEnabled();
+  });
+
+  it('6d. with Require password to send on, Send stays dead until the box is ticked', () => {
+    useLiveStore.setState({ evmSend: makePlan(), requirePasswordToSend: true });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    expect(screen.queryByTestId('live-send-notice')).toBeNull();
+    expect(screen.getByTestId('live-broadcast')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('live-arm-checkbox'));
+    expect(screen.getByTestId('live-broadcast')).toBeEnabled();
   });
 
   it('7c. a double click while the password is being checked sends once; a wrong password can be retried', async () => {

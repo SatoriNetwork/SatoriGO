@@ -2,7 +2,7 @@
 // derivation, the Ravencoin asset dialect, and the two prefix overlaps.
 //
 // Neoxa is the eighth chain. It is wired like Ravencoin (bridge only, no public
-// fallback, single asset dialect) and its backend is the owner's own node, which
+// fallback, single asset dialect) and its backend is our own node, which
 // is being stood up; until it is, the bridge route answers 404 and the chain
 // reads as offline through the ordinary failover path. Nothing here depends on
 // that node: this suite is the chain's verification, and it is offline by
@@ -150,7 +150,7 @@ describe('NEOXA_MAINNET parameters (NeoxaChain/Neoxa src/chainparams.cpp)', () =
     // caution NOTICE would be the wrong signal, and it is not raised.
     expect(isYoungChain(net)).toBe(false);
     // No "New" chip either since 1.5.0: the chip marks only the chains added
-    // in the current release (owner, 2026-09-29), and Neoxa came in 1.4.0.
+    // in the current release (2026-09-29), and Neoxa came in 1.4.0.
     expect(isNewChain(net)).toBe(false);
     expect(net.recentlyAdded).toBeUndefined();
   });

@@ -296,7 +296,7 @@ describe('liveStore — when the scan runs by itself', () => {
 
   // X Coin's desktop wallet moves the lottery to the next key of the same
   // phrase after a restart, so rewards can land on an address this wallet has
-  // not derived, long after the import. Found on the owner's wallet 2026-11-18.
+  // not derived, long after the import. Found on a real wallet 2026-11-18.
   it('scans again on every UNLOCK of an X Coin wallet', async () => {
     hoisted.network.mockReturnValue('xfer-mainnet');
     hoisted.unlock.mockResolvedValue(true);

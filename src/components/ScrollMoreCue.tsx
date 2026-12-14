@@ -1,7 +1,7 @@
 // "There is more below" — the scroll affordance for the pinned scroll regions
 // (Home's asset list today; .send-scroll could reuse it).
 //
-// WHY IT EXISTS (owner, live testing 2026-08-25): in the toolbar POPUP, which
+// WHY IT EXISTS (live testing 2026-08-25): in the toolbar POPUP, which
 // is a fixed 400x600 window, an asset list that outgrows its region gave the
 // user nothing to go on. Chromium paints an OVERLAY scrollbar there (it takes
 // no layout width and fades out the moment scrolling stops), and the region's

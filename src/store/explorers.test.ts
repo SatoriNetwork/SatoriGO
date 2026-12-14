@@ -19,6 +19,7 @@ import {
   DEFAULT_EXPLORER_URL_NEOX,
   DEFAULT_EXPLORER_URL_BTCB2,
   DEFAULT_EXPLORER_URL_XFER,
+  DEFAULT_EXPLORER_URL_BLOZ,
 } from './liveStore';
 import { resolveExplorerUrl } from '../screens/live/LiveTxDetail';
 
@@ -34,6 +35,7 @@ const CHAINS: { chainId: string; template: string }[] = [
   { chainId: 'neoxa-mainnet', template: DEFAULT_EXPLORER_URL_NEOX },
   { chainId: 'bitcoinblake2b-mainnet', template: DEFAULT_EXPLORER_URL_BTCB2 },
   { chainId: 'xfer-mainnet', template: DEFAULT_EXPLORER_URL_XFER },
+  { chainId: 'blockzero-mainnet', template: DEFAULT_EXPLORER_URL_BLOZ },
 ];
 
 const TXID = '8d393b5a304d2ba25b9a50aaf817a784b992025fa7aec173943e268120790356';

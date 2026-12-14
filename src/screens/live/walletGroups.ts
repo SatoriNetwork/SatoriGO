@@ -53,9 +53,9 @@ export function accountNumberOf(w: GroupableWallet): number {
 }
 
 /**
- * Per-chain account visibility (owner, 2026-08-19: "one wallet on BNB has 14
- * accounts, the same wallet on Ethereum only 1; the list must follow the
- * chain"). `seen` maps a seedGroup to the hdIndexes known USED on the ACTIVE
+ * Per-chain account visibility (2026-08-19: one wallet on BNB had 14 accounts,
+ * the same wallet on Ethereum only 1, so the list must follow the
+ * chain). `seen` maps a seedGroup to the hdIndexes known USED on the ACTIVE
  * chain (persisted by the store; written by discovery and by Add account).
  *
  * Rules: a group with NO recorded set shows everything (no data is not

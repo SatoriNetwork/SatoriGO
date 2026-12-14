@@ -1,12 +1,12 @@
 // Receive screen for a Zcash wallet (docs/design/zcash-engine.md §3.1, §10,
-// §15 Set C).
+// §15).
 //
 // Deliberately simpler than LiveReceiveMonero.tsx: Zcash v1 is
 // transparent-only with exactly ONE address the wallet ever shows or spends
 // from (`/0/0`, §2.1 — "reasons: transparent Zcash gains no privacy from
 // rotation"), so there is no subaddress list, no "New address" and no async
 // host to open. The address is already public data on the wallet summary
-// (WalletSummary.address, populated by Set D's liveWallet.ts getAddress()
+// (WalletSummary.address, populated by liveWallet.ts getAddress()
 // for every wallet family, §8), so this screen needs nothing beyond the
 // store's existing `wallets` list — same visual language (QR, addr box, copy
 // row) as LiveReceive.tsx / LiveReceiveMonero.tsx on purpose.

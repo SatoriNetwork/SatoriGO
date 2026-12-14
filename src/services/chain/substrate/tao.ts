@@ -1,7 +1,8 @@
 // Bittensor (Finney) constants: the pinned runtime profile of design
 // bittensor-engine.md §4.1, read from the live chain (spec 470) on 2026-09-28
 // and cross-checked against the saved v14 metadata with polkadot.js
-// (profile.test.ts pins the digest).
+// (profile.test.ts pins the digest). The extension list was read again from
+// the live metadata of spec 502 on 2026-12-14.
 //
 // The family is 'substrate': keys, SS58, SCALE, extrinsic v4 and the RPC set
 // are Substrate's. What is Bittensor-specific is this one object. A second
@@ -31,7 +32,11 @@ export const TAO_SPEC_VERSION = 470;
 export const TAO_TRANSACTION_VERSION = 1;
 
 /**
- * The thirteen signed extensions of spec 470, in metadata order. Only five
+ * The fourteen signed extensions of spec 502, in metadata order (spec 470 had
+ * thirteen: CheckPqBinding is new, a unit struct with a unit implicit, so the
+ * signed bytes are the same as before). The version numbers above stay those
+ * of the test vectors; on any other runtime the payload carries the live
+ * versions (reader.ts, checkRuntime). Only five
  * contribute bytes (CheckMortality, CheckNonce, ChargeTransactionPayment,
  * CheckMetadataHash to `extra`; CheckSpecVersion, CheckTxVersion,
  * CheckGenesis, CheckMortality, CheckMetadataHash to `additional`); the rest
@@ -51,6 +56,7 @@ export const TAO_SIGNED_EXTENSIONS: readonly string[] = Object.freeze([
   'CheckShieldedTxValidity',
   'SubtensorTransactionExtension',
   'DrandPriority',
+  'CheckPqBinding',
   'CheckMetadataHash',
 ]);
 

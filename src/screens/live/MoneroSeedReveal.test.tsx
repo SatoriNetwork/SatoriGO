@@ -44,7 +44,7 @@ describe('MoneroSeedReveal — password-protected wallet', () => {
     expect(screen.getByTestId('live-xmr-seed-height').textContent).toBe('3,772,400');
   });
 
-  it('shows the owner-approved disclosure naming Cake, Ledger and Trezor', () => {
+  it('shows the required disclosure naming Cake, Ledger and Trezor', () => {
     render(<MoneroSeedReveal noPassword={false} reveal={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByText(/Cake Wallet/)).toBeTruthy();
     expect(screen.getByText(/Ledger or Trezor/)).toBeTruthy();

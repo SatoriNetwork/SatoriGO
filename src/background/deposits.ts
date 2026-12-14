@@ -71,3 +71,17 @@ export function diffDeposits(
   }
   return out;
 }
+
+/** Reorder watch targets so each chain's addresses are adjacent: chains in the
+ *  order they first appear, addresses within a chain in their original order.
+ *  The deposit poll reads one chain at a time with this and releases that
+ *  chain's socket before moving on. Pure: returns a new array. */
+export function groupByChain<T extends { chainId: string }>(targets: readonly T[]): T[] {
+  const byChain = new Map<string, T[]>();
+  for (const t of targets) {
+    const list = byChain.get(t.chainId);
+    if (list) list.push(t);
+    else byChain.set(t.chainId, [t]);
+  }
+  return Array.from(byChain.values()).flat();
+}

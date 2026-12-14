@@ -38,14 +38,14 @@
 //  10. every /zec/ request carried X-Satori-Client and used /zec/main/.
 //
 // No funds, no arming, no screenshot of a send to or from the vector phrase.
-// The funded send is the owner's checklist (§12.3).
+// The funded send is on the manual checklist (§12.3).
 //
 //   npm run build:chrome && npm run qa:zcash
 //   ZCASH_GATEWAY_ONLY=1 npm run qa:zcash        (phase 1 only; no build needed)
 //   SMOKE_HEADED=1 npm run qa:zcash               (watch phase 2)
 //
-// TESTIDS phase 2 relies on (live-zec-* are Set C's screens; (D) marks the
-// shared screens Set D wires):
+// TESTIDS phase 2 relies on (live-zec-* are the Zcash screens'; (D) marks the
+// shared screens):
 //   live-chain-option-zec:mainnet, live-chain-young-zec:mainnet   (switcher row + New chip)
 //   live-chain-enable-panel, live-chain-enable-password,
 //   live-chain-enable-submit                                         (existing enable panel)

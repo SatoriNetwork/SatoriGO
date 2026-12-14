@@ -201,7 +201,7 @@ describe('connect: which wallet the site is offered', () => {
   });
 
   it('a RE-connect (site already connected) preselects the CONNECTED wallet, not the active one, and still offers the choice', async () => {
-    // The owner's case: the site was connected to Wallet 1, the user pressed
+    // The case: the site was connected to Wallet 1, the user pressed
     // "Connect wallet" again to switch. The worker names the connected wallet
     // in the request; it is preselected, and the other wallet is one click away.
     pendingRequest = { ...connectRequest(), walletId: 'w-1' };

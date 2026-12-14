@@ -1,6 +1,6 @@
 // The store's history read path for the active Zcash wallet
-// (docs/design/zcash-engine.md §6.3, §6.5, §10, §15 Set C). Maps the
-// snapshot's own history rows (from Set B's refreshZcash / reader.ts,
+// (docs/design/zcash-engine.md §6.3, §6.5, §10, §15). Maps the
+// snapshot's own history rows (from refreshZcash / reader.ts,
 // already parsed and classified) plus this wallet's own not-yet-confirmed
 // local sends (zcashSend.ts §6.5) into the generic LiveTransaction[] shape
 // every other chain's Activity screen already reads. Mirrors
@@ -8,7 +8,7 @@
 // fetched, never a network call of its own, never throws.
 //
 // UNLIKE moneroHistory.ts, there is no open host to read from: the snapshot
-// this reads (`zcash.snapshot`, Set D's slice) is the SAME one
+// this reads (`zcash.snapshot`, the liveStore slice) is the SAME one
 // refreshZcashWallet (zcashBalances.ts) already populated this refresh tick,
 // so calling this costs nothing extra.
 
@@ -35,7 +35,7 @@ function toWholeZec(zat: bigint): number {
  *  openHostFor applies, so a screen left open across a wallet switch reads
  *  as "nothing to show" rather than another wallet's history. Only used to
  *  pick the COUNTERPARTY side of a history row's `addresses` list (never to
- *  decide spendability; that is Set B's job inside the snapshot itself). */
+ *  decide spendability; that is the reader's job inside the snapshot itself). */
 function activeWatchSet(walletId: string): Set<string> | null {
   const state = useLiveStore.getState();
   if (state.activeWalletId !== walletId) return null;
@@ -45,7 +45,7 @@ function activeWatchSet(walletId: string): Set<string> | null {
   return new Set(Array.isArray(watch) ? watch : []);
 }
 
-/** One ZcashTxRecord (Set B's already-classified chain history row) -> one
+/** One ZcashTxRecord (the reader's already-classified chain history row) -> one
  *  LiveTransaction. `addresses` holds every address the row touches; the
  *  counterparty shown is the first one that is NOT ours, matching how a
  *  self-transfer (every address ours) falls back to the first address rather

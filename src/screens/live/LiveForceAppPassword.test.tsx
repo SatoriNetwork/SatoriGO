@@ -115,7 +115,7 @@ function single() {
   seed([wallet({ id: 'w-1', name: 'Open Wallet', passwordless: true, active: true })]);
 }
 
-/** TWO with no password and TWO with their own: the owner's mixed install. */
+/** TWO with no password and TWO with their own: a mixed install. */
 function mixed() {
   seed([
     wallet({ id: 'w-1', name: 'Open One', passwordless: true, active: true }),

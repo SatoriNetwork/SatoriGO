@@ -24,7 +24,7 @@ All dependencies are installed from the public npm registry through
 
 ```sh
 npm ci                  # installs the exact pinned dependencies from package-lock.json
-npm run build:firefox   # runs: node scripts/build.mjs --target=firefox --evm --package
+npm run build:firefox   # runs: node scripts/build.mjs --target=firefox --evm --monero --package
 ```
 
 The unpacked extension is written to `dist/store/firefox`. **The submitted add-on

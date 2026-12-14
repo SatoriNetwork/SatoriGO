@@ -342,8 +342,8 @@ describe('refreshEvmHistory', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Staking labels (owner, 2026-08-24: "w activity powinna byc historia co staked
-// co nie i gdzie"). Epix's history source reports a delegation with `input:
+// Staking labels (2026-08-24: Activity must show the history of what was staked, what
+// was not, and where). Epix's history source reports a delegation with `input:
 // '0x'`, so the calldata is bought with one eth_getTransactionByHash, decoded,
 // and PERSISTED on the row: fetched once ever, not once per refresh.
 
@@ -359,8 +359,8 @@ const asHex = (bytes: Uint8Array) => `0x${[...bytes].map((b) => b.toString(16).p
 const DELEGATE_CALLDATA = asHex(encodeDelegate(EPIX_CFG, ME, VALOPER, 2_500_000_000_000_000_000n));
 const CLAIM_CALLDATA = asHex(encodeWithdrawDelegatorRewards(EPIX_CFG, ME, VALOPER));
 
-/** The distribution precompile's own reward event, in the exact shape the
- *  owner's real claim carried on 2026-08-24 (see cosmosStaking.test.ts section
+/** The distribution precompile's own reward event, in the exact shape
+ *  a real claim carried on 2026-08-24 (see cosmosStaking.test.ts section
  *  8 for the verbatim receipt). 0.0440086 EPIX. */
 const CLAIMED_BASE = 44_008_664_215_885_200n;
 const rewardLog = (delegator: string) => ({

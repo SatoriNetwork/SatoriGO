@@ -1,22 +1,21 @@
 // The store's history read path for a Bittensor account (Bittensor engine
-// design §15 Set C).
+// design §15).
 //
-// THE OWNER'S 2026-09-28 OVERRIDE (design §1) governs this whole file: NO
+// THE 2026-09-28 OVERRIDE (design §1) governs this whole file: NO
 // Taostats fetch in v1. Activity for TAO is the transfers SENT from this
 // wallet, recorded locally the moment they are submitted, plus (rendered by
-// LiveReceiveTao.tsx — see the Set C report) a per-address link to
+// LiveReceiveTao.tsx) a per-address link to
 // taostats.io for full history. Incoming transfers are never listed; the
 // balance is always correct because it comes straight from the node
 // (taoBalances.ts), never from this cache.
 //
-// Set B's services/chain/substrate/historyClient.ts (which landed after this
-// file's first draft — see the Set C report) already owns the local cache
+// services/chain/substrate/historyClient.ts already owns the local cache
 // itself: storage, normalization/cap, read-modify-write serialization,
 // recordTaoSend, updateTaoSend and taoTransferFromPlan. This file's only job
 // is the STORE-shaped read (walletId -> LiveTransaction[], the same contract
 // every other chain's Activity screen already reads), so it is a thin mapper
-// over Set B's real functions rather than a second implementation of them.
-// taoSend.ts (this same Set) calls Set B's recordTaoSend/updateTaoSend
+// over its real functions rather than a second implementation of them.
+// taoSend.ts calls recordTaoSend/updateTaoSend from it
 // directly for the same reason — see its file header.
 
 import { loadTaoHistory } from '../services/chain/substrate';
@@ -33,7 +32,7 @@ function toWholeTao(rao: bigint): number {
   return parseFloat(formatTao(rao < 0n ? -rao : rao)) * sign;
 }
 
-/** One locally-recorded TaoTransfer -> one LiveTransaction row. Set B's
+/** One locally-recorded TaoTransfer -> one LiveTransaction row. The
  *  `status` (written by taoSend.ts from pollTaoInclusion's result) is the
  *  source of truth; `block > 0` is kept only as a fallback for a row from
  *  before `status` existed on disk (a fresh install never has one). */

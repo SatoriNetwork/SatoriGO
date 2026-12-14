@@ -1,5 +1,5 @@
 // "Search a token by name or symbol" for the Add token modal on an EVM chain
-// (owner's request, 2026-08-19). Typing a contract address still works and is
+// (added 2026-08-19). Typing a contract address still works and is
 // still the only identity a token has here; this module only helps the user
 // FIND that address, it never decides what a token is.
 //

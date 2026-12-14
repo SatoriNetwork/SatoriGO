@@ -19,7 +19,7 @@
 
 import type { WalletDataProvider } from '../provider';
 
-export type WalletFamily = 'utxo' | 'evm' | 'monero' | 'zcash' | 'substrate';
+export type WalletFamily = 'utxo' | 'evm' | 'monero' | 'zcash' | 'substrate' | 'neb';
 
 /** The `network` value stored on an EVM account. An EVM account is one address
  *  on EVERY EVM chain, so it has no single UTXO network; this sentinel keeps
@@ -51,6 +51,13 @@ export const ZCASH_NETWORK = 'zec:mainnet';
  *  chain: `tao:mainnet`. Static import, no build flag (§13). */
 export const TAO_NETWORK = 'tao:mainnet';
 
+/** The `network` value stored on a NEB wallet AND its switcher id (the NEB
+ *  engine design notes, docs/design/neb-engine.md §8). NEB is its own node and
+ *  its own formats (Ed25519, BLAKE3, bech32m `neb1`), so it is a family of its
+ *  own. One target, no testnet wallet. Static import, no build flag: pure
+ *  TypeScript, the one existing gateway host, no worker, no CSP change. */
+export const NEB_NETWORK = 'neb:mainnet';
+
 /** What an absent `family` means. Every wallet created before the EVM engine. */
 export const DEFAULT_WALLET_FAMILY: WalletFamily = 'utxo';
 
@@ -73,6 +80,10 @@ export function isZcashWallet(entry: { family?: WalletFamily } | null | undefine
 
 export function isSubstrateWallet(entry: { family?: WalletFamily } | null | undefined): boolean {
   return walletFamily(entry) === 'substrate';
+}
+
+export function isNebWallet(entry: { family?: WalletFamily } | null | undefined): boolean {
+  return walletFamily(entry) === 'neb';
 }
 
 /** Where a seed wallet's phrase came from (WalletEntry.origin in liveWallet.ts):

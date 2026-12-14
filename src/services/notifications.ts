@@ -29,7 +29,7 @@ import { GATEWAY_URL, gatewayHeaders } from './gateway';
  *  this so an auto-refresh tick (every 20s) does not hammer the host. */
 export const NOTIF_REFRESH_MS = 60_000;
 
-/** The three severities the owner can author, each a colour on the banner:
+/** The three severities a notice can carry, each a colour on the banner:
  *  info = the app accent, warning = the amber warning token, update = the green
  *  success token. An unknown value coming off the wire is clamped to 'info'. */
 export type NotificationSeverity = 'info' | 'warning' | 'update';
@@ -143,7 +143,7 @@ export function normalizeDismissalKey(entry: string): string {
  * The set only ever grew, and every entry in it is a string that came off the
  * wire, so a feed that minted a new id on every fetch could push an unbounded
  * amount of attacker-chosen text into the user's profile storage. 200 keys is
- * far more notices than the owner will ever publish, and the OLDEST are the
+ * far more notices than will ever be published, and the OLDEST are the
  * ones dropped: a notice old enough to fall out of the window is one that
  * stopped being served long ago, and if it ever comes back the user simply
  * closes it once more.
@@ -178,7 +178,7 @@ export function migrateDismissedKeys(list: readonly unknown[]): string[] {
 // LENGTH is attacker-chosen too. Nothing here rejects a notice for being long:
 // an over-long field is truncated and the notice is still shown, because a
 // silently dropped notice is worse than a clipped one. The caps are generous
-// against real copy (the longest notice the owner has published is well inside
+// against real copy (the longest notice published so far is well inside
 // them) and hostile only to the case they exist for: a body the size of a book
 // that pushes the balance off the screen, or a title that scrolls forever.
 
@@ -328,7 +328,7 @@ export function parseNotificationItem(
     body: capText(asString(row.body) ?? '', MAX_BODY_LEN, true),
     severity: toSeverity(row.severity),
     link: toLink(row.link),
-    // Default TRUE: a notice is dismissible unless the owner explicitly pins it
+    // Default TRUE: a notice is dismissible unless the author explicitly pins it
     // with `dismissible: false`.
     dismissible: row.dismissible === false ? false : true,
     image: parseNotificationImage(row.image, gateway),
@@ -352,7 +352,7 @@ export function parseNotifications(
   for (const item of raw) {
     const parsed = parseNotificationItem(item, gateway);
     if (parsed) out.push(parsed);
-    // The gateway already sorted by the owner's order, so stopping here keeps
+    // The gateway already sorted by its own ranking, so stopping here keeps
     // the FIRST five, which are the five ranked highest.
     if (out.length >= MAX_NOTIFICATIONS) break;
   }

@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle, Landmark, RefreshCw, Info } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
+import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { EmptyState } from '../../components/EmptyState';
 import { Skeleton } from '../../components/Skeleton';
 import { useLiveStore, activeEvmChain } from '../../store/liveStore';
@@ -231,6 +232,11 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
   const activeWallet = wallets.find((w) => w.id === activeWalletId);
   const isPasswordless = activeWallet?.passwordless ?? false;
   const requirePassword = requirePasswordToSend && !isPasswordless;
+  // With "Require password to send" on, the confirm step also asks for the
+  // "I understand" tick before its button works. Off, the review itself is the
+  // confirmation: a plain notice stands where the tick was, and pressing the
+  // button arms the broadcast gate for that one attempt.
+  const askConfirmTick = requirePasswordToSend;
 
   const nativeRow = assets.find((a) => a.isNative);
   const availableBase = nativeRow?.amountBase ?? 0n;
@@ -471,42 +477,46 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
 
           <div className="section-label">Confirm</div>
           <div className="card" style={{ marginBottom: 14 }}>
-            <div
-              role="checkbox"
-              aria-checked={armed}
-              tabIndex={0}
-              data-testid="live-stake-arm-checkbox"
-              onClick={() => { setArmed(!armed); arm(!armed); }}
-              onKeyDown={(e) => {
-                if (e.key === ' ' || e.key === 'Enter') {
-                  e.preventDefault();
-                  setArmed(!armed);
-                  arm(!armed);
-                }
-              }}
-              style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-            >
+            {askConfirmTick ? (
               <div
-                style={{
-                  width: 18,
-                  height: 18,
-                  borderRadius: 5,
-                  border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
-                  background: armed ? 'var(--danger-bg)' : 'transparent',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                  marginTop: 1,
-                  transition: 'all 0.15s',
+                role="checkbox"
+                aria-checked={armed}
+                tabIndex={0}
+                data-testid="live-stake-arm-checkbox"
+                onClick={() => { setArmed(!armed); arm(!armed); }}
+                onKeyDown={(e) => {
+                  if (e.key === ' ' || e.key === 'Enter') {
+                    e.preventDefault();
+                    setArmed(!armed);
+                    arm(!armed);
+                  }
                 }}
+                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
               >
-                {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                <div
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 5,
+                    border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
+                    background: armed ? 'var(--danger-bg)' : 'transparent',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    marginTop: 1,
+                    transition: 'all 0.15s',
+                  }}
+                >
+                  {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                </div>
+                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
+                  I understand this sends a real transaction on {chain.displayName} and cannot be undone.
+                </span>
               </div>
-              <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                I understand this sends a real transaction on {chain.displayName} and cannot be undone.
-              </span>
-            </div>
+            ) : (
+              <SendFinalNotice>This sends a real transaction on {chain.displayName} and cannot be undone.</SendFinalNotice>
+            )}
           </div>
 
           {requirePassword && (
@@ -547,7 +557,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
             <Button
               block
               variant="danger"
-              disabled={!armed || blocked}
+              disabled={(askConfirmTick && !armed) || blocked}
               loading={confirming}
               onClick={() => { void handleConfirm(); }}
               data-testid="live-stake-broadcast"
@@ -902,7 +912,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
             reads as one control system. Voting power is the default because
             that is the order the chain answers in and the one a delegator
             compares against; commission is cheapest first, which is the
-            question the owner actually asked this list. */}
+            question this list is really asked. */}
         <div
           style={{ display: 'flex', gap: 6, marginBottom: 8 }}
           data-testid="live-stake-sort"

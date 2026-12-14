@@ -814,7 +814,7 @@ describe('app password: "do not ask when sending" after a passwordless wallet mi
 
     // No password at all, and a wrong one: both refused, on the store and in the
     // gate. This used to return true and switch the pre-broadcast check off for
-    // every page, on a wallet whose owner had never asked for that.
+    // every page, on a wallet whose user had never asked for that.
     expect(await svc.setNoSendPassword(true)).toBe(false);
     expect(await svc.setNoSendPassword(true, 'guessed')).toBe(false);
     expect((await entryNamed('Wallet A')).noSendPassword).toBeUndefined();

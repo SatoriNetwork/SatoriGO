@@ -56,6 +56,45 @@ const PROTOCOL_MAX = '1.6';
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 
+/** How long an open socket may sit with no request before it is closed.
+ *
+ *  The gateway caps concurrent Electrum sockets PER CLIENT IP across all chains,
+ *  so a socket nobody is using takes a slot another chain may need. 45 s is
+ *  chosen against the two periodic readers:
+ *  - the wallet page refreshes its active chain every 20 s while visible
+ *    (AUTO_REFRESH_MS in liveStore), so 45 s outlasts two ticks and the chain
+ *    the user is looking at never drops between them, even when one tick is
+ *    skipped because the previous refresh was still running;
+ *  - the background deposit poll runs once a minute, and releases each chain
+ *    explicitly when it is done with it (releaseWhenIdle), so it does not rely
+ *    on this timer at all.
+ *  A released socket reconnects on the next request (see request()), so the
+ *  only cost of a release is one handshake. */
+export const ELECTRUM_IDLE_RELEASE_MS = 45_000;
+
+/** Reconnect backoff after a connect attempt in which EVERY server of the pool
+ *  failed. A refused WebSocket (the gateway's per-IP cap answers 429) is not
+ *  visible to page JavaScript: it arrives as an error/close before open, which
+ *  is exactly a failed attempt here. Without a backoff every read of a refresh
+ *  (and every address of a scan) opened its own socket and was refused again,
+ *  about a dozen attempts in a few seconds. Delays double from 1 s and stop at
+ *  30 s, so a chain recovers within half a minute of the cap freeing up. */
+const BACKOFF_BASE_MS = 1_000;
+const BACKOFF_MAX_MS = 30_000;
+/** Random extra delay, as a fraction of the nominal delay, so several contexts
+ *  refused at the same moment do not retry in lockstep. Only ever ADDED, so a
+ *  retry never comes sooner than the nominal schedule. */
+const BACKOFF_JITTER = 0.25;
+
+/** Nominal-plus-jitter delay before the next connect attempt after `failures`
+ *  consecutive failed attempts (failures >= 1). Exported for the tests. */
+export function electrumBackoffDelayMs(failures: number, random: () => number = Math.random): number {
+  const exp = Math.min(Math.max(failures, 1) - 1, 30);
+  const nominal = Math.min(BACKOFF_BASE_MS * 2 ** exp, BACKOFF_MAX_MS);
+  const r = Math.min(Math.max(random(), 0), 1);
+  return Math.round(nominal * (1 + BACKOFF_JITTER * r));
+}
+
 export interface ElectrumClientOptions {
   requestTimeoutMs?: number;
   connectTimeoutMs?: number;
@@ -65,6 +104,11 @@ export interface ElectrumClientOptions {
    *  explicit `servers` list is given. Default = Evrmore. Ravencoin clients pass
    *  'ravencoin-mainnet'. Ignored when an explicit `servers` array is supplied. */
   chainId?: string;
+  /** Idle period before an unused socket is closed. Default
+   *  ELECTRUM_IDLE_RELEASE_MS; tests pass a short value. */
+  idleReleaseMs?: number;
+  /** Source of the backoff jitter in [0, 1). Default Math.random; tests pin it. */
+  random?: () => number;
 }
 
 interface PendingRequest {
@@ -111,6 +155,26 @@ export class WssElectrumClient implements ElectrumClient {
   /** In-flight connect promise, shared by concurrent connect() callers so they
    *  don't each open (and mutually close) a socket. */
   private connecting: Promise<void> | null = null;
+  /** Bumped by close(). A connect attempt started under an older generation is
+   *  stale: it must not go on to the next server or adopt a socket, otherwise a
+   *  close() during a connect (a chain switch) let the old attempt finish on
+   *  the OLD chain's next server and leave that socket open behind the new one. */
+  private generation = 0;
+  /** Rejects the socket attempt currently in connectTo(), so close() ends it at
+   *  once instead of leaving it to the connect timeout. */
+  private abortAttempt: ((err: Error) => void) | null = null;
+
+  private readonly idleReleaseMs: number;
+  private readonly random: () => number;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** True after the idle timer (or releaseWhenIdle) closed the socket. Only in
+   *  this state does request() reconnect by itself: the socket went away
+   *  because nobody was using it, not because anything failed or was closed. */
+  private released = false;
+  /** Consecutive connect attempts in which every server failed. */
+  private connectFailures = 0;
+  /** Epoch ms before which connect() refuses to open a socket (backoff). */
+  private retryAt = 0;
 
   constructor(servers?: ElectrumEndpoint[], opts: ElectrumClientOptions = {}) {
     // An explicit array (as the tests pass) is used verbatim; with no argument
@@ -119,6 +183,8 @@ export class WssElectrumClient implements ElectrumClient {
     this.poolChainId = opts.chainId;
     this.requestTimeoutMs = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.connectTimeoutMs = opts.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+    this.idleReleaseMs = opts.idleReleaseMs ?? ELECTRUM_IDLE_RELEASE_MS;
+    this.random = opts.random ?? Math.random;
     const impl = opts.WebSocketImpl ?? (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
     if (!impl) {
       throw new Error('No WebSocket implementation available (pass opts.WebSocketImpl).');
@@ -133,16 +199,24 @@ export class WssElectrumClient implements ElectrumClient {
   async connect(): Promise<void> {
     if (this.isConnected()) return;
     if (this.connecting) return this.connecting;
-    this.connecting = this.doConnect();
+    // Backoff after failed attempts: refuse without opening a socket. The
+    // caller sees the same "not connected" it would see after a failed
+    // attempt, so the chain shows offline exactly as before.
+    if (Date.now() < this.retryAt) throw new Error(ELECTRUM_NOT_CONNECTED);
+    const attempt = this.doConnect();
+    this.connecting = attempt;
     try {
-      await this.connecting;
+      await attempt;
     } finally {
-      this.connecting = null;
+      // Only clear our own attempt: close() may already have dropped it and a
+      // newer connect() may own the slot by now.
+      if (this.connecting === attempt) this.connecting = null;
     }
   }
 
   /** Try each configured server in order until one connects + handshakes. */
   private async doConnect(): Promise<void> {
+    const gen = this.generation;
     this.closed = false;
     const errors: string[] = [];
     // Resolve the pool lazily so servers the user configures AFTER startup are
@@ -152,14 +226,26 @@ export class WssElectrumClient implements ElectrumClient {
       const url = electrumWssUrl(server);
       try {
         await this.connectTo(url, server.protocols);
+        // close() ran while the handshake was finishing. It already tore this
+        // attempt's socket down; this.ws may by now be a newer attempt's.
+        if (gen !== this.generation) throw new Error(ELECTRUM_CLOSED);
         this.url = url;
+        this.released = false;
+        this.connectFailures = 0;
+        this.retryAt = 0;
+        this.armIdleTimer();
         return;
       } catch (err) {
+        // A stale attempt stops here: close() already tore its socket down, and
+        // this.ws may now be a NEWER attempt's socket, which must survive.
+        if (gen !== this.generation) throw new Error(ELECTRUM_CLOSED);
         errors.push(`${url}: ${(err as Error).message}`);
         // Ensure a half-open socket from the failed attempt is torn down.
         this.teardownSocket();
       }
     }
+    this.connectFailures += 1;
+    this.retryAt = Date.now() + electrumBackoffDelayMs(this.connectFailures, this.random);
     throw new Error(`All Electrum servers failed. ${errors.join('; ')}`);
   }
 
@@ -197,6 +283,14 @@ export class WssElectrumClient implements ElectrumClient {
         }
         reject(new Error(`connect timeout after ${this.connectTimeoutMs}ms`));
       }, this.connectTimeoutMs);
+
+      // close() ends this attempt at once (its socket is torn down there).
+      this.abortAttempt = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(connectTimer);
+        reject(err);
+      };
 
       ws.onmessage = (ev: MessageEvent) => this.onMessage(ev);
 
@@ -258,6 +352,19 @@ export class WssElectrumClient implements ElectrumClient {
 
   /** JSON-RPC call. Correlates the reply by id; rejects on error/timeout/close. */
   request<T = unknown>(method: string, params: unknown[] = []): Promise<T> {
+    // The socket was closed for being idle, not for failing: reconnect on
+    // demand so a caller that reads without connecting first (the send path's
+    // fee, UTXO and broadcast calls) is not broken by the idle release. Any
+    // connect failure, the backoff included, reads as "not connected", the
+    // same answer such a caller got before the idle release existed.
+    if (this.released && !this.closed && !this.isConnected()) {
+      return this.connect().then(
+        () => this.request<T>(method, params),
+        () => {
+          throw new Error(ELECTRUM_NOT_CONNECTED);
+        },
+      );
+    }
     return new Promise<T>((resolve, reject) => {
       if (this.closed) {
         reject(new Error(ELECTRUM_CLOSED));
@@ -271,16 +378,25 @@ export class WssElectrumClient implements ElectrumClient {
 
       const id = this.nextId++;
       const payload: JsonRpcRequest = { jsonrpc: '2.0', id, method, params };
+      // A request in flight keeps the socket: no idle release until it settles.
+      this.clearIdleTimer();
 
       const timer = setTimeout(() => {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);
         reject(new Error(`request timeout after ${this.requestTimeoutMs}ms (${method})`));
+        this.onRequestSettled();
       }, this.requestTimeoutMs);
 
       this.pending.set(id, {
-        resolve: resolve as (value: unknown) => void,
-        reject,
+        resolve: (value: unknown) => {
+          (resolve as (value: unknown) => void)(value);
+          this.onRequestSettled();
+        },
+        reject: (reason: Error) => {
+          reject(reason);
+          this.onRequestSettled();
+        },
         timer,
         method,
       });
@@ -291,8 +407,47 @@ export class WssElectrumClient implements ElectrumClient {
         this.pending.delete(id);
         clearTimeout(timer);
         reject(new Error(`failed to send request (${method}): ${(err as Error).message}`));
+        this.onRequestSettled();
       }
     });
+  }
+
+  /** After a request settles: once nothing is in flight, start the idle clock. */
+  private onRequestSettled(): void {
+    if (this.pending.size === 0 && this.isConnected()) this.armIdleTimer();
+  }
+
+  private armIdleTimer(): void {
+    this.clearIdleTimer();
+    if (!(this.idleReleaseMs > 0) || !Number.isFinite(this.idleReleaseMs)) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      this.releaseWhenIdle();
+    }, this.idleReleaseMs);
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  /** Close the socket now if nothing is in flight; the next request reconnects
+   *  on demand (see request()). Leaves a busy or connecting client alone. */
+  releaseWhenIdle(): void {
+    if (this.closed || this.connecting || this.pending.size > 0) return;
+    if (!this.ws) return;
+    this.clearIdleTimer();
+    this.teardownSocket();
+    this.url = null;
+    this.released = true;
+  }
+
+  /** Lift the backoff for one immediate attempt (a user action). The failure
+   *  count stays, so another failure continues the schedule where it was. */
+  retryNow(): void {
+    this.retryAt = 0;
   }
 
   private onMessage(ev: MessageEvent): void {
@@ -363,6 +518,19 @@ export class WssElectrumClient implements ElectrumClient {
 
   /** Clear timers, reject pending, close the socket. Idempotent. */
   close(): void {
+    // Whatever connect attempt is running belongs to the state being closed:
+    // end it here so it cannot go on to another server (see `generation`).
+    this.generation += 1;
+    this.connecting = null;
+    const abort = this.abortAttempt;
+    this.abortAttempt = null;
+    this.clearIdleTimer();
+    this.released = false;
+    // A close is a deliberate reset (chain switch, server-pool edit): the next
+    // connect may run at once. The failure count stays, so a refusal right
+    // after continues the backoff schedule instead of restarting it.
+    this.retryAt = 0;
+    if (abort) abort(new Error(ELECTRUM_CLOSED));
     if (this.closed) {
       // Still make sure any lingering socket is gone.
       this.teardownSocket();

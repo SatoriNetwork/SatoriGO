@@ -10,7 +10,7 @@
 //
 // WHERE. IndexedDB in the extension origin, database `satori-monero`, store
 // `walletCache`, key = walletId. NOT chrome.storage.local: 10 MB quota without
-// `unlimitedStorage` (a permission the owner has deferred), a JSON-only store
+// `unlimitedStorage` (a permission that is deliberately not requested yet), a JSON-only store
 // where base64 would add a third to a blob that is already megabytes, and a
 // store the background service worker reads, which must never see anything
 // Monero (§9). IndexedDB is per-origin too, but nothing in the background

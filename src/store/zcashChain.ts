@@ -1,6 +1,6 @@
-// Zcash as the STORE and the UI see it (docs/design/zcash-engine.md, §8/§15
-// Set C). Mirrors moneroChains.ts in shape: a plain-data row every
-// chain-scoped UI helper (describeChain and friends, Set D territory) reads.
+// Zcash as the STORE and the UI see it (docs/design/zcash-engine.md, §8/§15).
+// Mirrors moneroChains.ts in shape: a plain-data row every
+// chain-scoped UI helper (describeChain and friends) reads.
 //
 // UNLIKE moneroChains.ts, this is not behind a build flag (§13: "no build
 // flag ... a static import like a UTXO chain"), so there is no
@@ -9,7 +9,7 @@
 //
 // Chain id: ONE fixed target string, 'zec:mainnet' (engine.ts's
 // ZCASH_NETWORK, duplicated here as a literal so this file needs no import
-// from Set D — the two are asserted equal once engine.ts exists; see the
+// from engine.ts — the two are asserted equal; see the
 // note in zcashChain.test.ts). One string namespace with the UTXO ids,
 // `evm:<key>` and `xmr:mainnet`.
 
@@ -44,7 +44,7 @@ export interface ZcashChainInfo {
   defaultNodeSet: string;
   /** Never a thin/new-chain caution banner: Zcash itself is not new. */
   young: false;
-  /** The "New" chip in the switcher. Cleared 2026-11-13 (owner): the chip
+  /** The "New" chip in the switcher. Cleared 2026-11-13: the chip
    *  marks the newest chain only. */
   recentlyAdded: boolean;
 }
@@ -85,8 +85,8 @@ export function zcashChainInfo(): ZcashChainInfo {
 
 /** Explorer link for a transaction id, same helper shape as
  *  moneroExplorerTxUrl / evmExplorerTxUrl. `txid` must already be
- *  display-order lowercase hex (Set A's zcashTxid / Set B's gateway answers
- *  it that way, §5, §7). */
+ *  display-order lowercase hex (zcashTxid and the gateway answers
+ *  have it that way, §5, §7). */
 export function zcashExplorerTxUrl(txid: string, chain: Pick<ZcashChainInfo, 'explorerTxUrl'> = ZCASH_CHAIN): string {
   return chain.explorerTxUrl.replace('{txid}', txid);
 }

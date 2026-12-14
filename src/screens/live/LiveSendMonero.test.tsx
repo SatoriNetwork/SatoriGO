@@ -164,7 +164,8 @@ describe('LiveSendMonero', () => {
     await waitFor(() => expect(screen.getByTestId('live-xmr-send-warning-0').textContent).toBe('0.5 XMR is still locked.'));
   });
 
-  it('Confirm & Send is disabled until the arm checkbox is checked', async () => {
+  it('with Require password to send on, Confirm & Send is disabled until the arm checkbox is checked', async () => {
+    hoisted.state.requirePasswordToSend = true;
     moneroSendMock.build.mockResolvedValue(plan);
     renderScreen();
     fireEvent.change(screen.getByTestId('live-xmr-send-to'), { target: { value: ADDR } });
@@ -221,8 +222,7 @@ describe('LiveSendMonero', () => {
     fireEvent.change(screen.getByTestId('live-xmr-send-to'), { target: { value: ADDR } });
     fireEvent.change(screen.getByTestId('live-xmr-send-amount'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('live-xmr-send-submit'));
-    await waitFor(() => expect(screen.getByTestId('live-xmr-arm-checkbox')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('live-xmr-arm-checkbox'));
+    await waitFor(() => expect(screen.getByTestId('live-xmr-broadcast')).toBeTruthy());
     fireEvent.click(screen.getByTestId('live-xmr-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-xmr-send-txid').textContent).toContain('the-real-txid'));
     const link = screen.getByTestId('live-xmr-send-explorer-link') as HTMLAnchorElement;
@@ -236,8 +236,7 @@ describe('LiveSendMonero', () => {
     fireEvent.change(screen.getByTestId('live-xmr-send-to'), { target: { value: ADDR } });
     fireEvent.change(screen.getByTestId('live-xmr-send-amount'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('live-xmr-send-submit'));
-    await waitFor(() => expect(screen.getByTestId('live-xmr-arm-checkbox')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('live-xmr-arm-checkbox'));
+    await waitFor(() => expect(screen.getByTestId('live-xmr-broadcast')).toBeTruthy());
     fireEvent.click(screen.getByTestId('live-xmr-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-xmr-send-error').textContent).toMatch(/Insufficient unlocked XMR/));
     expect(screen.getByTestId('live-xmr-send-review')).toBeTruthy();
@@ -322,4 +321,18 @@ describe('LiveSendMonero', () => {
     // Unknown texts pass through unchanged rather than being swallowed.
     expect(friendlyMoneroSendError(new Error('something odd'))).toBe('something odd');
   });
+  it('with Require password to send off, the review has no tick and no password field, and one click arms the gate and sends', async () => {
+    moneroSendMock.build.mockResolvedValue(plan);
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-xmr-send-to'), { target: { value: ADDR } });
+    fireEvent.change(screen.getByTestId('live-xmr-send-amount'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('live-xmr-send-submit'));
+    await waitFor(() => expect(screen.getByTestId('live-xmr-broadcast')).not.toBeDisabled());
+    expect(screen.queryByTestId('live-xmr-arm-checkbox')).toBeNull();
+    expect(screen.queryByTestId('live-xmr-send-password')).toBeNull();
+    expect(screen.getByTestId('live-send-notice').textContent).toMatch(/^This sends real .+ and cannot be undone\.$/);
+    fireEvent.click(screen.getByTestId('live-xmr-broadcast'));
+    await waitFor(() => expect(hoisted.state.arm).toHaveBeenCalledWith(true));
+  });
+
 });

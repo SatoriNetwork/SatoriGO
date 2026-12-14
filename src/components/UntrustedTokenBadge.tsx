@@ -1,6 +1,6 @@
 // The wallet's own mark on a token it will not vouch for: EVM tokens that fail
 // the trust rule in services/chain/evm/tokenTrust.ts (in the chain's public
-// token list AND carrying a registry mark). Owner's request (2026-08-19): a
+// token list AND carrying a registry mark). Requirement (2026-08-19): a
 // mark on every such token, an explanation on click, and the same disclaimer
 // when sending one.
 //

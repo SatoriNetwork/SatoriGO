@@ -277,7 +277,7 @@ function indexerFor(evm: EvmMods, chain: EvmChainInfo): EtherscanIndexer | null 
     // A DEDICATED client holding only the Alchemy endpoint, not the balance
     // provider's failover list: alchemy_* methods exist nowhere else, so a
     // throttled Alchemy must wait and retry, never fail over to a public node
-    // that answers "method not found" (which the owner saw surface as "the
+    // that answers "method not found" (which was seen surfacing as "the
     // history service refused the request").
     const url = chainDef ? evm.alchemyRpcUrl(chainDef) : null;
     if (chainDef && url) {

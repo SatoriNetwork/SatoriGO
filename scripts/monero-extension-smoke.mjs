@@ -20,14 +20,14 @@
 // for leaked Monero code.
 //
 // No funds, no broadcast: the arming checkbox is never reached. The funded
-// send is the owner's manual checklist (§12.3).
+// send is a manual checklist item (§12.3).
 //
 //   npm run build:chrome && npm run qa:monero
 //   MONERO_NEGATIVE_DIR=dist/store/chrome npm run qa:monero   (also check a non-Monero build)
 //   SMOKE_HEADED=1 npm run qa:monero                            (watch it)
 //
-// TESTIDS this script relies on. Set C's screens already carry the live-xmr-*
-// ones; the ones marked (D) are for the shared screens Set D wires:
+// TESTIDS this script relies on. The Monero screens carry the live-xmr-*
+// ones; the ones marked (D) are for the shared screens:
 //   live-chain-option-xmr:mainnet, live-chain-young-xmr:mainnet   (switcher row + New chip)
 //   live-chain-enable-password, live-chain-enable-submit           (existing enable panel)
 //   (D) live-xmr-home          the Monero home body (present only on a Monero wallet)
@@ -39,7 +39,7 @@
 //   live-xmr-receive-addr-<minor>, live-xmr-send-to, live-xmr-send-amount,
 //   live-xmr-send-submit, live-xmr-send-review, live-xmr-seed-reveal,
 //   live-xmr-seed-password, live-xmr-seed-reveal-submit, live-xmr-seed-word-<n>,
-//   live-xmr-seed-height                                           (Set C)
+//   live-xmr-seed-height
 //   live-send, live-receive, live-lock-btn, live-unlock, live-settings-btn,
 //   live-address, live-home                                         (existing)
 import { chromium } from 'playwright';

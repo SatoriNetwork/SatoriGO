@@ -1,10 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * LiveReceiveTao against a MOCKED store: the real liveStore.ts does not carry
- * `wallets`/`activeWalletId` wired for a substrate entry yet (Set D's wiring
- * lands separately, §15), so this test stands in a minimal fake with exactly
- * the generic shape every chain's Receive screen already reads
+ * LiveReceiveTao against a MOCKED store: this test stands in a
+ * minimal fake with exactly the generic shape every chain's Receive screen already reads
  * (`wallets`, `activeWalletId`), rather than pulling in the whole real store.
  */
 
@@ -74,7 +72,7 @@ describe('LiveReceiveTao', () => {
     expect(link.target).toBe('_blank');
   });
 
-  it('names btcli and polkadot.js in the derivation line (owner-approval-needed copy, design §10)', () => {
+  it('names btcli and polkadot.js in the derivation line (copy that needs sign-off, design §10)', () => {
     hoisted.state.wallets = [{ id: 'w1', address: ADDR }];
     renderScreen();
     expect(screen.getByText(/btcli and polkadot\.js/)).toBeTruthy();

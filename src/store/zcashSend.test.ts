@@ -59,7 +59,7 @@ vi.mock('../services/chain/zcash/address', () => {
     }
   }
   // Real messages (address.ts MESSAGES map), so this stands in faithfully for
-  // Set A's actual per-code wording without importing the real module (which
+  // the actual per-code wording without importing the real module (which
   // would pull in its own real dependencies unmocked here).
   const SHIELDED_MESSAGE =
     'This is a shielded Zcash address. Satori GO sends to transparent addresses only (t1, t3 or tex1). Ask the recipient for a transparent address.';

@@ -11,7 +11,7 @@
  *   - Home hands the banner the WHOLE matching set (the banner rotates through
  *     it itself), so the rotation counter shows how many apply;
  *   - dismissing a notice persists its `id@rev` key and reveals the next match;
- *   - bumping a notice's rev (the owner resubmitting it) brings it back, and a
+ *   - bumping a notice's rev (a resubmission) brings it back, and a
  *     legacy bare id in storage still hides revision 0 after the migration;
  *   - a NON-GATEWAY build (the test default) makes no network request when the
  *     store is asked to load notifications.
@@ -104,7 +104,7 @@ describe('LiveHome notification banner', () => {
     // the list's first row), so the hero's own figure is the landmark.
     const mark = screen.getByTestId('live-balance-hero');
     expect(banner).toHaveAttribute('data-severity', 'update');
-    // Owner's placement (2026-08-25): right under the status row, NOT inside the
+    // Placement (2026-08-25): right under the status row, NOT inside the
     // hero. It comes AFTER the Block / Synced row and BEFORE the coin mark.
     expect(banner.parentElement?.classList.contains('hero')).toBe(false);
     expect(status.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -173,7 +173,7 @@ describe('LiveHome notification banner', () => {
     expect(await storage.get<string[]>(NOTIF_DISMISSED_KEY)).toEqual(['a@0']);
   });
 
-  it('a notice the owner RESUBMITS (a bumped rev) comes back after being dismissed', async () => {
+  it('a RESUBMITTED notice (a bumped rev) comes back after being dismissed', async () => {
     storeMod.useLiveStore.setState({ notifications: [notif({ id: 'a', title: 'First run' })] });
     const { unmount } = renderHome();
     fireEvent.click(screen.getByTestId('live-notification-dismiss'));

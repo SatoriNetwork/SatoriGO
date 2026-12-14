@@ -95,3 +95,35 @@ describe('hidden chains survive a reload', () => {
     expect(state().hiddenChains).toEqual(['zec:mainnet', 'evm:avalanche', 'ravencoin-mainnet']);
   }, 30_000);
 });
+
+describe('Require password to send on load', () => {
+  it('resolveRequirePasswordToSend: a stored boolean wins, anything else is off', () => {
+    expect(mod.resolveRequirePasswordToSend(true)).toBe(true);
+    expect(mod.resolveRequirePasswordToSend(false)).toBe(false);
+    expect(mod.resolveRequirePasswordToSend(undefined)).toBe(false);
+    expect(mod.resolveRequirePasswordToSend('true')).toBe(false);
+  });
+
+  it('a stored true is read back as on', async () => {
+    await storage.set('requirePasswordToSend', true);
+    await state().init();
+    expect(state().requirePasswordToSend).toBe(true);
+  }, 30_000);
+
+  it('a stored false is read back as off', async () => {
+    await storage.set('requirePasswordToSend', false);
+    await state().init();
+    expect(state().requirePasswordToSend).toBe(false);
+  }, 30_000);
+
+  it('nothing stored is off, on a fresh install and on one that already holds a wallet', async () => {
+    await state().init();
+    expect(state().requirePasswordToSend).toBe(false);
+
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'Wallet 1', 'mainnet');
+    expect(await storage.get('requirePasswordToSend')).toBeUndefined();
+    mod.useLiveStore.setState({ requirePasswordToSend: true });
+    await state().init();
+    expect(state().requirePasswordToSend).toBe(false);
+  }, 30_000);
+});

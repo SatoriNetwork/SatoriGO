@@ -197,6 +197,8 @@ try {
   await wallet.goto(`chrome-extension://${id}/index.html`);
   await wallet.getByTestId('live-onboarding').waitFor({ timeout: 15_000 });
   await wallet.getByRole('button', { name: /Import recovery phrase/i }).click();
+  // The network picker is one line that opens its list (1.8.1).
+  await wallet.getByTestId('toggle-live-import-chain').click({ timeout: 10_000 });
   await wallet.getByTestId('live-import-chain-evm:base').click({ timeout: 10_000 });
   await wallet.getByTestId('live-import-input').fill(VECTOR_MNEMONIC);
   await wallet.getByTestId('live-password').fill(PASSWORD);

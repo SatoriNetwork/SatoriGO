@@ -284,7 +284,7 @@ body {
    floor of one row, and the panel falls back to scrolling instead of clipping.
    Both are inert whenever the block fits, which is the normal case: the panel
    has nothing to scroll and the list is far taller than its floor. What they
-   buy is that nothing on this screen can become unreachable, whatever the owner
+   buy is that nothing on this screen can become unreachable, whatever the operator
    publishes. */
 .app-content.home-pinned {
   display: flex;
@@ -399,10 +399,10 @@ body {
   visibility: hidden;
 }
 
-/* Home CENTRING, on a chain that HAS a token list (owner, 2026-08-24: in the
-   side panel, which is a whole browser window tall, a wallet holding one or two
-   tokens left a large dead zone under the list; "move the whole thing to the
-   centre, and as tokens are added it should move up, like on bitcoin").
+/* Home CENTRING, on a chain that HAS a token list (2026-08-24: in the side
+   panel, which is a whole browser window tall, a wallet holding
+   one or two tokens left a large dead zone under the list; the block
+   must sit in the centre and move up as tokens are added).
    Pure flex auto margins: no measuring, no resize listener, no JS at all.
 
    The pinned column's leftover height is split EQUALLY between the two auto
@@ -451,9 +451,9 @@ body {
 }
 .app-content.home-pinned.home-centered .home-scroll > .home-footer { margin-top: auto; }
 
-/* HOME, COMPACT: the hero gives its height to the LIST (owner, live testing
-   2026-08-25: "you can see only one token and have to scroll it, it looks very
-   bad when someone has a lot of tokens").
+/* HOME, COMPACT: the hero gives its height to the LIST (live testing
+   2026-08-25: only one token was visible and it had to be scrolled, which looks
+   bad for a wallet with many tokens).
 
    Measured in the fixed 400x600 toolbar popup with eight tokens, before this
    block existed: 394px of screen under the header, of which the status row took
@@ -472,7 +472,7 @@ body {
    breakpoint). A side panel, a detached window, or a popup showing one or two
    tokens never sees any of it, so yesterday's roomy centred hero is untouched
    where it was asked for. */
-/* THE DENSITY (owner, 2026-08-25, from measured options: the popup is capped
+/* THE DENSITY (2026-08-25, from measured options: the popup is capped
    at 600px by the browser, so height cannot grow and extra width buys no rows;
    the answer is 400x600 with a denser list, target about six rows visible).
 
@@ -521,9 +521,9 @@ body {
    padding is 18px the rows above it do not get on the first screenful. */
 .app-content.home-pinned.home-tight .home-scroll > .text-faint { padding-top: 8px; }
 
-/* THE CHROME AROUND IT (owner, 2026-08-25: "jak nie ma zadnych notification z
-   naszej bramki to mozemy calosc jeszcze przesunac wyzej i bedzie wiecej
-   miejsca na liste z tokenami"). The banner already reserves nothing when it is
+/* THE CHROME AROUND IT (2026-08-25: with no notification from the
+   gateway the whole block can move higher, leaving more
+   room for the token list). The banner already reserves nothing when it is
    absent (it renders null), so what pushed the list down was the FIXED chrome
    above and below it: the header, the screen's own padding and the tab bar.
    `home-tight` cannot reach any of them: it sits on .app-content, and the
@@ -553,8 +553,8 @@ body {
 .app-frame.frame-tight .bottom-nav { padding-top: 3px; padding-bottom: calc(5px + env(safe-area-inset-bottom, 0px)); }
 .app-frame.frame-tight .nav-item { padding: 5px 0 2px; }
 
-/* ...EXCEPT while an owner-authored notice is on screen (owner, live testing
-   2026-08-25: "too much space between the banner and the coin"). The notice is
+/* ...EXCEPT while an owner-authored notice is on screen (live testing
+   2026-08-25: too much space between the banner and the coin). The notice is
    top-anchored above the centred block, so the block was then centring in ALL
    the height LEFT UNDER IT, and on a short list that put half the leftover
    space between the notice and the coin mark. LiveHome adds `has-notice` while
@@ -718,7 +718,7 @@ body {
 /* Row 2: WHO you are. The wallet's name and its address share one centred line
    that spans the whole header, so the name has the full width of the frame
    instead of what the chain pill and three icon buttons left it in row 1
-   (owner, 2026-11-11: wallet names were being cut to a few letters). The name
+   (2026-11-11: wallet names were being cut to a few letters). The name
    is the part that ellipsises; the address never shrinks. */
 .header-identity {
   grid-column: 1 / -1;
@@ -1768,8 +1768,8 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   border-radius: 50%;
   /* All the softness lives in the gradient stops; there is deliberately NO
      filter: blur() here. A blurred layer is re-rendered while it scales, which
-     is one of the two sources of the shimmering/pixelated arrival the owner
-     saw (2026-08-25). will-change parks it on the GPU once. */
+     is one of the two sources of the shimmering/pixelated arrival seen
+     (2026-08-25). will-change parks it on the GPU once. */
   background: radial-gradient(
     circle,
     color-mix(in srgb, var(--accent) 26%, transparent) 0%,
@@ -1780,8 +1780,7 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   pointer-events: none;
   z-index: 0;
   transform: translate(-50%, -50%);
-  /* ONE breath while the mark arrives, then still. The owner asked for the
-     logo to settle into its final position once, with no loop (2026-08-25):
+  /* ONE breath while the mark arrives, then still. The logo settles into its final position once, with no loop (2026-08-25):
      an animation that never ends reads as waiting, one that ends reads as
      arrived. Fill-mode both parks it at the resting opacity. */
   animation: welcomeGlowIn 1100ms var(--ease) both;
@@ -1800,8 +1799,7 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   /* Promoted ONLY while this class is on. The class is removed on animationend
      (see the mark in LiveOnboarding/LiveLock): a permanently composited layer
      is a texture rasterised at CSS size, and Windows display scaling (125%)
-     stretches that texture, which is the standing pixelation the owner saw on
-     the lock screen (2026-08-25). Once the class drops, the mark is plain DOM
+     stretches that texture, which is the standing pixelation seen on the lock screen (2026-08-25). Once the class drops, the mark is plain DOM
      again and paints at native device resolution. */
   will-change: transform, opacity;
 }
@@ -2647,7 +2645,7 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
 
 /* External links in small print (price credits, chain homepage, footer).
    Blue in both themes so they read as links against the faint grey text
-   around them (owner, 2026-09-29). */
+   around them (2026-09-29). */
 .link {
   color: var(--link);
   text-decoration: underline;
@@ -2866,15 +2864,71 @@ details.disclosure[open] .disclosure-chev { transform: rotate(90deg); }
 /* Settings, Wallets: the bin is quiet until it is pointed at. */
 .icon-btn.row-remove { color: var(--text-faint); flex-shrink: 0; }
 .icon-btn.row-remove:hover { color: var(--danger); background: var(--danger-bg); }
-/* Chain picker at create/import: three rows and a half show, the rest scroll. */
-.chain-pick-box {
-  max-height: 132px;
-  overflow-y: auto;
+/* Network picker at create/import (1.8.1): one line showing the chosen network,
+   opening a single-column list in the form under it. */
+.chain-select {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.chain-select:hover { border-color: var(--accent); }
+.chain-select:focus-visible, .chain-select[aria-expanded='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+.chain-select-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chain-select-chev { flex-shrink: 0; color: var(--text-faint); transition: transform var(--dur) var(--ease); }
+.chain-select[aria-expanded='true'] .chain-select-chev { transform: rotate(180deg); }
+.chain-select-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+}
+.chain-select-menu[hidden] { display: none; }
+.chain-select-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 188px;
+  overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
-.chain-pick-box > .seg { border-radius: var(--r-md); }
+.chain-select-list button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.chain-select-list button:hover, .chain-select-list button:focus-visible { background: var(--card); outline: none; }
+.chain-select-list button[aria-pressed='true'] { background: var(--accent-soft); font-weight: 650; }
+.chain-select-check { flex-shrink: 0; color: var(--accent); }
 .field input.chain-pick-filter {
   width: 100%;
   font-size: 12px;
@@ -3074,3 +3128,10 @@ details.disclosure[open] .disclosure-chev { transform: rotate(90deg); }
 .swap-status-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 11.5px; color: var(--text-dim); line-height: 1.4; }
 .swap-status-text strong { font-size: 12.5px; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .swap-status .swap-link { flex: none; font-size: 12px; text-decoration: none; }
+/* The rows carry the 14px marks the old grid used; here they have room. */
+.chain-select > .logo-frame, .chain-select-list button > .logo-frame,
+.chain-select > .token-badge, .chain-select-list button > .token-badge {
+  width: 20px !important;
+  height: 20px !important;
+  flex-shrink: 0;
+}

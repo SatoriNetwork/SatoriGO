@@ -1,5 +1,5 @@
 // Send screen for a Zcash wallet (docs/design/zcash-engine.md §3, §4, §10,
-// §15 Set C).
+// §15).
 //
 // Same three-step shape (form -> review -> success) and the same arming
 // discipline (a real-money warning banner, an explicit "I understand" check,
@@ -14,7 +14,7 @@
 //     because there is no ring signature / decoy step in the way;
 //   - the review shows the transaction's EXPIRY ("valid for about N blocks"),
 //     which no other chain in this wallet has (§4.5, §6.5);
-//   - ZcashSignedTx (Set A) carries no recipient field, so the review's "To"
+//   - ZcashSignedTx carries no recipient field, so the review's "To"
 //     row is the screen's own typed value, not something read back off the
 //     signed transaction.
 
@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
+import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, walletsOnChain } from '../../store/liveStore';
 import { buildZcashSendPlan, ZcashSendError, type ZcashSendPlan } from '../../store/zcashSend';
@@ -48,7 +49,7 @@ const ZEC_DECIMALS = 8;
 
 /** bigint zatoshi -> plain decimal text at Zcash's 8-decimal scale, for the
  *  amount field's percentage fills. Local and tiny on purpose, independent of
- *  Set A's `formatZec` (which is authoritative for what the review screen
+ *  `formatZec` (which is authoritative for what the review screen
  *  SENDS): this one only ever fills a text input the user can edit further,
  *  same reasoning as LiveSendMonero.tsx's local piconeroToText. */
 function zatToText(zat: bigint): string {
@@ -97,6 +98,11 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
   const isOpen = !!activeWallet && activeWallet.family === 'zcash';
   const isPasswordless = (activeWallet?.passwordless ?? false) || (activeWallet?.noSendPassword ?? false);
   const requirePassword = requirePasswordToSend && !isPasswordless;
+  // With "Require password to send" on, the confirm step also asks for the
+  // "I understand" tick before its button works. Off, the review itself is the
+  // confirmation: a plain notice stands where the tick was, and pressing the
+  // button arms the broadcast gate for that one attempt.
+  const askConfirmTick = requirePasswordToSend;
 
   // What this wallet can actually spend right now: the coins a send is built
   // from (confirmed, not coinbase, not held back for one of our pending sends
@@ -108,7 +114,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
 
   // The user's OTHER Zcash wallets, and the address-book entries that decode
   // as a valid Zcash recipient — the same chain-scoping rule every other Send
-  // screen follows (RecipientPickers.tsx header, the owner's chain-scoping
+  // screen follows (RecipientPickers.tsx header, the chain-scoping
   // rule): a UTXO/EVM/Monero wallet is never offered here.
   const myWallets = walletsOnChain(wallets, ZCASH_TARGET).filter((w) => w.id !== activeWalletId && w.address);
   const chainContacts = addressBook.filter((c) => isValidZcashRecipient(c.address));
@@ -163,7 +169,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
   const toggleMax = () => {
     // Still a sweep (exact: every spendable coin, no change), but the field
     // shows the amount that sweep sends, so Max is never an empty box
-    // (owner, 2026-10-02).
+    // (2026-10-02).
     const max = sweepInfo.amount;
     if (max === null) {
       setSweep(false);
@@ -248,6 +254,8 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
         return;
       }
     }
+    // No tick armed the gate on this setting: the press itself is the arming act.
+    if (!askConfirmTick) arm(true);
 
     setBroadcasting(true);
     try {
@@ -360,7 +368,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
   }
 
   if (step === 'review' && plan) {
-    const sendDisabled = !armed;
+    const sendDisabled = askConfirmTick && !armed;
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
@@ -418,41 +426,45 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
           <div className="send-cta">
             <div className="section-label">Confirm &amp; Send</div>
             <div className="card" style={{ marginBottom: 14 }}>
-              <div
-                role="checkbox"
-                aria-checked={armed}
-                tabIndex={0}
-                data-testid="live-zec-arm-checkbox"
-                onClick={() => handleArmToggle(!armed)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    handleArmToggle(!armed);
-                  }
-                }}
-                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-              >
+              {askConfirmTick ? (
                 <div
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 5,
-                    border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
-                    background: armed ? 'var(--danger-bg)' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: 1,
-                    transition: 'all 0.15s',
+                  role="checkbox"
+                  aria-checked={armed}
+                  tabIndex={0}
+                  data-testid="live-zec-arm-checkbox"
+                  onClick={() => handleArmToggle(!armed)}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      handleArmToggle(!armed);
+                    }
                   }}
+                  style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
                 >
-                  {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  <div
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 5,
+                      border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
+                      background: armed ? 'var(--danger-bg)' : 'transparent',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      marginTop: 1,
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  </div>
+                  <span style={{ fontSize: 12, lineHeight: 1.5 }}>
+                    I understand this sends real ZEC and cannot be undone.
+                  </span>
                 </div>
-                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                  I understand this sends real ZEC and cannot be undone.
-                </span>
-              </div>
+              ) : (
+                <SendFinalNotice>This sends real ZEC and cannot be undone.</SendFinalNotice>
+              )}
             </div>
 
             {requirePassword && (

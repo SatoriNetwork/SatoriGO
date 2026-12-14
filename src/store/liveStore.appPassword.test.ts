@@ -1,6 +1,6 @@
 // The PHASE MACHINE around the app password (the app-password design notes §5).
 //
-// The flow the owner confirmed:
+// The confirmed flow:
 //
 //   launch -> APP LOCK SCREEN ('app-locked')
 //               |- wrong -> stay

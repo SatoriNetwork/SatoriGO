@@ -1,8 +1,8 @@
-// "Import Monero wallet" (Monero engine design §6.6, §10, §15 Set C).
+// "Import Monero wallet" (Monero engine design §6.6, §10, §15).
 //
 // The only genuinely NEW onboarding screen Monero needs (§10): every other
 // way to get a Monero wallet is "Add Monero" on an existing seed (a sibling
-// action, like EVM's "Add account" — no form at all, Set D wires that button
+// action, like EVM's "Add account" — no form at all, wired as a button
 // where LiveHome already has "Add account"). This screen exists only for
 // restoring a Monero wallet that was NOT derived from this wallet's own
 // phrase: 25 words from Feather, Cake (its "legacy"/25-word mode), or
@@ -13,7 +13,7 @@
 // joined the wallet after the app-password system (v2), and every entry this
 // screen creates is protected the same way any other wallet created while the
 // app is unlocked already is — importMoneroWallet takes no password argument
-// (§15 Set D surface), matching addEvmAccount's shape exactly.
+// (§15), matching addEvmAccount's shape exactly.
 
 import { useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
@@ -72,7 +72,7 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
-  // THE VAULT PASSWORD (added by Set D when wiring importMoneroWallet). With an
+  // THE VAULT PASSWORD (added when importMoneroWallet was wired in). With an
   // app password set, the imported words are sealed under the app's master key
   // and no field is shown, exactly where an unlock would migrate them anyway.
   // Without one, the words need a wallet password of their own, asked here with

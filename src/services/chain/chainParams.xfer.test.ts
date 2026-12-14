@@ -2,7 +2,7 @@
 // derivation, the Ravencoin asset dialect, the fee policy and the pool wiring.
 //
 // The fixtures marked LIVE were read from the chain itself on 2026-11-12 through
-// the owner's own node (getblock, verbosity 2), so they are independent of every
+// our own node (getblock, verbosity 2), so they are independent of every
 // encoder in this wallet:
 //   - block 20022, tx 1a945de3…b9ff, output 0: a plain P2PKH output
 //   - block 20022, tx 50f0a9e5…d930, output 0: a transfer_asset output

@@ -176,6 +176,23 @@ context.on('request', recordRequest);
 page.on('request', recordRequest);
 const askedFor = (needle) => requested.filter((u) => u.includes(needle));
 const byId = (t) => page.getByTestId(t);
+
+// A fresh install starts with "Require password to send" off. This run covers
+// the confirm step with the password and the "I understand" tick, so it turns
+// the switch on through Settings > Security, the way a user does.
+async function requirePasswordToSendOn() {
+  await byId('live-settings-btn').click({ timeout: 10_000 });
+  await byId('live-settings').waitFor({ timeout: 10_000 });
+  await byId('live-settings-row-security').click({ timeout: 10_000 });
+  const toggle = byId('live-set-require-pw');
+  await toggle.waitFor({ timeout: 10_000 });
+  if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
+  check((await toggle.getAttribute('aria-checked')) === 'true', 'Require password to send switched on in Settings for this run');
+  await page.locator('button[aria-label="Back"]').first().click({ timeout: 10_000 });
+  await byId('live-settings').waitFor({ timeout: 10_000 });
+  await page.locator('button[aria-label="Back"]').first().click({ timeout: 10_000 });
+  await byId('live-home').waitFor({ timeout: 10_000 });
+}
 let failures = 0;
 const check = (ok, label) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
@@ -190,6 +207,8 @@ try {
   // Import the vector seed as an EVM account on Base.
   await page.getByRole('button', { name: /Import recovery phrase/i }).click();
   await byId('live-import-input').waitFor({ timeout: 10_000 });
+  // The network picker is one line that opens its list (1.8.1).
+  await byId('toggle-live-import-chain').click({ timeout: 10_000 });
   await byId('live-import-chain-evm:base').waitFor({ timeout: 10_000 });
   check(true, 'chain picker offers Base (evm:base) in an --evm build');
   await byId('live-import-chain-evm:base').click();
@@ -202,6 +221,7 @@ try {
   await byId('live-import-submit').click();
 
   await byId('live-home').waitFor({ timeout: 25_000 });
+  await requirePasswordToSendOn();
   const addr = (await byId('live-address').innerText()).trim();
   // The home truncates the address (0x9858Ef…aEda94); the receive screen shows it whole.
   check(
@@ -257,6 +277,25 @@ try {
     await page.locator('[data-testid^="staking-join-"]').first().isDisabled(),
     'Join is disabled with no SATORI to stake',
   );
+  // Featured pools: an address the gateway lists, when it is an open pool,
+  // is the first row of the list.
+  if (gateway) {
+    let featured = [];
+    try {
+      const res = await fetch(`${gateway}/staking/featured`, {
+        headers: { origin: `chrome-extension://${new URL(page.url()).host}`, ...(clientToken ? { 'X-Satori-Client': clientToken } : {}) },
+      });
+      const doc = res.ok ? await res.json() : null;
+      if (Array.isArray(doc?.pools)) featured = doc.pools.filter((p) => typeof p === 'string').map((p) => p.toLowerCase());
+    } catch {
+      // An unreachable gateway lists nothing; the check below then expects no mark.
+    }
+    const rowIds = await page.$$eval('[data-testid^="staking-pool-row-"]', (els) =>
+      els.map((el) => (el.getAttribute('data-testid') ?? '').replace('staking-pool-row-', '').toLowerCase()),
+    );
+    const firstFeatured = featured.find((a) => rowIds.includes(a.slice(0, 8)));
+    if (firstFeatured) check(rowIds[0] === firstFeatured.slice(0, 8), 'a featured pool is the first row of the list');
+  }
   await shot('evm-base-pools.png');
   await page.locator('button[aria-label="Back"]').first().click({ timeout: 10_000 });
   await byId('live-asset-detail').waitFor({ timeout: 10_000 });
@@ -771,7 +810,7 @@ try {
   await page.waitForTimeout(400); // let the popover's transition finish before the picture
   await shot('evm-chain-switcher.png');
   // Eleven chains do not fit the 600px popup: the dropdown must scroll inside
-  // the viewport instead of running off the bottom (owner, 2026-08-20).
+  // the viewport instead of running off the bottom (2026-08-20).
   const chainMenu = await page.evaluate(() => {
     const el = document.querySelector('[data-testid="live-chain-dropdown"]');
     if (!el) return null;
@@ -911,7 +950,7 @@ try {
 
   // Asset rows: balance, fiat value and the 24h chip share ONE line and must
   // never overlap. An 18-decimal balance printed in full used to push the
-  // price under the chip (owner, Epix, 2026-08-21); the list now shows at most
+  // price under the chip (Epix, 2026-08-21); the list now shows at most
   // six significant digits (formatListAmount) and keeps the full figure in the
   // row's tooltip.
   // Wait for a row to EXIST before measuring one. This check reads the DOM
@@ -1052,8 +1091,8 @@ try {
     );
 
   // -------------------------------------------------------------------------
-  // The HOME entry (owner, 2026-08-24: "stake powinno byc dostepne z glownego
-  // ekranu obok send receive"). Same screen as the asset detail's Stake button,
+  // The HOME entry (2026-08-24: Stake must be available on the main screen
+  // beside Send and Receive). Same screen as the asset detail's Stake button,
   // one route: this asserts the action is there and that it opens it.
   // -------------------------------------------------------------------------
   const homeStake = (await byId('live-action-stake').count()) === 1;
@@ -1251,7 +1290,7 @@ try {
   }
 
   // Settings > Network on an EVM chain: the gateway endpoints, read-only; no
-  // Electrum pool, no "Add server" (owner, 2026-08-20).
+  // Electrum pool, no "Add server" (2026-08-20).
   await byId('live-settings-btn').click();
   await byId('live-settings').waitFor({ timeout: 10_000 });
   if (await byId('live-settings-mode-expert').count()) await byId('live-settings-mode-expert').click();
@@ -1381,10 +1420,10 @@ try {
   check(true, 'picking the seed row and typing the password opens the wallet');
 
   // -------------------------------------------------------------------------
-  // HOME LAYOUT IN THE SIDE PANEL (owner, 2026-08-24: a whole browser window
-  // tall, so a wallet holding one or two tokens left a large dead zone under
-  // the list; "move the whole thing to the centre, and as tokens are added it
-  // should move up"). The centring is pure CSS (flex auto margins, see
+  // HOME LAYOUT IN THE SIDE PANEL (2026-08-24: a whole browser window
+  // tall, so a wallet holding one or two tokens left a large dead zone
+  // under the list; the block must sit in the centre and move up as
+  // tokens are added). The centring is pure CSS (flex auto margins, see
   // .home-centered in global.css), so it can only be verified by MEASURING
   // real boxes: jsdom computes no layout, and a screenshot alone proves
   // nothing about the two gaps being equal.
@@ -1623,7 +1662,7 @@ try {
   // POPUP MODE: the scroll affordance and the notification banner.
   //
   // Everything below runs in the TOOLBAR POPUP (index.html with no ?panel=1),
-  // which is the fixed 400x600 window the owner was testing in. The side panel
+  // which is the fixed 400x600 window. The side panel
   // above is a whole browser window tall and scrolls comfortably; the popup is
   // where an overflowing list had nothing to say for itself.
   // -------------------------------------------------------------------------
@@ -1678,9 +1717,9 @@ try {
     });
 
   // -------------------------------------------------------------------------
-  // THE REBALANCED POPUP HOME (owner, live testing 2026-08-25: "you can see
-  // only one token and have to scroll it, it looks very bad when someone has a
-  // lot of tokens").
+  // THE REBALANCED POPUP HOME (live testing 2026-08-25: only one token
+  // was visible and it had to be scrolled, which looks bad for a wallet with
+  // many tokens).
   //
   // Measured, never eyeballed. The popup is switched to Base, where the import
   // above left this account holding two dozen tokens, and then every box that
@@ -1698,7 +1737,7 @@ try {
   // WHOLLY inside the region, nothing clipped, nothing overlapping, no
   // user-facing text under 10px, and the hero balance still the largest thing
   // on the screen. Pixel targets drift with every layout tweak; those five
-  // statements are what the owner actually asked for, and a future change that
+  // statements are the actual requirement, and a future change that
   // buys an eighth row honestly should not have to edit this file.
   // -------------------------------------------------------------------------
   await popup.setViewportSize({ width: 400, height: 600 });
@@ -1879,7 +1918,7 @@ try {
   // the hero carries no second copy of its mark.
   check(!layout.heroMark, `no coin mark over the hero on a chain with an asset list (${layout.heroMark ? layout.heroMark.h + 'px' : 'none'})`);
   // The legibility floor the density was bought against: nothing the density
-  // pass touched goes under 10px. Owner's rule, and the reason the list stops
+  // pass touched goes under 10px. That is the rule, and the reason the list stops
   // where it does rather than squeezing a seventh row out of the type.
   const dense = layout.text.filter((t) => t.dense);
   const tooSmall = dense.filter((t) => t.font < 10);
@@ -1925,9 +1964,9 @@ try {
   await popup.screenshot({ path: path.join(shotsDir, 'popup-home-many-tokens.png') });
 
   // -------------------------------------------------------------------------
-  // THE ASSET LIST'S EDIT MODE (owner, 2026-08-25: "przy nazwie asset dodaj
-  // jakas ikonke edycji ... ikonka za ktora mozna je przesowac zmieniajac
-  // kolejnosc na liscie oraz tick ze mozna zaznaczyc kilka i je usunac").
+  // THE ASSET LIST'S EDIT MODE (2026-08-25: an edit icon by the
+  // asset name, with a handle to drag assets into a new
+  // order and a tick to select several and remove them).
   //
   // Run HERE, in the 400x600 popup, on Base, where the import above left this
   // account holding a couple of dozen tokens: an arrangement mode is only worth
@@ -2041,8 +2080,8 @@ try {
       editCollide.length === 0,
       `handle, mark, symbol, amount and tick keep to their own lanes${editCollide.length ? ` (overlaps: ${editCollide.join(', ')})` : ''}`,
     );
-    // The controls must be comfortably tappable: 24px is the floor the owner's
-    // brief set, even though the glyphs inside them are 14px and 16px.
+    // The controls must be comfortably tappable: 24px is the required
+    // floor, even though the glyphs inside them are 14px and 16px.
     const smallest = edit.parts.reduce(
       (m, r) => Math.min(m, r.handle?.h ?? 99, r.handle?.w ?? 99, r.tick?.h ?? 99, r.tick?.w ?? 99),
       99,
@@ -2175,8 +2214,8 @@ try {
   }
 
   // -------------------------------------------------------------------------
-  // PAGING on the per-asset Activity list (owner, live testing 2026-08-25:
-  // "there is no pagination in activities, I checked for USDT on EVM BNB").
+  // PAGING on the per-asset Activity list (live testing 2026-08-25:
+  // no pagination in Activity, seen with USDT on EVM BNB).
   // The main Activity tab has had prev/next for releases; THIS screen had no
   // controls at all and rendered every matching row in one scroll. Checked on
   // the token's own screen, in the popup, with the real chain behind it.
@@ -2613,8 +2652,8 @@ try {
   check(after?.title !== before?.title, `dismissal advances immediately ("${before?.title}" -> "${after?.title}")`);
   await popup.screenshot({ path: path.join(shotsDir, 'popup-notification-banner.png') });
 
-  // (vi) NO LAYOUT JUMP ON ROTATION (owner, live with two notices: "the dots
-  //      sit in different places as it rotates"). The cause was body length:
+  // (vi) NO LAYOUT JUMP ON ROTATION (seen live with two notices: the dots
+  //      sat in different places as it rotated). The cause was body length:
   //      a one-line notice and a three-line notice are different heights, the
   //      indicator rode at the end of the text, and the whole block moved every
   //      three seconds. So: three notices of deliberately different lengths, no
@@ -2626,7 +2665,7 @@ try {
       {
         id: 'smoke-jump-2',
         title: 'Three lines',
-        body: 'A middling body that wraps onto a second line and probably a third one as well, which is exactly the length difference the owner saw jumping.',
+        body: 'A middling body that wraps onto a second line and probably a third one as well, which is exactly the length difference that was seen jumping.',
         severity: 'warning',
         dismissible: true,
       },
@@ -2719,7 +2758,7 @@ try {
   );
   await popup.emulateMedia({ reducedMotion: null });
 
-  // (viii) REV: the owner can resubmit a notice. Dismiss the one on screen at
+  // (viii) REV: a notice can be resubmitted. Dismiss the one on screen at
   //        rev 0, then republish the same id at rev 1: it must come BACK, while
   //        the two the user never touched are unaffected. This is the whole
   //        point of keying the dismissed set by `id@rev` rather than by id.
@@ -2791,7 +2830,7 @@ try {
     banded.rowsFullyVisible >= 3,
     `a notice costs rows but never the list: ${banded.rowsFullyVisible} rows still fully visible under it (${banded.region?.h}px of region)`,
   );
-  // THE OWNER'S ASK, both halves in one comparison against the no-notice
+  // THE REQUIREMENT, both halves in one comparison against the no-notice
   // measurement taken further up (same chain, same viewport, same tokens): with
   // nothing to announce the whole block sits higher and the list is longer;
   // when a notice arrives everything below it moves DOWN and the list, not the

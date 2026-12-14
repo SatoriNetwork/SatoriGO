@@ -3,7 +3,7 @@
  *
  * Settings > Appearance > Window.
  *
- * The side panel is the DEFAULT window mode (owner's request 2026-08-28), so
+ * The side panel is the DEFAULT window mode (since 2026-08-28), so
  * this row is the only way back to the toolbar popup: it must be reachable in
  * BASIC mode, it must read "on" on a fresh Chrome/Edge install where nothing is
  * stored yet, and turning it off must persist an explicit false (the value that

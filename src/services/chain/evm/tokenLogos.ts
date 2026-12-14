@@ -1,5 +1,5 @@
-// Token marks for EVM tokens the user added or imported (owner's request,
-// 2026-08-19: "for imported tokens fetch their images too, if they exist").
+// Token marks for EVM tokens the user added or imported (added 2026-08-19:
+// imported tokens get their images too, if they exist).
 //
 // Source: the Trust Wallet assets repository on GitHub, the de-facto public
 // registry of token logos, keyless, one host, PNGs of a few KB:

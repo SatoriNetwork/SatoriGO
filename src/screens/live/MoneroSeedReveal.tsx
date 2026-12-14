@@ -1,4 +1,4 @@
-// Monero export screen (Monero engine design §9, §10 "Export", §15 Set C).
+// Monero export screen (Monero engine design §9, §10 "Export", §15).
 //
 // A SEPARATE component from RevealSecretModal, deliberately: that modal's
 // `reveal` contract returns one plaintext STRING (a mnemonic or a private
@@ -8,9 +8,8 @@
 // underlying BIP39 phrase"; §6.6/§10: Cake and Feather both ask for the
 // height, and a user who does not have it rescans from genesis or from
 // today). Squeezing that into one string would mean parsing it back apart to
-// render the grid, or losing the height's own visual weight. This file is not
-// owned by Set D (RevealSecretModal.tsx is), so it does not edit that
-// component — it reuses the same building blocks (Modal, PasswordField,
+// render the grid, or losing the height's own visual weight. This file does
+// not edit RevealSecretModal.tsx — it reuses the same building blocks (Modal, PasswordField,
 // CopyButton, the clipboard auto-clear) and the same visual language (word
 // grid, danger banner) LiveOnboarding's own recovery-phrase screen and
 // RevealSecretModal already established, so this reads as one more instance
@@ -24,8 +23,8 @@ import { PasswordField } from '../../components/TextField';
 import { CopyButton } from '../../components/CopyButton';
 import { clearSecretClipboardNow } from '../../services/clipboard';
 
-/** What LiveWalletService.revealSecret resolves for a monero entry (§15 Set D
- *  surface: `{ kind: 'monero-legacy-seed', words: string[]; restoreHeight: number }`).
+/** What LiveWalletService.revealSecret resolves for a monero entry (§15:
+ *  `{ kind: 'monero-legacy-seed', words: string[]; restoreHeight: number }`).
  *  Only the two fields this screen draws are named here, so the caller's
  *  wrapper can hand this component exactly that shape (or a subset of it)
  *  without an extra mapping step. */
@@ -119,7 +118,7 @@ export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phr
         <span>Never share this. Anyone with these words and the restore height controls your Monero.</span>
       </div>
 
-      {/* Owner-approved disclosure (§10 Export), verbatim: it names the three
+      {/* Fixed disclosure wording (§10 Export), verbatim: it names the three
           wallets a user might compare this against, and states the ONE thing
           that must never be silently different, the derivation scheme. */}
       <p className="text-dim" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 12 }} data-testid="live-xmr-seed-note">

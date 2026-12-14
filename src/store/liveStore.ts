@@ -41,6 +41,7 @@ import {
   MONERO_NETWORK,
   ZCASH_NETWORK,
   TAO_NETWORK,
+  NEB_NETWORK,
   loadEvmModules,
   loadMoneroModules,
   walletFamily,
@@ -68,6 +69,11 @@ import {
   type TaoSendPlan,
 } from './taoSend';
 import { TAO_CHAIN, isTaoChainTarget, type TaoChainInfo } from './taoChain';
+import { NEB_CHAIN, isNebChainTarget, type NebChainInfo } from './nebChain';
+import { refreshNebWallet, nebRpcClient } from './nebBalances';
+import { refreshNebHistory } from './nebHistory';
+import { buildNebSendPlan, broadcastNebPlan, NebSendError, type NebSendInput, type NebSendPlan } from './nebSend';
+import { isValidNebAddress, type NebSnapshot, type NebSendRecord } from '../services/chain/neb';
 import { isValidTaoAddress } from '../services/chain/substrate/ss58';
 import { zeroSubstrateAccount } from '../services/chain/substrate/keys';
 import type { TaoAccountState } from '../services/chain/substrate/reader';
@@ -183,6 +189,7 @@ import {
   type PoolInfo,
   type LenderStatus,
 } from '../services/satoriPool';
+import { fetchFeaturedPools } from '../services/featuredPools';
 
 // Module-level singleton — one service, one connection.
 const svc = new LiveWalletService();
@@ -190,7 +197,7 @@ const svc = new LiveWalletService();
 /** The page's one wallet service, for the dApp approval hosted in this page:
  *  once the user has unlocked the wallet here, a site's sign or send request
  *  is answered with THIS unlocked instance instead of asking for the password
- *  again in a fresh one (owner's rule, 2026-09-07). Read-only handle; the
+ *  again in a fresh one (rule, 2026-09-07). Read-only handle; the
  *  store stays the only thing that unlocks, locks or switches it. */
 export function liveService(): LiveWalletService {
   return svc;
@@ -237,6 +244,7 @@ export function activeChainTarget(): string {
   // Same for the Zcash and Bittensor targets: one fixed id each.
   if (family === 'zcash') return ZCASH_NETWORK;
   if (family === 'substrate') return TAO_NETWORK;
+  if (family === 'neb') return NEB_NETWORK;
   const key = svc.evmChainKey();
   return family === 'evm' && key ? evmChainTarget(key) : activeChainId();
 }
@@ -305,6 +313,18 @@ export function describeChain(
       isNew: TAO_CHAIN.recentlyAdded,
     };
   }
+  if (id === NEB_NETWORK) {
+    return {
+      id,
+      family: 'neb',
+      displayName: NEB_CHAIN.displayName,
+      ticker: NEB_CHAIN.nativeTicker,
+      decimals: NEB_CHAIN.nativeDecimals,
+      homepage: NEB_CHAIN.homepage,
+      young: NEB_CHAIN.young,
+      isNew: NEB_CHAIN.recentlyAdded,
+    };
+  }
   const key = evmChainKeyOf(id);
   if (key !== null) {
     const c = evmChains.find((x) => x.key === key);
@@ -346,6 +366,7 @@ export function chainDisplayName(chainId: string = activeChainTarget()): string 
   if (chainId === MONERO_NETWORK) return moneroChainInfo?.displayName ?? 'Monero';
   if (chainId === ZCASH_NETWORK) return ZCASH_CHAIN.displayName;
   if (chainId === TAO_NETWORK) return TAO_CHAIN.displayName;
+  if (chainId === NEB_NETWORK) return NEB_CHAIN.displayName;
   const evm = evmChainInfoFor(chainId);
   if (evm) return evm.displayName;
   return networkFor(chainId as Parameters<typeof networkFor>[0]).displayName;
@@ -385,6 +406,7 @@ export function nativeTickerFor(chainId: string = activeChainTarget()): string {
   if (chainId === MONERO_NETWORK) return MONERO_TICKER;
   if (chainId === ZCASH_NETWORK) return ZCASH_CHAIN.nativeTicker;
   if (chainId === TAO_NETWORK) return TAO_CHAIN.nativeTicker;
+  if (chainId === NEB_NETWORK) return NEB_CHAIN.nativeTicker;
   const evm = evmChainInfoFor(chainId);
   if (evm) return evm.nativeTicker;
   return networkFor(chainId as LiveNetworkId).ticker;
@@ -396,6 +418,7 @@ export function nativeDecimalsFor(chainId: string = activeChainTarget()): number
   if (chainId === MONERO_NETWORK) return MONERO_DECIMALS;
   if (chainId === ZCASH_NETWORK) return ZCASH_CHAIN.nativeDecimals;
   if (chainId === TAO_NETWORK) return TAO_CHAIN.nativeDecimals;
+  if (chainId === NEB_NETWORK) return NEB_CHAIN.nativeDecimals;
   const evm = evmChainInfoFor(chainId);
   if (evm) return evm.nativeDecimals;
   return networkFor(chainId as LiveNetworkId).decimals;
@@ -425,7 +448,7 @@ export function isNativeAssetId(assetId: string, chainId: string = activeChainTa
 
 /** Wallets that live on the SAME chain as `chainId` (default = active chain).
  *
- *  RULE (owner, applies to every future chain): cross-chain sends are impossible.
+ *  RULE (applies to every future chain): cross-chain sends are impossible.
  *  An R... wallet cannot receive EVR and an E... wallet cannot receive RVN, so
  *  EVERY recipient picker (the My-wallets quick-pick, the address book, any
  *  future suggestion UI) must be scoped to the active wallet's chain with this
@@ -443,6 +466,7 @@ export function walletsOnChain<T extends { network: string; family?: WalletFamil
   // Zcash and Bittensor likewise: one target, one family each.
   if (chainId === ZCASH_NETWORK) return wallets.filter((w) => walletFamily(w) === 'zcash');
   if (chainId === TAO_NETWORK) return wallets.filter((w) => walletFamily(w) === 'substrate');
+  if (chainId === NEB_NETWORK) return wallets.filter((w) => walletFamily(w) === 'neb');
   const chain = networkFor(chainId as LiveNetworkId).chainId;
   // Family first: an EVM account has no UTXO `network`, so it must never reach
   // networkFor(). Absent family = utxo, so every existing wallet is unaffected.
@@ -502,6 +526,10 @@ export function chainsWithWallets(wallets: WalletSummary[], evmChainKeys: readon
       out.add(TAO_NETWORK);
       continue;
     }
+    if (walletFamily(w) === 'neb') {
+      out.add(NEB_NETWORK);
+      continue;
+    }
     for (const alias of chainIdAliases(w.network)) out.add(alias);
   }
   return out;
@@ -527,7 +555,9 @@ function baseWalletName(w: { name: string; network: string; family?: WalletFamil
           ? [ZCASH_CHAIN.displayName, ZCASH_CHAIN.nativeTicker]
           : family === 'substrate'
             ? [TAO_CHAIN.displayName, TAO_CHAIN.nativeTicker]
-            : [networkFor(w.network as LiveNetworkId).displayName, networkFor(w.network as LiveNetworkId).ticker];
+            : family === 'neb'
+              ? [NEB_CHAIN.displayName]
+              : [networkFor(w.network as LiveNetworkId).displayName, networkFor(w.network as LiveNetworkId).ticker];
   for (const tag of tags) {
     const suffix = ` (${tag})`;
     if (name.length > suffix.length && name.toLowerCase().endsWith(suffix.toLowerCase())) {
@@ -578,7 +608,7 @@ let moneroAddressValidator: ((address: string) => boolean) | null = null;
  *  VALUE from the EVM engine outside its flag-guarded loader. */
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
-/** Whether `address` can receive on `chainId`, scoped by FAMILY (the owner's
+/** Whether `address` can receive on `chainId`, scoped by FAMILY (the
  *  chain-scoping rule): a Monero wallet accepts only a mainnet Monero address,
  *  an EVM chain a 0x address, a UTXO chain an address that decodes under ITS
  *  params (a bc1q address is not an Evrmore contact, whatever it decodes to
@@ -594,6 +624,8 @@ export function isValidContactAddress(
   // Bittensor contact is an SS58 address under prefix 42 only.
   if (chainId === ZCASH_NETWORK) return isValidZcashRecipient(address);
   if (chainId === TAO_NETWORK) return isValidTaoAddress(address);
+  // A NEB contact is a bech32m `neb1` address (key lock or post-quantum lock).
+  if (chainId === NEB_NETWORK) return isValidNebAddress(address);
   if (isEvmChainTarget(chainId) || chainId === EVM_NETWORK) return EVM_ADDRESS_RE.test(address);
   return isValidAddress(address, networkFor(chainId as LiveNetworkId));
 }
@@ -615,7 +647,7 @@ export function contactsForChain<T extends { address: string }>(
 /** Whether a wallet is a member of a SEED GROUP: one recovery phrase whose
  *  chains are siblings of each other ("Wallet 1", "Wallet 1 (Ravencoin)",
  *  "Wallet 1 (EVM)", "Wallet 1 (Monero)"). The chain switcher acts on that
- *  group (the owner's chain-scoping rule): it never jumps from one phrase's
+ *  group (the chain-scoping rule): it never jumps from one phrase's
  *  wallet to another phrase's. A single imported key and a Monero wallet
  *  imported from its 25 words derive no siblings and belong to no group. */
 export function belongsToSeedGroup(w: Pick<WalletSummary, 'kind'> & { moneroKeySource?: string }): boolean {
@@ -671,7 +703,7 @@ function seedGroupNamespace(w: Pick<WalletSummary, 'seedGroup' | 'family' | 'kin
  *  Selection is DETERMINISTIC and input-order stable: among the wallets on
  *  that chain, the SIBLING of the currently active wallet (sameSeed: shared
  *  seed group, or the chain-tag-stripped name enableChain gave it). A seed
- *  wallet with no sibling there gets null: the owner's chain-scoping rule
+ *  wallet with no sibling there gets null: the chain-scoping rule
  *  says the switcher acts on the active wallet's own phrase, so picking
  *  another phrase's Monero or Bitcoin wallet was the X01/X02 bug. A wallet
  *  outside any seed group (an imported key, a Monero wallet from 25 words)
@@ -723,7 +755,7 @@ export function evmStakingSupported(chainId: string = activeChainTarget()): bool
 export function assetsSupported(chainId: string = activeChainTarget()): boolean {
   // Monero has no asset protocol at all (the Monero engine design notes §11).
   // Neither has transparent Zcash nor Bittensor in this wallet (their §11).
-  if (chainId === MONERO_NETWORK || chainId === ZCASH_NETWORK || chainId === TAO_NETWORK) return false;
+  if (chainId === MONERO_NETWORK || chainId === ZCASH_NETWORK || chainId === TAO_NETWORK || chainId === NEB_NETWORK) return false;
   // Every EVM chain has a token layer (ERC-20).
   if (evmChainInfoFor(chainId)) return true;
   return supportsAssets(networkFor(chainId as LiveNetworkId));
@@ -900,6 +932,19 @@ const EMPTY_ZCASH = { snapshot: null, expiredSends: [] as ZcashLocalSend[], erro
 export type TaoStatus = 'idle' | 'refreshing' | 'ready' | 'error';
 const EMPTY_TAO = { account: null, runtime: null, pending: null, error: null, status: 'idle' as const };
 
+/** Same for the NEB read (the `neb` slice): the last snapshot (spendable and
+ *  maturing outputs, lock state, node info), the one send still waiting for a
+ *  block, and the history reader's own message (the balance does not depend
+ *  on the indexer, so its trouble is reported apart from `error`). */
+export type NebStatus = 'idle' | 'refreshing' | 'ready' | 'error';
+const EMPTY_NEB = {
+  snapshot: null,
+  pendingSend: null,
+  historyError: null,
+  error: null,
+  status: 'idle' as const,
+};
+
 /** Legacy GLOBAL pin/hide lists (pre-2.2). Kept only for one-time migration into
  *  the active wallet — they were shared across wallets, which is the bug we fix. */
 const PINNED_ASSETS_KEY = 'pinnedAssets';
@@ -935,7 +980,7 @@ const seenTxKey = (walletId: string) => `activitySeen:${walletId}`;
  *  every EVM chain, and the record's water mark is a BLOCK HEIGHT: one shared
  *  record compared Avalanche heights (~96M) against a mark set on BNB Chain
  *  (~125M), so every new Avalanche row read as already seen and the Activity
- *  badge never lit (owner, 2026-10-02). Each EVM chain now keeps its own;
+ *  badge never lit (2026-10-02). Each EVM chain now keeps its own;
  *  UTXO, Monero, Zcash and Bittensor wallets are one chain each and keep the
  *  original key. */
 function activeSeenKey(walletId: string): string {
@@ -1092,6 +1137,17 @@ export function markSeen(txs: LiveTransaction[], prev: ActivitySeen): ActivitySe
 
 /** Persisted live-wallet settings. */
 const REQUIRE_PW_KEY = 'requirePasswordToSend';
+
+/**
+ * The "Require password to send" value read back on load. A stored boolean
+ * (the user's own choice in Settings) always wins; with nothing stored the
+ * switch is OFF: the review screen's confirm button sends, and auto-lock is
+ * what protects an unlocked wallet.
+ */
+export function resolveRequirePasswordToSend(stored: unknown): boolean {
+  return typeof stored === 'boolean' ? stored : false;
+}
+
 const EXPLORER_URL_KEY = 'explorerUrlTemplate';
 const AUTO_LOCK_MINUTES_KEY = 'autoLockMinutes';
 const SETTINGS_MODE_KEY = 'settingsMode';
@@ -1100,7 +1156,7 @@ const HIDDEN_CHAINS_KEY = 'hiddenChains';
  *  reading preference about lists, and someone who does not want to see empty
  *  rows does not want to see them on the next chain either. */
 const HIDE_ZERO_BALANCES_KEY = 'ui:hideZeroBalances';
-/** Privacy mode: amounts on Home are masked (owner, 2026-08-19: the eye on the
+/** Privacy mode: amounts on Home are masked (2026-08-19: the eye on the
  *  main window should switch balances off, like MetaMask). */
 const HIDE_BALANCES_KEY = 'ui:hideBalances';
 /** Per seed + EVM chain: the account indexes known USED there (the EVM accounts
@@ -1144,7 +1200,7 @@ export function chainHideBlockedReason(chainId: string, activeChain: string): st
   // before the networkFor() read below: that switch has no Monero case and
   // resolves an unknown id to Evrmore, which would call Monero "the home
   // network" and refuse to hide it.
-  if (isMoneroChainTarget(chainId) || isZcashChainTarget(chainId) || isTaoChainTarget(chainId)) {
+  if (isMoneroChainTarget(chainId) || isZcashChainTarget(chainId) || isTaoChainTarget(chainId) || isNebChainTarget(chainId)) {
     return chainId === activeChain ? 'This is the network you are using. Switch to another one first.' : null;
   }
   if (networkFor(chainId as LiveNetworkId).ticker === 'EVR') {
@@ -1162,7 +1218,11 @@ export function chainHideBlockedReason(chainId: string, activeChain: string): st
  *  case for them there, each would canonicalise to Evrmore, and hiding one
  *  would hide the home chain instead (or, on read, be filtered away). */
 export function canonicalHiddenChainId(chainId: string): string {
-  return isEvmChainTarget(chainId) || isMoneroChainTarget(chainId) || isZcashChainTarget(chainId) || isTaoChainTarget(chainId)
+  return isEvmChainTarget(chainId) ||
+    isMoneroChainTarget(chainId) ||
+    isZcashChainTarget(chainId) ||
+    isTaoChainTarget(chainId) ||
+    isNebChainTarget(chainId)
     ? chainId
     : networkFor(chainId as LiveNetworkId).chainId;
 }
@@ -1177,7 +1237,7 @@ export function normalizeStoredHiddenChains(stored: readonly unknown[]): string[
   for (const raw of stored) {
     if (typeof raw !== 'string' || !raw) continue;
     const id = canonicalHiddenChainId(raw);
-    if (!isEvmChainTarget(id) && !isMoneroChainTarget(id) && !isZcashChainTarget(id) && !isTaoChainTarget(id)) {
+    if (!isEvmChainTarget(id) && !isMoneroChainTarget(id) && !isZcashChainTarget(id) && !isTaoChainTarget(id) && !isNebChainTarget(id)) {
       if (networkFor(id as LiveNetworkId).ticker === 'EVR') continue;
     }
     if (!out.includes(id)) out.push(id);
@@ -1266,6 +1326,9 @@ export interface AddressLenderStatus {
 export interface StakingState {
   /** Open pools to delegate to (sorted by commission ascending). */
   pools: PoolInfo[];
+  /** Featured pool addresses from the gateway (lowercase, in display order);
+   *  empty when the gateway has none or could not be read. */
+  featured: string[];
   /** Lender status of the active Base account (empty until loaded). */
   addressStatuses: AddressLenderStatus[];
   /** True while pools + statuses are (re)loading. */
@@ -1362,7 +1425,7 @@ export const DEFAULT_EXPLORER_URL_BTC = 'https://mempool.space/tx/{txid}';
 export const DEFAULT_EXPLORER_URL_DOGE = 'https://3xpl.com/dogecoin/transaction/{txid}';
 
 /**
- * WOJAKCOIN's explorer, supplied and confirmed by the owner 2026-08-15 from a
+ * WOJAKCOIN's explorer, confirmed 2026-08-15 from a
  * real transaction page:
  *   https://explorer.wojakcoin.cash/tx/8d393b5a304d2ba25b9a50aaf817a784b992025fa7aec173943e268120790356
  *
@@ -1403,9 +1466,13 @@ export const DEFAULT_EXPLORER_URL_BTCB2 = 'https://mempool.guide/tx/{txid}';
  *  project's own explorer is a single-page app routed by hash, and its script
  *  builds links as `#/tx/<txid>`. Its API answered the same txid
  *  (45d2b5fb…78ec, the coinbase of block 1) with height 1 at
- *  https://explorer.xferchain.net/api/tx/<txid>, cross-checked against the
- *  owner's node. */
+ *  https://explorer.xferchain.net/api/tx/<txid>, cross-checked against
+ *  our own node. */
 export const DEFAULT_EXPLORER_URL_XFER = 'https://explorer.xferchain.net/#/tx/{txid}';
+
+/** Default BLOCK ZERO block-explorer URL template: the project's own
+ *  btc-rpc-explorer, which serves a transaction at /tx/<txid>. */
+export const DEFAULT_EXPLORER_URL_BLOZ = 'https://explorer.bloz.org/tx/{txid}';
 
 /** Block-explorer template default for a chain (default = active chain). '' on
  *  a chain with no known explorer (see the WOJAKCOIN comment above) — callers
@@ -1418,6 +1485,8 @@ function defaultExplorerFor(chainId: string = activeChainTarget()): string {
   if (chainId === MONERO_NETWORK) return moneroChainInfo?.explorerTxUrl ?? MONERO_EXPLORER_TX_URL;
   if (chainId === ZCASH_NETWORK) return ZCASH_CHAIN.explorerTxUrl;
   if (chainId === TAO_NETWORK) return TAO_CHAIN.explorerTxUrl;
+  // NEB has no public explorer yet: '' is "no built-in explorer", the WojakCoin case.
+  if (chainId === NEB_NETWORK) return NEB_CHAIN.explorerTxUrl ?? '';
   const evm = evmChainInfoFor(chainId);
   if (evm) return evm.explorerTxUrl;
   const ticker = nativeTickerFor(chainId);
@@ -1430,6 +1499,7 @@ function defaultExplorerFor(chainId: string = activeChainTarget()): string {
   if (ticker === 'NEOX') return DEFAULT_EXPLORER_URL_NEOX;
   if (ticker === 'XBT') return DEFAULT_EXPLORER_URL_BTCB2;
   if (ticker === 'XFER') return DEFAULT_EXPLORER_URL_XFER;
+  if (ticker === 'BLOZ') return DEFAULT_EXPLORER_URL_BLOZ;
   if (ticker === 'EVR') return DEFAULT_EXPLORER_URL;
   // A chain with no known explorer fails closed rather than borrowing another
   // chain's, which would resolve a foreign txid on the wrong chain and read to
@@ -1454,6 +1524,7 @@ function explorerKeyForChain(chainId: string = activeChainTarget()): string {
   if (chainId === MONERO_NETWORK) return `${EXPLORER_URL_KEY}:xmr-mainnet`;
   if (chainId === ZCASH_NETWORK) return `${EXPLORER_URL_KEY}:zec-mainnet`;
   if (chainId === TAO_NETWORK) return `${EXPLORER_URL_KEY}:tao-mainnet`;
+  if (chainId === NEB_NETWORK) return `${EXPLORER_URL_KEY}:neb-mainnet`;
   // Every EVM chain gets its own slot. Without this an EVM target fell through
   // to Evrmore's legacy key, so a custom explorer saved on Base overwrote
   // Evrmore's (found 2026-09-29).
@@ -1470,6 +1541,7 @@ function explorerKeyForChain(chainId: string = activeChainTarget()): string {
   // Bitcoin BLAKE2b (XBT) had no case either and shared Evrmore's slot the same way.
   if (ticker === 'XBT') return `${EXPLORER_URL_KEY}:bitcoinblake2b-mainnet`;
   if (ticker === 'XFER') return `${EXPLORER_URL_KEY}:xfer-mainnet`;
+  if (ticker === 'BLOZ') return `${EXPLORER_URL_KEY}:blockzero-mainnet`;
   return EXPLORER_URL_KEY;
 }
 
@@ -1998,13 +2070,13 @@ interface LiveState {
   historyIssue: HistoryIssue | null;
   /** True while the history source is being read (UTXO classification run or
    *  the EVM indexer). Activity shows a loading state instead of "No
-   *  transactions yet" while this is on and nothing is listed (owner, 2026-08-19:
-   *  "for a while Activity showed nothing although it was fetching"). */
+   *  transactions yet" while this is on and nothing is listed (2026-08-19: for
+   *  a while Activity showed nothing although it was fetching). */
   historyLoading: boolean;
   /**
    * How much further back this wallet's history source can go, for the "Load
-   * older" control on Activity (owner, live testing 2026-08-25: "there is no
-   * pagination in activities, I checked for USDT on EVM BNB").
+   * older" control on Activity (live testing 2026-08-25: no pagination
+   * in Activity, seen with USDT on EVM BNB).
    *
    * It is deliberately a THREE-state answer, because "we have not asked yet",
    * "there is more" and "that is everything this source has" are three
@@ -2106,6 +2178,20 @@ interface LiveState {
   taoSend: TaoSendPlan | null;
   loadingTaoSend: boolean;
 
+  // --- NEB (family 'neb', docs/design/neb-engine.md §8/§10) -------------------
+  /** The last NEB read of THIS PAGE. */
+  neb: {
+    chain: NebChainInfo;
+    snapshot: NebSnapshot | null;
+    pendingSend: NebSendRecord | null;
+    historyError: string | null;
+    error: string | null;
+    status: NebStatus;
+  };
+  /** The NEB send being reviewed (built by buildNebSend, sent by confirmNebSend). */
+  nebSend: NebSendPlan | null;
+  loadingNebSend: boolean;
+
   // --- multi-wallet ---------------------------------------------------------
   /** All wallets (metadata only — never a secret). */
   wallets: WalletSummary[];
@@ -2115,7 +2201,10 @@ interface LiveState {
   addingWallet: boolean;
 
   // --- persisted live settings ----------------------------------------------
-  /** When true, the wallet password must be re-entered before every broadcast. */
+  /** When true, every confirm step asks for the wallet password and an "I
+   *  understand" tick before it broadcasts. When false, the review screen's
+   *  confirm button sends. TRUE until init() has read the stored value, so
+   *  nothing can be sent with less than the strictest setting before then. */
   requirePasswordToSend: boolean;
   /** Block-explorer URL template with a `{txid}` placeholder. */
   explorerUrlTemplate: string;
@@ -2211,7 +2300,7 @@ interface LiveState {
     password: string,
     name?: string,
     /** A UTXO LiveNetworkId, or an `evm:<key>` target for ONE account that spans every EVM chain. */
-    network?: LiveNetworkId | EvmChainTarget,
+    network?: LiveNetworkId | EvmChainTarget | typeof NEB_NETWORK,
     passphrase?: string,
   ): Promise<void>;
   clearPendingMnemonic(): void;
@@ -2221,14 +2310,14 @@ interface LiveState {
     mnemonic: string,
     password: string,
     name?: string,
-    network?: LiveNetworkId | EvmChainTarget,
+    network?: LiveNetworkId | EvmChainTarget | typeof NEB_NETWORK,
     passphrase?: string,
   ): Promise<void>;
   importPrivateKeyWallet(
     input: string,
     password: string,
     name?: string,
-    network?: LiveNetworkId | EvmChainTarget,
+    network?: LiveNetworkId | EvmChainTarget | typeof NEB_NETWORK,
   ): Promise<void>;
   /** Point the ACTIVE EVM account at another EVM chain (persisted); the address
    *  is unchanged, balances refresh for the new chain. No-op for a UTXO wallet. */
@@ -2502,13 +2591,26 @@ interface LiveState {
   /** Forget the expired sends the user has seen (their local records too). */
   dismissExpiredZcashSends(): Promise<void>;
   /** Build a Bittensor send for review (runtime guard, nonce, fee from the
-   *  node, signed). Throws Set B's TaoSendError / TaoRuntimeChangedError for
+   *  node, signed). Throws TaoSendError / TaoRuntimeChangedError for
    *  the screen to show inline; the plan lands in `taoSend`. */
   buildTaoSend(input: TaoSendInput): Promise<TaoSendPlan>;
   /** Pre-flight and submit the reviewed plan behind the arming gate, record
    *  the local send, and start watching for inclusion (`tao.pending`). */
   confirmTaoSend(): Promise<{ hash: string }>;
   clearTaoSend(): void;
+  /** Build a NEB payment for review: fresh outputs, lock state and node info
+   *  every time, signed and self-verified. Throws NebSendError for the screen
+   *  to show inline; the plan lands in `nebSend`. */
+  buildNebSend(input: NebSendInput): Promise<NebSendPlan>;
+  /** Verify the reviewed plan once more and relay it behind the arming gate. */
+  confirmNebSend(): Promise<{ txid: string }>;
+  clearNebSend(): void;
+  /** Import a NEB secret (64 hex) as a new single-address NEB wallet. Throws
+   *  with a message the form can show. */
+  importNebKeyWallet(secretHex: string, password: string, name?: string): Promise<void>;
+  /** The active NEB wallet's 64-hex secret behind the password; null when the
+   *  password is wrong. */
+  revealNebSecret(password: string): Promise<string | null>;
 
   // --- reveal secrets (password-gated) --------------------------------------
   revealMnemonic(password: string): Promise<string | null>;
@@ -2649,7 +2751,7 @@ interface LiveState {
  *  remove so one wallet's server-truth staking data never leaks onto another's
  *  screen (the same reasoning as clearing pinnedAssets/hiddenAssets/txs there). */
 function emptyStaking(): StakingState {
-  return { pools: [], addressStatuses: [], loading: false, submitting: false, error: null, loaded: false };
+  return { pools: [], featured: [], addressStatuses: [], loading: false, submitting: false, error: null, loaded: false };
 }
 
 /** Fresh (never-run) address-scan snapshot. Reset alongside `staking` on lock /
@@ -2807,7 +2909,10 @@ async function landSeedImport(set: LiveSet, get: LiveGet, evmKey: string | null,
       // the EVM shape of the exact same "my imported wallet is missing funds"
       // problem. One batched probe per chain, on import only, for the same
       // reason (the EVM accounts design notes).
-      .then(() => (evmKey !== null ? get().discoverEvmAccounts() : get().scanForUsedAddresses()));
+      // A NEB wallet is one address: nothing to scan for.
+      .then(() =>
+        evmKey !== null ? get().discoverEvmAccounts() : activeFamily() === 'neb' ? undefined : get().scanForUsedAddresses(),
+      );
   } catch (err) {
     set({ error: err instanceof Error ? err.message : String(err) });
     throw err; // re-throw so the UI form can detect failure
@@ -2901,6 +3006,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   tao: { chain: TAO_CHAIN, ...EMPTY_TAO },
   taoSend: null,
   loadingTaoSend: false,
+  neb: { chain: NEB_CHAIN, ...EMPTY_NEB },
+  nebSend: null,
+  loadingNebSend: false,
   wallets: [],
   activeWalletId: null,
   addingWallet: false,
@@ -2922,6 +3030,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   sendPlan: null,
   staking: {
     pools: [],
+    featured: [],
     addressStatuses: [],
     loading: false,
     submitting: false,
@@ -3009,8 +3118,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // Default FALSE: another installed wallet keeps window.ethereum unless the
       // user makes Satori GO the default.
       evmDefaultWallet: storedEvmDefault === true,
-      // Default TRUE — require the password before sending unless explicitly disabled.
-      requirePasswordToSend: typeof storedRequirePw === 'boolean' ? storedRequirePw : true,
+      // Default FALSE: a stored choice wins, otherwise no password and no tick.
+      requirePasswordToSend: resolveRequirePasswordToSend(storedRequirePw),
       // Default BASIC: the expert sections (servers, diagnostics, raw addresses)
       // are the ones where a wrong move costs something, so they are opt-in.
       settingsMode: storedSettingsMode === 'expert' ? 'expert' : 'basic',
@@ -3118,7 +3227,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   async createWallet(
     password: string,
     name?: string,
-    network: LiveNetworkId | EvmChainTarget = 'mainnet',
+    network: LiveNetworkId | EvmChainTarget | typeof NEB_NETWORK = 'mainnet',
     passphrase = '',
   ) {
     set({ error: null });
@@ -3131,9 +3240,13 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // importWallet, importPrivateKeyWallet, openAddedMoneroWallet, lock).
       await get().closeMoneroHost();
       const evmKey = evmChainKeyOf(network);
+      const isNeb = network === NEB_NETWORK;
       const { mnemonic } = await svc.create(password, {
-        network: evmKey !== null ? 'mainnet' : (network as LiveNetworkId),
+        network: evmKey !== null || isNeb ? 'mainnet' : (network as LiveNetworkId),
         ...(evmKey !== null ? { family: 'evm' as const, evmChainKey: evmKey } : {}),
+        // A NEB wallet with a phrase of its own (family 'neb'; the `network`
+        // above is ignored for it, as it is for an EVM account).
+        ...(isNeb ? { family: 'neb' as const } : {}),
         ...(name?.trim() ? { name: name.trim() } : {}),
         // Spread rather than always-present, so a create WITHOUT a passphrase
         // hands the service the exact same options object it got before this
@@ -3179,18 +3292,19 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     mnemonic: string,
     password: string,
     name?: string,
-    network: LiveNetworkId | EvmChainTarget = 'mainnet',
+    network: LiveNetworkId | EvmChainTarget | typeof NEB_NETWORK = 'mainnet',
     passphrase = '',
   ) {
     const evmKey = evmChainKeyOf(network);
+    const isNeb = network === NEB_NETWORK;
     await landSeedImport(set, get, evmKey, () =>
       svc.import(
         mnemonic,
         password,
-        evmKey !== null ? 'mainnet' : (network as LiveNetworkId),
+        evmKey !== null || isNeb ? 'mainnet' : (network as LiveNetworkId),
         name?.trim() || undefined,
         passphrase,
-        evmKey !== null ? { family: 'evm', evmChainKey: evmKey } : undefined,
+        evmKey !== null ? { family: 'evm', evmChainKey: evmKey } : isNeb ? { family: 'neb' } : undefined,
       ),
     );
   },
@@ -3722,7 +3836,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       return;
     }
     // Zcash and Bittensor: the same one-target, one-family rule as Monero.
-    if (chainId === ZCASH_NETWORK || chainId === TAO_NETWORK) {
+    if (chainId === ZCASH_NETWORK || chainId === TAO_NETWORK || chainId === NEB_NETWORK) {
       if (activeChainTarget() === chainId) return;
       if (get().wallets.length === 0) await get().loadWallets();
       const target = walletOnChain(get().wallets, chainId);
@@ -3839,6 +3953,13 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       return { ok: false, error: 'This wallet was imported from 25 Monero words, which cannot derive other chains.' };
     }
 
+    // A NEB wallet imported from its key holds an Ed25519 secret that no other
+    // chain can use. Said plainly, where the reveal path would answer
+    // "Incorrect password".
+    if (walletFamily(active) === 'neb' && active.kind === 'pk') {
+      return { ok: false, error: 'This wallet was imported from a NEB key, which works on NEB only.' };
+    }
+
     const targetInfo = describeChain(chainId, get().evm.chains);
     if (!targetInfo) return { ok: false, error: 'This build does not carry that chain.' };
     // Fail CLOSED when the chain is already enabled: deriving again would create
@@ -3861,7 +3982,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // property of the source wallet, not of whatever the caller passed in.
     const pw = active.passwordless ? '' : password;
 
-    // NO PASSWORD ON AN OPEN APP-PROTECTED WALLET (owner request, 2026-10-04).
+    // NO PASSWORD ON AN OPEN APP-PROTECTED WALLET (2026-10-04).
     // The switcher sends '' when canEnableChainWithoutPassword told it the
     // field could be skipped. That flag is only a hint: the service re-proves
     // everything here (this page's wallet, unlocked, v2, master key proven
@@ -3898,7 +4019,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // A Zcash or Bittensor sibling unlocked to its own keys and holds no
       // BIP39 seed for addMoneroAccount to derive from; said plainly here
       // rather than as a misleading "unlock this wallet".
-      if (activeFamily() === 'zcash' || activeFamily() === 'substrate') {
+      if (activeFamily() === 'zcash' || activeFamily() === 'substrate' || activeFamily() === 'neb') {
         return { ok: false, error: `Switch to this phrase's main wallet first, then add ${targetInfo.displayName}.` };
       }
       if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
@@ -3987,6 +4108,39 @@ export const useLiveStore = create<LiveState>((set, get) => ({
               ? 'Bittensor can only be added to a wallet made from a recovery phrase.'
               : msg === 'already-added'
                 ? 'You already have a Bittensor wallet for this recovery phrase.'
+                : msg === 'wrong-password'
+                  ? 'Incorrect password.'
+                  : msg;
+        return { ok: false, error };
+      }
+      await get().openAddedMoneroWallet();
+      return { ok: true };
+    }
+
+    // "ADD NEB" (docs/design/neb-engine.md §8): the Zcash shape. A vault-copy
+    // sibling; the one Ed25519 account is derived from the seed in memory, or
+    // from the vault with the password checked just below when the active
+    // wallet is a sibling that kept no seed.
+    if (targetInfo.family === 'neb') {
+      if (active.kind !== 'seed') {
+        return { ok: false, error: 'NEB can only be added to a wallet made from a recovery phrase. To use a NEB key, import it as a new wallet.' };
+      }
+      if (activeFamily() === 'neb') return { ok: false, error: 'You already have a NEB wallet.' };
+      if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
+        return { ok: false, error: 'Incorrect password.' };
+      }
+      try {
+        await svc.addNebAccount(active.id, name, { password: pw });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
+        const error =
+          msg === 'locked'
+            ? 'Unlock this wallet before adding NEB.'
+            : msg === 'not-a-seed-wallet'
+              ? 'NEB can only be added to a wallet made from a recovery phrase.'
+              : msg === 'already-added'
+                ? 'You already have a NEB wallet for this recovery phrase.'
                 : msg === 'wrong-password'
                   ? 'Incorrect password.'
                   : msg;
@@ -4497,7 +4651,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           gatewayUrl: gatewayUrl(),
           clientToken: GATEWAY_CLIENT_TOKEN,
           nodeSet: entry?.moneroNodeSet ?? 'main',
-          // Owner decision 2026-09-28: the gateway node set is trusted (0.1 MB
+          // Decision 2026-09-28: the gateway node set is trusted (0.1 MB
           // per open instead of 18 MB; the node only ever sees the gateway).
           trustedDaemon: true,
           // Before every cache write the host asks whether the wallet still
@@ -4553,6 +4707,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       tao: { ...s.tao, ...EMPTY_TAO },
       taoSend: null,
       loadingTaoSend: false,
+      neb: { ...s.neb, ...EMPTY_NEB },
+      nebSend: null,
+      loadingNebSend: false,
     }));
     if (!host) return;
     try {
@@ -4629,9 +4786,13 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (!address) return;
     const silent = opts?.silent === true;
     if (!silent) set({ loadingRefresh: true, error: null });
+    // A refresh the user asked for may try the chain once at once; the silent
+    // poll keeps to the client's reconnect backoff. Optional call: a service
+    // stand-in without the method simply skips it.
+    if (!silent) svc.retryConnectionNow?.();
 
-    // LAST KNOWN BALANCES FIRST (owner, 2026-08-25: "not all the tokens that
-    // were there always load, sometimes only the one main coin"). The popup is
+    // LAST KNOWN BALANCES FIRST (2026-08-25: not all the tokens that were
+    // there always loaded, sometimes only the one main coin). The popup is
     // a fresh page every time it opens, so `assets` starts EMPTY and every
     // "keep what we had" fallback below was keeping nothing on the first read
     // of a session: one 429 from the gateway and the list collapsed to the
@@ -4790,7 +4951,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     }
     // BITTENSOR (the Bittensor engine design notes §5): the account's
     // System.Account at the finalized head plus the runtime guard, through the
-    // gateway. History is the local send list (the owner's no-Taostats rule).
+    // gateway. History is the local send list (the no-Taostats rule).
     if (activeFamily() === 'substrate') {
       const walletId = svc.activeWalletId();
       if (!walletId) return;
@@ -4860,6 +5021,76 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       }
       return;
     }
+    // NEB (docs/design/neb-engine.md §7): the account's unspent outputs, lock
+    // state and node info through the gateway's own node; Activity from the
+    // gateway's history index. The balance never depends on the index.
+    if (activeFamily() === 'neb') {
+      const walletId = svc.activeWalletId();
+      if (!walletId) return;
+      const stillCurrent = () => svc.activeWalletId() === walletId && get().address === address;
+      // The reader finds the wallet's public address in the store's wallet
+      // list. Right after a create or an import that list is still being
+      // loaded (the landing fires both without waiting), so make sure the
+      // wallet is in it before reading: otherwise the first refresh of a new
+      // NEB wallet reported "no address" and showed Offline.
+      if (!get().wallets.some((w) => w.id === walletId)) {
+        await get().loadWallets();
+        if (!stillCurrent()) return;
+      }
+      set((s) => ({
+        neb: { ...s.neb, status: 'refreshing', error: null },
+        historyLoading: s.txs.length === 0,
+      }));
+      const result = await refreshNebWallet(walletId);
+      if (!stillCurrent()) return;
+      const snap = result.snapshot;
+      const ok = result.error === null && snap !== null;
+      set((s) => ({
+        loadingRefresh: false,
+        offline: !ok,
+        // A failed read keeps the last known snapshot and rows.
+        ...(ok ? { assets: result.assets } : {}),
+        network:
+          ok && snap
+            ? {
+                networkId: 'mainnet',
+                state: 'connected',
+                latencyMs: 0,
+                blockHeight: snap.info.blocks,
+                serverVersion: `neb-node ${snap.info.version}`,
+                updatedAt: Date.now(),
+                tipTime: null,
+              }
+            : s.network
+              ? { ...s.network, state: 'offline', updatedAt: Date.now() }
+              : null,
+        neb: {
+          ...s.neb,
+          snapshot: ok ? snap : s.neb.snapshot,
+          pendingSend: ok ? result.pendingSend : s.neb.pendingSend,
+          status: ok ? 'ready' : 'error',
+          error: ok ? null : (result.error ?? 'NEB is unavailable right now.'),
+        },
+        ...(ok ? { lastSyncAt: Date.now() } : {}),
+      }));
+      if (ok) void saveBalanceCache(balanceCacheChain, address, result.assets);
+      try {
+        const history = await refreshNebHistory(walletId);
+        if (!stillCurrent()) return;
+        // A history failure keeps the rows already shown (rows [] with an
+        // error is "could not read", not "no activity").
+        const txs = history.error === null ? history.rows : get().txs;
+        set((s) => ({
+          txs,
+          historyLoading: false,
+          unreadActivity: countUnread(txs, get().activitySeen),
+          neb: { ...s.neb, historyError: history.error },
+        }));
+      } catch {
+        if (stillCurrent()) set({ historyLoading: false });
+      }
+      return;
+    }
     if (activeFamily() === 'evm') {
       const chainKey = svc.evmChainKey() ?? undefined;
       const { tracked, discovered } = get().evmTokens;
@@ -4882,7 +5113,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // TRUSTED (listed in the Trust Wallet registry) and holding a balance.
       // Airdrop/spam contracts also move through an address, and without the
       // trust check they filled the list with tokens the user never asked for
-      // (owner, 2026-08-19: "Chinese tokens keep appearing"). Untrusted ones
+      // (2026-08-19: scam-looking tokens kept appearing). Untrusted ones
       // stay remembered for "Import all". Tracked and default tokens always
       // show. Skips contracts the user tracks or the chain lists by default.
       let discoveredRows: LiveAssetBalance[] = [];
@@ -5197,7 +5428,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // --- older Activity -------------------------------------------------------
   //
   // "There is no pagination in activities, I checked for USDT on EVM BNB"
-  // (owner, live testing 2026-08-25). Verified live against the gateway the
+  // (live testing 2026-08-25). Verified live against the gateway the
   // same day for his address on BNB Chain: the newest page is 100 transfers
   // per direction and the API had a second page of 100 more, reaching back
   // from block 109,745,356 to 34,208,015. All of it existed; none of it was
@@ -5821,7 +6052,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     set((s) => ({ staking: { ...s.staking, loading: true, error: null } }));
     try {
       const { address } = svc.satoriPoolSigner();
-      const pools = await fetchOpenPools();
+      // The featured read runs alongside the pool list and never rejects: a
+      // failure there is an empty list and the pools show in their usual order.
+      const [pools, featured] = await Promise.all([fetchOpenPools(), fetchFeaturedPools()]);
       // A status that could not be read must not read as "not staked": joining a
       // pool on the server moves the address out of the pool it is in.
       const st: LenderStatus | null = await getLenderStatus(address).catch(() => null);
@@ -5830,7 +6063,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       ];
       const error = st === null ? 'Your pool could not be read. Joining stays off until it can.' : null;
       set((s) => ({
-        staking: { ...s.staking, pools, addressStatuses, loading: false, loaded: true, error },
+        staking: { ...s.staking, pools, featured, addressStatuses, loading: false, loaded: true, error },
       }));
     } catch (err) {
       set((s) => ({
@@ -6127,7 +6360,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         // transaction is expected to COST is estimatedTotal, and it is the
         // figure the indexer's real gasUsed x gasPrice will replace. Showing
         // maxTotal here made a fresh row claim a fee roughly twice the one the
-        // chain then charged (owner, 2026-08-24).
+        // chain then charged (2026-08-24).
         feeBase: plan.quote.estimatedTotal,
         nativeDecimals: chain.nativeDecimals,
         nativeTicker: chain.nativeTicker,
@@ -6239,6 +6472,70 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   clearTaoSend() {
     set({ taoSend: null, error: null });
     svc.allowBroadcast = false;
+  },
+
+  // The NEB send (docs/design/neb-engine.md §5, §10). nebSend.ts takes its
+  // dependencies as an argument; THIS is the one place that can produce the
+  // account, because only the store holds the service. `account` hands out a
+  // COPY per call and nebSend.ts zeroes each one the moment it has signed.
+  async buildNebSend(input: NebSendInput) {
+    set({ loadingNebSend: true, error: null, nebSend: null });
+    svc.allowBroadcast = false;
+    const walletId = svc.activeWalletId();
+    if (activeFamily() !== 'neb' || !walletId) {
+      set({ loadingNebSend: false });
+      throw new NebSendError('locked', 'The active wallet is not a NEB wallet.');
+    }
+    try {
+      const plan = await buildNebSendPlan({ rpc: nebRpcClient(), walletId, account: () => svc.nebAccountOfActive() }, input);
+      // The user may have switched wallets while the node was being read: a
+      // plan signed for another wallet must never land on this page.
+      if (svc.activeWalletId() !== walletId) throw new NebSendError('locked', 'The wallet changed. Start the payment again.');
+      set({ loadingNebSend: false, nebSend: plan });
+      return plan;
+    } catch (err) {
+      set({ loadingNebSend: false });
+      throw err;
+    }
+  },
+
+  async confirmNebSend() {
+    const plan = get().nebSend;
+    const walletId = svc.activeWalletId();
+    if (!plan || activeFamily() !== 'neb' || !walletId) throw new NebSendError('locked', 'Nothing to send.');
+    // The arming gate, the same one every other family's broadcast honours.
+    if (!svc.allowBroadcast) throw new NebSendError('locked', 'Confirm the send first.');
+    // ONE attempt per reviewed plan, whatever happens next: the plan is
+    // consumed and the gate closed BEFORE the request leaves, so no error path
+    // (a timeout above all) can offer the same signed bytes for a second tap.
+    set({ nebSend: null });
+    svc.allowBroadcast = false;
+    try {
+      return await broadcastNebPlan({ rpc: nebRpcClient(), walletId, account: () => svc.nebAccountOfActive() }, plan);
+    } finally {
+      // Success or not, the send log may have a new pending record and the
+      // outputs may be spent: read again now and once more after a block.
+      void get().refresh({ silent: true });
+      if (typeof setTimeout !== 'undefined') {
+        setTimeout(() => void get().refresh({ silent: true }), 20000);
+      }
+    }
+  },
+
+  clearNebSend() {
+    set({ nebSend: null, error: null });
+    svc.allowBroadcast = false;
+  },
+
+  async importNebKeyWallet(secretHex: string, password: string, name?: string) {
+    // The landing of the other single-key import (lock-race guard included).
+    await landPkImport(set, get, async () => {
+      await svc.importNebKey(secretHex.trim(), password, name?.trim() || undefined);
+    });
+  },
+
+  async revealNebSecret(password: string) {
+    return svc.revealNebSecret(password);
   },
 
   // --- EVM native staking ---------------------------------------------------
@@ -7415,7 +7712,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   removeElectrumServer(url: string) {
     // The Satori GO gateway bridge is not removable: on Ravencoin it is the only
-    // server there is, and on Evrmore it is how the owner's node is reached at
+    // server there is, and on Evrmore it is how our own node is reached at
     // all. Settings hides its Remove button; this is the same rule enforced
     // where the list actually changes.
     if (isGatewayElectrumUrl(url)) return;
@@ -7528,8 +7825,8 @@ const evmFollowing = new Set<string>();
 
 /**
  * Watch a transaction this wallet just broadcast and refresh the balances the
- * moment the chain includes it, instead of waiting for the 20 s poll (owner,
- * 2026-11-11: after a swap the site showed the new balance long before the
+ * moment the chain includes it, instead of waiting for the 20 s poll
+ * (2026-11-11: after a swap the site showed the new balance long before the
  * wallet did). Reads only: one eth_getTransactionReceipt per tick until the
  * receipt exists or the time runs out, then silent refreshes. The later two
  * refreshes are for a node or indexer that answers a beat behind the receipt.

@@ -1,6 +1,6 @@
 // Bittensor Activity for v1: the transfers SENT from this wallet, recorded
 // locally when they are submitted and settled by the nonce polling of
-// sender.ts (the Bittensor engine design notes, owner OVERRIDE of 2026-09-28:
+// sender.ts (the Bittensor engine design notes, OVERRIDE of 2026-09-28:
 // no Taostats in v1). There is no network call in this file. Incoming
 // transfers are not listed; the balance is always right because it comes from
 // the node, and the Activity screen links to the full history on taostats.io.

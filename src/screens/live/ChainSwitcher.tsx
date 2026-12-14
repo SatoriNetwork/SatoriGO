@@ -4,7 +4,7 @@
 // WALLET'S SEED GROUP already has is a straight switchChain() to that sibling;
 // a chain the group has no wallet on yet opens a short confirm step that
 // enables it FROM THE SAME SECRET (so nothing needs to be retyped) via
-// enableChain(id, password). SEED-SCOPED (the owner's chain-scoping rule):
+// enableChain(id, password). SEED-SCOPED (the chain-scoping rule):
 // "Wallet 1" with no Monero sibling is offered Add on the Monero row even when
 // another phrase already has a Monero wallet; it never jumps to that one. A
 // wallet outside any seed group (an imported key, a Monero wallet from 25
@@ -44,6 +44,7 @@ import { isEvmChainTarget, evmChainKeyOf } from '../../store/evmChains';
 import { isMoneroChainTarget } from '../../store/moneroChains';
 import { isZcashChainTarget } from '../../store/zcashChain';
 import { isTaoChainTarget } from '../../store/taoChain';
+import { isNebChainTarget } from '../../store/nebChain';
 import { isEngineChainTarget, switcherChainOptionsFor, type SwitcherChainId } from './ChainPicker';
 
 /** The UTXO params for a chain id, or null for an EVM target (`evm:<key>`) or
@@ -97,8 +98,7 @@ export function ChainSwitcher() {
   // without it unless they cover this choice.
   const openWalletOnChain = useLiveStore((s) => s.openWalletOnChain);
   const readEvmAccountsSeenOn = useLiveStore((s) => s.readEvmAccountsSeenOn);
-  // The no-password hint for an open app-protected wallet (owner request,
-  // 2026-10-04). Optional chaining: the switcher's own tests mock the store
+  // The no-password hint for an open app-protected wallet (2026-10-04). Optional chaining: the switcher's own tests mock the store
   // without it, and a missing flag must read as "ask for the password".
   const canEnableWithoutPassword = useLiveStore((s) => s.canEnableChainWithoutPassword ?? false);
   const refreshEnableWithoutPassword = useLiveStore((s) => s.refreshEnableChainWithoutPassword);
@@ -321,8 +321,8 @@ export function ChainSwitcher() {
   // they come from another recovery phrase (or are imported keys), so the
   // switcher never jumps to one by itself (the seed-scoping rule above). But
   // whoever clicked the chain may simply want to go to one of them, not derive
-  // a new wallet. Offered as a choice here, never chosen for them (owner,
-  // 2026-11-14).
+  // a new wallet. Offered as a choice here, never chosen for them
+  // (2026-11-14).
   const existingNodes = enableTarget
     ? groupWallets(
         filterAccountsForChain(
@@ -354,6 +354,7 @@ export function ChainSwitcher() {
   const enableTargetIsMonero = enableTarget !== null && isMoneroChainTarget(enableTarget);
   const enableTargetIsZcash = enableTarget !== null && isZcashChainTarget(enableTarget);
   const enableTargetIsTao = enableTarget !== null && isTaoChainTarget(enableTarget);
+  const enableTargetIsNeb = enableTarget !== null && isNebChainTarget(enableTarget);
   // Show the "publicly linkable" note whenever enabling `enableTarget` yields a
   // UTXO address anyone can tie to the current one:
   //  - SEED wallets: only when the chains share derivation (same coin type +
@@ -380,7 +381,9 @@ export function ChainSwitcher() {
     !enableTargetIsEvm &&
     !enableTargetIsMonero &&
     !enableTargetIsZcash &&
-    !enableTargetIsTao;
+    !enableTargetIsTao &&
+    // NEB keys are Ed25519 under a coin type of their own: no shared key either.
+    !enableTargetIsNeb;
   const linkableAddresses =
     enableTarget !== null && bothUtxo && (activeIsPk || chainsShareDerivation(currentChainId, enableTarget));
 
@@ -652,8 +655,7 @@ export function ChainSwitcher() {
             className="menu-pop"
             data-testid="live-chain-dropdown"
             /* Eleven chains (seven UTXO + four EVM) no longer fit the 600px
-               popup: the list is capped to the viewport and scrolls (owner,
-               2026-08-20: "not all networks fit and it cannot be scrolled").
+               popup: the list is capped to the viewport and scrolls (2026-08-20: not all networks fit and the list could not be scrolled).
                Viewport units, not %, because the containing block is the
                header, not the frame. */
             style={{
@@ -896,6 +898,23 @@ export function ChainSwitcher() {
                       the same Bittensor account for it.
                     </span>
                   </div>
+                ) : enableTargetIsNeb ? (
+                  /* The disclosure the NEB design asks for (§2, §10): the
+                     project's own wallet has no recovery phrase, so this
+                     address comes from OUR derivation, and the way across is
+                     the secret key. */
+                  <div
+                    className="banner info"
+                    data-testid="live-chain-neb-derivation-note"
+                    style={{ marginBottom: 10, alignItems: 'flex-start' }}
+                  >
+                    <Info size={14} />
+                    <span>
+                      NEB is a new network. This address is derived from this wallet&apos;s phrase by Satori GO. The NEB
+                      project&apos;s own wallet does not use recovery phrases: to open this address there, export its
+                      secret key from Settings.
+                    </span>
+                  </div>
                 ) : (
                   linkableAddresses && (
                     <div
@@ -999,6 +1018,15 @@ export function ChainSwitcher() {
                     showLabel="Show password"
                     hideLabel="Hide password"
                   />
+                )}
+                {!activePasswordless && !activeIsAppProtected && (
+                  <p
+                    className="text-dim"
+                    data-testid="live-chain-enable-app-password-hint"
+                    style={{ fontSize: 11.5, lineHeight: 1.4, margin: '4px 0 0' }}
+                  >
+                    Set an app password in Settings, Security and open this wallet once: after that, adding a network will not ask again.
+                  </p>
                 )}
                 {error && (
                   <div className="banner danger" role="alert" data-testid="live-chain-enable-error" style={{ marginTop: 10, marginBottom: 0 }}>

@@ -551,8 +551,8 @@ describe('NotificationBanner rotation', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Stable geometry (owner, live: "the dots sit in different places as it
-  // rotates"). jsdom has no layout, so what is pinned here is the STRUCTURE
+  // Stable geometry (seen live: the dots sat in different places as it
+  // rotated). jsdom has no layout, so what is pinned here is the STRUCTURE
   // that makes the geometry stable in a browser: every notice is stacked in one
   // grid cell, so the box is as tall as the tallest of them and cannot resize
   // as they swap, and the indicator is a SIBLING of that stack rather than

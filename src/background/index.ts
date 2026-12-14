@@ -26,9 +26,10 @@ import {
 } from '../services/sidePanel';
 import { createElectrumClient } from '../services/chain/electrumClient';
 import { ElectrumWalletDataProvider } from '../services/chain/electrumProvider';
+import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { applyAllStoredElectrumServers } from '../services/chain/network';
 import { networkFor } from '../services/chain/chainParams';
-import { diffDeposits, type BalanceMap } from './deposits';
+import { diffDeposits, groupByChain, type BalanceMap } from './deposits';
 import { formatAmount, amountToNumber } from '../services/chain/amounts';
 import { displaySymbol } from '../services/displaySymbol';
 import {
@@ -176,7 +177,7 @@ async function readWallets(): Promise<PublicWalletEntry[]> {
 /**
  * The Evrmore wallet `origin` is connected to, or null. The binding is to the
  * wallet the user PICKED in the approval, not to whatever the wallet UI is
- * showing: the owner switches chains all day, and a site that received a
+ * showing: users switch chains all day, and a site that received a
  * Bitcoin address from an Evrmore provider (2026-09-04) is exactly the failure
  * this decides against. A binding to a wallet that no longer exists, or that
  * is not an Evrmore wallet, counts as not connected.
@@ -241,18 +242,29 @@ async function bindOriginToWallet(origin: string, pickedId: string | undefined):
 // a MIX of Evrmore and Ravencoin wallets, and a single ambient-chain client can't
 // serve both concurrently (different hosts, and the native ticker differs). Each
 // per-chain client resolves that chain's pool at connect time; each provider
-// reports the right native name (EVR / RVN). Cached so we reuse one socket/chain.
+// reports the right native name (EVR / RVN). Cached so the worker never holds
+// more than one socket per chain. A socket is NOT held between uses: the client
+// closes it after its idle period (ELECTRUM_IDLE_RELEASE_MS), the deposit poll
+// releases each chain as soon as it has read it, and the next read reconnects.
 const providersByChain = new Map<string, ElectrumWalletDataProvider>();
+const clientsByChain = new Map<string, ElectrumClient>();
 function getProviderForChain(chainId: string): ElectrumWalletDataProvider {
   let p = providersByChain.get(chainId);
   if (!p) {
     const net = networkFor(chainId as never);
-    p = new ElectrumWalletDataProvider(createElectrumClient(undefined, { chainId }), {
+    const client = createElectrumClient(undefined, { chainId });
+    p = new ElectrumWalletDataProvider(client, {
       network: net,
     });
     providersByChain.set(chainId, p);
+    clientsByChain.set(chainId, client);
   }
   return p;
+}
+
+/** Close a chain's worker socket if no read is in flight on it. */
+function releaseChain(chainId: string): void {
+  clientsByChain.get(chainId)?.releaseWhenIdle?.();
 }
 
 // --- incoming-funds notifications --------------------------------------------
@@ -368,13 +380,24 @@ async function checkDeposits(): Promise<void> {
   // Group by chain so each group polls its OWN chain's pool via a per-chain
   // provider/client. A chain whose pool is unreachable fails silently for that
   // chain (the inner try/continue) WITHOUT affecting the other chain — no retry
-  // loop, bounded to one attempt per address per tick.
-  for (const { address, name, chainId } of targets) {
+  // loop, bounded to one attempt per address per tick; after a refused connect
+  // the client's backoff answers the chain's remaining addresses without
+  // opening a socket.
+  //
+  // Read chain by chain (the order chains first appear in, addresses in their
+  // own order) and release each chain's socket once its last address is read,
+  // so the poll holds one socket at a time instead of one per chain until the
+  // idle timer runs out.
+  const ordered = groupByChain(targets);
+  for (let i = 0; i < ordered.length; i++) {
+    const { address, name, chainId } = ordered[i];
     let balances;
     try {
       balances = await getProviderForChain(chainId).getAllAssetBalances(address);
     } catch {
       continue; // address/chain unreachable this cycle — try again next tick
+    } finally {
+      if (ordered[i + 1]?.chainId !== chainId) releaseChain(chainId);
     }
     // Base units as strings: exact, and JSON-safe for storage (a BigInt would
     // throw in JSON.stringify).
@@ -545,7 +568,7 @@ const PING_TIMEOUT_MS = 1000;
  * (popup or hosted) answers evr-dapp-ping for its own request id while it is
  * undecided. The page's own "closed without deciding" message (pagehide) is
  * best effort: a wallet window torn down mid-flight does not always get it out
- * (seen 2026-09-07: the owner closed the wallet during a sign request, and the
+ * (seen 2026-09-07: the wallet was closed during a sign request, and the
  * site's next request was refused with approval-already-open until restart).
  * So the worker asks instead of trusting.
  */
@@ -650,7 +673,7 @@ if (typeof chrome.runtime.onConnect?.addListener === 'function') {
 /**
  * Where the approval popup goes: the TOP-RIGHT corner of the browser window
  * the request came from, every time. Left to Chrome, the popup landed wherever
- * the window manager felt like (the owner saw it at the left edge), and a
+ * the window manager felt like (seen at the left edge), and a
  * password prompt that moves around is one the user has to hunt for. The
  * requesting tab's window is used, so it sits over the page that asked; with
  * no usable geometry (a browser without windows.get, a minimised window)
@@ -675,8 +698,8 @@ async function popupPlacement(sender: chrome.runtime.MessageSender): Promise<{ l
 
 // --- the side panel as the approval surface ---------------------------------
 //
-// The owner's ask (2026-09-07): "MetaMask slides the extension out as a side
-// panel for approvals; can we?" We can, with one constraint. Chrome's
+// The goal (2026-09-07): approvals in a side panel, the way MetaMask
+// does it. It can be done, with one constraint. Chrome's
 // chrome.sidePanel.open() runs only in response to a user gesture, and the
 // site's click reaches the worker as a content-script message that still
 // carries that gesture, but only while the message handler runs SYNCHRONOUSLY:

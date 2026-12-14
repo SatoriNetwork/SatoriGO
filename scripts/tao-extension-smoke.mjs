@@ -1,5 +1,5 @@
 // Bittensor smoke test (`npm run qa:tao`, the Bittensor engine design notes
-// §12.2, with the owner's 2026-09-28 override: no Taostats, no /history).
+// §12.2, with the 2026-09-28 override: no Taostats, no /history).
 // Loads the Chrome build (dist/chrome; Bittensor has no build flag, §13),
 // imports a FRESH phrase generated for this run (never the public `abandon`
 // vector: its Bittensor account is live and used by strangers), adds
@@ -27,14 +27,14 @@
 //      Substrate node or Taostats API was contacted directly.
 //
 // No funds: the account is created by this run and never funded. The funded
-// send is the owner's manual checklist (§12.3).
+// send is a manual checklist item (§12.3).
 //
 //   npm run build:chrome && npm run qa:tao
 //   SMOKE_HEADED=1 npm run qa:tao        (watch it)
 //
 // TESTIDS this script relies on (the switcher and lock ones already exist; the
-// live-tao-* ones are Set C's screens, the ones marked (D) are the shared
-// screens Set D wires):
+// live-tao-* ones are the Bittensor screens', the ones marked (D) are the
+// shared screens):
 //   live-chain-switcher, live-chain-option-tao:mainnet, live-chain-young-tao:mainnet,
 //   live-chain-enable-panel, live-chain-enable-password, live-chain-enable-submit
 //   (D) live-tao-home          the Bittensor home body (present only on a Bittensor wallet)
@@ -82,7 +82,7 @@ const PINNED = {
   signedExtensions: [
     'CheckNonZeroSender', 'CheckSpecVersion', 'CheckTxVersion', 'CheckGenesis', 'CheckMortality', 'CheckNonce',
     'CheckWeight', 'ChargeTransactionPayment', 'SudoTransactionExtension', 'CheckShieldedTxValidity',
-    'SubtensorTransactionExtension', 'DrandPriority', 'CheckMetadataHash',
+    'SubtensorTransactionExtension', 'DrandPriority', 'CheckPqBinding', 'CheckMetadataHash',
   ],
 };
 const SYSTEM_ACCOUNT_PREFIX = '0x26aa394eea5630e07c48ae0c9558cef7b99d880ec681799c0cf30e8886371da9';
@@ -264,6 +264,23 @@ page.on('console', (m) => {
 page.on('pageerror', (e) => console.log('  [pageerror]', String(e).split('\n')[0].slice(0, 160)));
 
 const byId = (t) => page.getByTestId(t);
+
+// A fresh install starts with "Require password to send" off. This run covers
+// the confirm step with the password and the "I understand" tick, so it turns
+// the switch on through Settings > Security, the way a user does.
+async function requirePasswordToSendOn() {
+  await byId('live-settings-btn').click({ timeout: 10_000 });
+  await byId('live-settings').waitFor({ timeout: 10_000 });
+  await byId('live-settings-row-security').click({ timeout: 10_000 });
+  const toggle = byId('live-set-require-pw');
+  await toggle.waitFor({ timeout: 10_000 });
+  if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
+  check((await toggle.getAttribute('aria-checked')) === 'true', 'Require password to send switched on in Settings for this run');
+  await page.locator('button[aria-label="Back"]').first().click({ timeout: 10_000 });
+  await byId('live-settings').waitFor({ timeout: 10_000 });
+  await page.locator('button[aria-label="Back"]').first().click({ timeout: 10_000 });
+  await byId('live-home').waitFor({ timeout: 10_000 });
+}
 const shot = (name) => page.screenshot({ path: path.join(shotsDir, name) }).catch(() => {});
 const alerts = async () => (await page.locator('[role="alert"], [data-testid="live-tao-send-error"]').allInnerTexts()).join(' | ');
 
@@ -287,6 +304,7 @@ try {
   await byId('live-import-submit').click();
   await byId('live-home').waitFor({ timeout: 25_000 });
   check(true, 'seed wallet imported from a phrase generated for this run');
+  await requirePasswordToSendOn();
   check(taoRequests.length === 0, 'no Bittensor request before Bittensor is added (never automatic)');
 
   await byId('live-chain-switcher').click();

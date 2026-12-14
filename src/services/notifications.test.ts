@@ -243,7 +243,7 @@ describe('selectNotifications', () => {
 });
 
 // ---------------------------------------------------------------------------
-// revisions: dismissal is per id@rev, so the owner can resubmit a notice
+// revisions: dismissal is per id@rev, so a notice can be resubmitted
 // ---------------------------------------------------------------------------
 
 describe('dismissalKey / normalizeDismissalKey / migrateDismissedKeys', () => {

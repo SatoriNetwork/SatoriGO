@@ -1,10 +1,10 @@
 /**
  * @vitest-environment jsdom
  *
- * Home's VERTICAL CENTRING contract (owner, 2026-08-24: the side panel is a
- * whole browser window tall, so a wallet holding one or two tokens left a large
- * dead zone under the list; "move the whole thing to the centre, and as tokens
- * are added it should move up").
+ * Home's VERTICAL CENTRING contract (2026-08-24: the side panel is a whole
+ * browser window tall, so a wallet holding one or two tokens left a
+ * large dead zone under the list; the block must sit in the centre and
+ * move up as tokens are added).
  *
  * The centring itself is pure CSS (flex auto margins on .home-hero-wrap and
  * .home-scroll, see the .home-centered rules in global.css) and jsdom computes
@@ -197,8 +197,8 @@ describe('LiveHome scroll affordance', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The COMPACT home (owner, live testing 2026-08-25: "you can see only one token
-// and have to scroll it, it looks very bad when someone has a lot of tokens").
+// The COMPACT home (live testing 2026-08-25: only one token was visible and
+// it had to be scrolled, which looks bad for a wallet with many tokens).
 //
 // Same division of labour as the centring above: the pixels are asserted with
 // real boxes in scripts/evm-extension-smoke.mjs (measured there at 400x600:
@@ -259,7 +259,7 @@ describe('LiveHome compact layout (home-tight)', () => {
     expect(panel.querySelector(':scope > .home-scroll')).not.toBeNull();
   });
 
-  // The chrome around the panel (owner, 2026-08-25: with no notice the whole
+  // The chrome around the panel (2026-08-25: with no notice the whole
   // block should move up and give the list the room). The header and the bottom
   // nav are SIBLINGS of .app-content, so no selector rooted at `home-tight` can
   // reach them; `frame-tight` on .app-frame is the second half of the same one
@@ -286,7 +286,7 @@ describe('LiveHome compact layout (home-tight)', () => {
     expect(screen.getByTestId('live-home').classList.contains('frame-tight')).toBe(false);
   });
 
-  it('keeps the roomy hero for a SHORT list, which is the look the owner asked for', async () => {
+  it('keeps the roomy hero for a SHORT list, which is the intended look', async () => {
     setShortViewport(true);
     renderHome();
     await showRows(TIGHT_LIST_ROWS - 1);

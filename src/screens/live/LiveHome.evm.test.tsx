@@ -184,7 +184,7 @@ describe('LiveHome with an EVM active wallet', () => {
     const row = screen.getByTestId('live-wallet-item-0');
     expect(screen.getByTestId('live-wallet-name-0')).toHaveTextContent('My EVM');
     expect(screen.getByTestId('live-account-address-0')).toHaveTextContent(/^0x9858…[0-9a-fA-F]{4}$/);
-    // Owner, 2026-11-11: kind, chain and password chips crowded the name out.
+    // 2026-11-11: kind, chain and password chips crowded the name out.
     expect(row.querySelector('.chip')).toBeNull();
     expect(screen.queryByTestId('live-wallet-item-chain-0')).toBeNull();
   }, 30_000);

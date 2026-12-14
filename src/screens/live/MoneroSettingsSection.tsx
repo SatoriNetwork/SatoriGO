@@ -1,6 +1,6 @@
-// Monero section of Settings (Monero engine design §6.6, §10, §15 Set C).
+// Monero section of Settings (Monero engine design §6.6, §10, §15).
 //
-// A CONTENT fragment, not a whole screen: LiveSettings.tsx (Set D, "top-level
+// A CONTENT fragment, not a whole screen: LiveSettings.tsx ("top-level
 // registration only") renders this inside its own section body, the same way
 // it already renders the Electrum server-row content for `section === 'network'`
 // — this file owns none of that shell (no sub-header, no back button, no
@@ -10,11 +10,11 @@
 // of inventing a new look for one more settings section.
 //
 // NODE SET: v1 ships exactly one gateway set ("main", §7); the row here is
-// READ-ONLY DISPLAY for that reason — there is no setter for it in the Set D
-// surface this file codes against (only `setMoneroRestoreHeight` exists), so
+// READ-ONLY DISPLAY for that reason — there is no setter for it in the
+// store surface this file codes against (only `setMoneroRestoreHeight` exists), so
 // wiring a picker to actually SWITCH sets is out of scope until the gateway
 // and the engine offer a second one (§14 open question 6) and a setter to
-// go with it. Flagged in this Set's report rather than guessed at.
+// go with it.
 
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';

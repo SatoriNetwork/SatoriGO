@@ -4,6 +4,7 @@ import { Button } from '../../components/Button';
 import { RecipientRiskBanners } from '../../components/RecipientRiskBanners';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { TextField, PasswordField } from '../../components/TextField';
+import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, computeDisplayedAssets, walletsOnChain } from '../../store/liveStore';
 import { useAssetFiat, typedAmountFiat } from './useFiat';
@@ -161,6 +162,11 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   // property of its own and must go on answering here.
   const isPasswordless = (activeWallet?.passwordless ?? false) || (activeWallet?.noSendPassword ?? false);
   const requirePassword = requirePasswordToSend && !isPasswordless;
+  // With "Require password to send" on, the confirm step also asks for the
+  // "I understand" tick before its button works. Off, the review itself is the
+  // confirmation: a plain notice stands where the tick was, and pressing the
+  // button arms the broadcast gate for that one attempt.
+  const askConfirmTick = requirePasswordToSend;
 
   // The active wallet's chain (defaults to Evrmore mainnet, same as the store's
   // own default) drives address validation + every chain-aware label below.
@@ -584,6 +590,8 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
         return;
       }
     }
+    // No tick armed the gate on this setting: the press itself is the arming act.
+    if (!askConfirmTick) arm(true);
 
     setBroadcasting(true);
     try {
@@ -724,41 +732,45 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
               {/* Custom check tile (same design as the onboarding ack tiles) in
                   the arm's danger accent. role="checkbox" + aria-checked kept so
                   Playwright .check()/.uncheck() still drive it. */}
-              <div
-                role="checkbox"
-                aria-checked={armed}
-                tabIndex={0}
-                data-testid="live-arm-checkbox"
-                onClick={() => handleArmToggle(!armed)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    handleArmToggle(!armed);
-                  }
-                }}
-                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-              >
+              {askConfirmTick ? (
                 <div
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 5,
-                    border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
-                    background: armed ? 'var(--danger-bg)' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: 1,
-                    transition: 'all 0.15s',
+                  role="checkbox"
+                  aria-checked={armed}
+                  tabIndex={0}
+                  data-testid="live-arm-checkbox"
+                  onClick={() => handleArmToggle(!armed)}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      handleArmToggle(!armed);
+                    }
                   }}
+                  style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
                 >
-                  {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  <div
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 5,
+                      border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
+                      background: armed ? 'var(--danger-bg)' : 'transparent',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      marginTop: 1,
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  </div>
+                  <span style={{ fontSize: 12, lineHeight: 1.5 }}>
+                    I understand this sends real {amountUnit} and cannot be undone.
+                  </span>
                 </div>
-                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                  I understand this sends real {amountUnit} and cannot be undone.
-                </span>
-              </div>
+              ) : (
+                <SendFinalNotice>This sends real {amountUnit} and cannot be undone.</SendFinalNotice>
+              )}
             </div>
 
             {requirePassword && (
@@ -799,7 +811,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
               <Button
                 block
                 variant="danger"
-                disabled={!armed}
+                disabled={askConfirmTick && !armed}
                 loading={broadcasting}
                 onClick={handleBroadcast}
                 data-testid="live-broadcast"

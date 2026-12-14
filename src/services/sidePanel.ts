@@ -1,6 +1,6 @@
 // The wallet's window mode: docked in the browser's SIDE PANEL (it stays open
 // while you browse, the way MetaMask offers) or the toolbar POPUP that closes
-// the moment you click elsewhere. Since 2026-08-28 (owner's request) the side
+// the moment you click elsewhere. Since 2026-08-28 the side
 // panel is the DEFAULT wherever the browser has a real one; the popup is a
 // choice the user makes in Settings > Appearance.
 //

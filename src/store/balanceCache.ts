@@ -1,7 +1,7 @@
 // A persistent, per chain + address cache of the ASSET ROWS the wallet last
 // read, and the merge rule that keeps a failed or partial read from blanking
-// them (owner's report, 2026-08-25: "w portfelu popup extension nie zawsze
-// laduja sie wszystkie tokeny ktore byly, tylko czasami jeden glowny").
+// them (seen in the field, 2026-08-25: the extension popup did not always
+// load all the tokens it had before, only sometimes the single main one).
 //
 // WHAT WENT WRONG. The popup is torn down and rebuilt every time it opens, so
 // the store starts each session at `assets: []`. Every "keep what we had"
@@ -11,7 +11,7 @@
 // answers a burst with HTTP 429, the rpc client retries twice, and a gateway
 // build has exactly one endpoint to fail over to), the list collapsed to the
 // single synthesized native row computeDisplayedAssets falls back to. That is
-// the "only the main coin" the owner saw, and it is why this cache exists: the
+// the "only the main coin" case seen in the field, and it is why this cache exists: the
 // last known rows are on disk, so they are on screen before the network is
 // asked, and a failed read leaves them there.
 //
@@ -142,7 +142,7 @@ export async function clearBalanceCaches(addresses: readonly string[]): Promise<
  * The rows to show, given what the wallet already knew and what a read just
  * answered.
  *
- * THE RULE (owner, 2026-08-25): a failed or partial read never blanks a token
+ * THE RULE (2026-08-25): a failed or partial read never blanks a token
  * the wallet already knew about. A row disappears only when a read that
  * ANSWERED FOR IT says the balance is gone.
  *

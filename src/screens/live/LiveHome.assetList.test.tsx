@@ -322,7 +322,7 @@ describe('LiveHome 24h change chip', () => {
 
 describe('LiveHome list balances: six significant digits, the full figure in the tooltip', () => {
   // 999.999579999999999979 EPIX: an 18-decimal balance that, printed in full,
-  // pushed the fiat value under the 24h chip (owner, 2026-08-21).
+  // pushed the fiat value under the 24h chip (2026-08-21).
   const epix: LiveAssetBalance = {
     name: 'EPIX',
     amountBase: 999_999_579_999_999_999_979n,

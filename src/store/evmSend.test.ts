@@ -221,7 +221,7 @@ describe('buildEvmSendPlan', () => {
     expect(resolveEvmSendAsset(BASE, USDC, ASSETS, isAddr)).toEqual({ kind: 'token', address: USDC, symbol: 'USDC', decimals: 6 });
     expect(resolveEvmSendAsset(BASE, 'USDC', ASSETS, isAddr)).toBe(null); // symbols never identify a token
     expect(resolveEvmSendAsset(BASE, TO, ASSETS, isAddr)).toBe(null); // an untracked contract cannot be scaled
-    // An imported / added token (owner's report: "Unknown asset on BNB Chain: MNEB").
+    // An imported / added token (seen in the field: "Unknown asset on BNB Chain: MNEB").
     const MNEB = '0x4444444444444444444444444444444444444444';
     expect(resolveEvmSendAsset(BASE, MNEB, ASSETS, isAddr, [{ address: MNEB, symbol: 'MNEB', decimals: 9 }])).toEqual({
       kind: 'token',

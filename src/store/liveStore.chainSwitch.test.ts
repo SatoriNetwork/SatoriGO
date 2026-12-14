@@ -191,7 +191,7 @@ describe('walletOnChain', () => {
   });
 
   it('a SEED wallet with no sibling on the chain gets null, never another phrase\'s wallet (X01/X02)', () => {
-    // The owner's chain-scoping rule: the switcher acts on the active
+    // The chain-scoping rule: the switcher acts on the active
     // wallet's own recovery phrase. "Nothing alike" has no Ravencoin sibling,
     // so the switcher must offer Add for it, not jump to Alpha's wallet.
     const wallets = [
@@ -529,7 +529,7 @@ describe('enableChain', () => {
     // The derived sibling inherits "no password" — it must not silently become
     // password-protected with an empty passphrase the user can never type.
     expect(btgs.passwordless).toBe(true);
-    // Assert against the params, not a literal: the display name is owner-facing
+    // Assert against the params, not a literal: the display name is user-facing
     // copy that can be renamed, and pinning it here just breaks on the rename.
     expect(btgs.name).toBe(`Free (${BITCOINGOLD_MAINNET.displayName})`);
   });
@@ -620,6 +620,7 @@ describe('chainsShareDerivation', () => {
     'bitcoingold-mainnet',
     'litecoin-mainnet',
     'wojakcoin-mainnet',
+    'blockzero-mainnet',
     'evrmore-testnet',
   ] as const;
   const LINKED = new Set(['mainnet|ravencoin-mainnet', 'ravencoin-mainnet|mainnet']);

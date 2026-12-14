@@ -7,7 +7,7 @@
 //
 // 2. walletsOnChain: cross-chain sends are impossible (an R... wallet cannot
 //    receive EVR and vice versa), so every recipient picker must be scoped to
-//    the active wallet's chain. Owner rule; applies to every future chain.
+//    the active wallet's chain. Rule; applies to every future chain.
 //
 // All calls pass the chainId explicitly, so these are pure (no service state).
 import { describe, expect, it } from 'vitest';

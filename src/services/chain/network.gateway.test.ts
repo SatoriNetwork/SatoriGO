@@ -11,7 +11,7 @@
  *
  * The list shapes under test:
  *   EVR: [gateway bridge, electrum1-mainnet.evrmorecoin.org, electrum2-…]
- *        the owner's node is reached ONLY through the bridge, and the public
+ *        our own node is reached ONLY through the bridge, and the public
  *        Evrmore pool stays so a gateway outage does not brick EVR.
  *   RVN: [gateway bridge] and nothing else. No public Ravencoin fallback is
  *        acceptable (see the cipig note in network.ts), so RVN through the
@@ -46,6 +46,7 @@ import {
   PUBLIC_DOGE_ELECTRUM_SERVERS,
   PUBLIC_NEOX_ELECTRUM_SERVERS,
   PUBLIC_BTCB2_ELECTRUM_SERVERS,
+  PUBLIC_BLOZ_ELECTRUM_SERVERS,
   DEFAULT_ELECTRUM_SERVER_URLS,
   DEFAULT_RVN_ELECTRUM_SERVER_URLS,
   DEFAULT_BTGS_ELECTRUM_SERVER_URLS,
@@ -55,6 +56,7 @@ import {
   DEFAULT_DOGE_ELECTRUM_SERVER_URLS,
   DEFAULT_NEOX_ELECTRUM_SERVER_URLS,
   DEFAULT_BTCB2_ELECTRUM_SERVER_URLS,
+  DEFAULT_BLOZ_ELECTRUM_SERVER_URLS,
   GATEWAY_ELECTRUM_PROTOCOL,
   buildEvrElectrumPool,
   buildRvnElectrumPool,
@@ -87,6 +89,7 @@ const BTGS_BRIDGE = 'wss://network.satorigo.app/electrum/btgs';
 const WJK_BRIDGE = 'wss://network.satorigo.app/electrum/wjk';
 const NEOX_BRIDGE = 'wss://network.satorigo.app/electrum/neox';
 const BTCB2_BRIDGE = 'wss://network.satorigo.app/electrum/btcb2';
+const BLOZ_BRIDGE = 'wss://network.satorigo.app/electrum/bloz';
 const EVR_FALLBACK_1 = 'wss://electrum1-mainnet.evrmorecoin.org:50004';
 const EVR_FALLBACK_2 = 'wss://electrum2-mainnet.evrmorecoin.org:50004';
 
@@ -152,7 +155,7 @@ describe('gateway bridge endpoint', () => {
 });
 
 describe('gateway build: per-chain pool shapes', () => {
-  it('EVR = [bridge, evrmorecoin1, evrmorecoin2]; the owner node is reached only through the bridge', () => {
+  it('EVR = [bridge, evrmorecoin1, evrmorecoin2]; our own node is reached only through the bridge', () => {
     expect(PUBLIC_ELECTRUM_SERVERS.map(electrumWssUrl)).toEqual([
       EVR_BRIDGE,
       EVR_FALLBACK_1,
@@ -177,12 +180,12 @@ describe('gateway build: per-chain pool shapes', () => {
     expect(PUBLIC_RVN_ELECTRUM_SERVERS[0].protocols).toEqual(['satori-v1', TOKEN]);
     expect(DEFAULT_RVN_ELECTRUM_SERVER_URLS).toEqual([RVN_BRIDGE]);
     expect(getElectrumServerPool('ravencoin-mainnet')).toEqual(PUBLIC_RVN_ELECTRUM_SERVERS);
-    // The owner's node is never a direct entry in a gateway build.
+    // Our own node is never a direct entry in a gateway build.
     expect(PUBLIC_RVN_ELECTRUM_SERVERS.some((ep) => ep.host === 'rvnx.satorinet.io')).toBe(false);
   });
 
   it('NEOX = [bridge] only, the Ravencoin shape, and it is the whole chain (1.4.0)', () => {
-    // Neoxa's backend is the owner's own node behind the gateway, exactly like
+    // Neoxa's backend is our own node behind the gateway, exactly like
     // Ravencoin's, so its pool is one entry and has no public fallback. That is
     // a single-dialect decision, not a gap: Neoxa carries the Ravencoin asset
     // protocol, so a plain public ElectrumX would answer server.version and then
@@ -218,6 +221,19 @@ describe('gateway build: per-chain pool shapes', () => {
     expect(defaultServerUrlsFor('bitcoinblake2b-mainnet')).toEqual([BTCB2_BRIDGE]);
     expect(BTCB2_BRIDGE).not.toBe(BTC_BRIDGE);
     expect(gatewayElectrumUrl('btcb2')).toBe(BTCB2_BRIDGE);
+  });
+
+  it('BLOZ (Block Zero) = [bridge] alone: the project runs no public Electrum server', () => {
+    expect(PUBLIC_BLOZ_ELECTRUM_SERVERS).toHaveLength(1);
+    expect(electrumWssUrl(PUBLIC_BLOZ_ELECTRUM_SERVERS[0])).toBe(BLOZ_BRIDGE);
+    expect(PUBLIC_BLOZ_ELECTRUM_SERVERS[0].gateway).toBe(true);
+    expect(DEFAULT_BLOZ_ELECTRUM_SERVER_URLS).toEqual([BLOZ_BRIDGE]);
+    expect(getElectrumServerPool('blockzero-mainnet')).toEqual(PUBLIC_BLOZ_ELECTRUM_SERVERS);
+    expect(defaultServerUrlsFor('blockzero-mainnet')).toEqual([BLOZ_BRIDGE]);
+    // Its own route, never the one of the chain it shares its shape with.
+    expect(BLOZ_BRIDGE).not.toBe(BTGS_BRIDGE);
+    expect(BLOZ_BRIDGE).not.toBe(BTC_BRIDGE);
+    expect(gatewayElectrumUrl('bloz')).toBe(BLOZ_BRIDGE);
   });
 
   it('BTC / LTC / DOGE / BTGS / WJK = [bridge, ...their public pool unchanged] (1.4.0)', () => {
@@ -288,8 +304,8 @@ describe('gateway build: per-chain pool shapes', () => {
     expect(buildRvnElectrumPool('', '').map(electrumWssUrl)).toEqual([
       'wss://rvnx.satorinet.io:443',
     ]);
-    // Neoxa has no direct node to fall back to yet: the owner's is being stood
-    // up and no address has been published, and nothing may be invented here.
+    // Neoxa has no direct node to fall back to yet: ours is being stood up
+    // and no address has been published, and nothing may be invented here.
     // A development build therefore simply has no Neoxa server.
     expect(buildNeoxElectrumPool('', '')).toEqual([]);
     expect(buildEvrElectrumPool('', '').every((ep) => ep.protocols === undefined)).toBe(true);

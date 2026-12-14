@@ -1,6 +1,6 @@
 // What the wallet knows about a recipient the user just typed, and nothing
 // more. Two questions, both answerable offline from state the wallet already
-// holds (owner's pick, 2026-08-19, MetaMask-style security UX):
+// holds (chosen 2026-08-19, MetaMask-style security UX):
 //
 //   1. Have I ever paid this address before? A "no" is not an accusation, it
 //      is the moment where a mistyped or pasted-from-the-wrong-place address

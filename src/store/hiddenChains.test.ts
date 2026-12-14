@@ -40,6 +40,7 @@ describe('which chains can be hidden', () => {
       'dogecoin-mainnet',
       'bitcoingold-mainnet',
       'wojakcoin-mainnet',
+      'blockzero-mainnet',
     ]) {
       expect(isChainHideable(id, ACTIVE)).toBe(true);
       expect(chainHideBlockedReason(id, ACTIVE)).toBeNull();

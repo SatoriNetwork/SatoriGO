@@ -1,4 +1,4 @@
-// The "New" chip marks only the newest chain (owner, 2026-11-13: X Coin alone;
+// The "New" chip marks only the newest chain (2026-11-13: X Coin alone;
 // Monero, Zcash, Bittensor, Avalanche and Robinhood Chain lost it then). Young
 // chains keep their caution notice but do not get the chip for that.
 import { describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ const evm = EVM_CHAINS.map((c) => ({
   recentlyAdded: c.recentlyAdded === true,
 })) as unknown as EvmChainInfo[];
 
-const NEW_IN_RELEASE = ['xfer-mainnet'];
+const NEW_IN_RELEASE = ['xfer-mainnet', 'blockzero-mainnet'];
 const OLDER = [
   'mainnet', 'ravencoin-mainnet', 'bitcoin-mainnet', 'litecoin-mainnet', 'dogecoin-mainnet',
   'bitcoingold-mainnet', 'wojakcoin-mainnet', 'neoxa-mainnet', 'bitcoinblake2b-mainnet',

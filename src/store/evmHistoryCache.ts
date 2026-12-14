@@ -1,7 +1,7 @@
-// A persistent, per chain + address cache of EVM Activity rows (owner's
-// report, 2026-08-19: "I have no EVM history any more, only 'the BNB Chain
-// history service refused the request'; should it not be saved and only the
-// newest fetched?"). Yes:
+// A persistent, per chain + address cache of EVM Activity rows (seen in
+// the field, 2026-08-19: no EVM history was left, only 'the BNB Chain history
+// service refused the request'; should the rows not be saved and only the
+// newest fetched?). Yes:
 //
 //   * What the indexer last answered is KEPT in chrome.storage.local, so a
 //     fresh popup, a switched account, or an indexer that is down / throttled

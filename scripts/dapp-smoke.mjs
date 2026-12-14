@@ -414,8 +414,8 @@ try {
 
   // --- 4c. WALLET LOCKED: a sign request does not put a password box over the
   //         lock screen. A strip says the site is waiting; unlocking the wallet
-  //         brings the approval, which asks for no password (owner's flow:
-  //         unlock once, sign, back in the wallet). ---------------------------
+  //         brings the approval, which asks for no password (flow: unlock
+  //         once, sign, back in the wallet). ---------------------------
   await popup.getByTestId('live-lock-btn').click({ timeout: 10_000 });
   await popup.getByTestId('live-unlock').waitFor({ timeout: 15_000 });
   await clearOut(site);
@@ -597,7 +597,7 @@ try {
   // --- 10. WALLET CLOSED: the request opens the popup, and the PICKER offers
   //         both Evrmore wallets; the user picks Wallet 2 ------------------------
   // This is the case the old smoke never covered (it kept the wallet open), and
-  // the one the owner hit: with no wallet window open, a popup is the only
+  // the one hit in the field: with no wallet window open, a popup is the only
   // window a page's message may cause. Two Evrmore wallets exist now, so the
   // approval must let the user choose, and bind the site to the chosen one.
   for (const pg of context.pages()) {
@@ -628,7 +628,7 @@ try {
 
   // --- 11. CHAIN GATE: Bitcoin active in the wallet UI ------------------------
   // Enable Bitcoin on Wallet 1 so the active entry is "… (Bitcoin)" with a bc1q
-  // address, which is what the owner had open on 2026-09-04. The site must keep
+  // address, which is what was open in the field on 2026-09-04. The site must keep
   // Wallet 2's Evrmore address, and a fresh connect must offer Evrmore wallets
   // only, never the Bitcoin entry.
   const popupBtc = await openWalletPage(id, PASSWORD);

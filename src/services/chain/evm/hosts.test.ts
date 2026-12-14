@@ -4,11 +4,11 @@
 // registry that the manifest does not permit fails silently at runtime in MV3;
 // a host in the manifest that no chain uses is a store review paid for nothing.
 // And the per-target manifests must NOT carry them: a package built without
-// --evm has to stay permission-identical to 1.3.x (owner decision 2026-08-18,
+// --evm has to stay permission-identical to 1.3.x (decision 2026-08-18,
 // see the EVM rollout plan).
 //
 // RELEASE SHAPE (2026-08-20): with a gateway configured in
-// platforms/evm-gateway.json (https://network.satorigo.app, owner decision
+// platforms/evm-gateway.json (https://network.satorigo.app, decision
 // 2026-08-19), the build injects exactly ONE EVM host and every URL the client
 // builds (RPC, Alchemy APIs, token lists, token marks) sits on it. The per-host
 // list above is then the DEV shape only. Both shapes are pinned below.

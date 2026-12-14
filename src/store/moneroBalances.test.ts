@@ -1,7 +1,6 @@
 // moneroBalances.ts reads through the ONE open host in the liveStore `monero`
-// slice (Set D surface); liveStore.ts itself is mocked down to that one shape
-// so this test does not depend on the whole store (or on Set D's wiring, which
-// has not landed yet).
+// slice; liveStore.ts itself is mocked down to that one shape so this test does
+// not depend on the whole store.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { MoneroBalance, MoneroWalletHost } from '../services/chain/monero/scanner';

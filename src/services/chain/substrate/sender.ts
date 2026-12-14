@@ -17,7 +17,7 @@
 //                    at era expiry the send is "not included".
 //
 // SECRETS. The `SubstrateAccount` (its 32-byte mini secret) is passed in by
-// the caller, used inside Set A's buildSignedExtrinsic, and never stored,
+// the caller, used inside buildSignedExtrinsic, and never stored,
 // copied or logged here; the caller zeroes it (zeroSubstrateAccount) when the
 // send is over. What crosses the gateway is the public address, the signed
 // extrinsic and read queries.
@@ -25,7 +25,7 @@
 // NEVER A SECOND SUBMIT. A submit whose outcome is unknown (timeout, 502/504,
 // transport) answers `status: 'unknown'` with the locally computed hash; the
 // caller records the send and polls. The hash is `blake2b-256` of the signed
-// bytes (Set A), never parsed from a node's answer.
+// bytes, never parsed from a node's answer.
 
 import { blake2b } from '@noble/hashes/blake2b';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';

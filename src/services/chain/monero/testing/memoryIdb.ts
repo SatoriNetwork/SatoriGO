@@ -1,6 +1,6 @@
 // TEST ONLY. A minimal in-memory IndexedDB (IDBFactory) for cache.ts and the
 // scanner tests, because the repo has no fake-indexeddb dependency and adding
-// one is not this set's call. It implements exactly the surface cache.ts uses:
+// one is not worth it for this. It implements exactly the surface cache.ts uses:
 // open() with onupgradeneeded/onsuccess, objectStoreNames.contains,
 // createObjectStore, one-store transactions with get/put/delete, and
 // oncomplete/onabort. Values are structuredClone'd on the way in and out, as a

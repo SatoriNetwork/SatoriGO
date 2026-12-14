@@ -60,7 +60,7 @@ const PRESETS: Record<ConstellationVariant, Preset> = {
   },
   // The lock screen is the SAME world, only slightly turned down: nearly the
   // welcome's density and glow, a touch slower. It started dimmer (36 dots,
-  // half the alpha) but the owner could barely see it there and asked for the
+  // half the alpha) but it was barely visible there, so it uses the
   // welcome treatment (2026-08-25); "calm" now means the pace, not the volume.
   calm: {
     count: 54,

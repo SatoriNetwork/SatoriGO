@@ -1,5 +1,5 @@
 // Rate limits are the one JSON-RPC error the client retries: the public Base
-// RPC answered the owner's first real send with "-32016 over rate limit" on
+// RPC answered a first real send with "-32016 over rate limit" on
 // the fee oracle batch, and a "slow down" is not an answer about the request.
 import { describe, expect, it } from 'vitest';
 import { EvmRpcError, EvmRpcUnavailableError, createEvmRpcClient } from './rpc';

@@ -1,5 +1,5 @@
 // keys.test.ts: the sr25519 derivation against every vector the design pins
-// (bittensor-engine.md §2.3) plus the two rows Set A computed (passphrase
+// (bittensor-engine.md §2.3) plus the two rows computed here (passphrase
 // pass-through, non-zero 24-word entropy), each cross-checked with
 // polkadot.js in the same run (testing/fixtures.ts has the provenance).
 //

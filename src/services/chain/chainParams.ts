@@ -55,7 +55,7 @@
 //   coinType 18888: supplied by the project (SLIP-44). It is NOT present in
 //   chainparams.cpp — upstream Bitcoin Core hardcodes coin type 0 for mainnet in
 //   descriptor wallets — so a seed exported to the official BTGS Core wallet may
-//   derive DIFFERENT addresses. Flagged to the owner; ours is self-consistent.
+//   derive DIFFERENT addresses. Flagged as a known difference; ours is self-consistent.
 //   BTGS has NO asset protocol (its "BCG-20" is an inscription meta-protocol,
 //   not the Ravencoin asset model), hence assetMarkerPrefix is undefined.
 
@@ -291,14 +291,14 @@
 //   isValidAddress() is the lenient "looks like ours" check, while the SEND path
 //   gates on isSpendableAddress(), which rejects EVERY P2SH form on EVERY chain —
 //   the builder cannot construct a P2SH output at all — so the ambiguity cannot
-//   misdirect funds. RESOLVED 2026-08-15 (owner decision): BTGS, as the
+//   misdirect funds. RESOLVED 2026-08-15: BTGS, as the
 //   borrower, now demotes ITS 22 to scriptHashLegacy exactly as WojakCoin
 //   demoted Bitcoin's 5, so the overlap is gone in the only direction that
 //   could mislead. Dogecoin is unchanged.
 //   The P2PKH prefixes do NOT collide: Dogecoin 'D' (30) vs BTGS 'G' (38).
 
 // X COIN (XFER) — NiftyRaven/x-coin, verified 2026-11-13 against tag v1.0.27
-// (commit 6d422e0b), the release the owner's own node runs. A Ravencoin 4.8.0
+// (commit 6d422e0b), the release our own node runs. A Ravencoin 4.8.0
 // fork WITHOUT MINING: one block a minute goes to a lottery winner, and today
 // ONE seed node signs every block (the project's own docs say so).
 //
@@ -310,7 +310,7 @@
 //     line 226  nExtCoinType = 3844
 //     line 197  pchMessageStart = 58 46 45 52 ("XFER")
 //     genesis 7c790cdb7a233c020cb71346082709a185eb6577643a327349112d425a712beb
-//       (matched by the owner's node AND by server.features of his ElectrumX)
+//       (matched by a running node AND by server.features of its ElectrumX)
 //   src/validation.cpp  strMessageMagic = "X Coin Signed Message:\n"
 //   src/validation.h:69 DEFAULT_MIN_RELAY_TX_FEE = 1000000 sat/kB (Ravencoin's)
 //   Assets: src/script/script.h:188 OP_RVN_ASSET = 0xc0 and src/assets/assets.h
@@ -334,16 +334,45 @@
 //   needs a second scripthash per key and a P2PK signer; it is recorded in
 //   KNOWN_LIMITATIONS.md and is not done here.
 //
-//   ITS BACKEND IS THE OWNER'S OWN: xcoind built from source plus an ElectrumX
+//   ITS BACKEND IS OUR OWN: xcoind built from source plus an ElectrumX
 //   patched for this chain (satorigo-gateway nodes/README.md), bridged at
 //   /electrum/xfer. Verified 2026-11-12 against the node: header hashes at five
 //   heights, 40 P2PKH balances and asset metadata.
+
+// BLOCK ZERO (BLOZ) — Rexemre/blockzero-core, verified 2026-12-18 against tag
+// v1.0.0-rc40. A Bitcoin Core fork with its own genesis and RandomX proof of work.
+//
+//   src/kernel/chainparams.cpp (CMainParams):
+//     base58Prefixes[PUBKEY_ADDRESS] = 25   -> addresses begin with 'B'
+//     base58Prefixes[SCRIPT_ADDRESS] = 85   -> addresses begin with 'b'
+//     base58Prefixes[SECRET_KEY]     = 153
+//     EXT_PUBLIC_KEY 0x0488B21E / EXT_SECRET_KEY 0x0488ADE4 (STANDARD)
+//     bech32_hrp = "bz"; pchMessageStart = b1 0c 00 a0; nDefaultPort = 8210
+//     genesis 44c1a8c852b3eda21966e1ddb6b0807e22488dffe8a270bf24bf1fa2d66c13bd
+//     consensus.SegwitHeight = 413 (long past: the tip is above 26,000), BIP34
+//       and CSV height 1, DEPLOYMENT_TAPROOT = ALWAYS_ACTIVE.
+//     COINBASE_MATURITY 100, nPowTargetSpacing 10 minutes.
+//   src/common/signmessage.cpp: MESSAGE_MAGIC = "Bitcoin Signed Message:\n".
+//   Proof of work is RandomX, but the block hash is still double SHA-256 over
+//     the 80-byte header, so headers read over Electrum need nothing special.
+//   Signing is standard Bitcoin (legacy / BIP143 / BIP341), no fork id.
+//   No asset protocol.
+//
+//   COIN TYPE 1112297306 IS THIS WALLET'S OWN CHOICE. The project has no SLIP-44
+//   registration and publishes no derivation path (its wallet is the Core Qt
+//   wallet, which has no recovery phrase), so the value is the ASCII bytes of
+//   "BLOZ" (0x424C4F5A), below the 2^31 hardened bit. Receive addresses derive
+//   at m/84'/1112297306'/0'/0/i.
+//
+//   NEITHER 25 NOR 85 IS USED BY ANOTHER CHAIN HERE (as P2PKH or P2SH), so both
+//   prefixes are accepted as this chain's own and no shipped chain's address
+//   validates on Block Zero, or the reverse.
 
 // NEOXA (NEOX) — NeoxaChain/Neoxa, verified 2026-08-25 against `main` (the repo's
 // default branch; `master` was fetched too and is byte-identical for this file).
 //
 //   ITS BACKEND WENT LIVE 2026-08-26. The gateway's `neox` Electrum row points
-//   at a third-party ElectrumX the owner was given, probed clean first and then
+//   at a third-party ElectrumX handed to the project, probed clean first and then
 //   verified end to end THROUGH the public bridge (tip 2,233,350, the right
 //   genesis, an asset-scoped balance answered). The NEOX block in network.ts
 //   records exactly what was checked and what the server costs us. Nothing may
@@ -467,7 +496,7 @@
 //      chain from validating its own addresses.
 
 /** Ticker of a chain's native coin. Widen this (and networkFor) to add a chain. */
-export type NativeTicker = 'EVR' | 'RVN' | 'BTGS' | 'LTC' | 'WJK' | 'BTC' | 'DOGE' | 'NEOX' | 'XBT' | 'XFER';
+export type NativeTicker = 'EVR' | 'RVN' | 'BTGS' | 'LTC' | 'WJK' | 'BTC' | 'DOGE' | 'NEOX' | 'XBT' | 'XFER' | 'BLOZ';
 
 /** Canonical identity of a supported chain+network. */
 export type ChainId =
@@ -481,7 +510,8 @@ export type ChainId =
   | 'dogecoin-mainnet'
   | 'neoxa-mainnet'
   | 'bitcoinblake2b-mainnet'
-  | 'xfer-mainnet';
+  | 'xfer-mainnet'
+  | 'blockzero-mainnet';
 
 /**
  * `scriptHash` sentinel meaning "this chain accepts NO P2SH address form".
@@ -612,7 +642,7 @@ export interface EvrmoreNetwork {
    * funds in an unconfirmed state through no fault of the wallet. This is a
    * PROPERTY OF THE NETWORK, not a judgement about the project.
    *
-   * DELIBERATELY SAYS NOTHING ABOUT MINING (owner, 2026-08-26). The same flag
+   * DELIBERATELY SAYS NOTHING ABOUT MINING (2026-08-26). The same flag
    * now marks EVM chains, and a claim about hash power would be false on a
    * proof-of-stake chain. The consequence is what the user needs; how the chain
    * reaches consensus is not.
@@ -660,7 +690,7 @@ export function isYoungChain(net: EvrmoreNetwork): boolean {
 }
 
 /** Whether the chain list marks this chain "New": only when it was added to
- *  this wallet in the current release (owner, 2026-09-29: the chip belongs to
+ *  this wallet in the current release (2026-09-29: the chip belongs to
  *  the newest chains only). `young` no longer shows it; it keeps the caution
  *  notice on Home. */
 export function isNewChain(net: EvrmoreNetwork): boolean {
@@ -764,7 +794,7 @@ export const BITCOINGOLD_MAINNET: EvrmoreNetwork = {
   // "BitcoinGold", ONE WORD, and not a typo for "Bitcoin Gold". The single word
   // is the project's own spelling and is the only thing separating it, in a
   // label, from the 2017 Bitcoin Gold (BTG) it would otherwise be taken for.
-  // Owner-specified: "Bitcoin Gold S" 2026-08-14, then "BitcoinGold" 2026-08-16.
+  // Specified names: "Bitcoin Gold S" 2026-08-14, then "BitcoinGold" 2026-08-16.
   // Do not "correct" the spacing. Every user-facing label reads this field, so
   // this literal is the only place the name is written out; the ticker BTGS and
   // the homepage below are what disambiguate it beyond the name itself.
@@ -909,7 +939,7 @@ export const BITCOIN_MAINNET: EvrmoreNetwork = {
 //     SIGHASH_ALL).
 //   - NO ASSET PROTOCOL, no public wss:// server (Fulcrum listens on TCP/SSL
 //     only), so the pool is the gateway bridge alone (see network.ts).
-//   - Ticker XBT since 2026-10-02 (owner: the exchanges now use it); it was
+//   - Ticker XBT since 2026-10-02 (the exchanges now use it); it was
 //     BTCB2 from 2026-09-07, confirmed then with the NonKYC market
 //     BTCB2/USDT (https://nonkyc.io/market/BTCB2_USDT), which is also the price
 //     source behind the gateway. The project itself calls the coin "Bitcoin".
@@ -1013,7 +1043,7 @@ export const NEOXA_MAINNET: EvrmoreNetwork = {
   decimals: 8, // dev.neoxa.net "Chain parameters": 1 NEOX = 100 000 000 satoshis
   displayName: 'Neoxa',
   homepage: 'https://neoxa.net', // verified 2026-08-25 (HTTP 200; the project's own site)
-  // Marked "New" in the chain list (owner, 2026-08-26). NOT `young`: this
+  // Marked "New" in the chain list (2026-08-26). NOT `young`: this
   // network has been mainnet since 2022 with a tip past 2.2M blocks, so the
   // caution notice about a chain that can stop producing blocks would be a
   // false statement about it. What Neoxa is waiting on is its own server, which
@@ -1056,6 +1086,37 @@ export const XFER_MAINNET: EvrmoreNetwork = {
   coinbaseToPubkey: true,
   // chainparams.cpp: consensus.nPowTargetSpacing = 1 * 60 (the minute lottery).
   targetBlockSeconds: 60,
+};
+
+// Block Zero mainnet. A PLAIN (non-asset) Electrum chain with NATIVE SEGWIT and
+// active taproot, the same shape as BTGS but with standard BIP32 version bytes.
+// Every value is from Rexemre/blockzero-core src/kernel/chainparams.cpp at tag
+// v1.0.0-rc40 (see the BLOCK ZERO header block).
+export const BLOCKZERO_MAINNET: EvrmoreNetwork = {
+  id: 'mainnet',
+  chainId: 'blockzero-mainnet',
+  bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // STANDARD
+  pubKeyHash: 25, // PUBKEY_ADDRESS -> 'B'
+  scriptHash: 85, // SCRIPT_ADDRESS -> 'b'. Unique here, so accepted as a real prefix.
+  wif: 153, // SECRET_KEY
+  // Not registered in SLIP-44 and not published by the project: this wallet's
+  // own value, the ASCII bytes of "BLOZ" (0x424C4F5A), below 2^31.
+  coinType: 1112297306,
+  messageStart: 0xb1, // pchMessageStart[0] of b1,0c,00,a0
+  defaultPort: 8210, // nDefaultPort
+  // assetMarkerPrefix intentionally omitted: Block Zero has no asset protocol.
+  bech32Hrp: 'bz',
+  addressFormat: 'p2wpkh', // SegwitHeight 413, long active; receive addrs are bz1q…
+  messageMagic: 'Bitcoin Signed Message:\n', // src/common/signmessage.cpp
+  ticker: 'BLOZ',
+  decimals: 8,
+  displayName: 'Block Zero',
+  taprootActive: true, // chainparams.cpp: DEPLOYMENT_TAPROOT = ALWAYS_ACTIVE
+  homepage: 'https://bloz.org',
+  // YOUNG: a 2026 chain with a short history, reached through one server.
+  young: true,
+  recentlyAdded: true,
+  targetBlockSeconds: 600, // nPowTargetSpacing = 10 minutes
 };
 
 /** Asset script opcode (OP_EVR_ASSET / OP_RVN_ASSET / OP_NEOX_ASSET); marks an
@@ -1178,6 +1239,8 @@ export function networkFor(id: ChainId | EvrmoreNetwork['id']): EvrmoreNetwork {
       return BITCOIN_BLAKE2B_MAINNET;
     case 'xfer-mainnet':
       return XFER_MAINNET;
+    case 'blockzero-mainnet':
+      return BLOCKZERO_MAINNET;
     case 'testnet':
     case 'evrmore-testnet':
       return EVRMORE_TESTNET;
@@ -1391,7 +1454,7 @@ export const CHAIN_FEE_POLICIES: Record<ChainId, ChainFeePolicy> = {
   // X Coin: values from the chain's OWN SOURCE, the Neoxa footing.
   //   - src/validation.h:69 DEFAULT_MIN_RELAY_TX_FEE = 1000000 sat/kB -> 1000
   //     sat/byte, Ravencoin's exact relay floor.
-  //   - The owner's ElectrumX answered relayfee 0.01 and estimatefee(2) 0.01
+  //   - Our own ElectrumX answered relayfee 0.01 and estimatefee(2) 0.01
   //     (2026-11-12), i.e. the floor: blocks are nearly empty, so there is no
   //     fee market to sit above. The default keeps the usual margin over it.
   'xfer-mainnet': {
@@ -1399,6 +1462,17 @@ export const CHAIN_FEE_POLICIES: Record<ChainId, ChainFeePolicy> = {
     defaultSatPerByte: 1200n, // just above the floor; measured estimate equals the floor
     ceilingSatPerByte: 10_000n, // 10x params floor, same headroom ratio as EVR/RVN/NEOX
     maxTxFeeSats: 100_000_000n, // 1 XFER >= ceiling x ~3-kB worst-case tx (30M)
+  },
+  // Block Zero: no measured column. Its only server is the gateway bridge, so
+  // the row stands on the chain's own source, a Bitcoin Core relay floor well
+  // under 1 sat/byte, and takes the BTGS/Bitcoin policy: the integer 1 sat/byte
+  // minimum already clears it. Revisit `defaultSatPerByte` once estimatefee
+  // can be probed.
+  'blockzero-mainnet': {
+    floorSatPerByte: 1n,
+    defaultSatPerByte: 2n,
+    ceilingSatPerByte: 500n,
+    maxTxFeeSats: 2_000_000n, // 0.02 BLOZ ≈ ceiling × ~3-kB worst-case tx, rounded up
   },
 };
 

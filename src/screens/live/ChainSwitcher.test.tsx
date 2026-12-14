@@ -143,6 +143,13 @@ const CHAIN_INFO = vi.hoisted(
         recentlyAdded: true,
         young: true,
       },
+      'blockzero-mainnet': {
+        ticker: 'BLOZ',
+        displayName: 'Block Zero',
+        homepage: 'https://bloz.org',
+        recentlyAdded: true,
+        young: true,
+      },
     }) as Record<
       string,
       {
@@ -309,6 +316,7 @@ vi.mock('../../services/chain/chainParams', () => ({
   NEOXA_MAINNET: { id: 'neoxa-mainnet', ...CHAIN_INFO['neoxa-mainnet'] },
   BITCOIN_BLAKE2B_MAINNET: { id: 'bitcoinblake2b-mainnet', ...CHAIN_INFO['bitcoinblake2b-mainnet'] },
   XFER_MAINNET: { id: 'xfer-mainnet', ...CHAIN_INFO['xfer-mainnet'] },
+  BLOCKZERO_MAINNET: { id: 'blockzero-mainnet', ...CHAIN_INFO['blockzero-mainnet'] },
 }));
 
 import { ChainSwitcher } from './ChainSwitcher';
@@ -728,7 +736,7 @@ describe('hidden networks', () => {
   });
 });
 
-describe('seed-scoped rows (the owner chain-scoping rule; X01/X02)', () => {
+describe('seed-scoped rows (the chain-scoping rule; X01/X02)', () => {
   // "Wallet 1" (Evrmore) is active and has NO siblings. Another phrase,
   // "Wallet 2", has a Monero wallet (renamed "My XMR"), a Bitcoin wallet and
   // an EVM account. Every one of those rows must offer Add for Wallet 1 and
@@ -1007,8 +1015,10 @@ describe('grouping: Your networks on top, Add a network below', () => {
         'neoxa-mainnet',
         'bitcoinblake2b-mainnet',
         'xfer-mainnet',
+        'blockzero-mainnet',
         'zec:mainnet',
         'tao:mainnet',
+        'neb:mainnet',
       ],
     });
     renderSwitcher();
@@ -1439,7 +1449,7 @@ describe('favourites', () => {
   });
 });
 
-describe('no password on an open app-protected wallet (owner request 2026-10-04)', () => {
+describe('no password on an open app-protected wallet (2026-10-04)', () => {
   function setupKeyed(canEnableChainWithoutPassword: boolean, overrides: Partial<MockState> = {}) {
     const refreshEnableChainWithoutPassword = vi.fn().mockResolvedValue(canEnableChainWithoutPassword);
     const mocks = setup({
@@ -1529,7 +1539,44 @@ describe('no password on an open app-protected wallet (owner request 2026-10-04)
   });
 });
 
-describe('open an existing wallet instead of adding one (owner, 2026-11-14)', () => {
+describe('app password hint under the password field', () => {
+  function openLitecoin() {
+    renderSwitcher();
+    openSwitcher();
+    fireEvent.click(screen.getByTestId('live-chain-option-litecoin-mainnet'));
+  }
+
+  it('a wallet with its OWN password is told how to stop being asked', () => {
+    setup({ wallets: [wallet({ appProtected: false, passwordless: false })] });
+    openLitecoin();
+    const hint = screen.getByTestId('live-chain-enable-app-password-hint');
+    expect(hint).toHaveTextContent(
+      'Set an app password in Settings, Security and open this wallet once: after that, adding a network will not ask again.',
+    );
+    expect(hint.textContent).not.toContain('\u2014');
+    expect(hint.querySelector('button')).toBeNull();
+    expect(screen.getByTestId('live-chain-enable-password')).not.toBeNull();
+  });
+
+  it('is not shown for a passwordless wallet', () => {
+    setup({ wallets: [wallet({ passwordless: true })] });
+    openLitecoin();
+    expect(screen.queryByTestId('live-chain-enable-app-password-hint')).toBeNull();
+  });
+
+  it('is not shown for an app-protected wallet, with or without the field', () => {
+    setup({ wallets: [wallet({ appProtected: true })], canEnableChainWithoutPassword: true });
+    openLitecoin();
+    expect(screen.queryByTestId('live-chain-enable-app-password-hint')).toBeNull();
+    cleanup();
+    setup({ wallets: [wallet({ appProtected: true })], canEnableChainWithoutPassword: false });
+    openLitecoin();
+    expect(screen.getByTestId('live-chain-enable-password')).not.toBeNull();
+    expect(screen.queryByTestId('live-chain-enable-app-password-hint')).toBeNull();
+  });
+});
+
+describe('open an existing wallet instead of adding one (2026-11-14)', () => {
   // Wallet 1 (X Coin) is active with no sibling anywhere. Another phrase has
   // two EVM accounts and a Bitcoin wallet. Clicking Base must not push the
   // user into deriving a new account: it offers the ones already there.

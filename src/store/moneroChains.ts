@@ -1,4 +1,4 @@
-// Monero as the STORE and the UI see it (the Monero engine design, §8/§15 Set C).
+// Monero as the STORE and the UI see it (the Monero engine design, §8/§15).
 //
 // Exactly one row: Monero has no chain family of its own the way EVM does (no
 // second/third Monero-shaped chain is coming), so this is a plain-data mirror
@@ -13,7 +13,7 @@
 //
 // Chain id for the switcher/picker: Monero gets ONE fixed target string,
 // 'xmr:mainnet' (engine.ts's MONERO_NETWORK, duplicated here as a literal so
-// this file needs no import from Set D — the two are asserted equal in tests
+// this file needs no import from engine.ts — the two are asserted equal in tests
 // on both sides). One string namespace with the UTXO ids and `evm:<key>`,
 // exactly like the EVM prefix.
 
@@ -56,7 +56,7 @@ export interface MoneroChainInfo {
   scheme: string;
   /** Never a thin/new-chain caution banner: Monero itself is not new. */
   young: false;
-  /** The "New" chip in the switcher. Cleared 2026-11-13 (owner): the chip
+  /** The "New" chip in the switcher. Cleared 2026-11-13: the chip
    *  marks the newest chain only. */
   recentlyAdded: boolean;
 }
@@ -75,7 +75,7 @@ export const MONERO_EXPLORER_TX_URL = 'https://xmrchain.net/tx/{txid}';
  *
  * releaseHeight/nodeSets are read from the engine's own modules rather than
  * duplicated here, so the one gateway-verified constant (§6.6, §7) has one
- * source: Set B's rpc.ts, re-exported through the monero/ barrel Set D owns.
+ * source: rpc.ts, re-exported through the monero/ barrel.
  */
 export async function loadMoneroChainInfo(): Promise<MoneroChainInfo | null> {
   const monero = await loadMoneroModules();

@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * Activity rows for a NATIVE STAKING transaction (owner, 2026-08-24: "w
- * activity powinna byc historia co staked co nie i gdzie").
+ * Activity rows for a NATIVE STAKING transaction (2026-08-24: Activity must
+ * show the history of what was staked, what was not, and where).
  *
  * A staking call has value 0 and a precompile for a recipient, so without a
  * label it reads as "Sent 0 EPIX to 0x...0800", which tells the user nothing.

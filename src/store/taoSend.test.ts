@@ -1,10 +1,10 @@
-// taoSend.ts is a THIN wrapper over Set B's services/chain/substrate/sender.ts
+// taoSend.ts is a THIN wrapper over services/chain/substrate/sender.ts
 // (planTaoSend, sendTaoPlan, pollTaoInclusion) and historyClient.ts
 // (recordTaoSend, updateTaoSend, taoTransferFromPlan) — see the file header.
-// Everything Set A/B is mocked down to the shapes this file actually calls,
+// Everything the substrate barrel exports is mocked down to the shapes this file actually calls,
 // so this test exercises taoSend.ts's own logic (text validation before a
 // call exists, the review numbers, the local-record/poll wiring) without
-// depending on Set B's real network code.
+// depending on the real network code.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { SubstrateAccount } from '../services/chain/substrate';
@@ -18,12 +18,12 @@ const hoisted = vi.hoisted(() => ({
   loadTaoHistoryImpl: vi.fn(async () => [] as unknown[]),
 }));
 
-// Honest, small stand-ins for Set B/A's real contracts, mirroring
+// Honest, small stand-ins for the real contracts, mirroring
 // moneroSend.test.ts's approach: this file's own logic (address/amount text
 // validation, warnings, the poll/record wiring) is what is under test, not
-// Set A/B's cryptography or network code. recordTaoSend/updateTaoSend/
-// taoTransferFromPlan live in Set B's historyClient.ts (re-exported through
-// this same barrel), NOT this Set's taoHistory.ts — see taoSend.ts's header.
+// the cryptography or network code. recordTaoSend/updateTaoSend/
+// taoTransferFromPlan live in historyClient.ts (re-exported through
+// this same barrel), NOT taoHistory.ts — see taoSend.ts's header.
 vi.mock('../services/chain/substrate', () => {
   class TaoSendError extends Error {
     code: string;
@@ -67,7 +67,7 @@ vi.mock('../services/chain/substrate', () => {
     recordTaoSend: hoisted.recordTaoSendImpl,
     updateTaoSend: hoisted.updateTaoSendImpl,
     loadTaoHistory: hoisted.loadTaoHistoryImpl,
-    // Honest copies of Set B's two small pure helpers (historyClient.ts).
+    // Honest copies of the two small pure helpers (historyClient.ts).
     pendingTaoSends: (rows: Array<Record<string, unknown>>) =>
       rows.filter(
         (r) =>
@@ -79,9 +79,9 @@ vi.mock('../services/chain/substrate', () => {
     inclusionTargetOf: (row: { hash: string; nonce: number; eraPeriod: number; checkpointNumber: number }) => ({
       signed: { hash: row.hash, nonce: row.nonce, eraPeriod: row.eraPeriod, checkpointNumber: row.checkpointNumber },
     }),
-    // A small, honest stand-in for Set B's real taoTransferFromPlan: enough of
+    // A small, honest stand-in for the real taoTransferFromPlan: enough of
     // its shape (hash/from/to/amount/fee/status) for this file's own logic to
-    // be exercised, without pulling in Set B's ss58Encode.
+    // be exercised, without pulling in the real ss58Encode.
     taoTransferFromPlan: (plan: { from: string; fee: bigint; signed: { hash: string } }, amountRao: bigint, hash: string) => ({
       hash,
       block: 0,
@@ -189,7 +189,7 @@ describe('buildTaoSendPlan', () => {
     expect(hoisted.planTaoSendImpl).not.toHaveBeenCalled();
   });
 
-  it('does NOT duplicate the below-minimum check (Set B does it): a small-but-positive amount reaches planTaoSend', async () => {
+  it('does NOT duplicate the below-minimum check (planTaoSend does it): a small-but-positive amount reaches planTaoSend', async () => {
     await buildTaoSendPlan(fakeDeps(), { to: TO, amount: '0.0000001', sweep: false });
     expect(hoisted.planTaoSendImpl).toHaveBeenCalledTimes(1);
   });
@@ -216,7 +216,7 @@ describe('buildTaoSendPlan', () => {
     expect(plan.amountRao).toBe(5_000_000_000n - 83_124n);
   });
 
-  it('formats fee/amount/total from the plan Set B returned', async () => {
+  it('formats fee/amount/total from the plan planTaoSend returned', async () => {
     hoisted.planTaoSendImpl.mockResolvedValue(fakePlan({ fee: 83_124n }));
     const plan = await buildTaoSendPlan(fakeDeps(), { to: TO, amount: '1', sweep: false });
     expect(plan.feeTao).toBe('0.000083124');
@@ -231,7 +231,7 @@ describe('buildTaoSendPlan', () => {
   });
 
   it('refuses a typed amount that leaves no room for the fee, and says how much does fit', async () => {
-    // spendable 2.74768 mTAO typed in full (the owner's case, 2026-10-02): the fee does not fit.
+    // spendable 2.74768 mTAO typed in full (a real case, 2026-10-02): the fee does not fit.
     hoisted.planTaoSendImpl.mockResolvedValue(
       fakePlan({ shortfall: 90_000n, account: { exists: true, info: null, spendable: 2_747_680n, finalizedHash: '0xh', finalizedNumber: 100 } }),
     );
@@ -247,7 +247,7 @@ describe('buildTaoSendPlan', () => {
     expect(plan.warnings.some((w) => /spendable balance/i.test(w))).toBe(true);
   });
 
-  it('propagates Set B errors (fee-too-high, below-minimum, bad-call) unchanged', async () => {
+  it('propagates planTaoSend errors (fee-too-high, below-minimum, bad-call) unchanged', async () => {
     hoisted.planTaoSendImpl.mockRejectedValue(new TaoSendError('below-minimum', 'The recipient must receive at least 0.0000005 TAO.'));
     await expect(
       buildTaoSendPlan(fakeDeps(), { to: TO, amount: '1', sweep: false }),
@@ -362,7 +362,7 @@ describe('broadcastTaoPlan', () => {
   });
 });
 
-describe('TaoSendError (re-exported from Set B)', () => {
+describe('TaoSendError (re-exported from the substrate barrel)', () => {
   it('is a real Error subclass carrying its code', () => {
     const err = new TaoSendError('bad-call', 'x');
     expect(err).toBeInstanceOf(Error);

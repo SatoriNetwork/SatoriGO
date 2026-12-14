@@ -1,5 +1,4 @@
-// enableChain with NO password on an open app-protected wallet (owner request
-// 2026-10-04), through the STORE: the flag the switcher reads, the no-password
+// enableChain with NO password on an open app-protected wallet (2026-10-04), through the STORE: the flag the switcher reads, the no-password
 // path for every family, and the fall-back to the password field.
 //
 // Real LiveWalletService + in-memory storage (the liveStore.evm.test.ts shape):

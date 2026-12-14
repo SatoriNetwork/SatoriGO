@@ -1,6 +1,6 @@
 // The FEE a just-broadcast EVM row shows, on both money paths.
 //
-// Owner's report (2026-08-24, live on Epix with 1000 EPIX): right after a claim
+// Seen in the field (2026-08-24, live on Epix with 1000 EPIX): right after a claim
 // or a stake, Activity showed a network fee well above what the chain charged,
 // until the indexer's row replaced it. The cause was the same on the ordinary
 // send path: the local pending row was built from `plan.quote.maxTotal`, the
@@ -35,7 +35,7 @@ const VECTOR_MNEMONIC =
 const ME = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
 const TO = '0x3535353535353535353535353535353535353535';
 const PW = 'password123';
-/** A real Epix validator (the one the owner's own claim named). */
+/** A real Epix validator (the one a real claim named). */
 const VALOPER = 'epixvaloper1lxn5tg46sude4e0y568mu6ek89ljqjz3m0he4x';
 
 const word = (hex: string) => hex.padStart(64, '0');
@@ -48,8 +48,8 @@ interface Req { id: number; method: string; params: unknown[] }
  * Base's much smaller one, because that chain's fee cap refuses Epix numbers).
  *
  * On both, maxFeePerGas is 2x the base fee, which is exactly what makes maxTotal
- * and estimatedTotal differ by roughly a factor of two. That factor IS what the
- * owner saw on his pending rows.
+ * and estimatedTotal differ by roughly a factor of two. That factor IS what
+ * showed on the pending rows.
  */
 function fakeNode() {
   const seen: Req[] = [];

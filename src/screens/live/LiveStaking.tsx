@@ -20,7 +20,7 @@ import { CopyButton } from '../../components/CopyButton';
 import { EmptyState } from '../../components/EmptyState';
 import { TextField } from '../../components/TextField';
 import { useLiveStore } from '../../store/liveStore';
-import { filterPools, paginatePools, type PoolInfo } from '../../services/satoriPool';
+import { filterPools, paginatePools, POOLS_PER_PAGE, type PoolInfo } from '../../services/satoriPool';
 import { LiveNav } from './LiveNav';
 
 interface LiveStakingProps {
@@ -53,7 +53,7 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
     void refreshStaking();
   }, [refreshStaking]);
 
-  const { pools, addressStatuses, loading, submitting, error, loaded } = staking;
+  const { pools, featured, addressStatuses, loading, submitting, error, loaded } = staking;
 
   // Total SATORI balance across the wallet — joining is impossible at 0 (the
   // user has nothing to delegate); leaving stays possible regardless (they may
@@ -84,8 +84,8 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
   // onChange). Pure helpers live in services/satoriPool.ts (unit-tested there).
   const filtered = useMemo(() => filterPools(pools, query), [pools, query]);
   const { items: pageItems, page: currentPage, totalPages } = useMemo(
-    () => paginatePools(filtered, page),
-    [filtered, page],
+    () => paginatePools(filtered, page, POOLS_PER_PAGE, featured),
+    [filtered, page, featured],
   );
 
   const confirmPending = async () => {
@@ -320,8 +320,7 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
             <div className="banner info" style={{ alignItems: 'flex-start', marginBottom: 10 }}>
               <Info size={14} />
               <span style={{ fontSize: 11.5 }}>
-                Named pools are listed first; commission (the fee the pool keeps) is ascending
-                within each group. Lower is better.
+                Commission is the fee the pool keeps. Lower is better.
               </span>
             </div>
 

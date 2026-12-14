@@ -153,7 +153,7 @@ export default defineConfig({
     // `assert`), so each is pointed at a small shim under src/shims/ (§6.1).
     // '#monero-ts/monero.js' is the in-page WASM glue (2.6 MB base64): the
     // page never runs WASM, every wallet call goes to the worker, so the page
-    // bundle gets a stub instead (proven live by Set B: 536 KB instead of
+    // bundle gets a stub instead (proven live: 536 KB instead of
     // 2.96 MB, and nothing ever reaches the stub). A flagless build has no
     // alias for monero at all, so its module graph is byte for byte what it was.
     alias: [
@@ -197,8 +197,8 @@ export default defineConfig({
   build: {
     // OUT_DIR lets scripts/build.mjs send a STORE build somewhere other than
     // dist/<target>. It does: a store build (no EVM engine) goes to
-    // dist/store/<target>, so it can never overwrite the dist/chrome the owner
-    // has loaded unpacked. See the comment above STORE_DIR in build.mjs.
+    // dist/store/<target>, so it can never overwrite the dist/chrome that is
+    // loaded unpacked. See the comment above STORE_DIR in build.mjs.
     outDir: process.env.OUT_DIR || `dist/${target}`,
     emptyOutDir: true,
     target: 'chrome110',

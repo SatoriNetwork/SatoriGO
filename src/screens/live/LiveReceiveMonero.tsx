@@ -1,4 +1,4 @@
-// Receive screen for a Monero wallet (Monero engine design §10, §15 Set C).
+// Receive screen for a Monero wallet (Monero engine design §10, §15).
 //
 // Deliberately its OWN screen rather than a branch inside LiveReceive.tsx:
 // Monero has no single "the address" the way a UTXO/EVM wallet does — every
@@ -35,7 +35,7 @@ function shortAddr(address: string): string {
 }
 
 export function LiveReceiveMonero({ onBack }: LiveReceiveMoneroProps) {
-  // The open wallet host (Set D surface, §6.3): null while locked, while a
+  // The open wallet host (liveStore `monero` slice, §6.3): null while locked, while a
   // non-Monero wallet is active, or before the worker has finished opening.
   const host = useLiveStore((s) => s.monero.host);
   const chain = useLiveStore((s) => s.monero.chain);

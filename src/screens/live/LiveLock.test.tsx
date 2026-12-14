@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * The lock screen's two views (owner request: "when I pick a wallet with a
- * password, the other wallets appear above the password field, truncated").
+ * The lock screen's two views (when a wallet with a password was picked,
+ * the other wallets used to appear above the password field, truncated).
  * With EVM accounts one seed can contribute 20+ entries, so the wallet list
  * moved OUT of the password view into a view of its own:
  *

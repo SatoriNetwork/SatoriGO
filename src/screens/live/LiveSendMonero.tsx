@@ -1,4 +1,4 @@
-// Send screen for a Monero wallet (Monero engine design §10, §15 Set C).
+// Send screen for a Monero wallet (Monero engine design §10, §15).
 //
 // Same three-step shape (form -> review -> success) and the same arming
 // discipline (a real-money warning banner, an explicit "I understand" check,
@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
+import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, walletsOnChain } from '../../store/liveStore';
 import { buildMoneroSendPlan, broadcastMoneroPlan, MoneroSendError, type MoneroSendPlan } from '../../store/moneroSend';
@@ -56,10 +57,10 @@ function pctOfUnlocked(unlockedPico: bigint, pct: number): bigint {
 }
 
 /** bigint piconero -> plain decimal text at Monero's 12-decimal scale, for the
- *  amount field's percentage fills. Local and tiny on purpose: Set A's
- *  formatXmr does the SAME job for every number this screen actually SENDS
+ *  amount field's percentage fills. Local and tiny on purpose: formatXmr
+ *  does the SAME job for every number this screen actually SENDS
  *  (the plan review), this one only ever fills a text input the user can edit
- *  further, so it stays independent of Set A's exact trimming rules. */
+ *  further, so it stays independent of its exact trimming rules. */
 function piconeroToText(pico: bigint): string {
   const s = pico.toString().padStart(13, '0');
   const whole = s.slice(0, -12) || '0';
@@ -126,11 +127,16 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
   // sending" convenience on, skips the password step entirely.
   const isPasswordless = (activeWallet?.passwordless ?? false) || (activeWallet?.noSendPassword ?? false);
   const requirePassword = requirePasswordToSend && !isPasswordless;
+  // With "Require password to send" on, the confirm step also asks for the
+  // "I understand" tick before its button works. Off, the review itself is the
+  // confirmation: a plain notice stands where the tick was, and pressing the
+  // button arms the broadcast gate for that one attempt.
+  const askConfirmTick = requirePasswordToSend;
 
   // The wallet's OWN answer, read when the form opens: the store's copy is
   // only refreshed by the Home poll and can be stale (or still empty during a
   // first sync) while wallet2 already has spendable outputs. A stale 0 here
-  // greyed out Max although a 75% send went through (owner, 2026-10-02).
+  // greyed out Max although a 75% send went through (2026-10-02).
   const [liveUnlocked, setLiveUnlocked] = useState<bigint | null>(null);
   useEffect(() => {
     if (!host || typeof host.balance !== 'function') return;
@@ -211,7 +217,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
   // Max is still a sweep (wallet2 picks the inputs and the exact fee), but the
   // field shows what that sweep sends: the open wallet builds it once, signed
   // and NEVER relayed, to this wallet's own address, and its outgoing amount is
-  // filled in (owner, 2026-10-02: Max must show a number in every wallet).
+  // filled in (2026-10-02: Max must show a number in every wallet).
   const [maxLoading, setMaxLoading] = useState(false);
   const fillMaxAmount = async (forPriority: MoneroPriority) => {
     const own = activeWallet?.address;
@@ -311,6 +317,8 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
         return;
       }
     }
+    // No tick armed the gate on this setting: the press itself is the arming act.
+    if (!askConfirmTick) arm(true);
 
     setBroadcasting(true);
     try {
@@ -404,7 +412,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
   }
 
   if (step === 'review' && plan) {
-    const sendDisabled = !armed;
+    const sendDisabled = askConfirmTick && !armed;
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
@@ -461,41 +469,45 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
           <div className="send-cta">
             <div className="section-label">Confirm &amp; Send</div>
             <div className="card" style={{ marginBottom: 14 }}>
-              <div
-                role="checkbox"
-                aria-checked={armed}
-                tabIndex={0}
-                data-testid="live-xmr-arm-checkbox"
-                onClick={() => handleArmToggle(!armed)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    handleArmToggle(!armed);
-                  }
-                }}
-                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-              >
+              {askConfirmTick ? (
                 <div
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 5,
-                    border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
-                    background: armed ? 'var(--danger-bg)' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: 1,
-                    transition: 'all 0.15s',
+                  role="checkbox"
+                  aria-checked={armed}
+                  tabIndex={0}
+                  data-testid="live-xmr-arm-checkbox"
+                  onClick={() => handleArmToggle(!armed)}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      handleArmToggle(!armed);
+                    }
                   }}
+                  style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
                 >
-                  {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  <div
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 5,
+                      border: `2px solid ${armed ? 'var(--danger)' : 'var(--border-strong)'}`,
+                      background: armed ? 'var(--danger-bg)' : 'transparent',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      marginTop: 1,
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    {armed && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+                  </div>
+                  <span style={{ fontSize: 12, lineHeight: 1.5 }}>
+                    I understand this sends real XMR and cannot be undone.
+                  </span>
                 </div>
-                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                  I understand this sends real XMR and cannot be undone.
-                </span>
-              </div>
+              ) : (
+                <SendFinalNotice>This sends real XMR and cannot be undone.</SendFinalNotice>
+              )}
             </div>
 
             {requirePassword && (

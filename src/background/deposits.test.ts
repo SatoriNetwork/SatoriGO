@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffDeposits, type BalanceMap } from './deposits';
+import { diffDeposits, groupByChain, type BalanceMap } from './deposits';
 
 // Balances are compared in BASE UNITS carried as decimal strings: strings
 // because the snapshot is persisted and extension storage goes through
@@ -77,5 +77,21 @@ describe('diffDeposits', () => {
   it('ignores an unreadable current value instead of guessing', () => {
     const broken = { EVR: 'not-a-number' } as unknown as BalanceMap;
     expect(diffDeposits(map({ EVR: EVR(1) }), broken)).toEqual([]);
+  });
+});
+
+describe('groupByChain', () => {
+  it('puts each chain\'s addresses together, chains in first-seen order, addresses in their own order', () => {
+    const t = (address: string, chainId: string) => ({ address, chainId });
+    expect(
+      groupByChain([t('e1', 'mainnet'), t('r1', 'ravencoin-mainnet'), t('e2', 'mainnet'), t('b1', 'bitcoin-mainnet'), t('r2', 'ravencoin-mainnet')]),
+    ).toEqual([
+      t('e1', 'mainnet'),
+      t('e2', 'mainnet'),
+      t('r1', 'ravencoin-mainnet'),
+      t('r2', 'ravencoin-mainnet'),
+      t('b1', 'bitcoin-mainnet'),
+    ]);
+    expect(groupByChain([])).toEqual([]);
   });
 });

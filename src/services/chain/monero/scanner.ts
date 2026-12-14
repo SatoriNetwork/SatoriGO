@@ -35,8 +35,8 @@
 // stays the owner of the key bytes. The derived cacheKey is zeroed on close.
 // Nothing here logs a key, a password, a request body or a cache blob.
 //
-// DAEMON TRUST. `isTrustedDaemon: true` for the gateway node set (owner
-// decision 2026-09-28): 0.1 MB per open instead of 18 MB, and the node only
+// DAEMON TRUST. `isTrustedDaemon: true` for the gateway node set (decision
+// 2026-09-28): 0.1 MB per open instead of 18 MB, and the node only
 // ever sees the gateway's IP. wallet2 still validates everything it can; the
 // flag only skips its first-refresh blur and some restricted-node heuristics.
 
@@ -49,7 +49,7 @@ import { isValidMoneroNodeSet, moneroGatewayBase } from './rpc';
 import { spawnMoneroWorker } from './workerHost';
 
 // ---------------------------------------------------------------------------
-// Public types (the Set B surface, §15)
+// Public types (the scanner surface, §15)
 // ---------------------------------------------------------------------------
 
 export interface MoneroOpenArgs {

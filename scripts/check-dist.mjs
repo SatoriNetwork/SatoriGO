@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Is the directory the owner loads unpacked (dist/chrome) an EVM build?
+// Is the directory that is loaded unpacked (dist/chrome) an EVM build?
 //
 // It always should be: scripts/build.mjs REFUSES to write a store build there
 // (store builds go to dist/store/<target>). This is the cheap check that says

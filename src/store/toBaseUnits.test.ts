@@ -20,6 +20,7 @@ describe('one amount layer, driven by chain data', () => {
       'wojakcoin-mainnet',
       'bitcoin-mainnet',
       'dogecoin-mainnet',
+      'blockzero-mainnet',
     ];
     for (const id of ids) {
       const net = networkFor(id);
