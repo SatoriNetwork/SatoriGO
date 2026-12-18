@@ -2879,6 +2879,15 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+/* On a phone the bottom right is a rounded corner beside the home indicator:
+   centred, just above the indicator, it stays in sight. */
+:root[data-native] .lock-version {
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-bottom) + 4px);
+  text-align: center;
+  font-size: 11px;
+}
 /* The switching screen: the outline of Home, inert. Its header pieces are the
    real header's classes, so the name sits exactly where it will be a moment
    later. */
