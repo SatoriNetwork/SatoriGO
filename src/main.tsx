@@ -4,6 +4,7 @@ import './styles/fonts.css'; // bundled Inter + Sora (latin + latin-ext only), s
 import { App } from './App';
 import { nativeLaunch } from '#platform-native';
 import { useLiveStore } from './store/liveStore';
+import { installReturnClosesKeyboard, installSwipeBack } from './services/phoneGestures';
 import { isDetachedWindow } from './services/detachWindow';
 import { isSidePanelWindow } from './services/sidePanel';
 import './styles/global.css';
@@ -39,6 +40,13 @@ if (__NATIVE__ || nativePreview !== null) {
   // iOS only applies :active styles (the pressed state of every button) while
   // SOME touchstart listener exists; an empty one is the standard way to ask.
   document.addEventListener('touchstart', () => {}, { passive: true });
+}
+
+// On a phone Return closes the keyboard and a swipe from the left edge goes
+// back (services/phoneGestures.ts).
+if (__NATIVE__) {
+  installReturnClosesKeyboard(document);
+  installSwipeBack(document);
 }
 
 // The app opens on the Satori mark being brushed, drawn natively

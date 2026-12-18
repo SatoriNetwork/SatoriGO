@@ -583,7 +583,9 @@ export function LiveLock(_props: LiveLockProps) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              autoFocus
+              // On a phone the keyboard waits for a tap (see LiveAppLock).
+              autoFocus={!__NATIVE__}
+              enterKeyHint="go"
               testId="live-unlock"
               error={displayError ?? undefined}
             />

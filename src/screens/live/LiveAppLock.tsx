@@ -134,7 +134,10 @@ export function LiveAppLock() {
             // No placeholder: the label already says "Password" and repeating
             // the word directly under itself reads as clutter on a screen whose
             // whole point is that it asks for one thing.
-            autoFocus
+            // On a phone the keyboard waits for a tap: the app opens on the
+            // launch animation and may ask for Face ID first. Return unlocks.
+            autoFocus={!__NATIVE__}
+            enterKeyHint="go"
             testId="live-app-unlock"
             error={displayError ?? undefined}
           />
