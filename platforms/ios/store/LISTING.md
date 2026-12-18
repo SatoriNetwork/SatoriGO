@@ -65,6 +65,10 @@ Checked on the gateway 2026-12-18 (read only): in six hours of its logs (42,318 
 
 Answered for build 1 (2026-12-18): "None of the algorithms mentioned above". Every encryption the app does goes through iOS: the vault, app key, backups and Monero cache use AES GCM through the web view's `crypto.subtle`, and the network is HTTPS and WSS. Signing, hashing and scrypt are not encryption for this question. `ITSAppUsesNonExemptEncryption` is `false` in Info.plist since commit dedd544, so later builds are not asked.
 
+## Screenshots
+
+`screenshots/1-home.png` to `5-satori.png`, 1320 x 2868 (the 6.9 inch iPhone size; Apple scales them down for the smaller sizes), no transparency. Each is a screen from the app with a short headline. `screenshots/raw/` holds the plain captures, from the iPhone 17 Pro Max simulator with the test wallet on Base (2026-12-18). To redo them, capture the same screens and frame them again.
+
 ## Notes for the reviewer
 
 Satori GO is a self custody cryptocurrency wallet, published by The Humble Mining Co, an organization account.
