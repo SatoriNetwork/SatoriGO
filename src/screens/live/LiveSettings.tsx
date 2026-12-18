@@ -38,6 +38,13 @@ import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { Toggle } from '../../components/Toggle';
+import {
+  availableBiometry,
+  biometricUnlockEnabled,
+  biometryLabel,
+  setBiometricUnlockEnabled,
+  type BiometryKind,
+} from '../../services/biometricUnlock';
 import { isSidePanelWindow, useSidePanelPreference } from '../../services/sidePanel';
 import { Segmented } from '../../components/Segmented';
 import { ConfirmModal } from '../../components/Modal';
@@ -391,6 +398,28 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         ]
     : [];
   const settingsMode = useLiveStore((s) => s.settingsMode);
+  // Face ID unlock, in the app only (services/biometricUnlock.ts). `biometry`
+  // stays null outside the app and on a phone with none enrolled, and the row
+  // is not shown then.
+  const [biometry, setBiometry] = useState<BiometryKind | null>(null);
+  const [biometricOn, setBiometricOn] = useState(false);
+  useEffect(() => {
+    if (!__NATIVE__) return;
+    let live = true;
+    void Promise.all([availableBiometry(), biometricUnlockEnabled()]).then(([kind, on]) => {
+      if (!live) return;
+      setBiometry(kind);
+      setBiometricOn(on);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const onBiometricToggle = async (next: boolean) => {
+    setBiometricOn(next);
+    await setBiometricUnlockEnabled(next);
+  };
+
   // Window mode (services/sidePanel.ts): the side panel is the default on
   // Chrome and Edge, so this row is the way BACK to the toolbar popup and must
   // stay visible in basic mode too. The change applies on the NEXT open.
@@ -1577,6 +1606,25 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               ))}
             </select>
           </div>
+
+          {__NATIVE__ && biometry && (
+            <div className="list-row" data-testid="live-biometric-row">
+              <span className="row-main">
+                <span className="row-title">Unlock with {biometryLabel(biometry)}</span>
+                <span className="row-desc">
+                  {biometricOn
+                    ? `On. The next time you unlock with your password, ${biometryLabel(biometry)} keeps it on this phone and opens the wallet from then on.`
+                    : `Open the wallet with ${biometryLabel(biometry)} instead of typing your password. The password stays on this phone, readable only after ${biometryLabel(biometry)}.`}
+                </span>
+              </span>
+              <Toggle
+                checked={biometricOn}
+                onChange={(v) => void onBiometricToggle(v)}
+                label={`Unlock with ${biometryLabel(biometry)}`}
+                testId="live-biometric-toggle"
+              />
+            </div>
+          )}
 
           {/* ---- ONE PASSWORD FOR THE WHOLE WALLET (the app-password design notes)
               Optional, and off until the user turns it on. Nothing here changes

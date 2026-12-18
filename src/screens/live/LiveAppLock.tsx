@@ -20,11 +20,16 @@
 import { getAppVersion } from '../../services/constants';
 import { useState, useCallback } from 'react';
 import { Button } from '../../components/Button';
+import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
+import { BiometricUnlockButton } from './BiometricUnlockButton';
+import { useBiometricUnlock } from './useBiometricUnlock';
 import { PasswordField } from '../../components/TextField';
 import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { AppRecoverPanel } from './LiveRecovery';
 import { useLiveStore } from '../../store/liveStore';
+
+const APP_SLOT = passwordSlot('app');
 
 export function LiveAppLock() {
   const unlockApp = useLiveStore((s) => s.unlockApp);
@@ -69,6 +74,7 @@ export function LiveAppLock() {
     setLoading(true);
     const ok = await unlockApp(password);
     setLoading(false);
+    if (ok) void savePasswordFor(APP_SLOT, password);
     if (!ok) {
       // The SAME failure copy the per-wallet lock screen uses.
       setLocalError('Incorrect password. Try again.');
@@ -76,6 +82,8 @@ export function LiveAppLock() {
       triggerShake();
     }
   };
+
+  const biometric = useBiometricUnlock(APP_SLOT, unlockApp);
 
   const displayError = localError || storeError;
 
@@ -131,6 +139,7 @@ export function LiveAppLock() {
           <Button type="submit" block loading={loading} style={{ marginTop: 16 }}>
             Unlock
           </Button>
+          <BiometricUnlockButton {...biometric} />
           <button
             type="button"
             className="lock-forgot"

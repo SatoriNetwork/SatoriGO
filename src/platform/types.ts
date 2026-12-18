@@ -21,3 +21,19 @@ export interface StringStore {
  *  host's CORS headers do not matter. `data` is the parsed JSON body, or the
  *  raw text when the body is not JSON. Rejects only when no answer came. */
 export type NativeGetJson = (url: string, timeoutMs: number) => Promise<{ status: number; data: unknown }>;
+
+/** The biometry a device has and has enrolled. */
+export type BiometryKind = 'faceID' | 'touchID' | 'opticID';
+
+/** Keychain items readable only after Face ID or Touch ID (SecureVaultPlugin.swift). */
+export interface BiometricStore {
+  /** null when there is no enrolled biometry (or no passcode). */
+  kind(): Promise<BiometryKind | null>;
+  save(key: string, value: string): Promise<void>;
+  /** Whether an item exists. Never shows a prompt. */
+  has(key: string): Promise<boolean>;
+  /** Shows the system prompt. `gone` means there is no readable item any more. */
+  read(key: string, reason: string): Promise<{ value: string } | { value: null; outcome: 'cancelled' | 'failed' | 'gone' }>;
+  removeAll(): Promise<void>;
+}
+

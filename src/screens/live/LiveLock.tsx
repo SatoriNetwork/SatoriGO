@@ -2,6 +2,9 @@ import { getAppVersion } from '../../services/constants';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
+import { BiometricUnlockButton } from './BiometricUnlockButton';
+import { useBiometricUnlock } from './useBiometricUnlock';
 import { PasswordField } from '../../components/TextField';
 import { BrandLogo, TokenIcon } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
@@ -174,12 +177,21 @@ export function LiveLock(_props: LiveLockProps) {
     setLoading(true);
     const ok = await unlock(password, { migrate: !keepOwnPassword });
     setLoading(false);
+    if (ok && biometricSlot) void savePasswordFor(biometricSlot, password);
     if (!ok) {
       setLocalError('Incorrect password. Try again.');
       setPassword('');
       triggerShake();
     }
   };
+
+  // Face ID (useBiometricUnlock.ts), for the wallet whose password form is on
+  // screen: its slot is the password that opens it, the app's or its own.
+  const biometricSlot =
+    view === 'password' && activeWallet && !activeWallet.passwordless
+      ? passwordSlot(activeWallet.appProtected ? 'app' : { walletId: activeWallet.id })
+      : null;
+  const biometric = useBiometricUnlock(biometricSlot, (pw) => unlock(pw, { migrate: !keepOwnPassword }));
 
   const displayError = localError || storeError;
 
@@ -581,6 +593,7 @@ export function LiveLock(_props: LiveLockProps) {
             >
               Unlock
             </Button>
+            <BiometricUnlockButton {...biometric} />
           </form>
         )}
 

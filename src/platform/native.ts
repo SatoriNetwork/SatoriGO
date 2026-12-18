@@ -10,7 +10,7 @@
 
 import { CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
-import type { NativeGetJson, StringStore } from './types';
+import type { BiometricStore, BiometryKind, NativeGetJson, StringStore } from './types';
 
 /** platforms/ios/App/App/SecureVaultPlugin.swift: generic-password items in
  *  the iOS Keychain, readable only while the device is unlocked and never
@@ -20,6 +20,11 @@ interface SecureVaultPlugin {
   set(options: { key: string; value: string }): Promise<void>;
   remove(options: { key: string }): Promise<void>;
   keys(): Promise<{ keys: string[] }>;
+  biometry(): Promise<{ type: BiometryKind | 'none' }>;
+  setBiometric(options: { key: string; value: string }): Promise<void>;
+  hasBiometric(options: { key: string }): Promise<{ exists: boolean }>;
+  getBiometric(options: { key: string; reason: string }): Promise<{ value: string | null; outcome?: 'cancelled' | 'failed' | 'gone' }>;
+  removeAllBiometric(): Promise<void>;
 }
 
 const SecureVault = registerPlugin<SecureVaultPlugin>('SecureVault');
@@ -54,4 +59,19 @@ export const nativeGetJson: NativeGetJson = async (url, timeoutMs) => {
     readTimeout: timeoutMs,
   });
   return { status: res.status, data: res.data as unknown };
+};
+
+/** The Face ID items: the user's password, readable only after Face ID. */
+export const nativeBiometric: BiometricStore = {
+  kind: async () => {
+    const { type } = await SecureVault.biometry();
+    return type === 'none' ? null : type;
+  },
+  save: (key, value) => SecureVault.setBiometric({ key, value }),
+  has: async (key) => (await SecureVault.hasBiometric({ key })).exists,
+  read: async (key, reason) => {
+    const res = await SecureVault.getBiometric({ key, reason });
+    return res.value !== null ? { value: res.value } : { value: null, outcome: res.outcome ?? 'gone' };
+  },
+  removeAll: () => SecureVault.removeAllBiometric(),
 };

@@ -16,6 +16,7 @@ import {
   type WalletSummary,
 } from '../services/chain/liveWallet';
 import { buildFeeEstimate } from '../services/chain/feePolicy';
+import { forgetSavedPasswords, setBiometricUnlockEnabled } from '../services/biometricUnlock';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
 import { getStorage } from '../services/storage';
 import { fetchPrices, type PriceMap, type PriceQuote } from '../services/prices';
@@ -7108,6 +7109,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       }
       set({ appPasswordSet: true, appUnlocked: svc.appUnlocked() });
       await get().loadWallets();
+      // Any password change drops every password Face ID saved (biometricUnlock.ts).
+      await forgetSavedPasswords();
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -7138,6 +7141,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // The service dropped the master key and locked, so the UI must follow it
       // to the app lock screen rather than sit on a wallet it can no longer read.
       get().lock();
+      await forgetSavedPasswords();
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -7204,6 +7208,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         };
       }
       set({ appUnlocked: true, appPasswordSet: true, recoveryCodeSet: true });
+      await forgetSavedPasswords();
       // Exactly what a correct password does from here: open the active wallet
       // when it has already moved over, or show its own prompt when it has not.
       await get().openActiveWalletAfterAppUnlock();
@@ -7307,7 +7312,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   async changePassword(oldPassword: string, newPassword: string) {
     try {
-      return { ok: await svc.changePassword(oldPassword, newPassword) };
+      const ok = await svc.changePassword(oldPassword, newPassword);
+      if (ok) await forgetSavedPasswords();
+      return { ok };
     } catch (err) {
       // The password screen renders a bare failure as "Current password is
       // incorrect.", so a store write that could not land must arrive with its
@@ -7470,6 +7477,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // spend key until the page closed, and its next save would recreate a
     // cache row for a wallet id that no longer exists.
     await get().closeMoneroHost();
+    await setBiometricUnlockEnabled(false).catch(() => undefined);
     try {
       await svc.reset();
     } catch {
