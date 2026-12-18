@@ -27,6 +27,35 @@ class WalletViewController: CAPBridgeViewController {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(coverWallet), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(uncoverWallet), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardWillChange(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardDidShow), name: UIResponder.keyboardDidShowNotification, object: nil)
+    }
+
+    /// The keyboard: the web view keeps its size (Keyboard `resize: none` in
+    /// capacitor.config.ts) and the page makes room itself, in step with the
+    /// keys. This tells it how much of the screen the keyboard will cover and
+    /// how long it takes to get there (`--keyboard`, `--keyboard-time` and
+    /// `data-keyboard` on <html>, see global.css). Resizing the web view
+    /// instead made the page jump after the keys, and sometimes jump back.
+    @objc private func keyboardWillChange(_ note: Notification) {
+        guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+              let webView = webView else { return }
+        let keys = view.convert(end, from: nil)
+        let cover = max(0, Int(view.bounds.maxY - keys.minY))
+        let time = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let js = "(function(r){r.style.setProperty('--keyboard-time','\(time)s');"
+            + "r.style.setProperty('--keyboard','\(cover)px');"
+            + "r.toggleAttribute('data-keyboard',\(cover > 0));})(document.documentElement)"
+        webView.evaluateJavaScript(js)
+        // The page never scrolls as a whole (scrollEnabled: false).
+        webView.scrollView.contentOffset = .zero
+    }
+
+    /// Once the keys are up, the field being typed in is in sight: its own
+    /// list scrolls to it if the room the page made has hidden it.
+    @objc private func keyboardDidShow() {
+        webView?.scrollView.contentOffset = .zero
+        webView?.evaluateJavaScript("(function(e){if(e&&e!==document.body)e.scrollIntoView({block:'nearest',behavior:'smooth'})})(document.activeElement)")
     }
 
     @objc private func coverWallet() {

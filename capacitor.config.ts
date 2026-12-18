@@ -27,11 +27,11 @@ const config: CapacitorConfig = {
   },
   plugins: {
     Keyboard: {
-      // The keyboard resizes the web view itself (the plugin's default, said
-      // here because the layout depends on it): the page gets shorter, so a
-      // pinned button stays above the keys. The strip behind the keyboard takes
-      // the page's own colour instead of flashing white.
-      resize: KeyboardResize.Native,
+      // The web view keeps its size: the app makes room for the keys itself,
+      // in step with them (WalletViewController.keyboardWillChange and
+      // `--keyboard` in global.css). The plugin's own resize (`native`) moved
+      // the page only after the keys were up, and sometimes moved it back.
+      resize: KeyboardResize.None,
       autoBackdropColor: 'dom',
     },
   },

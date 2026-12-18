@@ -250,6 +250,20 @@ body {
 :root[data-native] #root { min-height: 0; }
 :root[data-native] .app-frame { max-width: 480px; margin: 0 auto; padding-top: var(--safe-top); }
 :root[data-native] .app-frame:not(:has(.bottom-nav)) { padding-bottom: var(--safe-bottom); }
+/* The keyboard. The web view keeps its size (capacitor.config.ts); the app
+   sets --keyboard to the height the keys cover and --keyboard-time to how long
+   they take (CapacitorView.swift), and the content makes that much room at
+   the bottom, gliding with the keys. The constellation behind it fills the
+   frame regardless, so it never resizes. The tab bar goes behind the keys. */
+:root[data-native] .app-frame {
+  transition: padding-bottom var(--keyboard-time, 0.25s) cubic-bezier(0.38, 0.7, 0.125, 1);
+}
+:root[data-native][data-keyboard] .app-frame,
+:root[data-native][data-keyboard] .app-frame:not(:has(.bottom-nav)) { padding-bottom: var(--keyboard); }
+:root[data-native][data-keyboard] .bottom-nav { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-native] .app-frame { transition: none; }
+}
 
 /* Ambient glow, copied from the neuron's own `body::before` / `body::after`:
    an INDIGO ellipse top-left and a VIOLET one top-right, heavily blurred, bleeding
