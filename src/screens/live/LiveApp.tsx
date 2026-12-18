@@ -188,7 +188,15 @@ export function LiveApp() {
       lastActivity = Date.now();
     };
     const onVisible = () => {
-      if (document.visibilityState === 'visible') touch();
+      if (document.visibilityState !== 'visible') return;
+      // A phone suspends this page in the background, so the timer below never
+      // ran while the user was away. Coming back is not activity there: if the
+      // idle time passed meanwhile, lock before anything is shown.
+      if (__NATIVE__ && Date.now() - lastActivity >= idleMs) {
+        lock();
+        return;
+      }
+      touch();
     };
 
     document.addEventListener('pointerdown', touch);

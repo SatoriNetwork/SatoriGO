@@ -5,8 +5,29 @@ import Capacitor
 /// own native code (plugins that live in this target instead of in an npm
 /// package) can be registered with the bridge before the page loads.
 class WalletViewController: CAPBridgeViewController {
+    /// Covers the wallet while the app is not active, so the app switcher's
+    /// snapshot (and anyone glancing at it) shows no balance, address or phrase.
+    private let privacyCover: UIView = {
+        let cover = UIView()
+        cover.backgroundColor = UIColor(red: 13 / 255, green: 13 / 255, blue: 13 / 255, alpha: 1)
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        return cover
+    }()
+
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(SecureVaultPlugin())
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(coverWallet), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(uncoverWallet), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    @objc private func coverWallet() {
+        privacyCover.frame = view.bounds
+        view.addSubview(privacyCover)
+    }
+
+    @objc private func uncoverWallet() {
+        privacyCover.removeFromSuperview()
     }
 }
 
