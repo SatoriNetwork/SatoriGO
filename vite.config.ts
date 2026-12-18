@@ -153,6 +153,33 @@ function moneroGuard(): Plugin {
   };
 }
 
+/** The modules that ARE the swap feature. A native app build gets each one's
+ *  `.off` sibling instead (same exports, no behaviour), so the app carries no
+ *  swap screen, no router address and no swap encoder. Apple reads a token swap
+ *  as an exchange service and allows no dormant features, so the first iOS
+ *  version leaves it out of the binary; scripts/build.mjs greps the result.
+ *  Done at resolve time so the shared code keeps its plain imports and the
+ *  extension builds are not touched at all. */
+const SWAP_MODULES = [
+  'src/store/evmSwap.ts',
+  'src/services/chain/evm/uniswapV3.ts',
+  'src/screens/live/LiveSwap.tsx',
+  'src/screens/live/SwapStatusBar.tsx',
+].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+
+function swapOff(): Plugin {
+  return {
+    name: 'satori-swap-off',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (!native || !importer) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (!resolved || !SWAP_MODULES.includes(resolved.id)) return resolved;
+      return resolved.id.replace(/\.(tsx?)$/, '.off.$1');
+    },
+  };
+}
+
 /** In every build that is NOT a native app, FAIL if the native platform layer
  *  or any Capacitor module made it into a chunk. Same idea as evmGuard(): the
  *  `#platform-native` alias is what keeps them out, and this checks that it did. */
@@ -248,7 +275,7 @@ const hoverOnlyWhereItExists = {
 
 export default defineConfig({
   base: './',
-  plugins: [react(), evmGuard(), moneroGuard(), nativeGuard(), nativeIndexHtml()],
+  plugins: [swapOff(), react(), evmGuard(), moneroGuard(), nativeGuard(), nativeIndexHtml()],
   ...(native ? { css: { postcss: { plugins: [hoverOnlyWhereItExists as never] } } } : {}),
   resolve: {
     // Only with the flag: monero-ts's browser build still imports these Node

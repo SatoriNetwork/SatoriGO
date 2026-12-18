@@ -310,6 +310,31 @@ function assertNoDevKey(dist, secretsPath) {
   }
 }
 
+/** A native app build carries no swap (see swapOff() in vite.config.ts). The
+ *  proof: no router or quoter address of any pinned deployment, read from the
+ *  source so a new chain is covered without touching this, and no swap screen. */
+function assertNoSwap(dist) {
+  const source = readFileSync(path.join(root, 'src', 'services', 'chain', 'evm', 'uniswapV3.ts'), 'utf8');
+  const addresses = [...source.matchAll(/(?:swapRouter02|quoterV2):\s*'0x([0-9a-fA-F]{40})'/g)].map((m) => m[1].toLowerCase());
+  if (addresses.length === 0) {
+    console.error('assertNoSwap: found no router address in uniswapV3.ts, so the check would prove nothing.');
+    process.exit(1);
+  }
+  const hits = [];
+  for (const file of jsFiles(dist)) {
+    const text = readFileSync(file, 'utf8');
+    const lower = text.toLowerCase();
+    for (const a of new Set(addresses)) if (lower.includes(a)) hits.push(`${path.relative(root, file)}: 0x${a}`);
+    if (text.includes('live-swap-')) hits.push(`${path.relative(root, file)}: the swap screen`);
+  }
+  if (hits.length > 0) {
+    console.error('Swap code found in a build that must not carry it:');
+    for (const h of hits) console.error(`  ${h}`);
+    process.exit(1);
+  }
+  console.log(`  no swap in dist (checked ${new Set(addresses).size} router and quoter addresses, no swap screen)`);
+}
+
 function assertNoEvmSymbols(dist) {
   const hits = [];
   for (const file of jsFiles(dist)) {
@@ -470,6 +495,7 @@ for (const target of targets) {
     assertNoMoneroSymbols(dist);
     if (manifestOut) assertNoMoneroCsp(manifestOut, path.join(root, 'platforms', target, 'manifest.json'));
   }
+  if (NATIVE.includes(target)) assertNoSwap(dist);
   assertGatewayPrices(dist, manifestOut);
   writeBuildInfo(dist, target);
   console.log(

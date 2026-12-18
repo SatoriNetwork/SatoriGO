@@ -410,7 +410,7 @@ export function LiveApp() {
     );
   }
 
-  if (subView.name === 'swap') {
+  if (subView.name === 'swap' && !__NATIVE__) {
     // The screen itself says so on a chain with no swap, so a stale route
     // (the chain switched under it) cannot dead-end.
     return wrap(<LiveSwap onBack={() => setSubView({ name: 'home' })} onDone={() => setSubView({ name: 'home' })} />);

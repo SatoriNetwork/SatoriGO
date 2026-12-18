@@ -1123,7 +1123,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // no summary line, and the effect below makes no request at all.
   const stakeChain = evmStakingSupported() ? activeEvmChain({ evm }) : null;
   const stakeChainKey = stakeChain?.staking ? stakeChain.key : null;
-  const canSwap = activeFamily() === 'evm' && activeEvmChain({ evm })?.swap === true;
+  // The iOS app ships without swap (swapOff() in vite.config.ts).
+  const canSwap = !__NATIVE__ && activeFamily() === 'evm' && activeEvmChain({ evm })?.swap === true;
   // A snapshot belongs to ONE chain: the store clears it on a chain or account
   // switch, but a read still in flight when the user leaves would otherwise
   // print another chain's figures under this hero.
@@ -1975,7 +1976,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
               offers no API to move it). Detaching into a real window is the only way
               to get a wallet the user can drag around; see services/detachWindow.ts.
               Hidden when we ARE the detached window. */}
-          {!detached && (
+          {!detached && !__NATIVE__ && (
             <button
               type="button"
               className="icon-btn"

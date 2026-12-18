@@ -1095,6 +1095,9 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     /** Basic mode simply does not render the expert rows (one list, not two
      *  divergent ones). The address book is never expert-only. */
     const visible = (id: RootRowId) => {
+      // Browser only: dApp grants (no dApp can reach the app) and the deposit
+      // alerts, which the extension's background worker checks.
+      if (__NATIVE__ && (id === 'sites' || id === 'notifications')) return false;
       // Monero rows follow the engine and the active wallet, not the mode.
       if (id === 'monero') return moneroChain !== null;
       if (id === 'moneroReveal') return isMoneroWallet;
@@ -1134,7 +1137,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           </div>
           <span className="text-faint" style={{ fontSize: 10, display: 'block', marginTop: 6 }}>
             {settingsMode === 'basic'
-              ? 'Everyday settings only. Expert adds servers, addresses, connected sites, export and diagnostics.'
+              ? `Everyday settings only. Expert adds servers, addresses, ${__NATIVE__ ? '' : 'connected sites, '}export and diagnostics.`
               : 'Everything, including settings that can break your connection if set wrong.'}
           </span>
         </div>
@@ -1244,36 +1247,41 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             Balances and prices are shown in this currency. A price that is only published in US dollars, with no
             exchange rate available, stays in USD and is labelled as USD.
           </p>
-          <div className="section-label">Window</div>
-          <div className="list-row" data-testid="live-side-panel-row">
-            <span className="row-main">
-              <span className="row-title">Open as side panel</span>
-              <span className="row-desc">
-                The wallet docks in the browser side panel and stays open while you browse. This is how Chrome and
-                Edge open it by default; turn it off to use the toolbar popup, which closes as soon as you click
-                away. Firefox uses its own sidebar and starts with the popup. Takes effect the next time you open
-                the wallet.
-              </span>
-              {!sidePanel.supported && (
-                <span className="row-desc" data-testid="live-side-panel-unsupported" style={{ color: 'var(--warning)' }}>
-                  Not available here: this browser has no side panel or sidebar API for extensions, so the wallet
-                  opens in the toolbar popup. If the extension was just updated, reload it in the browser's
-                  extensions page and try again.
+          {/* The side panel is a browser feature; the app has one window. */}
+          {!__NATIVE__ && (
+            <>
+            <div className="section-label">Window</div>
+            <div className="list-row" data-testid="live-side-panel-row">
+              <span className="row-main">
+                <span className="row-title">Open as side panel</span>
+                <span className="row-desc">
+                  The wallet docks in the browser side panel and stays open while you browse. This is how Chrome and
+                  Edge open it by default; turn it off to use the toolbar popup, which closes as soon as you click
+                  away. Firefox uses its own sidebar and starts with the popup. Takes effect the next time you open
+                  the wallet.
                 </span>
-              )}
-            </span>
-            <Toggle
-              checked={sidePanel.enabled}
-              onChange={(v) => void onSidePanelToggle(v)}
-              label="Open as side panel"
-              testId="live-side-panel-toggle"
-              disabled={!sidePanel.loaded || !sidePanel.supported}
-            />
-          </div>
-          {sidePanelNote && (
-            <div className="banner info" data-testid="live-side-panel-note" style={{ marginTop: 8 }}>
-              {sidePanelNote}
+                {!sidePanel.supported && (
+                  <span className="row-desc" data-testid="live-side-panel-unsupported" style={{ color: 'var(--warning)' }}>
+                    Not available here: this browser has no side panel or sidebar API for extensions, so the wallet
+                    opens in the toolbar popup. If the extension was just updated, reload it in the browser's
+                    extensions page and try again.
+                  </span>
+                )}
+              </span>
+              <Toggle
+                checked={sidePanel.enabled}
+                onChange={(v) => void onSidePanelToggle(v)}
+                label="Open as side panel"
+                testId="live-side-panel-toggle"
+                disabled={!sidePanel.loaded || !sidePanel.supported}
+              />
             </div>
+            {sidePanelNote && (
+              <div className="banner info" data-testid="live-side-panel-note" style={{ marginTop: 8 }}>
+                {sidePanelNote}
+              </div>
+            )}
+            </>
           )}
         </>
       )}
