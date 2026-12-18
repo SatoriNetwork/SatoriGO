@@ -182,9 +182,74 @@ function nativeGuard(): Plugin {
   };
 }
 
+/** The native app's page. An extension gets its Content Security Policy from
+ *  its manifest and its popup size from the browser; a native app has neither,
+ *  so its index.html says both itself:
+ *
+ *   - the viewport: `viewport-fit=cover` lets the page reach under the status
+ *     bar and the home indicator (global.css keeps the content clear of them
+ *     with env(safe-area-inset-*)), and `maximum-scale=1` stops iOS zooming the
+ *     page in whenever a field with small text takes focus;
+ *   - the CSP: the extension's own policy (platforms/chrome/manifest.json plus
+ *     the two Monero directives scripts/build.mjs adds), as a meta tag. Scripts
+ *     only from the app bundle, no inline script, connections only over TLS.
+ *
+ *  index.html itself is untouched, so every extension build's page is byte for
+ *  byte what it was. */
+const NATIVE_VIEWPORT = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover';
+const NATIVE_CSP = [
+  "default-src 'none'",
+  `script-src 'self'${moneroEnabled ? " 'wasm-unsafe-eval'" : ''}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://network.satorigo.app",
+  "font-src 'self'",
+  "connect-src 'self' https: wss:",
+  ...(moneroEnabled ? ["worker-src 'self'"] : []),
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ');
+function nativeIndexHtml(): Plugin {
+  return {
+    name: 'satori-native-index-html',
+    transformIndexHtml(html) {
+      if (!native) return html;
+      const viewport = /<meta name="viewport" content="[^"]*" \/>/;
+      if (!viewport.test(html)) throw new Error('index.html has no viewport meta tag for the native build to replace');
+      return html.replace(
+        viewport,
+        `<meta name="viewport" content="${NATIVE_VIEWPORT}" />\n    <meta http-equiv="Content-Security-Policy" content="${NATIVE_CSP}" />`,
+      );
+    },
+  };
+}
+
+/** PostCSS, native builds only: every `:hover` rule moves inside
+ *  `@media (hover: hover)`. A touch screen has no hover, but iOS applies :hover
+ *  on a tap and leaves it on until something else is tapped, so every button
+ *  would stay lit after being pressed. Selectors without :hover in the same rule
+ *  stay where they are. The extension's CSS never goes through this. */
+const hoverOnlyWhereItExists = {
+  postcssPlugin: 'satori-native-hover',
+  Rule(rule: { selectors: string[]; selector: string; parent?: { type: string; name?: string; params?: string }; clone(o?: object): unknown; remove(): void; before(n: unknown): void }, helpers: { AtRule: new (o: object) => { append(n: unknown): void } }) {
+    const parent = rule.parent;
+    if (parent && parent.type === 'atrule' && parent.name === 'media' && /hover:\s*hover/.test(parent.params ?? '')) return;
+    if (parent && parent.type === 'atrule' && /keyframes$/.test(parent.name ?? '')) return;
+    const hover = rule.selectors.filter((sel) => sel.includes(':hover'));
+    if (hover.length === 0) return;
+    const rest = rule.selectors.filter((sel) => !sel.includes(':hover'));
+    const media = new helpers.AtRule({ name: 'media', params: '(hover: hover)' });
+    media.append(rule.clone({ selectors: hover }));
+    rule.before(media);
+    if (rest.length === 0) rule.remove();
+    else rule.selectors = rest;
+  },
+};
+
 export default defineConfig({
   base: './',
-  plugins: [react(), evmGuard(), moneroGuard(), nativeGuard()],
+  plugins: [react(), evmGuard(), moneroGuard(), nativeGuard(), nativeIndexHtml()],
+  ...(native ? { css: { postcss: { plugins: [hoverOnlyWhereItExists as never] } } } : {}),
   resolve: {
     // Only with the flag: monero-ts's browser build still imports these Node
     // builtins by name (it calls `new http.Agent()` before axios, and reads

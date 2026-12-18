@@ -195,6 +195,62 @@ body {
 :root[data-panel] #root { min-height: 100vh; }
 :root[data-panel] .app-frame { max-width: 480px; margin: 0 auto; }
 
+/* The native app (the iOS shell; main.tsx stamps data-native in a `__NATIVE__`
+   build). The web view IS the phone's screen, so, exactly like the side panel,
+   the fixed popup box must not apply: the canvas follows the screen and the
+   column fills its width up to the same readable cap (which is what an iPad
+   showing the app gets, centred).
+
+   SAFE AREAS. The web view runs edge to edge, under the status bar and the home
+   indicator (capacitor.config.ts sets contentInset 'never', and the native
+   index.html asks for viewport-fit=cover). Every screen is one `.app-frame`,
+   never nested, so the frame is where the insets go: padding at the top always,
+   and at the bottom only on a screen with no bottom nav. The nav keeps the
+   bottom inset as its own padding instead, so its blurred bar runs to the very
+   edge of the screen the way a native tab bar does.
+
+   The two insets are read through --safe-top / --safe-bottom so they can be
+   given by hand where env() is zero (the dev preview, see main.tsx).
+
+   THE BODY IS position: fixed. An iOS web view scrolls and rubber-bands the
+   whole document at the slightest overflow, and pushes it up when the keyboard
+   opens; a fixed body cannot do either. Inner lists scroll on their own, as in
+   the popup. The keyboard resizes the web view itself (@capacitor/keyboard,
+   resize 'native'), so the flex layout simply gets shorter and a pinned button
+   stays above the keys. */
+:root[data-native] {
+  width: 100%;
+  height: 100%;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+:root[data-native] body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  /* A phone app, not a page: no grey flash on tap, no long-press callout, no
+     accidental text selection while scrolling, no font boosting. Fields stay
+     selectable (below), and everything worth copying has a Copy button. */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+:root[data-native] input,
+:root[data-native] textarea,
+:root[data-native] [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+:root[data-native] #root { min-height: 0; }
+:root[data-native] .app-frame { max-width: 480px; margin: 0 auto; padding-top: var(--safe-top); }
+:root[data-native] .app-frame:not(:has(.bottom-nav)) { padding-bottom: var(--safe-bottom); }
+
 /* Ambient glow, copied from the neuron's own `body::before` / `body::after`:
    an INDIGO ellipse top-left and a VIOLET one top-right, heavily blurred, bleeding
    in from above the viewport. Values are the neuron's (rgba(90,90,255,.28) and
@@ -551,6 +607,7 @@ body {
 /* The tab bar. Its labels, its 19px icons and its selected states are all
    unchanged; what goes is 6px of padding around them. */
 .app-frame.frame-tight .bottom-nav { padding-top: 3px; padding-bottom: calc(5px + env(safe-area-inset-bottom, 0px)); }
+:root[data-native] .app-frame.frame-tight .bottom-nav { padding-bottom: calc(5px + var(--safe-bottom)); }
 .app-frame.frame-tight .nav-item { padding: 5px 0 2px; }
 
 /* ...EXCEPT while an owner-authored notice is on screen (owner, live testing
@@ -1478,6 +1535,7 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   backdrop-filter: blur(14px);
   padding: 5px 8px calc(7px + env(safe-area-inset-bottom, 0px));
 }
+:root[data-native] .bottom-nav { padding-bottom: calc(7px + var(--safe-bottom)); }
 .nav-item {
   flex: 1;
   display: flex;
@@ -1570,6 +1628,7 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   padding: 8px 14px 18px;
   animation: sheetUp 0.22s var(--ease);
 }
+:root[data-native] .sheet { padding-bottom: calc(18px + var(--safe-bottom)); }
 @keyframes sheetUp {
   from { transform: translateY(40%); opacity: 0.4; }
   to { transform: translateY(0); opacity: 1; }
@@ -1595,6 +1654,7 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   z-index: 60;
   pointer-events: none;
 }
+:root[data-native] .toast-host { bottom: calc(74px + var(--safe-bottom)); }
 .toast {
   display: flex;
   align-items: center;

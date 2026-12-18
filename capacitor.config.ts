@@ -1,4 +1,5 @@
 import type { CapacitorConfig } from '@capacitor/cli';
+import { KeyboardResize } from '@capacitor/keyboard';
 
 // The native app shell for Satori GO (the iOS app; Android later). The app is
 // the SAME popup UI the extension ships, built by `npm run build:ios` into
@@ -23,6 +24,16 @@ const config: CapacitorConfig = {
     contentInset: 'never',
     // The wallet's dark canvas, so no white flash shows before first paint.
     backgroundColor: '#0d0d0d',
+  },
+  plugins: {
+    Keyboard: {
+      // The keyboard resizes the web view itself (the plugin's default, said
+      // here because the layout depends on it): the page gets shorter, so a
+      // pinned button stays above the keys. The strip behind the keyboard takes
+      // the page's own colour instead of flashing white.
+      resize: KeyboardResize.Native,
+      autoBackdropColor: 'dom',
+    },
   },
 };
 

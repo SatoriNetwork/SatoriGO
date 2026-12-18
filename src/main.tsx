@@ -18,6 +18,27 @@ if (isSidePanelWindow()) {
   document.documentElement.dataset.panel = 'true';
 }
 
+// The native app (the iOS shell): the canvas follows the phone's screen and
+// keeps clear of its safe areas, see `:root[data-native]` in global.css.
+//
+// `?native` on the DEV server previews that layout in a desktop browser, where
+// there is no phone and so no safe area: `?native=59,34` gives the top and
+// bottom insets by hand (an iPhone with a Dynamic Island). It is a layout
+// preview only, storage and everything else stay the dev build's, and
+// `import.meta.env.DEV` is false in every build, so none of it ships.
+const nativePreview = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('native') : null;
+if (__NATIVE__ || nativePreview !== null) {
+  document.documentElement.dataset.native = 'true';
+  if (nativePreview) {
+    const [top, bottom] = nativePreview.split(',').map((n) => Number.parseInt(n, 10));
+    if (Number.isFinite(top)) document.documentElement.style.setProperty('--safe-top', `${top}px`);
+    if (Number.isFinite(bottom)) document.documentElement.style.setProperty('--safe-bottom', `${bottom}px`);
+  }
+  // iOS only applies :active styles (the pressed state of every button) while
+  // SOME touchstart listener exists; an empty one is the standard way to ask.
+  document.addEventListener('touchstart', () => {}, { passive: true });
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
