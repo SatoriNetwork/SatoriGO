@@ -8,6 +8,9 @@ export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_LOGO_BYTES = 512 * 1024;
 
 export function getAppVersion(): string {
+  // The native app has no extension manifest: its version is package.json's,
+  // baked in at build time (vite.config.ts).
+  if (__NATIVE__) return __APP_VERSION__;
   try {
     if (typeof chrome !== 'undefined' && chrome.runtime?.getManifest) {
       return chrome.runtime.getManifest().version;

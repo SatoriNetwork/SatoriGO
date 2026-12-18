@@ -16,6 +16,15 @@ const rootDir = dirname(fileURLToPath(import.meta.url));
 // "Load unpacked". TARGET selects the output dir (default: chrome).
 const target = process.env.TARGET || 'chrome';
 
+// The native app targets (the iOS app, Android later): the same popup UI in a
+// Capacitor shell (capacitor.config.ts, platforms/ios). They are NOT browser
+// extensions, so they get no background worker entry and no manifest, and
+// `__NATIVE__` is true in them and nowhere else. Every extension target builds
+// exactly as before: `__NATIVE__` folds to false and Rollup drops what it guards.
+const NATIVE_TARGETS = ['ios'];
+const native = NATIVE_TARGETS.includes(target);
+const pkgVersion = (JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8')) as { version: string }).version;
+
 // EVM build flag. The EVM engine (src/services/chain/evm/) is being built on
 // `main` behind this flag (the EVM rollout plan, "Trunk with a build
 // flag"). Off by default: a store submission is cut from `main` at any moment
@@ -144,9 +153,38 @@ function moneroGuard(): Plugin {
   };
 }
 
+/** In every build that is NOT a native app, FAIL if the native platform layer
+ *  or any Capacitor module made it into a chunk. Same idea as evmGuard(): the
+ *  `#platform-native` alias is what keeps them out, and this checks that it did. */
+function nativeGuard(): Plugin {
+  return {
+    name: 'satori-native-guard',
+    generateBundle(_opts, bundle) {
+      if (native) return;
+      const leaked = new Set<string>();
+      for (const out of Object.values(bundle)) {
+        if (out.type !== 'chunk') continue;
+        for (const id of Object.keys(out.modules)) {
+          const norm = id.replace(/\\/g, '/');
+          if (norm.includes('/node_modules/@capacitor/') || norm.endsWith('/src/platform/native.ts')) {
+            leaked.add(`${out.fileName} <- ${id}`);
+          }
+        }
+      }
+      if (leaked.size > 0) {
+        throw new Error(
+          `Native app modules leaked into the ${target} build:\n  ${[...leaked].join('\n  ')}\n` +
+            'Capacitor may only be imported from src/platform/native.ts, and that file only through the ' +
+            '`#platform-native` alias.',
+        );
+      }
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), evmGuard(), moneroGuard()],
+  plugins: [react(), evmGuard(), moneroGuard(), nativeGuard()],
   resolve: {
     // Only with the flag: monero-ts's browser build still imports these Node
     // builtins by name (it calls `new http.Agent()` before axios, and reads
@@ -164,6 +202,13 @@ export default defineConfig({
         find: /^#worker-evm$/,
         replacement: resolve(rootDir, evmEnabled ? 'src/background/workerEvm.ts' : 'src/background/workerEvm.off.ts'),
       },
+      // The native platform layer (src/platform/native.ts, the only module that
+      // imports Capacitor). Every build that is not a native app gets the stub,
+      // so no Capacitor code reaches an extension package; nativeGuard() checks.
+      {
+        find: /^#platform-native$/,
+        replacement: resolve(rootDir, native ? 'src/platform/native.ts' : 'src/platform/native.off.ts'),
+      },
       ...(moneroEnabled
         ? [
             { find: /^assert$/, replacement: shim('assert.js') },
@@ -177,6 +222,10 @@ export default defineConfig({
   define: {
     __EVM_ENABLED__: JSON.stringify(evmEnabled),
     __MONERO_ENABLED__: JSON.stringify(moneroEnabled),
+    __NATIVE__: JSON.stringify(native),
+    // The version a native build shows (an extension reads its manifest instead,
+    // see getAppVersion in src/services/constants.ts).
+    __APP_VERSION__: JSON.stringify(pkgVersion),
     // monero-ts branches on NODE_ENV at module scope; a literal keeps the
     // dead branches out. Set only with the flag so a flagless build's defines
     // are exactly what they were.
@@ -201,7 +250,7 @@ export default defineConfig({
     // has loaded unpacked. See the comment above STORE_DIR in build.mjs.
     outDir: process.env.OUT_DIR || `dist/${target}`,
     emptyOutDir: true,
-    target: 'chrome110',
+    target: native ? 'safari16' : 'chrome110',
     assetsInlineLimit: 0,
     // The Monero page chunk (monero-ts's index plus its polyfills) is over the
     // default 500 kB advisory. It is a known, measured size (§6.1), not a
@@ -210,7 +259,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(rootDir, 'index.html'),
-        background: resolve(rootDir, 'src/background/index.ts'),
+        // A native app has no extension background worker (see NATIVE_TARGETS).
+        ...(native ? {} : { background: resolve(rootDir, 'src/background/index.ts') }),
       },
       output: {
         // The worker must sit at a stable root path; everything else keeps the

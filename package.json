@@ -12,6 +12,7 @@
     "build:edge": "node scripts/build.mjs --target=edge --evm --monero --package",
     "build:firefox": "node scripts/build.mjs --target=firefox --evm --monero --package",
     "build:evm": "node scripts/build.mjs --target=chrome --evm --monero",
+    "build:ios": "node scripts/build.mjs --target=ios --evm --monero",
     "preview": "vite preview --port 4173 --strictPort",
     "test": "vitest run",
     "lint": "eslint .",
@@ -30,6 +31,9 @@
     "check:dist": "node scripts/check-dist.mjs"
   },
   "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/preferences": "^9.0.2",
     "@fontsource-variable/inter": "^5.2.8",
     "@fontsource-variable/sora": "^5.3.0",
     "@noble/curves": "^1.9.7",
@@ -47,6 +51,7 @@
     "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@eslint/js": "^9.17.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",

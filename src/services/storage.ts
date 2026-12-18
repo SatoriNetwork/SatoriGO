@@ -1,7 +1,12 @@
 // Storage abstraction. React components never touch chrome.storage directly —
 // they go through stores/services which use this adapter. In the extension the
 // backing store is chrome.storage.local; in a plain browser tab (npm run dev /
-// preview) it falls back to localStorage, and to memory as a last resort.
+// preview) it falls back to localStorage, and to memory as a last resort. In
+// the native app (the iOS shell) it is NativeStorageAdapter: the vault in the
+// Keychain, everything else in UserDefaults.
+
+import { nativePlainStore, nativeSecureStore } from '#platform-native';
+import type { StringStore } from '../platform/types';
 
 export interface KeyValueStorage {
   get<T>(key: string): Promise<T | undefined>;
@@ -121,6 +126,81 @@ export class LocalStorageAdapter implements KeyValueStorage {
   }
 }
 
+/**
+ * The native app's storage (the iOS shell, `__NATIVE__` builds only).
+ *
+ * TWO BACKING STORES, split by the same SENSITIVE_KEYS rule as above:
+ *
+ *   the vault keys   -> `secure`, the iOS Keychain. Readable only while the
+ *                       phone is unlocked, never synced to iCloud and never
+ *                       restored onto another device. This matters most for a
+ *                       passwordless wallet, whose ciphertext protects nothing
+ *                       by itself: on the phone the Keychain is what does.
+ *   everything else  -> `plain`, UserDefaults: settings and caches, the same
+ *                       non-secret data chrome.storage.local holds beside the
+ *                       vault in the extension.
+ *
+ * Values cross as JSON strings, the same serialization boundary every other
+ * adapter has, so two readers can never share an object.
+ *
+ * A VAULT READ THAT FAILS REJECTS, it never answers "nothing stored": the
+ * caller would show onboarding over a wallet that is still on the phone, and a
+ * new wallet written there would replace it. That covers a Keychain error (the
+ * store rejects) and a stored value that does not parse (thrown here). A
+ * non-vault value that does not parse reads as absent, like LocalStorageAdapter:
+ * losing a cache is harmless.
+ *
+ * The two stores are constructor arguments so the adapter is tested against
+ * plain fakes; getStorage() passes the real ones from `#platform-native`.
+ */
+export class NativeStorageAdapter implements KeyValueStorage {
+  constructor(
+    private readonly secure: StringStore,
+    private readonly plain: StringStore,
+  ) {}
+
+  private storeFor(key: string): StringStore {
+    return SENSITIVE_KEYS.has(key) ? this.secure : this.plain;
+  }
+
+  async get<T>(key: string): Promise<T | undefined> {
+    const raw = await this.storeFor(key).get(NS + key);
+    if (raw === null || raw === undefined) return undefined;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      if (SENSITIVE_KEYS.has(key)) {
+        throw new Error(`The stored wallet data under "${key}" could not be read. Nothing was changed.`);
+      }
+      return undefined;
+    }
+  }
+
+  async set(key: string, value: unknown): Promise<void> {
+    await this.storeFor(key).set(NS + key, JSON.stringify(value));
+  }
+
+  async remove(key: string): Promise<void> {
+    await this.storeFor(key).remove(NS + key);
+  }
+
+  async keys(): Promise<string[]> {
+    const [plain, secure] = await Promise.all([this.plain.keys(), this.secure.keys()]);
+    const out = new Set<string>();
+    for (const k of [...plain, ...secure]) {
+      if (k.startsWith(NS)) out.add(k.slice(NS.length));
+    }
+    return [...out];
+  }
+
+  async clearNamespace(): Promise<void> {
+    for (const store of [this.plain, this.secure]) {
+      const ks = (await store.keys()).filter((k) => k.startsWith(NS));
+      for (const k of ks) await store.remove(k);
+    }
+  }
+}
+
 export class MemoryStorageAdapter implements KeyValueStorage {
   private map = new Map<string, unknown>();
 
@@ -164,7 +244,10 @@ let instance: KeyValueStorage | null = null;
 
 export function getStorage(): KeyValueStorage {
   if (!instance) {
-    if (hasChromeStorage()) instance = new ChromeStorageAdapter();
+    // The native app first: a web view has localStorage too, and the vault
+    // must never fall through to the in-memory overlay there.
+    if (__NATIVE__) instance = new NativeStorageAdapter(nativeSecureStore, nativePlainStore);
+    else if (hasChromeStorage()) instance = new ChromeStorageAdapter();
     else if (typeof localStorage !== 'undefined') instance = new LocalStorageAdapter();
     else instance = new MemoryStorageAdapter();
   }

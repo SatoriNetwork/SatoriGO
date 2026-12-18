@@ -4,7 +4,9 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
 export default tseslint.config(
-  { ignores: ['dist', 'release', 'node_modules', 'docs', 'coverage'] },
+  // platforms/ios is the Xcode project of the native app; its App/App/public is
+  // a generated copy of dist/ios, not source.
+  { ignores: ['dist', 'release', 'node_modules', 'docs', 'coverage', 'platforms/ios'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
