@@ -103,6 +103,7 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				5A70C00B2F0000000000A001 /* Store build is the company's */,
 			);
 			buildRules = (
 			);
@@ -168,6 +169,24 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5A70C00B2F0000000000A001 /* Store build is the company's */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Store build is the company's";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# An archive (what goes to TestFlight and the App Store) must be The Humble Mining Co's app:\n# team Q3L54T8FRP, id io.satorinet.go. Test builds for a phone may sign elsewhere; an archive may not.\nif [ \"$ACTION\" = \"install\" ]; then\n  if [ \"$DEVELOPMENT_TEAM\" != \"Q3L54T8FRP\" ] || [ \"$PRODUCT_BUNDLE_IDENTIFIER\" != \"io.satorinet.go\" ]; then\n    echo \"error: an archive must be signed by The Humble Mining Co (Q3L54T8FRP) as io.satorinet.go, not $DEVELOPMENT_TEAM as $PRODUCT_BUNDLE_IDENTIFIER\"\n    exit 1\n  fi\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		504EC3001FED79650016851F /* Sources */ = {

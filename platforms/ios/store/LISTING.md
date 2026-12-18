@@ -3,6 +3,10 @@
 Fields as App Store Connect asks for them. Pages they point at are drafted in
 `site/` (live since 2026-12-18 at satorigo.app/support/ and satorigo.app/privacy/, in `/opt/evm-gateway/landing/site` on the gateway; copy the files there again after an edit).
 
+## Who uploads it
+
+TestFlight and App Store builds are The Humble Mining Co's: team `Q3L54T8FRP`, bundle id `io.satorinet.go`, the values the Xcode project carries. Never Krishna's individual account (`LCSQS5Y6Y5`), which signs only the phone test builds as `com.krizhna.satorigo.dev`. The project enforces it: its "Store build is the company's" build step fails any archive signed otherwise.
+
 ## App information
 
 - Name: Satori GO
