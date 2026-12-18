@@ -4,6 +4,7 @@
 // unlock with a password: Face ID only supplies the password.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { launchSettled } from '../../components/LaunchMark';
 import {
   availableBiometry,
   biometryLabel,
@@ -46,6 +47,8 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
       return;
     }
     void (async () => {
+      // Not over the launch animation: the system prompt would cover the mark.
+      await launchSettled;
       const k = (await canUnlockWithBiometry(slot)) ? await availableBiometry() : null;
       if (!live) return;
       setKind(k);

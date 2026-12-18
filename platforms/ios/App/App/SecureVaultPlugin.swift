@@ -47,6 +47,11 @@ public class SecureVaultPlugin: CAPPlugin, CAPBridgedPlugin {
     /// The Face ID items (passwords), apart from the vault.
     private let biometricService = "io.satorinet.go.biometric"
 
+    /// True while our own Face ID prompt is up. The app goes inactive under a
+    /// system prompt, and WalletViewController must not cover the wallet for
+    /// that: the user would see the prompt on a black screen.
+    static var promptShowing = false
+
     private func baseQuery(_ key: String? = nil, service: String? = nil) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -183,7 +188,9 @@ public class SecureVaultPlugin: CAPPlugin, CAPBridgedPlugin {
         // against the item's own biometry rule.
         let context = LAContext()
         context.localizedFallbackTitle = ""
+        SecureVaultPlugin.promptShowing = true
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { approved, error in
+            DispatchQueue.main.async { SecureVaultPlugin.promptShowing = false }
             guard approved else {
                 switch (error as? LAError)?.code {
                 case .userCancel?, .appCancel?, .systemCancel?, .userFallback?:

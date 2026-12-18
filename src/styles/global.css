@@ -3134,3 +3134,95 @@ details.disclosure[open] .disclosure-chev { transform: rotate(90deg); }
 .swap-status-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 11.5px; color: var(--text-dim); line-height: 1.4; }
 .swap-status-text strong { font-size: 12.5px; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .swap-status .swap-link { flex: none; font-size: 12px; text-decoration: none; }
+
+/* ── Launch animation of the iOS app (components/LaunchMark.tsx) ───────────
+   The neuron's unlocking screen (satori-lite web/templates/login.html), same
+   timings: the circle is brushed in one stroke, the figure arrives, a light
+   rises behind it, and a ring lets go. Always dark, to follow the dark launch
+   image without a flash. */
+.launch-screen {
+  --mark: clamp(176px, 46vmin, 260px);
+  --glow: #5a5aff;
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: grid;
+  place-items: center;
+  padding-bottom: 6vh;
+  overflow: hidden;
+  background: radial-gradient(80% 62% at 50% 44%, color-mix(in oklab, var(--glow) 17%, #0d0d0d) 0%, #0d0d0d 60%, #080808 100%);
+  /* No fade in: it would show the app booting behind it for a moment. */
+  transition: opacity 0.38s ease;
+}
+.launch-screen.is-leaving { opacity: 0; pointer-events: none; }
+@keyframes launch-in { from { opacity: 0; } to { opacity: 1; } }
+.launch-mark { position: relative; width: var(--mark); height: var(--mark); }
+.launch-nimbus {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 92%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side,
+    color-mix(in oklab, var(--glow) 62%, #fff) 0%,
+    color-mix(in oklab, var(--glow) 62%, transparent) 26%,
+    color-mix(in oklab, var(--glow) 20%, transparent) 58%,
+    transparent 100%);
+  opacity: 0;
+  animation: launch-nimbus-rise 1.1s ease-out 1.05s both, launch-nimbus-breathe 5.2s ease-in-out 2.15s infinite;
+}
+.launch-screen .enso {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 calc(var(--mark) * 0.06) color-mix(in oklab, var(--glow) 38%, transparent));
+}
+.launch-screen .enso-bristle {
+  stroke-dasharray: 101 100; /* of a length of 100: one turn, and no seam */
+  stroke-dashoffset: 101;
+  animation-name: launch-brush;
+  animation-timing-function: cubic-bezier(.5, 0, .14, 1);
+  animation-fill-mode: both;
+}
+.launch-screen .enso-settle { opacity: 0; animation: launch-in 0.35s ease-out 1.5s both; }
+.launch-screen .enso-figure {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 50% 56%;
+  animation: launch-figure 0.85s cubic-bezier(.2, .7, .2, 1) 0.85s both;
+}
+.launch-ripple {
+  /* The neuron's ring: radius 44.4 of 164 over a box 164% of the mark. */
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 88.8%;
+  height: 88.8%;
+  margin: -44.4% 0 0 -44.4%;
+  border: 1px solid color-mix(in oklab, var(--glow) 55%, #fff);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  animation: launch-ripple 5.2s cubic-bezier(.2, .6, .3, 1) 1.5s infinite;
+}
+.launch-ripple + .launch-ripple { animation-delay: 4.1s; }
+@keyframes launch-brush { to { stroke-dashoffset: 0; } }
+@keyframes launch-figure { from { opacity: 0; transform: scale(0.965); } to { opacity: 1; transform: scale(1); } }
+@keyframes launch-nimbus-rise { from { opacity: 0; scale: 0.7; } to { opacity: 0.62; scale: 1; } }
+@keyframes launch-nimbus-breathe { 0%, 100% { opacity: 0.62; scale: 1; } 50% { opacity: 0.95; scale: 1.12; } }
+@keyframes launch-ripple {
+  0% { opacity: 0; transform: scale(1); }
+  12% { opacity: 0.55; }
+  70%, 100% { opacity: 0; transform: scale(1.5); }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Nothing is drawn and nothing travels: the mark stands, lit. */
+  .launch-screen, .launch-nimbus, .launch-screen .enso-bristle, .launch-screen .enso-settle,
+  .launch-screen .enso-figure, .launch-ripple { animation: none; }
+  .launch-screen .enso-bristle { stroke-dashoffset: 0; }
+  .launch-screen .enso-settle, .launch-screen .enso-figure { opacity: 1; }
+  .launch-nimbus { opacity: 0.62; }
+}

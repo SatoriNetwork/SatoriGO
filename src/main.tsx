@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/fonts.css'; // bundled Inter + Sora (latin + latin-ext only), see the file
 import { App } from './App';
+import { LaunchMark, markLaunchSettled } from './components/LaunchMark';
 import { isDetachedWindow } from './services/detachWindow';
 import { isSidePanelWindow } from './services/sidePanel';
 import './styles/global.css';
@@ -39,8 +40,14 @@ if (__NATIVE__ || nativePreview !== null) {
   document.addEventListener('touchstart', () => {}, { passive: true });
 }
 
+// The app opens on the Satori mark being brushed (LaunchMark.tsx); the
+// extension opens straight on the wallet.
+const showLaunch = __NATIVE__ || nativePreview !== null;
+if (!showLaunch) markLaunchSettled();
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
+    {showLaunch && <LaunchMark />}
   </React.StrictMode>,
 );

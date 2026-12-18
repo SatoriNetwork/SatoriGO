@@ -24,6 +24,9 @@ class WalletViewController: CAPBridgeViewController {
     }
 
     @objc private func coverWallet() {
+        // Our own Face ID prompt makes the app inactive too; the wallet stays
+        // visible behind it (the prompt is the system's, over our lock screen).
+        if SecureVaultPlugin.promptShowing { return }
         privacyCover.frame = view.bounds
         view.addSubview(privacyCover)
     }
