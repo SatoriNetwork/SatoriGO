@@ -54,3 +54,10 @@ export type NativeScanQr = () => Promise<string | null>;
 
 /** A short tap of the phone's haptic engine. */
 export type NativeHaptic = (kind: 'tap' | 'success' | 'error') => void;
+
+/** The launch animation of the app (LaunchView.swift): `ready` says the first
+ *  screen is drawn, so it may leave; `settled` resolves once it is gone. */
+export interface NativeLaunch {
+  ready(): void;
+  settled(): Promise<void>;
+}

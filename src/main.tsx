@@ -2,7 +2,8 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/fonts.css'; // bundled Inter + Sora (latin + latin-ext only), see the file
 import { App } from './App';
-import { LaunchMark, markLaunchSettled } from './components/LaunchMark';
+import { nativeLaunch } from '#platform-native';
+import { useLiveStore } from './store/liveStore';
 import { isDetachedWindow } from './services/detachWindow';
 import { isSidePanelWindow } from './services/sidePanel';
 import './styles/global.css';
@@ -40,14 +41,22 @@ if (__NATIVE__ || nativePreview !== null) {
   document.addEventListener('touchstart', () => {}, { passive: true });
 }
 
-// The app opens on the Satori mark being brushed (LaunchMark.tsx); the
-// extension opens straight on the wallet.
-const showLaunch = __NATIVE__ || nativePreview !== null;
-if (!showLaunch) markLaunchSettled();
+// The app opens on the Satori mark being brushed, drawn natively
+// (LaunchView.swift); it leaves once the wallet has drawn its first screen.
+if (__NATIVE__) {
+  const drawn = () => requestAnimationFrame(() => requestAnimationFrame(() => nativeLaunch.ready()));
+  if (useLiveStore.getState().phase !== 'boot') drawn();
+  else {
+    const stop = useLiveStore.subscribe((s) => {
+      if (s.phase === 'boot') return;
+      stop();
+      drawn();
+    });
+  }
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
-    {showLaunch && <LaunchMark />}
   </React.StrictMode>,
 );

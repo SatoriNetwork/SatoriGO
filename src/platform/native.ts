@@ -17,6 +17,7 @@ import type {
   NativeClipboard,
   NativeGetJson,
   NativeHaptic,
+  NativeLaunch,
   NativeScanQr,
   NativeShareFile,
   StringStore,
@@ -149,4 +150,11 @@ export const nativeHaptic: NativeHaptic = (kind) => {
       ? Haptics.impact({ style: ImpactStyle.Light })
       : Haptics.notification({ type: kind === 'success' ? NotificationType.Success : NotificationType.Error });
   done.catch(() => undefined);
+};
+
+/** platforms/ios/App/App/LaunchView.swift. Neither call may fail the page. */
+const Launch = registerPlugin<{ ready(): Promise<void>; settled(): Promise<void> }>('Launch');
+export const nativeLaunch: NativeLaunch = {
+  ready: () => void Launch.ready().catch(() => undefined),
+  settled: () => Launch.settled().catch(() => undefined),
 };

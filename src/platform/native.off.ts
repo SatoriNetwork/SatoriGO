@@ -13,6 +13,7 @@ import type {
   NativeClipboard,
   NativeGetJson,
   NativeHaptic,
+  NativeLaunch,
   NativeScanQr,
   NativeShareFile,
   StringStore,
@@ -43,3 +44,5 @@ export const nativeShareFile: NativeShareFile = async () => absent();
 export const nativeClipboard: NativeClipboard = { copy: async () => absent(), clear: async () => absent() };
 export const nativeScanQr: NativeScanQr = async () => absent();
 export const nativeHaptic: NativeHaptic = () => absent();
+/** Outside the app there is no launch animation to wait for. */
+export const nativeLaunch: NativeLaunch = { ready: () => undefined, settled: async () => undefined };

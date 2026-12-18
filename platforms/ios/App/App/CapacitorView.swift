@@ -15,6 +15,12 @@ class WalletViewController: CAPBridgeViewController {
     }()
 
     override func capacitorDidLoad() {
+        // The launch animation, over the web view from the first frame.
+        let launch = LaunchView(frame: view.bounds)
+        view.addSubview(launch)
+        let launchPlugin = LaunchPlugin()
+        launchPlugin.launchView = launch
+        bridge?.registerPluginInstance(launchPlugin)
         bridge?.registerPluginInstance(SecureVaultPlugin())
         bridge?.registerPluginInstance(FileSharePlugin())
         bridge?.registerPluginInstance(ClipboardPlugin())

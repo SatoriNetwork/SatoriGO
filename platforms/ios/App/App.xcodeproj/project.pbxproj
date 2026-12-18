@@ -20,6 +20,7 @@
 		5A70C0022F0000000000A001 /* SecureVaultPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A70C0012F0000000000A001 /* SecureVaultPlugin.swift */; };
 		5A70C0042F0000000000A001 /* FileSharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A70C0032F0000000000A001 /* FileSharePlugin.swift */; };
 		5A70C0062F0000000000A001 /* ClipboardPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A70C0052F0000000000A001 /* ClipboardPlugin.swift */; };
+		5A70C00A2F0000000000A001 /* LaunchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A70C0092F0000000000A001 /* LaunchView.swift */; };
 		5A70C0082F0000000000A001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5A70C0072F0000000000A001 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
@@ -38,6 +39,7 @@
 		5A70C0012F0000000000A001 /* SecureVaultPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureVaultPlugin.swift; sourceTree = "<group>"; };
 		5A70C0032F0000000000A001 /* FileSharePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSharePlugin.swift; sourceTree = "<group>"; };
 		5A70C0052F0000000000A001 /* ClipboardPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardPlugin.swift; sourceTree = "<group>"; };
+		5A70C0092F0000000000A001 /* LaunchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchView.swift; sourceTree = "<group>"; };
 		5A70C0072F0000000000A001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -80,6 +82,7 @@
 				5A70C0012F0000000000A001 /* SecureVaultPlugin.swift */,
 				5A70C0032F0000000000A001 /* FileSharePlugin.swift */,
 				5A70C0052F0000000000A001 /* ClipboardPlugin.swift */,
+				5A70C0092F0000000000A001 /* LaunchView.swift */,
 				5A70C0072F0000000000A001 /* PrivacyInfo.xcprivacy */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -178,6 +181,7 @@
 				5A70C0022F0000000000A001 /* SecureVaultPlugin.swift in Sources */,
 				5A70C0042F0000000000A001 /* FileSharePlugin.swift in Sources */,
 				5A70C0062F0000000000A001 /* ClipboardPlugin.swift in Sources */,
+				5A70C00A2F0000000000A001 /* LaunchView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
