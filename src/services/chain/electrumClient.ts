@@ -104,6 +104,10 @@ export class WssElectrumClient implements ElectrumClient {
   private poolChainId: string | undefined;
 
   private ws: WebSocket | null = null;
+  /** When the server was last heard from (the socket opened or a message
+   *  arrived). A socket can stay OPEN to the page after the far end is gone,
+   *  e.g. once a phone has slept: then nothing is heard at all. */
+  private lastHeardAt = 0;
   private url: string | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, PendingRequest>();
@@ -219,6 +223,7 @@ export class WssElectrumClient implements ElectrumClient {
       };
 
       ws.onopen = () => {
+        this.lastHeardAt = Date.now();
         // Perform the handshake. Only after it resolves do we consider the
         // connection usable.
         this.handshake()
@@ -276,6 +281,13 @@ export class WssElectrumClient implements ElectrumClient {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);
         reject(new Error(`request timeout after ${this.requestTimeoutMs}ms (${method})`));
+        // Nothing at all heard from the server for the whole wait: the socket
+        // only looks open. Drop it, so the next request (which connects first)
+        // opens a new one instead of timing out on this one forever.
+        if (this.ws === ws && Date.now() - this.lastHeardAt >= this.requestTimeoutMs) {
+          this.rejectAllPending(new Error('Electrum connection lost (no reply from the server)'));
+          this.teardownSocket();
+        }
       }, this.requestTimeoutMs);
 
       this.pending.set(id, {
@@ -296,6 +308,7 @@ export class WssElectrumClient implements ElectrumClient {
   }
 
   private onMessage(ev: MessageEvent): void {
+    this.lastHeardAt = Date.now();
     const raw = typeof ev.data === 'string' ? ev.data : String(ev.data);
     // A single message may hold multiple newline-delimited JSON objects.
     for (const line of raw.split('\n')) {

@@ -261,6 +261,25 @@ body {
 :root[data-native][data-keyboard] .app-frame,
 :root[data-native][data-keyboard] .app-frame:not(:has(.bottom-nav)) { padding-bottom: var(--keyboard); }
 :root[data-native][data-keyboard] .bottom-nav { display: none; }
+/* Pull to refresh on Home (screens/live/usePullToRefresh.ts): a round chip
+   under the header that follows the finger and spins while it refreshes. */
+.pull-refresh {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--safe-top, 0px) + 44px);
+  z-index: 40;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s cubic-bezier(.2,.7,.3,1), opacity 0.2s ease;
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: reduce) {
   :root[data-native] .app-frame { transition: none; }
 }

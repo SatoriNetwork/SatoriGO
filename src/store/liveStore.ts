@@ -2515,6 +2515,11 @@ interface LiveState {
   revealMnemonic(password: string): Promise<string | null>;
   revealPrivateKey(password: string): Promise<string | null>;
   refresh(opts?: { silent?: boolean }): Promise<void>;
+  /** Start the network side afresh, then refresh: the app was just resumed
+   *  (a phone wakes it after any length of sleep) or the user pulled to
+   *  refresh. Whatever was in flight before may never report back, and an
+   *  Electrum socket that slept with the phone is dead. */
+  wake(): Promise<void>;
   /**
    * Fetch ONE page of Activity older than what is already listed, and append
    * it (see `olderHistory`). One request per call, never two at once: the
@@ -2683,6 +2688,11 @@ let autoRefreshTimer: ReturnType<typeof setInterval> | null = null;
  *  for it instead of spawning a second worker for the same wallet. */
 let moneroOpening: Promise<void> | null = null;
 let silentRefreshInFlight = false;
+/** When the quiet refresh in flight began. One that started before a phone
+ *  slept may never report back; past SILENT_REFRESH_STALE_MS the next tick
+ *  stops waiting for it, so the poll can never stop for good. */
+let silentRefreshSince = 0;
+const SILENT_REFRESH_STALE_MS = 60_000;
 
 // The FULL background tx classification currently running (identified by the
 // run OBJECT, not just its address). Both auto-refresh ticks and manual
@@ -5350,20 +5360,31 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // nobody looking: skip the tick rather than spend metered provider calls
       // and public-node goodwill on a screen no one sees. The next visible tick
       // refreshes as usual.
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      // Not in the app: iOS pauses the whole page in the background, so a tick
+      // only ever runs on screen, and a web view that still says "hidden"
+      // after the phone wakes must not stop the poll for good.
+      if (!__NATIVE__ && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       // Piggyback the price refresh on the poll tick (self-throttled to 60s).
       void get().loadPrices();
       // Notifications ride the same tick (self-throttled to NOTIF_REFRESH_MS,
       // and a no-op on a build with no gateway).
       void get().loadNotifications();
-      if (silentRefreshInFlight) return; // don't overlap slow polls
+      // Don't overlap slow polls, but don't wait forever on one that slept.
+      if (silentRefreshInFlight && Date.now() - silentRefreshSince < SILENT_REFRESH_STALE_MS) return;
       silentRefreshInFlight = true;
+      silentRefreshSince = Date.now();
       void get()
         .refresh({ silent: true })
         .finally(() => {
           silentRefreshInFlight = false;
         });
     }, AUTO_REFRESH_MS);
+  },
+
+  async wake() {
+    silentRefreshInFlight = false;
+    svc.reconnect();
+    await get().refresh({ silent: true });
   },
 
   stopAutoRefresh() {

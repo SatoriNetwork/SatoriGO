@@ -68,6 +68,11 @@ class WalletViewController: CAPBridgeViewController {
 
     @objc private func uncoverWallet() {
         privacyCover.removeFromSuperview()
+        // Tell the page the app is active again. A web view's own visibility
+        // state can stay "hidden" after the phone sleeps, so the page does not
+        // rely on it: on this it locks if the idle time passed, drops stale
+        // connections and refreshes (LiveApp.tsx).
+        webView?.evaluateJavaScript("window.dispatchEvent(new Event('satori-resume'))")
     }
 }
 

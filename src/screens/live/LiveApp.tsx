@@ -142,12 +142,20 @@ export function LiveApp() {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') kick();
     };
     const onFocus = () => kick();
+    // The app: iOS says it is active again (CapacitorView.swift), which does
+    // not depend on the web view's own visibility state. Start the network
+    // afresh after the sleep, then read.
+    const onResume = () => {
+      lastKick = Date.now();
+      void useLiveStore.getState().wake();
+    };
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisible);
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', onFocus);
+      if (__NATIVE__) window.addEventListener('satori-resume', onResume);
     }
 
     return () => {
@@ -157,6 +165,7 @@ export function LiveApp() {
       }
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', onFocus);
+        window.removeEventListener('satori-resume', onResume);
       }
     };
   }, [phase, refresh, startAutoRefresh, stopAutoRefresh]);
@@ -187,6 +196,15 @@ export function LiveApp() {
     const touch = () => {
       lastActivity = Date.now();
     };
+    // In the app iOS also says when it is active again (satori-resume), which
+    // does not depend on the web view's own visibility state.
+    const onResume = () => {
+      if (Date.now() - lastActivity >= idleMs) {
+        lock();
+        return;
+      }
+      touch();
+    };
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
       // A phone suspends this page in the background, so the timer below never
@@ -202,6 +220,7 @@ export function LiveApp() {
     document.addEventListener('pointerdown', touch);
     document.addEventListener('keydown', touch);
     document.addEventListener('visibilitychange', onVisible);
+    if (__NATIVE__) window.addEventListener('satori-resume', onResume);
     const interval = setInterval(() => {
       // Hold the auto-lock while the wallet runs its FIRST full sync: that sync is
       // watch-only, and locking mid-sync clears address/txs and discards in-flight
@@ -220,6 +239,7 @@ export function LiveApp() {
       document.removeEventListener('pointerdown', touch);
       document.removeEventListener('keydown', touch);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('satori-resume', onResume);
       clearInterval(interval);
     };
   }, [phase, appUnlocked, activePasswordless, autoLockMinutes, lock]);
