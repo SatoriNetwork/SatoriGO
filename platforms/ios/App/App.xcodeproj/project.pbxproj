@@ -18,6 +18,8 @@
 		9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E846302683BC004C1ED7 /* CapacitorView.swift */; };
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 		5A70C0022F0000000000A001 /* SecureVaultPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A70C0012F0000000000A001 /* SecureVaultPlugin.swift */; };
+		5A70C0042F0000000000A001 /* FileSharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A70C0032F0000000000A001 /* FileSharePlugin.swift */; };
+		5A70C0062F0000000000A001 /* ClipboardPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A70C0052F0000000000A001 /* ClipboardPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,6 +35,8 @@
 		9575E846302683BC004C1ED7 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapacitorView.swift; sourceTree = "<group>"; };
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		5A70C0012F0000000000A001 /* SecureVaultPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureVaultPlugin.swift; sourceTree = "<group>"; };
+		5A70C0032F0000000000A001 /* FileSharePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSharePlugin.swift; sourceTree = "<group>"; };
+		5A70C0052F0000000000A001 /* ClipboardPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -72,6 +76,8 @@
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
 				5A70C0012F0000000000A001 /* SecureVaultPlugin.swift */,
+				5A70C0032F0000000000A001 /* FileSharePlugin.swift */,
+				5A70C0052F0000000000A001 /* ClipboardPlugin.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -166,6 +172,8 @@
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				5A70C0022F0000000000A001 /* SecureVaultPlugin.swift in Sources */,
+				5A70C0042F0000000000A001 /* FileSharePlugin.swift in Sources */,
+				5A70C0062F0000000000A001 /* ClipboardPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

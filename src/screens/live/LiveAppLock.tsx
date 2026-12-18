@@ -19,6 +19,7 @@
 
 import { getAppVersion } from '../../services/constants';
 import { useState, useCallback } from 'react';
+import { nativeHaptic } from '#platform-native';
 import { Button } from '../../components/Button';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
@@ -59,6 +60,7 @@ export function LiveAppLock() {
   const [markArrived, setMarkArrived] = useState(false);
 
   const triggerShake = useCallback(() => {
+    if (__NATIVE__) nativeHaptic('error');
     setShake(true);
     setTimeout(() => setShake(false), 500);
   }, []);

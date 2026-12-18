@@ -20,6 +20,8 @@ import { UntrustedTokenBanner } from '../../components/UntrustedTokenBadge';
 import { RecipientRiskBanners } from '../../components/RecipientRiskBanners';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { ScanQrButton } from './ScanQrButton';
+import { useSuccessHaptic } from './useSuccessHaptic';
 import { TextField, PasswordField } from '../../components/TextField';
 import { useLiveStore, activeEvmChain, walletsOnChain } from '../../store/liveStore';
 import { assessRecipient } from '../../services/recipientRisk';
@@ -120,6 +122,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
   const confirmStarted = useRef(false);
   const [confirmError, setConfirmError] = useState('');
   const [successResult, setSuccessResult] = useState<{ txid: string; explorerUrl: string } | null>(null);
+  useSuccessHaptic(successResult !== null);
 
   // The plan under review is store state, never local: leaving without an
   // explicit clear (e.g. navigating away) must not leave a stale plan armed.
@@ -628,6 +631,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
               value={to}
               onChange={(e) => setTo(e.target.value)}
               testId="live-send-to"
+              suffixEl={<ScanQrButton onScan={setTo} onError={setFieldError} testId="live-send-scan" />}
             />
 
             {/* Quick-pick your OWN accounts, saved contacts and "Save to address

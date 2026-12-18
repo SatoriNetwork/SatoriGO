@@ -1,6 +1,7 @@
 import { getAppVersion } from '../../services/constants';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { nativeHaptic } from '#platform-native';
 import { Button } from '../../components/Button';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
@@ -162,6 +163,7 @@ export function LiveLock(_props: LiveLockProps) {
   };
 
   const triggerShake = useCallback(() => {
+    if (__NATIVE__) nativeHaptic('error');
     setShake(true);
     setTimeout(() => setShake(false), 500);
   }, []);

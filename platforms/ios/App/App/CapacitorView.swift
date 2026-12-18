@@ -16,6 +16,8 @@ class WalletViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(SecureVaultPlugin())
+        bridge?.registerPluginInstance(FileSharePlugin())
+        bridge?.registerPluginInstance(ClipboardPlugin())
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(coverWallet), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(uncoverWallet), name: UIApplication.didBecomeActiveNotification, object: nil)

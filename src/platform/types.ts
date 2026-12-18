@@ -37,3 +37,20 @@ export interface BiometricStore {
   removeAll(): Promise<void>;
 }
 
+/** Hands a text file to the phone's share sheet (FileSharePlugin.swift).
+ *  Answers true when the user saved or sent it, false when they closed the sheet. */
+export type NativeShareFile = (fileName: string, text: string) => Promise<boolean>;
+
+/** The phone's clipboard (ClipboardPlugin.swift). A copy with `clearAfterSeconds`
+ *  above 0 is cleared by iOS itself then, and stays on this device. */
+export interface NativeClipboard {
+  copy(text: string, clearAfterSeconds: number): Promise<void>;
+  clear(): Promise<void>;
+}
+
+/** The camera QR scanner. Answers the code's text, or null when the user closed
+ *  the scanner. Rejects with `cameraDenied` true when camera access is off. */
+export type NativeScanQr = () => Promise<string | null>;
+
+/** A short tap of the phone's haptic engine. */
+export type NativeHaptic = (kind: 'tap' | 'success' | 'error') => void;

@@ -10,7 +10,17 @@
 
 import { CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
-import type { BiometricStore, BiometryKind, NativeGetJson, StringStore } from './types';
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
+import type {
+  BiometricStore,
+  BiometryKind,
+  NativeClipboard,
+  NativeGetJson,
+  NativeHaptic,
+  NativeScanQr,
+  NativeShareFile,
+  StringStore,
+} from './types';
 
 /** platforms/ios/App/App/SecureVaultPlugin.swift: generic-password items in
  *  the iOS Keychain, readable only while the device is unlocked and never
@@ -74,4 +84,69 @@ export const nativeBiometric: BiometricStore = {
     return res.value !== null ? { value: res.value } : { value: null, outcome: res.outcome ?? 'gone' };
   },
   removeAll: () => SecureVault.removeAllBiometric(),
+};
+
+/** platforms/ios/App/App/FileSharePlugin.swift: a web view cannot download. */
+const FileShare = registerPlugin<{ share(options: { fileName: string; text: string }): Promise<{ completed: boolean }> }>('FileShare');
+
+export const nativeShareFile: NativeShareFile = async (fileName, text) => (await FileShare.share({ fileName, text })).completed;
+
+const WalletClipboard = registerPlugin<{
+  copy(options: { text: string; clearAfterSeconds: number }): Promise<void>;
+  clear(): Promise<void>;
+}>('WalletClipboard');
+
+export const nativeClipboard: NativeClipboard = {
+  copy: (text, clearAfterSeconds) => WalletClipboard.copy({ text, clearAfterSeconds }),
+  clear: () => WalletClipboard.clear(),
+};
+
+/** @capacitor/barcode-scanner's native side, registered here by name rather
+ *  than through its JS wrapper, which would bring a web QR library (html5-qrcode)
+ *  into the app for nothing. The arguments are the ones its Swift side requires
+ *  (OSBARCScanParameters): hint 0 is QR code, camera 1 the back one,
+ *  orientation 1 portrait. */
+const BarcodeScanner = registerPlugin<{
+  scanBarcode(options: {
+    hint: number;
+    scanInstructions: string;
+    scanButton: boolean;
+    scanText: string;
+    cameraDirection: number;
+    scanOrientation: number;
+  }): Promise<{ ScanResult: string }>;
+}>('CapacitorBarcodeScanner');
+
+export const nativeScanQr: NativeScanQr = async () => {
+  try {
+    const res = await BarcodeScanner.scanBarcode({
+      hint: 0,
+      scanInstructions: 'Point the camera at the QR code of an address',
+      scanButton: false,
+      scanText: ' ',
+      cameraDirection: 1,
+      scanOrientation: 1,
+    });
+    return res.ScanResult;
+  } catch (err) {
+    const code = (err as { code?: string }).code ?? '';
+    if (code.endsWith('0006')) return null; // closed by the user
+    const cameraDenied = code.endsWith('0007');
+    throw Object.assign(
+      new Error(
+        cameraDenied
+          ? 'Camera access is off for Satori GO. Turn it on in Settings, Satori GO, Camera.'
+          : 'The scanner could not read a code. Try again, or paste the address.',
+      ),
+      { cameraDenied },
+    );
+  }
+};
+
+export const nativeHaptic: NativeHaptic = (kind) => {
+  const done =
+    kind === 'tap'
+      ? Haptics.impact({ style: ImpactStyle.Light })
+      : Haptics.notification({ type: kind === 'success' ? NotificationType.Success : NotificationType.Error });
+  done.catch(() => undefined);
 };

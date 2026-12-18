@@ -31,7 +31,9 @@
     "check:dist": "node scripts/check-dist.mjs"
   },
   "dependencies": {
+    "@capacitor/barcode-scanner": "^4.0.1",
     "@capacitor/core": "^9.2.0",
+    "@capacitor/haptics": "^9.0.0",
     "@capacitor/ios": "^9.2.0",
     "@capacitor/keyboard": "^9.0.0",
     "@capacitor/preferences": "^9.0.2",

@@ -38,6 +38,7 @@ import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { Toggle } from '../../components/Toggle';
+import { saveTextFile } from '../../services/saveFile';
 import {
   availableBiometry,
   biometricUnlockEnabled,
@@ -278,19 +279,10 @@ export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: strin
 function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nativeTicker: string): void {
   if (typeof document === 'undefined') return; // guard for jsdom / non-DOM env
   const csv = buildTransactionsCsv(txs, nativeTicker);
-  try {
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = csvFileNameFor(chainName);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  } catch {
-    // ignore — download unavailable (object URLs not supported here)
-  }
+  // A download in the extension, the share sheet in the iOS app (saveFile.ts).
+  saveTextFile(csvFileNameFor(chainName), csv, 'text/csv;charset=utf-8').catch(() => {
+    // ignore: saving unavailable here (no object URLs, or no share sheet)
+  });
 }
 
 /** Short type label for a wallet-kind badge (walletKindTag's long form: a

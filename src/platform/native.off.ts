@@ -8,7 +8,15 @@
 // empty ones, because "the vault store is empty" is a meaningful answer that
 // this stub has no business giving.
 
-import type { BiometricStore, NativeGetJson, StringStore } from './types';
+import type {
+  BiometricStore,
+  NativeClipboard,
+  NativeGetJson,
+  NativeHaptic,
+  NativeScanQr,
+  NativeShareFile,
+  StringStore,
+} from './types';
 
 function absent(): never {
   throw new Error('The native platform layer is not part of this build.');
@@ -31,3 +39,7 @@ export const nativeBiometric: BiometricStore = {
   read: async () => absent(),
   removeAll: async () => absent(),
 };
+export const nativeShareFile: NativeShareFile = async () => absent();
+export const nativeClipboard: NativeClipboard = { copy: async () => absent(), clear: async () => absent() };
+export const nativeScanQr: NativeScanQr = async () => absent();
+export const nativeHaptic: NativeHaptic = () => absent();

@@ -21,6 +21,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { ScanQrButton } from './ScanQrButton';
+import { useSuccessHaptic } from './useSuccessHaptic';
 import { TextField, PasswordField } from '../../components/TextField';
 import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, walletsOnChain } from '../../store/liveStore';
@@ -114,6 +116,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
   const chainContacts = addressBook.filter((c) => isValidZcashRecipient(c.address));
 
   const [step, setStep] = useState<SendStep>('form');
+  useSuccessHaptic(step === 'success');
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const [sweep, setSweep] = useState(false);
@@ -526,6 +529,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
               value={to}
               onChange={(e) => setTo(e.target.value)}
               testId="live-zec-send-to"
+              suffixEl={<ScanQrButton onScan={fillRecipient} onError={setFieldError} testId="live-zec-send-scan" />}
             />
 
             <MyWalletsPicker wallets={myWallets} current={trimmedTo} onPick={fillRecipient} testIdPrefix="live-zec-send" />
