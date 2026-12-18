@@ -40,6 +40,9 @@ Scan a QR code or pick from your address book. See the network fee before you co
 Satori rewards
 If you run a Satori Neuron, see the rewards it earned on Base and claim them into your wallet.
 
+Staking
+Stake on the networks that support it, straight from your wallet. Your coins stay under your own keys.
+
 Built for safety
 Face ID unlock, automatic lock, the wallet hidden in the app switcher, copied secrets cleared after 30 seconds, and an encrypted backup file you keep where you choose.
 
@@ -50,15 +53,17 @@ Satori GO is also available as a browser extension for Chrome, Edge and Firefox.
 
 ## Keywords (100 max)
 
-wallet,crypto,base,evrmore,satori,bitcoin,ethereum,self custody,keychain,neuron,rewards,monero
+base,evrmore,bitcoin,ethereum,monero,ravencoin,litecoin,dogecoin,self custody,neuron,rewards,staking
 
 ## App privacy (the nutrition label)
 
-Data collection: "No, we do not collect data from this app." (The gateway sees addresses and IP addresses only to answer the request and keeps no user records; Apple's definition of collection is data stored or used beyond servicing the request. Confirm this with whoever runs the gateway's logs before answering.)
+Data collection: "No, we do not collect data from this app."
+
+Checked on the gateway 2026-12-18 (read only): in six hours of its logs (42,318 lines) no wallet address appears, IP addresses are written only as short hashes, the logs are capped by size and rotate away, and the proxy in front keeps no request log. The gateway answers each request and keeps no user record, which is outside Apple's definition of collection. Check again if the gateway's logging changes.
 
 ## Export compliance
 
-Not answered here: the owner decides. The app uses encryption for its own wallet storage (AES 256 GCM) and HTTPS. `ITSAppUsesNonExemptEncryption` is not set in Info.plist, so App Store Connect asks on every build until it is.
+Answered for build 1 (2026-12-18): "None of the algorithms mentioned above". Every encryption the app does goes through iOS: the vault, app key, backups and Monero cache use AES GCM through the web view's `crypto.subtle`, and the network is HTTPS and WSS. Signing, hashing and scrypt are not encryption for this question. `ITSAppUsesNonExemptEncryption` is `false` in Info.plist since commit dedd544, so later builds are not asked.
 
 ## Notes for the reviewer
 
@@ -72,6 +77,7 @@ What it does not do:
 - No exchange or swap: the app cannot trade one asset for another.
 - No accounts: there is no login and no server holding user funds.
 - "Claim" moves rewards the user's own node earned. It is not a purchase, a mint or an airdrop for sale.
+- Staking is done by the user's own wallet on chain (Satori pools on Evrmore, network staking on Epix). The app never holds or pools user funds, and pays no yield of its own.
 
 How to test: tap "Create new wallet", choose a password, and follow the backup steps. Receive shows an address and QR code. Funds are not needed to review the screens. To see a wallet with history, use "Import wallet" with the test phrase we provide in the App Review Information field (not in this note).
 
