@@ -17,6 +17,7 @@
 // an extension context with `satorinet.io` in host_permissions (already granted for
 // the price feed). Every field is independent: one endpoint failing must not blank the
 // whole screen, so each is fetched separately and missing values stay `null`.
+import { nativeGetJson } from '#platform-native';
 import { getStorage } from './storage';
 
 const BASE = 'https://satorinet.io';
@@ -57,6 +58,13 @@ interface CachedStats {
 }
 
 async function getJson(url: string): Promise<unknown> {
+  // satorinet.io sends no CORS headers: the extension gets through on its
+  // host permission, the app through native HTTP.
+  if (__NATIVE__) {
+    const res = await nativeGetJson(url, REQUEST_TIMEOUT_MS);
+    if (res.status < 200 || res.status > 299) throw new Error(`http-${res.status}`);
+    return res.data;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {

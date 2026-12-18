@@ -16,3 +16,8 @@ export interface StringStore {
   remove(key: string): Promise<void>;
   keys(): Promise<string[]>;
 }
+
+/** A GET answered by the phone's own HTTP stack, outside the web view, so the
+ *  host's CORS headers do not matter. `data` is the parsed JSON body, or the
+ *  raw text when the body is not JSON. Rejects only when no answer came. */
+export type NativeGetJson = (url: string, timeoutMs: number) => Promise<{ status: number; data: unknown }>;

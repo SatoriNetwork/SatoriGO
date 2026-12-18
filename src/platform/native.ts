@@ -8,9 +8,9 @@
 // Keep this file thin: it adapts plugins to the small shapes in types.ts and
 // decides nothing. What to store where is storage.ts's job.
 
-import { registerPlugin } from '@capacitor/core';
+import { CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
-import type { StringStore } from './types';
+import type { NativeGetJson, StringStore } from './types';
 
 /** platforms/ios/App/App/SecureVaultPlugin.swift: generic-password items in
  *  the iOS Keychain, readable only while the device is unlocked and never
@@ -40,4 +40,18 @@ export const nativePlainStore: StringStore = {
   set: (key, value) => Preferences.set({ key, value }),
   remove: (key) => Preferences.remove({ key }),
   keys: async () => (await Preferences.keys()).keys,
+};
+
+/** For the few hosts that send no CORS headers (satorinet.io/api): the
+ *  extension reaches them through host_permissions, the app through native
+ *  HTTP. Only GET, only JSON, and only where a caller asks for it; every other
+ *  request stays an ordinary fetch. */
+export const nativeGetJson: NativeGetJson = async (url, timeoutMs) => {
+  const res = await CapacitorHttp.get({
+    url,
+    headers: { accept: 'application/json' },
+    connectTimeout: timeoutMs,
+    readTimeout: timeoutMs,
+  });
+  return { status: res.status, data: res.data as unknown };
 };

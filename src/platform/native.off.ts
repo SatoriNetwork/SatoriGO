@@ -8,7 +8,7 @@
 // empty ones, because "the vault store is empty" is a meaningful answer that
 // this stub has no business giving.
 
-import type { StringStore } from './types';
+import type { NativeGetJson, StringStore } from './types';
 
 function absent(): never {
   throw new Error('The native platform layer is not part of this build.');
@@ -23,3 +23,4 @@ const off: StringStore = {
 
 export const nativeSecureStore: StringStore = off;
 export const nativePlainStore: StringStore = off;
+export const nativeGetJson: NativeGetJson = async () => absent();
