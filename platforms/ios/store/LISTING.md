@@ -1,0 +1,74 @@
+# Satori GO for iPhone: App Store listing and review notes (draft)
+
+Fields as App Store Connect asks for them. Pages they point at are drafted in
+`site/` (to be published at satorigo.app/support/ and satorigo.app/privacy/).
+
+## App information
+
+- Name: Satori GO
+- Subtitle (30 max): Self custody crypto wallet
+- Bundle ID: io.satorinet.go
+- Primary category: Finance. Secondary: Utilities
+- Age rating: answer No to every content question; the result is 4+. Apple may still list it as 17+ for unrestricted web access: the app has none (links open in Safari).
+- Copyright: 2026 Satori Network
+- Seller: The Humble Mining Co (team Q3L54T8FRP, organization account)
+
+## URLs
+
+- Support URL: https://satorigo.app/support/
+- Marketing URL: https://satorigo.app/
+- Privacy policy URL: https://satorigo.app/privacy/
+
+## Promotional text (170 max)
+
+Your keys, on your iPhone. Hold Base, Evrmore, Bitcoin, Ethereum and more in one wallet, and claim the rewards your Satori Neuron earns.
+
+## Description
+
+Satori GO is a self custody wallet made by Satori Network. Your recovery phrase is created on your iPhone, encrypted with your password, kept in the iOS Keychain, and never leaves the phone. There are no accounts and no sign up.
+
+One wallet, many networks
+Base, Ethereum, BNB Chain, Avalanche, Evrmore, Ravencoin, Bitcoin, Litecoin, Dogecoin, Monero, Zcash, Bittensor and more. Several wallets side by side, each with its own name.
+
+Send and receive
+Scan a QR code or pick from your address book. See the network fee before you confirm. Every send asks for your password.
+
+Satori rewards
+If you run a Satori Neuron, see the rewards it earned on Base and claim them into your wallet.
+
+Built for safety
+Face ID unlock, automatic lock, the wallet hidden in the app switcher, copied secrets cleared after 30 seconds, and an encrypted backup file you keep where you choose.
+
+No tracking
+No analytics, no advertising, no data collection. The source code is public.
+
+Satori GO is also available as a browser extension for Chrome, Edge and Firefox.
+
+## Keywords (100 max)
+
+wallet,crypto,base,evrmore,satori,bitcoin,ethereum,self custody,keychain,neuron,rewards,monero
+
+## App privacy (the nutrition label)
+
+Data collection: "No, we do not collect data from this app." (The gateway sees addresses and IP addresses only to answer the request and keeps no user records; Apple's definition of collection is data stored or used beyond servicing the request. Confirm this with whoever runs the gateway's logs before answering.)
+
+## Export compliance
+
+Not answered here: the owner decides. The app uses encryption for its own wallet storage (AES 256 GCM) and HTTPS. `ITSAppUsesNonExemptEncryption` is not set in Info.plist, so App Store Connect asks on every build until it is.
+
+## Notes for the reviewer
+
+Satori GO is a self custody cryptocurrency wallet, published by The Humble Mining Co, an organization account.
+
+What it does: creates or imports a wallet from a recovery phrase, shows balances and history, sends and receives coins and tokens on the listed networks, and lets a Satori Neuron operator claim rewards the Satori Network already paid to their address.
+
+What it does not do:
+- No purchases of any kind, no in app purchases, no subscriptions.
+- No NFT features: nothing to mint, buy, sell, list or transfer as NFTs.
+- No exchange or swap: the app cannot trade one asset for another.
+- No accounts: there is no login and no server holding user funds.
+- "Claim" moves rewards the user's own node earned. It is not a purchase, a mint or an airdrop for sale.
+
+How to test: tap "Create new wallet", choose a password, and follow the backup steps. Receive shows an address and QR code. Funds are not needed to review the screens. To see a wallet with history, use "Import wallet" with the test phrase we provide in the App Review Information field (not in this note).
+
+Support: satori@satorinet.io, https://satorigo.app/support/
