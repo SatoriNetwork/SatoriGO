@@ -1,7 +1,7 @@
 # Satori GO for iPhone: App Store listing and review notes (draft)
 
 Fields as App Store Connect asks for them. Pages they point at are drafted in
-`site/` (to be published at satorigo.app/support/ and satorigo.app/privacy/).
+`site/` (live since 2026-12-18 at satorigo.app/support/ and satorigo.app/privacy/, in `/opt/evm-gateway/landing/site` on the gateway; copy the files there again after an edit).
 
 ## App information
 
