@@ -1,6 +1,6 @@
 # Privacy Policy: Satori GO
 
-**Last updated: 25 August 2026**
+**Last updated: 19 December 2026**
 
 Satori GO is a non-custodial multi-chain wallet distributed as a browser extension.
 This policy describes exactly what data the extension handles, what leaves your
@@ -26,14 +26,15 @@ Every statement below was checked against the source code, which is public at
 
 ## What is stored on your device
 
-All data is kept in your browser's local extension storage (`chrome.storage.local`)
-and never synced to a cloud by us:
+All data is kept in your browser's local extension storage (`chrome.storage.local`,
+and IndexedDB for the Monero scan) and never synced to a cloud by us:
 
 | Data | How it is stored |
 |---|---|
 | Recovery phrase / private key | **Encrypted only**: AES-256-GCM, key derived with scrypt (N=2¹⁷) from your password. The plaintext exists in memory only while the wallet is unlocked, and is wiped on lock. |
 | Your password | **Never stored**, in any form. It is used to derive the decryption key and then discarded. |
 | Wallet names, addresses, address book, settings, cached balances and transaction history | In plain form (this is not secret data), locally only. |
+| Monero scan data (the payments found for your wallet) | **Encrypted**: AES-256-GCM, with a key derived from that wallet's own private key. Deleted with the wallet. |
 | Sites you have approved for dApp connect | Locally, as an `{origin, wallet}` pair. |
 
 If you uninstall the extension, the browser deletes this storage. **If you have not
@@ -64,11 +65,20 @@ on the internet, your IP address and the time you asked.
 | Notices from us (the message banner) | About once a minute while a wallet window is open | Nothing about you. |
 | Featured staking pools | When the Satori staking screen opens or is refreshed | Nothing about you. It is the same list for every user and carries no address. |
 | Pictures inside a notice | When a notice with a picture is shown | Which notice was displayed. See the correction below. |
-| Blockchain bridge for Evrmore, Ravencoin, Bitcoin, Litecoin, Dogecoin, Bitcoin Gold S and Wojak | Whenever balances or history are read, and when you broadcast a transaction. Also once a minute in the background if you leave "notify me about incoming funds" on | Identifiers derived from your wallet addresses, the asset names you hold, transaction ids, and the signed transactions you confirmed. |
-| EVM networks (Base, BNB Chain, Ethereum, Epix), if you have an account on one | Balance and history refreshes, and while you fill in a send form | Your address; the recipient address you type, because the wallet checks whether it is a contract before you send; and the signed transaction. |
+| Blockchain bridge for Evrmore, Ravencoin, Bitcoin, Litecoin, Dogecoin, Bitcoin Gold S, Wojak, Neoxa, Bitcoin BLAKE2b, X Coin and Block Zero | Whenever balances or history are read, and when you broadcast a transaction. Also once a minute in the background if you leave "notify me about incoming funds" on | Identifiers derived from your wallet addresses, the asset names you hold, transaction ids, and the signed transactions you confirmed. |
+| EVM networks (Base, BNB Chain, Ethereum, Epix, Avalanche, Robinhood Chain), if you have an account on one | Balance and history refreshes, and while you fill in a send form | Your address; the recipient address you type, because the wallet checks whether it is a contract before you send; and the signed transaction. |
+| Token swaps on EVM networks | While you fill in a swap, and when you confirm it | The two tokens, the amount and your address, and the signed transaction. |
+| Monero, if you have a Monero wallet | While the wallet window is open and scanning, and when you send | The block height your scan starts from, the blocks being downloaded, the set of outputs a payment is built from (yours mixed with other people's), and the signed transaction. **Not your address and not your view key**: the wallet downloads the blocks and looks for your payments on your device. |
+| Zcash, if you have a Zcash wallet | Balance and history refreshes, and when you send | Your wallet's transparent addresses, asked about together, so the gateway can see that they belong to one wallet; transaction ids; and the signed transaction. |
+| Bittensor, if you have a Bittensor wallet | Balance refreshes, and while you send | Your account address, and the signed transaction. Activity lists only the sends made from this wallet, from a record kept on your device. |
+| NEB, if you have a NEB wallet | Balance and history refreshes, and when you send | Your address in the network's own form, transaction ids, and the signed transaction. |
 | Staking information on Epix | Only on the staking screen | Your Epix account address. |
 | The token list behind "search for a token" | Once a day per network, when you use the search | Which network's list it wants. **What you type never leaves your device**: the search runs locally over the downloaded list. |
 | Token pictures | Once per token the wallet shows | The token's contract address. Not yours. |
+
+For every network in this table the gateway passes the question on to a blockchain
+server. Some of those servers are ours and some are run by others. The ones run by
+others see the question and the gateway's IP address, not yours.
 
 **A correction to what this policy used to say.** An earlier version claimed of the
 gateway that "the request carries no parameters at all: it is one plain public
@@ -90,7 +100,7 @@ to be clear about:
 ### 2. Blockchain servers we do not run
 
 If the gateway cannot be reached, the wallet falls back to public blockchain servers
-for most networks, so your wallet keeps working when our relay does not:
+for six networks, so those keep working when our relay does not:
 `electrum1-mainnet.evrmorecoin.org` and `electrum2-mainnet.evrmorecoin.org` for
 Evrmore, `btc.electrum1.cipig.net` and `btc.electrum2.cipig.net` for Bitcoin,
 `ltc.electrum1.cipig.net` and `ltc.electrum2.cipig.net` for Litecoin,
@@ -103,11 +113,12 @@ the transactions you broadcast, and your IP address. This is inherent to how eve
 light wallet works, on every chain. **We do not control these servers and their own
 policies apply.**
 
-**Ravencoin has no public fallback** in this build, because there is no Ravencoin
-server we are willing to point you at by default. Ravencoin reads go through the
-gateway or not at all.
+**Every other network has no public fallback** in this build: Ravencoin, Neoxa,
+Bitcoin BLAKE2b, X Coin, Block Zero, Monero, Zcash, Bittensor, NEB and the EVM
+networks are read through the gateway or not at all.
 
-You can add your own servers, including your own machine, in **Settings > Network**.
+For the networks reached through the blockchain bridge you can add your own servers,
+including your own machine, in **Settings > Network**.
 The gateway bridge itself cannot be removed from that list, but anything you add is
 used the same way.
 
@@ -170,8 +181,8 @@ You can revoke any site at any time in **Settings > Connected sites**.
 |---|---|
 | `storage` | To save your encrypted wallet and settings on your device. |
 | `alarms` | To run the optional check for incoming funds. While it is on, the wallet contacts the blockchain bridge about once a minute even with the window closed. It is off-switchable. |
-| `notifications` | To show a desktop notification when funds arrive (opt-in, off-switchable). |
-| Access to `network.satorigo.app` | The gateway described above: prices, notices, the blockchain bridge, and, on an EVM network, everything the wallet reads and broadcasts. |
+| `notifications` | To show a desktop notification when funds arrive (on by default, off-switchable). |
+| Access to `network.satorigo.app` | The gateway described above: prices, notices, the blockchain bridge, and everything the wallet reads and broadcasts on the other networks. |
 | Access to `satorinet.io` and `network.satorinet.io` | The SATORIEVR price, the Satori network statistics on the Network tab, your Satori rewards and pool staking on Base, and the rewards history. These sites do not send the headers a web page would need to read them, so an extension host permission is the only way. |
 | Access to all websites (content script) | Required so the wallet can offer the `window.evrmore` and `window.ethereum` providers to any page that wants to connect, the same mechanism every browser wallet uses. The injected script only relays connection requests; **it does not read page content, and it does not run any code on your behalf.** It also stamps each request with the site's true origin, so a malicious page cannot pretend to be another site. |
 
