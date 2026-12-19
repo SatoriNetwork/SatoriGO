@@ -29,7 +29,9 @@ Your keys, on your iPhone. Hold Base, Evrmore, Bitcoin, Ethereum and more in one
 
 ## Description
 
-Satori GO is a self custody wallet made by Satori Network. Your recovery phrase is created on your iPhone, encrypted with your password, kept in the iOS Keychain, and never leaves the phone. There are no accounts and no sign up.
+Send, receive and stake across Base, Bitcoin, Ethereum and more, with keys that never leave your iPhone. Claim your Satori Neuron rewards in a tap.
+
+Satori GO is a self custody wallet made by Satori Network. Your recovery phrase is created on your iPhone, encrypted with your password and kept in the iOS Keychain. There are no accounts and no sign up.
 
 One wallet, many networks
 Base, Ethereum, BNB Chain, Avalanche, Evrmore, Ravencoin, Bitcoin, Litecoin, Dogecoin, Monero, Zcash, Bittensor and more. Several wallets side by side, each with its own name.
@@ -48,8 +50,6 @@ Face ID unlock, automatic lock, the wallet hidden in the app switcher, copied se
 
 No tracking
 No analytics, no advertising, no data collection. The source code is public.
-
-Satori GO is also available as a browser extension for Chrome, Edge and Firefox.
 
 ## Keywords (100 max)
 
