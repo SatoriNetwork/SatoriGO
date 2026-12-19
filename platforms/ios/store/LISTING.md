@@ -83,6 +83,6 @@ What it does not do:
 - "Claim" moves rewards the user's own node earned. It is not a purchase, a mint or an airdrop for sale.
 - Staking is done by the user's own wallet on chain (Satori pools on Evrmore, network staking on Epix). The app never holds or pools user funds, and pays no yield of its own.
 
-How to test: tap "Create new wallet", choose a password, and follow the backup steps. Receive shows an address and QR code. Funds are not needed to review the screens. To see a wallet with balances and history, tap "Import recovery phrase", enter this test recovery phrase and choose any password: [TEST PHRASE, added in App Store Connect only, never committed here].
+How to test: no sign in is needed. Tap "Create new wallet", choose a password, and follow the backup steps. The new wallet starts empty, which is enough to review every screen: Receive shows an address and QR code, Send shows the form and the fee, the network switcher lists every network, and Settings holds security, backup and the address book.
 
 Support: satori@satorinet.io, https://satorigo.app/support/
