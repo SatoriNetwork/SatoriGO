@@ -42,6 +42,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
 
   useEffect(() => {
     let live = true;
+    let stopWaiting = () => {};
     if (!__NATIVE__ || !slot) {
       setKind(null);
       return;
@@ -52,13 +53,29 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
       const k = (await canUnlockWithBiometry(slot)) ? await availableBiometry() : null;
       if (!live) return;
       setKind(k);
-      if (k && askedFor.current !== slot && document.visibilityState === 'visible') {
+      if (!k || askedFor.current === slot) return;
+      // Ask once the app is really on screen. A web view can still say
+      // "hidden" just after the phone wakes, so the app's own resume signal
+      // (CapacitorView.swift) counts too, and a hidden screen waits for one.
+      const ask = () => {
+        if (!live || askedFor.current === slot) return;
         askedFor.current = slot;
         void run();
-      }
+      };
+      if (document.visibilityState === 'visible') return ask();
+      const onShown = () => {
+        if (document.visibilityState === 'visible') ask();
+      };
+      window.addEventListener('satori-resume', ask, { once: true });
+      document.addEventListener('visibilitychange', onShown);
+      stopWaiting = () => {
+        window.removeEventListener('satori-resume', ask);
+        document.removeEventListener('visibilitychange', onShown);
+      };
     })();
     return () => {
       live = false;
+      stopWaiting();
     };
   }, [slot, run]);
 

@@ -43,6 +43,9 @@ import {
   availableBiometry,
   biometricUnlockEnabled,
   biometryLabel,
+  canUnlockWithBiometry,
+  passwordSlot,
+  savePasswordFor,
   setBiometricUnlockEnabled,
   type BiometryKind,
 } from '../../services/biometricUnlock';
@@ -407,9 +410,46 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       live = false;
     };
   }, []);
+  // Turning it on asks for the password once, here, and keeps it behind
+  // Face ID at once: the next lock screen opens with Face ID, with no extra
+  // unlock by password in between.
+  const [biometricPw, setBiometricPw] = useState<string | null>(null);
+  const [biometricErr, setBiometricErr] = useState<string | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState(false);
   const onBiometricToggle = async (next: boolean) => {
-    setBiometricOn(next);
-    await setBiometricUnlockEnabled(next);
+    setBiometricErr(null);
+    if (next) {
+      setBiometricPw('');
+      return;
+    }
+    setBiometricPw(null);
+    setBiometricOn(false);
+    await setBiometricUnlockEnabled(false);
+  };
+  const onBiometricConfirm = async () => {
+    const pw = biometricPw ?? '';
+    const active = useLiveStore.getState().wallets.find((w) => w.id === useLiveStore.getState().activeWalletId);
+    if (!pw || !active) return;
+    setBiometricBusy(true);
+    setBiometricErr(null);
+    const ok = await useLiveStore.getState().verifyPassword(pw);
+    if (!ok) {
+      setBiometricBusy(false);
+      setBiometricErr('That password did not open this wallet.');
+      return;
+    }
+    const slot = passwordSlot(active.appProtected ? 'app' : { walletId: active.id });
+    await setBiometricUnlockEnabled(true);
+    await savePasswordFor(slot, pw);
+    const saved = await canUnlockWithBiometry(slot);
+    setBiometricBusy(false);
+    if (!saved) {
+      await setBiometricUnlockEnabled(false);
+      setBiometricErr('This phone would not keep the password behind Face ID. Check that Face ID is set up in the iPhone Settings.');
+      return;
+    }
+    setBiometricPw(null);
+    setBiometricOn(true);
   };
 
   // Window mode (services/sidePanel.ts): the side panel is the default on
@@ -1605,16 +1645,38 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 <span className="row-title">Unlock with {biometryLabel(biometry)}</span>
                 <span className="row-desc">
                   {biometricOn
-                    ? `On. The next time you unlock with your password, ${biometryLabel(biometry)} keeps it on this phone and opens the wallet from then on.`
+                    ? `On. The lock screen opens the wallet with ${biometryLabel(biometry)}.`
                     : `Open the wallet with ${biometryLabel(biometry)} instead of typing your password. The password stays on this phone, readable only after ${biometryLabel(biometry)}.`}
                 </span>
               </span>
               <Toggle
-                checked={biometricOn}
+                checked={biometricOn || biometricPw !== null}
                 onChange={(v) => void onBiometricToggle(v)}
                 label={`Unlock with ${biometryLabel(biometry)}`}
                 testId="live-biometric-toggle"
               />
+            </div>
+          )}
+          {__NATIVE__ && biometry && biometricPw !== null && (
+            <div className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }} data-testid="live-biometric-confirm">
+              <PasswordField
+                label="Your password, once"
+                showLabel="Show password"
+                hideLabel="Hide password"
+                value={biometricPw}
+                onChange={(e) => setBiometricPw(e.target.value)}
+                testId="live-biometric-pw"
+                enterClicks="live-biometric-submit"
+              />
+              {biometricErr && <div className="banner danger" role="alert">{biometricErr}</div>}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Button variant="secondary" size="sm" onClick={() => { setBiometricPw(null); setBiometricErr(null); }} disabled={biometricBusy}>
+                  Cancel
+                </Button>
+                <Button onClick={() => void onBiometricConfirm()} size="sm" loading={biometricBusy} disabled={!biometricPw} data-testid="live-biometric-submit">
+                  Turn on {biometryLabel(biometry)}
+                </Button>
+              </div>
             </div>
           )}
 
