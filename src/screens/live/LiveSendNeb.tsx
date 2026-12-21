@@ -17,6 +17,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { ScanQrButton } from './ScanQrButton';
+import { useSuccessHaptic } from './useSuccessHaptic';
 import { CopyButton } from '../../components/CopyButton';
 import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
@@ -92,6 +94,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   const chainContacts = addressBook.filter((c) => looksLikeNebAddress(c.address));
 
   const [step, setStep] = useState<SendStep>('form');
+  useSuccessHaptic(step === 'success');
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const [sweep, setSweep] = useState(false);
@@ -488,6 +491,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
               testId="live-neb-send-to"
               disabled={blocked}
               error={recipientError || undefined}
+              suffixEl={<ScanQrButton onScan={fillRecipient} onError={setRecipientError} testId="live-neb-send-scan" />}
             />
 
             <MyWalletsPicker wallets={myWallets} current={trimmedTo} onPick={fillRecipient} testIdPrefix="live-neb-send" />
