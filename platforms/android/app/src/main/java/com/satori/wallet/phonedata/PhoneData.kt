@@ -115,7 +115,8 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
 
     /**
      * The server's answer to [sent], null for none. A point leaves the disk only here: when it was
-     * taken (200), or when it never will be (400, 403, 413). Anything else keeps it.
+     * taken (200), or when that body never will be (400, 413). Anything else keeps it. A 403 too:
+     * it is Ingest's one stream too many, and also what a proxy or a block in front of it says.
      */
     @Synchronized
     fun answered(sent: Outgoing, status: Int?, now: Long): Next = when (status) {
@@ -126,14 +127,19 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
             files.remove(UNDELIVERED)
             Next.GO_ON
         }
-        400, 403, 413 -> {
+        400, 413 -> {
             queue.remove(sent.id)
             Next.GO_ON
         }
         // Of a code since replaced, a refusal says nothing about the new one.
         401 -> if (neuron()?.password != sent.neuron.password) Next.GO_ON else Next.STOP.also { flag(REFUSED, true) }
         else -> {
-            files.write(UNDELIVERED, (if (status == null) NO_NETWORK else SERVER_BUSY).toByteArray())
+            val why = when (status) {
+                null -> NO_NETWORK
+                403 -> SERVER_REFUSED
+                else -> SERVER_BUSY
+            }
+            files.write(UNDELIVERED, why.toByteArray())
             Next.WAIT
         }
     }
@@ -183,6 +189,7 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
         const val NOT_STARTED_PROBLEM = "not-started"
         const val NO_NETWORK = "no-network"
         const val SERVER_BUSY = "server-busy"
+        const val SERVER_REFUSED = "server-refused"
 
         private const val ON = "on"
         private const val CODE = "code"

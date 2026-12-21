@@ -90,9 +90,10 @@ export type PhoneDataProblem =
   | 'location-off'
   /** Android would not run the sending in the background. */
   | 'not-started'
-  /** The last point got no answer, or one that asks to try later. It is kept. */
+  /** The last point got no answer, one that asks to try later, or a refusal (403). It is kept. */
   | 'no-network'
-  | 'server-busy';
+  | 'server-busy'
+  | 'server-refused';
 
 export interface PhoneDataStatus {
   paired: boolean;

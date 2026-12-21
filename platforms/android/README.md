@@ -35,7 +35,7 @@ never used here.
 While its switch is on, `phonedata/LocationService` sends the phone's location to the person's own
 neuron: the message OwnTracks posts, to the address in the neuron's QR code, one point after every
 100 m moved (never closer than 60 s) and one careful fix when the phone goes still. The numbers are
-in `Tuning.kt`. Every point is on disk until the server answers. `Cadence`, `PointQueue`,
+in `Tuning.kt`. Every point is on disk until the server takes it, or says it never will (400, 413). `Cadence`, `PointQueue`,
 `PhoneData`, `Uploader`, `Pairing` and `Message` have no Android in them and are tested on the JVM;
 `LocationService`, `RestartReceiver`, `Phone` and the plugin are Android around them. It needs
 Google's location service. The settings screen is not built yet (`nativePhoneData` in

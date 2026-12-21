@@ -84,7 +84,7 @@ class UploaderTest {
 
     @Test
     fun aPointTheServerWillNeverTakeIsDropped() {
-        for (status in listOf(400, 403, 413)) {
+        for (status in listOf(400, 413)) {
             sent.clear()
             take(1, 2)
             answers.add(status)
@@ -92,6 +92,25 @@ class UploaderTest {
             assertEquals("$status", listOf(1, 2), times())
             assertEquals(0, waiting)
         }
+    }
+
+    /** Ingest's 33rd stream, and also what a proxy or a block in front of it answers. */
+    @Test
+    fun aForbiddenPostKeepsThePointWaitsAndSaysSo() {
+        take(1)
+        answers.addAll(listOf(403, 403))
+        assertEquals(30_000L, uploader.send())
+        assertEquals(1, waiting)
+        assertEquals(PhoneData.SERVER_REFUSED, data.status(able).problem)
+        uploader.networkBack()
+        assertEquals("a network coming back changes nothing", 30_000L, uploader.send())
+        clock += 30_000
+        assertEquals(60_000L, uploader.send())
+        clock += 60_000
+        assertNull(uploader.send())
+        assertEquals(listOf(1, 1, 1), times())
+        assertEquals(0, waiting)
+        assertNull(data.status(able).problem)
     }
 
     @Test
