@@ -31,6 +31,7 @@ import {
   NO_ACCEPTED_P2SH,
   RAVENCOIN_MAINNET,
   WOJAKCOIN_MAINNET,
+  bip44Path,
   derivationPath,
   supportsTaproot,
 } from './chainParams';
@@ -728,6 +729,9 @@ export interface DerivedKey {
  *
  * The public key returned by @scure/bip32 is the COMPRESSED 33-byte form, which
  * is the BIP44 standard for address derivation.
+ *
+ * `legacy` asks for the BIP44 P2PKH key of a chain whose own format is segwit
+ * (see EvrmoreNetwork.legacyBip44).
  */
 export function deriveAddress(
   seed: Uint8Array,
@@ -735,10 +739,11 @@ export function deriveAddress(
   account: number,
   change: 0 | 1,
   index: number,
+  legacy = false,
 ): DerivedKey {
   const master = HDKey.fromMasterSeed(seed, { public: net.bip32.public, private: net.bip32.private });
   // Purpose follows the chain's address format: 44' for legacy, 84' for segwit.
-  const path = derivationPath(net, account, change, index);
+  const path = (legacy ? bip44Path : derivationPath)(net, account, change, index);
   const child = master.derive(path);
   if (!child.privateKey || !child.publicKey) {
     throw new Error(`derivation produced no key material at ${path}`);
@@ -750,7 +755,7 @@ export function deriveAddress(
     index,
     privateKey,
     publicKey,
-    address: pubkeyToAddress(publicKey, net),
+    address: (legacy ? pubkeyToP2pkhAddress : pubkeyToAddress)(publicKey, net),
     wif: encodeWif(privateKey, net, true),
   };
 }

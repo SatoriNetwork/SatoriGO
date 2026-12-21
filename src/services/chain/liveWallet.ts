@@ -259,6 +259,13 @@ export interface WalletEntry {
    *  grows only when discoverUsedAddresses() proves an internal address was used
    *  by another wallet of the same phrase. Never set for kind:'pk'. */
   changeCount?: number;
+  /** Bitcoin and Litecoin seed entries only (EvrmoreNetwork.legacyBip44): the
+   *  BIP-44 legacy addresses (m/44'/coin'/0'/…) the scan found in use. Absent =
+   *  none. Never offered for receiving. */
+  legacy?: AddressCounts;
+  /** The scan has had every answer on the addresses it added for Bitcoin and
+   *  Litecoin, so no unlock runs it by itself again (needsWiderScan). */
+  widerScanned?: true;
   /** Chain family. ABSENT MEANS 'utxo': every wallet stored before the EVM
    *  engine keeps working with no migration and no store version bump. Read it
    *  through walletFamily() (engine.ts), never by direct comparison. An 'evm'
@@ -386,12 +393,34 @@ export interface AddressScanResult {
   changeCountAfter: number;
   /** How many change-chain indices were queried (0 when that scan was skipped). */
   changeScanned: number;
+  /** Legacy (BIP-44) addresses covered before and after, both chains together. */
+  legacyCountBefore: number;
+  legacyCountAfter: number;
   /** Indices whose history could not be read. Counted, never treated as empty. */
   failedReads: number;
   /** True ONLY when the scan reached the BIP44 gap limit with every index
    *  answered. False means the answer is a lower bound: the hard ceiling stopped
    *  it, the connection died, or at least one address could not be read. */
   complete: boolean;
+}
+
+/** How many addresses of one type the scan found in use, by chain. */
+export interface AddressCounts {
+  receive: number;
+  change: number;
+}
+
+/** One derived address of a seed wallet. */
+interface AddressSlot {
+  change: 0 | 1;
+  index: number;
+  legacy?: true;
+}
+
+/** How one chain's walk under the gap rule ended. */
+interface ChainScan {
+  highestUsedIndex: number;
+  endedOnGapLimit: boolean;
 }
 
 /** Knobs for discoverUsedAddresses(). */
@@ -1713,6 +1742,8 @@ export class LiveWalletService implements WalletEngine {
           address,
           passwordless,
           ...(origin ? { origin } : {}),
+          // Words made just now have no history anywhere to look for.
+          ...(origin === 'generated' && net.legacyBip44 ? { widerScanned: true as const } : {}),
         };
       }
       store.wallets.push(created);
@@ -3595,8 +3626,9 @@ export class LiveWalletService implements WalletEngine {
 
   /** Derive the signing key. Seed-wallets derive m/44'/coin'/0'/change/index
    *  (change 0 = receive chain, 1 = the internal change chain of a seed used in
-   *  another wallet); pk-wallets have exactly ONE key so both are ignored. */
-  deriveKey(index = 0, change: 0 | 1 = 0): DerivedKey {
+   *  another wallet); `legacy` is the m/44' P2PKH key of a segwit chain.
+   *  pk-wallets have exactly ONE key so all three are ignored. */
+  deriveKey(index = 0, change: 0 | 1 = 0, legacy = false): DerivedKey {
     if (this.activeFamily === 'evm') {
       // UTXO key material (WIF, P2PKH address) has no meaning for an EVM account.
       throw new Error('deriveKey is a UTXO operation; the active wallet is an EVM account');
@@ -3617,7 +3649,7 @@ export class LiveWalletService implements WalletEngine {
       if (!this.pk) throw new Error('Live wallet is locked');
       return this.notePubkey(privateKeyToDerived(this.pk, this.net, this.pkCompressed));
     }
-    return this.notePubkey(deriveAddress(this.requireSeed(), this.net, 0, change, index));
+    return this.notePubkey(deriveAddress(this.requireSeed(), this.net, 0, change, index, legacy));
   }
 
   /** On a chain that pays rewards to a bare pubkey, hand the provider each
@@ -4816,48 +4848,53 @@ export class LiveWalletService implements WalletEngine {
     };
   }
 
-  /** Every key of the ACTIVE wallet that can hold funds: the receive keys first
-   *  (index 0 = primary, always keys[0]), then the change-chain keys a discovery
-   *  scan found in use. A pk wallet has exactly one. Balance reads, UTXO
-   *  gathering and signing all iterate this list, so a key listed here is both
-   *  visible and spendable. Requires the wallet to be unlocked. */
-  private async allKeys(): Promise<DerivedKey[]> {
-    if (this.activeFamily === 'evm') throw new Error('allKeys is a UTXO operation');
-    if (this.activeKind === 'pk') return [this.deriveKey(0)];
-    const store = await this.loadStore();
-    const entry = this.sessionEntry(store);
-    const count = Math.max(1, Math.min(entry?.addressCount ?? 1, MAX_RECEIVE_ADDRESSES));
-    const keys: DerivedKey[] = [];
-    for (let i = 0; i < count; i++) keys.push(this.deriveKey(i));
-    const changeCount = Math.max(0, Math.min(entry?.changeCount ?? 0, MAX_RECEIVE_ADDRESSES));
-    for (let i = 0; i < changeCount; i++) keys.push(this.deriveKey(i, 1));
-    return keys;
+  /** Every address of the ACTIVE wallet that can hold funds: the receive chain
+   *  first (index 0 = primary), then what a discovery scan found in use: the
+   *  change chain, then the legacy chains. A pk wallet has exactly one. */
+  private async addressSlots(): Promise<AddressSlot[]> {
+    if (this.activeKind === 'pk') return [{ change: 0, index: 0 }];
+    const entry = this.sessionEntry(await this.loadStore());
+    const legacy = this.net.legacyBip44 ? entry?.legacy : undefined;
+    const chain = (change: 0 | 1, count: number, type?: 'legacy'): AddressSlot[] =>
+      Array.from({ length: Math.min(count, MAX_RECEIVE_ADDRESSES) }, (_, index) => ({
+        change,
+        index,
+        ...(type ? { legacy: true as const } : {}),
+      }));
+    return [
+      ...chain(0, Math.max(1, entry?.addressCount ?? 1)),
+      ...chain(1, entry?.changeCount ?? 0),
+      ...chain(0, legacy?.receive ?? 0, 'legacy'),
+      ...chain(1, legacy?.change ?? 0, 'legacy'),
+    ];
   }
 
-  /** How many of allKeys() are RECEIVE keys (they come first). */
-  private async receiveKeyCount(): Promise<number> {
-    if (this.activeKind === 'pk') return 1;
-    const entry = this.sessionEntry(await this.loadStore());
-    return Math.max(1, Math.min(entry?.addressCount ?? 1, MAX_RECEIVE_ADDRESSES));
+  /** The keys of addressSlots(), in its order, so keys[0] is the primary receive
+   *  key. Balance reads, UTXO gathering and signing all iterate this list, so a
+   *  key listed here is both visible and spendable. Requires the wallet to be
+   *  unlocked. */
+  private async allKeys(): Promise<DerivedKey[]> {
+    if (this.activeFamily === 'evm') throw new Error('allKeys is a UTXO operation');
+    return (await this.addressSlots()).map((a) => this.deriveKey(a.index, a.change, a.legacy));
   }
 
   /** Every address of the ACTIVE wallet, receive chain first in derivation
-   *  order, then the used change-chain addresses marked `change: true` (their
-   *  `index` is the index ON THAT CHAIN, so it repeats the receive numbering). */
-  async listAddresses(): Promise<{ index: number; address: string; change?: true }[]> {
+   *  order, then the used ones elsewhere: change-chain addresses marked
+   *  `change: true`, legacy ones `legacy: true` (their `index` is the index ON
+   *  THAT CHAIN, so it repeats the receive numbering). */
+  async listAddresses(): Promise<{ index: number; address: string; change?: true; legacy?: true }[]> {
     // One account = one address on the EVM family (design decision, evm-engine.md, section 1).
     if (this.activeFamily === 'evm') return [{ index: 0, address: this.evmAddress() }];
     // One primary address on Monero too (subaddresses live in the scanner).
     if (this.activeFamily === 'monero') return [{ index: 0, address: this.getAddress(0) }];
     // One address per NEB account as well.
     if (this.activeFamily === 'neb') return [{ index: 0, address: this.getAddress(0) }];
-    const keys = await this.allKeys();
-    const receiveCount = await this.receiveKeyCount();
-    return keys.map((k, i) =>
-      i < receiveCount
-        ? { index: i, address: k.address }
-        : { index: i - receiveCount, address: k.address, change: true as const },
-    );
+    return (await this.addressSlots()).map((a) => ({
+      index: a.index,
+      address: this.deriveKey(a.index, a.change, a.legacy).address,
+      ...(a.change ? { change: true as const } : {}),
+      ...(a.legacy ? { legacy: true as const } : {}),
+    }));
   }
 
   /**
@@ -4928,10 +4965,8 @@ export class LiveWalletService implements WalletEngine {
    * all iterate `addressCount` keys, raising the count is the whole fix -- every
    * newly-covered address becomes visible AND spendable with no other change.
    *
-   * ONLY the external chain (change index 0) is scanned, because that is the
-   * only chain this wallet has ever derived: buildEvrSend / buildAssetSend send
-   * change back to the primary RECEIVE address, and every deriveAddress() call
-   * in this file passes change=0. There is no separate change chain to find.
+   * The receive chain, then the change chain (a seed used in another wallet has
+   * one); on Bitcoin and Litecoin the legacy (BIP-44) chains too.
    *
    * "Used" means HAS HISTORY, not has a balance: an address that received coins
    * and later spent them all is used, and BIP44's gap rule is defined over
@@ -4976,6 +5011,8 @@ export class LiveWalletService implements WalletEngine {
         changeCountBefore: 0,
         changeCountAfter: 0,
         changeScanned: 0,
+        legacyCountBefore: 0,
+        legacyCountAfter: 0,
         failedReads: 0,
         complete: true,
       };
@@ -4990,22 +5027,35 @@ export class LiveWalletService implements WalletEngine {
     const scannedWalletId = entry.id;
     const addressCountBefore = Math.max(1, entry.addressCount ?? 1);
     const changeCountBefore = Math.max(0, entry.changeCount ?? 0);
+    const total = (c?: AddressCounts) => (c?.receive ?? 0) + (c?.change ?? 0);
+    const legacyCountBefore = total(entry.legacy);
+    // What this scan derives from. A lock or a switch mid-scan ends it: the next
+    // index would belong to other words or another chain.
+    const seed = this.seed;
+    const net = this.net;
 
     let scanned = 0;
     let changeScanned = 0;
+    let otherScanned = 0;
     let failedReads = 0;
+    let stopped = false; // lost the connection, or the session, before the end
 
     // One BIP44 chain, walked from index 0 under the gap rule. `change` is the
     // chain: 0 = receive (external), 1 = change (internal).
-    const scanChain = async (change: 0 | 1): Promise<{ highestUsedIndex: number; endedOnGapLimit: boolean }> => {
+    const scanChain = async (change: 0 | 1, legacy = false): Promise<ChainScan> => {
       let highestUsedIndex = -1;
       let consecutiveEmpty = 0;
       let consecutiveFailures = 0;
       let endedOnGapLimit = false;
 
       for (let index = 0; index <= MAX_SCAN_INDEX; index++) {
-        const { address } = this.deriveKey(index, change);
-        if (change === 0) scanned++;
+        if (this.seed !== seed || this.net !== net) {
+          stopped = true;
+          break;
+        }
+        const { address } = this.deriveKey(index, change, legacy);
+        if (legacy) otherScanned++;
+        else if (change === 0) scanned++;
         else changeScanned++;
 
         // true = has history, false = provably empty, null = could not be read.
@@ -5037,8 +5087,8 @@ export class LiveWalletService implements WalletEngine {
         // used === null deliberately touches neither counter.
 
         opts?.onProgress?.({
-          scanned: scanned + changeScanned,
-          highestUsedIndex: change === 0 ? highestUsedIndex : receive.highestUsedIndex,
+          scanned: scanned + changeScanned + otherScanned,
+          highestUsedIndex: change === 0 && !legacy ? highestUsedIndex : receive.highestUsedIndex,
         });
 
         if (used === false && consecutiveEmpty >= GAP_LIMIT) {
@@ -5046,7 +5096,8 @@ export class LiveWalletService implements WalletEngine {
           break;
         }
         if (used === null && consecutiveFailures >= MAX_CONSECUTIVE_READ_FAILURES) {
-          break; // the connection is gone; keep whatever was proven before it died
+          stopped = true; // the connection is gone; keep whatever was proven before it died
+          break;
         }
       }
       return { highestUsedIndex, endedOnGapLimit };
@@ -5065,11 +5116,28 @@ export class LiveWalletService implements WalletEngine {
       ? await scanChain(1)
       : { highestUsedIndex: -1, endedOnGapLimit: false };
 
+    // The legacy chains another wallet of the same words may have used: the
+    // receive chain under the same gap rule, its change chain only if that one
+    // had history.
+    const found = { receive: 0, change: 0 };
+    let legacyComplete = true;
+    if (net.legacyBip44) {
+      legacyComplete = false;
+      if (!stopped) {
+        const legacyReceive = await scanChain(0, true);
+        const legacyChange = legacyReceive.highestUsedIndex >= 0 && !stopped ? await scanChain(1, true) : null;
+        found.receive = legacyReceive.highestUsedIndex + 1;
+        found.change = (legacyChange?.highestUsedIndex ?? -1) + 1;
+        legacyComplete = legacyReceive.endedOnGapLimit && (legacyChange?.endedOnGapLimit ?? true);
+      }
+    }
+
     // Decided from the store the write is based on: the scan is many round-trips
     // long, and an addReceiveAddress() that landed meanwhile must not be undone.
     // Found BY ID, not by "whichever is active now", per scannedWalletId above.
     let addressCountAfter = addressCountBefore;
     let changeCountAfter = changeCountBefore;
+    let legacyCountAfter = legacyCountBefore;
     await this.updateStore((fresh) => {
       const freshEntry = fresh.wallets.find((w) => w.id === scannedWalletId);
       const currentCount = Math.max(1, freshEntry?.addressCount ?? addressCountBefore);
@@ -5094,6 +5162,21 @@ export class LiveWalletService implements WalletEngine {
         changeCountAfter = cappedChange;
         wrote = true;
       }
+      const kept = freshEntry.legacy ?? { receive: 0, change: 0 };
+      const legacy = {
+        receive: Math.max(kept.receive, found.receive),
+        change: Math.max(kept.change, found.change),
+      };
+      if (total(legacy) > total(kept)) {
+        freshEntry.legacy = legacy;
+        wrote = true;
+      }
+      legacyCountAfter = total(freshEntry.legacy);
+      // Every address answered, to the gap or the ceiling: no unlock repeats it.
+      if (net.legacyBip44 && !stopped && failedReads === 0 && !freshEntry.widerScanned) {
+        freshEntry.widerScanned = true;
+        wrote = true;
+      }
       return wrote ? (true as const) : NO_WRITE;
     });
 
@@ -5105,11 +5188,23 @@ export class LiveWalletService implements WalletEngine {
       changeCountBefore,
       changeCountAfter,
       changeScanned,
+      legacyCountBefore,
+      legacyCountAfter,
       failedReads,
-      // A gap-limit finish on BOTH chains with every address answered is the only
+      // A gap-limit finish on EVERY chain with every address answered is the only
       // authoritative outcome. The ceiling and a dead connection leave a lower bound.
-      complete: receive.endedOnGapLimit && changeScan.endedOnGapLimit && failedReads === 0,
+      complete: receive.endedOnGapLimit && changeScan.endedOnGapLimit && legacyComplete && failedReads === 0,
     };
+  }
+
+  /** True for an unlocked Bitcoin or Litecoin seed wallet the scan has never had
+   *  every answer for on its added addresses: the next unlock runs it, once, so a
+   *  wallet imported before the scan looked there finds its coins by itself. */
+  async needsWiderScan(): Promise<boolean> {
+    if (!this.isUnlocked() || this.activeFamily !== 'utxo' || this.activeKind === 'pk') return false;
+    if (!this.net.legacyBip44) return false;
+    const entry = this.sessionEntry(await this.loadStore());
+    return entry !== undefined && !entry.widerScanned;
   }
 
   getProvider(): WalletDataProvider {

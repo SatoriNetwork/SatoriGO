@@ -1438,22 +1438,27 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           ) : (
             <>
               <div className="stack" data-testid="live-addresses-list">
-                {addresses.map((a) => (
-                  <div
-                    key={a.change ? `c${a.index}` : a.index}
-                    className="list-row"
-                    data-testid={a.change ? `live-change-address-item-${a.index}` : `live-address-item-${a.index}`}
-                    style={{ alignItems: 'center', gap: 8 }}
-                  >
-                    <span className="row-main" style={{ flex: 1, minWidth: 0 }}>
-                      <span className="row-title">{a.change ? `Change address #${a.index}` : `Address #${a.index}`}</span>
-                      <span className="row-desc mono" style={{ fontSize: 10.5, wordBreak: 'break-all' }}>
-                        {a.address}
+                {addresses.map((a) => {
+                  // Every chain numbers from 0, so the kind is part of the row's name.
+                  const kind = [a.legacy ? 'legacy' : '', a.change ? 'change' : ''].filter(Boolean);
+                  const title = `${[...kind, 'address'].join(' ')} #${a.index}`;
+                  return (
+                    <div
+                      key={[...kind, a.index].join('-')}
+                      className="list-row"
+                      data-testid={`live-${[...kind, 'address'].join('-')}-item-${a.index}`}
+                      style={{ alignItems: 'center', gap: 8 }}
+                    >
+                      <span className="row-main" style={{ flex: 1, minWidth: 0 }}>
+                        <span className="row-title">{title.charAt(0).toUpperCase() + title.slice(1)}</span>
+                        <span className="row-desc mono" style={{ fontSize: 10.5, wordBreak: 'break-all' }}>
+                          {a.address}
+                        </span>
                       </span>
-                    </span>
-                    <CopyButton value={a.address} label={`Copy address #${a.index}`} size={13} />
-                  </div>
-                ))}
+                      <CopyButton value={a.address} label={`Copy address #${a.index}`} size={13} />
+                    </div>
+                  );
+                })}
               </div>
               <Button
                 variant="secondary"

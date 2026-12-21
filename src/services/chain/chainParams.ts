@@ -580,6 +580,13 @@ export interface EvrmoreNetwork {
    *  the BIP44 purpose: 'p2pkh' -> m/44', 'p2wpkh' -> m/84' (BIP84). */
   addressFormat: 'p2pkh' | 'p2wpkh';
   /**
+   * The scan also looks at BIP-44 (m/44') legacy P2PKH addresses of a seed wallet
+   * on this chain: other wallets of the same words may have used them. What it
+   * finds is counted and spendable, never offered for receiving. Set only on a
+   * segwit chain whose other wallets did both.
+   */
+  legacyBip44?: true;
+  /**
    * Whether TAPROOT (BIP341, witness v1) is ACTIVE on this chain's consensus.
    *
    * This is deliberately separate from bech32Hrp. A chain can ship segwit and a
@@ -834,6 +841,7 @@ export const LITECOIN_MAINNET: EvrmoreNetwork = {
   ticker: 'LTC',
   decimals: 8,
   displayName: 'Litecoin',
+  legacyBip44: true,
   taprootActive: true, // chainparams.cpp: taproot nStartHeight 2161152, long since active (tip > 3.1M)
   homepage: 'https://litecoin.org', // verified 2026-08-14
 };
@@ -911,6 +919,7 @@ export const BITCOIN_MAINNET: EvrmoreNetwork = {
   messageMagic: 'Bitcoin Signed Message:\n', // src/common/signmessage.cpp MESSAGE_MAGIC
   ticker: 'BTC',
   decimals: 8,
+  legacyBip44: true,
   displayName: 'Bitcoin',
   taprootActive: true, // activated at block 709632 (BIP341); chainparams cites 711648 as taproot activation + window
   homepage: 'https://bitcoin.org', // verified 2026-08-14 (responds; the project's own site)

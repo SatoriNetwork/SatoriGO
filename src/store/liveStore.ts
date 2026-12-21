@@ -235,6 +235,12 @@ function rewardKeysRotate(): boolean {
   }
 }
 
+/** The scan an unlock runs by itself: every time where the reward key moves, and
+ *  once on a Bitcoin or Litecoin wallet the wider scan has not finished on. */
+async function scanOnUnlock(scan: () => Promise<unknown>): Promise<void> {
+  if (rewardKeysRotate() || (await svc.needsWiderScan())) await scan();
+}
+
 /** The chain id the UI should treat as active: the UTXO LiveNetworkId, or the
  *  `evm:<key>` target of the chain the active EVM account is showing. */
 export function activeChainTarget(): string {
@@ -1294,6 +1300,9 @@ export interface ReceiveAddress {
    *  same phrase used. Counted in balances and spendable, never offered for
    *  receiving. `index` is then the index on that chain. */
   change?: true;
+  /** True for a BIP-44 legacy address another wallet of the same phrase used
+   *  (Bitcoin, Litecoin). Counted and spendable like `change`, never offered. */
+  legacy?: true;
 }
 
 /** Live reachability of one Electrum server (for the online/offline dots). */
@@ -3500,7 +3509,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       });
       const found =
         Math.max(0, res.addressCountAfter - res.addressCountBefore) +
-        Math.max(0, res.changeCountAfter - res.changeCountBefore);
+        Math.max(0, res.changeCountAfter - res.changeCountBefore) +
+        Math.max(0, res.legacyCountAfter - res.legacyCountBefore);
       set({
         addressScan: {
           scanning: false,
@@ -3560,11 +3570,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         void get()
           .loadAddresses()
           .then(() => get().refresh())
-          // Only on a chain whose reward key moves (see rewardKeysRotate): the
-          // import-time scan cannot have seen a key that came into use later.
-          // After the first refresh, so the known balance paints first and the
-          // scan only ever adds to it. scanForUsedAddresses never throws.
-          .then(() => (rewardKeysRotate() ? get().scanForUsedAddresses() : undefined));
+          // See scanOnUnlock. After the first refresh, so the known balance
+          // paints first and the scan only ever adds to it. scanForUsedAddresses
+          // never throws.
+          .then(() => scanOnUnlock(get().scanForUsedAddresses));
         return true;
       }
       set({ error: 'Incorrect password' });
@@ -3781,7 +3790,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         // so the same repeat scan applies (see unlock()).
         void get()
           .refresh()
-          .then(() => (rewardKeysRotate() ? get().scanForUsedAddresses() : undefined));
+          .then(() => scanOnUnlock(get().scanForUsedAddresses));
         return;
       }
       // A passwordless wallet needs no password — auto-unlock it (skip the lock

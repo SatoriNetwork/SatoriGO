@@ -27,6 +27,7 @@ const hoisted = vi.hoisted(() => ({
   importSeed: vi.fn(),
   create: vi.fn(),
   unlock: vi.fn(),
+  needsWiderScan: vi.fn(),
   network: vi.fn(),
 }));
 
@@ -59,6 +60,9 @@ vi.mock('../services/chain/liveWallet', () => {
     }
     unlock(...args: unknown[]) {
       return hoisted.unlock(...args);
+    }
+    needsWiderScan() {
+      return hoisted.needsWiderScan();
     }
     getAddress() {
       return ADDR;
@@ -110,6 +114,8 @@ function scanResult(over: Partial<{
   addressCountAfter: number;
   changeCountBefore: number;
   changeCountAfter: number;
+  legacyCountBefore: number;
+  legacyCountAfter: number;
   changeScanned: number;
   failedReads: number;
   complete: boolean;
@@ -121,6 +127,8 @@ function scanResult(over: Partial<{
     addressCountAfter: 1,
     changeCountBefore: 0,
     changeCountAfter: 0,
+    legacyCountBefore: 0,
+    legacyCountAfter: 0,
     changeScanned: 20,
     failedReads: 0,
     complete: true,
@@ -315,6 +323,21 @@ describe('liveStore — when the scan runs by itself', () => {
 
     expect(await state().unlock('pw')).toBe(true);
     await vi.waitFor(() => expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(2));
+  });
+
+  // A wallet imported before the scan looked at legacy addresses finds them by
+  // itself: the service owes that scan until one has had every answer.
+  it('runs the owed wider scan on UNLOCK, and counts what it found there', async () => {
+    hoisted.network.mockReturnValue('bitcoin-mainnet');
+    hoisted.unlock.mockResolvedValue(true);
+    hoisted.needsWiderScan.mockResolvedValue(true);
+    hoisted.listAddresses.mockResolvedValue(addressList(1));
+    hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({ legacyCountAfter: 2 }));
+
+    expect(await state().unlock('pw')).toBe(true);
+
+    await vi.waitFor(() => expect(state().addressScan.result?.found).toBe(2));
+    expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1);
   });
 
   it('does NOT scan on unlock on a chain whose rewards go to a chosen address', async () => {

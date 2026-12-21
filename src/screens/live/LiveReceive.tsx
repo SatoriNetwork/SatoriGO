@@ -4,7 +4,7 @@ import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { CopyButton } from '../../components/CopyButton';
 import { Button } from '../../components/Button';
 import { TokenIcon } from '../../components/BrandLogo';
-import { useLiveStore, nativeTickerFor, assetsSupported, chainDisplayName, activeFamily } from '../../store/liveStore';
+import { useLiveStore, nativeTickerFor, assetsSupported, chainDisplayName, activeFamily, type ReceiveAddress } from '../../store/liveStore';
 import { ChevronLeft, Plus } from 'lucide-react';
 import { LiveNav } from './LiveNav';
 
@@ -24,11 +24,13 @@ function shortAddr(address: string): string {
   return address.length > 22 ? `${address.slice(0, 10)}…${address.slice(-8)}` : address;
 }
 
+const offered = (a: ReceiveAddress) => !a.change && !a.legacy;
+
 export function LiveReceive({ onBack }: LiveReceiveProps) {
   const address = useLiveStore((s) => s.address);
-  // Change-chain addresses are counted and spendable but never offered here.
+  // Change-chain and legacy addresses are counted and spendable but never offered here.
   const allAddresses = useLiveStore((s) => s.addresses);
-  const addresses = useMemo(() => allAddresses.filter((a) => !a.change), [allAddresses]);
+  const addresses = useMemo(() => allAddresses.filter(offered), [allAddresses]);
   const wallets = useLiveStore((s) => s.wallets);
   const activeWalletId = useLiveStore((s) => s.activeWalletId);
   const addReceiveAddress = useLiveStore((s) => s.addReceiveAddress);
@@ -71,8 +73,8 @@ export function LiveReceive({ onBack }: LiveReceiveProps) {
       setAddrError(res.error ?? 'Could not add a new address.');
       return;
     }
-    // Select the freshly derived address (always the last in the list).
-    const list = useLiveStore.getState().addresses;
+    // Select the freshly derived address (always the last one offered).
+    const list = useLiveStore.getState().addresses.filter(offered);
     const last = list[list.length - 1];
     if (last) setSelectedIndex(last.index);
   };

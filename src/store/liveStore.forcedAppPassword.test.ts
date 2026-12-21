@@ -42,6 +42,9 @@ vi.mock('../services/chain/liveWallet', () => {
   class BroadcastGatedError extends Error {}
   class LiveWalletService {
     private unlocked = false;
+    async needsWiderScan() {
+      return false;
+    }
     activeWalletFamily() {
       return 'utxo';
     }
