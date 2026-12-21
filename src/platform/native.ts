@@ -1,4 +1,4 @@
-// The native side of the app (the iOS shell; Android later): the ONLY module
+// The native side of the app (the iOS and Android shells): the ONLY module
 // that imports Capacitor. It is reached through the `#platform-native` alias,
 // which points here in a native build (`scripts/build.mjs --target=ios`) and at
 // native.off.ts in every extension build, in `npm run dev` and in tests, so no
@@ -8,13 +8,16 @@
 // Keep this file thin: it adapts plugins to the small shapes in types.ts and
 // decides nothing. What to store where is storage.ts's job.
 
-import { CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { App } from '@capacitor/app';
 import { Preferences } from '@capacitor/preferences';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { appName } from './shell';
+import { gatewayFetch } from './nativeFetch';
 import type {
   BiometricStore,
   BiometryKind,
+  NativeAppEvents,
   NativeClipboard,
   NativeGetJson,
   NativeHaptic,
@@ -26,7 +29,9 @@ import type {
 
 /** platforms/ios/App/App/SecureVaultPlugin.swift: generic-password items in
  *  the iOS Keychain, readable only while the device is unlocked and never
- *  copied off the device (no iCloud Keychain, no restore onto another phone). */
+ *  copied off the device (no iCloud Keychain, no restore onto another phone).
+ *  On Android, platforms/android/.../SecureVaultPlugin.kt: sealed files in the
+ *  app's private folder, the key in the Android Keystore, off cloud backup. */
 interface SecureVaultPlugin {
   get(options: { key: string }): Promise<{ value: string | null }>;
   set(options: { key: string; value: string }): Promise<void>;
@@ -40,6 +45,11 @@ interface SecureVaultPlugin {
 }
 
 const SecureVault = registerPlugin<SecureVaultPlugin>('SecureVault');
+
+const isAndroid = Capacitor.getPlatform() === 'android';
+
+/** iOS suspends the whole page in the background; Android keeps it running (liveStore.ts's poll). */
+export const pageFreezesInBackground = !isAndroid;
 
 /** The Keychain. Holds the encrypted vault and nothing else. */
 export const nativeSecureStore: StringStore = {
@@ -71,6 +81,32 @@ export const nativeGetJson: NativeGetJson = async (url, timeoutMs) => {
     readTimeout: timeoutMs,
   });
   return { status: res.status, data: res.data as unknown };
+};
+
+/** Android reaches the gateway through the phone's own HTTP stack (nativeFetch.ts: the gateway
+ *  does not list Android's web view origin). Not iOS, whose origin the gateway lists. Called once,
+ *  before any request, with the gateway's URL. */
+export function installGatewayFetch(gatewayUrl: string): void {
+  if (!isAndroid || !gatewayUrl) return;
+  const webFetch = window.fetch.bind(window);
+  window.fetch = gatewayFetch(gatewayUrl, webFetch, async (req) => {
+    const res = await CapacitorHttp.request({ ...req, responseType: 'text' });
+    return { status: res.status, headers: res.headers, data: res.data as unknown };
+  });
+}
+
+/** Android's Back and the app coming back on screen (@capacitor/app). The iOS app has neither
+ *  event here, and its plugin is not in that project, so it is not called there. */
+export const nativeAppEvents: NativeAppEvents = {
+  onBack: (handler) => {
+    if (isAndroid) void App.addListener('backButton', handler);
+  },
+  onResume: (handler) => {
+    if (isAndroid) void App.addListener('resume', handler);
+  },
+  minimize: () => {
+    if (isAndroid) void App.minimizeApp().catch(() => undefined);
+  },
 };
 
 /** The Face ID items: the user's password, readable only after Face ID. */
@@ -131,13 +167,16 @@ export const nativeScanQr: NativeScanQr = async () => {
     });
     return res.ScanResult;
   } catch (err) {
+    // The same two codes on both phones (OS-PLUG-BARC-0006 and -0007).
     const code = (err as { code?: string }).code ?? '';
     if (code.endsWith('0006')) return null; // closed by the user
     const cameraDenied = code.endsWith('0007');
     throw Object.assign(
       new Error(
         cameraDenied
-          ? `Camera access is off for ${appName()}. Turn it on in Settings, ${appName()}, Camera.`
+          ? isAndroid
+            ? `Camera access is off for ${appName()}. Turn it on in the phone's Settings, under Apps, ${appName()}, Permissions.`
+            : `Camera access is off for ${appName()}. Turn it on in Settings, ${appName()}, Camera.`
           : 'The scanner could not read a code. Try again, or paste the address.',
       ),
       { cameraDenied },

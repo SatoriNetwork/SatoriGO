@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { PasswordField } from '../components/TextField';
-import { findBackButton, installReturnClosesKeyboard } from './phoneGestures';
+import { findBackButton, installBackButton, installReturnClosesKeyboard } from './phoneGestures';
 
 const shown = () => true;
 
@@ -106,5 +106,40 @@ describe('findBackButton (swipe back)', () => {
       </>,
     );
     expect(findBackButton(document, shown)).toBeNull();
+  });
+});
+
+describe('installBackButton (Android Back)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  /** jsdom lays nothing out, so every element would count as hidden. */
+  const onScreen = () => vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+
+  function install() {
+    let press: () => void = () => undefined;
+    const minimize = vi.fn();
+    installBackButton(document, { onBack: (h) => (press = h), minimize });
+    return { press: () => press(), minimize };
+  }
+
+  it("presses the screen's own Back control", () => {
+    onScreen();
+    const clicked = vi.fn();
+    render(<button type="button" aria-label="Back" onClick={clicked}>‹</button>);
+    const { press, minimize } = install();
+    press();
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(minimize).not.toHaveBeenCalled();
+  });
+
+  it('puts the app in the background on a screen with no Back', () => {
+    onScreen();
+    render(<button type="button">Send</button>);
+    const { press, minimize } = install();
+    press();
+    expect(minimize).toHaveBeenCalledTimes(1);
   });
 });

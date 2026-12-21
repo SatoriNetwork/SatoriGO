@@ -16,12 +16,12 @@ const rootDir = dirname(fileURLToPath(import.meta.url));
 // "Load unpacked". TARGET selects the output dir (default: chrome).
 const target = process.env.TARGET || 'chrome';
 
-// The native app targets (the iOS app, Android later): the same popup UI in a
-// Capacitor shell (capacitor.config.ts, platforms/ios). They are NOT browser
+// The native app targets (the iOS and Android apps): the same popup UI in a
+// Capacitor shell (capacitor.config.ts, platforms/ios, platforms/android). They are NOT browser
 // extensions, so they get no background worker entry and no manifest, and
 // `__NATIVE__` is true in them and nowhere else. Every extension target builds
 // exactly as before: `__NATIVE__` folds to false and Rollup drops what it guards.
-const NATIVE_TARGETS = ['ios'];
+const NATIVE_TARGETS = ['ios', 'android'];
 const native = NATIVE_TARGETS.includes(target);
 const pkgVersion = (JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8')) as { version: string }).version;
 
@@ -342,7 +342,10 @@ export default defineConfig({
     // loaded unpacked. See the comment above STORE_DIR in build.mjs.
     outDir: process.env.OUT_DIR || `dist/${target}`,
     emptyOutDir: true,
-    target: native ? 'safari16' : 'chrome110',
+    // iOS 16's Safari, or Android's system web view: the page uses :has(),
+    // structuredClone and crypto.randomUUID, so Chrome 110 is the floor there
+    // (a phone whose web view is older than that is not supported).
+    target: target === 'ios' ? 'safari16' : 'chrome110',
     assetsInlineLimit: 0,
     // The Monero page chunk (monero-ts's index plus its polyfills) is over the
     // default 500 kB advisory. It is a known, measured size (§6.1), not a

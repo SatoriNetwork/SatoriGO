@@ -10,6 +10,7 @@
 
 import type {
   BiometricStore,
+  NativeAppEvents,
   NativeClipboard,
   NativeGetJson,
   NativeHaptic,
@@ -46,3 +47,8 @@ export const nativeScanQr: NativeScanQr = async () => absent();
 export const nativeHaptic: NativeHaptic = () => absent();
 /** Outside the app there is no launch animation to wait for. */
 export const nativeLaunch: NativeLaunch = { ready: () => undefined, settled: async () => undefined };
+export const nativeAppEvents: NativeAppEvents = { onBack: () => undefined, onResume: () => undefined, minimize: () => undefined };
+/** Outside the app every request is the page's own. */
+export function installGatewayFetch(): void {}
+/** Nothing is frozen outside the app: the page's own visibility is what it is. */
+export const pageFreezesInBackground = false;

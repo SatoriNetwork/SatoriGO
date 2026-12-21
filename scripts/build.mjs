@@ -1,7 +1,7 @@
 // Multi-target build orchestrator.
 //
 //   node scripts/build.mjs --target=chrome|edge|firefox|all [--evm] [--monero]
-//   node scripts/build.mjs --target=ios [--evm] [--monero]     (the native app)
+//   node scripts/build.mjs --target=ios|android [--evm] [--monero]     (the native apps)
 //
 // Runs typecheck ONCE, then a vite build per requested target. Each target's
 // manifest.json lives under platforms/<target>/ (public/ no longer carries it),
@@ -35,12 +35,12 @@ import { allEvmHostPatterns, evmGatewayUrl, evmHostPermissions } from './evm-hos
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['chrome', 'edge', 'firefox'];
-// The native app targets (the iOS app; Android later). The same popup UI, built
-// for a Capacitor shell (capacitor.config.ts, platforms/ios) instead of a
+// The native app targets (the iOS and Android apps). The same popup UI, built
+// for a Capacitor shell (capacitor.config.ts, platforms/ios, platforms/android) instead of a
 // browser: no manifest, no background worker, no content or inpage scripts.
 // `all` still means the three browsers, so every `npm run build*` that existed
 // before the app builds exactly what it did.
-const NATIVE = ['ios'];
+const NATIVE = ['ios', 'android'];
 // Files under public/ that only an extension uses. vite copies public/ into
 // every output, so a native build removes them again.
 const EXTENSION_ONLY_FILES = ['content.js', 'inpage.js', 'inpage-evm.js'];
@@ -433,8 +433,8 @@ for (const target of targets) {
   // Monero since 2026-09-28: it ships in every package, so a flagless build
   // landing there would make the Monero wallet vanish from the loaded
   // extension exactly as the EVM chains once did (2026-08-25).
-  // (Extension targets only: nobody loads dist/ios unpacked, and the app may
-  // be built without an engine on purpose.)
+  // (Extension targets only: nobody loads dist/ios or dist/android unpacked, and
+  // the app may be built without an engine on purpose.)
   const native = NATIVE.includes(target);
   if (!native && (!evm || !monero) && path.normalize(relOut) === path.normalize(path.join('dist', target))) {
     console.error(
@@ -452,7 +452,8 @@ for (const target of targets) {
   const dist = path.join(root, relOut);
   // A native app has no manifest: manifestOut stays null and every manifest
   // step below is skipped for it. Its platforms/<target> directory holds the
-  // native project (platforms/ios is the Xcode project), not overrides.
+  // native project (platforms/ios is the Xcode project, platforms/android the
+  // Gradle one), not overrides.
   let manifestOut = null;
   if (native) {
     for (const f of EXTENSION_ONLY_FILES) rmSync(path.join(dist, f), { force: true });

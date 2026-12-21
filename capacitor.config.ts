@@ -1,19 +1,37 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 import { KeyboardResize } from '@capacitor/keyboard';
 
-// The native app shell for Satori (the iOS app; Android later): the app of the
+// The native app shell for Satori (the iOS and Android apps): the app of the
 // whole Satori ecosystem, with the Satori GO wallet inside it. The app is
-// the SAME popup UI the extension ships, built by `npm run build:ios` into
-// dist/ios (scripts/build.mjs --target=ios) and loaded from the app bundle by
-// a WKWebView. Nothing is fetched from a server to run: there is no
-// `server.url` here and there must never be one in a release build.
+// the SAME popup UI the extension ships, built by `npm run build:ios` or
+// `npm run build:android` into dist/<target> (scripts/build.mjs --target=...)
+// and loaded from the app bundle by the phone's web view. Nothing is fetched
+// from a server to run: there is no `server.url` here and there must never be
+// one in a release build.
 //
-// The web view's origin is `capacitor://localhost`. The gateway
-// (network.satorigo.app) has to allow that origin; see tasks/todo.md.
+// One config serves both phones, and the Capacitor CLI reads it per command:
+// SATORI_TARGET=android picks the Android side (`npm run android:sync`), and
+// without it every command is the iOS one it always was.
+//
+// The iOS web view's origin is `capacitor://localhost`, which the gateway
+// (network.satorigo.app) allows. Android's is `https://localhost` (a secure
+// context, which crypto.subtle needs), which it does not allow: the Android
+// app reaches the gateway through the phone's own HTTP stack instead
+// (src/platform/nativeFetch.ts).
+const target = process.env.SATORI_TARGET === 'android' ? 'android' : 'ios';
+
 const config: CapacitorConfig = {
-  appId: 'io.satorinet.go',
+  // The Android application id (com.satori.wallet, the Play listing Magic
+  // owns) is set in platforms/android/app/build.gradle; this is the package
+  // of its code. The test build installs beside Magic as com.satori.wallet.test.
+  appId: target === 'android' ? 'com.satori.wallet' : 'io.satorinet.go',
   appName: 'Satori',
-  webDir: 'dist/ios',
+  webDir: `dist/${target}`,
+  android: {
+    path: 'platforms/android',
+    // The wallet's dark canvas, so no white flash shows before first paint.
+    backgroundColor: '#0d0d0d',
+  },
   ios: {
     // The Xcode project sits with the other per-target files.
     path: 'platforms/ios',

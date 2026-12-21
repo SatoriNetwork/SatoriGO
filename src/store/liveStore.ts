@@ -191,6 +191,7 @@ import {
   type LenderStatus,
 } from '../services/satoriPool';
 import { fetchFeaturedPools } from '../services/featuredPools';
+import { pageFreezesInBackground } from '#platform-native';
 
 // Module-level singleton — one service, one connection.
 const svc = new LiveWalletService();
@@ -5591,10 +5592,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // nobody looking: skip the tick rather than spend metered provider calls
       // and public-node goodwill on a screen no one sees. The next visible tick
       // refreshes as usual.
-      // Not in the app: iOS pauses the whole page in the background, so a tick
-      // only ever runs on screen, and a web view that still says "hidden"
-      // after the phone wakes must not stop the poll for good.
-      if (!__NATIVE__ && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      // Not in the iOS app: iOS pauses the whole page in the background, so a
+      // tick only ever runs on screen, and a web view that still says "hidden"
+      // after the phone wakes must not stop the poll for good. Android keeps
+      // the page running in the background and says "visible" again on return,
+      // so the check stays there.
+      if (!(__NATIVE__ && pageFreezesInBackground) && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       // Piggyback the price refresh on the poll tick (self-throttled to 60s).
       void get().loadPrices();
       // Notifications ride the same tick (self-throttled to NOTIF_REFRESH_MS,

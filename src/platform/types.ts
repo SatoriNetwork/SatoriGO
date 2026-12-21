@@ -52,6 +52,16 @@ export interface NativeClipboard {
  *  the scanner. Rejects with `cameraDenied` true when camera access is off. */
 export type NativeScanQr = () => Promise<string | null>;
 
+/** What the phone says that the page cannot see for itself, on Android: its Back button or gesture, and
+ *  the app coming back on screen. On iOS the first does not exist and the second arrives from the
+ *  Swift side, so there these do nothing. */
+export interface NativeAppEvents {
+  onBack(handler: () => void): void;
+  onResume(handler: () => void): void;
+  /** Sends the app to the background, as Back does on the last screen of any Android app. */
+  minimize(): void;
+}
+
 /** A short tap of the phone's haptic engine. */
 export type NativeHaptic = (kind: 'tap' | 'success' | 'error') => void;
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test build is its own app (com.satori.wallet.test) and says so on the phone. -->
+<resources>
+    <string name="app_name">Satori Test</string>
+    <string name="title_activity_main">Satori Test</string>
+</resources>

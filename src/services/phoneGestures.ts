@@ -1,4 +1,4 @@
-// Two things a phone user expects that a browser popup does not do, installed
+// Three things a phone user expects that a browser popup does not do, installed
 // only in the native app (main.tsx):
 //
 // 1. Return closes the keyboard. In a text field, a phone's Return key reads
@@ -12,7 +12,11 @@
 //    button (the arrow at the top left, or onboarding's "Back"), so it does
 //    exactly what that button does, and nothing where there is none. While a
 //    modal is open, only a Back inside it counts. The page follows the finger.
+//
+// 3. On Android, its Back button or gesture does the same press, and on a screen
+//    with no Back control sends the app to the background (installBackButton).
 
+import type { NativeAppEvents } from '../platform/types';
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'password', 'search', 'email', 'number', 'url', 'tel']);
 
 function isTextField(el: EventTarget | null): el is HTMLInputElement | HTMLTextAreaElement {
@@ -55,6 +59,16 @@ export function findBackButton(doc: Document, shown: (el: Element) => boolean = 
   const arrow = [...scope.querySelectorAll<HTMLButtonElement>('button[aria-label="Back"]')].find(usable);
   if (arrow) return arrow;
   return [...scope.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Back' && usable(b)) ?? null;
+}
+
+/** Android's Back (the button, or the swipe in from either edge): press the Back control the screen
+ *  shows, else send the app to the background as every Android app does on its last screen. */
+export function installBackButton(doc: Document, events: Pick<NativeAppEvents, 'onBack' | 'minimize'>): void {
+  events.onBack(() => {
+    const back = findBackButton(doc);
+    if (back) back.click();
+    else events.minimize();
+  });
 }
 
 /** How near the left edge a swipe must start, and how far or fast it must go. */
