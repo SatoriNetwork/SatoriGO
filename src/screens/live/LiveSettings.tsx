@@ -103,6 +103,7 @@ import type { LiveTransaction } from '../../services/chain/electrumProvider';
 import { LiveNav } from './LiveNav';
 import { RevealSecretModal, type RevealKind } from './RevealSecretModal';
 import { liveService } from '../../store/liveStore';
+import { inApp } from '../../platform/shell';
 
 // The Monero settings section imports a VALUE from src/services/chain/monero/
 // (the restore-height estimator), so it is lazy and only behind the flag, the
@@ -1973,7 +1974,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                     <AlertTriangle size={14} />
                     <span>
                       Sends from this wallet will go through with nothing typed. Anyone who can open
-                      this wallet on this computer could take these funds.
+                      this wallet on {inApp('this device', 'this computer')} could take these funds.
                     </span>
                   </div>
                   <PasswordField
@@ -2119,7 +2120,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 <span style={{ fontSize: 12, lineHeight: 1.5 }}>
                   <strong>Remove password (less secure)</strong>
                   <span className="text-dim" style={{ display: 'block', fontWeight: 400, marginTop: 1 }}>
-                    No password to unlock or send. Anyone using this browser could drain it.
+                    No password to unlock or send. Anyone using {inApp('this device', 'this browser')} could drain it.
                   </span>
                 </span>
               </label>
@@ -2133,7 +2134,10 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   style={{ marginBottom: 10, alignItems: 'flex-start' }}
                 >
                   <AlertTriangle size={14} />
-                  <span>No password: anyone with access to this computer or your Chrome profile can take these funds.</span>
+                  <span>
+                    No password: anyone with access to {inApp('this device', 'this computer or your Chrome profile')} can take these
+                    funds.
+                  </span>
                 </div>
                 <div
                   style={{
@@ -2667,8 +2671,9 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             </p>
           )}
           <p className="text-faint" style={{ fontSize: 11, margin: '8px 2px 4px', lineHeight: 1.5 }}>
-            The wallet tries servers top-to-bottom and uses the first that connects. A browser can
-            only use a server with a VALID TLS certificate. A self-signed certificate won't work.
+            The wallet tries servers top-to-bottom and uses the first that connects.{' '}
+            {inApp('The app', 'A browser can')} only use a server with a VALID TLS certificate. A self-signed certificate won't
+            work.
           </p>
         </>
       )}
@@ -2993,8 +2998,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 </div>
                 <span className="text-faint" style={{ fontSize: 10 }}>
                   {storageStats.measured
-                    ? 'Reported by the browser, including its own per-entry overhead.'
-                    : 'Estimated by measuring stored values (browser total unavailable here).'}{' '}
+                    ? `Reported by ${inApp('the system', 'the browser')}, including its own per-entry overhead.`
+                    : `Estimated by measuring stored values (${inApp('the total is', 'browser total')} unavailable here).`}{' '}
                   {storageStats.entryCount} entries.
                 </span>
               </div>
@@ -3180,7 +3185,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             </span>
           </div>
           <p className="text-faint" style={{ fontSize: 10.5, margin: '10px 2px 4px', lineHeight: 1.5 }}>
-            These figures describe this browser profile only. Nothing here is sent
+            These figures describe {inApp('this device', 'this browser profile')} only. Nothing here is sent
             anywhere, and none of it reveals a key or a recovery phrase.
           </p>
         </>

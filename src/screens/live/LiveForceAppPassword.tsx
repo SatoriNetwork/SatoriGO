@@ -37,7 +37,7 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { useLiveStore } from '../../store/liveStore';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
-import { appName } from '../../platform/shell';
+import { appName, inApp } from '../../platform/shell';
 import { RevealSecretModal } from './RevealSecretModal';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
@@ -227,7 +227,7 @@ export function LiveForceAppPassword() {
           <p>
             {headline}{' '}
             <span className="text-dim">
-              Anyone who can use this computer can open {appName()} and spend from {them}.
+              Anyone who can use {inApp('this device', 'this computer')} can open {appName()} and spend from {them}.
             </span>
           </p>
         </div>

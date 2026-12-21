@@ -19,3 +19,9 @@ export function isNativeShell(): boolean {
 export function appName(): string {
   return isNativeShell() ? 'Satori' : 'Satori GO';
 }
+
+/** Words that differ because the app is on a phone and the extension in a browser on a computer:
+ *  each shell's own (appWords.test.ts holds every screen to it). */
+export function inApp(app: string, extension: string): string {
+  return isNativeShell() ? app : extension;
+}

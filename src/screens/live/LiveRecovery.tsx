@@ -24,6 +24,7 @@ import { CopyButton } from '../../components/CopyButton';
 import { useLiveStore, chainDisplayName } from '../../store/liveStore';
 import { EVM_NETWORK } from '../../services/chain/engine';
 import type { BackupPreview } from '../../services/chain/liveWallet';
+import { inApp } from '../../platform/shell';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
  *  someone else may hold is the one place a short password is worst. */
@@ -115,7 +116,7 @@ export function RecoverySettings() {
             </div>
             <p className="text-dim" style={{ fontSize: 11.5, margin: '3px 0 0', lineHeight: 1.55 }}>
               One encrypted file with every wallet on this device. It is the only thing that
-              survives losing this computer.
+              survives losing {inApp('this device', 'this computer')}.
             </p>
             <div style={{ display: 'flex', gap: 9, marginTop: 9 }}>
               <Button

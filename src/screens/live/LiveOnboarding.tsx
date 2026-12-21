@@ -9,7 +9,7 @@ import { ConstellationField } from '../../components/ConstellationField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { useLiveStore, chainDisplayName } from '../../store/liveStore';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
-import { appName, isNativeShell } from '../../platform/shell';
+import { appName, inApp, isNativeShell } from '../../platform/shell';
 import {
   buildQuiz,
   checkQuiz,
@@ -34,8 +34,8 @@ const LiveImportMonero = __MONERO_ENABLED__
   ? lazy(() => import('./LiveImportMonero').then((m) => ({ default: m.LiveImportMonero })))
   : null;
 
-const PASSWORDLESS_ACK_WARNING =
-  'No password: anyone with access to this computer or your Chrome profile can take these funds.';
+const passwordlessAckWarning = () =>
+  `No password: anyone with access to ${inApp('this device', 'this computer or your Chrome profile')} can take these funds.`;
 
 const PASSWORDLESS_ACK_REQUIRED = 'Check the box to confirm you understand the risk.';
 
@@ -232,7 +232,7 @@ function PasswordSection({
         <span style={{ fontSize: 12, lineHeight: 1.5 }}>
           <strong>Create without a password (less secure)</strong>
           <span className="text-dim" style={{ display: 'block', fontWeight: 400, marginTop: 1 }}>
-            No password to unlock or send. Convenient, but anyone using this browser can drain it.
+            No password to unlock or send. Convenient, but anyone using {inApp('this device', 'this browser')} can drain it.
           </span>
         </span>
       </div>
@@ -245,7 +245,7 @@ function PasswordSection({
             style={{ marginBottom: 10, alignItems: 'flex-start' }}
           >
             <AlertTriangle size={14} />
-            <span>{PASSWORDLESS_ACK_WARNING}</span>
+            <span>{passwordlessAckWarning()}</span>
           </div>
           <div
             style={{
@@ -439,7 +439,7 @@ function CreatePassphraseSection({
               user is choosing to take it on rather than buried in a document. */}
           <span className="text-faint" style={{ fontSize: 10.5, display: 'block', marginTop: -6, marginBottom: 12 }}>
             {noPassword
-              ? 'It is stored next to your recovery phrase, and with no wallet password anyone using this browser can read both. It does not give you the deniability a passphrase kept outside the wallet would.'
+              ? `It is stored next to your recovery phrase, and with no wallet password anyone using ${inApp('this device', 'this browser')} can read both. It does not give you the deniability a passphrase kept outside the wallet would.`
               : 'It is stored encrypted next to your recovery phrase, under your wallet password, so this wallet can unlock later. That means it does not give you the deniability a passphrase kept outside the wallet would.'}
           </span>
         </>
