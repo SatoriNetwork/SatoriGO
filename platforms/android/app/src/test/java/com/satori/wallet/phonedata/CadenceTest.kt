@@ -1,0 +1,83 @@
+package com.satori.wallet.phonedata
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CadenceTest {
+    /** A fix so many metres north of the start, so many seconds in. */
+    private fun at(metres: Double, seconds: Long) =
+        Fix(lat = 50.0 + metres / 111_195.08, lon = 8.0, time = seconds, accuracy = 10f, atMs = seconds * 1000)
+
+    @Test
+    fun distancesAreOnTheGlobe() {
+        assertEquals(100.0, metresBetween(at(0.0, 0), at(100.0, 1)), 0.1)
+        val london = Fix(51.5074, -0.1278, 0, 0f, 0)
+        val paris = Fix(48.8566, 2.3522, 0, 0f, 0)
+        assertEquals(343_500.0, metresBetween(london, paris), 1_000.0)
+    }
+
+    @Test
+    fun theFirstFixIsAPoint() {
+        assertTrue(Cadence().moved(at(0.0, 0)))
+    }
+
+    @Test
+    fun aPointNeedsAHundredMetresAndAMinute() {
+        val cadence = Cadence()
+        cadence.moved(at(0.0, 0))
+        assertFalse("near", cadence.moved(at(99.0, 600)))
+        assertFalse("soon", cadence.moved(at(500.0, 59)))
+        assertTrue(cadence.moved(at(101.0, 60)))
+        assertFalse("measured from the last point", cadence.moved(at(150.0, 300)))
+        assertTrue(cadence.moved(at(202.0, 300)))
+    }
+
+    @Test
+    fun fiveMinutesWithNoPointGiveOneCarefulFixForTheStay() {
+        val cadence = Cadence()
+        assertNull(cadence.stillDueAt())
+        assertFalse(cadence.takeStill(1_000_000))
+        cadence.moved(at(0.0, 0))
+        assertEquals(300_000L, cadence.stillDueAt())
+        assertFalse(cadence.takeStill(299_999))
+        assertTrue(cadence.takeStill(300_000))
+        assertFalse("once", cadence.takeStill(900_000))
+        assertNull(cadence.stillDueAt())
+        assertTrue("however near the last one", cadence.careful(at(20.0, 301)))
+        assertNull("the careful fix starts no new stay", cadence.stillDueAt())
+    }
+
+    @Test
+    fun movingOnEndsTheStayAndTheNextOneGetsItsOwn() {
+        val cadence = Cadence()
+        cadence.moved(at(0.0, 0))
+        cadence.takeStill(300_000)
+        cadence.careful(at(30.0, 300))
+        assertFalse("100 m is measured from the careful fix", cadence.moved(at(120.0, 1000)))
+        assertTrue(cadence.moved(at(140.0, 1100)))
+        assertEquals(1_400_000L, cadence.stillDueAt())
+        assertTrue(cadence.takeStill(1_400_000))
+    }
+
+    @Test
+    fun aNewPointPutsTheCarefulFixOff() {
+        val cadence = Cadence()
+        cadence.moved(at(0.0, 0))
+        cadence.moved(at(200.0, 250))
+        assertFalse(cadence.takeStill(300_000))
+        assertTrue(cadence.takeStill(550_000))
+    }
+
+    @Test
+    fun aCarefulFixIsNoCloserThanAMinuteEither() {
+        val cadence = Cadence()
+        cadence.moved(at(0.0, 0))
+        cadence.takeStill(300_000)
+        // The phone moved while the careful fix was being taken.
+        assertTrue(cadence.moved(at(400.0, 310)))
+        assertFalse(cadence.careful(at(400.0, 320)))
+    }
+}

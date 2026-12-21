@@ -1,0 +1,195 @@
+package com.satori.wallet.phonedata
+
+import com.satori.wallet.BlobFiles
+import com.satori.wallet.VaultCrypto
+import org.json.JSONObject
+import java.io.File
+import java.security.SecureRandom
+
+/** What the phone can do right now, as far as sending a location goes. */
+data class Abilities(
+    val locationService: Boolean,
+    val preciseLocation: Boolean,
+    val locationOn: Boolean,
+)
+
+/** What the app says about the phone data. [problem] is null when nothing is wrong. */
+data class Status(
+    val paired: Boolean,
+    val host: String?,
+    val on: Boolean,
+    /** Unix milliseconds. */
+    val lastSent: Long?,
+    val waiting: Int,
+    val problem: String?,
+    val locationService: Boolean,
+)
+
+/** The point at the head of the queue, with where it goes. */
+class Outgoing(val id: Long, val neuron: Neuron, val device: String, val body: String)
+
+/** What to do after the server's answer: send the next, stop, or wait and try again. */
+enum class Next { GO_ON, STOP, WAIT }
+
+/**
+ * Everything the phone data keeps, in one folder of the app's private storage: the neuron's code
+ * (sealed), the switch, and the points waiting. One instance in the app's process, for the service,
+ * the bridge and the sending, which are on different threads.
+ */
+class PhoneData(folder: File, private val crypto: VaultCrypto, private val model: String) {
+    private val files = BlobFiles(folder)
+    private val queue = PointQueue(File(folder, "waiting"))
+    private var held: Neuron? = null
+
+    /** The switch. */
+    var on: Boolean
+        @Synchronized get() = files.has(ON)
+        @Synchronized set(value) = flag(ON, value)
+
+    /** Null when not paired, or when the code kept can no longer be opened. */
+    @Synchronized
+    fun neuron(): Neuron? {
+        held?.let { return it }
+        return try {
+            val sealed = files.read(CODE) ?: return null
+            val json = JSONObject(String(crypto.open(CODE, sealed), Charsets.UTF_8))
+            Neuron(json.getString("url"), json.getString("username"), json.getString("password"))
+                .also { held = it }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Takes the text of a neuron's code. Points waiting for another key are deleted, those for the
+     * same key stay and go out with the new code.
+     */
+    @Synchronized
+    fun pair(text: String) {
+        val neuron = readPairing(text)
+        if (neuron.username != neuron()?.username) files.remove(LAST_SENT)
+        queue.keepOnly(neuron.username)
+        val json = JSONObject().put("url", neuron.url).put("username", neuron.username).put("password", neuron.password)
+        files.write(CODE, crypto.seal(CODE, json.toString().toByteArray(Charsets.UTF_8)))
+        held = neuron
+        files.remove(REFUSED)
+        files.remove(UNDELIVERED)
+    }
+
+    /** Deletes the code and every point waiting, and turns the switch off. */
+    @Synchronized
+    fun forget() {
+        listOf(ON, CODE, LAST_SENT, REFUSED, UNDELIVERED, NOT_STARTED).forEach(files::remove)
+        held = null
+        queue.keepOnly(null)
+    }
+
+    /** `<model>-<4 hex>`, the hex made once for this install. */
+    @get:Synchronized
+    val device: String
+        get() {
+            val id = text(INSTALL) ?: ByteArray(8).also(SecureRandom()::nextBytes)
+                .joinToString("") { "%02x".format(it) }
+                .also { files.write(INSTALL, it.toByteArray()) }
+            return deviceName(model, id)
+        }
+
+    /** A point for the neuron paired now, written to disk. Nothing with the switch off. */
+    @Synchronized
+    fun take(fix: Fix, phone: PhoneNow, now: Long) {
+        val neuron = neuron() ?: return
+        if (on) queue.add(neuron.username, message(fix, phone, device.takeLast(2), now))
+    }
+
+    /** The oldest point to send; null with nothing to send, the switch off or the code refused. */
+    @Synchronized
+    fun next(): Outgoing? {
+        if (!on || refused) return null
+        val neuron = neuron() ?: return null
+        while (true) {
+            val entry = queue.oldest() ?: return null
+            if (entry.to == neuron.username) return Outgoing(entry.id, neuron, device, entry.body)
+            queue.remove(entry.id) // taken for another neuron
+        }
+    }
+
+    /**
+     * The server's answer to [sent], null for none. A point leaves the disk only here: when it was
+     * taken (200), or when it never will be (400, 403, 413). Anything else keeps it.
+     */
+    @Synchronized
+    fun answered(sent: Outgoing, status: Int?, now: Long): Next = when (status) {
+        200 -> {
+            queue.remove(sent.id)
+            // Not when another neuron was paired while this was on its way.
+            if (neuron()?.username == sent.neuron.username) files.write(LAST_SENT, now.toString().toByteArray())
+            files.remove(UNDELIVERED)
+            Next.GO_ON
+        }
+        400, 403, 413 -> {
+            queue.remove(sent.id)
+            Next.GO_ON
+        }
+        // Of a code since replaced, a refusal says nothing about the new one.
+        401 -> if (neuron()?.password != sent.neuron.password) Next.GO_ON else Next.STOP.also { flag(REFUSED, true) }
+        else -> {
+            files.write(UNDELIVERED, (if (status == null) NO_NETWORK else SERVER_BUSY).toByteArray())
+            Next.WAIT
+        }
+    }
+
+    /** The neuron's code was refused: it must be scanned again. */
+    val refused: Boolean @Synchronized get() = files.has(REFUSED)
+
+    /** Android refused to run the service, or it ran again. */
+    @Synchronized
+    fun started(ok: Boolean) = flag(NOT_STARTED, !ok)
+
+    @Synchronized
+    fun status(can: Abilities): Status {
+        val neuron = neuron()
+        val problem = when {
+            // A code that is there and will not open is as good as refused.
+            neuron == null -> if (files.has(CODE)) SCAN_AGAIN else null
+            refused -> SCAN_AGAIN
+            !on -> null
+            !can.locationService -> NO_LOCATION_SERVICE
+            !can.preciseLocation -> NO_PERMISSION
+            !can.locationOn -> LOCATION_OFF
+            files.has(NOT_STARTED) -> NOT_STARTED_PROBLEM
+            else -> text(UNDELIVERED)
+        }
+        return Status(
+            paired = neuron != null,
+            host = neuron?.host,
+            on = on,
+            lastSent = text(LAST_SENT)?.toLongOrNull(),
+            waiting = queue.size,
+            problem = problem,
+            locationService = can.locationService,
+        )
+    }
+
+    private fun text(name: String): String? = files.read(name)?.toString(Charsets.UTF_8)
+
+    private fun flag(name: String, set: Boolean) = if (set) files.write(name, ByteArray(0)) else files.remove(name)
+
+    companion object {
+        // The values of [Status.problem] (src/platform/types.ts).
+        const val SCAN_AGAIN = "scan-again"
+        const val NO_LOCATION_SERVICE = "no-location-service"
+        const val NO_PERMISSION = "no-permission"
+        const val LOCATION_OFF = "location-off"
+        const val NOT_STARTED_PROBLEM = "not-started"
+        const val NO_NETWORK = "no-network"
+        const val SERVER_BUSY = "server-busy"
+
+        private const val ON = "on"
+        private const val CODE = "code"
+        private const val INSTALL = "install"
+        private const val LAST_SENT = "last-sent"
+        private const val REFUSED = "refused"
+        private const val UNDELIVERED = "undelivered"
+        private const val NOT_STARTED = "not-started"
+    }
+}

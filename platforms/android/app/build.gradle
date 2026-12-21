@@ -21,6 +21,8 @@ def androidxBiometricVersion = rootProject.ext.androidxBiometricVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
+def playServicesLocationVersion = rootProject.ext.playServicesLocationVersion
+def orgJsonVersion = rootProject.ext.orgJsonVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
@@ -90,7 +92,11 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // The fused location provider, for the phone data.
+    implementation "com.google.android.gms:play-services-location:$playServicesLocationVersion"
     testImplementation "junit:junit:$junitVersion"
+    // The JSON classes a phone has built in; android.jar's own are empty in a JVM test.
+    testImplementation "org.json:json:$orgJsonVersion"
     // Writes a file the way Magic's preferences library does, so the reader is tested on the real thing.
     testImplementation "androidx.datastore:datastore-preferences-core:$androidxDatastoreVersion"
     testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:$kotlinxCoroutinesVersion"

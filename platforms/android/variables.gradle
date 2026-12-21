@@ -11,6 +11,8 @@ ext {
     androidxCoreVersion = '1.19.1'
     androidxDatastoreVersion = '1.1.1'
     kotlinxCoroutinesVersion = '1.8.1'
+    playServicesLocationVersion = '21.4.0'
+    orgJsonVersion = '20250517'
     androidxFragmentVersion = '1.9.1'
     coreSplashScreenVersion = '1.2.0'
     androidxWebkitVersion = '1.17.1'
