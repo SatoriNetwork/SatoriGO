@@ -160,11 +160,11 @@ const BarcodeScanner = registerPlugin<{
   }): Promise<{ ScanResult: string }>;
 }>('CapacitorBarcodeScanner');
 
-export const nativeScanQr: NativeScanQr = async () => {
+export const nativeScanQr: NativeScanQr = async (instructions = 'Point the camera at the QR code of an address') => {
   try {
     const res = await BarcodeScanner.scanBarcode({
       hint: 0,
-      scanInstructions: 'Point the camera at the QR code of an address',
+      scanInstructions: instructions,
       scanButton: false,
       scanText: ' ',
       cameraDirection: 1,

@@ -21,6 +21,7 @@ import {
   LifeBuoy,
   Link2,
   List,
+  MapPin,
   Monitor,
   Moon,
   Palette,
@@ -34,6 +35,8 @@ import {
   Wallet,
   Activity,
 } from 'lucide-react';
+import { nativePhoneData } from '#platform-native';
+import { LivePhoneData } from './LivePhoneData';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
@@ -134,6 +137,7 @@ type SettingsSection =
   | 'security'
   | 'recovery'
   | 'notifications'
+  | 'phone'
   | 'network'
   | 'sites'
   | 'transactions'
@@ -156,6 +160,8 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
   // user goes looking for when something has gone wrong.
   recovery: 'Recovery',
   notifications: 'Notifications',
+  // The Android app only (`nativePhoneData`).
+  phone: 'Phone data',
   // "Network & Explorer" and "Visible networks" both led with the same word for
   // unrelated jobs: one is which servers this wallet talks to, the other is
   // which chains appear in the switcher.
@@ -196,7 +202,7 @@ const SECTION_GROUPS: ReadonlyArray<{ title: string; sections: readonly RootRowI
   { title: 'Security', sections: ['security', 'moneroReveal', 'recovery'] },
   {
     title: 'App',
-    sections: ['appearance', 'notifications', 'networks', 'network', 'sites', 'diagnostics', 'about'],
+    sections: ['phone', 'appearance', 'notifications', 'networks', 'network', 'sites', 'diagnostics', 'about'],
   },
 ];
 
@@ -1148,6 +1154,13 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         desc: 'Alerts when funds arrive',
         onClick: () => setSection('notifications'),
       },
+      phone: {
+        testId: 'live-settings-row-phone',
+        icon: <MapPin size={17} />,
+        title: SECTION_TITLES.phone,
+        desc: 'Send your location to your neuron',
+        onClick: () => setSection('phone'),
+      },
       networks: {
         testId: 'live-settings-row-networks',
         icon: <Layers size={17} />,
@@ -1195,6 +1208,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       // Browser only: dApp grants (no dApp can reach the app) and the deposit
       // alerts, which the extension's background worker checks.
       if (__NATIVE__ && (id === 'sites' || id === 'notifications')) return false;
+      if (id === 'phone') return nativePhoneData !== null;
       // Monero rows follow the engine and the active wallet, not the mode.
       if (id === 'monero') return moneroChain !== null;
       if (id === 'moneroReveal') return isMoneroWallet;
@@ -2233,6 +2247,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       )}
 
       {section === 'recovery' && <RecoverySettings />}
+      {section === 'phone' && nativePhoneData && <LivePhoneData phone={nativePhoneData} />}
 
       {section === 'notifications' && (
         <>

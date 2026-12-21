@@ -50,9 +50,9 @@ export interface NativeClipboard {
   clear(): Promise<void>;
 }
 
-/** The camera QR scanner. Answers the code's text, or null when the user closed
+/** The camera QR scanner; `instructions` is what it says over the picture. Answers the code's text, or null when the user closed
  *  the scanner. Rejects with `cameraDenied` true when camera access is off. */
-export type NativeScanQr = () => Promise<string | null>;
+export type NativeScanQr = (instructions?: string) => Promise<string | null>;
 
 /** What the phone says that the page cannot see for itself, on Android: its Back button or gesture, and
  *  the app coming back on screen. On iOS the first does not exist and the second arrives from the
