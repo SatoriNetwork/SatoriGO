@@ -1,10 +1,11 @@
 # Privacy Policy: Satori GO
 
-**Last updated: 19 December 2026**
+**Last updated: 21 December 2026**
 
 Satori GO is a non-custodial multi-chain wallet distributed as a browser extension.
 This policy describes exactly what data the extension handles, what leaves your
-device, and who can see it.
+device, and who can see it. It also covers [Phone data](#phone-data-the-satori-app-for-android-only),
+a feature only of the Satori app for Android, which holds the same wallet.
 
 Every statement below was checked against the source code, which is public at
 <https://github.com/SatoriNetwork/SatoriGO>. You can verify all of it yourself.
@@ -13,16 +14,18 @@ Every statement below was checked against the source code, which is public at
 
 - **We do not collect anything.** Satori GO has no accounts, no sign-up, no
   analytics, no telemetry, no tracking, no advertising, and no cookies. We keep no
-  database of users and nothing you do here is tied to an identity.
+  database of users and nothing you do here is tied to an identity. The one feature
+  that sends something about you is Phone data in the Android app. It is off until
+  you turn it on, and what our server keeps for it is listed in its section.
 - **Your keys never leave your device.** Your recovery phrase and private keys are
   stored only on your own computer, only as AES-256-GCM ciphertext, and are never
   transmitted anywhere: not to us, not to a website, not even to the extension's
   own background process.
-- **We do run one server.** It is a relay, described in full below. It never sees
+- **For the wallet we run one server.** It is a relay, described in full below. It never sees
   your keys or your password, but it does see which addresses the wallet is asking
   about, because that is what a relay does.
-- **We do not sell, rent, or transfer your data to anyone**, because we never
-  receive anything to sell.
+- **We do not sell or rent your data to anyone**, and the wallet gives us nothing
+  to sell.
 
 ## What is stored on your device
 
@@ -149,12 +152,61 @@ used the same way.
 
 ### That is the whole list
 
-There are no other outbound requests. In particular Satori GO has **no analytics,
+There are no other outbound requests, apart from
+[Phone data](#phone-data-the-satori-app-for-android-only) in the Android app. In
+particular Satori GO has **no analytics,
 no telemetry, no crash or error reporting, no advertising, and no update or
 licence check**. Fonts and images are inside the package, so nothing is loaded from
 a content delivery network. Links to block explorers and project websites are
 ordinary links: nothing is fetched unless you click one, and clicking one opens your
 normal browser tab, where that site sees you as any visitor.
+
+## Phone data (the Satori app for Android only)
+
+Phone data sends your phone's location to your own Satori neuron, the computer you
+run Satori on. It is off until you turn on "Send my location to my neuron" in
+Settings, scan your neuron's code and allow the permissions Android asks for. The
+browser extension and the iPhone app do not have it.
+
+**What is collected.** While it is on, also when the app is closed or not in use:
+the phone's position (latitude and longitude) with its accuracy and time, height
+and speed when the phone knows them, the battery level and whether it is charging,
+whether it is on wifi or mobile data, and a name for the phone made of its model
+and four random characters. A point is taken after you have moved about 100 metres
+(at most one a minute) and once more when you have stayed put for five minutes.
+
+**Where it goes.** Each point is sent over HTTPS to the address in your neuron's
+code. That is our server, `ingest.satorinet.io`, unless your neuron is set to use
+another. It checks the code, encrypts the point so that only your neuron's key can
+open it, and passes it to a message relay (your own if your neuron runs one that we
+list, otherwise one of ours), from which your neuron reads it. The server sees the
+point while it encrypts it.
+
+**What our servers keep.** Never a position in a form we can read. The server
+stores your neuron's public key, which relay it uses, the number of its newest
+code, and the names of its streams (each holds the phone's model and the four
+random characters). It keeps no access log, and holds your IP address in memory
+for about a minute to limit abuse. The relay keeps the newest point of each stream,
+encrypted, until the next one replaces it. It sees the time and size, and cannot
+read it. What your neuron keeps is on your own computer and yours to delete.
+
+**What stays on the phone.** Your neuron's code (encrypted with a key in the
+Android Keystore), and any points not yet delivered, up to 5,000, in the app's
+private storage. Cloud backup of the app is off.
+
+**Stopping it.** Turn the switch off, or tap "Turn off" on the notification: no
+more points are taken or sent. "Forget this neuron" also deletes the code and the
+points still waiting. Uninstalling the app deletes everything it kept on the phone.
+
+**Permissions it uses.** Precise location, and "Allow all the time" so that it
+starts again after a restart of the phone (without it, it works only until the
+phone restarts, the app is updated or Android closes it). Notifications, for the
+notice that stands while it sends (it works without them). The camera, only to
+scan your neuron's code: the picture is neither kept nor sent. The position itself
+comes from Google's location service on your phone, under Google's own policy.
+
+We do not sell it, share it, or use it for anything but delivering it to your
+neuron.
 
 ## What websites can see
 
@@ -189,7 +241,8 @@ You can revoke any site at any time in **Settings > Connected sites**.
 ## Children
 
 Satori GO is not directed at children under 13 and we do not knowingly handle their
-data (we handle no personal data at all).
+data (the wallet handles no personal data at all, and Phone data only what a person
+chooses to send to their own neuron).
 
 ## Security, honestly stated
 

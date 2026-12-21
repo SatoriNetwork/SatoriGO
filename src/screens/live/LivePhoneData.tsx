@@ -195,16 +195,18 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     return (
       <div data-testid="phone-data">
         <h3 style={{ margin: '4px 0 10px' }}>Send your location?</h3>
-        <p>
-          Satori will collect this phone&apos;s location, also when the app is closed or not in use, with its battery level,
-          connection, speed and height.
-        </p>
-        <p>
-          It goes to your own neuron. Satori&apos;s server receives each point, locks it so only your neuron can read it,
-          passes it on and keeps none of it.
-        </p>
-        <p>To stop, turn the switch off here, or tap Turn off on the notification.</p>
-        {!status.paired && <p className="text-dim">Next you scan your neuron&apos;s code. {WHERE}</p>}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 6 }}>
+          <p>
+            Satori will collect this phone&apos;s location, also when the app is closed or not in use, with its battery level,
+            connection, speed and height.
+          </p>
+          <p>
+            It is for your neuron only. Satori&apos;s server locks each point so only your neuron can read it and passes it
+            on. Only the newest one is kept on the way, still locked.
+          </p>
+          <p>To stop, turn the switch off here, or tap Turn off on the notification.</p>
+          {!status.paired && <p className="text-dim">Next you scan your neuron&apos;s code. {WHERE}</p>}
+        </div>
         {action(
           'Yes, send my location',
           () =>

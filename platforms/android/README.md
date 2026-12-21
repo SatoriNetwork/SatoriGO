@@ -39,8 +39,13 @@ careful fix when the phone goes still. The numbers are
 in `Tuning.kt`. Every point is on disk until the server takes it, or says it never will (400, 413). `Cadence`, `PointQueue`,
 `PhoneData`, `Uploader`, `Pairing` and `Message` have no Android in them and are tested on the JVM;
 `LocationService`, `RestartReceiver`, `Phone` and the plugin are Android around them. It needs
-Google's location service. The settings screen is not built yet (`nativePhoneData` in
-`src/platform/native.ts`).
+Google's location service. The address in a neuron's code is Satori's Ingest server, which passes
+each point on to the neuron.
+
+Its screen is Settings > Phone data (`src/screens/live/LivePhoneData.tsx`). In `npm run dev`,
+`?native=36,24&phone=<state>` stands a fake phone behind it (`src/platform/native.dev.ts`, the states
+listed there). The dev server forgets the wallet on a reload, so change the state with
+`#phone=<state>` on the page already open, then open Phone data again.
 
 ## What differs from iOS
 

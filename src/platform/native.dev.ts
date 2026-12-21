@@ -1,0 +1,137 @@
+// THE DEV SERVER'S STAND-IN PHONE, so Settings > Phone data can be walked in a browser:
+// `?native=36,24&phone=<state>`, the states in SCENES below. `#phone=<state>` changes the state
+// without reloading, which would lose the dev server's wallet. vite.config.ts points
+// `#platform-native` here only while it serves, so no build carries this file. Without `?native`
+// there is no phone, as in the extension. "Open settings" acts as the person allowing everything
+// there and coming back.
+
+import type {
+  NativeHaptic,
+  NativePhoneData,
+  NativeScanQr,
+  PhoneDataPermissions,
+  PhoneDataProblem,
+  PhoneDataStatus,
+} from './types';
+
+export * from './native.off';
+
+const CODE = 'owntracks:///config?inline=fake-phone';
+
+interface Scene {
+  status?: Partial<PhoneDataStatus>;
+  /** What is allowed already. */
+  perms?: Partial<PhoneDataPermissions>;
+  /** What asking answers; 'granted' when not said. */
+  answers?: Partial<PhoneDataPermissions>;
+  /** What the camera gives, one a scan, the last one again after that. */
+  scans?: (string | null | Error)[];
+}
+
+const ALL: PhoneDataPermissions = { location: 'granted', notifications: 'granted', background: 'granted' };
+const minutesAgo = (n: number) => Date.now() - n * 60_000;
+const running = (more: Partial<PhoneDataStatus> = {}): Scene => ({
+  status: { paired: true, host: 'ingest.satorinet.io', on: true, lastSent: minutesAgo(3), ...more },
+  perms: ALL,
+});
+const stuck = (problem: PhoneDataProblem) => running({ problem, waiting: 2 });
+const cameraOff = () =>
+  Object.assign(new Error("Camera access is off for Satori. Turn it on in the phone's Settings, under Apps, Satori, Permissions."), {
+    cameraDenied: true,
+  });
+
+const SCENES: Record<string, () => Scene> = {
+  // Not paired: flip the switch.
+  new: () => ({}),
+  'wrong-code': () => ({ scans: ['not the code', CODE] }),
+  cancel: () => ({ scans: [null, CODE] }),
+  'camera-off': () => ({ scans: [cameraOff()] }),
+  'no-location': () => ({ answers: { location: 'denied' } }),
+  'no-notifications': () => ({ answers: { notifications: 'denied' } }),
+  'while-in-use': () => ({ answers: { background: 'denied' } }),
+  // Paired.
+  off: () => ({ ...running(), status: { ...running().status, on: false } }),
+  first: () => running({ lastSent: null }),
+  on: () => running(),
+  yesterday: () => running({ lastSent: minutesAgo(26 * 60), waiting: 3 }),
+  'scan-again': () => stuck('scan-again'),
+  'no-permission': () => ({ ...stuck('no-permission'), perms: { ...ALL, location: 'prompt' } }),
+  'location-off': () => stuck('location-off'),
+  'not-started': () => stuck('not-started'),
+  'no-network': () => stuck('no-network'),
+  'server-busy': () => stuck('server-busy'),
+  'server-refused': () => stuck('server-refused'),
+  'no-service': () => ({ status: { locationService: false } }),
+};
+
+function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr } {
+  const status: PhoneDataStatus = {
+    paired: false,
+    host: null,
+    on: false,
+    lastSent: null,
+    waiting: 0,
+    problem: null,
+    locationService: true,
+    ...scene.status,
+  };
+  const perms: PhoneDataPermissions = { location: 'prompt', notifications: 'prompt', background: 'prompt', ...scene.perms };
+  let scans = scene.scans ?? [CODE];
+  const now = async () => ({ ...status });
+  const phone: NativePhoneData = {
+    pair: async (code) => {
+      if (code !== CODE) throw new Error('This is not the code your neuron shows');
+      Object.assign(status, { paired: true, host: 'ingest.satorinet.io', problem: null });
+      return now();
+    },
+    start: async () => {
+      status.on = true;
+      if (status.problem === 'no-permission' || status.problem === 'not-started') status.problem = null;
+      return now();
+    },
+    stop: async () => {
+      status.on = false;
+      return now();
+    },
+    forget: async () => {
+      Object.assign(status, { paired: false, host: null, on: false, lastSent: null, waiting: 0, problem: null });
+      return now();
+    },
+    status: now,
+    permissions: async () => ({ ...perms }),
+    request: async (permission) => {
+      perms[permission] = scene.answers?.[permission] ?? 'granted';
+      return { ...perms };
+    },
+    openSettings: async () => {
+      Object.assign(perms, ALL);
+      scans = [CODE];
+      if (status.problem === 'no-permission' || status.problem === 'not-started') status.problem = null;
+      setTimeout(() => window.dispatchEvent(new Event('satori-resume')), 1500);
+    },
+  };
+  const scan: NativeScanQr = async () => {
+    const next = scans.length > 1 ? scans.shift()! : scans[0]!;
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  return { phone, scan };
+}
+
+const query = () => new URLSearchParams(location.search);
+const scene = () => new URLSearchParams(location.hash.slice(1)).get('phone') ?? query().get('phone') ?? 'new';
+const make = () => fakePhone((SCENES[scene()] ?? SCENES.new!)());
+
+let fake = typeof location === 'undefined' || query().get('native') === null ? null : make();
+
+export const nativePhoneData: NativePhoneData | null = fake && { ...fake.phone };
+export const nativeScanQr: NativeScanQr = async (instructions) => (fake ? fake.scan(instructions) : null);
+export const nativeHaptic: NativeHaptic = () => undefined;
+
+if (fake) {
+  window.addEventListener('hashchange', () => {
+    fake = make();
+    Object.assign(nativePhoneData!, fake.phone);
+    window.dispatchEvent(new Event('satori-resume'));
+  });
+}

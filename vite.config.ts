@@ -209,6 +209,18 @@ function nativeGuard(): Plugin {
   };
 }
 
+/** `npm run dev` only: a stand-in phone for Settings > Phone data (src/platform/native.dev.ts),
+ *  chosen by the page's URL. `apply: 'serve'` keeps it out of every build. */
+function fakePhone(): Plugin {
+  return {
+    name: 'satori-fake-phone',
+    apply: 'serve',
+    config: () => ({
+      resolve: { alias: [{ find: /^#platform-native$/, replacement: resolve(rootDir, 'src/platform/native.dev.ts') }] },
+    }),
+  };
+}
+
 /** The native app's page. An extension gets its Content Security Policy from
  *  its manifest and its popup size from the browser; a native app has neither,
  *  so its index.html says both itself:
@@ -275,7 +287,7 @@ const hoverOnlyWhereItExists = {
 
 export default defineConfig({
   base: './',
-  plugins: [swapOff(), react(), evmGuard(), moneroGuard(), nativeGuard(), nativeIndexHtml()],
+  plugins: [fakePhone(), swapOff(), react(), evmGuard(), moneroGuard(), nativeGuard(), nativeIndexHtml()],
   ...(native ? { css: { postcss: { plugins: [hoverOnlyWhereItExists as never] } } } : {}),
   resolve: {
     // Only with the flag: monero-ts's browser build still imports these Node
