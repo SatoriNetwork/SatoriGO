@@ -1589,7 +1589,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               </Button>
             )}
             {/* A Zcash or Bittensor sibling has no single private key to show
-                (fifteen transparent keys; an sr25519 mini secret): the service
+                (many transparent keys; an sr25519 mini secret): the service
                 answers null for these families, which the modal would read as
                 "Incorrect password" against a RIGHT password. The phrase is
                 their secret, so only that button stays. */}

@@ -15,3 +15,4 @@ export * from './fees';
 export * from './rpc';
 export * from './reader';
 export * from './historyCache';
+export * from './scan';

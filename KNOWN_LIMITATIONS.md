@@ -164,13 +164,14 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     When an account has history, the scan also asks about the next one
     (`.../1'/...`), up to 20: each with history becomes a wallet of its own,
     "Account 2" and on, under the same heading in the wallet switcher, where
-    "Add account" also makes the next one. On a chain whose rewards go to a
+    "Add account" also makes the next one, once the last one has history, so a
+    later scan finds every account. On a chain whose rewards go to a
     rotating key, the scan each unlock runs does not look for accounts; the
     button does.
     What is still NOT discovered: an account behind one that was never used, or
     a different purpose than these on any other chain. The scan reports when its answer is only a lower bound
     (addresses it could not read, or a run that hit its ceiling) instead of
-    claiming there is nothing more.
+    claiming there is nothing more. The ceiling is 500 addresses a chain.
 16. **A BIP39 passphrase is stored with the wallet, so it buys less than one
     kept outside.** You can now set a passphrase when you CREATE a wallet as
     well as when you import one. It is off by default, behind an explicit
@@ -432,13 +433,17 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     about 3.6 MB to the package.
 
 40. **Zcash is transparent-only.** (Funded sends both ways were confirmed
-    on 2026-10-02.) The wallet derives one t1 address per phrase (plus fourteen watched
-    ones), so a balance on it is public, like Bitcoin. Shielded pools and
+    on 2026-10-02.) The wallet shows one t1 address per phrase and watches at least
+    twenty on each of the receive and change chains, so a balance on it is public, like Bitcoin. Shielded pools and
     unified addresses are not supported: a u1 recipient without a transparent
     part and a zs1 recipient are refused, and a coinbase (mining) output in the
     watch set is shown but can never be spent from this wallet, which is the
-    protocol's rule. Reads and sends go through the Satori GO gateway to public
-    lightwalletd servers, which therefore see the wallet's addresses. There are
+    protocol's rule. The address scan looks further by the same gap of 20: it runs
+    by itself once, has no button in Settings, and on an unused wallet asks about
+    340 history reads, because the gateway answers history one address and 200,000
+    blocks at a time. Activity still lists only /0/0 and addresses that hold, or
+    have held while watched, a coin. Reads and sends go through the Satori GO
+    gateway to public lightwalletd servers, which therefore see the wallet's addresses. There are
     no desktop notifications for incoming Zcash.
 
 41. **Bittensor shows only the sends made from this wallet.** (Funded sends

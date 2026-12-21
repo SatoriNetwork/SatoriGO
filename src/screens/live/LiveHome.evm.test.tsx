@@ -19,6 +19,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LiveWalletService } from '../../services/chain/liveWallet';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 const hoisted = vi.hoisted(() => ({ evmEnabled: true }));
@@ -362,6 +363,9 @@ describe('LiveHome wallet switcher: accounts of one seed (the EVM accounts desig
   it('a lone UTXO wallet offers "Add account" under its row, and the second groups them', async () => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'My Evrmore', 'mainnet');
     await state().loadWallets();
+    // No server here; the account-before-it rule is liveWallet.widerScan.test.ts's.
+    const used = vi.spyOn(LiveWalletService.prototype as unknown as { accountUsed(): Promise<boolean> }, 'accountUsed');
+    used.mockResolvedValue(true);
 
     renderHome();
     fireEvent.click(screen.getByTestId('live-wallet-switcher'));

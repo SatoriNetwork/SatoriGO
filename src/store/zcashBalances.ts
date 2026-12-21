@@ -3,7 +3,7 @@
 // through the ONE open gateway host) but UNLIKE Monero there is no worker /
 // MoneroWalletHost to hold open: Zcash's key and transaction layer is pure TS
 // with no WASM (§13), so there is nothing to "open" — a refresh derives
-// nothing itself, it just reads the fifteen PUBLIC watch addresses already
+// nothing itself, it just reads the PUBLIC watch addresses already
 // cached on the wallet entry (§6.2: "the background never needs a key") and
 // asks the gateway.
 //
@@ -33,8 +33,7 @@ import type { LiveAssetBalance } from '../services/chain/electrumProvider';
 const ZEC_DECIMALS = 8;
 
 /**
- * The active wallet's public watch-address list (§6.2, fifteen addresses,
- * `/0/0..9` and `/1/0..4`), or null when `walletId` is not the active, open,
+ * The active wallet's public watch-address list (§6.2), or null when `walletId` is not the active, open,
  * Zcash wallet. Reads `WalletSummary.zcashWatch` — the mirror of
  * `WalletEntry.zcashWatch` liveWallet.ts keeps public on the entry,
  * the same "Monero only" mirroring pattern WalletSummary already uses for
@@ -54,6 +53,11 @@ function activeZcashWatch(walletId: string): readonly string[] | null {
  *  `zcash.chain` has not been set yet (e.g. mid-init). */
 function activeZcashChain(): ZcashChainInfo {
   return useLiveStore.getState().zcash.chain ?? ZCASH_CHAIN;
+}
+
+/** The gateway a refresh and the address scan read the open chain from. */
+export function openZcashRpc() {
+  return zcashRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN, activeZcashChain().defaultNodeSet);
 }
 
 /** What Home shows as the balance: confirmed minus what our pending sends
@@ -96,8 +100,7 @@ export async function refreshZcashWallet(walletId: string): Promise<ZcashRefresh
   if (!watch) {
     throw new Error('No Zcash wallet is open.');
   }
-  const chain = activeZcashChain();
-  const rpc = zcashRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN, chain.defaultNodeSet);
+  const rpc = openZcashRpc();
   const priorCache = (await loadZcashHistory(walletId).catch(() => null)) ?? emptyZcashHistory();
 
   // refreshZcash never modifies `priorCache`; the next cache to persist is

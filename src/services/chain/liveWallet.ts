@@ -134,7 +134,17 @@ import type { MoneroKeys } from './monero/keys';
 // pure TypeScript, no manifest host, no CSP change, so they are static imports
 // like the UTXO chain code. Only the key layer and the cache deleters are
 // needed here; reads and sends live in the store modules.
-import { zcashKeysFromSeed, zcashWatchAddresses, cloneZcashKeys, zeroZcashKeys, type ZcashKeys } from './zcash/keys';
+import {
+  zcashKeysFromSeed,
+  zcashWatchAddresses,
+  zcashAddressAt,
+  growZcashKeys,
+  cloneZcashKeys,
+  zeroZcashKeys,
+  type ZcashKeys,
+} from './zcash/keys';
+import { zcashHighestUsed } from './zcash/scan';
+import type { ZcashRpc } from './zcash/rpc';
 import { deleteZcashHistory } from './zcash/historyCache';
 import { miniSecretFromMnemonic, accountFromMiniSecret, zeroSubstrateAccount, type SubstrateAccount } from './substrate/keys';
 import { deleteTaoHistory } from './substrate/historyClient';
@@ -270,8 +280,8 @@ export interface WalletEntry {
    *  only: never in the address list, the balance or a send, because this wallet
    *  cannot sign for them. */
   watched?: Partial<Record<WatchedPurpose, AddressCounts>>;
-  /** The scan has had every answer on the addresses it added for Bitcoin and
-   *  Litecoin, so no unlock runs it by itself again (needsWiderScan). */
+  /** The scan has had every answer on the addresses it added for Bitcoin,
+   *  Litecoin and Zcash, so no unlock runs it by itself again (needsWiderScan). */
   widerScanned?: true;
   /** UTXO seed entries only: the BIP-44 account this entry is, the third level
    *  of every path it derives. Absent = 0. */
@@ -314,11 +324,15 @@ export interface WalletEntry {
    *  field is read from its seed group: a sibling always carries one, an
    *  import never does (summaryOf). */
   moneroKeySource?: MoneroKeySource;
-  /** Zcash only (the Zcash engine design notes §6.2, §9): the fifteen
-   *  transparent watch addresses (/0/0..9 then /1/0..4), /0/0 first. PUBLIC
-   *  data, cached on the entry so the read side can refresh a balance without
-   *  the keys. Written by addZcashAccount, backfilled at unlock when absent. */
+  /** Zcash only (the Zcash engine design notes §6.2, §9): the transparent
+   *  watch addresses, the external chain from /0/0 and then the internal one.
+   *  PUBLIC data, cached on the entry so the read side can refresh a balance
+   *  without the keys. Written by addZcashAccount, grown at unlock and by a
+   *  scan. */
   zcashWatch?: string[];
+  /** Zcash only: how many of each chain are watched, past the floor (zcash/keys).
+   *  Absent = the floor. */
+  zcashCounts?: AddressCounts;
   /** Seed entries: where the phrase came from. 'generated' when create() made
    *  it here, 'imported' when the user typed it. Absent on every entry stored
    *  before this field existed, and READ AS UNKNOWN, which is treated like
@@ -345,11 +359,12 @@ export type { WalletOrigin } from './engine';
  * only ever grows when addReceiveAddress() or discoverUsedAddresses() has proven
  * that address is wanted. Normal wallets stay at 1 to 5 (a Satori single-key
  * wallet is always exactly 1), so the ordinary refresh is byte-for-byte what it
- * was. 100 is where a genuinely heavily-used seed still works, while a hostile
- * server that claims every address has history can widen a refresh to 100
- * queries and no further.
+ * was. 500 is where a heavily used seed from another wallet still works, while
+ * a hostile server that claims every address has history can widen a refresh to
+ * 500 queries a chain and no further. It caps each chain of each type, Zcash's
+ * two included.
  */
-export const MAX_RECEIVE_ADDRESSES = 100;
+export const MAX_RECEIVE_ADDRESSES = 500;
 
 /**
  * Consecutive UNUSED receive addresses that end a discovery scan. 20 is the
@@ -465,6 +480,8 @@ export interface DiscoverAddressesOptions {
   /** Also look for further accounts of these words and create a wallet for
    *  each one with history. Default true. */
   accounts?: boolean;
+  /** The gateway a Zcash wallet's scan asks; no other family reads it. */
+  zcash?: ZcashRpc;
 }
 
 /** The fixed (empty) passphrase used for a passwordless wallet's vault. Keeps the
@@ -671,7 +688,7 @@ export interface WalletSummary {
    *  its seed group) or 'words' (imported from 25 Monero words: no phrase, no
    *  derivation path, no seed group). Always present on a Monero summary. */
   moneroKeySource?: MoneroKeySource;
-  /** Zcash only: the fifteen public watch addresses (WalletEntry.zcashWatch),
+  /** Zcash only: the public watch addresses (WalletEntry.zcashWatch),
    *  mirrored so the read side (zcashBalances.ts) can refresh without a store
    *  read or a key. A copy; never the entry's own array. */
   zcashWatch?: string[];
@@ -1117,7 +1134,7 @@ export class LiveWalletService implements WalletEngine {
    */
   private moneroKeys: MoneroKeys | null = null;
   /**
-   * ACTIVE Zcash wallet: the fifteen transparent keys (the Zcash engine design
+   * ACTIVE Zcash wallet: its transparent keys (the Zcash engine design
    * notes §9), derived from the BIP39 seed at unlock and zeroed on lock(),
    * exactly like `moneroKeys`. The seed itself is NOT kept for a Zcash entry.
    * zcashKeysOfActive() hands the builder a copy.
@@ -2988,20 +3005,26 @@ export class LiveWalletService implements WalletEngine {
       this.setActiveMoneroKeys(keys);
       address = monero.primaryAddress(keys);
     } else if ((entry.family ?? 'utxo') === 'zcash') {
-      // A Zcash sibling: the vault holds the BIP39 phrase; the fifteen
-      // transparent keys are what it unlocks to, and the seed is wiped as soon
-      // as they are derived (the Zcash engine design notes §9).
+      // A Zcash sibling: the vault holds the BIP39 phrase; the transparent keys
+      // and their account node are what it unlocks to, and the seed is wiped as
+      // soon as they are derived (the Zcash engine design notes §9).
       const { mnemonic, passphrase } = decodeSeedSecret(secret);
       const seed = await mnemonicToSeed(mnemonic, passphrase);
       let keys: ZcashKeys;
       try {
-        keys = zcashKeysFromSeed(seed);
+        const counts = entry.zcashCounts;
+        // Capped, whatever a restored file says.
+        keys = zcashKeysFromSeed(seed, 'main', counts && {
+          receive: Math.min(counts.receive, MAX_RECEIVE_ADDRESSES),
+          change: Math.min(counts.change, MAX_RECEIVE_ADDRESSES),
+        });
       } finally {
         seed.fill(0);
       }
       this.setActiveZcashKeys(keys);
       address = keys.primary.address;
-      if (!entry.zcashWatch || entry.zcashWatch.length === 0) zcashWatch = zcashWatchAddresses(keys);
+      // An entry from before the floor was raised grows here.
+      if ((entry.zcashWatch?.length ?? 0) < keys.watch.length) zcashWatch = zcashWatchAddresses(keys);
     } else if ((entry.family ?? 'utxo') === 'substrate') {
       // A Bittensor sibling: the mini secret comes from the phrase's ENTROPY
       // (never the seed), so the words are decoded here and dropped.
@@ -3080,7 +3103,7 @@ export class LiveWalletService implements WalletEngine {
             target.seedGroup = patch.seedGroup;
             touched = true;
           }
-          if ((!target.zcashWatch || target.zcashWatch.length === 0) && patch.zcashWatch) {
+          if (patch.zcashWatch && (target.zcashWatch?.length ?? 0) < patch.zcashWatch.length) {
             target.zcashWatch = [...patch.zcashWatch];
             touched = true;
           }
@@ -3967,7 +3990,7 @@ export class LiveWalletService implements WalletEngine {
     return this.zcashKeys;
   }
 
-  /** A COPY of the active Zcash wallet's fifteen keys, for the transaction
+  /** A COPY of the active Zcash wallet's watch keys, for the transaction
    *  builder (which borrows keys and never zeroes them). The caller zeroes the
    *  copy with zeroZcashKeys as soon as the build is done. Throws when locked
    *  or when the active wallet is not a Zcash wallet. */
@@ -3979,7 +4002,7 @@ export class LiveWalletService implements WalletEngine {
    * "Add Zcash": a SIBLING entry of the ACTIVE, UNLOCKED seed wallet
    * `sourceWalletId`, holding a byte-for-byte COPY of its vault (the
    * addMoneroAccount shape without a restore height, the Zcash engine design
-   * notes §9). No new secret is stored: the fifteen transparent keys are
+   * notes §9). No new secret is stored: the transparent keys are
    * re-derived from the BIP39 seed at every unlock, and here from the seed
    * already in memory. The watch addresses are public and cached on the entry
    * so the read side never needs a key.
@@ -4045,6 +4068,8 @@ export class LiveWalletService implements WalletEngine {
           zcashWatch,
           seedGroup,
           ...(src.origin !== undefined ? { origin: src.origin } : {}),
+          // Words made here have no history elsewhere to look for.
+          ...(src.origin === 'generated' ? { widerScanned: true as const } : {}),
         };
         fresh.wallets.push(entry);
         fresh.activeId = id;
@@ -4932,20 +4957,80 @@ export class LiveWalletService implements WalletEngine {
     };
   }
 
+  /** The address types another wallet of the same words may have used. */
+  private addedScanTypes(): ScanType[] {
+    return [
+      ...(this.net.legacyBip44 ? (['legacy'] as const) : []),
+      ...(this.net.watchBip49And86 ? ([49, 86] as const) : []),
+    ];
+  }
+
+  /** Whether one address of the open seed has any transaction. Throws when the
+   *  server does not answer. */
+  private async hasHistory(account: number, change: 0 | 1, index: number, type: ScanType): Promise<boolean> {
+    let read: () => Promise<unknown[]>;
+    if (typeof type === 'number') {
+      const { script } = deriveWatched(this.requireSeed(), this.net, type, account, change, index);
+      read = () => this.provider.getScriptHistory(script);
+    } else {
+      const { address } = this.deriveKey(index, change, type === 'legacy', account);
+      read = () => this.provider.getAddressHistory(address);
+    }
+    try {
+      return (await read()).length > 0;
+    } catch (err) {
+      // "history too large" is the server telling us this address HAS history,
+      // just more than it will serve. Treating that as empty would hide the most
+      // heavily used address of all.
+      if (err instanceof AddressHistoryRefusedError && err.tooLarge) return true;
+      throw err;
+    }
+  }
+
+  /** Whether a later scan would call `account` used, and so look past it:
+   *  history on a receive chain of any type within the gap. */
+  private async accountUsed(account: number): Promise<boolean> {
+    for (const type of ['native' as const, ...this.addedScanTypes()]) {
+      for (let index = 0; index < GAP_LIMIT; index++) {
+        if (await this.hasHistory(account, 0, index, type)) return true;
+      }
+    }
+    return false;
+  }
+
   /** Add the next account of the ACTIVE, UNLOCKED UTXO seed wallet and make it
-   *  active without locking: the same words, another account in the path. */
+   *  active without locking: the same words, another account in the path. By
+   *  BIP-44's rule only behind a last account with history ('account-unused'),
+   *  and no further than the scan walks, so a later scan finds every account. */
   async addUtxoAccount(): Promise<{ id: string; account: number }> {
     if (this.activeFamily !== 'utxo' || this.activeKind === 'pk') throw new Error('not-utxo-seed');
+    const before = await this.loadStore();
+    const from = this.sessionEntry(before);
+    if (!from) throw new Error('no-active-wallet');
+    if (!this.seed) throw new Error('locked');
+    const highest = (wallets: WalletEntry[], source: WalletEntry, seedGroup: string) =>
+      Math.max(...this.utxoSiblings(wallets, source, seedGroup).map((w) => w.account ?? 0));
+    const groupOf = (source: WalletEntry) =>
+      source.seedGroup ?? (source.address || this.deriveKey(0).address).toLowerCase();
+    const last = highest(before.wallets, from, groupOf(from));
+    if (last + 1 >= MAX_ACCOUNTS) throw new Error('account-limit-reached');
+    let used: boolean;
+    try {
+      used = await this.accountUsed(last);
+    } catch {
+      throw new Error('account-check-failed');
+    }
+    if (!used) throw new Error('account-unused');
     const result = await this.updateStore((store) => {
       const source = this.sessionEntry(store);
       if (!source) throw new Error('no-active-wallet');
       if (!this.seed) throw new Error('locked');
-      const seedGroup =
-        source.seedGroup ?? (source.address || this.deriveKey(0).address).toLowerCase();
+      const seedGroup = groupOf(source);
       // Past the highest, not the count: a deleted account leaves its number free
       // for the scan, never for a second wallet of one account.
-      const account =
-        Math.max(...this.utxoSiblings(store.wallets, source, seedGroup).map((w) => w.account ?? 0)) + 1;
+      const account = highest(store.wallets, source, seedGroup) + 1;
+      // The wallet or its accounts changed while the history was read.
+      if (source.id !== from.id || account !== last + 1) return NO_WRITE;
       const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
       const address = this.deriveKey(0, 0, false, account).address;
       source.seedGroup = seedGroup;
@@ -5117,6 +5202,8 @@ export class LiveWalletService implements WalletEngine {
     // Fail before any network round-trip rather than at the first derivation.
     if (!this.isUnlocked()) throw new Error('Live wallet is locked');
 
+    if (this.activeFamily === 'zcash') return this.discoverZcashAddresses(opts);
+
     if (this.activeKind === 'pk') {
       // One key, one address, no derivation tree: there is nothing to discover.
       return {
@@ -5183,14 +5270,6 @@ export class LiveWalletService implements WalletEngine {
           stopped = true;
           break;
         }
-        let read: () => Promise<unknown[]>;
-        if (typeof type === 'number') {
-          const { script } = deriveWatched(this.requireSeed(), net, type, account, change, index);
-          read = () => this.provider.getScriptHistory(script);
-        } else {
-          const { address } = this.deriveKey(index, change, type === 'legacy', account);
-          read = () => this.provider.getAddressHistory(address);
-        }
         if (!own) otherScanned++;
         else if (change === 0) scanned++;
         else changeScanned++;
@@ -5198,21 +5277,12 @@ export class LiveWalletService implements WalletEngine {
         // true = has history, false = provably empty, null = could not be read.
         let used: boolean | null;
         try {
-          const history = await read();
-          used = history.length > 0;
+          used = await this.hasHistory(account, change, index, type);
           consecutiveFailures = 0;
-        } catch (err) {
-          if (err instanceof AddressHistoryRefusedError && err.tooLarge) {
-            // "history too large" is the server telling us this address HAS
-            // history, just more than it will serve. Treating that as empty would
-            // hide the most heavily used address of all.
-            used = true;
-            consecutiveFailures = 0;
-          } else {
-            used = null;
-            failedReads++;
-            consecutiveFailures++;
-          }
+        } catch {
+          used = null;
+          failedReads++;
+          consecutiveFailures++;
         }
 
         if (used === true) {
@@ -5240,11 +5310,7 @@ export class LiveWalletService implements WalletEngine {
       return { highestUsedIndex, endedOnGapLimit };
     };
 
-    // The address types another wallet of the same words may have used.
-    const added: ScanType[] = [
-      ...(net.legacyBip44 ? (['legacy'] as const) : []),
-      ...(net.watchBip49And86 ? ([49, 86] as const) : []),
-    ];
+    const added = this.addedScanTypes();
 
     // Every chain of one account. `probe` is a further account, asked only
     // whether it was ever used: a change chain is read only behind a receive
@@ -5413,6 +5479,76 @@ export class LiveWalletService implements WalletEngine {
     };
   }
 
+  /** discoverUsedAddresses for the open Zcash wallet: each chain of its account
+   *  under the gap rule, the change chain only if the receive chain was used. The
+   *  session's keys grow with the watch list, so what is found can be spent. */
+  private async discoverZcashAddresses(opts?: DiscoverAddressesOptions): Promise<AddressScanResult> {
+    const rpc = opts?.zcash;
+    if (!rpc) throw new Error('A Zcash scan needs the gateway.');
+    const keys = this.requireZcashKeys();
+    const entry = this.sessionEntry(await this.loadStore());
+    if (!entry) throw new Error('no-active-wallet');
+    const before: AddressCounts = {
+      receive: keys.watch.filter((k) => k.change === 0).length,
+      change: keys.watch.filter((k) => k.change === 1).length,
+    };
+    let scanned = 0;
+    const walk = (change: 0 | 1) =>
+      zcashHighestUsed(rpc, (index) => zcashAddressAt(keys, change, index), {
+        gap: GAP_LIMIT,
+        max: MAX_RECEIVE_ADDRESSES,
+        onAddress: () => {
+          scanned++;
+          opts?.onProgress?.({ scanned, highestUsedIndex: -1 });
+        },
+      });
+    const receive = await walk(0);
+    const change = receive.used >= 0 && !receive.failed ? await walk(1) : { used: -1, failed: false };
+    const failed = receive.failed || change.failed;
+    const after: AddressCounts = {
+      receive: Math.max(before.receive, receive.used + 1),
+      change: Math.max(before.change, change.used + 1),
+    };
+    // A lock or a switch mid-scan has wiped these keys: nothing is written, and
+    // the next unlock runs the scan again.
+    const open = this.zcashKeys === keys;
+    if (open) {
+      growZcashKeys(keys, after);
+      const zcashWatch = zcashWatchAddresses(keys);
+      await this.updateStore((fresh) => {
+        const target = fresh.wallets.find((w) => w.id === entry.id);
+        if (!target) return NO_WRITE;
+        let wrote = false;
+        if ((target.zcashWatch?.length ?? 0) < zcashWatch.length) {
+          target.zcashWatch = zcashWatch;
+          target.zcashCounts = after;
+          wrote = true;
+        }
+        if (!failed && !target.widerScanned) {
+          target.widerScanned = true;
+          wrote = true;
+        }
+        return wrote ? (true as const) : NO_WRITE;
+      });
+    }
+    return {
+      scanned,
+      highestUsedIndex: receive.used,
+      addressCountBefore: before.receive,
+      addressCountAfter: open ? after.receive : before.receive,
+      changeCountBefore: before.change,
+      changeCountAfter: open ? after.change : before.change,
+      changeScanned: 0,
+      legacyCountBefore: 0,
+      legacyCountAfter: 0,
+      watchedCountBefore: 0,
+      watchedCountAfter: 0,
+      accountsAdded: 0,
+      failedReads: failed ? 1 : 0,
+      complete: !failed && open && receive.used + 1 < MAX_RECEIVE_ADDRESSES,
+    };
+  }
+
   /** Coins on the BIP-49 and BIP-86 addresses the scan found in use, which this
    *  wallet can see and not spend; null when there are none. They are in no
    *  balance, so this is the only place they show. */
@@ -5433,12 +5569,13 @@ export class LiveWalletService implements WalletEngine {
     return sats > 0n ? sats : null;
   }
 
-  /** True for an unlocked Bitcoin or Litecoin seed wallet the scan has never had
-   *  every answer for on its added addresses: the next unlock runs it, once, so a
-   *  wallet imported before the scan looked there finds its coins by itself. */
+  /** True for an unlocked Bitcoin, Litecoin or Zcash seed wallet the scan has
+   *  never had every answer for on its added addresses: the next unlock runs it,
+   *  once, so a wallet imported before the scan looked there finds its coins by
+   *  itself. */
   async needsWiderScan(): Promise<boolean> {
-    if (!this.isUnlocked() || this.activeFamily !== 'utxo' || this.activeKind === 'pk') return false;
-    if (!this.net.legacyBip44) return false;
+    if (!this.isUnlocked() || this.activeKind === 'pk') return false;
+    if (this.activeFamily !== 'zcash' && (this.activeFamily !== 'utxo' || !this.net.legacyBip44)) return false;
     const entry = this.sessionEntry(await this.loadStore());
     return entry !== undefined && !entry.widerScanned;
   }

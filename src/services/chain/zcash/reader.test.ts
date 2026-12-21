@@ -5,6 +5,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { encodeP2pkh } from './address';
 import { emptyZcashHistory, type ZcashHistoryCache } from './historyCache';
+import { zcashKeysFromSeed } from './keys';
 import {
   ZCASH_EXPIRY_SAFETY_BLOCKS,
   ZCASH_RESCAN_OVERLAP,
@@ -218,6 +219,28 @@ describe('refreshZcash', () => {
     // One balance, one utxos, one mempool call for the whole watch set.
     expect(calls.filter((c) => c.op === 'balance')).toHaveLength(1);
     expect(calls.find((c) => c.op === 'balance')?.args[0]).toEqual(WATCH);
+  });
+
+  it('a watch set past 20 is read in calls of at most 20 addresses', async () => {
+    const keys = zcashKeysFromSeed(new Uint8Array(32).fill(7), 'main', { receive: 25, change: 20 });
+    const watch = keys.watch.map((k) => k.address);
+    const coin = (i: number, valueZat: bigint) => ({
+      address: watch[i],
+      txid: (i + 1).toString(16).padStart(64, '0'),
+      index: 0,
+      valueZat,
+      height: H1,
+      script: keys.watch[i].script,
+    });
+    const pending: ZcashMempoolTx = { txid: 'ab'.repeat(32), vin: [], vout: [] };
+    const { rpc, calls } = fake({ utxos: [coin(1, 5n), coin(44, 7n)], mempool: [pending] });
+    const snap = await refreshZcash(rpc, watch, emptyZcashHistory());
+    for (const op of ['balance', 'utxos', 'mempool']) {
+      expect(calls.filter((c) => c.op === op).map((c) => (c.args[0] as string[]).length)).toEqual([20, 20, 5]);
+    }
+    expect(snap.confirmed).toBe(12n);
+    expect(snap.mempool).toEqual([pending]); // once, though every call answered it
+    expect(snap.cache.activeAddresses).toContain(watch[44]);
   });
 
   it('received, sent with fee, and a self-transfer, from raw history', async () => {

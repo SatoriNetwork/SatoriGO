@@ -40,7 +40,7 @@ export const ZCASH_HISTORY_FLOOR = 419200;
 /** Most blocks one /txs call may span (the gateway's txsSpanMax). */
 export const ZCASH_TXS_SPAN = 200_000;
 /** Most addresses one balance/utxos/mempool call may carry (the gateway's
- *  addressesPerCall; the watch set is fifteen). */
+ *  addressesPerCall); a longer watch set is read in this many at a time. */
 export const ZCASH_ADDRESSES_PER_CALL = 20;
 /** Most outpoints one mempool call considers (the gateway's outpointsMax). */
 export const ZCASH_OUTPOINTS_PER_CALL = 1000;

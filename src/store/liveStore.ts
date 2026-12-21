@@ -51,7 +51,7 @@ import {
 // The Zcash and Bittensor read and send paths (their design notes §8/§15).
 // Neither engine has a build flag (§13): these are ordinary static imports,
 // and the two rows are plain constants rather than flag-loaded mirrors.
-import { refreshZcashWallet } from './zcashBalances';
+import { refreshZcashWallet, openZcashRpc } from './zcashBalances';
 import { refreshZcashHistory, expiredZcashSends } from './zcashHistory';
 import { broadcastZcashPlan, dropLocalZcashSends, ZcashSendError, type ZcashLocalSend, type ZcashSendPlan } from './zcashSend';
 import { ZCASH_CHAIN, isZcashChainTarget, type ZcashChainInfo } from './zcashChain';
@@ -3513,6 +3513,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     try {
       const res = await svc.discoverUsedAddresses({
         accounts: opts?.accounts,
+        ...(activeFamily() === 'zcash' ? { zcash: openZcashRpc() } : {}),
         onProgress: ({ scanned }) => {
           set((s) => ({ addressScan: { ...s.addressScan, scanned } }));
         },
@@ -3536,6 +3537,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           error: null,
         },
       });
+      // Before the refresh: a Zcash one reads its watch list from the wallets.
+      if (res.accountsAdded > 0 || (found > 0 && activeFamily() === 'zcash')) await get().loadWallets();
       if (found > 0) {
         // Only when the address set actually GREW is there anything new to
         // fetch: a scan that found nothing leaves the wallet deriving exactly
@@ -3543,7 +3546,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         await get().loadAddresses();
         void get().refresh();
       }
-      if (res.accountsAdded > 0) await get().loadWallets();
       return { ok: true, found };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -4355,7 +4357,16 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       return { ok: true as const, id };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const error = msg === 'locked' ? 'Unlock this wallet before adding an account.' : msg;
+      const error =
+        msg === 'locked'
+          ? 'Unlock this wallet before adding an account.'
+          : msg === 'account-unused'
+            ? 'Your last account has not been used yet. Receive something on it first, so a later scan finds every account.'
+            : msg === 'account-check-failed'
+              ? 'Could not check your last account. Try again when the connection is back.'
+              : msg === 'account-limit-reached'
+                ? 'A recovery phrase holds at most 20 accounts.'
+                : msg;
       set({ error });
       return { ok: false as const, error };
     }
@@ -4805,7 +4816,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     });
     await get().loadWallets();
     await get().loadWalletAssets();
-    void get().refresh();
+    // See scanOnUnlock: the words of an added Zcash wallet may have been used by
+    // another wallet. A no-op for Monero.
+    void get()
+      .refresh()
+      .then(() => scanOnUnlock(get().scanForUsedAddresses));
   },
 
   // --- reveal secrets (password-gated; never logged or persisted) -----------

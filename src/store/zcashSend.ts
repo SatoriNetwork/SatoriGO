@@ -169,7 +169,7 @@ export async function buildZcashSendPlan(input: ZcashSendInput): Promise<ZcashSe
       throw new ZcashSendError('build-failed', describeError(err));
     }
   } finally {
-    // §9: the fifteen private keys exist in page memory only for the moment a
+    // §9: this copy of the private keys exists in page memory only for the moment a
     // send needs them; ZcashSignedTx carries no key material forward (hex,
     // txid, fee, amount, change, expiryHeight, spent ZcashUtxo rows, size),
     // so they are zeroed the instant the builder is done with them, success

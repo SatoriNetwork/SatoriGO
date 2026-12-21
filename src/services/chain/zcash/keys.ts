@@ -10,8 +10,9 @@
 // passphrase pass-through and the change branch.
 //
 // The wallet hands out exactly one address, /0/0, for receiving and for
-// change. It WATCHES more: /0/0..9 and /1/0..4 (fifteen), so funds a phrase
-// received at another index in Zashi or YWallet show and can be spent here.
+// change. It WATCHES more: at least /0/0..19 and /1/0..19, and further as far
+// as a scan finds the chains used (scan.ts), so funds a phrase received at
+// another index in Zashi, YWallet or a Ledger show and can be spent here.
 //
 // SAFETY: coin type 133 is spoken for by this module. Never reuse it anywhere
 // else in the wallet. Private keys are Uint8Array copies owned by the returned
@@ -25,10 +26,10 @@ import { ZCASH_NETWORKS, encodeP2pkh, p2pkhScript, type ZcashNetwork } from './a
 export type { ZcashNetwork } from './address';
 
 export const ZCASH_COIN_TYPE = 133;
-/** External addresses watched: /0/0 .. /0/9 (librustzcash's external gap is 10). */
-export const ZCASH_WATCH_EXTERNAL = 10;
-/** Internal (change) addresses watched: /1/0 .. /1/4 (librustzcash's internal gap is 5). */
-export const ZCASH_WATCH_INTERNAL = 5;
+/** The fewest addresses watched on each chain, external /0 and internal /1:
+ *  BIP-44's gap of 20, past librustzcash's 10 and 5. A scan raises them (scan.ts). */
+export const ZCASH_WATCH_EXTERNAL = 20;
+export const ZCASH_WATCH_INTERNAL = 20;
 /** One account per phrase in v1. */
 export const ZCASH_ACCOUNT = 0;
 
@@ -49,8 +50,19 @@ export interface ZcashKey {
 export interface ZcashKeys {
   /** /0/0: the one address the wallet shows, and the change address. */
   primary: ZcashKey;
-  /** /0/0..9 then /1/0..4. `watch[0]` is `primary` (the same object). */
+  /** The external chain from /0/0, then the internal one from /1/0. `watch[0]`
+   *  is `primary` (the same object). */
   watch: readonly ZcashKey[];
+  /** The private m/44'/133'/0' node, from which the addresses a scan finds past
+   *  the floor are derived. A clone has none. */
+  account?: HDKey;
+  net?: ZcashNetwork;
+}
+
+/** How many addresses are watched on each chain (WalletEntry.zcashCounts). */
+export interface ZcashCounts {
+  receive: number;
+  change: number;
 }
 
 /** The BIP44 path of one transparent key. */
@@ -72,40 +84,66 @@ function keyFromNode(node: HDKey, change: 0 | 1, index: number, net: ZcashNetwor
   }
 }
 
+/** Extends the watch set, in place, to `counts`. It never shrinks, and each
+ *  chain holds at least its floor. */
+export function growZcashKeys(keys: ZcashKeys, counts?: ZcashCounts): void {
+  const { account, net = 'main' } = keys;
+  if (!account) throw new Error('zcash: these keys cannot derive more addresses');
+  const chain = (change: 0 | 1, count: number): ZcashKey[] => {
+    const held = keys.watch.filter((k) => k.change === change);
+    const node = account.deriveChild(change);
+    try {
+      for (let i = held.length; i < count; i++) held.push(keyFromNode(node, change, i, net));
+    } finally {
+      node.wipePrivateData();
+    }
+    return held;
+  };
+  keys.watch = [
+    ...chain(0, Math.max(ZCASH_WATCH_EXTERNAL, counts?.receive ?? 0)),
+    ...chain(1, Math.max(ZCASH_WATCH_INTERNAL, counts?.change ?? 0)),
+  ];
+  keys.primary = keys.watch[0];
+}
+
+/** One address of the account, whether or not it is watched. */
+export function zcashAddressAt(keys: ZcashKeys, change: 0 | 1, index: number): string {
+  if (!keys.account) throw new Error('zcash: these keys cannot derive more addresses');
+  const node = keys.account.deriveChild(change);
+  try {
+    const key = keyFromNode(node, change, index, keys.net ?? 'main');
+    key.privateKey.fill(0);
+    return key.address;
+  } finally {
+    node.wipePrivateData();
+  }
+}
+
 /**
- * The fifteen watch keys from a 64-byte BIP39 seed (or any BIP32 master seed:
- * the ZIP-320 vectors use a 32-byte one). The seed is not modified or zeroed;
- * its owner does that.
+ * The watch keys from a 64-byte BIP39 seed (or any BIP32 master seed: the
+ * ZIP-320 vectors use a 32-byte one). The seed is not modified or zeroed; its
+ * owner does that.
  */
-export function zcashKeysFromSeed(seed64: Uint8Array, net: ZcashNetwork = 'main'): ZcashKeys {
+export function zcashKeysFromSeed(seed64: Uint8Array, net: ZcashNetwork = 'main', counts?: ZcashCounts): ZcashKeys {
   if (!(seed64 instanceof Uint8Array) || seed64.length < 16 || seed64.length > 64) {
     throw new Error('zcash: seed must be 16 to 64 bytes');
   }
   // Step by step (not derive("m/...")) so every intermediate node is wiped.
   const nodes: HDKey[] = [HDKey.fromMasterSeed(seed64)];
-  const watch: ZcashKey[] = [];
   try {
     for (const step of [44, ZCASH_NETWORKS[net].coinType, ZCASH_ACCOUNT]) {
       nodes.push(nodes[nodes.length - 1].deriveChild(HARDENED + step));
     }
-    const account = nodes[nodes.length - 1];
-    const external = account.deriveChild(0);
-    nodes.push(external);
-    const internal = account.deriveChild(1);
-    nodes.push(internal);
-    for (let i = 0; i < ZCASH_WATCH_EXTERNAL; i++) watch.push(keyFromNode(external, 0, i, net));
-    for (let i = 0; i < ZCASH_WATCH_INTERNAL; i++) watch.push(keyFromNode(internal, 1, i, net));
-  } catch (err) {
-    for (const k of watch) k.privateKey.fill(0);
-    throw err;
+    const keys = { watch: [], account: nodes.pop(), net } as unknown as ZcashKeys;
+    growZcashKeys(keys, counts);
+    return keys;
   } finally {
     for (const n of nodes) n.wipePrivateData();
   }
-  return { primary: watch[0], watch };
 }
 
 /**
- * The fifteen watch keys from a BIP39 phrase and optional passphrase (passed
+ * The watch keys from a BIP39 phrase and optional passphrase (passed
  * through exactly as Trust Wallet Core and Trezor do). The intermediate seed
  * is zeroed before this returns.
  */
@@ -123,7 +161,7 @@ export async function zcashKeysFromBip39(
   }
 }
 
-/** The fifteen watch addresses, /0/0 first. Public data, safe to store on the entry. */
+/** The watched addresses, /0/0 first. Public data, safe to store on the entry. */
 export function zcashWatchAddresses(keys: ZcashKeys): string[] {
   return keys.watch.map((k) => k.address);
 }
@@ -143,4 +181,5 @@ export function cloneZcashKeys(keys: ZcashKeys): ZcashKeys {
 export function zeroZcashKeys(keys: ZcashKeys): void {
   for (const k of keys.watch) k.privateKey.fill(0);
   keys.primary.privateKey.fill(0);
+  keys.account?.wipePrivateData();
 }

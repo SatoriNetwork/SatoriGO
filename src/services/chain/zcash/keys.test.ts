@@ -16,6 +16,8 @@ import {
   ZCASH_WATCH_EXTERNAL,
   ZCASH_WATCH_INTERNAL,
   cloneZcashKeys,
+  growZcashKeys,
+  zcashAddressAt,
   zcashKeysFromBip39,
   zcashKeysFromSeed,
   zcashPath,
@@ -35,10 +37,10 @@ const ALL = 'all all all all all all all all all all all all';
 const zip320Rows = (zip320 as unknown[]).slice(2) as [string, string, string, number, number][];
 
 describe('zcash keys: constants', () => {
-  it('uses coin type 133 and a 10 + 5 watch set', () => {
+  it('uses coin type 133 and at least 20 + 20 watched', () => {
     expect(ZCASH_COIN_TYPE).toBe(133);
-    expect(ZCASH_WATCH_EXTERNAL).toBe(10);
-    expect(ZCASH_WATCH_INTERNAL).toBe(5);
+    expect(ZCASH_WATCH_EXTERNAL).toBe(20);
+    expect(ZCASH_WATCH_INTERNAL).toBe(20);
     expect(zcashPath(0, 0)).toBe("m/44'/133'/0'/0/0");
     expect(zcashPath(1, 4)).toBe("m/44'/133'/0'/1/4");
     expect(zcashPath(0, 7, 'test')).toBe("m/44'/1'/0'/0/7");
@@ -121,7 +123,8 @@ describe('zcash keys: COMPUTED vectors (design §2.3, vectors_computed.json)', (
   ];
   it.each(rows)('$addr (watch[$idx], passphrase "$pw")', async ({ m, pw, idx, pub, addr }) => {
     const keys = await zcashKeysFromBip39(m, pw);
-    const k = keys.watch[idx];
+    // The file numbers the change keys after ten receive ones; twenty are watched.
+    const k = keys.watch[idx < 10 ? idx : idx + 10];
     expect(bytesToHex(k.publicKey)).toBe(pub);
     expect(k.address).toBe(addr);
     expect(k.change).toBe(idx < 10 ? 0 : 1);
@@ -133,20 +136,43 @@ describe('zcash keys: COMPUTED vectors (design §2.3, vectors_computed.json)', (
 });
 
 describe('zcash keys: the watch set and key hygiene', () => {
-  it('watches /0/0..9 then /1/0..4, primary first (abandon phrase)', async () => {
+  it('watches /0/0..19 then /1/0..19 at least, primary first (abandon phrase)', async () => {
     const keys = await zcashKeysFromBip39(ABANDON12);
     const addrs = zcashWatchAddresses(keys);
-    expect(addrs).toHaveLength(15);
-    expect(new Set(addrs).size).toBe(15);
-    expect(addrs[0]).toBe('t1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F');
-    expect(addrs[10]).toBe('t1YF8h4qviS77p36wWdUfe8faw4DXduYZnm');
+    expect(addrs).toHaveLength(40);
+    expect(new Set(addrs).size).toBe(40);
+    // bip_utils: /0/0, /0/19, /1/0, /1/19.
+    expect([addrs[0], addrs[19], addrs[20], addrs[39]]).toEqual([
+      't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',
+      't1SEvF5BCeJzU6Q4J3xHaRvuoTVuX4CQdxU',
+      't1YF8h4qviS77p36wWdUfe8faw4DXduYZnm',
+      't1XGQLUmF1wdZd2xKss3QsNuASFMTcnGYPM',
+    ]);
     expect(keys.primary).toBe(keys.watch[0]);
     expect(keys.watch.map((k) => `${k.change}/${k.index}`)).toEqual([
-      ...Array.from({ length: 10 }, (_, i) => `0/${i}`),
-      ...Array.from({ length: 5 }, (_, i) => `1/${i}`),
+      ...Array.from({ length: 20 }, (_, i) => `0/${i}`),
+      ...Array.from({ length: 20 }, (_, i) => `1/${i}`),
     ]);
     for (const a of addrs) expect(a.startsWith('t1')).toBe(true);
     zeroZcashKeys(keys);
+  });
+
+  it('grows from the account node, receive before change, and never shrinks', async () => {
+    const keys = await zcashKeysFromBip39(ABANDON12);
+    expect(zcashAddressAt(keys, 0, 25)).toBe('t1gYJjvHpRvPeg1r621nu3HP5vDwHWbPc5y');
+    expect(keys.watch).toHaveLength(40);
+    growZcashKeys(keys, { receive: 26, change: 21 });
+    expect(keys.watch).toHaveLength(47);
+    expect(keys.primary).toBe(keys.watch[0]);
+    expect(keys.watch[25].address).toBe('t1gYJjvHpRvPeg1r621nu3HP5vDwHWbPc5y');
+    expect(keys.watch[46].address).toBe('t1VtQ4Xn6KrbuBuCNXqnUQx5tKuATPvRNWG');
+    for (const k of keys.watch) expect(k.privateKey.some((b) => b !== 0)).toBe(true);
+    growZcashKeys(keys, { receive: 1, change: 1 });
+    expect(keys.watch).toHaveLength(47);
+    // A clone signs; it cannot derive more.
+    expect(() => zcashAddressAt(cloneZcashKeys(keys), 0, 0)).toThrow(/cannot derive/);
+    zeroZcashKeys(keys);
+    expect(() => zcashAddressAt(keys, 0, 0)).toThrow();
   });
 
   it('passes the passphrase through (a different passphrase is a different wallet)', async () => {

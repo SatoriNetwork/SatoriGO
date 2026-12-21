@@ -2,8 +2,8 @@
 // gateway's small JSON API into what the wallet shows and spends from.
 //
 //   /info      tip, the consensus branch ID a send must sign under
-//   /balance   the confirmed balance of the whole watch set (one call)
-//   /utxos     the confirmed UTXOs of the watch set (one call)
+//   /balance   the confirmed balance of the watch set (one call per 20 addresses)
+//   /utxos     the confirmed UTXOs of the watch set (likewise, as /mempool)
 //   /mempool   unconfirmed transactions that pay us or spend our outpoints
 //   /txs       history pages per active address, incremental from `scannedTo`
 //
@@ -225,9 +225,7 @@ export async function refreshZcash(
   ownSends: readonly ZcashOwnSend[] = [],
 ): Promise<ZcashSnapshot> {
   const watchList = [...new Set(Array.isArray(watch) ? watch : [])];
-  if (watchList.length < 1 || watchList.length > ZCASH_ADDRESSES_PER_CALL) {
-    throw new Error(`A Zcash refresh needs 1 to ${ZCASH_ADDRESSES_PER_CALL} watch addresses.`);
-  }
+  if (watchList.length < 1) throw new Error('A Zcash refresh needs a watch address.');
   /** scriptPubKey hex -> our address. */
   const ourScripts = new Map<string, string>();
   for (const a of watchList) {
@@ -240,9 +238,24 @@ export async function refreshZcash(
   const info = await rpc.info(signal);
   const tip = info.height;
 
-  const [confirmed, utxoAnswer] = await Promise.all([rpc.balance(watchList, signal), rpc.utxos(watchList, undefined, signal)]);
+  const calls: string[][] = [];
+  for (let i = 0; i < watchList.length; i += ZCASH_ADDRESSES_PER_CALL) calls.push(watchList.slice(i, i + ZCASH_ADDRESSES_PER_CALL));
+  const [balances, utxoAnswers] = await Promise.all([
+    Promise.all(calls.map((c) => rpc.balance(c, signal))),
+    Promise.all(calls.map((c) => rpc.utxos(c, undefined, signal))),
+  ]);
+  const confirmed = balances.reduce((a, b) => a + b, 0n);
+  const utxoAnswer = {
+    utxos: utxoAnswers.flatMap((a) => a.utxos),
+    truncated: utxoAnswers.some((a) => a.truncated),
+  };
   const outpoints = utxoAnswer.utxos.map((u) => `${u.txid}:${u.index}`);
-  const mempool = await rpc.mempool(watchList, outpoints.slice(0, ZCASH_OUTPOINTS_PER_CALL), signal);
+  // Every call asks about all our outpoints, so one transaction can answer twice.
+  const byMempoolTxid = new Map<string, ZcashMempoolTx>();
+  for (const c of calls) {
+    for (const t of await rpc.mempool(c, outpoints.slice(0, ZCASH_OUTPOINTS_PER_CALL), signal)) byMempoolTxid.set(t.txid, t);
+  }
+  const mempool = [...byMempoolTxid.values()];
 
   // --- which addresses get a history scan -----------------------------------
   const previouslyActive = new Set(cache.activeAddresses.filter((a) => watchSet.has(a)));

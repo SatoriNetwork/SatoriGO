@@ -406,6 +406,7 @@ describe('further accounts (BIP-44) of the same words', () => {
 
   it('"Add account" takes the next number, and a switch keeps the words open', async () => {
     const chain = chainClient();
+    chain.use(BTC.native0, ACCOUNT1.native0);
     const svc = await imported(chain.client, 'bitcoin-mainnet');
     const first = svc.activeWalletId()!;
 
@@ -431,5 +432,44 @@ describe('further accounts (BIP-44) of the same words', () => {
     await svc.unlock('pw');
     await svc.switchWallet(litecoin);
     expect(svc.isUnlocked()).toBe(false);
+  });
+
+  it('"Add account" waits for the last account to have history, of any type', async () => {
+    const chain = chainClient();
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    await expect(svc.addUtxoAccount()).rejects.toThrow('account-unused');
+    // 20 addresses each of native, legacy, wrapped and taproot: what a scan asks.
+    expect(chain.reads).toHaveLength(80);
+    expect(await accounts(svc)).toEqual([['Wallet 1', 0]]);
+
+    chain.use(BTC.legacy1); // not the first address, and not native
+    expect((await svc.addUtxoAccount()).account).toBe(1);
+    // The new one is unused: no third behind it.
+    await expect(svc.addUtxoAccount()).rejects.toThrow('account-unused');
+    chain.use(ACCOUNT1.wrapped0);
+    expect((await svc.addUtxoAccount()).account).toBe(2);
+  });
+
+  it('"Add account" adds nothing when the history cannot be read', async () => {
+    const chain = chainClient();
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    chain.setDown(true);
+    await expect(svc.addUtxoAccount()).rejects.toThrow('account-check-failed');
+    expect(await accounts(svc)).toEqual([['Wallet 1', 0]]);
+  });
+
+  it('a later scan finds every account "Add account" made and used, up to its 20', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    for (let account = 1; account < 20; account++) {
+      await svc.addUtxoAccount();
+      chain.use(await accountAddress(account));
+    }
+    await expect(svc.addUtxoAccount()).rejects.toThrow('account-limit-reached');
+
+    setStorageForTests(new MemoryStorageAdapter()); // the same words on another device
+    const later = await imported(chain.client, 'bitcoin-mainnet');
+    expect((await later.discoverUsedAddresses()).accountsAdded).toBe(19);
   });
 });

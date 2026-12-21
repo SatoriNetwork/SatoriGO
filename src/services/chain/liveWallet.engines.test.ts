@@ -13,6 +13,8 @@ import { LiveWalletService, ZCASH_NETWORK, TAO_NETWORK } from './liveWallet';
 import { MemoryStorageAdapter, setStorageForTests, getStorage } from '../storage';
 import { saveZcashHistory, emptyZcashHistory, zcashHistoryKey } from './zcash/historyCache';
 import { saveTaoHistory, taoHistoryKey } from './substrate/historyClient';
+import { zcashAddressAt, zcashKeysFromBip39 } from './zcash/keys';
+import type { ZcashRpc } from './zcash/rpc';
 import type { ElectrumClient } from './electrumTypes';
 
 const offlineClient = {
@@ -73,10 +75,10 @@ describe('LiveWalletService: Zcash', () => {
     expect(summary.active).toBe(true);
     expect(summary.name).toBe('Wallet 1 (Zcash)');
     expect(summary.kind).toBe('seed');
-    // Fifteen public watch addresses, /0/0 first, all t1.
-    expect(summary.zcashWatch).toHaveLength(15);
+    // Forty public watch addresses, /0/0 first, all t1.
+    expect(summary.zcashWatch).toHaveLength(40);
     expect(summary.zcashWatch?.[0]).toBe(ZEC_ADDRESS);
-    expect(new Set(summary.zcashWatch).size).toBe(15);
+    expect(new Set(summary.zcashWatch).size).toBe(40);
     for (const a of summary.zcashWatch ?? []) expect(a).toMatch(/^t1/);
 
     // The service landed on it, unlocked: one shown address, no UTXO key.
@@ -89,7 +91,7 @@ describe('LiveWalletService: Zcash', () => {
     // zcashKeysOfActive hands out a COPY: zeroing it leaves the session's keys.
     const copy = svc.zcashKeysOfActive();
     expect(copy.primary.address).toBe(ZEC_ADDRESS);
-    expect(copy.watch).toHaveLength(15);
+    expect(copy.watch).toHaveLength(40);
     copy.primary.privateKey.fill(0);
     expect(svc.zcashKeysOfActive().primary.privateKey.some((b) => b !== 0)).toBe(true);
 
@@ -149,9 +151,9 @@ describe('LiveWalletService: Zcash', () => {
     await svc.switchWallet(summary.id);
     expect(await svc.unlock(PW)).toBe(true);
     expect(svc.getAddress(0)).toBe(ZEC_ADDRESS);
-    expect(svc.zcashKeysOfActive().watch).toHaveLength(15);
+    expect(svc.zcashKeysOfActive().watch).toHaveLength(40);
     const after = (await rawWallets()).find((w) => w.id === summary.id)!;
-    expect(after.zcashWatch).toHaveLength(15);
+    expect(after.zcashWatch).toHaveLength(40);
     expect(after.zcashWatch?.[0]).toBe(ZEC_ADDRESS);
   });
 
@@ -186,6 +188,70 @@ describe('LiveWalletService: Zcash', () => {
     expect(await svc.unlock(PW)).toBe(false);
     expect(await svc.unlock('password-two')).toBe(true);
     expect(svc.getAddress(0)).toBe(ZEC_ADDRESS);
+  });
+
+  /** A gateway with these addresses holding a coin and no other history. */
+  const gateway = (funded: string[], fail = false) => {
+    const calls: string[] = [];
+    const rpc = {
+      info: async () => ({ height: 3_700_000 }),
+      utxos: async (addresses: string[]) => {
+        calls.push('utxos');
+        return { utxos: funded.filter((a) => addresses.includes(a)).map((address) => ({ address })) };
+      },
+      txs: async () => {
+        calls.push('txs');
+        if (fail) throw new Error('gateway busy');
+        return { txs: [], truncated: false };
+      },
+    } as unknown as ZcashRpc;
+    return { rpc, calls };
+  };
+
+  it('a first scan of an empty Zcash wallet: one utxos call and 20 addresses of history, then not owed', async () => {
+    await svc.addZcashAccount(svc.activeWalletId()!);
+    expect(await svc.needsWiderScan()).toBe(true);
+    const { rpc, calls } = gateway([]);
+    const res = await svc.discoverUsedAddresses({ zcash: rpc });
+    expect(res).toMatchObject({ scanned: 20, addressCountAfter: 20, changeCountAfter: 20, complete: true });
+    expect(calls.filter((c) => c === 'utxos')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'txs')).toHaveLength(20 * 17); // 17 spans from the floor
+    expect(await svc.needsWiderScan()).toBe(false);
+  });
+
+  it('a find past the floor grows the watch list and the keys, which a later unlock derives again', async () => {
+    const summary = await svc.addZcashAccount(svc.activeWalletId()!);
+    const session = svc.zcashKeysOfActive().watch.map((k) => k.address);
+    const keys = await zcashKeysFromBip39(VECTOR_MNEMONIC);
+    const at = (change: 0 | 1, index: number) => zcashAddressAt(keys, change, index);
+    // /0/19 holds a coin, so /0/25 is within the gap; change /1/19 and then /1/21.
+    const res = await svc.discoverUsedAddresses({ zcash: gateway([at(0, 19), at(0, 25), at(1, 19), at(1, 21)]).rpc });
+    expect(res).toMatchObject({ addressCountBefore: 20, addressCountAfter: 26, changeCountBefore: 20, changeCountAfter: 22 });
+    const grown = [...Array.from({ length: 26 }, (_, i) => at(0, i)), ...Array.from({ length: 22 }, (_, i) => at(1, i))];
+    expect(grown.slice(0, 20)).toEqual(session.slice(0, 20));
+    expect(svc.zcashKeysOfActive().watch.map((k) => k.address)).toEqual(grown);
+    expect((await rawWallets()).find((w) => w.id === summary.id)!.zcashWatch).toEqual(grown);
+    svc.lock();
+    await svc.unlock(PW);
+    expect(svc.zcashKeysOfActive().watch.map((k) => k.address)).toEqual(grown);
+  });
+
+  it('an entry with the fifteen watch addresses of before grows at its unlock', async () => {
+    const summary = await svc.addZcashAccount(svc.activeWalletId()!);
+    const full = summary.zcashWatch!;
+    const store = await getStorage().get<{ wallets: StoredWallet[] }>('liveWallets');
+    for (const w of store!.wallets) if (w.id === summary.id) w.zcashWatch = [...full.slice(0, 10), ...full.slice(20, 25)];
+    await getStorage().set('liveWallets', store);
+    svc.lock();
+    await svc.unlock(PW);
+    expect((await rawWallets()).find((w) => w.id === summary.id)!.zcashWatch).toEqual(full);
+  });
+
+  it('a gateway that does not answer leaves the Zcash scan owed', async () => {
+    await svc.addZcashAccount(svc.activeWalletId()!);
+    const res = await svc.discoverUsedAddresses({ zcash: gateway([], true).rpc });
+    expect(res).toMatchObject({ complete: false, failedReads: 1 });
+    expect(await svc.needsWiderScan()).toBe(true);
   });
 });
 

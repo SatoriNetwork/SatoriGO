@@ -126,7 +126,7 @@ describe('discoverUsedAddresses — bounds', () => {
     // highest index a 20-address gap can prove is 19, which already needs 20
     // addresses, leaving nothing for a manually added one.
     expect(GAP_LIMIT).toBe(20);
-    expect(MAX_RECEIVE_ADDRESSES).toBe(100);
+    expect(MAX_RECEIVE_ADDRESSES).toBe(500);
     expect(MAX_RECEIVE_ADDRESSES).toBeGreaterThan(GAP_LIMIT);
     // A used address above the cap could never be derived, so discovering one
     // would persist a count the wallet clamps away — hiding the very funds the
