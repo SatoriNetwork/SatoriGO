@@ -53,6 +53,10 @@ const config: CapacitorConfig = {
       resize: KeyboardResize.None,
       autoBackdropColor: 'dom',
     },
+    // The app is dark whatever the phone's theme is, so its status and navigation
+    // bars keep light icons (DARK: what is behind them is dark). Capacitor would
+    // otherwise follow the phone, and put near-black icons on the app's black.
+    ...(target === 'android' ? { SystemBars: { style: 'DARK' } } : {}),
   },
 };
 

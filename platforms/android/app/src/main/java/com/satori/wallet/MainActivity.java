@@ -1,9 +1,11 @@
 package com.satori.wallet;
 
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import com.getcapacitor.BridgeActivity;
 import com.satori.wallet.phonedata.PhoneDataPlugin;
 
@@ -19,7 +21,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MagicKeysPlugin.class);
         registerPlugin(PhoneDataPlugin.class);
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
+        // Light icons from the first frame: the app is dark, whatever the phone's theme is (the
+        // same is told to Capacitor in capacitor.config.ts, which styles the bars again after start).
+        EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
         // Recents shows no picture of the wallet (no balance, address or phrase), as the iPhone's app
         // switcher shows a plain cover. A screenshot of the open wallet stays possible, as on the iPhone.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
