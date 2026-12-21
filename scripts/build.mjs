@@ -1,6 +1,7 @@
 // Multi-target build orchestrator.
 //
 //   node scripts/build.mjs --target=chrome|edge|firefox|all [--evm] [--monero]
+//   node scripts/build.mjs --target=ios [--evm] [--monero]     (the native app)
 //
 // Runs typecheck ONCE, then a vite build per requested target. Each target's
 // manifest.json lives under platforms/<target>/ (public/ no longer carries it),
@@ -34,6 +35,15 @@ import { allEvmHostPatterns, evmGatewayUrl, evmHostPermissions } from './evm-hos
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['chrome', 'edge', 'firefox'];
+// The native app targets (the iOS app; Android later). The same popup UI, built
+// for a Capacitor shell (capacitor.config.ts, platforms/ios) instead of a
+// browser: no manifest, no background worker, no content or inpage scripts.
+// `all` still means the three browsers, so every `npm run build*` that existed
+// before the app builds exactly what it did.
+const NATIVE = ['ios'];
+// Files under public/ that only an extension uses. vite copies public/ into
+// every output, so a native build removes them again.
+const EXTENSION_ONLY_FILES = ['content.js', 'inpage.js', 'inpage-evm.js'];
 const pkgVersion = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
 const arg = process.argv.find((a) => a.startsWith('--target='));
@@ -242,8 +252,9 @@ function assertNoEvmHosts(manifestPath) {
 function assertGatewayPrices(dist, manifestPath) {
   if (!evmGateway) return;
   const pattern = `${new URL(evmGateway).origin}/*`;
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  if (!(manifest.host_permissions ?? []).includes(pattern)) {
+  // A native build has no manifest (manifestPath is null): only the JS is checked.
+  const manifest = manifestPath ? JSON.parse(readFileSync(manifestPath, 'utf8')) : null;
+  if (manifest && !(manifest.host_permissions ?? []).includes(pattern)) {
     console.error(
       `The gateway host ${pattern} is missing from ${path.relative(root, manifestPath)}. ` +
         'Prices are read through it in every build, so every target manifest must permit it.',
@@ -297,6 +308,31 @@ function assertNoDevKey(dist, secretsPath) {
       }
     }
   }
+}
+
+/** A native app build carries no swap (see swapOff() in vite.config.ts). The
+ *  proof: no router or quoter address of any pinned deployment, read from the
+ *  source so a new chain is covered without touching this, and no swap screen. */
+function assertNoSwap(dist) {
+  const source = readFileSync(path.join(root, 'src', 'services', 'chain', 'evm', 'uniswapV3.ts'), 'utf8');
+  const addresses = [...source.matchAll(/(?:swapRouter02|quoterV2):\s*'0x([0-9a-fA-F]{40})'/g)].map((m) => m[1].toLowerCase());
+  if (addresses.length === 0) {
+    console.error('assertNoSwap: found no router address in uniswapV3.ts, so the check would prove nothing.');
+    process.exit(1);
+  }
+  const hits = [];
+  for (const file of jsFiles(dist)) {
+    const text = readFileSync(file, 'utf8');
+    const lower = text.toLowerCase();
+    for (const a of new Set(addresses)) if (lower.includes(a)) hits.push(`${path.relative(root, file)}: 0x${a}`);
+    if (text.includes('live-swap-')) hits.push(`${path.relative(root, file)}: the swap screen`);
+  }
+  if (hits.length > 0) {
+    console.error('Swap code found in a build that must not carry it:');
+    for (const h of hits) console.error(`  ${h}`);
+    process.exit(1);
+  }
+  console.log(`  no swap in dist (checked ${new Set(addresses).size} router and quoter addresses, no swap screen)`);
 }
 
 function assertNoEvmSymbols(dist) {
@@ -353,8 +389,8 @@ function writeBuildInfo(dist, target) {
 }
 
 for (const t of targets) {
-  if (!ALL.includes(t)) {
-    console.error(`Unknown target: ${t} (expected ${ALL.join(', ')} or all)`);
+  if (!ALL.includes(t) && !NATIVE.includes(t)) {
+    console.error(`Unknown target: ${t} (expected ${[...ALL, ...NATIVE].join(', ')} or all)`);
     process.exit(1);
   }
 }
@@ -397,7 +433,10 @@ for (const target of targets) {
   // Monero since 2026-09-28: it ships in every package, so a flagless build
   // landing there would make the Monero wallet vanish from the loaded
   // extension exactly as the EVM chains once did (2026-08-25).
-  if ((!evm || !monero) && path.normalize(relOut) === path.normalize(path.join('dist', target))) {
+  // (Extension targets only: nobody loads dist/ios unpacked, and the app may
+  // be built without an engine on purpose.)
+  const native = NATIVE.includes(target);
+  if (!native && (!evm || !monero) && path.normalize(relOut) === path.normalize(path.join('dist', target))) {
     console.error(
       `refusing to write a build with no ${!evm ? 'EVM' : 'Monero'} engine into dist/${target}: that is the loaded directory`,
     );
@@ -411,15 +450,22 @@ for (const target of targets) {
   });
 
   const dist = path.join(root, relOut);
-  copyFileSync(path.join(root, 'platforms', target, 'manifest.json'), path.join(dist, 'manifest.json'));
-
-  const overrides = path.join(root, 'platforms', target, 'overrides');
-  if (existsSync(overrides) && readdirSync(overrides).some((f) => f !== '.gitkeep')) {
-    cpSync(overrides, dist, { recursive: true, filter: (src) => path.basename(src) !== '.gitkeep' });
+  // A native app has no manifest: manifestOut stays null and every manifest
+  // step below is skipped for it. Its platforms/<target> directory holds the
+  // native project (platforms/ios is the Xcode project), not overrides.
+  let manifestOut = null;
+  if (native) {
+    for (const f of EXTENSION_ONLY_FILES) rmSync(path.join(dist, f), { force: true });
+  } else {
+    copyFileSync(path.join(root, 'platforms', target, 'manifest.json'), path.join(dist, 'manifest.json'));
+    const overrides = path.join(root, 'platforms', target, 'overrides');
+    if (existsSync(overrides) && readdirSync(overrides).some((f) => f !== '.gitkeep')) {
+      cpSync(overrides, dist, { recursive: true, filter: (src) => path.basename(src) !== '.gitkeep' });
+    }
+    manifestOut = path.join(dist, 'manifest.json');
   }
-  const manifestOut = path.join(dist, 'manifest.json');
   if (evm) {
-    injectEvmHosts(manifestOut);
+    if (manifestOut) injectEvmHosts(manifestOut);
     assertEvmSymbols(dist);
     const secrets = path.join(root, 'platforms', 'evm-secrets.local.json');
     const hasKey = !!process.env.ALCHEMY_API_KEY || (existsSync(secrets) && /"alchemyApiKey"\s*:\s*"[^"]+"/.test(readFileSync(secrets, 'utf8')));
@@ -431,7 +477,7 @@ for (const target of targets) {
   }
   else {
     assertNoEvmSymbols(dist);
-    assertNoEvmHosts(manifestOut);
+    if (manifestOut) assertNoEvmHosts(manifestOut);
   }
   // Monero (the Monero engine design notes §13): the worker files, their
   // licences and the CSP with the flag; without it the wrapper vite copied
@@ -442,13 +488,14 @@ for (const target of targets) {
     copyFileSync(path.join(xmrDist, 'monero.worker.js'), path.join(dist, 'monero.worker.js'));
     copyFileSync(path.join(xmrDist, 'monero.worker.js.LICENSE.txt'), path.join(dist, 'monero.worker.js.LICENSE.txt'));
     copyFileSync(path.join(root, 'node_modules', 'monero-ts', 'LICENSE.txt'), path.join(dist, 'monero-ts.LICENSE.txt'));
-    injectMoneroCsp(manifestOut);
+    if (manifestOut) injectMoneroCsp(manifestOut);
     assertMoneroSymbols(dist);
   } else {
     rmSync(path.join(dist, 'xmr-worker.js'), { force: true });
     assertNoMoneroSymbols(dist);
-    assertNoMoneroCsp(manifestOut, path.join(root, 'platforms', target, 'manifest.json'));
+    if (manifestOut) assertNoMoneroCsp(manifestOut, path.join(root, 'platforms', target, 'manifest.json'));
   }
+  if (NATIVE.includes(target)) assertNoSwap(dist);
   assertGatewayPrices(dist, manifestOut);
   writeBuildInfo(dist, target);
   console.log(

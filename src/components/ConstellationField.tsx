@@ -348,7 +348,9 @@ export function ConstellationField({
 
     const onResize = () => {
       resize();
-      if (reduced) draw();
+      // Resizing the canvas clears it: draw again in the same frame, or the
+      // field blinks out until the next animation frame.
+      draw();
     };
 
     resize();

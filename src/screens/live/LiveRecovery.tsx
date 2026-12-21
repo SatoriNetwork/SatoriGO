@@ -15,6 +15,7 @@
 // Kept out of LiveSettings.tsx because that file is already long, and because
 // everything here is one feature with one design doc behind it.
 
+import { saveTextFile } from '../../services/saveFile';
 import { useCallback, useRef, useState } from 'react';
 import { AlertTriangle, Download, KeyRound, Upload } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -48,17 +49,6 @@ export function backupNetworkLabel(network: string): string {
   } catch {
     return network;
   }
-}
-
-function downloadText(fileName: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 type Panel = 'none' | 'code' | 'backup' | 'restore';
@@ -362,7 +352,17 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
       setError(result.error);
       return;
     }
-    downloadText(result.fileName, result.text);
+    let handedOff = false;
+    try {
+      handedOff = await saveTextFile(result.fileName, result.text, 'application/json');
+    } catch {
+      handedOff = false;
+    }
+    if (!handedOff) {
+      // Only the iOS share sheet can end this way: closed without saving.
+      setError('The backup file was not saved. Make it again and choose where to keep it.');
+      return;
+    }
     setSaved(result.fileName);
   };
 
@@ -370,7 +370,7 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
     return (
       <div style={{ marginTop: 11 }} data-testid="live-rec-backup-saved">
         <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.55 }}>
-          Saved as <strong>{saved}</strong>. Keep it somewhere other than this computer, and
+          Saved as <strong>{saved}</strong>. Keep it somewhere other than this {__NATIVE__ ? 'phone' : 'computer'}, and
           remember the password you just chose: without it the file cannot be opened by anyone,
           including us.
         </p>

@@ -469,6 +469,66 @@ describe('WssElectrumClient.request', () => {
     client.close();
   });
 
+  it('5b. a socket that stays silent for a whole request timeout is dropped, and the next connect opens a new one', async () => {
+    vi.useFakeTimers();
+    const client = new WssElectrumClient(PUBLIC_ELECTRUM_SERVERS, {
+      WebSocketImpl: MockWSImpl,
+      requestTimeoutMs: 25,
+    });
+    const connecting = client.connect();
+    await flush();
+    const ws = MockWebSocket.instances[0];
+    ws.emitOpen();
+    await flush();
+    ws.emitMessage(versionReply(ws.lastSent().id));
+    await connecting;
+
+    // The phone sleeps: the socket still says OPEN, but nothing comes back.
+    await vi.advanceTimersByTimeAsync(1000);
+    const p = client.request('blockchain.scripthash.get_balance', ['x']);
+    const assertion = expect(p).rejects.toThrow(/timeout/);
+    await vi.advanceTimersByTimeAsync(30);
+    await assertion;
+    expect(client.isConnected()).toBe(false);
+
+    // The next request's connect() opens a fresh socket.
+    const again = client.connect();
+    await flush();
+    expect(MockWebSocket.instances.length).toBe(2);
+    const ws2 = MockWebSocket.instances[1];
+    ws2.emitOpen();
+    await flush();
+    ws2.emitMessage(versionReply(ws2.lastSent().id));
+    await again;
+    expect(client.isConnected()).toBe(true);
+    client.close();
+  });
+
+  it('5c. a slow reply on a socket that is still talking does not drop it', async () => {
+    vi.useFakeTimers();
+    const client = new WssElectrumClient(PUBLIC_ELECTRUM_SERVERS, {
+      WebSocketImpl: MockWSImpl,
+      requestTimeoutMs: 25,
+    });
+    const connecting = client.connect();
+    await flush();
+    const ws = MockWebSocket.instances[0];
+    ws.emitOpen();
+    await flush();
+    ws.emitMessage(versionReply(ws.lastSent().id));
+    await connecting;
+
+    const p = client.request('slow.method');
+    const assertion = expect(p).rejects.toThrow(/timeout/);
+    await vi.advanceTimersByTimeAsync(15);
+    // The server is alive (a notification arrives) while this one reply is slow.
+    ws.emitMessage(JSON.stringify({ jsonrpc: '2.0', method: 'blockchain.headers.subscribe', params: [{}] }));
+    await vi.advanceTimersByTimeAsync(15);
+    await assertion;
+    expect(client.isConnected()).toBe(true);
+    client.close();
+  });
+
   it('6. ignores unsolicited notifications without resolving/rejecting a pending request', async () => {
     const { client, ws } = await connectedClient();
 

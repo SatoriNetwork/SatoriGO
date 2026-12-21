@@ -69,6 +69,7 @@ import { copyText } from '../../services/clipboard';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useUiStore } from '../../store/uiStore';
 import { useT } from '../../i18n/useT';
+import { PULL_TRIGGER, usePullToRefresh } from './usePullToRefresh';
 import { getAppVersion } from '../../services/constants';
 import { isLegacyAsset, getAssetNote, pricedTickerFor } from '../../services/assetNotes';
 import { allPendingSatoriRewards, satoriClaimRowTitle, satoriRowIsOfficial, SATORI_REWARDS_MAX_AGE_MS } from '../../store/satoriRewards';
@@ -775,6 +776,11 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const offline = useLiveStore((s) => s.offline);
   const lock = useLiveStore((s) => s.lock);
   const refresh = useLiveStore((s) => s.refresh);
+  const wake = useLiveStore((s) => s.wake);
+  // The app: pull down on Home to refresh. It starts the network afresh first
+  // (wake), so it is also the way back from "Offline" after the phone slept.
+  const homePanelRef = useRef<HTMLDivElement | null>(null);
+  const { pull, refreshing: pulling } = usePullToRefresh(homePanelRef, wake, __NATIVE__);
   const hideZeroBalances = useLiveStore((s) => s.hideZeroBalances);
   const hideBalances = useLiveStore((s) => s.hideBalances);
   const setHideBalances = useLiveStore((s) => s.setHideBalances);
@@ -1124,7 +1130,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // no summary line, and the effect below makes no request at all.
   const stakeChain = evmStakingSupported() ? activeEvmChain({ evm }) : null;
   const stakeChainKey = stakeChain?.staking ? stakeChain.key : null;
-  const canSwap = activeFamily() === 'evm' && activeEvmChain({ evm })?.swap === true;
+  // The iOS app ships without swap (swapOff() in vite.config.ts).
+  const canSwap = !__NATIVE__ && activeFamily() === 'evm' && activeEvmChain({ evm })?.swap === true;
   // A snapshot belongs to ONE chain: the store clears it on a chain or account
   // switch, but a read still in flight when the user leaves would otherwise
   // print another chain's figures under this hero.
@@ -2020,7 +2027,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
               offers no API to move it). Detaching into a real window is the only way
               to get a wallet the user can drag around; see services/detachWindow.ts.
               Hidden when we ARE the detached window. */}
-          {!detached && (
+          {!detached && !__NATIVE__ && (
             <button
               type="button"
               className="icon-btn"
@@ -2295,8 +2302,23 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
       {showWalletMenu && <div className="menu-scrim" aria-hidden />}
       </div>
 
+      {(pull > 0 || pulling) && (
+        <div
+          className="pull-refresh"
+          style={{ transform: `translate(-50%, ${pull}px)`, opacity: Math.min(1, pull / PULL_TRIGGER) }}
+          aria-hidden
+          data-testid="live-pull-refresh"
+        >
+          <RefreshCw
+            size={16}
+            className={pulling ? 'spin' : ''}
+            style={pulling ? undefined : { transform: `rotate(${(pull / PULL_TRIGGER) * 270}deg)` }}
+          />
+        </div>
+      )}
 
       <div
+        ref={homePanelRef}
         /* `home-roomy` on a chain with no token list: the balance and the two
            primary actions grow into the space the list would have occupied,
            instead of leaving the screen looking half-empty.

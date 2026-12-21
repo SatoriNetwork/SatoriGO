@@ -3,6 +3,8 @@ import { ChevronLeft, AlertTriangle, CheckCircle, ShieldCheck } from 'lucide-rea
 import { Button } from '../../components/Button';
 import { RecipientRiskBanners } from '../../components/RecipientRiskBanners';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
+import { ScanQrButton } from './ScanQrButton';
+import { useSuccessHaptic } from './useSuccessHaptic';
 import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { TokenIcon } from '../../components/BrandLogo';
@@ -221,6 +223,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const chainContacts = addressBook.filter((c) => isSpendableAddress(c.address, activeNet));
 
   const [step, setStep] = useState<SendStep>('form');
+  useSuccessHaptic(step === 'success');
   const [to, setTo] = useState('');
   // Name of the own wallet the recipient was quick-picked from ('' = none).
   const [amount, setAmount] = useState('');
@@ -854,6 +857,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             value={to}
             onChange={(e) => setTo(e.target.value)}
             testId="live-send-to"
+            suffixEl={<ScanQrButton onScan={fillRecipient} onError={setFieldError} testId="live-send-scan" />}
           />
 
           {/* Quick-pick your OWN wallets, saved contacts and "Save to address

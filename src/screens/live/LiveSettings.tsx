@@ -38,6 +38,17 @@ import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { Toggle } from '../../components/Toggle';
+import { saveTextFile } from '../../services/saveFile';
+import {
+  availableBiometry,
+  biometricUnlockEnabled,
+  biometryLabel,
+  canUnlockWithBiometry,
+  passwordSlot,
+  savePasswordFor,
+  setBiometricUnlockEnabled,
+  type BiometryKind,
+} from '../../services/biometricUnlock';
 import { isSidePanelWindow, useSidePanelPreference } from '../../services/sidePanel';
 import { Segmented } from '../../components/Segmented';
 import { ConfirmModal } from '../../components/Modal';
@@ -272,19 +283,10 @@ export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: strin
 function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nativeTicker: string): void {
   if (typeof document === 'undefined') return; // guard for jsdom / non-DOM env
   const csv = buildTransactionsCsv(txs, nativeTicker);
-  try {
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = csvFileNameFor(chainName);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  } catch {
-    // ignore — download unavailable (object URLs not supported here)
-  }
+  // A download in the extension, the share sheet in the iOS app (saveFile.ts).
+  saveTextFile(csvFileNameFor(chainName), csv, 'text/csv;charset=utf-8').catch(() => {
+    // ignore: saving unavailable here (no object URLs, or no share sheet)
+  });
 }
 
 /** Short type label for a wallet-kind badge (walletKindTag's long form: a
@@ -392,6 +394,65 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         ]
     : [];
   const settingsMode = useLiveStore((s) => s.settingsMode);
+  // Face ID unlock, in the app only (services/biometricUnlock.ts). `biometry`
+  // stays null outside the app and on a phone with none enrolled, and the row
+  // is not shown then.
+  const [biometry, setBiometry] = useState<BiometryKind | null>(null);
+  const [biometricOn, setBiometricOn] = useState(false);
+  useEffect(() => {
+    if (!__NATIVE__) return;
+    let live = true;
+    void Promise.all([availableBiometry(), biometricUnlockEnabled()]).then(([kind, on]) => {
+      if (!live) return;
+      setBiometry(kind);
+      setBiometricOn(on);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  // Turning it on asks for the password once, here, and keeps it behind
+  // Face ID at once: the next lock screen opens with Face ID, with no extra
+  // unlock by password in between.
+  const [biometricPw, setBiometricPw] = useState<string | null>(null);
+  const [biometricErr, setBiometricErr] = useState<string | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState(false);
+  const onBiometricToggle = async (next: boolean) => {
+    setBiometricErr(null);
+    if (next) {
+      setBiometricPw('');
+      return;
+    }
+    setBiometricPw(null);
+    setBiometricOn(false);
+    await setBiometricUnlockEnabled(false);
+  };
+  const onBiometricConfirm = async () => {
+    const pw = biometricPw ?? '';
+    const active = useLiveStore.getState().wallets.find((w) => w.id === useLiveStore.getState().activeWalletId);
+    if (!pw || !active) return;
+    setBiometricBusy(true);
+    setBiometricErr(null);
+    const ok = await useLiveStore.getState().verifyPassword(pw);
+    if (!ok) {
+      setBiometricBusy(false);
+      setBiometricErr('That password did not open this wallet.');
+      return;
+    }
+    const slot = passwordSlot(active.appProtected ? 'app' : { walletId: active.id });
+    await setBiometricUnlockEnabled(true);
+    await savePasswordFor(slot, pw);
+    const saved = await canUnlockWithBiometry(slot);
+    setBiometricBusy(false);
+    if (!saved) {
+      await setBiometricUnlockEnabled(false);
+      setBiometricErr('This phone would not keep the password behind Face ID. Check that Face ID is set up in the iPhone Settings.');
+      return;
+    }
+    setBiometricPw(null);
+    setBiometricOn(true);
+  };
+
   // Window mode (services/sidePanel.ts): the side panel is the default on
   // Chrome and Edge, so this row is the way BACK to the toolbar popup and must
   // stay visible in basic mode too. The change applies on the NEXT open.
@@ -1113,6 +1174,9 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     /** Basic mode simply does not render the expert rows (one list, not two
      *  divergent ones). The address book is never expert-only. */
     const visible = (id: RootRowId) => {
+      // Browser only: dApp grants (no dApp can reach the app) and the deposit
+      // alerts, which the extension's background worker checks.
+      if (__NATIVE__ && (id === 'sites' || id === 'notifications')) return false;
       // Monero rows follow the engine and the active wallet, not the mode.
       if (id === 'monero') return moneroChain !== null;
       if (id === 'moneroReveal') return isMoneroWallet;
@@ -1152,7 +1216,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           </div>
           <span className="text-faint" style={{ fontSize: 10, display: 'block', marginTop: 6 }}>
             {settingsMode === 'basic'
-              ? 'Everyday settings only. Expert adds servers, addresses, connected sites, export and diagnostics.'
+              ? `Everyday settings only. Expert adds servers, addresses, ${__NATIVE__ ? '' : 'connected sites, '}export and diagnostics.`
               : 'Everything, including settings that can break your connection if set wrong.'}
           </span>
         </div>
@@ -1262,36 +1326,41 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             Balances and prices are shown in this currency. A price that is only published in US dollars, with no
             exchange rate available, stays in USD and is labelled as USD.
           </p>
-          <div className="section-label">Window</div>
-          <div className="list-row" data-testid="live-side-panel-row">
-            <span className="row-main">
-              <span className="row-title">Open as side panel</span>
-              <span className="row-desc">
-                The wallet docks in the browser side panel and stays open while you browse. This is how Chrome and
-                Edge open it by default; turn it off to use the toolbar popup, which closes as soon as you click
-                away. Firefox uses its own sidebar and starts with the popup. Takes effect the next time you open
-                the wallet.
-              </span>
-              {!sidePanel.supported && (
-                <span className="row-desc" data-testid="live-side-panel-unsupported" style={{ color: 'var(--warning)' }}>
-                  Not available here: this browser has no side panel or sidebar API for extensions, so the wallet
-                  opens in the toolbar popup. If the extension was just updated, reload it in the browser's
-                  extensions page and try again.
+          {/* The side panel is a browser feature; the app has one window. */}
+          {!__NATIVE__ && (
+            <>
+            <div className="section-label">Window</div>
+            <div className="list-row" data-testid="live-side-panel-row">
+              <span className="row-main">
+                <span className="row-title">Open as side panel</span>
+                <span className="row-desc">
+                  The wallet docks in the browser side panel and stays open while you browse. This is how Chrome and
+                  Edge open it by default; turn it off to use the toolbar popup, which closes as soon as you click
+                  away. Firefox uses its own sidebar and starts with the popup. Takes effect the next time you open
+                  the wallet.
                 </span>
-              )}
-            </span>
-            <Toggle
-              checked={sidePanel.enabled}
-              onChange={(v) => void onSidePanelToggle(v)}
-              label="Open as side panel"
-              testId="live-side-panel-toggle"
-              disabled={!sidePanel.loaded || !sidePanel.supported}
-            />
-          </div>
-          {sidePanelNote && (
-            <div className="banner info" data-testid="live-side-panel-note" style={{ marginTop: 8 }}>
-              {sidePanelNote}
+                {!sidePanel.supported && (
+                  <span className="row-desc" data-testid="live-side-panel-unsupported" style={{ color: 'var(--warning)' }}>
+                    Not available here: this browser has no side panel or sidebar API for extensions, so the wallet
+                    opens in the toolbar popup. If the extension was just updated, reload it in the browser's
+                    extensions page and try again.
+                  </span>
+                )}
+              </span>
+              <Toggle
+                checked={sidePanel.enabled}
+                onChange={(v) => void onSidePanelToggle(v)}
+                label="Open as side panel"
+                testId="live-side-panel-toggle"
+                disabled={!sidePanel.loaded || !sidePanel.supported}
+              />
             </div>
+            {sidePanelNote && (
+              <div className="banner info" data-testid="live-side-panel-note" style={{ marginTop: 8 }}>
+                {sidePanelNote}
+              </div>
+            )}
+            </>
           )}
         </>
       )}
@@ -1589,6 +1658,47 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               ))}
             </select>
           </div>
+
+          {__NATIVE__ && biometry && (
+            <div className="list-row" data-testid="live-biometric-row">
+              <span className="row-main">
+                <span className="row-title">Unlock with {biometryLabel(biometry)}</span>
+                <span className="row-desc">
+                  {biometricOn
+                    ? `On. The lock screen opens the wallet with ${biometryLabel(biometry)}.`
+                    : `Open the wallet with ${biometryLabel(biometry)} instead of typing your password. The password stays on this phone, readable only after ${biometryLabel(biometry)}.`}
+                </span>
+              </span>
+              <Toggle
+                checked={biometricOn || biometricPw !== null}
+                onChange={(v) => void onBiometricToggle(v)}
+                label={`Unlock with ${biometryLabel(biometry)}`}
+                testId="live-biometric-toggle"
+              />
+            </div>
+          )}
+          {__NATIVE__ && biometry && biometricPw !== null && (
+            <div className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }} data-testid="live-biometric-confirm">
+              <PasswordField
+                label="Your password, once"
+                showLabel="Show password"
+                hideLabel="Hide password"
+                value={biometricPw}
+                onChange={(e) => setBiometricPw(e.target.value)}
+                testId="live-biometric-pw"
+                enterClicks="live-biometric-submit"
+              />
+              {biometricErr && <div className="banner danger" role="alert">{biometricErr}</div>}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Button variant="secondary" size="sm" onClick={() => { setBiometricPw(null); setBiometricErr(null); }} disabled={biometricBusy}>
+                  Cancel
+                </Button>
+                <Button onClick={() => void onBiometricConfirm()} size="sm" loading={biometricBusy} disabled={!biometricPw} data-testid="live-biometric-submit">
+                  Turn on {biometryLabel(biometry)}
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* ---- ONE PASSWORD FOR THE WHOLE WALLET (the app-password design notes)
               Optional, and off until the user turns it on. Nothing here changes

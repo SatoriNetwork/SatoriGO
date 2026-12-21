@@ -18,6 +18,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { ScanQrButton } from './ScanQrButton';
+import { useSuccessHaptic } from './useSuccessHaptic';
 import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { TokenIcon } from '../../components/BrandLogo';
@@ -165,6 +167,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
   const chainContacts = addressBook.filter((c) => isValidMoneroAddress(c.address));
 
   const [step, setStep] = useState<SendStep>('form');
+  useSuccessHaptic(step === 'success');
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const [priority, setPriority] = useState<MoneroPriority>('normal');
@@ -585,6 +588,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
               value={to}
               onChange={(e) => setTo(e.target.value)}
               testId="live-xmr-send-to"
+              suffixEl={<ScanQrButton onScan={fillRecipient} onError={setFieldError} testId="live-xmr-send-scan" />}
             />
 
             {/* The same three recipient helpers as every other Send screen

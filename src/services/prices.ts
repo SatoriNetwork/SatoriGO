@@ -15,6 +15,7 @@
 //
 // Dependency-free and CSP-safe either way: plain `fetch`, no libraries.
 
+import { nativeGetJson } from '#platform-native';
 import { GATEWAY_URL, HAS_GATEWAY, gatewayHeaders } from './gateway';
 
 /** Poll cadence (ms) the store uses to refresh prices. The gateway does its own
@@ -171,9 +172,17 @@ function hasAnyPrice(p: AssetPrices): boolean {
 export const SATORINET_PRICE_URL = 'https://satorinet.io/api/satori-price';
 export async function fetchSatorinetQuote(): Promise<PriceQuote | undefined> {
   try {
-    const res = await fetch(SATORINET_PRICE_URL, { headers: { accept: 'application/json' } });
-    if (!res.ok) return undefined;
-    const json: unknown = await res.json();
+    let json: unknown;
+    // No CORS headers on satorinet.io: native HTTP in the app (see satoriStats.ts).
+    if (__NATIVE__) {
+      const res = await nativeGetJson(SATORINET_PRICE_URL, 10_000);
+      if (res.status < 200 || res.status > 299) return undefined;
+      json = res.data;
+    } else {
+      const res = await fetch(SATORINET_PRICE_URL, { headers: { accept: 'application/json' } });
+      if (!res.ok) return undefined;
+      json = await res.json();
+    }
     const body = json && typeof json === 'object' ? (json as { price?: unknown; change_percent?: unknown }) : undefined;
     const usd = toPrice(body?.price);
     if (usd === undefined) return undefined;

@@ -4,7 +4,13 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   // Same alias as vite.config.ts; tests get the real engine and mock what they must.
-  resolve: { alias: [{ find: /^#worker-evm$/, replacement: new URL('./src/background/workerEvm.ts', import.meta.url).pathname }] },
+  resolve: {
+    alias: [
+      { find: /^#worker-evm$/, replacement: new URL('./src/background/workerEvm.ts', import.meta.url).pathname },
+      // Tests are never a native app: the stub, as in every extension build.
+      { find: /^#platform-native$/, replacement: new URL('./src/platform/native.off.ts', import.meta.url).pathname },
+    ],
+  },
   // Mirror vite.config.ts: the EVM build flag defaults to OFF in tests too, so a
   // test that reaches the flag sees exactly what a shipped package sees. The
   // EVM modules' own tests import them directly and are unaffected.
@@ -14,6 +20,10 @@ export default defineConfig({
     // that reaches loadMoneroModules() sees a wallet without the engine. The
     // monero/ modules' own tests import them directly and are unaffected.
     __MONERO_ENABLED__: JSON.stringify(process.env.MONERO_ENABLED === '1'),
+    // Never a native app build in tests: what runs only in the iOS shell is
+    // tested through src/platform's own seams, not through this flag.
+    __NATIVE__: 'false',
+    __APP_VERSION__: JSON.stringify('0.0.0-test'),
     // No provider key in tests: the registry's public endpoints are what the
     // fakes answer for; live checks that need a key read it from the env.
     __ALCHEMY_API_KEY__: JSON.stringify(process.env.ALCHEMY_API_KEY ?? ''),

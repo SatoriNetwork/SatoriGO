@@ -18,6 +18,12 @@
 // document still has focus and the write therefore succeeds. That shrinks the
 // exposure window from "up to 30 s, or forever if the popup closed" to "until
 // you leave the screen" for every flow except closing the popup outright.
+//
+// IN THE iOS APP none of the timer business applies: the copy carries an
+// expiry date and iOS clears it by itself, suspended app or not, and an
+// expiring copy stays off Universal Clipboard (ClipboardPlugin.swift).
+
+import { nativeClipboard, nativeHaptic } from '#platform-native';
 
 // Secrets (recovery phrase / revealed private key) must always be auto-cleared,
 // even if the user turned the setting off (0), and never later than this cap.
@@ -40,6 +46,7 @@ function cancelTimer(): void {
  *  permission), which is the normal case once the popup is going away. */
 async function blankClipboard(): Promise<void> {
   try {
+    if (__NATIVE__) return await nativeClipboard.clear();
     // Only clear if the document still has focus; otherwise the write fails.
     if (document.hasFocus()) await navigator.clipboard.writeText('');
   } catch {
@@ -52,8 +59,16 @@ export async function copyText(
   clearAfterSeconds = 0,
   opts?: { secret?: boolean }
 ): Promise<boolean> {
+  const effectiveClearSeconds = opts?.secret
+    ? clearAfterSeconds > 0
+      ? Math.min(clearAfterSeconds, SECRET_CLIPBOARD_CLEAR_SECONDS)
+      : SECRET_CLIPBOARD_CLEAR_SECONDS
+    : clearAfterSeconds;
   try {
-    await navigator.clipboard.writeText(text);
+    if (__NATIVE__) {
+      await nativeClipboard.copy(text, effectiveClearSeconds);
+      nativeHaptic('tap');
+    } else await navigator.clipboard.writeText(text);
   } catch {
     return false;
   }
@@ -63,13 +78,8 @@ export async function copyText(
   // whatever the user just copied on purpose.
   secretPending = opts?.secret === true;
 
-  const effectiveClearSeconds = opts?.secret
-    ? clearAfterSeconds > 0
-      ? Math.min(clearAfterSeconds, SECRET_CLIPBOARD_CLEAR_SECONDS)
-      : SECRET_CLIPBOARD_CLEAR_SECONDS
-    : clearAfterSeconds;
-
-  if (effectiveClearSeconds > 0) {
+  // iOS expires the copy itself (see above).
+  if (effectiveClearSeconds > 0 && !__NATIVE__) {
     clearTimer = setTimeout(async () => {
       clearTimer = null;
       secretPending = false;

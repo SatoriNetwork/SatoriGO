@@ -4,7 +4,10 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
 export default tseslint.config(
-  { ignores: ['dist', 'release', 'node_modules', 'docs', 'coverage', 'marketing'] },
+  // platforms/ios and platforms/android are the Xcode and Gradle projects of the
+  // native apps; their App/App/public and assets/public are generated copies of
+  // dist/<target>, not source. marketing is the store-page site.
+  { ignores: ['dist', 'release', 'node_modules', 'docs', 'coverage', 'marketing', 'platforms/ios', 'platforms/android'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

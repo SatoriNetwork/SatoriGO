@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Privacy policy for the iPhone app | Satori GO</title>
+<meta name="description" content="What the Satori GO app for iPhone stores, what it sends over the network, and to whom." />
+<meta name="theme-color" content="#0d0d0d" />
+<link rel="icon" href="/assets/satori-favicon.png" />
+<link rel="stylesheet" href="/app-pages.css" />
+</head>
+<body>
+<main>
+<header><img src="/assets/satori-mark.png" alt="" /><a href="/">Satori GO</a></header>
+
+<h1>Privacy policy: Satori GO for iPhone</h1>
+<p class="updated">Last updated: 18 December 2026. The browser extension has <a href="https://github.com/SatoriNetwork/SatoriGO/blob/main/PRIVACY.md" rel="noopener">its own policy</a>.</p>
+
+<p>Satori GO is a self custody multi chain wallet made by Satori Network. This policy says what the app keeps on your iPhone, what leaves it, and who can see it. The source code is public at <a href="https://github.com/SatoriNetwork/SatoriGO" rel="noopener">github.com/SatoriNetwork/SatoriGO</a>, so every statement here can be checked.</p>
+
+<div class="box">
+  <p><strong>The short version</strong></p>
+  <p><strong>We collect nothing.</strong> No accounts, no sign up, no analytics, no tracking, no advertising, no crash reporting. We keep no database of users.</p>
+  <p><strong>Your keys never leave your iPhone.</strong> Your recovery phrase and private keys are stored only on the phone, only encrypted, and are never sent anywhere.</p>
+  <p><strong>We run one relay server.</strong> It never sees your keys or your password. It does see which addresses the wallet asks about, because a wallet cannot show a balance without asking.</p>
+  <p><strong>We sell nothing and share nothing</strong>, because we receive nothing to sell.</p>
+</div>
+
+<h2>What is stored on your iPhone</h2>
+<table>
+  <tr><th>Data</th><th>Where and how</th></tr>
+  <tr><td>Recovery phrase and private keys</td><td><strong>Encrypted only</strong> (AES 256 GCM, key derived from your password with scrypt), in the iOS Keychain, readable only while the phone is unlocked, never synced to iCloud Keychain and never restored onto another device. The plain phrase exists in memory only while the wallet is unlocked.</td></tr>
+  <tr><td>Your password</td><td><strong>Not stored</strong>, unless you turn on Face ID unlock. Then it is kept in a separate Keychain item that iOS releases only after Face ID or Touch ID succeeds on this phone. It is deleted when you turn Face ID unlock off, when you change a password, and when the faces or fingers enrolled on the phone change.</td></tr>
+  <tr><td>Wallet names, addresses, address book, settings, cached balances and history</td><td>In the app's own storage on the phone. This is not secret data. Like all app data it is part of your iPhone backups.</td></tr>
+  <tr><td>Monero scan progress, if you use Monero</td><td>Encrypted, in the app's own storage.</td></tr>
+</table>
+<p>iOS keeps Keychain items when an app is deleted. If you delete Satori GO and install it again, it finds your encrypted wallet. To erase it, remove your wallets in <strong>Settings, Wallets</strong> before deleting the app.</p>
+<p>If you lose your recovery phrase and your password, <strong>your funds cannot be recovered</strong>. We never had access to them.</p>
+
+<h2>What the app uses on your phone</h2>
+<table>
+  <tr><th>Feature</th><th>What happens</th></tr>
+  <tr><td>Face ID or Touch ID</td><td>Optional. iOS checks your face or finger and tells the app only whether it matched. The app never receives biometric data.</td></tr>
+  <tr><td>Camera</td><td>Only while the QR scanner is open, to read an address. No picture is saved or sent anywhere.</td></tr>
+  <tr><td>Files and sharing</td><td>The encrypted backup file and the transactions CSV go only where you send them from the share sheet.</td></tr>
+  <tr><td>Clipboard</td><td>Only when you tap copy. A copied recovery phrase or key is cleared after 30 seconds and kept off Universal Clipboard, so it never reaches your other devices.</td></tr>
+</table>
+<p>The app does not use your location, contacts, photos, microphone, advertising identifier or notifications.</p>
+
+<h2>What leaves your iPhone, and to whom</h2>
+
+<h3>1. The Satori GO gateway (network.satorigo.app)</h3>
+<p>Almost all of the app's traffic goes through one server we run. It is a relay: it passes the wallet's questions to blockchain servers and public price sources, and the answers back. It never receives your recovery phrase, private keys or password. Like any server it sees your IP address and the time of each request.</p>
+<table>
+  <tr><th>What</th><th>When</th><th>What it tells the gateway</th></tr>
+  <tr><td>Prices</td><td>About once a minute while the app is open</td><td>Nothing about you.</td></tr>
+  <tr><td>Notices from us</td><td>About once a minute while the app is open</td><td>Nothing about you. A picture inside a notice is fetched by that notice's identifier, so the gateway can see that some phone at your IP address showed it.</td></tr>
+  <tr><td>Blockchain bridge (Evrmore, Ravencoin, Bitcoin, Litecoin, Dogecoin, Bitcoin Gold S, Wojak)</td><td>When balances or history are read, and when you send</td><td>Identifiers derived from your addresses, the assets you hold, transaction ids, and the signed transactions you confirm.</td></tr>
+  <tr><td>EVM networks (Base, BNB Chain, Ethereum, Epix)</td><td>Balance and history refreshes, and while you fill in a send</td><td>Your address, the recipient you type (to warn you if it is a contract), and the signed transaction.</td></tr>
+  <tr><td>Token search and token pictures</td><td>When you search, or a token is shown</td><td>Which network's list, or the token's contract address. What you type in the search stays on the phone.</td></tr>
+</table>
+<p>Every request carries a short build identifier so the gateway can tell the app from other traffic. It is the same in every copy of a release and does not identify you.</p>
+
+<h3>2. Blockchain servers we do not run</h3>
+<p>If the gateway cannot be reached, the app falls back to public servers for most networks (for example <code>electrum1-mainnet.evrmorecoin.org</code> for Evrmore). They see the same as the bridge: identifiers derived from your addresses, the transactions you send, and your IP address. Their own policies apply. You can add your own servers in Settings.</p>
+
+<h3>3. Satori Network (satorinet.io and network.satorinet.io)</h3>
+<ul>
+  <li><strong>The SATORIEVR price and network statistics</strong>: public figures. Nothing about you is sent.</li>
+  <li><strong>Your Satori rewards</strong>, whenever an account on Base is open: your Base address, and in a wallet made from a recovery phrase also the Base address of that phrase's Evrmore key, because older rewards are kept for it. The server can see that the two belong together.</li>
+  <li><strong>Pool staking</strong>, if you hold SATORI on Base: your Base address, and a signature proving you control it when you join or leave a pool. This moves no funds.</li>
+  <li><strong>Rewards history</strong>, only on that screen: public daily files named by date. Your figures are worked out on the phone.</li>
+</ul>
+
+<h3>That is the whole list</h3>
+<p>There are no other requests. Links to block explorers and websites open in Safari, where those sites see you as any visitor. The app does not connect to websites or dApps.</p>
+
+<h2>Apple</h2>
+<p>Apple handles your download and any App Store purchase history under its own policy. If you chose in iOS Settings to share analytics with app developers, Apple may give us anonymous crash and usage statistics. That data comes from Apple, not from the app.</p>
+
+<h2>Children</h2>
+<p>Satori GO is not directed at children under 13, and it handles no personal data of anyone.</p>
+
+<h2>Security</h2>
+<p>Satori GO is open source and has had an internal security review, but no formal external audit. It handles real funds. Send a small test amount first. Known limitations are published at <a href="https://github.com/SatoriNetwork/SatoriGO/blob/main/KNOWN_LIMITATIONS.md" rel="noopener">KNOWN_LIMITATIONS.md</a>.</p>
+
+<h2>Changes</h2>
+<p>Changes to this policy are published on this page with a new date at the top.</p>
+
+<h2>Contact</h2>
+<p>Questions, or a security issue: <a href="mailto:satori@satorinet.io">satori@satorinet.io</a>. Please report anything exploitable to us privately first.</p>
+
+<footer>
+  &copy; 2026 Satori Network &middot; <a href="/support/">Support</a> &middot; <a href="https://satorinet.io" rel="noopener">satorinet.io</a>
+</footer>
+</main>
+</body>
+</html>

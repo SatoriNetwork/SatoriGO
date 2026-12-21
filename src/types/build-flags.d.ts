@@ -10,6 +10,16 @@ declare const __EVM_ENABLED__: boolean;
  *  test see a wallet with no Monero engine in it. */
 declare const __MONERO_ENABLED__: boolean;
 
+/** True only in a native app build (`scripts/build.mjs --target=ios`, Android
+ *  later): the popup UI inside a Capacitor shell instead of a browser
+ *  extension. False in every extension build, in `npm run dev` and in tests, so
+ *  everything it guards (src/platform/) is dropped from an extension package. */
+declare const __NATIVE__: boolean;
+
+/** package.json's version, for builds with no extension manifest to read it
+ *  from (see getAppVersion in src/services/constants.ts). */
+declare const __APP_VERSION__: string;
+
 /** Alchemy API key for DEV EVM builds (empty in tests, in store builds, and
  *  when platforms/evm-secrets.local.json is absent). See vite.config.ts. */
 declare const __ALCHEMY_API_KEY__: string;

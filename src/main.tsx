@@ -2,6 +2,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/fonts.css'; // bundled Inter + Sora (latin + latin-ext only), see the file
 import { App } from './App';
+import { nativeLaunch } from '#platform-native';
+import { useLiveStore } from './store/liveStore';
+import { installReturnClosesKeyboard, installSwipeBack } from './services/phoneGestures';
 import { isDetachedWindow } from './services/detachWindow';
 import { isSidePanelWindow } from './services/sidePanel';
 import './styles/global.css';
@@ -16,6 +19,48 @@ if (isDetachedWindow()) {
 // the panel's own width and height instead of the popup's fixed 400x600.
 if (isSidePanelWindow()) {
   document.documentElement.dataset.panel = 'true';
+}
+
+// The native app (the iOS shell): the canvas follows the phone's screen and
+// keeps clear of its safe areas, see `:root[data-native]` in global.css.
+//
+// `?native` on the DEV server previews that layout in a desktop browser, where
+// there is no phone and so no safe area: `?native=59,34` gives the top and
+// bottom insets by hand (an iPhone with a Dynamic Island). It is a layout
+// preview only, storage and everything else stay the dev build's, and
+// `import.meta.env.DEV` is false in every build, so none of it ships.
+const nativePreview = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('native') : null;
+if (__NATIVE__ || nativePreview !== null) {
+  document.documentElement.dataset.native = 'true';
+  if (nativePreview) {
+    const [top, bottom] = nativePreview.split(',').map((n) => Number.parseInt(n, 10));
+    if (Number.isFinite(top)) document.documentElement.style.setProperty('--safe-top', `${top}px`);
+    if (Number.isFinite(bottom)) document.documentElement.style.setProperty('--safe-bottom', `${bottom}px`);
+  }
+  // iOS only applies :active styles (the pressed state of every button) while
+  // SOME touchstart listener exists; an empty one is the standard way to ask.
+  document.addEventListener('touchstart', () => {}, { passive: true });
+}
+
+// On a phone Return closes the keyboard and a swipe from the left edge goes
+// back (services/phoneGestures.ts).
+if (__NATIVE__) {
+  installReturnClosesKeyboard(document);
+  installSwipeBack(document);
+}
+
+// The app opens on the Satori mark being brushed, drawn natively
+// (LaunchView.swift); it leaves once the wallet has drawn its first screen.
+if (__NATIVE__) {
+  const drawn = () => requestAnimationFrame(() => requestAnimationFrame(() => nativeLaunch.ready()));
+  if (useLiveStore.getState().phase !== 'boot') drawn();
+  else {
+    const stop = useLiveStore.subscribe((s) => {
+      if (s.phase === 'boot') return;
+      stop();
+      drawn();
+    });
+  }
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
