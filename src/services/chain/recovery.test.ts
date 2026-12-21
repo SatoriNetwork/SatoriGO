@@ -449,7 +449,10 @@ describe('backup file: the envelope', () => {
     const text = await createBackup({ a: 1 }, FILE_PW, new Date('2026-08-26T10:00:00Z'));
     const env = JSON.parse(text);
 
-    const flipped = { ...env, ciphertext: `A${env.ciphertext.slice(1)}` };
+    // Never the character already there: the ciphertext is random, so a fixed one
+    // changed nothing about once in 64 runs.
+    const other = env.ciphertext[0] === 'A' ? 'B' : 'A';
+    const flipped = { ...env, ciphertext: `${other}${env.ciphertext.slice(1)}` };
     await expect(readBackup(JSON.stringify(flipped), FILE_PW)).rejects.toBeInstanceOf(
       WrongBackupPasswordError,
     );
