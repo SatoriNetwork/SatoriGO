@@ -63,9 +63,12 @@ listed there). The dev server forgets the wallet on a reload, so change the stat
   prompt (BiometricPrompt, class 3 biometrics) and is destroyed when a finger or face is enrolled,
   as the iPhone's Keychain item is. Saving needs no prompt, reading does. A phone whose only
   biometric is class 2 (many face unlocks) answers `none`, and the app offers nothing.
-- Recents shows no picture of the app: `setRecentsScreenshotEnabled(false)` from Android 13, and
-  before it the window is secure (`FLAG_SECURE`) while the app is paused. Screenshots of the open
-  wallet are allowed, as on the iPhone.
+- Recents shows no picture of the app. The saved picture of an app that was left is turned off
+  (`setRecentsScreenshotEnabled(false)` from Android 13; before it the window is secure,
+  `FLAG_SECURE`, while the app is paused). Opened over the app, Recents draws its live window
+  without pausing it, so `MainActivity` also lays a plain cover over it whenever it is not the top
+  app (`onTopResumedActivityChanged`, Android 10 up), which a system permission prompt is too.
+  Screenshots of the open wallet are allowed, as on the iPhone.
 - The launch animation is drawn natively on the iPhone (`LaunchView.swift`) and is not ported: the
   Android 12 splash screen shows the mark still, then the app. `Launch` is not registered here, so
   the web side's calls to it fail quietly.
