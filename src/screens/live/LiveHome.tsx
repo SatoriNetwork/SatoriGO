@@ -12,6 +12,7 @@ import { SwapStatusBar } from './SwapStatusBar';
 import { ScrollMoreCue, useMoreBelow } from '../../components/ScrollMoreCue';
 import { useFitText } from '../../components/useFitText';
 import { ImmatureRewardsNote } from './ImmatureRewardsNote';
+import { WatchedCoinsNote } from './WatchedCoinsNote';
 import { UntrustedTokenBadge } from '../../components/UntrustedTokenBadge';
 import { displaySymbol } from '../../services/displaySymbol';
 import { Skeleton, TokenRowSkeleton } from '../../components/Skeleton';
@@ -2549,6 +2550,17 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                   not spendable yet. Renders nothing on any other chain. */}
               {activeFamily() === 'utxo' && !firstLoad && (
                 <ImmatureRewardsNote
+                  address={address}
+                  balanceKey={nativeRow ? nativeRow.amountBase.toString() : ''}
+                  ticker={nativeTicker}
+                  scale={nativeRow?.scale ?? 8}
+                  hide={hideBalances}
+                />
+              )}
+              {/* Coins on address types this wallet watches and cannot spend
+                  (Bitcoin's wrapped and taproot ones). Renders nothing without. */}
+              {activeFamily() === 'utxo' && !firstLoad && (
+                <WatchedCoinsNote
                   address={address}
                   balanceKey={nativeRow ? nativeRow.amountBase.toString() : ''}
                   ticker={nativeTicker}

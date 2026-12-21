@@ -35,6 +35,8 @@ import {
 } from './feePolicy';
 import {
   deriveAddress,
+  deriveWatched,
+  type WatchedPurpose,
   addressToElectrumScripthash,
   p2pkScript,
   scriptToElectrumScripthash,
@@ -263,6 +265,11 @@ export interface WalletEntry {
    *  BIP-44 legacy addresses (m/44'/coin'/0'/…) the scan found in use. Absent =
    *  none. Never offered for receiving. */
   legacy?: AddressCounts;
+  /** Bitcoin seed entries only (EvrmoreNetwork.watchBip49And86): the BIP-49 and
+   *  BIP-86 addresses the scan found in use, by purpose. Absent = none. Watched
+   *  only: never in the address list, the balance or a send, because this wallet
+   *  cannot sign for them. */
+  watched?: Partial<Record<WatchedPurpose, AddressCounts>>;
   /** The scan has had every answer on the addresses it added for Bitcoin and
    *  Litecoin, so no unlock runs it by itself again (needsWiderScan). */
   widerScanned?: true;
@@ -409,6 +416,10 @@ export interface AddressCounts {
   receive: number;
   change: number;
 }
+
+/** A type of address the scan looks at: the chain's own, BIP-44 legacy, or one
+ *  of the watched purposes. All but 'native' are added by other wallets. */
+type ScanType = 'native' | 'legacy' | WatchedPurpose;
 
 /** One derived address of a seed wallet. */
 interface AddressSlot {
@@ -5042,7 +5053,7 @@ export class LiveWalletService implements WalletEngine {
 
     // One BIP44 chain, walked from index 0 under the gap rule. `change` is the
     // chain: 0 = receive (external), 1 = change (internal).
-    const scanChain = async (change: 0 | 1, legacy = false): Promise<ChainScan> => {
+    const scanChain = async (change: 0 | 1, type: ScanType = 'native'): Promise<ChainScan> => {
       let highestUsedIndex = -1;
       let consecutiveEmpty = 0;
       let consecutiveFailures = 0;
@@ -5053,15 +5064,22 @@ export class LiveWalletService implements WalletEngine {
           stopped = true;
           break;
         }
-        const { address } = this.deriveKey(index, change, legacy);
-        if (legacy) otherScanned++;
+        let read: () => Promise<unknown[]>;
+        if (typeof type === 'number') {
+          const { script } = deriveWatched(this.requireSeed(), net, type, 0, change, index);
+          read = () => this.provider.getScriptHistory(script);
+        } else {
+          const { address } = this.deriveKey(index, change, type === 'legacy');
+          read = () => this.provider.getAddressHistory(address);
+        }
+        if (type !== 'native') otherScanned++;
         else if (change === 0) scanned++;
         else changeScanned++;
 
         // true = has history, false = provably empty, null = could not be read.
         let used: boolean | null;
         try {
-          const history = await this.provider.getAddressHistory(address);
+          const history = await read();
           used = history.length > 0;
           consecutiveFailures = 0;
         } catch (err) {
@@ -5088,7 +5106,7 @@ export class LiveWalletService implements WalletEngine {
 
         opts?.onProgress?.({
           scanned: scanned + changeScanned + otherScanned,
-          highestUsedIndex: change === 0 && !legacy ? highestUsedIndex : receive.highestUsedIndex,
+          highestUsedIndex: change === 0 && type === 'native' ? highestUsedIndex : receive.highestUsedIndex,
         });
 
         if (used === false && consecutiveEmpty >= GAP_LIMIT) {
@@ -5116,20 +5134,24 @@ export class LiveWalletService implements WalletEngine {
       ? await scanChain(1)
       : { highestUsedIndex: -1, endedOnGapLimit: false };
 
-    // The legacy chains another wallet of the same words may have used: the
-    // receive chain under the same gap rule, its change chain only if that one
-    // had history.
-    const found = { receive: 0, change: 0 };
-    let legacyComplete = true;
-    if (net.legacyBip44) {
-      legacyComplete = false;
-      if (!stopped) {
-        const legacyReceive = await scanChain(0, true);
-        const legacyChange = legacyReceive.highestUsedIndex >= 0 && !stopped ? await scanChain(1, true) : null;
-        found.receive = legacyReceive.highestUsedIndex + 1;
-        found.change = (legacyChange?.highestUsedIndex ?? -1) + 1;
-        legacyComplete = legacyReceive.endedOnGapLimit && (legacyChange?.endedOnGapLimit ?? true);
+    // The address types another wallet of the same words may have used: each
+    // one's receive chain under the same gap rule, its change chain only if that
+    // one had history.
+    const added: ScanType[] = [
+      ...(net.legacyBip44 ? (['legacy'] as const) : []),
+      ...(net.watchBip49And86 ? ([49, 86] as const) : []),
+    ];
+    const found = new Map<ScanType, AddressCounts>();
+    let addedComplete = true;
+    for (const type of added) {
+      if (stopped) {
+        addedComplete = false;
+        break;
       }
+      const first = await scanChain(0, type);
+      const second = first.highestUsedIndex >= 0 && !stopped ? await scanChain(1, type) : null;
+      found.set(type, { receive: first.highestUsedIndex + 1, change: (second?.highestUsedIndex ?? -1) + 1 });
+      addedComplete &&= first.endedOnGapLimit && (second?.endedOnGapLimit ?? true);
     }
 
     // Decided from the store the write is based on: the scan is many round-trips
@@ -5162,14 +5184,23 @@ export class LiveWalletService implements WalletEngine {
         changeCountAfter = cappedChange;
         wrote = true;
       }
-      const kept = freshEntry.legacy ?? { receive: 0, change: 0 };
-      const legacy = {
-        receive: Math.max(kept.receive, found.receive),
-        change: Math.max(kept.change, found.change),
+      // What was kept, raised by what this scan saw; null when it saw no more.
+      const raised = (kept: AddressCounts = { receive: 0, change: 0 }, type: ScanType) => {
+        const seen = found.get(type) ?? { receive: 0, change: 0 };
+        const next = { receive: Math.max(kept.receive, seen.receive), change: Math.max(kept.change, seen.change) };
+        return total(next) > total(kept) ? next : null;
       };
-      if (total(legacy) > total(kept)) {
+      const legacy = raised(freshEntry.legacy, 'legacy');
+      if (legacy) {
         freshEntry.legacy = legacy;
         wrote = true;
+      }
+      for (const purpose of [49, 86] as const) {
+        const watched = raised(freshEntry.watched?.[purpose], purpose);
+        if (watched) {
+          freshEntry.watched = { ...freshEntry.watched, [purpose]: watched };
+          wrote = true;
+        }
       }
       legacyCountAfter = total(freshEntry.legacy);
       // Every address answered, to the gap or the ceiling: no unlock repeats it.
@@ -5193,8 +5224,28 @@ export class LiveWalletService implements WalletEngine {
       failedReads,
       // A gap-limit finish on EVERY chain with every address answered is the only
       // authoritative outcome. The ceiling and a dead connection leave a lower bound.
-      complete: receive.endedOnGapLimit && changeScan.endedOnGapLimit && legacyComplete && failedReads === 0,
+      complete: receive.endedOnGapLimit && changeScan.endedOnGapLimit && addedComplete && failedReads === 0,
     };
+  }
+
+  /** Coins on the BIP-49 and BIP-86 addresses the scan found in use, which this
+   *  wallet can see and not spend; null when there are none. They are in no
+   *  balance, so this is the only place they show. */
+  async getWatchedSats(): Promise<bigint | null> {
+    if (!this.isUnlocked() || this.activeFamily !== 'utxo' || this.activeKind === 'pk') return null;
+    if (!this.net.watchBip49And86) return null;
+    const watched = this.sessionEntry(await this.loadStore())?.watched;
+    let sats = 0n;
+    for (const purpose of [49, 86] as const) {
+      for (const change of [0, 1] as const) {
+        const count = watched?.[purpose]?.[change === 0 ? 'receive' : 'change'] ?? 0;
+        for (let index = 0; index < Math.min(count, MAX_RECEIVE_ADDRESSES); index++) {
+          const { script } = deriveWatched(this.requireSeed(), this.net, purpose, 0, change, index);
+          sats += await this.provider.getScriptSats(script);
+        }
+      }
+    }
+    return sats > 0n ? sats : null;
   }
 
   /** True for an unlocked Bitcoin or Litecoin seed wallet the scan has never had

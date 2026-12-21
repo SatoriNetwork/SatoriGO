@@ -10,7 +10,14 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { LiveWalletService, type LiveNetworkId } from './liveWallet';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../storage';
 import { ELECTRUM_METHODS } from './network';
-import { addressToElectrumScripthash, addressToScript, deriveAddress, mnemonicToSeed } from './keys';
+import {
+  addressToHash160,
+  addressToScript,
+  deriveAddress,
+  deriveWatched,
+  mnemonicToSeed,
+  scriptToElectrumScripthash,
+} from './keys';
 import { BITCOIN_MAINNET, LITECOIN_MAINNET } from './chainParams';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import { coherentUtxos } from '../../test/prevout';
@@ -33,6 +40,24 @@ const LTC = {
   legacy1: 'Ldatw8ZjgMGNUo5HMN6RgCrjmh7q494Si3',
   legacyChange0: 'LPCewns5E4BFTQ8NirD7sJZYFguXEJTxbL',
 };
+
+/** Bitcoin account 0's addresses this wallet only watches: BIP-49 and BIP-86. */
+const WATCHED = {
+  wrapped0: '37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf',
+  wrapped1: '3LtMnn87fqUeHBUG414p9CWwnoV6E2pNKS',
+  wrappedChange0: '34K56kSjgUCUSD8GTtuF7c9Zzwokbs6uZ7',
+  taproot0: 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr',
+  taproot1: 'bc1p4qhjn9zdvkux4e44uhx8tc55attvtyu358kutcqkudyccelu0was9fqzwh',
+  taprootChange0: 'bc1p3qkhfews2uk44qtvauqyr2ttdsw7svhkl9nkm9s9c3x4ax5h60wqwruhk7',
+};
+
+/** The script an address pays to, P2SH included, which the wallet's own encoder
+ *  refuses to build. */
+const scriptOf = (address: string) =>
+  address.startsWith('3')
+    ? Uint8Array.of(0xa9, 0x14, ...addressToHash160(address).hash, 0x87)
+    : addressToScript(address);
+const shOf = (address: string) => scriptToElectrumScripthash(scriptOf(address));
 
 beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
@@ -58,6 +83,10 @@ function chainClient() {
         reads.push(key);
         return (used.has(key) ? [{ tx_hash: 'a'.repeat(64), height: 1 }] : []) as never;
       }
+      if (method === ELECTRUM_METHODS.getBalance) {
+        const confirmed = (coins.get(key) ?? []).reduce((n, c) => n + c.value, 0);
+        return { confirmed, unconfirmed: 0 } as never;
+      }
       if (method === ELECTRUM_METHODS.listUnspent) return (coins.get(key) ?? []) as never;
       if (method === ELECTRUM_METHODS.txGet) return raws.get(key) as never;
       if (method === ELECTRUM_METHODS.estimateFee) return 0.0001 as never;
@@ -69,14 +98,14 @@ function chainClient() {
     reads,
     setDown: (value: boolean) => (down = value),
     use(...addresses: string[]) {
-      for (const a of addresses) used.add(addressToElectrumScripthash(a));
+      for (const a of addresses) used.add(shOf(a));
     },
     fund(address: string, value: number, seedTxid: string) {
-      const script = bytesToHex(addressToScript(address));
+      const script = bytesToHex(scriptOf(address));
       const coin = { tx_hash: seedTxid.repeat(64), tx_pos: 0, height: 1, value };
-      coins.set(addressToElectrumScripthash(address), coherentUtxos([coin], raws, script));
-      used.add(addressToElectrumScripthash(address));
-      return coins.get(addressToElectrumScripthash(address))![0];
+      coins.set(shOf(address), coherentUtxos([coin], raws, script));
+      used.add(shOf(address));
+      return coins.get(shOf(address))![0];
     },
   };
 }
@@ -173,6 +202,45 @@ describe('legacy (BIP-44) addresses of Bitcoin and Litecoin', () => {
   });
 });
 
+describe('wrapped (BIP-49) and taproot (BIP-86) addresses of Bitcoin: watched only', () => {
+  it('derives the reference addresses and their scripts', async () => {
+    const seed = await mnemonicToSeed(WORDS);
+    const rows = [
+      [49, 0, 0, WATCHED.wrapped0],
+      [49, 0, 1, WATCHED.wrapped1],
+      [49, 1, 0, WATCHED.wrappedChange0],
+      [86, 0, 0, WATCHED.taproot0],
+      [86, 0, 1, WATCHED.taproot1],
+      [86, 1, 0, WATCHED.taprootChange0],
+    ] as const;
+    for (const [purpose, change, index, address] of rows) {
+      const got = deriveWatched(seed, BITCOIN_MAINNET, purpose, 0, change, index);
+      expect(got.address).toBe(address);
+      expect(got.script).toEqual(scriptOf(address));
+    }
+  });
+
+  it('reports their coins apart: in no address list, balance or send', async () => {
+    const chain = chainClient();
+    chain.fund(BTC.native0, 70_000, '1');
+    chain.fund(WATCHED.wrapped1, 30_000, '3');
+    chain.use(WATCHED.taproot0);
+    chain.fund(WATCHED.taprootChange0, 5_000, '4');
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    expect(await svc.getWatchedSats()).toBeNull();
+
+    expect((await svc.discoverUsedAddresses()).complete).toBe(true);
+
+    expect(await svc.getWatchedSats()).toBe(35_000n);
+    expect(await svc.listAddresses()).toEqual([{ index: 0, address: BTC.native0 }]);
+    expect((await svc.estimateMaxEvr()).totalSats).toBe(70_000n);
+    expect((await storedEntry()).watched).toEqual({
+      '49': { receive: 2, change: 0 },
+      '86': { receive: 1, change: 1 },
+    });
+  });
+});
+
 describe('the one scan an unlock runs on a wallet from before', () => {
   it('is owed by an imported Bitcoin wallet until a scan has had every answer', async () => {
     const chain = chainClient();
@@ -219,7 +287,7 @@ describe('the one scan an unlock runs on a wallet from before', () => {
 
 describe('what a first scan of an empty wallet reads', () => {
   it.each([
-    ['bitcoin-mainnet', 60],
+    ['bitcoin-mainnet', 100],
     ['litecoin-mainnet', 60],
   ] as const)('%s: %i history reads', async (network, count) => {
     const chain = chainClient();

@@ -587,6 +587,13 @@ export interface EvrmoreNetwork {
    */
   legacyBip44?: true;
   /**
+   * The scan also WATCHES the BIP-49 (wrapped segwit, '3…') and BIP-86 (taproot)
+   * addresses of a seed wallet. This wallet cannot sign for either, so what it
+   * finds is never in the balance or a send: it is only reported, to be moved
+   * from the wallet that made it. Only together with legacyBip44.
+   */
+  watchBip49And86?: true;
+  /**
    * Whether TAPROOT (BIP341, witness v1) is ACTIVE on this chain's consensus.
    *
    * This is deliberately separate from bech32Hrp. A chain can ship segwit and a
@@ -920,6 +927,7 @@ export const BITCOIN_MAINNET: EvrmoreNetwork = {
   ticker: 'BTC',
   decimals: 8,
   legacyBip44: true,
+  watchBip49And86: true,
   displayName: 'Bitcoin',
   taprootActive: true, // activated at block 709632 (BIP341); chainparams cites 711648 as taproot activation + window
   homepage: 'https://bitcoin.org', // verified 2026-08-14 (responds; the project's own site)

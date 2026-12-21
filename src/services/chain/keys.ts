@@ -16,6 +16,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { ripemd160 } from '@noble/hashes/ripemd160';
 import { concatBytes } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
+import { schnorr, secp256k1 as curve } from '@noble/curves/secp256k1';
 import type { EvrmoreNetwork } from './chainParams';
 import {
   BITCOINGOLD_MAINNET,
@@ -757,6 +758,50 @@ export function deriveAddress(
     publicKey,
     address: (legacy ? pubkeyToP2pkhAddress : pubkeyToAddress)(publicKey, net),
     wif: encodeWif(privateKey, net, true),
+  };
+}
+
+/** The two address types this wallet watches and cannot sign for: BIP-49
+ *  (P2WPKH wrapped in P2SH) and BIP-86 (taproot, key path only). */
+export type WatchedPurpose = 49 | 86;
+
+/** BIP341/BIP86: the output key of an internal key with no script tree,
+ *  lift_x(P) + taggedHash('TapTweak', P)G, x coordinate only. */
+function taprootOutputKey(publicKey: Uint8Array): Uint8Array {
+  const { lift_x, taggedHash, bytesToNumberBE, pointToBytes } = schnorr.utils;
+  const internal = publicKey.slice(1);
+  const P = lift_x(bytesToNumberBE(internal));
+  const t = bytesToNumberBE(taggedHash('TapTweak', internal));
+  return pointToBytes(P.add(curve.ProjectivePoint.BASE.multiply(t)));
+}
+
+/** The script and address of one watched key of the seed. Public data only: no
+ *  private key leaves here, since nothing is ever signed for it. */
+export function deriveWatched(
+  seed: Uint8Array,
+  net: EvrmoreNetwork,
+  purpose: WatchedPurpose,
+  account: number,
+  change: 0 | 1,
+  index: number,
+): { address: string; script: Uint8Array } {
+  const master = HDKey.fromMasterSeed(seed, { public: net.bip32.public, private: net.bip32.private });
+  const path = `m/${purpose}'/${net.coinType}'/${account}'/${change}/${index}`;
+  const publicKey = master.derive(path).publicKey;
+  if (!publicKey) throw new Error(`derivation produced no key material at ${path}`);
+  if (purpose === 86) {
+    if (!net.bech32Hrp) throw new Error(`${net.displayName} has no taproot address`);
+    const outputKey = taprootOutputKey(publicKey);
+    return {
+      address: bech32m.encode(net.bech32Hrp, [1, ...bech32m.toWords(outputKey)]),
+      script: p2trScript(outputKey),
+    };
+  }
+  const redeemHash = hash160(p2wpkhScript(hash160(publicKey)));
+  return {
+    address: b58c.encode(concatBytes(Uint8Array.of(net.scriptHash), redeemHash)),
+    // OP_HASH160 <20-byte push> <hash160(redeem script)> OP_EQUAL
+    script: concatBytes(Uint8Array.of(0xa9, 0x14), redeemHash, Uint8Array.of(0x87)),
   };
 }
 

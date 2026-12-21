@@ -56,8 +56,9 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 8. **Sending is P2PKH and native segwit only.** P2SH addresses are refused on
    every chain, on purpose: the builder cannot construct a P2SH output, so
    accepting one would strand the coins. Taproot recipients are accepted only on
-   chains where taproot is actually active. The wallet derives no taproot keys of
-   its own, so it cannot hold a taproot output.
+   chains where taproot is actually active. The wallet signs for no taproot or
+   wrapped (P2SH) key, so coins on Bitcoin's are watched and never spent
+   (item 15).
 9. **Two chains have no segwit at all** (Dogecoin and WojakCoin, by their own
    consensus rules), so a bech32 recipient is refused there. That refusal is a
    safety feature: such an output would be anyone-can-spend.
@@ -155,10 +156,13 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     addresses found in use are counted in the balance, spendable, and listed in
     Settings as "Change address"; they are never offered for receiving, and
     this wallet still returns its own change to your first address.
-    What is still NOT discovered: a different account (`.../1'/...`) or a
-    different purpose than the one this wallet uses for that chain, so a seed
-    used elsewhere under BIP44 on a chain where this wallet uses BIP84 will
-    still look empty. The scan reports when its answer is only a lower bound
+    On Bitcoin and Litecoin the scan also looks at the BIP44 legacy addresses,
+    whose coins are counted and spendable. On Bitcoin it also looks at the
+    wrapped segwit (BIP49) and taproot (BIP86) ones: this wallet cannot sign for
+    them, so their coins are in no balance and no send, and Home says how much
+    is there.
+    What is still NOT discovered: a different account (`.../1'/...`), or a
+    different purpose than these on any other chain. The scan reports when its answer is only a lower bound
     (addresses it could not read, or a run that hit its ceiling) instead of
     claiming there is nothing more.
 16. **A BIP39 passphrase is stored with the wallet, so it buys less than one

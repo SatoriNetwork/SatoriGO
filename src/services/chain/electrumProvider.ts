@@ -866,11 +866,35 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
   // This is the cheap fetch the tx cache diffs against.
 
   async getAddressHistory(address: string): Promise<ElectrumHistoryItem[]> {
+    return this.historyRead(() => this.historyAcrossScripts(address));
+  }
+
+  /** History of one script this wallet watches and builds no address for (see
+   *  EvrmoreNetwork.watchBip49And86), with getAddressHistory's errors. */
+  async getScriptHistory(script: Uint8Array): Promise<ElectrumHistoryItem[]> {
+    const sh = scriptToElectrumScripthash(script);
+    return this.historyRead(
+      async () => (await this.client.request<ElectrumHistoryItem[]>(ELECTRUM_METHODS.getHistory, [sh])) ?? [],
+    );
+  }
+
+  /** Coins on one watched script, confirmed and not. */
+  async getScriptSats(script: Uint8Array): Promise<bigint> {
+    if (!this.client.isConnected()) {
+      await this.client.connect();
+    }
+    const bal = await this.client.request<ElectrumBalance>(ELECTRUM_METHODS.getBalance, [
+      scriptToElectrumScripthash(script),
+    ]);
+    return toBase((bal.confirmed ?? 0) + (bal.unconfirmed ?? 0));
+  }
+
+  private async historyRead(read: () => Promise<ElectrumHistoryItem[]>): Promise<ElectrumHistoryItem[]> {
     try {
       if (!this.client.isConnected()) {
         await this.client.connect();
       }
-      return await this.historyAcrossScripts(address);
+      return await read();
     } catch (err) {
       if (err instanceof NetworkOfflineError) throw err;
       // A JSON-RPC ERROR REPLY is the server ANSWERING: it is reachable and has
