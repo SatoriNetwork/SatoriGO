@@ -145,8 +145,8 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 
 ## Derivation and history
 
-15. **One account, one purpose.** Each wallet derives from a single account and
-    purpose (BIP44 on legacy chains, BIP84 on segwit ones). Within that, the
+15. **One account and one purpose per wallet.** Each wallet derives from a single
+    account and purpose (BIP44 on legacy chains, BIP84 on segwit ones). Within that, the
     wallet now performs a standard gap-limit scan: importing a seed looks ahead
     for receive addresses that already have history, stopping after 20
     consecutive empty ones, and Settings has a "Scan for used addresses" button
@@ -161,8 +161,14 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     wrapped segwit (BIP49) and taproot (BIP86) ones: this wallet cannot sign for
     them, so their coins are in no balance and no send, and Home says how much
     is there.
-    What is still NOT discovered: a different account (`.../1'/...`), or a
-    different purpose than these on any other chain. The scan reports when its answer is only a lower bound
+    When an account has history, the scan also asks about the next one
+    (`.../1'/...`), up to 20: each with history becomes a wallet of its own,
+    "Account 2" and on, under the same heading in the wallet switcher, where
+    "Add account" also makes the next one. On a chain whose rewards go to a
+    rotating key, the scan each unlock runs does not look for accounts; the
+    button does.
+    What is still NOT discovered: an account behind one that was never used, or
+    a different purpose than these on any other chain. The scan reports when its answer is only a lower bound
     (addresses it could not read, or a run that hit its ceiling) instead of
     claiming there is nothing more.
 16. **A BIP39 passphrase is stored with the wallet, so it buys less than one

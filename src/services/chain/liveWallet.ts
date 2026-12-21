@@ -273,6 +273,9 @@ export interface WalletEntry {
   /** The scan has had every answer on the addresses it added for Bitcoin and
    *  Litecoin, so no unlock runs it by itself again (needsWiderScan). */
   widerScanned?: true;
+  /** UTXO seed entries only: the BIP-44 account this entry is, the third level
+   *  of every path it derives. Absent = 0. */
+  account?: number;
   /** Chain family. ABSENT MEANS 'utxo': every wallet stored before the EVM
    *  engine keeps working with no migration and no store version bump. Read it
    *  through walletFamily() (engine.ts), never by direct comparison. An 'evm'
@@ -295,9 +298,9 @@ export interface WalletEntry {
    *  engine design notes §9): "Add Monero" copies the source seed wallet's
    *  vault byte for byte, and a shared group is what makes changePassword and
    *  the app-key migration move both records in one write. A UTXO source
-   *  without a group gets its own lowercased primary address as the group id;
-   *  the UI's account grouping is EVM-only (walletGroups.ts), so a UTXO entry
-   *  carrying a group renders exactly as before. */
+   *  without a group gets its own lowercased primary address as the group id,
+   *  which its further accounts share (walletGroups.ts groups them per chain,
+   *  once there are two). */
   seedGroup?: string;
   /** Monero only (the Monero engine design notes §6.6): the block height the
    *  wallet scans from. Public data. Tip minus 20 when "Add Monero" made the
@@ -376,6 +379,9 @@ export const EVM_ACCOUNT_SCAN_MAX = 20;
  */
 export const MAX_SCAN_INDEX = MAX_RECEIVE_ADDRESSES - 1;
 
+/** The most accounts of one UTXO seed the scan walks. */
+export const MAX_ACCOUNTS = 20;
+
 /**
  * Consecutive FAILED history reads that abandon a scan. A failed read is
  * inconclusive rather than empty (see discoverUsedAddresses), so without this an
@@ -403,6 +409,11 @@ export interface AddressScanResult {
   /** Legacy (BIP-44) addresses covered before and after, both chains together. */
   legacyCountBefore: number;
   legacyCountAfter: number;
+  /** Used wrapped and taproot addresses covered before and after (watched). */
+  watchedCountBefore: number;
+  watchedCountAfter: number;
+  /** Wallets created for further accounts that had history. */
+  accountsAdded: number;
   /** Indices whose history could not be read. Counted, never treated as empty. */
   failedReads: number;
   /** True ONLY when the scan reached the BIP44 gap limit with every index
@@ -434,10 +445,26 @@ interface ChainScan {
   endedOnGapLimit: boolean;
 }
 
+/** What the scan saw of one account. */
+interface AccountWalk {
+  account: number;
+  /** Receive and change addresses of the chain's own type. */
+  native: AddressCounts;
+  /** The same for each added type that was looked at. */
+  found: Map<ScanType, AddressCounts>;
+  /** Some address of some type has history. */
+  used: boolean;
+  /** Every chain it walked ended on the gap rule. */
+  complete: boolean;
+}
+
 /** Knobs for discoverUsedAddresses(). */
 export interface DiscoverAddressesOptions {
   /** Called after each index is examined, so a UI can show live progress. */
   onProgress?: (progress: { scanned: number; highestUsedIndex: number }) => void;
+  /** Also look for further accounts of these words and create a wallet for
+   *  each one with history. Default true. */
+  accounts?: boolean;
 }
 
 /** The fixed (empty) passphrase used for a passwordless wallet's vault. Keeps the
@@ -633,6 +660,8 @@ export interface WalletSummary {
   hdIndex?: number;
   /** EVM seed accounts only: the seed's index-0 address, lowercased (groups accounts). */
   seedGroup?: string;
+  /** UTXO seed entries past the first account only (WalletEntry.account). */
+  account?: number;
   /** Monero only: the restore height (WalletEntry.restoreHeight), mirrored so
    *  Settings can show it without a store read. */
   restoreHeight?: number;
@@ -1142,6 +1171,9 @@ export class LiveWalletService implements WalletEngine {
    *  a short array via the constructor to keep the suite fast. */
   private readonly broadcastPollDelaysMs: number[];
 
+  /** The UTXO account of the active entry (WalletEntry.account). */
+  private activeAccount = 0;
+
   /** HARD SAFETY GATE. Must be set true by an explicit user action before any
    *  real broadcast. Defaults false; building/signing for review is always ok. */
   allowBroadcast = false;
@@ -1310,9 +1342,10 @@ export class LiveWalletService implements WalletEngine {
    *  through here so family, chain and the SESSION'S wallet id always follow the
    *  wallet together. */
   private activateEntry(
-    entry: Pick<WalletEntry, 'id' | 'network' | 'family' | 'evmChainKey' | 'hdIndex'>,
+    entry: Pick<WalletEntry, 'id' | 'network' | 'family' | 'evmChainKey' | 'hdIndex' | 'account'>,
   ): void {
     this.activeId = entry.id;
+    this.activeAccount = entry.account ?? 0;
     this.activeFamily = entry.family ?? 'utxo';
     // An entry stored before EVM accounts existed has no hdIndex; it IS index 0.
     this.activeHdIndex = entry.hdIndex ?? 0;
@@ -3004,7 +3037,7 @@ export class LiveWalletService implements WalletEngine {
       address = evm
         ? // The entry's OWN index: "Account 2" is address index 1 of these words.
           evm.deriveEvmKey(seed, entry.hdIndex ?? 0).address
-        : deriveAddress(seed, this.net, 0, 0, 0).address;
+        : deriveAddress(seed, this.net, entry.account ?? 0, 0, 0).address;
     }
     // Backfill the cached public address for a migrated wallet (unknown until now).
     let dirty = false;
@@ -3338,8 +3371,8 @@ export class LiveWalletService implements WalletEngine {
    * Switch the active wallet. The newly-active wallet starts LOCKED — the seed
    * is cleared and the caller must unlock() with that wallet's own password.
    *
-   * ONE EXCEPTION: two accounts of the SAME EVM seed (equal `seedGroup`) are one
-   * secret at two address indexes, held under one password. Locking there would
+   * ONE EXCEPTION: two accounts of the SAME seed (equal `seedGroup`: EVM, or one
+   * UTXO network) are one secret at two derivation paths, held under one password. Locking there would
    * ask the user for a password the session already holds, to unlock the words
    * it already has in memory — so the seed stays and only the derivation index
    * moves. The invariant is unchanged: still exactly one seed in memory, still
@@ -3350,13 +3383,15 @@ export class LiveWalletService implements WalletEngine {
       const entry = store.wallets.find((w) => w.id === id);
       if (!entry) throw new Error('unknown-wallet');
       const current = this.sessionEntry(store);
+      const family = entry.family ?? 'utxo';
       const sameSeed =
         this.activeKind === 'seed' &&
         this.seed !== null &&
-        (entry.family ?? 'utxo') === 'evm' &&
         (entry.kind ?? 'seed') === 'seed' &&
         !!entry.seedGroup &&
-        current?.seedGroup === entry.seedGroup;
+        current?.seedGroup === entry.seedGroup &&
+        (family === 'evm' ||
+          (family === 'utxo' && (current.family ?? 'utxo') === 'utxo' && current.network === entry.network));
       // Switching WALLETS never switches CHAINS (2026-08-19: the wallet must
       // not change the network by itself): when both sides are EVM and the
       // session is on an EVM chain, the target account adopts the chain the user
@@ -3575,7 +3610,7 @@ export class LiveWalletService implements WalletEngine {
           key.privateKey.fill(0);
         }
       }
-      return deriveAddress(seed, this.netFor(this.utxoNetworkOf(entry.network)), 0, 0, index).wif;
+      return deriveAddress(seed, this.netFor(this.utxoNetworkOf(entry.network)), entry.account ?? 0, 0, index).wif;
     } finally {
       seed.fill(0);
     }
@@ -3639,7 +3674,7 @@ export class LiveWalletService implements WalletEngine {
    *  (change 0 = receive chain, 1 = the internal change chain of a seed used in
    *  another wallet); `legacy` is the m/44' P2PKH key of a segwit chain.
    *  pk-wallets have exactly ONE key so all three are ignored. */
-  deriveKey(index = 0, change: 0 | 1 = 0, legacy = false): DerivedKey {
+  deriveKey(index = 0, change: 0 | 1 = 0, legacy = false, account = this.activeAccount): DerivedKey {
     if (this.activeFamily === 'evm') {
       // UTXO key material (WIF, P2PKH address) has no meaning for an EVM account.
       throw new Error('deriveKey is a UTXO operation; the active wallet is an EVM account');
@@ -3660,7 +3695,7 @@ export class LiveWalletService implements WalletEngine {
       if (!this.pk) throw new Error('Live wallet is locked');
       return this.notePubkey(privateKeyToDerived(this.pk, this.net, this.pkCompressed));
     }
-    return this.notePubkey(deriveAddress(this.requireSeed(), this.net, 0, change, index, legacy));
+    return this.notePubkey(deriveAddress(this.requireSeed(), this.net, account, change, index, legacy));
   }
 
   /** On a chain that pays rewards to a bare pubkey, hand the provider each
@@ -4512,6 +4547,7 @@ export class LiveWalletService implements WalletEngine {
       // public data, but a UTXO or 'pk' summary must not sprout EVM-only keys.
       ...(w.hdIndex !== undefined ? { hdIndex: w.hdIndex } : {}),
       ...(w.seedGroup !== undefined ? { seedGroup: w.seedGroup } : {}),
+      ...(w.account !== undefined ? { account: w.account } : {}),
       // Monero-only public fields, present only on a Monero entry for the same
       // exact-key-set reason.
       ...(w.restoreHeight !== undefined ? { restoreHeight: w.restoreHeight } : {}),
@@ -4859,6 +4895,71 @@ export class LiveWalletService implements WalletEngine {
     };
   }
 
+  /** `source` and the other wallets of its words on its chain: one per account. */
+  private utxoSiblings(wallets: WalletEntry[], source: WalletEntry, seedGroup: string): WalletEntry[] {
+    return wallets.filter(
+      (w) =>
+        w.id === source.id ||
+        (w.seedGroup === seedGroup &&
+          (w.family ?? 'utxo') === 'utxo' &&
+          (w.kind ?? 'seed') === 'seed' &&
+          w.network === source.network),
+    );
+  }
+
+  /** A further account of `source`'s words on the same chain. The vault record
+   *  is COPIED, as for an EVM account: one seed, one ciphertext, one password. */
+  private buildUtxoAccountEntry(
+    source: WalletEntry,
+    id: string,
+    account: number,
+    address: string,
+    seedGroup: string,
+  ): WalletEntry {
+    return {
+      id,
+      name: `Account ${account + 1}`,
+      network: source.network,
+      vault: { ...source.vault },
+      createdAt: Date.now(),
+      kind: 'seed',
+      address,
+      passwordless: source.passwordless ?? false,
+      ...(source.noSendPassword ? { noSendPassword: true } : {}),
+      ...(source.origin ? { origin: source.origin } : {}),
+      account,
+      seedGroup,
+    };
+  }
+
+  /** Add the next account of the ACTIVE, UNLOCKED UTXO seed wallet and make it
+   *  active without locking: the same words, another account in the path. */
+  async addUtxoAccount(): Promise<{ id: string; account: number }> {
+    if (this.activeFamily !== 'utxo' || this.activeKind === 'pk') throw new Error('not-utxo-seed');
+    const result = await this.updateStore((store) => {
+      const source = this.sessionEntry(store);
+      if (!source) throw new Error('no-active-wallet');
+      if (!this.seed) throw new Error('locked');
+      const seedGroup =
+        source.seedGroup ?? (source.address || this.deriveKey(0).address).toLowerCase();
+      // Past the highest, not the count: a deleted account leaves its number free
+      // for the scan, never for a second wallet of one account.
+      const account =
+        Math.max(...this.utxoSiblings(store.wallets, source, seedGroup).map((w) => w.account ?? 0)) + 1;
+      const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
+      const address = this.deriveKey(0, 0, false, account).address;
+      source.seedGroup = seedGroup;
+      const created = this.buildUtxoAccountEntry(source, id, account, address, seedGroup);
+      store.wallets.push(created);
+      store.activeId = id;
+      return { created, id, account };
+    });
+    if (result === NO_WRITE) throw new Error('could not save the account');
+    this.activateEntry(result.created);
+    this.allowBroadcast = false;
+    return { id: result.id, account: result.account };
+  }
+
   /** Every address of the ACTIVE wallet that can hold funds: the receive chain
    *  first (index 0 = primary), then what a discovery scan found in use: the
    *  change chain, then the legacy chains. A pk wallet has exactly one. */
@@ -5005,6 +5106,10 @@ export class LiveWalletService implements WalletEngine {
    * addReceiveAddress() cannot be clobbered, and nothing is written at all
    * unless the count actually grows.
    *
+   * ACCOUNTS: when the scanned account has history, the next one is walked the
+   * same way, and on until one has none; each with history that this wallet
+   * does not hold becomes a wallet of its own, in the same seed group.
+   *
    * Requires an UNLOCKED wallet (deriving each address needs the seed). A 'pk'
    * wallet is single-address by construction and returns immediately, unchanged.
    */
@@ -5024,6 +5129,9 @@ export class LiveWalletService implements WalletEngine {
         changeScanned: 0,
         legacyCountBefore: 0,
         legacyCountAfter: 0,
+        watchedCountBefore: 0,
+        watchedCountAfter: 0,
+        accountsAdded: 0,
         failedReads: 0,
         complete: true,
       };
@@ -5040,10 +5148,17 @@ export class LiveWalletService implements WalletEngine {
     const changeCountBefore = Math.max(0, entry.changeCount ?? 0);
     const total = (c?: AddressCounts) => (c?.receive ?? 0) + (c?.change ?? 0);
     const legacyCountBefore = total(entry.legacy);
-    // What this scan derives from. A lock or a switch mid-scan ends it: the next
-    // index would belong to other words or another chain.
+    const watchedTotal = (e: WalletEntry) => total(e.watched?.[49]) + total(e.watched?.[86]);
+    const watchedCountBefore = watchedTotal(entry);
+    // What this scan derives from. A lock or a switch to other words or another
+    // chain mid-scan ends it. A switch between accounts changes neither, so the
+    // account is passed to every derivation.
     const seed = this.seed;
     const net = this.net;
+    const ownAccount = entry.account ?? 0;
+    const lookForAccounts = opts?.accounts ?? true;
+    // Names the group a further account joins (utxoSiblings).
+    const seedGroup = entry.seedGroup ?? (entry.address || this.deriveKey(0, 0, false, ownAccount).address).toLowerCase();
 
     let scanned = 0;
     let changeScanned = 0;
@@ -5051,9 +5166,13 @@ export class LiveWalletService implements WalletEngine {
     let failedReads = 0;
     let stopped = false; // lost the connection, or the session, before the end
 
+    // The scanned account's own receive chain, for the progress report.
+    let receive: ChainScan = { highestUsedIndex: -1, endedOnGapLimit: false };
+
     // One BIP44 chain, walked from index 0 under the gap rule. `change` is the
     // chain: 0 = receive (external), 1 = change (internal).
-    const scanChain = async (change: 0 | 1, type: ScanType = 'native'): Promise<ChainScan> => {
+    const scanChain = async (account: number, change: 0 | 1, type: ScanType = 'native'): Promise<ChainScan> => {
+      const own = account === ownAccount && type === 'native';
       let highestUsedIndex = -1;
       let consecutiveEmpty = 0;
       let consecutiveFailures = 0;
@@ -5066,13 +5185,13 @@ export class LiveWalletService implements WalletEngine {
         }
         let read: () => Promise<unknown[]>;
         if (typeof type === 'number') {
-          const { script } = deriveWatched(this.requireSeed(), net, type, 0, change, index);
+          const { script } = deriveWatched(this.requireSeed(), net, type, account, change, index);
           read = () => this.provider.getScriptHistory(script);
         } else {
-          const { address } = this.deriveKey(index, change, type === 'legacy');
+          const { address } = this.deriveKey(index, change, type === 'legacy', account);
           read = () => this.provider.getAddressHistory(address);
         }
-        if (type !== 'native') otherScanned++;
+        if (!own) otherScanned++;
         else if (change === 0) scanned++;
         else changeScanned++;
 
@@ -5106,7 +5225,7 @@ export class LiveWalletService implements WalletEngine {
 
         opts?.onProgress?.({
           scanned: scanned + changeScanned + otherScanned,
-          highestUsedIndex: change === 0 && type === 'native' ? highestUsedIndex : receive.highestUsedIndex,
+          highestUsedIndex: own && change === 0 ? highestUsedIndex : receive.highestUsedIndex,
         });
 
         if (used === false && consecutiveEmpty >= GAP_LIMIT) {
@@ -5121,38 +5240,113 @@ export class LiveWalletService implements WalletEngine {
       return { highestUsedIndex, endedOnGapLimit };
     };
 
-    let receive = { highestUsedIndex: -1, endedOnGapLimit: false };
-    receive = await scanChain(0);
-    // THE CHANGE CHAIN (m/44'/coin'/0'/1/i). This wallet never sends change
-    // there, but a seed that was used in a Core-style desktop wallet has: every
-    // payment made from that wallet left its change on the next internal
-    // address, so most of an imported balance can sit on this chain. Scanned
-    // under the same rules as the receive chain. Skipped when the receive scan
-    // lost its connection, because that scan's answer is already a lower bound
-    // and a second run of dead round-trips adds nothing.
-    const changeScan = receive.endedOnGapLimit || receive.highestUsedIndex >= 0
-      ? await scanChain(1)
-      : { highestUsedIndex: -1, endedOnGapLimit: false };
-
-    // The address types another wallet of the same words may have used: each
-    // one's receive chain under the same gap rule, its change chain only if that
-    // one had history.
+    // The address types another wallet of the same words may have used.
     const added: ScanType[] = [
       ...(net.legacyBip44 ? (['legacy'] as const) : []),
       ...(net.watchBip49And86 ? ([49, 86] as const) : []),
     ];
-    const found = new Map<ScanType, AddressCounts>();
-    let addedComplete = true;
-    for (const type of added) {
-      if (stopped) {
-        addedComplete = false;
-        break;
+
+    // Every chain of one account. `probe` is a further account, asked only
+    // whether it was ever used: a change chain is read only behind a receive
+    // chain with history. That is the rule for the added types everywhere.
+    const walkAccount = async (account: number, probe: boolean): Promise<AccountWalk> => {
+      const none: ChainScan = { highestUsedIndex: -1, endedOnGapLimit: false };
+      const native = await scanChain(account, 0);
+      if (!probe) receive = native;
+      // THE CHANGE CHAIN (m/…/1/i). This wallet never sends change there, but a
+      // seed that was used in a Core-style desktop wallet has: every payment
+      // made from that wallet left its change on the next internal address, so
+      // most of an imported balance can sit on this chain. Skipped when the
+      // receive scan lost its connection, because that scan's answer is already
+      // a lower bound and a second run of dead round-trips adds nothing.
+      const wantsChange = probe
+        ? native.highestUsedIndex >= 0 && !stopped
+        : native.endedOnGapLimit || native.highestUsedIndex >= 0;
+      const changeScan = wantsChange ? await scanChain(account, 1) : null;
+      let complete = native.endedOnGapLimit && (changeScan?.endedOnGapLimit ?? probe);
+      let used = native.highestUsedIndex >= 0 || (changeScan?.highestUsedIndex ?? -1) >= 0;
+      const found = new Map<ScanType, AddressCounts>();
+      for (const type of added) {
+        if (stopped) {
+          complete = false;
+          break;
+        }
+        const first = await scanChain(account, 0, type);
+        const second = first.highestUsedIndex >= 0 && !stopped ? await scanChain(account, 1, type) : none;
+        found.set(type, { receive: first.highestUsedIndex + 1, change: second.highestUsedIndex + 1 });
+        used ||= first.highestUsedIndex >= 0;
+        complete &&= first.endedOnGapLimit && (first.highestUsedIndex < 0 || second.endedOnGapLimit);
       }
-      const first = await scanChain(0, type);
-      const second = first.highestUsedIndex >= 0 && !stopped ? await scanChain(1, type) : null;
-      found.set(type, { receive: first.highestUsedIndex + 1, change: (second?.highestUsedIndex ?? -1) + 1 });
-      addedComplete &&= first.endedOnGapLimit && (second?.endedOnGapLimit ?? true);
+      return {
+        account,
+        native: { receive: native.highestUsedIndex + 1, change: (changeScan?.highestUsedIndex ?? -1) + 1 },
+        found,
+        used,
+        complete,
+      };
+    };
+
+    const own = await walkAccount(ownAccount, false);
+    let complete = own.complete;
+
+    // The further accounts (BIP-44: the next one only behind one with history),
+    // past the ones this wallet already holds.
+    const others: (AccountWalk & { address: string })[] = [];
+    if (lookForAccounts && own.used) {
+      const held = new Set(
+        this.utxoSiblings((await this.loadStore()).wallets, entry, seedGroup).map((w) => w.account ?? 0),
+      );
+      for (let account = 1; account < MAX_ACCOUNTS; account++) {
+        if (held.has(account)) continue;
+        if (stopped || this.seed !== seed || this.net !== net) {
+          stopped = true;
+          complete = false;
+          break;
+        }
+        const { address } = this.deriveKey(0, 0, false, account);
+        const walk = await walkAccount(account, true);
+        complete &&= walk.complete;
+        if (!walk.used) break;
+        others.push({ ...walk, address });
+      }
     }
+
+    // Raise an entry's counts to what a walk saw; true when one grew. Never
+    // lowers: min() with the cap only where it can raise nothing, so a corrupt
+    // stored count above it is left alone.
+    const raise = (target: WalletEntry, walk: AccountWalk): boolean => {
+      let wrote = false;
+      const addresses = Math.max(1, target.addressCount ?? 1);
+      const capped = Math.min(walk.native.receive, MAX_RECEIVE_ADDRESSES);
+      if (capped > addresses) {
+        target.addressCount = capped;
+        wrote = true;
+      }
+      const cappedChange = Math.min(walk.native.change, MAX_RECEIVE_ADDRESSES);
+      if (cappedChange > Math.max(0, target.changeCount ?? 0)) {
+        target.changeCount = cappedChange;
+        wrote = true;
+      }
+      // What was kept, raised by what this scan saw; null when it saw no more.
+      const raised = (kept: AddressCounts = { receive: 0, change: 0 }, type: ScanType) => {
+        const seen = walk.found.get(type) ?? { receive: 0, change: 0 };
+        const next = { receive: Math.max(kept.receive, seen.receive), change: Math.max(kept.change, seen.change) };
+        return total(next) > total(kept) ? next : null;
+      };
+      const legacy = raised(target.legacy, 'legacy');
+      if (legacy) {
+        target.legacy = legacy;
+        wrote = true;
+      }
+      for (const purpose of [49, 86] as const) {
+        const watched = raised(target.watched?.[purpose], purpose);
+        if (watched) {
+          target.watched = { ...target.watched, [purpose]: watched };
+          wrote = true;
+        }
+      }
+      return wrote;
+    };
 
     // Decided from the store the write is based on: the scan is many round-trips
     // long, and an addReceiveAddress() that landed meanwhile must not be undone.
@@ -5160,53 +5354,41 @@ export class LiveWalletService implements WalletEngine {
     let addressCountAfter = addressCountBefore;
     let changeCountAfter = changeCountBefore;
     let legacyCountAfter = legacyCountBefore;
+    let watchedCountAfter = watchedCountBefore;
+    let accountsAdded = 0;
     await this.updateStore((fresh) => {
+      accountsAdded = 0; // the mutation may run again on a conflict
       const freshEntry = fresh.wallets.find((w) => w.id === scannedWalletId);
-      const currentCount = Math.max(1, freshEntry?.addressCount ?? addressCountBefore);
-      const currentChange = Math.max(0, freshEntry?.changeCount ?? changeCountBefore);
-      addressCountAfter = currentCount;
-      changeCountAfter = currentChange;
-      const wanted = Math.max(currentCount, receive.highestUsedIndex + 1);
-      const wantedChange = Math.max(currentChange, changeScan.highestUsedIndex + 1);
-      // Clamp with min() only where it can RAISE nothing: a corrupt stored count
-      // above the cap must be left alone, not silently reduced.
-      const capped = Math.min(wanted, MAX_RECEIVE_ADDRESSES);
-      const cappedChange = Math.min(wantedChange, MAX_RECEIVE_ADDRESSES);
       if (!freshEntry) return NO_WRITE;
-      let wrote = false;
-      if (capped > currentCount) {
-        freshEntry.addressCount = capped;
-        addressCountAfter = capped;
-        wrote = true;
-      }
-      if (cappedChange > currentChange) {
-        freshEntry.changeCount = cappedChange;
-        changeCountAfter = cappedChange;
-        wrote = true;
-      }
-      // What was kept, raised by what this scan saw; null when it saw no more.
-      const raised = (kept: AddressCounts = { receive: 0, change: 0 }, type: ScanType) => {
-        const seen = found.get(type) ?? { receive: 0, change: 0 };
-        const next = { receive: Math.max(kept.receive, seen.receive), change: Math.max(kept.change, seen.change) };
-        return total(next) > total(kept) ? next : null;
-      };
-      const legacy = raised(freshEntry.legacy, 'legacy');
-      if (legacy) {
-        freshEntry.legacy = legacy;
-        wrote = true;
-      }
-      for (const purpose of [49, 86] as const) {
-        const watched = raised(freshEntry.watched?.[purpose], purpose);
-        if (watched) {
-          freshEntry.watched = { ...freshEntry.watched, [purpose]: watched };
-          wrote = true;
-        }
-      }
+      let wrote = raise(freshEntry, own);
+      addressCountAfter = Math.max(1, freshEntry.addressCount ?? 1);
+      changeCountAfter = Math.max(0, freshEntry.changeCount ?? 0);
       legacyCountAfter = total(freshEntry.legacy);
+      watchedCountAfter = watchedTotal(freshEntry);
       // Every address answered, to the gap or the ceiling: no unlock repeats it.
-      if (net.legacyBip44 && !stopped && failedReads === 0 && !freshEntry.widerScanned) {
+      const answered = !!net.legacyBip44 && lookForAccounts && !stopped && failedReads === 0;
+      if (answered && !freshEntry.widerScanned) {
         freshEntry.widerScanned = true;
         wrote = true;
+      }
+      if (others.length > 0) {
+        if (!freshEntry.seedGroup) {
+          freshEntry.seedGroup = seedGroup;
+          wrote = true;
+        }
+        const held = new Set(this.utxoSiblings(fresh.wallets, freshEntry, seedGroup).map((w) => w.account ?? 0));
+        const ids = new Set(fresh.wallets.map((w) => w.id));
+        for (const walk of others) {
+          if (held.has(walk.account)) continue;
+          const id = genWalletId(ids);
+          ids.add(id);
+          const created = this.buildUtxoAccountEntry(freshEntry, id, walk.account, walk.address, seedGroup);
+          raise(created, walk);
+          if (answered) created.widerScanned = true;
+          fresh.wallets.push(created);
+          accountsAdded++;
+          wrote = true;
+        }
       }
       return wrote ? (true as const) : NO_WRITE;
     });
@@ -5221,10 +5403,13 @@ export class LiveWalletService implements WalletEngine {
       changeScanned,
       legacyCountBefore,
       legacyCountAfter,
+      watchedCountBefore,
+      watchedCountAfter,
+      accountsAdded,
       failedReads,
       // A gap-limit finish on EVERY chain with every address answered is the only
       // authoritative outcome. The ceiling and a dead connection leave a lower bound.
-      complete: receive.endedOnGapLimit && changeScan.endedOnGapLimit && addedComplete && failedReads === 0,
+      complete: complete && failedReads === 0,
     };
   }
 
@@ -5240,7 +5425,7 @@ export class LiveWalletService implements WalletEngine {
       for (const change of [0, 1] as const) {
         const count = watched?.[purpose]?.[change === 0 ? 'receive' : 'change'] ?? 0;
         for (let index = 0; index < Math.min(count, MAX_RECEIVE_ADDRESSES); index++) {
-          const { script } = deriveWatched(this.requireSeed(), this.net, purpose, 0, change, index);
+          const { script } = deriveWatched(this.requireSeed(), this.net, purpose, this.activeAccount, change, index);
           sats += await this.provider.getScriptSats(script);
         }
       }

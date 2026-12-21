@@ -42,6 +42,9 @@ const indexByScripthash = new Map<string, number>();
  *  after the receive chain. */
 const changeAddressByIndex: string[] = [];
 const changeIndexByScripthash = new Map<string, number>();
+/** Account 2's receive chain, asked once about a used wallet and always empty
+ *  here (further accounts: liveWallet.widerScan.test.ts). */
+const nextAccount = new Set<string>();
 
 beforeAll(async () => {
   const seed = await mnemonicToSeed(VECTOR_MNEMONIC);
@@ -52,6 +55,9 @@ beforeAll(async () => {
     const change = deriveAddress(seed, EVRMORE_MAINNET, 0, 1, i).address;
     changeAddressByIndex.push(change);
     changeIndexByScripthash.set(addressToElectrumScripthash(change), i);
+    if (i < GAP_LIMIT) {
+      nextAccount.add(addressToElectrumScripthash(deriveAddress(seed, EVRMORE_MAINNET, 1, 0, i).address));
+    }
   }
 });
 
@@ -84,6 +90,7 @@ function scanClient(
     close: () => {},
     request: async (method: string, params: unknown[] = []) => {
       if (method !== ELECTRUM_METHODS.getHistory) throw new Error(`unexpected method ${method}`);
+      if (nextAccount.has(params[0] as string)) return [] as never;
       const changeIndex = changeIndexByScripthash.get(params[0] as string);
       const index = changeIndex ?? indexByScripthash.get(params[0] as string);
       if (index === undefined) throw new Error('scripthash outside the scanned range');
@@ -309,10 +316,12 @@ describe('discoverUsedAddresses — safety', () => {
 
     const res = await svc.discoverUsedAddresses({ onProgress: (p) => seen.push({ ...p }) });
 
-    // One report per index on BOTH chains; the counter runs across them.
-    expect(seen.length).toBe(res.scanned + res.changeScanned);
+    // One report per index on BOTH chains, then account 2's receive chain; the
+    // counter runs across them.
+    const all = res.scanned + res.changeScanned + GAP_LIMIT;
+    expect(seen.length).toBe(all);
     expect(seen[0]).toEqual({ scanned: 1, highestUsedIndex: 0 });
-    expect(seen[seen.length - 1].scanned).toBe(res.scanned + res.changeScanned);
+    expect(seen[seen.length - 1]).toEqual({ scanned: all, highestUsedIndex: 0 });
   });
 });
 

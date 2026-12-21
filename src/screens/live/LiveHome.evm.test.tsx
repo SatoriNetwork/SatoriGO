@@ -359,18 +359,29 @@ describe('LiveHome wallet switcher: accounts of one seed (the EVM accounts desig
     expect(screen.queryByTestId('live-discover-accounts')).toBeNull();
   }, 30_000);
 
-  it('offers no account actions on a UTXO wallet', async () => {
+  it('a lone UTXO wallet offers "Add account" under its row, and the second groups them', async () => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'My Evrmore', 'mainnet');
     await state().loadWallets();
 
     renderHome();
     fireEvent.click(screen.getByTestId('live-wallet-switcher'));
 
-    expect(screen.queryByTestId('live-wallet-item-0')).not.toBeNull();
     expect(screen.queryByTestId('live-wallet-group-0')).toBeNull();
-    expect(screen.queryByTestId('live-add-account')).toBeNull();
     expect(screen.queryByTestId('live-discover-accounts')).toBeNull();
-  }, 30_000);
+    fireEvent.click(screen.getByTestId('live-add-account'));
+
+    await waitFor(() => expect(state().wallets.map((w) => w.account ?? 0)).toEqual([0, 1]), { timeout: 20_000 });
+    expect(state().phase).toBe('ready');
+    expect(state().activeWalletId).toBe(state().wallets[1].id);
+
+    await waitFor(() => expect(screen.queryByTestId('live-wallet-item-0')).toBeNull());
+    fireEvent.click(screen.getByTestId('live-wallet-switcher'));
+    expect(screen.getByTestId('live-wallet-group-0').textContent).toContain('My Evrmore');
+    expect(screen.getByTestId('live-wallet-name-0').textContent).toBe('Account 1');
+    expect(screen.getByTestId('live-wallet-name-1').textContent).toBe('Account 2');
+    expect(screen.queryByTestId('live-add-account')).not.toBeNull();
+    expect(screen.queryByTestId('live-discover-accounts')).toBeNull();
+  }, 60_000);
 
   it('"Add account" calls the store action and closes the switcher', async () => {
     await importEvm();

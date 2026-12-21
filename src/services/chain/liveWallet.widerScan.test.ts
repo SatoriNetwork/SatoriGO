@@ -296,3 +296,140 @@ describe('what a first scan of an empty wallet reads', () => {
     expect(chain.reads.length).toBe(count);
   });
 });
+
+/** Bitcoin account 1 (m/…/1'), the same words. */
+const ACCOUNT1 = {
+  native0: 'bc1qku0qh0mc00y8tk0n65x2tqw4trlspak0fnjmfz',
+  native1: 'bc1qx0tpa0ctsy5v8xewdkpf69hhtz5cw0rf5uvyj6',
+  nativeChange0: 'bc1qt0x83f5vmnapgl2gjj9r3d67rcghvjaqrvgpck',
+  legacy0: '15qucUWKf95Fo58FdCBhUTSAtsm22HHE2Q',
+  wrapped0: '35eszW2wmZ4hn7hfG5LGqxw5xCPjZcEJPM',
+};
+
+const accountAddress = async (account: number, legacy = false) =>
+  deriveAddress(await mnemonicToSeed(WORDS), BITCOIN_MAINNET, account, 0, 0, legacy).address;
+
+/** The listed wallets as [name, account]. */
+const accounts = async (svc: LiveWalletService) =>
+  (await svc.listWallets()).map((w) => [w.name, w.account ?? 0]);
+
+describe('further accounts (BIP-44) of the same words', () => {
+  it('each with history becomes a wallet, up to the first with none', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0, ACCOUNT1.native1, ACCOUNT1.legacy0);
+    // Account 2 has legacy coins only; account 4 is behind the unused account 3.
+    chain.use(await accountAddress(2, true), await accountAddress(4));
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const before = await svc.listAddresses();
+
+    const res = await svc.discoverUsedAddresses();
+
+    expect(res).toMatchObject({ accountsAdded: 2, complete: true, addressCountAfter: 1 });
+    expect(await accounts(svc)).toEqual([
+      ['Wallet 1', 0],
+      ['Account 2', 1],
+      ['Account 3', 2],
+    ]);
+    const list = await svc.listWallets();
+    expect(list.map((w) => w.active)).toEqual([true, false, false]);
+    expect(list[1].address).toBe(ACCOUNT1.native0);
+    expect(new Set(list.map((w) => w.seedGroup))).toEqual(new Set([BTC.native0]));
+    expect(await svc.listAddresses()).toEqual(before);
+    expect((await svc.discoverUsedAddresses()).accountsAdded).toBe(0);
+
+    // An account opens with no password, and shows and spends its own.
+    await svc.switchWallet(list[1].id);
+    expect(svc.isUnlocked()).toBe(true);
+    expect(await svc.needsWiderScan()).toBe(false);
+    expect(await svc.listAddresses()).toEqual([
+      { index: 0, address: ACCOUNT1.native0 },
+      { index: 1, address: ACCOUNT1.native1 },
+      { index: 0, address: ACCOUNT1.legacy0, legacy: true },
+    ]);
+    chain.fund(ACCOUNT1.legacy0, 80_000, 'a');
+    const plan = await svc.buildEvrSend(BTC.native1, 50_000n, { feeRateSatPerByte: 2n });
+    const seed = await mnemonicToSeed(WORDS);
+    const signer = deriveAddress(seed, BITCOIN_MAINNET, 1, 0, 0, true);
+    expect(plan.built.rawHex).toContain(bytesToHex(signer.publicKey));
+    // Its change comes back to its own first address.
+    expect(plan.built.rawHex).toContain(bytesToHex(addressToScript(ACCOUNT1.native0)));
+    expect(await svc.revealPrivateKeyWif('pw')).toBe(deriveAddress(seed, BITCOIN_MAINNET, 1, 0, 0).wif);
+
+    // A new session on that account derives it again.
+    const later = new LiveWalletService(chainClient().client);
+    later.adoptWallet(list[1].id);
+    expect(await later.unlock('pw')).toBe(true);
+    expect(later.getAddress(0)).toBe(ACCOUNT1.native0);
+  });
+
+  it('an account watches its own wrapped coins', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0);
+    chain.fund(ACCOUNT1.wrapped0, 9_000, '2');
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+
+    expect((await svc.discoverUsedAddresses()).accountsAdded).toBe(1);
+
+    expect(await svc.getWatchedSats()).toBeNull();
+    await svc.switchWallet((await svc.listWallets())[1].id);
+    expect(await svc.getWatchedSats()).toBe(9_000n);
+  });
+
+  it.each([
+    ['bitcoin-mainnet', BTC.native0, 80],
+    ['litecoin-mainnet', LTC.native0, 40],
+    ['mainnet', null, 20],
+  ] as const)('%s: a used wallet asks %s for account 2 in %i reads', async (network, address, extra) => {
+    const chain = chainClient();
+    const svc = await imported(chain.client, network);
+    chain.use(address ?? svc.getAddress(0));
+    await svc.discoverUsedAddresses({ accounts: false });
+    const without = chain.reads.length;
+    chain.reads.length = 0;
+    await svc.discoverUsedAddresses();
+    expect(chain.reads.length - without).toBe(extra);
+  });
+
+  it('a connection lost while asking leaves the scan owed', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+
+    const res = await svc.discoverUsedAddresses({
+      // 101 reads are the used account's own.
+      onProgress: ({ scanned }) => scanned === 110 && chain.setDown(true),
+    });
+
+    expect(res).toMatchObject({ complete: false, accountsAdded: 0 });
+    expect(await svc.needsWiderScan()).toBe(true);
+  });
+
+  it('"Add account" takes the next number, and a switch keeps the words open', async () => {
+    const chain = chainClient();
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const first = svc.activeWalletId()!;
+
+    const second = await svc.addUtxoAccount();
+    expect(second.account).toBe(1);
+    expect(svc.activeWalletId()).toBe(second.id);
+    expect(svc.getAddress(0)).toBe(ACCOUNT1.native0);
+    expect((await svc.addUtxoAccount()).account).toBe(2);
+    expect(await accounts(svc)).toEqual([
+      ['Wallet 1', 0],
+      ['Account 2', 1],
+      ['Account 3', 2],
+    ]);
+    await svc.switchWallet(first);
+    expect(svc.isUnlocked()).toBe(true);
+    expect(svc.getAddress(0)).toBe(BTC.native0);
+
+    // The same words on another chain are another group: a switch there locks.
+    await svc.import(WORDS, 'pw', 'litecoin-mainnet');
+    const litecoin = svc.activeWalletId()!;
+    await svc.switchWallet(first);
+    expect(svc.isUnlocked()).toBe(false);
+    await svc.unlock('pw');
+    await svc.switchWallet(litecoin);
+    expect(svc.isUnlocked()).toBe(false);
+  });
+});

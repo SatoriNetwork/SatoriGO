@@ -291,6 +291,21 @@ function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nati
 
 /** Short type label for a wallet-kind badge (walletKindTag's long form: a
  *  Monero wallet imported from 25 words is named as such, not "Seed"). */
+/** What a finished address scan found, in words. Wrapped and Taproot addresses
+ *  and further accounts add nothing to this wallet's balance, so each says where
+ *  its coins show instead. */
+export function scanFinds({ found, watched, accountsAdded }: { found: number; watched: number; accountsAdded: number }): string {
+  const lines = [
+    found > 0 &&
+      `Found ${found} more used ${found === 1 ? 'address' : 'addresses'}. Their balances are included now.`,
+    watched > 0 &&
+      'Found used wrapped or Taproot addresses, which this wallet watches and cannot spend from. Home shows any coins on them.',
+    accountsAdded > 0 &&
+      `Found ${accountsAdded} more ${accountsAdded === 1 ? 'account' : 'accounts'} of these words. ${accountsAdded === 1 ? 'It is' : 'They are'} in the wallet switcher.`,
+  ].filter(Boolean);
+  return lines.join(' ') || 'No further used addresses found.';
+}
+
 function kindLabel(w: TaggableWallet): string {
   return walletKindTag(w, 'long');
 }
@@ -750,6 +765,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   // The wallets list uses the SAME grouping as the Home switcher, so a seed and
   // its accounts read identically wherever they are listed.
   const walletNodes = groupWallets(wallets);
+  // The words shown here open more than the wallet on screen.
+  const hasAccounts = isEvmSeedAccount(activeWallet) || siblingAccounts(wallets, activeWallet).length > 0;
 
   const startRename = (id: string, currentName: string) => {
     setRenamingId(id);
@@ -999,7 +1016,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             <>
               {/* A seed holds one key PER ACCOUNT, so "the private key" is
                   ambiguous until it names which account it belongs to. */}
-              {revealKind === 'key' && activeWallet?.hdIndex != null && (
+              {revealKind === 'key' && activeWallet && (activeWallet.hdIndex != null || hasAccounts) && (
                 <p
                   className="text-dim"
                   style={{ fontSize: 12, margin: '0 0 10px', lineHeight: 1.5 }}
@@ -1008,7 +1025,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   Private key of Account {accountNumberOf(activeWallet)}.
                 </p>
               )}
-              {revealKind === 'seed' && isEvmSeedAccount(activeWallet) && (
+              {revealKind === 'seed' && hasAccounts && (
                 <p className="text-dim" style={{ fontSize: 12, margin: '0 0 10px', lineHeight: 1.5 }}>
                   These words restore every account of this wallet (Account 1, 2, ...).
                 </p>
@@ -1380,7 +1397,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                     data-testid={`live-settings-group-${ni}`}
                     style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 2px 2px', minWidth: 0 }}
                   >
-                    <TokenIcon assetId="EVM" size={14} />
+                    <TokenIcon assetId={isEvmSeedAccount(node.members[0]) ? 'EVM' : nativeTickerFor(node.members[0].network)} size={14} />
                     <span
                       className="text-faint"
                       style={{
@@ -1500,9 +1517,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   ? addressScan.error
                   : addressScan.result
                   ? [
-                      addressScan.result.found > 0
-                        ? `Found ${addressScan.result.found} more used ${addressScan.result.found === 1 ? 'address' : 'addresses'}. Their balances are included now.`
-                        : 'No further used addresses found.',
+                      scanFinds(addressScan.result),
                       // A run that hit the ceiling or lost reads proved a LOWER
                       // BOUND, so saying "none" flatly would overclaim.
                       addressScan.result.complete
@@ -1604,7 +1619,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           {/* One seed carries every account of this wallet, so the phrase behind
               "Show recovery phrase" is not the phrase of THIS account only. Say
               so where the button is, not only after the words are on screen. */}
-          {isEvmSeedAccount(activeWallet) && (
+          {hasAccounts && (
             <p
               className="text-faint"
               style={{ fontSize: 11, margin: '0 2px 10px', lineHeight: 1.5 }}

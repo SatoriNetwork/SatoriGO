@@ -116,6 +116,9 @@ function scanResult(over: Partial<{
   changeCountAfter: number;
   legacyCountBefore: number;
   legacyCountAfter: number;
+  watchedCountBefore: number;
+  watchedCountAfter: number;
+  accountsAdded: number;
   changeScanned: number;
   failedReads: number;
   complete: boolean;
@@ -129,6 +132,9 @@ function scanResult(over: Partial<{
     changeCountAfter: 0,
     legacyCountBefore: 0,
     legacyCountAfter: 0,
+    watchedCountBefore: 0,
+    watchedCountAfter: 0,
+    accountsAdded: 0,
     changeScanned: 20,
     failedReads: 0,
     complete: true,
@@ -194,6 +200,8 @@ describe('liveStore.scanForUsedAddresses', () => {
       addressCount: 6,
       complete: true,
       failedReads: 0,
+      watched: 0,
+      accountsAdded: 0,
     });
     // The newly covered addresses are on screen, and their balances were fetched.
     expect(s.addresses.length).toBe(6);
@@ -213,6 +221,8 @@ describe('liveStore.scanForUsedAddresses', () => {
       addressCount: 1,
       complete: true,
       failedReads: 0,
+      watched: 0,
+      accountsAdded: 0,
     });
     expect(hoisted.listAddresses).not.toHaveBeenCalled();
     expect(hoisted.provider.getAllAssetBalances).not.toHaveBeenCalled();
@@ -251,6 +261,8 @@ describe('liveStore.scanForUsedAddresses', () => {
       addressCount: 1,
       complete: false,
       failedReads: 3,
+      watched: 0,
+      accountsAdded: 0,
     });
   });
 
@@ -332,12 +344,17 @@ describe('liveStore — when the scan runs by itself', () => {
     hoisted.unlock.mockResolvedValue(true);
     hoisted.needsWiderScan.mockResolvedValue(true);
     hoisted.listAddresses.mockResolvedValue(addressList(1));
-    hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({ legacyCountAfter: 2 }));
+    hoisted.discoverUsedAddresses.mockResolvedValue(
+      scanResult({ legacyCountAfter: 2, watchedCountAfter: 1, accountsAdded: 3 }),
+    );
 
     expect(await state().unlock('pw')).toBe(true);
 
     await vi.waitFor(() => expect(state().addressScan.result?.found).toBe(2));
+    expect(state().addressScan.result).toMatchObject({ watched: 1, accountsAdded: 3 });
     expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1);
+    // The one-time scan is the one that looks for further accounts.
+    expect(hoisted.discoverUsedAddresses.mock.calls[0][0]).toMatchObject({ accounts: true });
   });
 
   it('does NOT scan on unlock on a chain whose rewards go to a chosen address', async () => {

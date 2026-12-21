@@ -178,3 +178,30 @@ describe('shortAccountAddress', () => {
     expect(filterAccountsForChain(all,{ [g]:[] },null).map(w=>w.id)).toEqual(['a0','u']);
   });
 });
+
+describe('a UTXO seed with further accounts', () => {
+  const utxo = (id: string, name: string, network: string, account?: number, seedGroup = 'g') => ({
+    id,
+    name,
+    network,
+    family: 'utxo',
+    kind: 'seed',
+    seedGroup,
+    ...(account === undefined ? {} : { account }),
+  });
+
+  it('is grouped once its chain holds two, and only with that chain', () => {
+    const wallets = [
+      utxo('b2', 'Account 2', 'bitcoin-mainnet', 1),
+      utxo('l1', 'Lite', 'litecoin-mainnet'),
+      utxo('b1', 'Bitcoin', 'bitcoin-mainnet'),
+    ];
+    const nodes = groupWallets(wallets);
+    expect(nodes.map((n) => (n.kind === 'group' ? n.members.map((m) => m.id) : n.wallet.id))).toEqual([['b1', 'b2'], 'l1']);
+    expect(nodes[0].kind === 'group' && nodes[0].title).toBe('Bitcoin');
+    expect(memberLabel(wallets[2], 'Bitcoin', 2)).toBe('Account 1');
+    expect(accountNumberOf(wallets[0])).toBe(2);
+    expect(siblingAccounts(wallets, wallets[2]).map((w) => w.id)).toEqual(['b2']);
+    expect(siblingAccounts(wallets, wallets[1])).toEqual([]);
+  });
+});

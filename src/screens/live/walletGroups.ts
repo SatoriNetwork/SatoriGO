@@ -4,8 +4,10 @@
 // An EVM seed entry IS an account: one address index of one seed. Several such
 // entries share a `seedGroup` (the seed's index-0 address, lowercased), and the
 // UI must show them as "Account 1, Account 2, ..." under one seed heading
-// rather than as unrelated wallets. Everything else (UTXO wallets, imported
-// private keys) keeps rendering as a single row.
+// rather than as unrelated wallets. A UTXO seed entry is one BIP-44 account of
+// its words on one chain, and is grouped the same way once that chain holds a
+// second one. Everything else (imported private keys, the other families) keeps
+// rendering as a single row.
 //
 // Pure on purpose: Home, the lock screen and Settings all render the same
 // structure, and the flattened row order this returns is what the
@@ -20,9 +22,13 @@ export interface GroupableWallet {
   /** Absent = 'utxo' (an entry stored before families existed). */
   family?: string;
   kind?: string;
+  /** UTXO: the chain id. Accounts group within one chain. */
+  network?: string;
   /** EVM seed accounts only: address index (absent = 0). */
   hdIndex?: number;
-  /** EVM seed accounts only: the seed's index-0 address, lowercased. */
+  /** UTXO seed accounts only: the BIP-44 account (absent = 0). */
+  account?: number;
+  /** Names the seed an account belongs to (WalletEntry.seedGroup). */
   seedGroup?: string;
 }
 
@@ -34,22 +40,31 @@ export type WalletGroupNode<T> =
   | { kind: 'group'; key: string; title: string; members: T[] };
 
 /** True for an entry that is one account of an EVM seed (never a private-key
- *  import, never a UTXO wallet: those keep multi-address inside one entry). */
+ *  import, never a UTXO wallet). */
 export function isEvmSeedAccount(w: GroupableWallet | null | undefined): boolean {
   return !!w && w.family === 'evm' && w.kind === 'seed';
 }
 
-/** Group key for an EVM seed account. Entries stored before this feature carry
+/** True for a UTXO wallet made from a recovery phrase: one account of it. */
+export function isUtxoSeedAccount(w: GroupableWallet | null | undefined): boolean {
+  return !!w && (w.family ?? 'utxo') === 'utxo' && w.kind === 'seed';
+}
+
+const isSeedAccount = (w: GroupableWallet) => isEvmSeedAccount(w) || isUtxoSeedAccount(w);
+
+/** Group key for a seed account. Entries stored before this feature carry
  *  no `seedGroup` (it is backfilled at their next unlock), so they are keyed by
  *  their own id: a group of one, which is exactly what they are as far as this
  *  device can prove. */
 function groupKeyOf(w: GroupableWallet): string {
-  return w.seedGroup ?? `id:${w.id}`;
+  if (!w.seedGroup) return `id:${w.id}`;
+  return isEvmSeedAccount(w) ? w.seedGroup : `${w.network}:${w.seedGroup}`;
 }
 
-/** MetaMask's account number for an entry: address index + 1. */
+/** The account number a row reads as: MetaMask's address index + 1, or the
+ *  BIP-44 account + 1. */
 export function accountNumberOf(w: GroupableWallet): number {
-  return (w.hdIndex ?? 0) + 1;
+  return (w.account ?? w.hdIndex ?? 0) + 1;
 }
 
 /**
@@ -89,14 +104,14 @@ export function memberLabel(w: GroupableWallet, groupTitle: string, memberCount:
 }
 
 /**
- * Group EVM seed accounts under their seed, leaving every other entry alone.
+ * Group seed accounts under their seed, leaving every other entry alone.
  *
  * - Overall order follows FIRST APPEARANCE: a group takes the position of its
  *   earliest member, so re-ordering never surprises a user who just added an
  *   account.
- * - Inside a group, members are sorted by `hdIndex` ascending (absent = 0),
- *   ties broken by their original order, so "Account 1, 2, 3" always reads in
- *   order no matter how the entries were stored.
+ * - Inside a group, members are sorted by account number, ties broken by their
+ *   original order, so "Account 1, 2, 3" always reads in order no matter how
+ *   the entries were stored.
  * - The group title is the name of the lowest-index member (the seed's first
  *   account), which is the name the user gave the wallet when importing it.
  */
@@ -108,9 +123,15 @@ export function groupWallets<T extends GroupableWallet>(wallets: T[]): WalletGro
   // Original position of each entry, for the stable tiebreak below.
   const order = new Map<T, number>();
 
+  // A UTXO wallet alone on its chain stays a plain row.
+  const utxo = new Map<string, number>();
+  for (const w of wallets) {
+    if (isUtxoSeedAccount(w)) utxo.set(groupKeyOf(w), (utxo.get(groupKeyOf(w)) ?? 0) + 1);
+  }
+
   wallets.forEach((w, i) => {
     order.set(w, i);
-    if (!isEvmSeedAccount(w)) {
+    if (!isEvmSeedAccount(w) && !(isUtxoSeedAccount(w) && utxo.get(groupKeyOf(w))! > 1)) {
       nodes.push({ kind: 'single', wallet: w });
       return;
     }
@@ -128,7 +149,7 @@ export function groupWallets<T extends GroupableWallet>(wallets: T[]): WalletGro
   for (const node of nodes) {
     if (node.kind !== 'group') continue;
     node.members.sort((a, b) => {
-      const d = (a.hdIndex ?? 0) - (b.hdIndex ?? 0);
+      const d = accountNumberOf(a) - accountNumberOf(b);
       return d !== 0 ? d : (order.get(a) ?? 0) - (order.get(b) ?? 0);
     });
     node.title = node.members[0]?.name ?? node.title;
@@ -150,16 +171,17 @@ export function flattenGroups<T extends GroupableWallet>(nodes: WalletGroupNode<
 }
 
 /** Accounts of the SAME seed as `wallet`, excluding `wallet` itself. Empty for a
- *  UTXO wallet, a private-key wallet, and a seed with only this one account.
+ *  private-key wallet, and a seed with only this one account (on its chain, for
+ *  UTXO).
  *  Drives the delete copy: removing an account that has siblings leaves the
  *  seed on this device, removing the last one does not. */
 export function siblingAccounts<T extends GroupableWallet>(
   wallets: T[],
   wallet: T | null | undefined,
 ): T[] {
-  if (!wallet || !isEvmSeedAccount(wallet)) return [];
+  if (!wallet || !isSeedAccount(wallet)) return [];
   const key = groupKeyOf(wallet);
-  return wallets.filter((w) => w.id !== wallet.id && isEvmSeedAccount(w) && groupKeyOf(w) === key);
+  return wallets.filter((w) => w.id !== wallet.id && isSeedAccount(w) && groupKeyOf(w) === key);
 }
 
 /** Short 0x form for a picker row: `0x9858…da94` (6 + 4). Non-EVM or short

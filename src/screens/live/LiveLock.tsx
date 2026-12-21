@@ -405,14 +405,14 @@ export function LiveLock(_props: LiveLockProps) {
                 onClick={() => pickWallet(target.id)}
                 data-testid={`live-lock-group-${ni}`}
               >
-                {/* One row per seed: the EVM mark for the family, plus the
-                    identicon of the account this row actually unlocks. */}
+                {/* One row per seed, with the identicon of the account this row
+                    actually unlocks. A group of one is always EVM. */}
                 <AccountAvatar address={target.address} seed={target.id} size={26} />
                 <span className="lock-wallet-main">
                   <span className="lock-wallet-name">{node.title}</span>
                   <span className="mono lock-wallet-addr" data-testid={`live-lock-group-sub-${ni}`}>
                     {many
-                      ? `EVM · ${node.members.length} accounts · unlocks ${memberLabel(target, node.title, node.members.length)}`
+                      ? `${tickerOf(target)} · ${node.members.length} accounts · unlocks ${memberLabel(target, node.title, node.members.length)}`
                       : target.address
                         ? `EVM · ${shortAccountAddress(target.address)}`
                         : 'EVM · 1 account'}

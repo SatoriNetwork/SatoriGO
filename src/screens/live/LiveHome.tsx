@@ -28,6 +28,7 @@ import {
   groupWallets,
   flattenGroups,
   isEvmSeedAccount,
+  isUtxoSeedAccount,
   siblingAccounts,
   shortAccountAddress,
   memberLabel,
@@ -797,6 +798,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // already in use (a MetaMask user importing their words expects Account 2+ to
   // be here without importing anything else).
   const addEvmAccount = useLiveStore((s) => s.addEvmAccount);
+  const addUtxoAccount = useLiveStore((s) => s.addUtxoAccount);
   const discoverEvmAccounts = useLiveStore((s) => s.discoverEvmAccounts);
   const clearEvmAccountScan = useLiveStore((s) => s.clearEvmAccountScan);
   const evmAccountScan = useLiveStore((s) => s.evmAccountScan);
@@ -932,6 +934,62 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
       : w.noSendPassword
         ? `${w.name} · sends without a password`
         : w.name;
+  // Account actions belong to the seed you are IN: adding or scanning needs
+  // that seed unlocked, and only the active one is. "Add wallet" below stays the
+  // way to a different seed. A UTXO seed's used accounts are found by the
+  // address scan, so only EVM has a "Discover accounts" of its own.
+  const accountActions = (evm: boolean) => (
+    <div style={{ paddingLeft: 8 }}>
+      <button
+        type="button"
+        onClick={() => void handleAddAccount()}
+        data-testid="live-add-account"
+        disabled={addingAccount}
+        style={{ gap: 7 }}
+      >
+        {addingAccount ? (
+          <span className="spinner" style={{ width: 13, height: 13, flexShrink: 0 }} />
+        ) : (
+          <Plus size={14} />
+        )}
+        Add account
+      </button>
+      {evm && (
+        <button
+          type="button"
+          onClick={() => void handleDiscoverAccounts()}
+          data-testid="live-discover-accounts"
+          disabled={evmAccountScan.scanning}
+          style={{ gap: 7 }}
+        >
+          {evmAccountScan.scanning ? (
+            <span className="spinner" style={{ width: 13, height: 13, flexShrink: 0 }} />
+          ) : (
+            <Search size={14} />
+          )}
+          {evmAccountScan.scanning ? 'Checking accounts…' : 'Discover accounts'}
+        </button>
+      )}
+      {addAccountError && (
+        <p
+          role="alert"
+          data-testid="live-add-account-error"
+          style={{ fontSize: 10, color: 'var(--danger)', margin: '2px 8px 4px', lineHeight: 1.4 }}
+        >
+          {addAccountError}
+        </p>
+      )}
+      {discoverNote && (
+        <p
+          data-testid="live-discover-note"
+          className="text-faint"
+          style={{ fontSize: 10, margin: '2px 8px 4px', lineHeight: 1.4 }}
+        >
+          {discoverNote}
+        </p>
+      )}
+    </div>
+  );
   /** The ONE control beside a switcher row. Rename and Remove used to sit here
    *  as two icons on every row, which put deleting an account one slip away
    *  from switching to it and took the width the name needs at 320px. They are
@@ -1305,8 +1363,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // the confirmation is allowed to claim (see the ConfirmModal below).
   const deleteSiblings = siblingAccounts(wallets, deleteTarget);
 
-  // The switcher's rows, grouped: EVM seed accounts sit under one seed heading,
-  // everything else is a row of its own. `rowIndexById` is the FLATTENED index
+  // The switcher's rows, grouped: the accounts of one seed sit under one seed
+  // heading, everything else is a row of its own. `rowIndexById` is the FLATTENED index
   // (headings take none) that `live-wallet-item-${i}` carries, so the ids stay
   // exactly what they were before grouping existed.
   // Chain scope twice over: only this chain's wallets, and within an EVM seed
@@ -1366,7 +1424,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     if (addingAccount) return;
     setAddAccountError(null);
     setAddingAccount(true);
-    const res = await addEvmAccount();
+    const res = await (activeIsEvmSeed ? addEvmAccount() : addUtxoAccount());
     setAddingAccount(false);
     if (!res.ok) {
       setAddAccountError(res.error);
@@ -2134,12 +2192,16 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                     {rowMoreButton(w.id, w.name, i)}
                   </div>
                   {rowActions(w, i)}
+                  {/* The only account of its words on this chain has no group to
+                      hang "Add account" on, so it hangs under the row. */}
+                  {w.id === activeWalletId && isUtxoSeedAccount(w) && !query && accountActions(false)}
                 </div>
               );
             }
             // One seed, its accounts under it. The heading is not selectable (it
             // is the seed, not an address), so it takes no row index.
-            const isActiveGroup = activeIsEvmSeed && node.members.some((m) => m.id === activeWalletId);
+            const isActiveGroup = node.members.some((m) => m.id === activeWalletId);
+            const evmGroup = isEvmSeedAccount(node.members[0]);
             // The seed you are in is open unless you fold it; any other seed is
             // folded unless you open it. A search overrides both.
             const collapsible = node.members.length > 1;
@@ -2166,7 +2228,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                     cursor: collapsible ? 'pointer' : 'default',
                   }}
                 >
-                  <TokenIcon assetId="EVM" size={14} />
+                  <TokenIcon assetId={evmGroup ? 'EVM' : nativeTicker} size={14} />
                   <span
                     className="text-faint"
                     style={{
@@ -2223,59 +2285,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                     </div>
                   );
                 })}
-                {/* Account actions belong to the seed you are IN: adding or
-                    scanning needs that seed unlocked, and only the active one
-                    is. "Add wallet" below stays the way to a different seed. */}
-                {isActiveGroup && expanded && !query && (
-                  <div style={{ paddingLeft: 8 }}>
-                    <button
-                      type="button"
-                      onClick={() => void handleAddAccount()}
-                      data-testid="live-add-account"
-                      disabled={addingAccount}
-                      style={{ gap: 7 }}
-                    >
-                      {addingAccount ? (
-                        <span className="spinner" style={{ width: 13, height: 13, flexShrink: 0 }} />
-                      ) : (
-                        <Plus size={14} />
-                      )}
-                      Add account
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDiscoverAccounts()}
-                      data-testid="live-discover-accounts"
-                      disabled={evmAccountScan.scanning}
-                      style={{ gap: 7 }}
-                    >
-                      {evmAccountScan.scanning ? (
-                        <span className="spinner" style={{ width: 13, height: 13, flexShrink: 0 }} />
-                      ) : (
-                        <Search size={14} />
-                      )}
-                      {evmAccountScan.scanning ? 'Checking accounts…' : 'Discover accounts'}
-                    </button>
-                    {addAccountError && (
-                      <p
-                        role="alert"
-                        data-testid="live-add-account-error"
-                        style={{ fontSize: 10, color: 'var(--danger)', margin: '2px 8px 4px', lineHeight: 1.4 }}
-                      >
-                        {addAccountError}
-                      </p>
-                    )}
-                    {discoverNote && (
-                      <p
-                        data-testid="live-discover-note"
-                        className="text-faint"
-                        style={{ fontSize: 10, margin: '2px 8px 4px', lineHeight: 1.4 }}
-                      >
-                        {discoverNote}
-                      </p>
-                    )}
-                  </div>
-                )}
+                {isActiveGroup && expanded && !query && accountActions(evmGroup)}
               </div>
             );
           })}

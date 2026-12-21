@@ -236,9 +236,11 @@ function rewardKeysRotate(): boolean {
 }
 
 /** The scan an unlock runs by itself: every time where the reward key moves, and
- *  once on a Bitcoin or Litecoin wallet the wider scan has not finished on. */
-async function scanOnUnlock(scan: () => Promise<unknown>): Promise<void> {
-  if (rewardKeysRotate() || (await svc.needsWiderScan())) await scan();
+ *  once on a Bitcoin or Litecoin wallet the wider scan has not finished on. Only
+ *  that one-time scan looks for further accounts. */
+async function scanOnUnlock(scan: (opts: { accounts: boolean }) => Promise<unknown>): Promise<void> {
+  const wider = await svc.needsWiderScan();
+  if (wider || rewardKeysRotate()) await scan({ accounts: wider });
 }
 
 /** The chain id the UI should treat as active: the UTXO LiveNetworkId, or the
@@ -1370,6 +1372,10 @@ export interface AddressScanState {
     complete: boolean;
     /** Addresses whose history could not be read (never counted as empty). */
     failedReads: number;
+    /** Used wrapped and taproot addresses the scan ADDED (watched only). */
+    watched: number;
+    /** Wallets the scan created for further accounts. */
+    accountsAdded: number;
   } | null;
   /** Last scan error (locked wallet, no wallet), or null. */
   error: string | null;
@@ -2520,7 +2526,10 @@ interface LiveState {
    *  refreshing balances when it found any. Requires an unlocked wallet; a 'pk'
    *  wallet is single-address and returns found:0. Never throws — failures land
    *  in addressScan.error and in the returned `error`. */
-  scanForUsedAddresses(): Promise<{ ok: boolean; found?: number; error?: string }>;
+  scanForUsedAddresses(opts?: { accounts?: boolean }): Promise<{ ok: boolean; found?: number; error?: string }>;
+  /** Add the next account of the ACTIVE, unlocked UTXO seed wallet and switch
+   *  to it without locking. */
+  addUtxoAccount(): Promise<{ ok: true; id: string } | { ok: false; error: string }>;
   /** Add the next MetaMask-style account (next address index) on the ACTIVE,
    *  unlocked EVM seed wallet and switch to it without locking. */
   addEvmAccount(name?: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>;
@@ -3493,7 +3502,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     return { ok: true };
   },
 
-  async scanForUsedAddresses() {
+  async scanForUsedAddresses(opts) {
     // One scan at a time: it is up to a hundred sequential round-trips, and two
     // in parallel would double that load on servers that are often one
     // volunteer's machine, for no extra information.
@@ -3503,6 +3512,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     set({ addressScan: { scanning: true, scanned: 0, result: null, error: null } });
     try {
       const res = await svc.discoverUsedAddresses({
+        accounts: opts?.accounts,
         onProgress: ({ scanned }) => {
           set((s) => ({ addressScan: { ...s.addressScan, scanned } }));
         },
@@ -3520,6 +3530,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
             addressCount: res.addressCountAfter,
             complete: res.complete,
             failedReads: res.failedReads,
+            watched: Math.max(0, res.watchedCountAfter - res.watchedCountBefore),
+            accountsAdded: res.accountsAdded,
           },
           error: null,
         },
@@ -3531,6 +3543,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         await get().loadAddresses();
         void get().refresh();
       }
+      if (res.accountsAdded > 0) await get().loadWallets();
       return { ok: true, found };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -4330,6 +4343,19 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           : msg === 'not-evm-seed'
             ? 'Accounts can only be added to a wallet made from a recovery phrase on an EVM chain.'
             : msg;
+      set({ error });
+      return { ok: false as const, error };
+    }
+  },
+
+  async addUtxoAccount() {
+    try {
+      const { id } = await svc.addUtxoAccount();
+      await get().switchWallet(id);
+      return { ok: true as const, id };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const error = msg === 'locked' ? 'Unlock this wallet before adding an account.' : msg;
       set({ error });
       return { ok: false as const, error };
     }
