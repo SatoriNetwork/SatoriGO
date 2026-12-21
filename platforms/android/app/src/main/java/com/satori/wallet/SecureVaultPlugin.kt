@@ -1,5 +1,10 @@
 package com.satori.wallet
 
+import android.content.pm.PackageManager
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -7,6 +12,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
+import java.security.GeneralSecurityException
 
 /**
  * The vault, as `SecureVault` in src/platform/native.ts: the wallet's ENCRYPTED vault and the app's
@@ -16,12 +22,14 @@ import java.io.File
  *
  * A read that fails rejects; only a missing entry answers null.
  *
- * Unlock by fingerprint or face is not on Android yet: `biometry` says there is none, and the web
- * side then offers nothing.
+ * Unlock by fingerprint or face (the methods from `biometry` down): the user's password, kept where
+ * only the phone's biometric prompt opens it ([BiometricVault], [BiometricKey]), in a folder of its
+ * own so the vault's list never includes it and reading the vault never shows a prompt.
  */
 @CapacitorPlugin(name = "SecureVault")
 class SecureVaultPlugin : Plugin() {
     private val files by lazy { VaultFiles(File(context.filesDir, "vault"), VaultCrypto(KeystoreKey::get)) }
+    private val passwords by lazy { BiometricVault(BlobFiles(File(context.filesDir, "biometric")), BiometricKey::publicKey) }
 
     @PluginMethod
     fun get(call: PluginCall) {
@@ -65,18 +73,97 @@ class SecureVaultPlugin : Plugin() {
         }
     }
 
+    /** Which biometric the phone has AND has enrolled that the Keystore will bind a key to, or "none". */
     @PluginMethod
-    fun biometry(call: PluginCall) = call.resolve(JSObject().put("type", "none"))
+    fun biometry(call: PluginCall) {
+        val usable = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+        val has = { feature: String -> context.packageManager.hasSystemFeature(feature) }
+        val type = if (!usable) "none"
+        else BiometricAnswers.kind(has(PackageManager.FEATURE_FINGERPRINT), has(PackageManager.FEATURE_FACE), has(PackageManager.FEATURE_IRIS))
+        call.resolve(JSObject().put("type", type))
+    }
 
     @PluginMethod
-    fun setBiometric(call: PluginCall) = call.reject("This phone build has no biometric unlock")
+    fun setBiometric(call: PluginCall) {
+        val key = call.getString("key") ?: return call.reject("Must provide a key")
+        val value = call.getString("value") ?: return call.reject("Must provide a value")
+        try {
+            passwords.save(key, value)
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject("Could not keep the password behind the biometric", e)
+        }
+    }
+
+    /** Whether a saved password exists, WITHOUT a prompt. */
+    @PluginMethod
+    fun hasBiometric(call: PluginCall) {
+        val key = call.getString("key") ?: return call.reject("Must provide a key")
+        call.resolve(JSObject().put("exists", passwords.has(key)))
+    }
+
+    /**
+     * Reads a saved password, showing the system prompt with `reason`. With no value it says why:
+     * "cancelled", "failed" (the item stays) or "gone" (nothing saved, or the key died when fingers
+     * or faces changed; everything saved is deleted, so the next unlock with the password can save it
+     * again). As on the iPhone, the prompt is the system's, over our lock screen.
+     */
+    @PluginMethod
+    fun getBiometric(call: PluginCall) {
+        val key = call.getString("key") ?: return call.reject("Must provide a key")
+        val reason = call.getString("reason") ?: "Unlock your wallet"
+        val gone = {
+            runCatching { forgetAll() }
+            call.resolve(JSObject().put("value", JSObject.NULL).put("outcome", "gone"))
+        }
+        val blob = runCatching { passwords.blob(key) }.getOrElse { return call.reject("Could not read the saved password", it as Exception) }
+            ?: return gone()
+        val cipher = try {
+            BiometricKey.unwrapCipher()
+        } catch (e: Exception) {
+            return gone()
+        }
+        val answer = { outcome: String -> call.resolve(JSObject().put("value", JSObject.NULL).put("outcome", outcome)) }
+        val host = activity as? FragmentActivity ?: return call.reject("The app is not on screen")
+        host.runOnUiThread {
+            val callback = object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    val unwrapped = result.cryptoObject?.cipher ?: return answer("failed")
+                    try {
+                        call.resolve(JSObject().put("value", passwords.open(key, blob, unwrapped)))
+                    } catch (e: GeneralSecurityException) {
+                        gone()
+                    }
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (BiometricAnswers.outcome(errorCode) == "gone") gone() else answer(BiometricAnswers.outcome(errorCode))
+                }
+            }
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(reason)
+                .setNegativeButtonText("Use password")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setConfirmationRequired(false)
+                .build()
+            BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback)
+                .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        }
+    }
 
     @PluginMethod
-    fun hasBiometric(call: PluginCall) = call.resolve(JSObject().put("exists", false))
+    fun removeAllBiometric(call: PluginCall) {
+        try {
+            forgetAll()
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject("Could not remove the saved passwords", e)
+        }
+    }
 
-    @PluginMethod
-    fun getBiometric(call: PluginCall) = call.resolve(JSObject().put("value", JSObject.NULL).put("outcome", "gone"))
-
-    @PluginMethod
-    fun removeAllBiometric(call: PluginCall) = call.resolve()
+    private fun forgetAll() {
+        passwords.removeAll()
+        BiometricKey.delete()
+    }
 }

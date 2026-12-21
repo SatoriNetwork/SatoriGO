@@ -446,7 +446,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     setBiometricBusy(false);
     if (!saved) {
       await setBiometricUnlockEnabled(false);
-      setBiometricErr('This phone would not keep the password behind Face ID. Check that Face ID is set up in the iPhone Settings.');
+      const label = biometry ? biometryLabel(biometry) : 'it';
+      setBiometricErr(`This phone would not keep the password behind ${label}. Check that ${label} is set up in the phone's Settings.`);
       return;
     }
     setBiometricPw(null);

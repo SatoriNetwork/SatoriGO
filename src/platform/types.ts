@@ -22,10 +22,12 @@ export interface StringStore {
  *  raw text when the body is not JSON. Rejects only when no answer came. */
 export type NativeGetJson = (url: string, timeoutMs: number) => Promise<{ status: number; data: unknown }>;
 
-/** The biometry a device has and has enrolled. */
-export type BiometryKind = 'faceID' | 'touchID' | 'opticID';
+/** The biometry a device has and has enrolled. The first three are the iPhone's; Android says which
+ *  sensor the phone has when it has just one kind, and "biometrics" when it has more. */
+export type BiometryKind = 'faceID' | 'touchID' | 'opticID' | 'fingerprint' | 'face' | 'biometrics';
 
-/** Keychain items readable only after Face ID or Touch ID (SecureVaultPlugin.swift). */
+/** Saved passwords readable only after Face ID or Touch ID (SecureVaultPlugin.swift), or a fingerprint
+ *  or face on Android (SecureVaultPlugin.kt). */
 export interface BiometricStore {
   /** null when there is no enrolled biometry (or no passcode). */
   kind(): Promise<BiometryKind | null>;

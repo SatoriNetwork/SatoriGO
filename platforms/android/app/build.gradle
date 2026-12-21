@@ -12,12 +12,12 @@ def appVersionName = new JsonSlurper().parse(file('../../../package.json')).vers
 def versionCodeProperty = findProperty('versionCode')?.toInteger()
 def minutesSinceEpoch = (System.currentTimeMillis() / 60000).intValue()
 
-// The test build's signing key lives outside every repo (SATORI_TEST_KEY_DIR, see
-// /code/android-toolchain/env.sh): the keystore and, beside it, a file with its
-// password. Magic's release key is never read here.
+// The test build's signing key lives outside every repo (SATORI_TEST_KEY_DIR names its
+// folder): the keystore and, beside it, a file with its password. Magic's release key is never read here.
 def testKeyDir = System.getenv('SATORI_TEST_KEY_DIR')
 
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxBiometricVersion = rootProject.ext.androidxBiometricVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
@@ -76,7 +76,7 @@ android {
 gradle.taskGraph.whenReady { graph ->
     def tasks = graph.allTasks.collect { it.name }
     if (tasks.any { it.contains('Qa') && it.startsWith('package') } && !testKeyDir) {
-        throw new GradleException('SATORI_TEST_KEY_DIR is not set: source /code/android-toolchain/env.sh')
+        throw new GradleException('SATORI_TEST_KEY_DIR is not set: set it to the folder holding satori-test.jks and satori-test.password')
     }
     if (tasks.any { it.contains('Release') && it.startsWith('assemble') } && versionCodeProperty == null) {
         throw new GradleException('A release build needs -PversionCode=N above the highest Play has.')
@@ -86,6 +86,7 @@ gradle.taskGraph.whenReady { graph ->
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.biometric:biometric:$androidxBiometricVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')

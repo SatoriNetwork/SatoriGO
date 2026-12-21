@@ -109,7 +109,7 @@ export const nativeAppEvents: NativeAppEvents = {
   },
 };
 
-/** The Face ID items: the user's password, readable only after Face ID. */
+/** The Face ID (iPhone) or fingerprint and face (Android) items: the user's password, readable only after the phone's biometric. */
 export const nativeBiometric: BiometricStore = {
   kind: async () => {
     const { type } = await SecureVault.biometry();

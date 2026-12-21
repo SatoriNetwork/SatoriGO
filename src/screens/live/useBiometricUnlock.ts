@@ -1,4 +1,4 @@
-// The lock screens' Face ID unlock (services/biometricUnlock.ts). Offered when
+// The lock screens' Face ID, fingerprint or face unlock (services/biometricUnlock.ts). Offered when
 // a password is saved for `slot`; asks once by itself when the screen appears,
 // and again whenever the user taps the button. `open` is the screen's own
 // unlock with a password: Face ID only supplies the password.
@@ -22,6 +22,8 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
   const openRef = useRef(open);
   openRef.current = open;
   const askedFor = useRef<string | null>(null);
+  // What the phone had when the screen last offered it, to name it once the phone no longer has it.
+  const lastKind = useRef<BiometryKind>('faceID');
 
   const run = useCallback(async () => {
     if (!slot) return;
@@ -37,7 +39,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
     // wallet: drop it, and say how to get Face ID back.
     await forgetSavedPasswords();
     setKind(null);
-    const label = kindNow ? biometryLabel(kindNow) : 'Face ID';
+    const label = biometryLabel(kindNow ?? lastKind.current);
     setNote(`${label} needs your password again. Unlock with it once to turn ${label} back on.`);
   }, [slot]);
 
@@ -54,6 +56,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
       const k = (await canUnlockWithBiometry(slot)) ? await availableBiometry() : null;
       if (!live) return;
       setKind(k);
+      if (k) lastKind.current = k;
       if (!k || askedFor.current === slot) return;
       // Ask once the app is really on screen. A web view can still say
       // "hidden" just after the phone wakes, so the app's own resume signal

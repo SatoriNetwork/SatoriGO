@@ -19,8 +19,8 @@ over the last; a release needs `-PversionCode=N` above what Play has. `minSdk` 2
 
 ## Build the test APK
 
-On this box: `. /code/android-toolchain/env.sh` (JDK 21, Node 24, the SDK, Gradle's cache and the
-test key's folder, all outside the repos), then from the repo root
+Needs JDK 21, Node 24, the Android SDK (`ANDROID_HOME`) and `SATORI_TEST_KEY_DIR` set to the test
+key's folder (below). From the repo root
 
     npm run android:sync                                  # web build for Android + cap sync
     cd platforms/android
@@ -37,4 +37,14 @@ never used here.
   The Monero engine's worker still goes through the web view and is refused until the gateway
   lists `https://localhost`.
 - Cloud backup is off (`allowBackup="false"`, `res/xml/data_extraction_rules.xml`).
-- No biometric unlock yet (`SecureVault.biometry` answers `none`).
+- Fingerprint or face unlock (`SecureVaultPlugin`, `BiometricVault`, `BiometricKey`). The password
+  is sealed with an AES key that an RSA key in the Keystore wraps; the RSA key opens only with a
+  prompt (BiometricPrompt, class 3 biometrics) and is destroyed when a finger or face is enrolled,
+  as the iPhone's Keychain item is. Saving needs no prompt, reading does. A phone whose only
+  biometric is class 2 (many face unlocks) answers `none`, and the app offers nothing.
+- Recents shows no picture of the app: `setRecentsScreenshotEnabled(false)` from Android 13, and
+  before it the window is secure (`FLAG_SECURE`) while the app is paused. Screenshots of the open
+  wallet are allowed, as on the iPhone.
+- The launch animation is drawn natively on the iPhone (`LaunchView.swift`) and is not ported: the
+  Android 12 splash screen shows the mark still, then the app. `Launch` is not registered here, so
+  the web side's calls to it fail quietly.

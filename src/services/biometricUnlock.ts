@@ -1,7 +1,8 @@
-// Face ID unlock in the iOS app (Touch ID on older phones). Opt in, from
-// Settings > Security. Once on, the next unlock with a password saves that
-// password as a Keychain item only Face ID can read (SecureVaultPlugin.swift),
-// and the lock screen offers Face ID from then on. The vault, its encryption
+// Face ID unlock in the iOS app (Touch ID on older phones), fingerprint or face
+// unlock in the Android app. Opt in, from Settings > Security. Once on, the next
+// unlock with a password saves that password where only the phone's biometric
+// can read it (SecureVaultPlugin.swift, SecureVaultPlugin.kt), and the lock
+// screen offers it from then on. The vault, its encryption
 // and the unlock itself do not change: Face ID only types the password.
 //
 // A password is saved per SLOT, named after what it opens: 'app' for the app
@@ -21,8 +22,17 @@ const ENABLED_KEY = 'biometricUnlock';
 
 export type { BiometryKind };
 
+const LABELS: Record<BiometryKind, string> = {
+  faceID: 'Face ID',
+  touchID: 'Touch ID',
+  opticID: 'Optic ID',
+  fingerprint: 'Fingerprint',
+  face: 'Face unlock',
+  biometrics: 'Biometrics',
+};
+
 export function biometryLabel(kind: BiometryKind): string {
-  return kind === 'faceID' ? 'Face ID' : kind === 'touchID' ? 'Touch ID' : 'Optic ID';
+  return LABELS[kind];
 }
 
 /** The slot a password belongs to. */
@@ -47,7 +57,7 @@ export async function biometricUnlockEnabled(): Promise<boolean> {
 
 export async function setBiometricUnlockEnabled(on: boolean): Promise<void> {
   if (!__NATIVE__) return;
-  // Both ways start clean: the Keychain keeps items through an app delete and
+  // Both ways start clean: the iPhone's Keychain keeps items through an app delete and
   // reinstall, so turning it on must not bring back a password saved before.
   await forgetSavedPasswords();
   await getStorage().set(ENABLED_KEY, on);
