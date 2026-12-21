@@ -53,7 +53,7 @@ class LocationService : Service() {
     }
     private lateinit var sending: PowerManager.WakeLock
     private lateinit var fixing: PowerManager.WakeLock
-    private var cadence = Cadence()
+    private var cadence = newCadence()
 
     /** The neuron the updates are running for; null before they are asked for. */
     private var tracked: Neuron? = null
@@ -122,7 +122,7 @@ class LocationService : Service() {
         data.started(true)
         // A new neuron gets a first point at once, wherever the last one's was.
         if (neuron.username != tracked?.username) {
-            cadence = Cadence()
+            cadence = newCadence()
             currentFix { if (cadence.moved(it)) point(it) }
         }
         if (neuron.password != tracked?.password) sender.execute { uploader.retryNow() }
@@ -212,12 +212,13 @@ class LocationService : Service() {
         }
     }
 
+    private fun newCadence() = Cadence { wakeAt(ACTION_STILL, it) }
+
     private fun point(fix: Fix) {
         // Held over the hand-over to the sending thread.
         sending.acquire(Tuning.SEND_AWAKE_MS)
         // A full disk loses the point, not the service.
         runCatching { data.take(fix, phoneNow(), System.currentTimeMillis() / 1000) }
-        cadence.stillDueAt()?.let { wakeAt(ACTION_STILL, it) }
         send()
     }
 

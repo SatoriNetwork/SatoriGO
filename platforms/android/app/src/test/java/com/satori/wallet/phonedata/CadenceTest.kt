@@ -72,6 +72,36 @@ class CadenceTest {
     }
 
     @Test
+    fun aFixTooSoonButFarLeavesACarefulFixDueWithItsAlarm() {
+        val alarms = mutableListOf<Long>()
+        val cadence = Cadence { alarms.add(it) }
+        cadence.moved(at(0.0, 0))
+        cadence.takeStill(300_000)
+        cadence.careful(at(0.0, 300))
+        assertEquals(listOf(300_000L), alarms)
+
+        // Left at once. The location service now waits for 100 m from here, so a phone that has
+        // arrived says no more: the careful fix is what sends the new place.
+        assertFalse(cadence.moved(at(500.0, 330)))
+        assertEquals(600_000L, cadence.stillDueAt())
+        assertEquals(600_000L, alarms.last())
+        assertTrue(cadence.takeStill(600_000))
+        assertTrue(cadence.careful(at(520.0, 600)))
+    }
+
+    @Test
+    fun aFixTooSoonAndNearLeavesTheStayAsItWas() {
+        val alarms = mutableListOf<Long>()
+        val cadence = Cadence { alarms.add(it) }
+        cadence.moved(at(0.0, 0))
+        cadence.takeStill(300_000)
+        cadence.careful(at(0.0, 300))
+        assertFalse(cadence.moved(at(50.0, 330)))
+        assertNull(cadence.stillDueAt())
+        assertEquals(listOf(300_000L), alarms)
+    }
+
+    @Test
     fun aCarefulFixIsNoCloserThanAMinuteEither() {
         val cadence = Cadence()
         cadence.moved(at(0.0, 0))

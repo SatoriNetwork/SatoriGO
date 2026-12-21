@@ -10,17 +10,29 @@ import kotlin.math.sqrt
 /**
  * Which fixes become points: one after every 100 m moved, never closer than 60 s, and one careful
  * fix for a stay, when 5 minutes have brought no new point ([Tuning]).
+ *
+ * @param wakeAt asked to wake the phone when a careful fix comes due, on [Fix.atMs]'s clock
  */
-class Cadence {
+class Cadence(private val wakeAt: (Long) -> Unit = {}) {
     private var last: Fix? = null
     private var stayTaken = false
 
     /** A fix of the ordinary updates. True: it is a point. */
     fun moved(fix: Fix): Boolean {
         val from = last
-        if (from != null && (tooSoon(from, fix) || metresBetween(from, fix) < Tuning.MOVE_METRES)) return false
+        if (from != null) {
+            if (metresBetween(from, fix) < Tuning.MOVE_METRES) return false
+            if (tooSoon(from, fix)) {
+                // The location service now waits for 100 m from here, and a phone that has arrived
+                // says no more: the careful fix is what sends this place.
+                stayTaken = false
+                askToWake()
+                return false
+            }
+        }
         last = fix
         stayTaken = false
+        askToWake()
         return true
     }
 
@@ -41,6 +53,10 @@ class Cadence {
         if (from != null && tooSoon(from, fix)) return false
         last = fix
         return true
+    }
+
+    private fun askToWake() {
+        stillDueAt()?.let(wakeAt)
     }
 
     private fun tooSoon(from: Fix, to: Fix) = to.atMs - from.atMs < Tuning.MOVE_INTERVAL_MS
