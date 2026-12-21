@@ -71,6 +71,7 @@ import { useUiStore } from '../../store/uiStore';
 import { useT } from '../../i18n/useT';
 import { PULL_TRIGGER, usePullToRefresh } from './usePullToRefresh';
 import { getAppVersion } from '../../services/constants';
+import { isNativeShell } from '../../platform/shell';
 import { isLegacyAsset, getAssetNote, pricedTickerFor } from '../../services/assetNotes';
 import { allPendingSatoriRewards, satoriClaimRowTitle, satoriRowIsOfficial, SATORI_REWARDS_MAX_AGE_MS } from '../../store/satoriRewards';
 import type { LiveAssetBalance, LiveTransaction } from '../../services/chain/electrumProvider';
@@ -2027,7 +2028,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
               offers no API to move it). Detaching into a real window is the only way
               to get a wallet the user can drag around; see services/detachWindow.ts.
               Hidden when we ARE the detached window. */}
-          {!detached && !__NATIVE__ && (
+          {!detached && !isNativeShell() && (
             <button
               type="button"
               className="icon-btn"

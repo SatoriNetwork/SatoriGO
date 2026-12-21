@@ -9,6 +9,7 @@ import { ConstellationField } from '../../components/ConstellationField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { useLiveStore, chainDisplayName } from '../../store/liveStore';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
+import { appName, isNativeShell } from '../../platform/shell';
 import {
   buildQuiz,
   checkQuiz,
@@ -1379,14 +1380,16 @@ export function LiveOnboarding() {
               <BrandLogo slot="satori" size={88} alt="Satori Network" />
             </div>
             <h2 className="welcome-wow-title wow-in" style={{ animationDelay: '90ms' }}>
-              {addingWallet ? 'Add another wallet' : 'Satori GO'}
+              {addingWallet ? 'Add another wallet' : appName()}
             </h2>
             {/* The brand line, not a feature list: no chain is named here, and
                 no chain ever should be (house rule: identity is multi-chain). */}
             <p className="welcome-wow-sub wow-in" style={{ animationDelay: '180ms' }}>
               {addingWallet
                 ? 'Create a new wallet, restore a recovery phrase, or import a Satori private key.'
-                : 'A non-custodial multi-chain wallet made by Satori Network. Your keys are created on this device and never leave it.'}
+                : isNativeShell()
+                  ? 'Satori GO is the wallet in this app: non-custodial, multi-chain, made by Satori Network. Your keys are created on this device and never leave it.'
+                  : 'A non-custodial multi-chain wallet made by Satori Network. Your keys are created on this device and never leave it.'}
             </p>
 
             <div className="welcome-wow-actions">

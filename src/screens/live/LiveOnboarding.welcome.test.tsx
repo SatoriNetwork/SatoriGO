@@ -88,6 +88,20 @@ describe('first-run welcome step', () => {
     expect(sub.textContent).not.toMatch(/evrmore|ravencoin|bitcoin|ethereum|litecoin/i);
   });
 
+  it('in the phone app leads with Satori and says the wallet in it is Satori GO', () => {
+    document.documentElement.dataset.native = 'true';
+    try {
+      render(<LiveOnboarding />);
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Satori$/);
+      const sub = screen.getByText(/Satori GO is the wallet in this app/i);
+      expect(sub.textContent).toMatch(/made by Satori Network/);
+      expect(sub.textContent).not.toMatch(/evrmore|ravencoin|bitcoin|ethereum|litecoin/i);
+      expect(screen.getByTestId('live-onboarding').textContent ?? '').not.toContain(String.fromCharCode(0x2014));
+    } finally {
+      delete document.documentElement.dataset.native;
+    }
+  });
+
   it('uses no em-dash anywhere on the screen', () => {
     render(<LiveOnboarding />);
     expect(screen.getByTestId('live-onboarding').textContent ?? '').not.toContain('—');

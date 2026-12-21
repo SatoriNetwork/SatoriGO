@@ -1,7 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 import { KeyboardResize } from '@capacitor/keyboard';
 
-// The native app shell for Satori GO (the iOS app; Android later). The app is
+// The native app shell for Satori (the iOS app; Android later): the app of the
+// whole Satori ecosystem, with the Satori GO wallet inside it. The app is
 // the SAME popup UI the extension ships, built by `npm run build:ios` into
 // dist/ios (scripts/build.mjs --target=ios) and loaded from the app bundle by
 // a WKWebView. Nothing is fetched from a server to run: there is no
@@ -11,7 +12,7 @@ import { KeyboardResize } from '@capacitor/keyboard';
 // (network.satorigo.app) has to allow that origin; see tasks/todo.md.
 const config: CapacitorConfig = {
   appId: 'io.satorinet.go',
-  appName: 'Satori GO',
+  appName: 'Satori',
   webDir: 'dist/ios',
   ios: {
     // The Xcode project sits with the other per-target files.

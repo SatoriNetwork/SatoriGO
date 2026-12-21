@@ -1,5 +1,3 @@
-export const APP_VERSION = '1.0.0';
-
 /** Minimum password length enforced everywhere a wallet password is set or
  *  changed (create / import / private-key import / change-password). Keep every
  *  call site referencing THIS constant so the flows can never diverge. */
@@ -9,7 +7,8 @@ export const MAX_LOGO_BYTES = 512 * 1024;
 
 export function getAppVersion(): string {
   // The native app has no extension manifest: its version is package.json's,
-  // baked in at build time (vite.config.ts).
+  // baked in at build time (vite.config.ts), as it is for `npm run dev` and its
+  // `?native` preview, which have no manifest either.
   if (__NATIVE__) return __APP_VERSION__;
   try {
     if (typeof chrome !== 'undefined' && chrome.runtime?.getManifest) {
@@ -18,5 +17,5 @@ export function getAppVersion(): string {
   } catch {
     // not running as an extension
   }
-  return APP_VERSION;
+  return __APP_VERSION__;
 }

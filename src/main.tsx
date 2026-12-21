@@ -7,6 +7,7 @@ import { useLiveStore } from './store/liveStore';
 import { installReturnClosesKeyboard, installSwipeBack } from './services/phoneGestures';
 import { isDetachedWindow } from './services/detachWindow';
 import { isSidePanelWindow } from './services/sidePanel';
+import { appName } from './platform/shell';
 import './styles/global.css';
 
 // Stamped before first paint: global.css keys the detached-window canvas
@@ -32,6 +33,7 @@ if (isSidePanelWindow()) {
 const nativePreview = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('native') : null;
 if (__NATIVE__ || nativePreview !== null) {
   document.documentElement.dataset.native = 'true';
+  document.title = appName();
   if (nativePreview) {
     const [top, bottom] = nativePreview.split(',').map((n) => Number.parseInt(n, 10));
     if (Number.isFinite(top)) document.documentElement.style.setProperty('--safe-top', `${top}px`);
