@@ -1,0 +1,52 @@
+package com.satori.wallet
+
+import com.getcapacitor.JSArray
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import java.io.File
+
+/**
+ * `MagicKeys` in src/platform/native.ts: Magic's keys, for the page to move into the wallet once
+ * ([MagicKeys]). Magic's own files and lock key are only ever read.
+ */
+@CapacitorPlugin(name = "MagicKeys")
+class MagicKeysPlugin : Plugin() {
+    private val keys by lazy {
+        MagicKeys(
+            context.filesDir.parentFile ?: context.filesDir,
+            BlobFiles(File(context.filesDir, "magic-copy")),
+            VaultCrypto(KeystoreKey::get),
+            MagicKeystore.unwrapper(context.packageName),
+        )
+    }
+
+    /** `{status: none | done | found | lost | failed, values?, unreadable?}`. */
+    @PluginMethod
+    fun read(call: PluginCall) {
+        val answer = try {
+            keys.read()
+        } catch (e: Exception) {
+            return call.resolve(JSObject().put("status", "failed"))
+        }
+        val result = JSObject().put("status", answer.status)
+        if (answer.status == "found") {
+            val values = JSObject()
+            answer.values.forEach { (name, value) -> values.put(name, value) }
+            result.put("values", values).put("unreadable", JSArray(answer.unreadable))
+        }
+        call.resolve(result)
+    }
+
+    @PluginMethod
+    fun finish(call: PluginCall) {
+        try {
+            keys.finish()
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject("Could not write down that the keys were moved", e)
+        }
+    }
+}
