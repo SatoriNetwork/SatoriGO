@@ -33,7 +33,7 @@ const PROBLEMS: Record<Exclude<PhoneDataProblem, 'no-location-service'>, string>
   'no-network': 'No answer. Check the internet connection. Points wait on this phone and send by themselves.',
   'server-busy': 'The server could not take the last point. It waits on this phone and is sent again by itself.',
   'server-refused':
-    'The server refused the last point, which waits on this phone. Try another network, or check your neuron does not already have 32 streams.',
+    'The server refused the last point, which waits on this phone. Try another network. Your neuron may also have reached its limit of 32 phones and other sources.',
 };
 
 const REFRESH_MS = 5000;
@@ -103,17 +103,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     setStep('home');
   };
 
-  /** The permissions in turn, skipping what is given or was refused before, then on. */
-  const allow = async () => {
-    let p = await phone.permissions();
-    if (p.location !== 'granted') p = await phone.request('location');
-    setPerms(p);
-    if (p.location !== 'granted') {
-      setBlocked(true);
-      setStep('home');
-      return;
-    }
-    if (p.notifications === 'prompt') p = await phone.request('notifications');
+  const allTheTime = async (p: PhoneDataPermissions) => {
     setPerms(p);
     if (p.background === 'prompt') return setStep('why');
     await start();
@@ -139,7 +129,24 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
       throw err;
     }
     nativeHaptic('success');
-    if (turningOn.current) await allow();
+    if (turningOn.current) await allTheTime(await phone.permissions());
+  };
+
+  /** Turning it on, in order, skipping what is done or was refused before: location, notifications,
+   *  the code, "all the time". Nothing stands between our words and the location prompt (Google Play). */
+  const allow = async () => {
+    let p = await phone.permissions();
+    if (p.location !== 'granted') p = await phone.request('location');
+    setPerms(p);
+    if (p.location !== 'granted') {
+      setBlocked(true);
+      setStep('home');
+      return;
+    }
+    if (p.notifications === 'prompt') p = await phone.request('notifications');
+    setPerms(p);
+    if (!status?.paired) return pair();
+    await allTheTime(p);
   };
 
   // Allowed in the phone's Settings after all: finish what the switch began.
@@ -161,16 +168,6 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
       else setStep('consent');
     });
   };
-
-  /** Asks again where the phone still will, else opens its Settings. */
-  const ask = (permission: keyof PhoneDataPermissions) =>
-    void run(async () => {
-      if (perms?.[permission] === 'denied') return phone.openSettings();
-      const p = await phone.request(permission);
-      setPerms(p);
-      // Without precise location the service did not start: start it now.
-      if (permission === 'location' && p.location === 'granted') await start();
-    });
 
   const openSettings = () => void run(() => phone.openSettings());
 
@@ -207,15 +204,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
           <p>To stop, turn the switch off here, or tap Turn off on the notification.</p>
           {!status.paired && <p className="text-dim">Next you scan your neuron&apos;s code. {WHERE}</p>}
         </div>
-        {action(
-          'Yes, send my location',
-          () =>
-            void run(async () => {
-              if (status.paired) await allow();
-              else await pair();
-            }),
-          'primary',
-        )}
+        {action('Yes, send my location', () => void run(allow), 'primary')}
         {action('No', () => setStep('home'))}
         {alert}
       </div>
@@ -265,8 +254,9 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
 
   return (
     <div data-testid="phone-data">
+      {/* The row has no sides, to line up with what is under it. */}
       {status.locationService ? (
-        <div className="list-row">
+        <div className="list-row" style={{ padding: 'var(--row-pad) 0', border: 0 }}>
           <span className="row-main">
             <span className="row-title" style={{ whiteSpace: 'normal' }}>{SWITCH}</span>
           </span>
@@ -278,11 +268,13 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
 
       {running && (
         <p data-testid="phone-data-sent">
-          {status.lastSent === null ? 'Nothing sent yet' : `Last sent ${when(status.lastSent)}`}, {status.waiting} waiting
+          {status.lastSent === null && status.waiting === 0 && !problem
+            ? 'It is on. The first point can take a minute.'
+            : `${status.lastSent === null ? 'Nothing sent yet' : `Last sent ${when(status.lastSent)}`}, ${status.waiting} waiting`}
         </p>
       )}
 
-      {blocked && (
+      {blocked && !status.on && (
         <>
           <div className="banner warning" style={{ marginTop: 10 }}>
             Satori needs your precise location, so this is off. In settings, tap Permissions, then Location: allow it, with
@@ -306,7 +298,9 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
               },
               'primary',
             )}
-          {problem === 'no-permission' && action('Allow location', () => ask('location'), 'primary')}
+          {problem === 'no-permission' &&
+            // The words stand before the prompt here too; where the phone no longer asks, its Settings.
+            action('Allow location', () => (perms?.location === 'denied' ? openSettings() : setStep('consent')), 'primary')}
           {problem === 'not-started' && (
             <>
               {action('Try again', () => void run(start), 'primary')}
@@ -322,7 +316,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
             Allowed only while you use the app. It keeps sending after you leave the app, but stops if the phone restarts,
             Satori updates or Android closes it, until you open Satori again.
           </div>
-          {action('Allow all the time', () => ask('background'))}
+          {action('Allow all the time', () => (perms.background === 'denied' ? openSettings() : setStep('why')))}
         </>
       )}
 
@@ -341,7 +335,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
       {(status.paired || status.problem === 'scan-again') && (
         <div style={{ marginTop: 22 }}>
           {status.host && (
-            <p className="text-faint" style={{ fontSize: 11, margin: '0 2px' }}>
+            <p className="text-faint" style={{ fontSize: 11, margin: 0 }}>
               Sends through {status.host}
             </p>
           )}

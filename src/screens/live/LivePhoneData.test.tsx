@@ -135,10 +135,14 @@ describe('turning it on', () => {
     expect(fake.asked).toEqual([]);
   });
 
-  it('scans, asks in order, says why before "all the time", and turns on', async () => {
+  it('asks right after its words, then scans, says why before "all the time", and turns on', async () => {
     const fake = await show();
     await flip();
     await tap('Yes, send my location');
+    // Google Play: nothing of ours stands between the words and the location prompt.
+    const [location, notifications] = fake.phone.request.mock.invocationCallOrder;
+    expect(notifications).toBeLessThan(fake.scan.mock.invocationCallOrder[0]!);
+    expect(location).toBeLessThan(notifications!);
     expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
     expect(fake.asked).toEqual(['location', 'notifications']);
     expect(text()).toMatch(/Allow all the time/);
@@ -148,7 +152,8 @@ describe('turning it on', () => {
     expect(fake.asked).toEqual(['location', 'notifications', 'background']);
     expect(fake.phone.start).toHaveBeenCalled();
     expect(isOn()).toBe(true);
-    expect(text()).toContain('Nothing sent yet, 0 waiting');
+    expect(text()).toContain('It is on. The first point can take a minute.');
+    expect(text()).not.toContain('waiting');
   });
 
   it('is one tap when everything is done already', async () => {
@@ -175,8 +180,8 @@ describe('turning it on', () => {
     await tap('Yes, send my location');
     expect(text()).toContain('On your neuron, open Pub/Sub and tap Show my code.');
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(fake.asked).toEqual([]);
     await tap('Scan the code');
+    expect(text()).toMatch(/Allow all the time/);
     expect(fake.asked).toEqual(['location', 'notifications']);
   });
 
@@ -225,6 +230,20 @@ describe('refusals', () => {
     await waitFor(() => expect(text()).toMatch(/Allow all the time/));
   });
 
+  it('stops before the camera without precise location, and scans once it is allowed', async () => {
+    const fake = await show({ answers: { location: 'denied' } });
+    await flip();
+    await tap('Yes, send my location');
+    expect(fake.scan).not.toHaveBeenCalled();
+    expect(text()).toContain('Satori needs your precise location');
+
+    Object.assign(fake.granted, { location: 'granted' });
+    await comeBack();
+    await waitFor(() => expect(text()).toMatch(/Allow all the time/));
+    expect(fake.scan).toHaveBeenCalled();
+    expect(fake.asked).toEqual(['location', 'notifications']);
+  });
+
   it('turns on without notifications and says what is missed', async () => {
     const fake = await show({ status: PAIRED, answers: { notifications: 'denied' } });
     await flip();
@@ -255,7 +274,11 @@ describe('refusals', () => {
     await tap('Not now');
     expect(fake.asked).toEqual(['location', 'notifications']);
     expect(isOn()).toBe(true);
+    // Asking later says why first, as the first time did.
     await tap('Allow all the time');
+    expect(text()).toMatch(/your location keeps going to your neuron with the app closed/);
+    expect(fake.asked).toEqual(['location', 'notifications']);
+    await tap('Continue');
     expect(fake.asked).toEqual(['location', 'notifications', 'background']);
   });
 
@@ -277,6 +300,21 @@ describe('while on', () => {
     d.setHours(12, 3, 0, 0);
     return d.getTime();
   };
+
+  it('says the first point can take a minute while nothing was sent or waits', async () => {
+    await show({ status: RUNNING, perms: ALL });
+    expect(text()).toContain('It is on. The first point can take a minute.');
+    expect(text()).not.toContain('Nothing sent');
+  });
+
+  it.each([
+    ['points wait', { waiting: 3 }, 'Nothing sent yet, 3 waiting'],
+    ['something is wrong', { problem: 'no-network' }, 'Nothing sent yet, 0 waiting'],
+  ] as const)('counts instead when %s before the first point', async (_why, more, line) => {
+    await show({ status: { ...RUNNING, ...more }, perms: ALL });
+    expect(text()).toContain(line);
+    expect(text()).not.toContain('can take a minute');
+  });
 
   it('says when the last point went and how many wait', async () => {
     await show({ status: { ...RUNNING, lastSent: at(0) }, perms: ALL });
@@ -311,7 +349,7 @@ describe('while on', () => {
     ['not-started', 'Android stopped Satori'],
     ['no-network', 'No answer'],
     ['server-busy', 'could not take the last point'],
-    ['server-refused', 'refused the last point'],
+    ['server-refused', 'may also have reached its limit of 32 phones and other sources'],
   ];
   it.each(lines)('says what to do for %s', async (problem, words) => {
     await show({ status: { ...RUNNING, problem }, perms: ALL });
@@ -333,12 +371,14 @@ describe('while on', () => {
     expect(fake.phone.start).not.toHaveBeenCalled();
   });
 
-  it('asks for precise location from its problem line', async () => {
+  it('says what is collected again before asking for location from its problem line', async () => {
     const fake = await show({
       status: { ...RUNNING, problem: 'no-permission' },
       perms: { ...ALL, location: 'prompt' },
     });
     await tap('Allow location');
+    expect(fake.asked).toEqual([]);
+    await tap('Yes, send my location');
     expect(fake.asked).toEqual(['location']);
     // Allowed now: the sending is started again.
     expect(fake.phone.start).toHaveBeenCalled();
