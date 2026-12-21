@@ -79,6 +79,62 @@ export interface NativeMagicKeys {
   finish(): Promise<void>;
 }
 
+/** Why the location is not reaching the neuron (platforms/android/.../phonedata/PhoneData.kt). */
+export type PhoneDataProblem =
+  /** The code kept here is no longer taken: scan the neuron's code again. */
+  | 'scan-again'
+  | 'no-location-service'
+  /** Precise location is not allowed. */
+  | 'no-permission'
+  /** The phone's location is off. */
+  | 'location-off'
+  /** Android would not run the sending in the background. */
+  | 'not-started'
+  /** The last point got no answer, or one that asks to try later. It is kept. */
+  | 'no-network'
+  | 'server-busy';
+
+export interface PhoneDataStatus {
+  paired: boolean;
+  /** Where the points go. */
+  host: string | null;
+  /** The switch. */
+  on: boolean;
+  /** When a point was last taken by the server, in unix milliseconds. */
+  lastSent: number | null;
+  /** Points on the phone still to send. */
+  waiting: number;
+  problem: PhoneDataProblem | null;
+  /** Whether this phone has Google's location service, without which nothing is sent. */
+  locationService: boolean;
+}
+
+export type PermissionAnswer = 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale';
+
+/** What the location needs, asked for in this order. `background` is "all the time". */
+export interface PhoneDataPermissions {
+  location: PermissionAnswer;
+  notifications: PermissionAnswer;
+  background: PermissionAnswer;
+}
+
+/** The person's location, sent to their own neuron (platforms/android/.../phonedata): the Android app only. */
+export interface NativePhoneData {
+  /** Takes the text of the neuron's QR code; rejects for any other text. */
+  pair(code: string): Promise<PhoneDataStatus>;
+  /** Turns the switch on. */
+  start(): Promise<PhoneDataStatus>;
+  /** Turns it off and keeps the pairing. */
+  stop(): Promise<PhoneDataStatus>;
+  /** Deletes the code and the points waiting. */
+  forget(): Promise<PhoneDataStatus>;
+  status(): Promise<PhoneDataStatus>;
+  permissions(): Promise<PhoneDataPermissions>;
+  request(permission: keyof PhoneDataPermissions): Promise<PhoneDataPermissions>;
+  /** The app's page in the phone's Settings, for a permission the phone no longer asks about. */
+  openSettings(): Promise<void>;
+}
+
 /** A short tap of the phone's haptic engine. */
 export type NativeHaptic = (kind: 'tap' | 'success' | 'error') => void;
 

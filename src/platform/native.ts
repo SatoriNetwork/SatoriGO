@@ -24,6 +24,9 @@ import type {
   NativeLaunch,
   NativeMagicKeys,
   MagicKeysAnswer,
+  NativePhoneData,
+  PhoneDataPermissions,
+  PhoneDataStatus,
   NativeScanQr,
   NativeShareFile,
   StringStore,
@@ -204,3 +207,27 @@ export const nativeLaunch: NativeLaunch = {
 /** platforms/android/.../MagicKeysPlugin.kt: Magic's keys, for the Android app, which is an update of Magic. Nowhere else. */
 const MagicKeys = registerPlugin<{ read(): Promise<MagicKeysAnswer>; finish(): Promise<void> }>('MagicKeys');
 export const nativeMagicKeys: NativeMagicKeys | null = isAndroid ? { read: () => MagicKeys.read(), finish: () => MagicKeys.finish() } : null;
+
+/** platforms/android/.../phonedata/PhoneDataPlugin.kt: the location, sent to the person's neuron. Android only. */
+const PhoneData = registerPlugin<{
+  pair(options: { code: string }): Promise<PhoneDataStatus>;
+  start(): Promise<PhoneDataStatus>;
+  stop(): Promise<PhoneDataStatus>;
+  forget(): Promise<PhoneDataStatus>;
+  status(): Promise<PhoneDataStatus>;
+  checkPermissions(): Promise<PhoneDataPermissions>;
+  requestPermissions(options: { permissions: (keyof PhoneDataPermissions)[] }): Promise<PhoneDataPermissions>;
+  openSettings(): Promise<void>;
+}>('PhoneData');
+export const nativePhoneData: NativePhoneData | null = isAndroid
+  ? {
+      pair: (code) => PhoneData.pair({ code }),
+      start: () => PhoneData.start(),
+      stop: () => PhoneData.stop(),
+      forget: () => PhoneData.forget(),
+      status: () => PhoneData.status(),
+      permissions: () => PhoneData.checkPermissions(),
+      request: (permission) => PhoneData.requestPermissions({ permissions: [permission] }),
+      openSettings: () => PhoneData.openSettings(),
+    }
+  : null;
