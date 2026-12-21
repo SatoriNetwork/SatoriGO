@@ -101,6 +101,23 @@ class CadenceTest {
         assertEquals(listOf(300_000L), alarms)
     }
 
+    /** Indoors or out of town a fix can be 1,500 m coarse and hop about while the phone lies still. */
+    @Test
+    fun aHopShorterThanTheFixsOwnAccuracyIsNotAMove() {
+        val coarse = { metres: Double, seconds: Long -> at(metres, seconds).copy(accuracy = 1500f) }
+        val cadence = Cadence()
+        cadence.moved(at(0.0, 0))
+        assertFalse(cadence.moved(coarse(800.0, 250)))
+        assertEquals("the stay is not started again", 300_000L, cadence.stillDueAt())
+        cadence.takeStill(300_000)
+        cadence.careful(at(0.0, 300))
+        assertFalse(cadence.moved(coarse(800.0, 330)))
+        assertNull("too soon or not, no careful fix is due for it", cadence.stillDueAt())
+        assertFalse(cadence.moved(coarse(800.0, 900)))
+        assertNull(cadence.stillDueAt())
+        assertTrue("past its accuracy it is a move, however coarse", cadence.moved(coarse(1600.0, 1000)))
+    }
+
     @Test
     fun aCarefulFixIsNoCloserThanAMinuteEither() {
         val cadence = Cadence()

@@ -9,7 +9,8 @@ import kotlin.math.sqrt
 
 /**
  * Which fixes become points: one after every 100 m moved, never closer than 60 s, and one careful
- * fix for a stay, when 5 minutes have brought no new point ([Tuning]).
+ * fix for a stay, when 5 minutes have brought no new point ([Tuning]). A move shorter than the new
+ * fix's own accuracy is no move: a phone lying still has coarse fixes that hop.
  *
  * @param wakeAt asked to wake the phone when a careful fix comes due, on [Fix.atMs]'s clock
  */
@@ -21,7 +22,8 @@ class Cadence(private val wakeAt: (Long) -> Unit = {}) {
     fun moved(fix: Fix): Boolean {
         val from = last
         if (from != null) {
-            if (metresBetween(from, fix) < Tuning.MOVE_METRES) return false
+            val metres = metresBetween(from, fix)
+            if (metres < Tuning.MOVE_METRES || metres < fix.accuracy) return false
             if (tooSoon(from, fix)) {
                 // The location service now waits for 100 m from here, and a phone that has arrived
                 // says no more: the careful fix is what sends this place.
