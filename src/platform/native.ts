@@ -11,6 +11,7 @@
 import { CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
+import { appName } from './shell';
 import type {
   BiometricStore,
   BiometryKind,
@@ -136,7 +137,7 @@ export const nativeScanQr: NativeScanQr = async () => {
     throw Object.assign(
       new Error(
         cameraDenied
-          ? 'Camera access is off for Satori GO. Turn it on in Settings, Satori GO, Camera.'
+          ? `Camera access is off for ${appName()}. Turn it on in Settings, ${appName()}, Camera.`
           : 'The scanner could not read a code. Try again, or paste the address.',
       ),
       { cameraDenied },

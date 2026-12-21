@@ -61,6 +61,23 @@ afterEach(() => {
   cleanup();
 });
 
+describe('LiveHome footer version line', () => {
+  it('names the app: Satori GO in the extension, Satori in the phone app', () => {
+    renderHome();
+    expect(screen.getByText(`Satori GO v${__APP_VERSION__}`)).toBeInTheDocument();
+    cleanup();
+
+    document.documentElement.dataset.native = 'true';
+    try {
+      renderHome();
+      expect(screen.getByText(`Satori v${__APP_VERSION__}`)).toBeInTheDocument();
+      expect(screen.queryByText(`Satori GO v${__APP_VERSION__}`)).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.native;
+    }
+  });
+});
+
 describe('LiveHome header, "Open in a separate window"', () => {
   it('is in the extension header', () => {
     renderHome();

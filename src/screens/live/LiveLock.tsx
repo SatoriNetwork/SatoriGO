@@ -1,4 +1,5 @@
 import { getAppVersion } from '../../services/constants';
+import { appName } from '../../platform/shell';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { nativeHaptic } from '#platform-native';
@@ -504,7 +505,7 @@ export function LiveLock(_props: LiveLockProps) {
           No entrance choreography here: this screen stays calm. */}
       <ConstellationField variant="calm" />
       <div className="lock-screen">
-        {/* Satori GO branding — the lock screen previously had no wordmark at
+        {/* The wordmark is appName(): Satori in the phone app. Satori GO branding — the lock screen previously had no wordmark at
             all, just a bare red lock circle (user report: "na ekranie
             logowania nic nie ma" — nothing on the login screen). Matches the
             header brand block on LiveHome (BrandLogo "satori" slot + "Satori
@@ -514,7 +515,7 @@ export function LiveLock(_props: LiveLockProps) {
           <span {...markProps}>
             <BrandLogo slot="satori" size={88} alt="Satori Network" />
           </span>
-          <span className="brand-title">Satori GO</span>
+          <span className="brand-title">{appName()}</span>
           <span className="text-faint">Built for the Satori Network</span>
         </div>
 

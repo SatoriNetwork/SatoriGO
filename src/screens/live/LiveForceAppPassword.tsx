@@ -37,6 +37,7 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { useLiveStore } from '../../store/liveStore';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
+import { appName } from '../../platform/shell';
 import { RevealSecretModal } from './RevealSecretModal';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
@@ -141,7 +142,7 @@ export function LiveForceAppPassword() {
         <div className="lock-screen" style={{ justifyContent: 'flex-start', paddingTop: 26 }}>
           <div className="lock-brand" style={{ marginBottom: 14 }}>
             <BrandLogo slot="satori" size={56} alt="Satori Network" />
-            <span className="brand-title">Satori GO</span>
+            <span className="brand-title">{appName()}</span>
           </div>
           <h2 style={{ marginBottom: 10 }}>Your app password is set</h2>
 
@@ -168,7 +169,7 @@ export function LiveForceAppPassword() {
               data-testid="live-force-app-password-both"
             >
               <span>
-                Until then you need both: your app password to open Satori GO, and{' '}
+                Until then you need both: your app password to open {appName()}, and{' '}
                 {done.own.length === 1 ? 'that password' : 'those passwords'} once each. Forgetting
                 the app password does not lock you out of{' '}
                 {done.own.length === 1 ? 'that wallet' : 'those wallets'}.
@@ -187,7 +188,7 @@ export function LiveForceAppPassword() {
                 {done.kept.length === 1
                   ? `"${done.kept[0]}" could not be moved and still opens with no password.`
                   : `${count(done.kept.length).replace(/^./, (c) => c.toUpperCase())} wallets could not be moved and still open with no password: ${nameList(done.kept)}.`}{' '}
-                Satori GO offers to move {done.kept.length === 1 ? 'it' : 'them'} again the next
+                {appName()} offers to move {done.kept.length === 1 ? 'it' : 'them'} again the next
                 time {done.kept.length === 1 ? 'it is' : 'they are'} opened.
               </span>
             </div>
@@ -213,10 +214,10 @@ export function LiveForceAppPassword() {
       <div className="lock-screen force-pw" style={{ justifyContent: 'flex-start', paddingTop: 22 }}>
         <div className="lock-brand" style={{ marginBottom: 12 }}>
           <BrandLogo slot="satori" size={56} alt="Satori Network" />
-          <span className="brand-title">Satori GO</span>
+          <span className="brand-title">{appName()}</span>
         </div>
 
-        <h2 style={{ marginBottom: 14 }}>Set a password for Satori GO</h2>
+        <h2 style={{ marginBottom: 14 }}>Set a password for {appName()}</h2>
 
         {/* The problem, stated once, as text with a warning mark rather than a
             filled amber box: the screen already blocks everything else, it does
@@ -226,13 +227,13 @@ export function LiveForceAppPassword() {
           <p>
             {headline}{' '}
             <span className="text-dim">
-              Anyone who can use this computer can open Satori GO and spend from {them}.
+              Anyone who can use this computer can open {appName()} and spend from {them}.
             </span>
           </p>
         </div>
 
         <p className="text-dim force-pw-text">
-          An app password fixes that. It encrypts {them} on this device, and Satori GO asks for it
+          An app password fixes that. It encrypts {them} on this device, and {appName()} asks for it
           when it opens. Nothing about your coins, addresses or recovery{' '}
           {n === 1 ? 'phrase' : 'phrases'} changes.
         </p>

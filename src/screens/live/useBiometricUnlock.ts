@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nativeLaunch } from '#platform-native';
+import { appName } from '../../platform/shell';
 import {
   availableBiometry,
   biometryLabel,
@@ -27,7 +28,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
     setBusy(true);
     setNote(null);
     const kindNow = await availableBiometry();
-    const res = await readSavedPassword(slot, 'Unlock Satori GO');
+    const res = await readSavedPassword(slot, `Unlock ${appName()}`);
     let ok = false;
     if (res.password !== null) ok = await openRef.current(res.password);
     setBusy(false);

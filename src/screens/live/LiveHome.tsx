@@ -71,7 +71,7 @@ import { useUiStore } from '../../store/uiStore';
 import { useT } from '../../i18n/useT';
 import { PULL_TRIGGER, usePullToRefresh } from './usePullToRefresh';
 import { getAppVersion } from '../../services/constants';
-import { isNativeShell } from '../../platform/shell';
+import { appName, isNativeShell } from '../../platform/shell';
 import { isLegacyAsset, getAssetNote, pricedTickerFor } from '../../services/assetNotes';
 import { allPendingSatoriRewards, satoriClaimRowTitle, satoriRowIsOfficial, SATORI_REWARDS_MAX_AGE_MS } from '../../store/satoriRewards';
 import type { LiveAssetBalance, LiveTransaction } from '../../services/chain/electrumProvider';
@@ -1868,7 +1868,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
           <ExternalLink size={10} />
         </button>
       )}
-      <span style={{ fontSize: 10 }}>Satori GO v{getAppVersion()}</span>
+      <span style={{ fontSize: 10 }}>{appName()} v{getAppVersion()}</span>
     </div>
   );
 

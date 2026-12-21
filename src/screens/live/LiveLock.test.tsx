@@ -250,3 +250,20 @@ describe('LiveLock wallet list view', () => {
     expect(state().switchWallet).not.toHaveBeenCalled();
   });
 });
+
+describe('LiveLock wordmark', () => {
+  it('names the app: Satori GO in the extension, Satori in the phone app', () => {
+    seed(THREE_WALLETS, 'w-utxo');
+    render(<LiveLock />);
+    expect(document.querySelector('.brand-title')).toHaveTextContent(/^Satori GO$/);
+    cleanup();
+
+    document.documentElement.dataset.native = 'true';
+    try {
+      render(<LiveLock />);
+      expect(document.querySelector('.brand-title')).toHaveTextContent(/^Satori$/);
+    } finally {
+      delete document.documentElement.dataset.native;
+    }
+  });
+});

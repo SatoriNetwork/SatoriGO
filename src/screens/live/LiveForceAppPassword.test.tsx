@@ -374,3 +374,24 @@ describe('after the password is set', () => {
     );
   });
 });
+
+describe('the blocking screen names the app', () => {
+  it('Satori GO in the extension, Satori in the phone app', () => {
+    single();
+    render(<LiveForceAppPassword />);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Set a password for Satori GO');
+    expect(document.querySelector('.brand-title')).toHaveTextContent(/^Satori GO$/);
+    cleanup();
+
+    document.documentElement.dataset.native = 'true';
+    try {
+      single();
+      render(<LiveForceAppPassword />);
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Set a password for Satori$/);
+      expect(document.querySelector('.brand-title')).toHaveTextContent(/^Satori$/);
+      expect(text()).not.toContain('Satori GO');
+    } finally {
+      delete document.documentElement.dataset.native;
+    }
+  });
+});

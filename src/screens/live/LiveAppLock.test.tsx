@@ -388,3 +388,20 @@ describe('LiveLock: "sends without a password" is visible again (§6)', () => {
     expect(note.textContent ?? '').not.toContain('—');
   });
 });
+
+describe('LiveAppLock wordmark', () => {
+  it('names the app: Satori GO in the extension, Satori in the phone app', () => {
+    seed({ appPasswordSet: true });
+    render(<LiveAppLock />);
+    expect(document.querySelector('.brand-title')).toHaveTextContent(/^Satori GO$/);
+    cleanup();
+
+    document.documentElement.dataset.native = 'true';
+    try {
+      render(<LiveAppLock />);
+      expect(document.querySelector('.brand-title')).toHaveTextContent(/^Satori$/);
+    } finally {
+      delete document.documentElement.dataset.native;
+    }
+  });
+});

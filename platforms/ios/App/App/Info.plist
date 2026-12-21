@@ -23,9 +23,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Satori GO uses the camera to scan the QR code of an address you send to.</string>
+	<string>Satori uses the camera to scan the QR code of an address you send to.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Satori GO uses Face ID to unlock your wallet instead of typing your password.</string>
+	<string>Satori uses Face ID to unlock your wallet instead of typing your password.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

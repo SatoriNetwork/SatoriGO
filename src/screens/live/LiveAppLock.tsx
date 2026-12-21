@@ -18,6 +18,7 @@
 // the same act.
 
 import { getAppVersion } from '../../services/constants';
+import { appName } from '../../platform/shell';
 import { useState, useCallback } from 'react';
 import { nativeHaptic } from '#platform-native';
 import { Button } from '../../components/Button';
@@ -102,7 +103,7 @@ export function LiveAppLock() {
           >
             <BrandLogo slot="satori" size={124} alt="Satori Network" />
           </span>
-          <span className="brand-title">Satori GO</span>
+          <span className="brand-title">{appName()}</span>
         </div>
 
         {/* This screen was cut back (2026-08-26): a bigger mark
