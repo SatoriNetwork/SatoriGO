@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.WindowManager;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
+import com.satori.wallet.phonedata.PhoneDataPlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -16,6 +17,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FileSharePlugin.class);
         registerPlugin(WalletClipboardPlugin.class);
         registerPlugin(MagicKeysPlugin.class);
+        registerPlugin(PhoneDataPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // Recents shows no picture of the wallet (no balance, address or phrase), as the iPhone's app

@@ -4,7 +4,7 @@ The same wallet UI as the extension and the iPhone app, in a Capacitor shell. Na
 only what a web view cannot do, behind `src/platform/native.ts`: `SecureVaultPlugin` (the vault,
 sealed with a key in the Android Keystore), `FileSharePlugin` (backup and CSV through the share
 sheet), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
-in once), `MainActivity`. Kotlin tests run on the JVM.
+in once), `PhoneDataPlugin` (the location, below), `MainActivity`. Kotlin tests run on the JVM.
 
 ## Ids
 
@@ -29,6 +29,17 @@ key's folder (below). From the repo root
 The APK is `app/build/outputs/apk/qa/app-qa.apk`. The test key (`satori-test.jks` and its
 password file) is never in a repo; `SATORI_TEST_KEY_DIR` names its folder. Magic's release key is
 never used here.
+
+## Phone data
+
+While its switch is on, `phonedata/LocationService` sends the phone's location to the person's own
+neuron: the message OwnTracks posts, to the address in the neuron's QR code, one point after every
+100 m moved (never closer than 60 s) and one careful fix when the phone goes still. The numbers are
+in `Tuning.kt`. Every point is on disk until the server answers. `Cadence`, `PointQueue`,
+`PhoneData`, `Uploader`, `Pairing` and `Message` have no Android in them and are tested on the JVM;
+`LocationService`, `RestartReceiver`, `Phone` and the plugin are Android around them. It needs
+Google's location service. The settings screen is not built yet (`nativePhoneData` in
+`src/platform/native.ts`).
 
 ## What differs from iOS
 

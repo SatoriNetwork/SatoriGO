@@ -7,19 +7,21 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
 /**
- * The vault's AES key, made once inside the Android Keystore: the app never holds its bytes, and
- * it cannot be read off the phone. Its alias is this app's own, not the one Magic's secure storage
+ * AES keys made once inside the Android Keystore: the app never holds their bytes, and they cannot
+ * be read off the phone. Each works with the phone locked. [get] is the vault's; its alias is this app's own, not the one Magic's secure storage
  * uses (com.satori.wallet.FlutterSecureStoragePluginKey), so the two never touch each other's key.
  */
 object KeystoreKey {
-    private const val ALIAS = "com.satori.wallet.vault.v1"
+    private const val VAULT = "com.satori.wallet.vault.v1"
     private const val PROVIDER = "AndroidKeyStore"
 
+    fun get(): SecretKey = named(VAULT)
+
     @Synchronized
-    fun get(): SecretKey {
+    fun named(alias: String): SecretKey {
         val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
