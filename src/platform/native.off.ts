@@ -15,6 +15,7 @@ import type {
   NativeGetJson,
   NativeHaptic,
   NativeLaunch,
+  NativeMagicKeys,
   NativeScanQr,
   NativeShareFile,
   StringStore,
@@ -48,6 +49,8 @@ export const nativeHaptic: NativeHaptic = () => absent();
 /** Outside the app there is no launch animation to wait for. */
 export const nativeLaunch: NativeLaunch = { ready: () => undefined, settled: async () => undefined };
 export const nativeAppEvents: NativeAppEvents = { onBack: () => undefined, onResume: () => undefined, minimize: () => undefined };
+/** Magic is an Android app: there are no keys of its to move here. */
+export const nativeMagicKeys: NativeMagicKeys | null = null;
 /** Outside the app every request is the page's own. */
 export function installGatewayFetch(): void {}
 /** Nothing is frozen outside the app: the page's own visibility is what it is. */

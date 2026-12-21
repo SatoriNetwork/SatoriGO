@@ -64,6 +64,21 @@ export interface NativeAppEvents {
   minimize(): void;
 }
 
+/** Magic's keys on this phone, read once (platforms/android/.../MagicKeysPlugin.kt): the Android app is an
+ *  update of Magic, so Magic's files and lock key are in its own storage. `values` are Magic's secure-storage
+ *  entries by Magic's key names; `unreadable` names the ones that were there and could not be opened.
+ *  `none`: no Magic data; `done`: already moved; `lost`: its lock key is not on this phone; `failed`: could not
+ *  be read right now (ask again). Nothing here ever changes Magic's files. */
+export type MagicKeysAnswer =
+  | { status: 'none' | 'done' | 'lost' | 'failed' }
+  | { status: 'found'; values: Record<string, string>; unreadable: string[] };
+
+export interface NativeMagicKeys {
+  read(): Promise<MagicKeysAnswer>;
+  /** The moving is over: do not offer it again. */
+  finish(): Promise<void>;
+}
+
 /** A short tap of the phone's haptic engine. */
 export type NativeHaptic = (kind: 'tap' | 'success' | 'error') => void;
 

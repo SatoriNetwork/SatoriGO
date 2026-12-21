@@ -22,6 +22,8 @@ import type {
   NativeGetJson,
   NativeHaptic,
   NativeLaunch,
+  NativeMagicKeys,
+  MagicKeysAnswer,
   NativeScanQr,
   NativeShareFile,
   StringStore,
@@ -198,3 +200,7 @@ export const nativeLaunch: NativeLaunch = {
   ready: () => void Launch.ready().catch(() => undefined),
   settled: () => Launch.settled().catch(() => undefined),
 };
+
+/** platforms/android/.../MagicKeysPlugin.kt: Magic's keys, for the Android app, which is an update of Magic. Nowhere else. */
+const MagicKeys = registerPlugin<{ read(): Promise<MagicKeysAnswer>; finish(): Promise<void> }>('MagicKeys');
+export const nativeMagicKeys: NativeMagicKeys | null = isAndroid ? { read: () => MagicKeys.read(), finish: () => MagicKeys.finish() } : null;

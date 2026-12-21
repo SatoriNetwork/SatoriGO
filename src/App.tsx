@@ -3,6 +3,8 @@ import { useSettingsStore } from './store/settingsStore';
 import { useBrandingStore } from './store/brandingStore';
 import { Toasts } from './components/Toasts';
 import { LiveApp } from './screens/live/LiveApp';
+import { LiveMagicImport } from './screens/live/LiveMagicImport';
+import { nativeMagicKeys } from '#platform-native';
 import { DappApproval, type DappHostSession } from './screens/dapp/DappApproval';
 import { liveService, useLiveStore } from './store/liveStore';
 
@@ -63,6 +65,8 @@ function ThemedDappApproval({ requestId }: { requestId: string }) {
 
 function MainApp() {
   const [booted, setBooted] = useState(false);
+  /** The Android app is an update of Magic: its keys are moved in before the wallet starts. */
+  const [magicDone, setMagicDone] = useState(nativeMagicKeys === null);
   /** A dApp request the background worker asked THIS open wallet window to
    *  decide (see hostInOpenWalletUi in the worker). Rendered as an overlay so
    *  the wallet underneath keeps its state and its connections. */
@@ -165,6 +169,8 @@ function MainApp() {
       </div>
     );
   }
+
+  if (nativeMagicKeys && !magicDone) return <LiveMagicImport keys={nativeMagicKeys} onDone={() => setMagicDone(true)} />;
 
   return (
     <>
