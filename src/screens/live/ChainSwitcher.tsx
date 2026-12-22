@@ -212,6 +212,7 @@ export function ChainSwitcher() {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      e.preventDefault();
       if (!enableTarget && query !== '') {
         setQuery('');
         return;

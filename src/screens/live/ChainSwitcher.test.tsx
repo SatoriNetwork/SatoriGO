@@ -594,13 +594,13 @@ describe('ChainSwitcher', () => {
     expect(screen.getByTestId('live-chain-enable-panel').textContent).not.toContain('—');
   });
 
-  it('closes on Escape', () => {
+  it('closes on Escape, and says it took the key (Android Back asks that way)', () => {
     setup();
     renderSwitcher();
     openSwitcher();
     expect(screen.getByTestId('live-chain-dropdown')).not.toBeNull();
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
     expect(screen.queryByTestId('live-chain-dropdown')).toBeNull();
   });
 
@@ -1110,7 +1110,7 @@ describe('search', () => {
     fireEvent.change(search, { target: { value: 'doge' } });
     expect(screen.queryByTestId('live-chain-option-mainnet')).toBeNull();
 
-    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
     expect(screen.getByTestId('live-chain-dropdown')).toBeTruthy();
     expect((screen.getByTestId('live-chain-search') as HTMLInputElement).value).toBe('');
     expect(screen.getByTestId('live-chain-option-mainnet')).toBeTruthy();

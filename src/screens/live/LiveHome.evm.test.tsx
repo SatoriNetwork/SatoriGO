@@ -236,6 +236,15 @@ describe('LiveHome wallet switcher: accounts of one seed (the EVM accounts desig
     await state().loadWallets();
   }
 
+  it('the wallet menu closes on Escape and says it took the key (Android Back asks that way)', async () => {
+    await importEvm();
+    renderHome();
+    fireEvent.click(screen.getByTestId('live-wallet-switcher'));
+    expect(screen.getByTestId('live-wallet-switcher').getAttribute('aria-expanded')).toBe('true');
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
+    expect(screen.getByTestId('live-wallet-switcher').getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('renames an account inline from the switcher: pencil, type, Enter; Escape cancels; an empty name keeps the old one', async () => {
     await importEvm();
     setWallets(
@@ -273,7 +282,7 @@ describe('LiveHome wallet switcher: accounts of one seed (the EVM accounts desig
       fireEvent.click(screen.getByTestId('live-wallet-more-0'));
       fireEvent.click(screen.getByTestId('live-wallet-rename-0'));
       fireEvent.change(screen.getByTestId('live-wallet-rename-input-0'), { target: { value: 'Nope' } });
-      fireEvent.keyDown(screen.getByTestId('live-wallet-rename-input-0'), { key: 'Escape' });
+      expect(fireEvent.keyDown(screen.getByTestId('live-wallet-rename-input-0'), { key: 'Escape' })).toBe(false);
       expect(renameSpy).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('live-wallet-rename-input-0')).toBeNull();
 

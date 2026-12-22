@@ -244,7 +244,7 @@ describe('LiveLock wallet list view', () => {
 
     fireEvent.click(screen.getByTestId('live-lock-change'));
     expect(screen.getByTestId('live-lock-wallets')).toBeTruthy();
-    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(fireEvent.keyDown(window, { key: 'Escape' })).toBe(false); // taken: Android Back asks that way
     await waitFor(() => expect(screen.getByTestId('live-unlock')).toBeTruthy());
 
     expect(state().switchWallet).not.toHaveBeenCalled();

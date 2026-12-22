@@ -154,7 +154,7 @@ describe('LiveHome asset list: entering and leaving edit mode', () => {
       expect(screen.getByTestId('live-assets-selected-count')).toHaveTextContent('1 token selected'),
     );
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false); // taken: Android Back asks that way
     await waitFor(() => expect(handleCount()).toBe(0));
 
     // Back in: nothing is ticked any more.

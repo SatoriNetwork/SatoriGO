@@ -336,7 +336,7 @@ describe('LiveSwap', () => {
     fireEvent.click(screen.getByTestId('live-swap-permit-approve'));
     expect(spies.planSwap).toHaveBeenLastCalledWith(50, 'approve');
     expect(spies.clearSwapPlan).not.toHaveBeenCalled();
-    fireEvent.keyDown(ask, { key: 'Escape' });
+    expect(fireEvent.keyDown(ask, { key: 'Escape' })).toBe(false); // taken: Android Back asks that way
     expect(spies.clearSwapPlan).toHaveBeenCalledTimes(1);
   });
 

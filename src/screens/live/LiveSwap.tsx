@@ -899,7 +899,9 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
             if (e.target === e.currentTarget) clearSwapPlan();
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') clearSwapPlan();
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            clearSwapPlan();
           }}
         >
           <div className="sheet" role="dialog" aria-modal="true" aria-label="Sign a permission" data-testid="live-swap-permit-ask">
@@ -927,7 +929,9 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
             if (e.target === e.currentTarget) setSheet(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') setSheet(null);
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            setSheet(null);
           }}
         >
           <div className="sheet" role="dialog" aria-modal="true" aria-label={sheet === 'in' ? 'Pay with' : 'Receive'} data-testid="live-swap-sheet">

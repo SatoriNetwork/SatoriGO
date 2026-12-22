@@ -13,8 +13,9 @@
 //    exactly what that button does, and nothing where there is none. While a
 //    modal is open, only a Back inside it counts. The page follows the finger.
 //
-// 3. On Android, its Back button or gesture does the same press, and on a screen
-//    with no Back control sends the app to the background (installBackButton).
+// 3. On Android, its Back button or gesture closes what is open (a menu, a
+//    dialog), else does the same press, and on a screen with no Back control
+//    sends the app to the background (installBackButton).
 
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'password', 'search', 'email', 'number', 'url', 'tel']);
 
@@ -60,16 +61,28 @@ export function findBackButton(doc: Document, shown: (el: Element) => boolean = 
   return [...scope.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Back' && usable(b)) ?? null;
 }
 
+/** Offers Escape to what is open, at the field with the focus. A thing that closes on Escape says
+ *  so by preventing the event, and each one in the app does. */
+function tookEscape(doc: Document): boolean {
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  return !(doc.activeElement ?? doc.body).dispatchEvent(escape);
+}
+
 /** Android's Back (the button, or the swipe in from either edge). MainActivity asks the page with a
- *  `satori-back` event, and no plugin listener, which a page start would wipe: the page presses the
- *  Back control the screen shows and says so by preventing the event. Unanswered (no Back here, or
- *  the page still loading), Android sends the app to the background, as on any app's last screen. */
+ *  `satori-back` event, and no plugin listener, which a page start would wipe. In turn: what closes
+ *  on Escape closes; the Back control the screen shows is pressed; an open dialog gets the tap
+ *  beside it that closes it (and keeps it open while it refuses). The page says it took the Back by
+ *  preventing the event. Unanswered (nothing of these here, or the page still loading), Android
+ *  sends the app to the background, as on any app's last screen. */
 export function installBackButton(doc: Document, page: Window): void {
   page.addEventListener('satori-back', (e) => {
+    if (tookEscape(doc)) return e.preventDefault();
     const back = findBackButton(doc);
-    if (!back) return;
+    const dialog = [...doc.querySelectorAll<HTMLElement>('.overlay')].filter(shownOnScreen).pop();
+    const press = back ?? dialog;
+    if (!press) return;
     e.preventDefault();
-    back.click();
+    press.click();
   });
 }
 

@@ -39,6 +39,14 @@ describe('UntrustedTokenBadge / Banner', () => {
     expect(screen.queryByTestId('live-untrusted-note-JUNK')).toBeNull();
   });
 
+  it('the note closes on Escape and says it took the key (Android Back asks that way)', () => {
+    setTokenLogos([{ symbol: 'JUNK', trusted: false }]);
+    render(<UntrustedTokenBadge symbol="JUNK" />);
+    fireEvent.click(screen.getByTestId('live-untrusted-JUNK'));
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
+    expect(screen.queryByTestId('live-untrusted-note-JUNK')).toBeNull();
+  });
+
   it('the banner names the token and carries the same note; nothing for a trusted token', () => {
     setTokenLogos([{ symbol: 'JUNK', trusted: false }, { symbol: 'WETH', trusted: true }]);
     render(

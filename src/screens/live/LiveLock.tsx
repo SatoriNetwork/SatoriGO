@@ -91,7 +91,9 @@ export function LiveLock(_props: LiveLockProps) {
   useEffect(() => {
     if (view !== 'wallets') return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') backToPassword();
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      backToPassword();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

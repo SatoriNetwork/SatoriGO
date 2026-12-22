@@ -1466,6 +1466,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     if (!showWalletMenu) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         setShowWalletMenu(false);
         setWalletQuery('');
         setToggledGroups(new Set());
@@ -1602,6 +1603,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     if (!editingAssets) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      e.preventDefault();
       // A confirmation on top owns Escape first: one press closes it, a second
       // leaves the mode.
       if (confirmRemoveAssets) {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useEffect } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { ConfirmModal, Modal } from '../components/Modal';
@@ -137,16 +138,103 @@ describe('installBackButton (Android Back, asked for by MainActivity)', () => {
     expect(back()).toBe(false);
   });
 
-  it('with a modal open, never presses the Back behind it', () => {
+  it('closes a dialog that has no Back control, as a tap beside it does, and never presses the Back behind it', () => {
+    onScreen();
+    const behind = vi.fn();
+    const cancel = vi.fn();
+    const confirm = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={behind}>‹</button>
+        <ConfirmModal title="Remove?" description="Sure?" confirmLabel="Remove" cancelLabel="Cancel" onConfirm={confirm} onCancel={cancel} />
+      </>,
+    );
+    expect(back()).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  it('keeps the app where it is on a dialog that refuses to close while busy', () => {
     onScreen();
     const behind = vi.fn();
     render(
       <>
         <button type="button" aria-label="Back" onClick={behind}>‹</button>
-        <ConfirmModal title="Remove?" description="Sure?" confirmLabel="Remove" cancelLabel="Cancel" onConfirm={vi.fn()} onCancel={vi.fn()} />
+        <Modal title="Working" onClose={() => undefined}>
+          <button type="button" disabled>Back</button>
+        </Modal>
       </>,
     );
-    expect(back()).toBe(false);
+    expect(back()).toBe(true);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  it('closes the dialog on top of two', () => {
+    onScreen();
+    const under = vi.fn();
+    const over = vi.fn();
+    render(
+      <>
+        <Modal title="Under" onClose={under}>one</Modal>
+        <Modal title="Over" onClose={over}>two</Modal>
+      </>,
+    );
+    expect(back()).toBe(true);
+    expect(over).toHaveBeenCalledTimes(1);
+    expect(under).not.toHaveBeenCalled();
+  });
+
+  /** A menu as the app writes them: a document listener that takes Escape and says so. */
+  function Menu({ onClose }: { onClose(): void }) {
+    useEffect(() => {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        onClose();
+      };
+      document.addEventListener('keydown', onKey);
+      return () => document.removeEventListener('keydown', onKey);
+    }, [onClose]);
+    return <div>menu</div>;
+  }
+
+  it('closes what closes on Escape before anything else', () => {
+    onScreen();
+    const behind = vi.fn();
+    const closed = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={behind}>‹</button>
+        <Menu onClose={closed} />
+      </>,
+    );
+    expect(back()).toBe(true);
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  it('gives an open field its Escape first (a name being edited)', () => {
+    onScreen();
+    const behind = vi.fn();
+    const cancelled = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={behind}>‹</button>
+        <input
+          aria-label="name"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            cancelled();
+          }}
+        />
+      </>,
+    );
+    screen.getByLabelText('name').focus();
+    expect(back()).toBe(true);
+    expect(cancelled).toHaveBeenCalledTimes(1);
     expect(behind).not.toHaveBeenCalled();
   });
 

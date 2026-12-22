@@ -98,7 +98,9 @@ export function UntrustedTokenBadge({ symbol }: { symbol: string }) {
     if (!open) return;
     const close = () => setOpen(false);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      close();
     };
     const onScroll = (e: Event) => {
       if (e.target instanceof Node && noteRef.current?.contains(e.target)) return;
