@@ -706,11 +706,11 @@ function Payment({ payment, go, setNotice }: {
         })}
       </div>
 
-      {why && <p className="text-dim" data-testid="live-safe-why" style={{ fontSize: 12.5, lineHeight: 1.5 }}>{why}</p>}
+      {why && <p className="text-dim" data-testid="live-safe-why" style={{ fontSize: 12.5, lineHeight: 1.5, marginBottom: 10 }}>{why}</p>}
       {!why && signedByMe && !sending && missing > 0 && (
-        <p className="text-dim" style={{ fontSize: 12.5 }}>You have signed. {missing} more {missing > 1 ? 'owners have' : 'owner has'} to sign.</p>
+        <p className="text-dim" style={{ fontSize: 12.5, marginBottom: 10 }}>You have signed. {missing} more {missing > 1 ? 'owners have' : 'owner has'} to sign.</p>
       )}
-      {sending && <p className="text-dim" style={{ fontSize: 12.5 }}>It has been sent. Wait for the network to confirm it.</p>}
+      {sending && <p className="text-dim" style={{ fontSize: 12.5, marginBottom: 10 }}>It has been sent. Wait for the network to confirm it.</p>}
       {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 14 }}>

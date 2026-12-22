@@ -151,6 +151,21 @@ used the same way.
   downloads Satori's public audit files for each day and works out your figures on
   your device. The request names a date, not your address.
 
+### 4. Safe's service (`api.safe.global`), only for shared wallets
+
+A shared wallet is one of [Safe's](https://safe.global), and its owners find each
+other's payments through a service Safe runs, not us.
+
+- **Opening your list of shared wallets** sends your account's address, to ask
+  which shared wallets it owns.
+- **Opening one**, and refreshing it, sends that wallet's address, to ask what is
+  waiting to be signed.
+- **Signing or rejecting a payment** sends the payment and your signature, where
+  the other owners, Safe's own app included, see them.
+
+Safe sees these requests and your IP address. Nothing is sent to it unless you use
+shared wallets.
+
 ### That is the whole list
 
 There are no other outbound requests, apart from
