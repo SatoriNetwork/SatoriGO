@@ -58,7 +58,7 @@ class LocationService : Service() {
 
     /** The neuron the updates are running for; null before they are asked for. */
     private var tracked: Neuron? = null
-    private var noticeSays = Notice.SENDING
+    private var noticeSays = Notice.ON
     private var destroyed = false
 
     private val updates = object : LocationCallback() {
@@ -174,7 +174,7 @@ class LocationService : Service() {
         noticeSays = data.notice(Phone.abilities(this))
         val text = getString(
             when (noticeSays) {
-                Notice.SENDING -> R.string.phone_data_notice
+                Notice.ON -> R.string.phone_data_notice
                 Notice.SCAN_AGAIN -> R.string.phone_data_scan_again
                 Notice.LOCATION_OFF -> R.string.phone_data_location_off
             },

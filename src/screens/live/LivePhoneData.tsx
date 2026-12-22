@@ -57,6 +57,12 @@ function when(at: number): string {
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${time}`;
 }
 
+/** Said before the code is deleted: by Forget here, and by removing the last wallet (LiveSettings). */
+export const STOPS_AND_DELETES = "This phone stops sending and deletes your neuron's code";
+
+/** A code is kept on this phone, one that still works or not: there is something to forget. */
+export const isSetUp = (s: PhoneDataStatus): boolean => s.paired || s.problem === 'scan-again';
+
 type Step = 'home' | 'consent' | 'code' | 'why';
 
 export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePhoneData; scan?: NativeScanQr }) {
@@ -377,7 +383,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
 
       {alert}
 
-      {(status.paired || status.problem === 'scan-again') && (
+      {isSetUp(status) && (
         <div style={{ marginTop: 22 }}>
           {status.host && (
             <p className="text-faint" style={{ fontSize: 11, margin: 0 }}>
@@ -391,7 +397,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
       {forgetting && (
         <ConfirmModal
           title="Forget this neuron?"
-          description={`This phone stops sending and deletes your neuron's code. ${waitingGone(status.waiting)}`}
+          description={`${STOPS_AND_DELETES}. ${waitingGone(status.waiting)}`}
           confirmLabel="Forget"
           cancelLabel="Cancel"
           danger

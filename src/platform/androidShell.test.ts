@@ -64,6 +64,15 @@ describe('system bars on Android', () => {
 });
 
 describe("Phone data's standing notice on Android", () => {
+  // It stands with no network and a busy server too, when points only wait: the screen says which.
+  it('says Phone data is on, not that a point is going this minute', () => {
+    const strings = readFileSync(
+      new URL('../../platforms/android/app/src/main/res/values/strings.xml', import.meta.url),
+      'utf8',
+    );
+    expect(strings).toContain('<string name="phone_data_notice">Phone data is on: your location goes to your neuron</string>');
+  });
+
   // Seen on Android 14, on the service started at boot: with the phone's location turned off,
   // startForeground again from out of sight changed nothing, and the notice went on saying it sends.
   it('takes new words through the notification manager, not by starting in the foreground again', () => {

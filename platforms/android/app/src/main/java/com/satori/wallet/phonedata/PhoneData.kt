@@ -28,7 +28,7 @@ data class Status(
 )
 
 /** What the standing notice says while the service runs. */
-enum class Notice { SENDING, SCAN_AGAIN, LOCATION_OFF }
+enum class Notice { ON, SCAN_AGAIN, LOCATION_OFF }
 
 /** The point at the head of the queue, with where it goes. */
 class Outgoing(val id: Long, val neuron: Neuron, val device: String, val body: String)
@@ -177,7 +177,7 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
     fun notice(can: Abilities): Notice = when (status(can).problem) {
         SCAN_AGAIN -> Notice.SCAN_AGAIN
         LOCATION_OFF -> Notice.LOCATION_OFF
-        else -> Notice.SENDING
+        else -> Notice.ON
     }
 
     @Synchronized

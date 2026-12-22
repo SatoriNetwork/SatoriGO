@@ -36,7 +36,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { nativePhoneData } from '#platform-native';
-import { LivePhoneData } from './LivePhoneData';
+import { isSetUp, LivePhoneData, STOPS_AND_DELETES } from './LivePhoneData';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
@@ -766,6 +766,16 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const [removeId, setRemoveId] = useState<string | null>(null);
   const removeTarget = wallets.find((w) => w.id === removeId) ?? null;
   const removingLast = wallets.length <= 1;
+  // Removing the last wallet forgets Phone data too (liveStore's removeWallet), so its confirm is
+  // told before it opens whether this phone has any set up.
+  const [phoneSetUp, setPhoneSetUp] = useState(false);
+  const askRemove = async (id: string) => {
+    if (removingLast && nativePhoneData) {
+      const status = await nativePhoneData.status().catch(() => null);
+      setPhoneSetUp(status !== null && isSetUp(status));
+    }
+    setRemoveId(id);
+  };
   // Other accounts of the same seed as the removal target: while they exist the
   // seed does not leave this device, so the confirmation must not claim it does.
   const removeSiblings = siblingAccounts(wallets, removeTarget);
@@ -880,7 +890,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           <button
             type="button"
             className="icon-btn row-remove"
-            onClick={() => setRemoveId(w.id)}
+            onClick={() => void askRemove(w.id)}
             aria-label={`Remove ${w.name}`}
             title={`Remove ${w.name}`}
             data-testid={`live-wallet-remove-${w.id}`}
@@ -986,7 +996,9 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   removeSiblings.length === 1 ? 'account' : 'accounts'
                 } and the same recovery phrase restores this account again.`
               : removingLast
-              ? 'This is your LAST wallet. Removing it deletes its encrypted vault and returns you to onboarding. You will need its recovery phrase to restore access. This cannot be undone.'
+              ? `This is your LAST wallet. Removing it deletes its encrypted vault and returns you to onboarding. You will need its recovery phrase to restore access. ${
+                  phoneSetUp ? `${STOPS_AND_DELETES} and any points still waiting. ` : ''
+                }This cannot be undone.`
               : 'This removes the wallet and its encrypted vault from this device. You will need its recovery phrase to restore access. This cannot be undone.'
           }
           confirmLabel="Remove"
