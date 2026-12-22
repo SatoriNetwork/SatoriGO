@@ -202,6 +202,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 18. **Some servers refuse very large addresses** with "history too large". The
     wallet now says so instead of showing an empty list, but it cannot work
     around it: that address's history is unavailable from that server.
+    On a chain only the Satori GO gateway serves, a payment whose own
+    transaction, or one it spends from, is too big for the gateway to send
+    (over 1 MiB) counts in the balance but is missing from Activity, which says
+    it is incomplete.
 19. **Fee estimation is server-reported, then clamped per chain.** It is not a
     mempool-aware fee market. Several chains return the same figure for every
     target, so no fast/normal/slow choice is offered there, and at least three
