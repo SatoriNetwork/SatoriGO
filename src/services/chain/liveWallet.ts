@@ -486,7 +486,7 @@ export interface DiscoverAddressesOptions {
    *  each one with history. Default true. */
   accounts?: boolean;
   /** Nobody asked for this scan (an unlock runs it): further accounts are
-   *  looked for past the highest one held only, so one the person removed stays
+   *  looked for past the highest one held only, so one removed below it stays
    *  removed. */
   byItself?: boolean;
   /** The gateway a Zcash wallet's scan asks; no other family reads it. */

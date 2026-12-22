@@ -239,8 +239,8 @@ function rewardKeysRotate(): boolean {
 
 /** The scan an unlock runs by itself: every time where the reward key moves, and
  *  once on a Bitcoin, Litecoin or Zcash wallet the wider scan has not finished on.
- *  Only that one-time scan looks for further accounts, and it gives back none the
- *  person removed. */
+ *  Only that one-time scan looks for further accounts, and none removed below the
+ *  highest comes back. */
 async function scanOnUnlock(scan: (opts: { accounts: boolean; byItself: true }) => Promise<unknown>): Promise<void> {
   const wider = await svc.needsWiderScan();
   if (wider || rewardKeysRotate()) await scan({ accounts: wider, byItself: true });
