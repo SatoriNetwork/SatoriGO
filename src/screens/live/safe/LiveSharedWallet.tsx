@@ -46,6 +46,8 @@ interface Props {
   chainKey: string;
   address: string;
   name?: string;
+  /** Drawn above everything on the wallet's own page, by the screen that opened it. */
+  top?: ReactNode;
   onBack(): void;
 }
 
@@ -208,7 +210,7 @@ function SentList({ only }: { only?: string }) {
 // The screen
 // ---------------------------------------------------------------------------
 
-export function LiveSharedWallet({ chainKey, address, name, onBack }: Props) {
+export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props) {
   const open = useSafePayments((s) => s.open);
   const close = useSafePayments((s) => s.close);
   const refresh = useSafePayments((s) => s.refresh);
@@ -290,6 +292,7 @@ export function LiveSharedWallet({ chainKey, address, name, onBack }: Props) {
         )
       }
     >
+      {top}
       {banner}
       <Main go={go} />
     </Frame>

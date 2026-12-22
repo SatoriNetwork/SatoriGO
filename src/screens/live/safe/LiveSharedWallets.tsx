@@ -62,8 +62,16 @@ export function LiveSharedWallets({ onBack }: Props) {
   const list = () => go({ name: 'list' });
 
   if (view.name === 'one' && chainKey) {
-    const name = rows.find((r) => r.address === view.address)?.name ?? undefined;
-    return <LiveSharedWallet chainKey={chainKey} address={view.address} name={name} onBack={list} />;
+    const row = rows.find((r) => r.address === view.address);
+    return (
+      <LiveSharedWallet
+        chainKey={chainKey}
+        address={view.address}
+        name={row?.name ?? undefined}
+        top={row && !row.added ? <NotOnList address={row.address} /> : undefined}
+        onBack={list}
+      />
+    );
   }
   if (view.name === 'new' && chain) {
     return (
@@ -173,6 +181,21 @@ export function LiveSharedWallets({ onBack }: Props) {
         </>
       )}
     </Frame>
+  );
+}
+
+/** Above one that is looked at and is not the person's own: its address is not one to pay into on the service's word. */
+function NotOnList({ address }: { address: string }) {
+  const keep = useSafeList((s) => s.keep);
+  return (
+    <Banner tone="warning" testId="live-safes-unlisted">
+      This shared wallet is not on your list. Safe's service found it because it names this account as an owner. Anyone can make one that names
+      you, at an address made to look like one you know, so that you pay into theirs by mistake. Check the whole address before you pay into
+      it, and keep it only if you know who made it.
+      <span style={{ display: 'block', marginTop: 8 }}>
+        <Button size="sm" onClick={() => void keep(address)} data-testid="live-safes-keep">Keep on my list</Button>
+      </span>
+    </Banner>
   );
 }
 

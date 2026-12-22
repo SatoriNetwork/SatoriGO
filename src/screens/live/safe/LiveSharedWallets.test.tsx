@@ -191,6 +191,33 @@ describe('the list of shared wallets', () => {
     expect(all('live-safes-found-row')).toHaveLength(1);
   });
 
+  it('says at the top of a found one that is looked at that it is not on the list and why, and keeps it from there', async () => {
+    fake.owned = [SAFE];
+    await open();
+    tap('live-safes-look');
+    await waitFor(() => expect(byId('live-safe-card')).toHaveTextContent(SAFE));
+    const top = byId('live-safes-unlisted');
+    expect(top).toHaveTextContent(/not on your list/);
+    expect(top).toHaveTextContent(/[Aa]nyone can make one that names you/);
+    expect(top).toHaveTextContent(/pay into theirs by mistake/);
+    // Above the address and its Copy.
+    expect(top.compareDocumentPosition(byId('live-safe-card')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(top).getByRole('button', { name: 'Keep on my list' }));
+    await waitFor(() => gone('live-safes-unlisted'));
+    expect(byId('live-safe-card')).toHaveTextContent(SAFE);
+    tap('live-safe-back');
+    expect(byId('live-safes-row')).toHaveTextContent(SAFE);
+    gone('live-safes-found-row');
+  });
+
+  it('says nothing of the kind at the top of one that is on the list', async () => {
+    await open();
+    await addByAddress(SAFE, 'Family');
+    tap('live-safes-open');
+    await waitFor(() => expect(byId('live-safe-card')).toHaveTextContent(SAFE));
+    gone('live-safes-unlisted');
+  });
+
   it('says why the list may be short when the service is down, and still shows what the phone knows', async () => {
     await open();
     await addByAddress(SAFE, 'Family');
