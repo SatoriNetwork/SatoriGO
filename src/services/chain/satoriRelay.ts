@@ -110,6 +110,8 @@ export async function publishCommitment({ offeredAmounts, remainderSats, fee, ..
     ...(asset ? { assetSymbol: asset[0] } : {}),
     remainderSats: Number(remainderSats),
     fee: Number(fee),
+    // The relay asks for it.
+    format: 2,
   });
 }
 

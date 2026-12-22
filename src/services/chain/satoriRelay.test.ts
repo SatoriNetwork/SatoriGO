@@ -47,6 +47,7 @@ describe('publishing a commitment', () => {
           assetSymbol: 'SATORIEVR',
           remainderSats: 250,
           fee: 7,
+          format: 2,
         },
       },
     ]);
@@ -56,6 +57,14 @@ describe('publishing a commitment', () => {
     const calls = relay('{"ok":true}');
     await publishCommitment({ ...offer, offeredAmounts: { EVR: 3n } });
     expect(calls[0].body).not.toHaveProperty('assetSymbol');
+  });
+
+  it('always carries the format the relay asks for, a number', async () => {
+    const calls = relay('{"ok":true}');
+    const stale = { ...offer, format: 1 };
+    await publishCommitment(stale);
+    await publishCommitment({ ...offer, offeredAmounts: { EVR: 3n } });
+    expect(calls.map((call) => (call.body as { format?: unknown }).format)).toEqual([2, 2]);
   });
 
   it('is not taken as done unless the relay says so', async () => {
