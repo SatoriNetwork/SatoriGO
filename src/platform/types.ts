@@ -46,7 +46,8 @@ export type NativeShareFile = (fileName: string, text: string) => Promise<boolea
 
 /** The phone's clipboard (ClipboardPlugin.swift, WalletClipboardPlugin.kt). A copy with
  *  `clearAfterSeconds` above 0 is cleared then: by iOS itself, staying on this device, or by
- *  the Android app's timer. */
+ *  the Android app's timer, which clears a clipboard it cannot read (another app in front) whatever
+ *  is on it, and takes nothing back if the app was killed before the time (ClipboardTimer.kt). */
 export interface NativeClipboard {
   copy(text: string, clearAfterSeconds: number): Promise<void>;
   clear(): Promise<void>;

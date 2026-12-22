@@ -36,8 +36,10 @@ class WalletClipboardPlugin : Plugin() {
         )
     }
 
-    override fun handleOnResume() {
-        timer.runIfDue()
+    override fun load() {
+        // A timer Android held back is made up for on the way back, once the window has focus: at
+        // resume it has none yet, and the clipboard reads as nothing.
+        activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener { focused -> if (focused) timer.runIfDue() }
     }
 
     @PluginMethod

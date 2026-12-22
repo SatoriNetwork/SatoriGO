@@ -1,8 +1,9 @@
 /**
  * The Android shell's own settings that no screen test can see: the app is dark whatever the
  * phone's theme is, so the system bars' icons must always be the light ones; nothing of the wallet
- * shows while another thing is in front of it; and Back and the return to the app reach the page
- * straight from the activity, never through a plugin listener, which a page start wipes.
+ * shows while another thing is in front of it; Back and the return to the app reach the page
+ * straight from the activity, never through a plugin listener, which a page start wipes; and when a
+ * copied secret is looked for again.
  */
 
 import { readFileSync } from 'node:fs';
@@ -15,6 +16,10 @@ afterEach(() => {
 
 const activity = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/MainActivity.java', import.meta.url),
+  'utf8',
+);
+const clipboardPlugin = readFileSync(
+  new URL('../../platforms/android/app/src/main/java/com/satori/wallet/WalletClipboardPlugin.kt', import.meta.url),
   'utf8',
 );
 const locationService = readFileSync(
@@ -45,6 +50,15 @@ describe('Recents on Android', () => {
     expect(activity).toMatch(
       /evaluateJavascript\("window\.dispatchEvent\(new Event\('satori-resume'\)\)",[\s\S]*?postVisualStateCallback\([\s\S]*?cover\.setVisibility\(View\.GONE\)/,
     );
+  });
+});
+
+describe('A copied secret on Android', () => {
+  // A copy the app cannot read when its time is up is cleared, and at resume the window has no
+  // focus yet, so nothing can be read: looked at then, what the person came to paste would go.
+  it('is looked for on the way back once the window has focus, not at resume', () => {
+    expect(clipboardPlugin).toMatch(/addOnWindowFocusChangeListener \{ (\w+) -> if \(\1\) timer\.runIfDue\(\) \}/);
+    expect(clipboardPlugin).not.toContain('handleOnResume');
   });
 });
 

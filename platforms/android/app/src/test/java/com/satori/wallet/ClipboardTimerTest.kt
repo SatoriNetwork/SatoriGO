@@ -8,7 +8,9 @@ class ClipboardTimerTest {
     private class Fake : ClipboardTimer.Clipboard {
         var held: String? = null
         var clears = 0
-        override fun text() = held
+        /** Another app is in front: Android shows ours nothing, and still lets it write. */
+        var hidden = false
+        override fun text() = held.takeUnless { hidden }
         override fun clear() {
             held = null
             clears++
@@ -68,10 +70,32 @@ class ClipboardTimerTest {
     }
 
     @Test
-    fun aDeadlineMissedInTheBackgroundIsCaughtOnReturn() {
+    fun aCopyThatCannotBeReadWhenItsTimeIsUpIsClearedAllTheSame() {
+        clipboard.held = "twelve words"
+        timer.copied("twelve words", 30.0)
+        clipboard.hidden = true // pasting it in another app, and still there
+        advance(30_000)
+        assertNull(clipboard.held)
+    }
+
+    @Test
+    fun clearedUnreadItIsDoneWith() {
+        clipboard.held = "twelve words"
+        timer.copied("twelve words", 30.0)
+        clipboard.hidden = true
+        advance(30_000)
+        clipboard.hidden = false
+        clipboard.held = "something else"
+        timer.runIfDue()
+        assertEquals("something else", clipboard.held)
+        assertEquals(1, clipboard.clears)
+    }
+
+    @Test
+    fun aTimerThatAndroidHeldBackIsCaughtUpWithOnReturn() {
         clipboard.held = "key"
         timer.copied("key", 30.0)
-        queued.clear() // the app was not running when it came due
+        queued.clear() // the phone slept, or the app was frozen: it has not run
         time += 600_000
         timer.runIfDue()
         assertNull(clipboard.held)

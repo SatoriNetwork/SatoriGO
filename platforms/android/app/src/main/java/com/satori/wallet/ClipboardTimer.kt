@@ -1,13 +1,15 @@
 package com.satori.wallet
 
 /**
- * Takes back a copy of something secret after a while, as far as Android lets an app: there is no
- * clipboard that expires by itself, so this is a timer in the app, and it cannot run while the app
- * is closed or in the background (Android 10 lets only the app on screen touch the clipboard). A
- * missed deadline is caught the next time the app comes back ([runIfDue]).
+ * Takes back a copy of something secret after a while, as far as Android lets an app: no clipboard
+ * expires by itself, so this is a timer in the app. It runs behind another app too, while Android
+ * keeps the app running; one that was held back (the phone asleep, the app frozen) runs late, when
+ * the app runs again. A copy whose app was killed before its time is not taken back by us.
  *
- * It only clears what it copied: if the clipboard holds something else by then, the user copied it
- * and keeps it.
+ * Android 10 shows the clipboard only to the app in front, and lets any app write it. So when the
+ * time is up and nothing can be read, it is cleared all the same: whatever was copied elsewhere
+ * since goes with it, as with a password manager. A text it can read that is not the one it copied
+ * is the user's, and kept.
  */
 class ClipboardTimer(
     private val clipboard: Clipboard,
@@ -34,7 +36,8 @@ class ClipboardTimer(
         val mine = copied ?: return
         if (now() < deadline) return
         copied = null
-        if (clipboard.text() == mine) clipboard.clear()
+        val held = clipboard.text()
+        if (held == null || held == mine) clipboard.clear()
     }
 
     /** The page asks for the clipboard to be blanked now (the user left a screen that showed a secret). */
