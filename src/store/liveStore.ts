@@ -191,7 +191,7 @@ import {
   type LenderStatus,
 } from '../services/satoriPool';
 import { fetchFeaturedPools } from '../services/featuredPools';
-import { pageFreezesInBackground } from '#platform-native';
+import { nativePhoneData, pageFreezesInBackground } from '#platform-native';
 
 // Module-level singleton — one service, one connection.
 const svc = new LiveWalletService();
@@ -4602,6 +4602,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (wallets.length === 0) {
       get().stopAutoRefresh();
       txSyncRun = null;
+      // Phone data's switch is in Settings, which no longer opens: left on, the phone would go on
+      // sending its location. The sending stops and the neuron's code goes, as the app password did.
+      await nativePhoneData?.forget().catch(() => undefined);
       set({
         phase: 'onboarding',
         // The service dropped the app-password record with the last wallet (an

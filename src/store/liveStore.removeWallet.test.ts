@@ -68,6 +68,13 @@ vi.mock('../services/chain/liveWallet', () => {
   return { LiveWalletService, BroadcastGatedError };
 });
 
+// The Android app's Phone data, to see what removing wallets does to it.
+const phone = vi.hoisted(() => ({ forget: vi.fn(async () => ({})) }));
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  nativePhoneData: phone,
+}));
+
 import { useLiveStore } from './liveStore';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import type { LiveTransaction } from '../services/chain/electrumProvider';
@@ -174,6 +181,31 @@ describe('liveStore.removeWallet — reclaims the removed wallet cache', () => {
     const keys = await storage.keys();
     expect(keys).toContain('liveWallets');
     expect(keys).toContain('addressBook');
+  });
+});
+
+describe("liveStore.removeWallet, the Android app's Phone data", () => {
+  beforeEach(() => phone.forget.mockClear());
+
+  it('stops and forgets the neuron with the last wallet: no screen is left to turn the sending off', async () => {
+    for (const id of ['w1', 'w2', 'w3']) await useLiveStore.getState().removeWallet(id);
+
+    expect(useLiveStore.getState().phase).toBe('onboarding');
+    expect(phone.forget).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves it running while a wallet is left', async () => {
+    await useLiveStore.getState().removeWallet('w1');
+    await useLiveStore.getState().removeWallet('w2');
+
+    expect(phone.forget).not.toHaveBeenCalled();
+  });
+
+  it('removes the last wallet all the same when the phone cannot forget', async () => {
+    phone.forget.mockRejectedValueOnce(new Error('could not remove the entry'));
+    for (const id of ['w1', 'w2', 'w3']) await useLiveStore.getState().removeWallet(id);
+
+    expect(useLiveStore.getState().phase).toBe('onboarding');
   });
 });
 
