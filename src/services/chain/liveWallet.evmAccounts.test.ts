@@ -265,6 +265,8 @@ describe('LiveWalletService: EVM accounts on one seed', () => {
     const after = await storedWallets();
     expect(after.map((w) => w.vault.version)).toEqual([2, 2, 1]);
     expect(after[1].vault).toEqual(after[0].vault);
+    // Asked again, nothing opens with no password: those on the app key already are not named.
+    expect(await svc.migratePasswordlessWallets()).toEqual({ migrated: [], kept: [] });
   }, 60_000);
 
   it('4e. one phrase imported twice: a copy already on the app password does not hold back the other', async () => {
