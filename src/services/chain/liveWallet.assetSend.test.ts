@@ -96,8 +96,8 @@ describe('sending an asset that has not moved since it was made', () => {
   });
 });
 
-// The server lists unconfirmed coin in answer to a query for any one asset, and,
-// by the same test on the name, NEWTHING when asked for NEWTHING!.
+// Asked for one asset, the server answers with the address's other unconfirmed
+// outputs too: coin, and other assets.
 describe('what else the server lists when asked for one asset', () => {
   it.each([
     ['unconfirmed coin', { tx_hash: 'd'.repeat(64), tx_pos: 0, height: 0, value: 20_000_000_000, asset: null }],

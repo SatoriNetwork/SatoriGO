@@ -5961,7 +5961,7 @@ export class LiveWalletService implements WalletEngine {
       const h160 = addressToHash160(k.address).hash;
       const assetUtxos = await electrumListUnspent(this.client, sh, name);
       for (const u of assetUtxos) {
-        // The server also lists unconfirmed coin here, and NAME's under a query for NAME!.
+        // The server adds every unconfirmed output here, coin and other assets included.
         if (u.asset !== undefined && u.asset !== name) continue;
         if (!Number.isSafeInteger(u.value)) {
           throw new Error(`Untrusted asset UTXO value is not a safe integer: ${String(u.value)}`);
