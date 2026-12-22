@@ -327,6 +327,7 @@ export default defineConfig({
     __EVM_ENABLED__: JSON.stringify(evmEnabled),
     __MONERO_ENABLED__: JSON.stringify(moneroEnabled),
     __NATIVE__: JSON.stringify(native),
+    __IOS__: JSON.stringify(target === 'ios'),
     // The version a native build shows (an extension reads its manifest instead,
     // see getAppVersion in src/services/constants.ts).
     __APP_VERSION__: JSON.stringify(pkgVersion),

@@ -335,6 +335,34 @@ function assertNoSwap(dist) {
   console.log(`  no swap in dist (checked ${new Set(addresses).size} router and quoter addresses, no swap screen)`);
 }
 
+/** What only the Android app has (Settings > Phone data, the move of Magic's keys, their plugins),
+ *  by words only its code carries. The Android build holds them all and every other build none: in
+ *  the iPhone app they would be dormant features, which Apple does not allow. */
+const ANDROID_ONLY_MARKERS = [
+  'Phone data',
+  'your location',
+  'live-phone-data',
+  'live-settings-row-phone',
+  'live-magic-import',
+  'PhoneData',
+  'MagicKeys',
+];
+
+function assertAndroidOnly(dist, android) {
+  const present = new Set();
+  for (const file of jsFiles(dist)) {
+    const text = readFileSync(file, 'utf8');
+    for (const marker of ANDROID_ONLY_MARKERS) if (text.includes(marker)) present.add(marker);
+  }
+  const wrong = ANDROID_ONLY_MARKERS.filter((m) => present.has(m) !== android);
+  if (wrong.length > 0) {
+    console.error(android ? 'MISSING from the Android build:' : 'Android-only code found in a build that must not carry it:');
+    for (const m of wrong) console.error(`  ${m}`);
+    process.exit(1);
+  }
+  console.log(`  Android-only features ${android ? 'present in' : 'absent from'} dist (checked ${ANDROID_ONLY_MARKERS.length} markers)`);
+}
+
 function assertNoEvmSymbols(dist) {
   const hits = [];
   for (const file of jsFiles(dist)) {
@@ -497,6 +525,7 @@ for (const target of targets) {
     if (manifestOut) assertNoMoneroCsp(manifestOut, path.join(root, 'platforms', target, 'manifest.json'));
   }
   if (NATIVE.includes(target)) assertNoSwap(dist);
+  assertAndroidOnly(dist, target === 'android');
   assertGatewayPrices(dist, manifestOut);
   writeBuildInfo(dist, target);
   console.log(

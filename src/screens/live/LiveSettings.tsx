@@ -161,8 +161,8 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
   // user goes looking for when something has gone wrong.
   recovery: 'Recovery',
   notifications: 'Notifications',
-  // The Android app only (`nativePhoneData`).
-  phone: 'Phone data',
+  // The Android app only (`nativePhoneData`). No other build carries its words (scripts/build.mjs).
+  phone: nativePhoneData ? 'Phone data' : '',
   // "Network & Explorer" and "Visible networks" both led with the same word for
   // unrelated jobs: one is which servers this wallet talks to, the other is
   // which chains appear in the switcher.
@@ -995,7 +995,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 } and the same recovery phrase restores this account again.`
               : removingLast
               ? `This is your LAST wallet. Removing it deletes its encrypted vault and returns you to onboarding. You will need its recovery phrase to restore access. ${
-                  phoneSetUp ? `${STOPS_AND_DELETES} and any points still waiting. ` : ''
+                  nativePhoneData && phoneSetUp ? `${STOPS_AND_DELETES} and any points still waiting. ` : ''
                 }This cannot be undone.`
               : 'This removes the wallet and its encrypted vault from this device. You will need its recovery phrase to restore access. This cannot be undone.'
           }
@@ -1087,7 +1087,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     // blocks in one flat column, which is why nothing could be grouped without
     // rewriting all of them, and why two rows could drift into near-identical
     // names without anyone seeing the pair.
-    const rootRows: Record<RootRowId, RootRow> = {
+    const rootRows: Record<RootRowId, RootRow | null> = {
       wallets: {
         testId: 'live-settings-row-wallets',
         icon: <Wallet size={17} />,
@@ -1165,7 +1165,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         desc: 'Alerts when funds arrive',
         onClick: () => setSection('notifications'),
       },
-      phone: {
+      phone: nativePhoneData && {
         testId: 'live-settings-row-phone',
         icon: <MapPin size={17} />,
         title: SECTION_TITLES.phone,
@@ -1273,7 +1273,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               <div className="section-label" style={groupIndex === 0 ? { marginTop: 0 } : undefined}>
                 {group.title}
               </div>
-              {ids.map((id) => sectionRow(rootRows[id]))}
+              {ids.map((id) => sectionRow(rootRows[id]!))}
             </div>
           );
         })}

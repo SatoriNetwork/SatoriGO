@@ -23,6 +23,8 @@ export default defineConfig({
     // Never a native app build in tests: what runs only in the iOS shell is
     // tested through src/platform's own seams, not through this flag.
     __NATIVE__: 'false',
+    // The platform layer's own tests say which phone by what they mock.
+    __IOS__: 'false',
     __APP_VERSION__: JSON.stringify('0.0.0-test'),
     // No provider key in tests: the registry's public endpoints are what the
     // fakes answer for; live checks that need a key read it from the env.

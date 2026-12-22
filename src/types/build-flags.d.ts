@@ -16,6 +16,10 @@ declare const __MONERO_ENABLED__: boolean;
  *  everything it guards (src/platform/) is dropped from an extension package. */
 declare const __NATIVE__: boolean;
 
+/** True only in the iPhone build (`--target=ios`): src/platform/native.ts leaves out what only
+ *  Android has. */
+declare const __IOS__: boolean;
+
 /** package.json's version, for builds with no extension manifest to read it
  *  from (see getAppVersion in src/services/constants.ts). */
 declare const __APP_VERSION__: string;

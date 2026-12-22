@@ -52,7 +52,8 @@ interface SecureVaultPlugin {
 
 const SecureVault = registerPlugin<SecureVaultPlugin>('SecureVault');
 
-const isAndroid = Capacitor.getPlatform() === 'android';
+// A literal false in the iPhone build, so that what only Android has is left out of it (scripts/build.mjs checks).
+const isAndroid = !__IOS__ && Capacitor.getPlatform() === 'android';
 
 /** iOS suspends the whole page in the background; Android keeps it running (liveStore.ts's poll). */
 export const pageFreezesInBackground = !isAndroid;
@@ -214,11 +215,11 @@ export const nativeLaunch: NativeLaunch = {
 };
 
 /** platforms/android/.../MagicKeysPlugin.kt: Magic's keys, for the Android app, which is an update of Magic. Nowhere else. */
-const MagicKeys = registerPlugin<{ read(): Promise<MagicKeysAnswer>; finish(): Promise<void> }>('MagicKeys');
+const MagicKeys = /* @__PURE__ */ registerPlugin<{ read(): Promise<MagicKeysAnswer>; finish(): Promise<void> }>('MagicKeys');
 export const nativeMagicKeys: NativeMagicKeys | null = isAndroid ? { read: () => MagicKeys.read(), finish: () => MagicKeys.finish() } : null;
 
 /** platforms/android/.../phonedata/PhoneDataPlugin.kt: the location, sent to the person's neuron. Android only. */
-const PhoneData = registerPlugin<{
+const PhoneData = /* @__PURE__ */ registerPlugin<{
   pair(options: { code: string }): Promise<PhoneDataStatus>;
   start(): Promise<PhoneDataStatus>;
   stop(): Promise<PhoneDataStatus>;
