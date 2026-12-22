@@ -107,8 +107,8 @@ public class MainActivity extends BridgeActivity {
 
     // Android 10 and newer say which app is the one in front. Recents opened over the app (and the
     // other half of a split screen, and a system prompt, as on the iPhone) does not pause it, so
-    // onPause and onResume are too late or never. Recents opened over a prompt says nothing at all. The fingerprint prompt is no other activity and
-    // leaves the wallet as it is.
+    // onPause and onResume are too late or never. Recents opened over a prompt says nothing at all.
+    // The fingerprint prompt is no other activity and leaves the wallet as it is.
     @Override
     public void onTopResumedActivityChanged(boolean isTop) {
         super.onTopResumedActivityChanged(isTop);
