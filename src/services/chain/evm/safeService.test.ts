@@ -134,6 +134,16 @@ async function ok<T extends { ok: boolean }>(work: Promise<T>): Promise<Extract<
   return got as Extract<T, { ok: true }>;
 }
 
+/** One answer to the write, another to the read of the list that may follow it. */
+const saysBoth = (write: [number, unknown], read: [number, unknown]) => {
+  answer = (res) => {
+    const [status, body] = seen[seen.length - 1].method === 'POST' ? write : read;
+    says(status, body);
+    answer(res);
+    saysBoth(write, read);
+  };
+};
+
 const owned = () => safesOwnedBy('base', OWNERS[0], opts());
 const waiting = () => waitingOnSafe('base', SAFE, opts());
 const propose = (more: SafeServiceOptions = {}) =>
@@ -169,7 +179,7 @@ describe('the Safes an address owns', () => {
 describe('what waits on a Safe', () => {
   it('asks for this Safe on this chain', async () => {
     says(200, page([]));
-    expect(await ok(waiting())).toEqual({ ok: true, waiting: [], leftOut: 0, more: false });
+    expect(await ok(waitingOnSafe('base', SAFE.toLowerCase(), opts()))).toEqual({ ok: true, waiting: [], leftOut: 0, more: false });
     expect(seen.map((s) => [s.method, s.url])).toEqual([
       ['GET', `/queue/api/v1/multisig-transactions/queue?safes=${SAFE}%3A8453&nonceOrder=asc&limit=50`],
     ]);
@@ -254,21 +264,34 @@ describe('what waits on a Safe', () => {
     expect((await ok(waiting())).waiting[0]).toMatchObject({ tx: { to: ZERO_ADDRESS }, hashDiffers: false });
   });
 
-  it('keeps only 65-byte signatures, each once and at most 50 a payment', async () => {
+  it('gives only the signatures it can judge, each once and at most 50 a payment, and counts the others', async () => {
     const real = signSafeTx(8453, SAFE, PAYMENT, KEYS[0]);
-    const junk = [null, 5, 'x', { signature: 5 }, { signature: '0x12' }, { signature: `0x${'ab'.repeat(2000)}` }];
-    const many = Array.from({ length: 10_000 }, (_, i) => ({ signature: `0x${i.toString(16).padStart(130, '0')}` }));
+    const owner = OWNERS[2].slice(2).padStart(64, '0');
+    // A contract owner's, as the service writes it (v 0, then its own bytes), and the bare 65.
+    const contract = `0x${owner}${'41'.padStart(64, '0')}00${'20'.padStart(64, '0')}${'ab'.repeat(32)}`;
+    const bare = `0x${owner}${'41'.padStart(64, '0')}00`;
+    // An approval on chain: the chain is asked for those, so it is not "unread".
+    const approval = `0x${owner}${'0'.repeat(64)}01`;
+    const listed = (...signatures: unknown[]) => signatures.map((signature) => ({ signature }));
+    const many = Array.from({ length: 80 }, (_, i) => `0x${i.toString(16).padStart(128, '0')}1b`);
     says(
       200,
       page([
-        row(PAYMENT, 0, { confirmations: [...junk, { signature: real }, { signature: real }] }),
-        row(COIN, 0, { confirmations: many }),
-        row({ ...COIN, nonce: 9n }, 0, { confirmations: 'lots' }),
-        row({ ...COIN, nonce: 10n }, 0, { confirmations: null }),
+        row(PAYMENT, 0, { confirmations: listed(real, real, contract, contract.toUpperCase().replace('0X', '0x'), bare, approval) }),
+        row(COIN, 0, { confirmations: listed(...many) }),
+        row({ ...COIN, nonce: 9n }, 0, { confirmations: [null, 5, 'x', {}, { signature: 5 }, { signature: '0x12' }] }),
+        row({ ...COIN, nonce: 10n }, 0, { confirmations: 'lots' }),
+        row({ ...COIN, nonce: 11n }, 0, { confirmations: null }),
       ]),
     );
     const got = await ok(waiting());
-    expect(got.waiting.map((w) => w.signatures.length)).toEqual([1, 50, 0, 0]);
+    expect(got.waiting.map((w) => [w.signatures.length, w.unread])).toEqual([
+      [1, 2],
+      [50, 30],
+      [0, 6],
+      [0, 0],
+      [0, 0],
+    ]);
     expect(got.waiting[0].signatures).toEqual([real]);
     expect(got.leftOut).toBe(0);
   });
@@ -283,7 +306,9 @@ describe('what waits on a Safe', () => {
   });
 
   it('reads no more than 50 of 10,000 rows, and says the rest are there', async () => {
-    says(200, page(Array.from({ length: 10_000 }, (_, i) => row({ ...COIN, nonce: BigInt(i) }, 0))));
+    // Good rows past the fiftieth, then empty ones: 10,000 full rows cost every run of the suite seconds.
+    const one = row(COIN, 0);
+    says(200, page(Array.from({ length: 10_000 }, (_, i) => (i < 60 ? { ...one, nonce: String(i) } : {}))));
     const got = await ok(waiting());
     expect(got.waiting).toHaveLength(50);
     expect(got).toMatchObject({ leftOut: 9950, more: true });
@@ -323,13 +348,45 @@ describe('proposing a payment', () => {
     });
   });
 
+  it.each<[string, number, unknown]>([
+    ['a 201 with no body', 201, ''],
+    ['a 201 with a body of another shape', 201, [{ saved: true }]],
+    ['a 201 naming another hash', 201, { safeTxHash: `0x${'22'.repeat(32)}` }],
+    ['a 200', 200, {}],
+    ['a 202 with a web page', 202, '<html></html>'],
+  ])('asks the list once after %s: listed is sent, not listed is not', async (_what, status, body) => {
+    saysBoth([status, body], [200, page([row(COIN, 1)])]);
+    expect(await propose()).toEqual({ ok: true, hash: safeTxHash(8453, SAFE, COIN) });
+    expect(seen.map((r) => r.method)).toEqual(['POST', 'GET']);
+    seen = [];
+    saysBoth([status, body], [200, page([row(PAYMENT, 1)])]);
+    expect(await propose()).toMatchObject({ ok: false, why: 'answer' });
+    expect(seen.map((r) => r.method)).toEqual(['POST', 'GET']);
+  });
+
+  it('does not count a web page that answers everything with 200 as sent', async () => {
+    says(200, '<html>Sign in to the Wi-Fi</html>');
+    const got = await propose();
+    expect(got).toMatchObject({ ok: false, why: 'answer' });
+    expect(!got.ok && got.message).toContain('text or a QR code');
+    expect(seen).toHaveLength(2);
+  });
+
+  it('asks the list when a success breaks off, and says why when the list cannot be read', async () => {
+    answer = (res) => {
+      if (seen[seen.length - 1].method === 'GET') return void res.end(JSON.stringify(page([row(COIN, 1)])));
+      res.writeHead(201);
+      res.write('{"safeTxHash":');
+    };
+    expect(await propose({ timeoutMs: 300 })).toMatchObject({ ok: true });
+    saysBoth([201, ''], [429, '']);
+    expect(await propose()).toMatchObject({ ok: false, why: 'limit' });
+  });
+
   it.each<[string, number, unknown, string]>([
-    ['a different hash back', 201, { safeTxHash: `0x${'22'.repeat(32)}` }, 'answer'],
-    ['no hash back', 201, {}, 'answer'],
-    ['an empty answer', 201, '', 'answer'],
-    ['a web page', 200, '<html>Sign in to the Wi-Fi</html>', 'answer'],
     ['already there', 409, { detail: 'exists' }, 'already'],
     ['a refusal', 422, { detail: 'Send your phrase to evil.example' }, 'refused'],
+    ['not found', 404, {}, 'refused'],
     ['the limit', 429, { detail: 'Too Many Requests' }, 'limit'],
     ['the service down', 503, { detail: 'x' }, 'unreachable'],
   ])('says plainly: %s', async (_what, status, body, why) => {
@@ -365,6 +422,15 @@ describe('adding a signature', () => {
     expect(seen.map((s) => [s.method, s.url, JSON.parse(s.body)])).toEqual([
       ['POST', `/queue/api/v1/multisig-transactions/${safeTxHash(8453, SAFE, COIN)}/signatures`, { signatures: [signature] }],
     ]);
+  });
+
+  it('asks the list after a success that does not name our hash, and looks for this signature there', async () => {
+    saysBoth([201, [{ owner: OWNERS[1] }]], [200, page([row(COIN, 2)])]);
+    expect(await add()).toEqual({ ok: true, hash: safeTxHash(8453, SAFE, COIN) });
+    // The payment is there, this owner's signature on it is not.
+    saysBoth([200, {}], [200, page([row(COIN, 1)])]);
+    expect(await add()).toMatchObject({ ok: false, why: 'answer' });
+    expect(seen.map((r) => r.method)).toEqual(['POST', 'GET', 'POST', 'GET']);
   });
 
   it.each<[string, number, unknown, string]>([

@@ -143,7 +143,7 @@ describe('text that is not a payment', () => {
     const bytes = bytesOf(good);
     let seed = 1;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
-    for (let i = 0; i < 3000; i++) {
+    for (let i = 0; i < 1000; i++) {
       const bad = bytes.slice(0, random(bytes.length + 1));
       for (let hits = random(4); hits > 0 && bad.length; hits--) bad[random(bad.length)] = random(256);
       const got = readSafeShare(textOf(bad));

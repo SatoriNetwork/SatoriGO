@@ -37,12 +37,16 @@ const MAX_TEXT = 200_000;
 
 const PREFIX = 'satori-safe:';
 
-/** Of values from anywhere, the 65-byte signatures, each once: what is worth judging. */
+/** 65 bytes over the hash (v 27/28) or the eth_sign way (31/32). */
+const JUDGEABLE = /^0x[0-9a-f]{128}(1b|1c|1f|20)$/i;
+
+/** Of values from anywhere, those verifiedSignatures can judge, each once. A
+ *  contract owner's is not one. */
 export function signatureCandidates(values: readonly unknown[]): string[] {
   const out = new Set<string>();
   for (const value of values) {
     if (out.size === MAX_SIGNATURES) break;
-    if (typeof value === 'string' && /^0x[0-9a-fA-F]{130}$/.test(value)) out.add(value.toLowerCase());
+    if (typeof value === 'string' && JUDGEABLE.test(value)) out.add(value.toLowerCase());
   }
   return [...out];
 }

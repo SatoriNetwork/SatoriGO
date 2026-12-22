@@ -97,6 +97,8 @@ async function ask(
   options: SafeServiceOptions,
 ): Promise<{ json: unknown } | { status: number } | { silent: true }> {
   const wanted = post === null ? 200 : 201;
+  // The service answered a write with a success: it may have it, whatever follows.
+  let taken = false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? TIMEOUT_MS);
   try {
@@ -111,6 +113,7 @@ async function ask(
       credentials: 'omit',
       cache: 'no-store',
     });
+    taken = post !== null && res.ok;
     if (res.status !== wanted) {
       void res.body?.cancel().catch(() => {});
       return { status: res.status };
@@ -122,7 +125,7 @@ async function ask(
       return { json: undefined };
     }
   } catch {
-    return { silent: true };
+    return taken ? { json: undefined } : { silent: true };
   } finally {
     clearTimeout(timer);
   }
@@ -206,7 +209,13 @@ function txOf(row: Record<string, unknown>): SafeTx | null {
 export interface SafeWaiting extends SafeProposal {
   /** The service named another hash for these fields. Ours is the one in `hash`. */
   hashDiffers: boolean;
+  /** How many signatures the service lists that cannot be read here, a contract
+   *  owner's for one: app.safe.global may count more than this wallet does. */
+  unread: number;
 }
+
+/** An owner's approval by a transaction of its own (v 1): read from the chain. */
+const APPROVAL = /^0x[0-9a-f]{128}01$/;
 
 /** What waits on a Safe, lowest nonce first. The chain says which nonce is next:
  *  a row below it is spent, whatever the service lists. */
@@ -221,7 +230,8 @@ export async function waitingOnSafe(
   const query = `safes=${address}%3A${chainId}&nonceOrder=asc&limit=${MAX_WAITING}`;
   const got = await rowsOf(`/queue/api/v1/multisig-transactions/queue?${query}`, MAX_WAITING, options);
   if ('why' in got) return failed(got.why, BY_TEXT);
-  const byHash = new Map<string, SafeWaiting>();
+  // `listed`: what the service shows as signatures of each, once however many rows.
+  const byHash = new Map<string, { tx: SafeTx; listed: Map<string, unknown>; hashDiffers: boolean }>();
   let leftOut = got.beyond;
   for (const raw of got.rows) {
     const row = record(raw);
@@ -232,16 +242,23 @@ export async function waitingOnSafe(
     }
     const hash = safeTxHash(chainId, address, tx);
     const theirs = row.safeTxHash;
-    const confirmations: unknown[] = Array.isArray(row.confirmations) ? row.confirmations : [];
-    const seen = byHash.get(hash);
-    byHash.set(hash, {
-      tx,
-      hash,
-      signatures: signatureCandidates([...(seen?.signatures ?? []), ...confirmations.map((c) => record(c)?.signature)]),
-      hashDiffers: !!seen?.hashDiffers || typeof theirs !== 'string' || theirs.toLowerCase() !== hash,
-    });
+    const payment = byHash.get(hash) ?? { tx, listed: new Map<string, unknown>(), hashDiffers: false };
+    byHash.set(hash, payment);
+    payment.hashDiffers ||= typeof theirs !== 'string' || theirs.toLowerCase() !== hash;
+    for (const confirmation of Array.isArray(row.confirmations) ? (row.confirmations as unknown[]) : []) {
+      const signature = record(confirmation)?.signature;
+      // What is not text cannot be told from another: each counts.
+      const key = typeof signature === 'string' ? signature.toLowerCase() : `?${payment.listed.size}`;
+      payment.listed.set(key, signature);
+    }
   }
-  return { ok: true, waiting: [...byHash.values()], leftOut, more: got.more };
+  const waiting = [...byHash].map(([hash, { tx, listed, hashDiffers }]) => {
+    const signatures = signatureCandidates([...listed.values()]);
+    const read = new Set(signatures);
+    const unread = [...listed.keys()].filter((key) => !read.has(key) && !APPROVAL.test(key)).length;
+    return { tx, hash, signatures, hashDiffers, unread };
+  });
+  return { ok: true, waiting, leftOut, more: got.more };
 }
 
 /** JSON with each bigint written as the whole number it is: the service takes
@@ -258,7 +275,7 @@ function signed(chainKey: string, safe: string, tx: SafeTx, signature: string) {
   if (chainId === null || !isAddress(safe) || !signatures.length) return null;
   const address = normalizeEvmAddress(safe);
   try {
-    return { chainId, address, signatures, hash: safeTxHash(chainId, address, tx) };
+    return { chainKey, chainId, address, signatures, hash: safeTxHash(chainId, address, tx) };
   } catch {
     return null;
   }
@@ -266,10 +283,34 @@ function signed(chainKey: string, safe: string, tx: SafeTx, signature: string) {
 
 type SafeSent = { ok: true; hash: string } | SafeServiceFailure;
 
-const namesAnother = (json: unknown, hash: string) => {
-  const theirs = record(json)?.safeTxHash;
-  return typeof theirs === 'string' && theirs.toLowerCase() !== hash;
-};
+/**
+ * One write. A 201 that names our hash has taken it. Any other success may have
+ * too (an answer that is not as Safe's schema says), so what waits on the Safe
+ * is asked, once: it is sent when what was sent is there, which is what the
+ * other owners see.
+ */
+async function write(
+  path: string,
+  fields: Record<string, string | number | bigint | string[]>,
+  to: { chainKey: string; address: string; hash: string },
+  there: (payment: SafeWaiting) => boolean,
+  /** What a "not found" answer means for this write. */
+  notFound: SafeServiceWhy,
+  options: SafeServiceOptions,
+): Promise<SafeSent> {
+  const sent: SafeSent = { ok: true, hash: to.hash };
+  const got = await ask(path, body(fields), options);
+  if ('silent' in got) return failed('unreachable', BY_TEXT);
+  if ('status' in got) {
+    if (got.status < 200 || got.status >= 300) return failed(got.status === 404 ? notFound : whyOf(got.status), BY_TEXT);
+  } else {
+    const theirs = record(got.json)?.safeTxHash;
+    if (typeof theirs === 'string' && theirs.toLowerCase() === to.hash) return sent;
+  }
+  const list = await waitingOnSafe(to.chainKey, to.address, options);
+  if (!list.ok) return list;
+  return list.waiting.some((p) => p.hash === to.hash && there(p)) ? sent : failed('answer', BY_TEXT);
+}
 
 /** Put a payment on the Safe's list, with the first owner's signature. */
 export async function proposeSafeTx(
@@ -282,12 +323,7 @@ export async function proposeSafeTx(
   const s = signed(chainKey, safe, tx, signature);
   if (!s) return failed('input', BY_TEXT);
   const fields = { safe: s.address, chainId: s.chainId, ...tx, signatures: s.signatures };
-  const got = await ask('/queue/api/v1/multisig-transactions', body(fields), options);
-  if ('silent' in got) return failed('unreachable', BY_TEXT);
-  if ('status' in got) return failed(whyOf(got.status), BY_TEXT);
-  // It answers with the payment it recorded: without our hash in it, it did not.
-  if (!record(got.json)?.safeTxHash || namesAnother(got.json, s.hash)) return failed('answer', BY_TEXT);
-  return { ok: true, hash: s.hash };
+  return write('/queue/api/v1/multisig-transactions', fields, s, () => true, 'refused', options);
 }
 
 /** Add an owner's signature to a payment already on the list. */
@@ -301,9 +337,5 @@ export async function addSafeSignature(
   const s = signed(chainKey, safe, tx, signature);
   if (!s) return failed('input', BY_TEXT);
   const path = `/queue/api/v1/multisig-transactions/${s.hash}/signatures`;
-  const got = await ask(path, body({ signatures: s.signatures }), options);
-  if ('silent' in got) return failed('unreachable', BY_TEXT);
-  if ('status' in got) return failed(got.status === 404 ? 'missing' : whyOf(got.status), BY_TEXT);
-  if (namesAnother(got.json, s.hash)) return failed('answer', BY_TEXT);
-  return { ok: true, hash: s.hash };
+  return write(path, { signatures: s.signatures }, s, (p) => p.signatures.includes(s.signatures[0]), 'missing', options);
 }
