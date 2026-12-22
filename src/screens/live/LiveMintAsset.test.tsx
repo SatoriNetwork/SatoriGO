@@ -191,6 +191,21 @@ describe('as a name is typed', () => {
     expect(screen.getByRole('alert').textContent).toBe('The most there can be is 21,000,000,000');
     expect(reviewButton().disabled).toBe(true);
   });
+
+  it('says the way out when an amount has more digits after the point than the decimal places chosen', async () => {
+    openForm();
+    type('live-mint-amount', '1.5');
+    expect(screen.getByRole('alert').textContent).toBe('Enter a whole number, or add decimal places below.');
+    fireEvent.click(screen.getByTestId('live-mint-units-more'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    type('live-mint-amount', '1.55');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Too many digits after the point: add decimal places below, or enter at most 1.',
+    );
+    for (let places = 1; places < 8; places++) fireEvent.click(screen.getByTestId('live-mint-units-more'));
+    type('live-mint-amount', '1.123456789');
+    expect(screen.getByRole('alert').textContent).toBe('An asset has at most 8 digits after the point.');
+  });
 });
 
 describe('an IPFS text', () => {

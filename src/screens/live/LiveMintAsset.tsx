@@ -28,6 +28,16 @@ const NEW_ASSET_BURN = evr(EVRMORE_ISSUE.burn.root.sats);
 
 /** The amount typed, in the chain's units; or what is wrong with it. */
 function readAmount(text: string, units: number): { sats: bigint } | { problem: string } {
+  // More digits after the point than the places chosen: the way out is the row under the field.
+  const places = /^\d*\.(\d+)$/.exec(text.trim())?.[1].length ?? 0;
+  if (places > units) {
+    return {
+      problem:
+        units === 0 ? 'Enter a whole number, or add decimal places below.'
+        : units === 8 ? 'An asset has at most 8 digits after the point.'
+        : `Too many digits after the point: add decimal places below, or enter at most ${units}.`,
+    };
+  }
   try {
     const sats = parseAmount(text, units) * 10n ** BigInt(8 - units);
     const problem = amountProblem(sats, units);
