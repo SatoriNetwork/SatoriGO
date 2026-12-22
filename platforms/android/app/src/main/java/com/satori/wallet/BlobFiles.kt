@@ -1,6 +1,7 @@
 package com.satori.wallet
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 
 /**
@@ -8,7 +9,10 @@ import java.io.IOException
  * what it keeps here, [BiometricVault] wraps it; this holds only what the disk needs: a name that
  * cannot reach outside the folder, and a write that leaves the old value or the new, never half.
  */
-class BlobFiles(private val folder: File) {
+class BlobFiles(
+    private val folder: File,
+    private val toDisk: (FileOutputStream) -> Unit = { it.fd.sync() },
+) {
     /** Null only when nothing is stored under [name]; a file that cannot be read throws. */
     fun read(name: String): ByteArray? {
         val file = fileOf(name)
@@ -17,12 +21,15 @@ class BlobFiles(private val folder: File) {
 
     fun has(name: String): Boolean = fileOf(name).exists()
 
-    /** Written beside the entry and renamed over it. */
+    /** Written beside the entry, forced to the disk ([toDisk]) and renamed over it. */
     fun write(name: String, bytes: ByteArray) {
         folder.mkdirs()
         val target = fileOf(name)
         val temp = File(folder, target.name + TEMP)
-        temp.writeBytes(bytes)
+        FileOutputStream(temp).use {
+            it.write(bytes)
+            toDisk(it)
+        }
         if (!temp.renameTo(target)) {
             temp.delete()
             throw IOException("could not store the entry")

@@ -38,6 +38,23 @@ class VaultFilesTest {
         assertEquals(listOf("vault"), v.keys())
     }
 
+    // A rename can reach the disk before the bytes it names: after a power cut the
+    // one file that holds every wallet would be there, and empty.
+    @Test
+    fun theNewBytesAreOnTheDiskBeforeTheyReplaceTheOld() {
+        val folder = File(tmp.root, "blobs")
+        BlobFiles(folder).write("vault", "old".toByteArray())
+        val synced = mutableListOf<String>()
+        val blobs = BlobFiles(folder) {
+            val temp = folder.listFiles()!!.single { it.name.endsWith(".tmp") }
+            synced += "${temp.readText()} while the entry is ${String(BlobFiles(folder).read("vault")!!)}"
+        }
+
+        blobs.write("vault", "new".toByteArray())
+
+        assertEquals(listOf("new while the entry is old"), synced)
+    }
+
     @Test
     fun aRemovedValueReadsAsNullAndRemovingAMissingOneIsFine() {
         val v = vault()
