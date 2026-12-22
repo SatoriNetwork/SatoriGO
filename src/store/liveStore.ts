@@ -995,8 +995,8 @@ const NOTIF_DISMISSED_KEY = 'notif.dismissed.v1';
 
 /** Per-wallet pin/hide lists: each wallet curates its OWN tokens, so adding or
  *  removing an asset in one wallet never affects another. Keyed by wallet id. */
-const pinnedKey = (walletId: string) => `pinnedAssets:${walletId}`;
-const hiddenKey = (walletId: string) => `hiddenAssets:${walletId}`;
+export const pinnedKey = (walletId: string) => `pinnedAssets:${walletId}`;
+export const hiddenKey = (walletId: string) => `hiddenAssets:${walletId}`;
 
 /** The user's manual row order, per wallet AND per chain. The chain is in the
  *  key because the ASSET SET is per chain: one EVM account holds a different

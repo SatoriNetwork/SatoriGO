@@ -1,0 +1,191 @@
+// The open app's side of the alerts: it tells the shell what to watch and what
+// it has shown the person. Not part of the folder's index: the page with no
+// screen loads that, and must not get the store.
+
+import { nativeAlerts } from '#platform-native';
+import { ElectrumWalletDataProvider } from '../chain/electrumProvider';
+import type { WalletEntry } from '../chain/liveWallet';
+import { electrumServersStorageKey } from '../chain/network';
+import { getStorage } from '../storage';
+import { evmChainKeyOf } from '../../store/evmChains';
+import { activeEvmChain, hiddenKey, liveService, pinnedKey, useLiveStore, walletEvmTokens } from '../../store/liveStore';
+import type { Shown } from './rule';
+import { buildWatch, type Watch, type WatchSources } from './watch';
+
+type State = ReturnType<typeof useLiveStore.getState>;
+
+/** What of Home is in front: its tab, or null on any other screen. */
+export type InFront = 'assets' | 'network' | 'activity' | null;
+
+const list = async (key: string): Promise<string[]> => {
+  const v = await getStorage().get<unknown>(key);
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+};
+
+async function sources(s: State, kept: string | null): Promise<WatchSources> {
+  const record = await getStorage().get<{ wallets?: WalletEntry[] }>('liveWallets');
+  const wallets = Array.isArray(record?.wallets) ? record.wallets : [];
+  const hiddenChains = new Set(s.hiddenChains.map(evmChainKeyOf));
+  const evmChains = s.evm.chains.map((c) => c.key).filter((key) => !hiddenChains.has(key));
+  const src: WatchSources = { wallets, hideBalances: s.hideBalances, evmChains, servers: {}, pinned: {}, hidden: {}, evmTokens: {} };
+
+  // Every address of the open wallet. The store names a wallet and lists
+  // addresses in two steps, so a list counts only when it begins with that
+  // wallet's own first address.
+  const open = wallets.find((w) => w.id === s.activeWalletId);
+  if (open?.address && s.addresses[0]?.address === open.address) {
+    const addresses = s.addresses.map((a) => a.address);
+    const provider = liveService().getProvider();
+    const rewardScripthashes = provider instanceof ElectrumWalletDataProvider ? addresses.flatMap((a) => provider.extraScripthashes(a)) : [];
+    src.opened = { [open.id]: { addresses, rewardScripthashes } };
+  }
+
+  // The rest as it is stored, each list under its own wallet or chain.
+  await Promise.all(
+    wallets.map(async (w) => {
+      const family = w.family ?? 'utxo';
+      src.pinned![w.id] = await list(pinnedKey(w.id));
+      src.hidden![w.id] = await list(hiddenKey(w.id));
+      if (family === 'utxo' && !src.servers![w.network]) {
+        src.servers![w.network] = [];
+        src.servers![w.network] = await list(electrumServersStorageKey(w.network));
+      }
+      if (family === 'evm') {
+        const tokens = await Promise.all(evmChains.map(async (key) => [key, { tracked: await walletEvmTokens(w.id, key), discovered: [] }] as const));
+        src.evmTokens![w.id] = Object.fromEntries(tokens);
+      }
+    }),
+  );
+
+  try {
+    if (kept) src.previous = JSON.parse(kept) as Watch;
+  } catch {
+    // Not a watch: nothing is kept of it.
+  }
+  return src;
+}
+
+let writing: Promise<void> | null = null;
+let again = false;
+
+async function write(): Promise<void> {
+  try {
+    while (again && nativeAlerts) {
+      again = false;
+      const kept = await nativeAlerts.watching();
+      const watch = buildWatch(await sources(useLiveStore.getState(), kept));
+      const json = JSON.stringify(watch);
+      if (json !== kept) await nativeAlerts.watch(json, watch.accounts.map((a) => a.key));
+    }
+  } catch {
+    // The shell or the storage gave no answer: the next change writes it.
+  }
+}
+
+/** Writes what the check is to look at, where it differs from what the shell
+ *  keeps. One at a time: a call that comes while one is being written has it
+ *  written once more after. */
+export function writeWatch(): Promise<void> {
+  again = true;
+  writing ??= write().finally(() => {
+    writing = null;
+  });
+  return writing;
+}
+
+/** Payments noted of one account. */
+const SHOWN_MAX = 200;
+
+const sameSymbol = (a: string | undefined, b: string) => a?.toUpperCase() === b.toUpperCase();
+
+/** What is in front of the person of the open wallet, and the account it is of. */
+function shownNow(s: State, front: InFront): { key: string; shown: Shown } | null {
+  if (s.phase !== 'ready' || s.syncing === 'switching') return null;
+  // Android keeps the page running behind other apps.
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return null;
+  const wallet = s.wallets.find((w) => w.id === s.activeWalletId);
+  if (!wallet) return null;
+  // Balances are on the Assets tab, and are dots while hidden. The list of
+  // payments is on Activity; a payment not listed in front was still seen in
+  // a balance that is.
+  const balances = front === 'assets' && !s.hideBalances;
+  const payments = front === 'activity' || balances;
+  const family = wallet.family ?? 'utxo';
+
+  if (family === 'utxo' || family === 'zcash' || family === 'neb') {
+    if (!payments) return null;
+    const height = (t: State['txs'][number]) => (t.status === 'pending' || !t.blockHeight ? Number.MAX_SAFE_INTEGER : t.blockHeight);
+    const rows = s.txs.filter((t) => t.direction === 'in').sort((a, b) => height(b) - height(a));
+    const txids = [...new Set(rows.map((t) => t.txid))].slice(0, SHOWN_MAX);
+    return txids.length ? { key: `${wallet.id}:${wallet.network}`, shown: { txids } } : null;
+  }
+
+  // Balances count only as a live answer: until the first one after a wallet
+  // or chain is opened, the screen shows a copy kept from before.
+  if (!balances || s.offline || s.lastSyncAt === null || s.network?.state !== 'connected' || !(s.network.blockHeight > 0)) return null;
+  if (family === 'evm') {
+    const chain = activeEvmChain(s);
+    if (!chain) return null;
+    // A row is named by its symbol and the check knows a token by its
+    // contract: a symbol counts only when one contract of the wallet has it.
+    const tokens = new Map(
+      [...chain.defaultTokens, ...s.evmTokens.tracked, ...s.evmTokens.discovered.filter((t) => t.trusted === true)].map((t) => [t.address.toLowerCase(), t.symbol]),
+    );
+    const shown: Shown = { block: s.network.blockHeight, balances: [] };
+    for (const row of s.assets) {
+      const contracts = [...tokens].filter(([, symbol]) => sameSymbol(symbol, row.name)).map(([address]) => address);
+      if (row.isNative) shown.balances!.push({ asset: '', base: row.amountBase.toString() });
+      else if (contracts.length === 1) shown.balances!.push({ asset: contracts[0], base: row.amountBase.toString() });
+    }
+    return shown.balances!.length ? { key: `${wallet.id}:${chain.key}`, shown } : null;
+  }
+  if (family === 'substrate') {
+    const account = s.tao.account;
+    if (!account || !(account.finalizedNumber > 0)) return null;
+    // Free and reserved, as the check counts it.
+    const base = account.info ? account.info.free + account.info.reserved : 0n;
+    return { key: `${wallet.id}:${wallet.network}`, shown: { block: account.finalizedNumber, balances: [{ asset: '', base: base.toString() }] } };
+  }
+  // Monero is not watched.
+  return null;
+}
+
+let front: InFront = null;
+let look = () => {};
+
+/** LiveApp says which screen is in front. */
+export function inFront(screen: InFront): void {
+  front = screen;
+  look();
+}
+
+const WATCHED = ['wallets', 'activeWalletId', 'addresses', 'phase', 'hideBalances', 'hiddenChains', 'evm', 'electrumServers', 'pinnedAssets', 'hiddenAssets', 'evmTokens'] as const;
+const SHOWN = ['phase', 'syncing', 'wallets', 'activeWalletId', 'txs', 'assets', 'network', 'lastSyncAt', 'offline', 'tao', 'hideBalances', 'evm', 'evmTokens'] as const;
+
+/** Joins the open app to the check for as long as LiveApp is there: the watch
+ *  is written when what it is built from changes, and what the person is shown
+ *  of the open wallet is noted, each account's only when it differs from the
+ *  last one written. */
+export function joinAlerts(): () => void {
+  const alerts = nativeAlerts;
+  if (!alerts) return () => {};
+  const written = new Map<string, string>();
+  look = () => {
+    const now = shownNow(useLiveStore.getState(), front);
+    if (!now) return;
+    const json = JSON.stringify(now.shown);
+    if (written.get(now.key) === json) return;
+    written.set(now.key, json);
+    alerts.shown(now.key, json).catch(() => written.delete(now.key));
+  };
+  void writeWatch();
+  look();
+  const leave = useLiveStore.subscribe((s, prev) => {
+    if (WATCHED.some((k) => s[k] !== prev[k])) void writeWatch();
+    if (SHOWN.some((k) => s[k] !== prev[k])) look();
+  });
+  return () => {
+    leave();
+    look = () => {};
+  };
+}

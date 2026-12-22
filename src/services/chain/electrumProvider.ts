@@ -399,7 +399,7 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
 
   /** The scripthashes that belong to an address BESIDES its own. Empty on
    *  every chain that does not pay rewards to a bare pubkey. */
-  private extraScripthashes(address: string): string[] {
+  extraScripthashes(address: string): string[] {
     if (this.net.coinbaseToPubkey !== true) return [];
     const sh = this.p2pkByAddress.get(address);
     return sh ? [sh] : [];
