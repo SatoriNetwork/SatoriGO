@@ -7,8 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { encodeApprove, encodeTransfer } from './erc20';
 import {
+  SAFE_NEW,
+  ZERO_ADDRESS,
   approvedSignature,
   describeSafeTx,
+  isSafeFallbackHandler,
+  safeVersionOfSingleton,
   encodeCreateProxyWithNonce,
   encodeExecTransaction,
   encodeSetup,
@@ -120,7 +124,8 @@ describe('signatures', () => {
 
 describe('calldata', () => {
   it('matches the contract ABI', () => {
-    expect(hex(encodeSetup([O1, O2, O3], 2, '0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4'))).toBe(SETUP);
+    // Built from SAFE_NEW, so an address changed there does not go unseen.
+    expect(hex(encodeSetup([O1, O2, O3], 2, SAFE_NEW.fallbackHandler))).toBe(SETUP);
     expect(
       hex(
         encodeExecTransaction(
@@ -129,9 +134,23 @@ describe('calldata', () => {
         ),
       ),
     ).toBe(EXEC);
-    expect(hex(encodeCreateProxyWithNonce('0xEdd160fEBBD92E350D4D398fb636302fccd67C7e', hexToBytes('0102'), 111n))).toBe(
-      CREATE,
-    );
+    expect(hex(encodeCreateProxyWithNonce(SAFE_NEW.singletonL2, hexToBytes('0102'), 111n))).toBe(CREATE);
+  });
+});
+
+describe("Safe's own contracts", () => {
+  it('are what a new Safe is made of', () => {
+    expect(safeVersionOfSingleton(SAFE_NEW.singletonL1)).toBe(SAFE_NEW.version);
+    expect(safeVersionOfSingleton(SAFE_NEW.singletonL2)).toBe(SAFE_NEW.version);
+    expect(isSafeFallbackHandler(SAFE_NEW.fallbackHandler)).toBe(true);
+  });
+
+  it('are told from any other', () => {
+    expect(safeVersionOfSingleton(USDC)).toBe(null);
+    expect(safeVersionOfSingleton(ZERO_ADDRESS)).toBe(null);
+    expect(isSafeFallbackHandler(USDC)).toBe(false);
+    // No handler at all answers nothing on the Safe's behalf.
+    expect(isSafeFallbackHandler(ZERO_ADDRESS)).toBe(true);
   });
 });
 
@@ -148,6 +167,8 @@ describe('what a waiting transaction does', () => {
   it('knows a rejection: nothing, to itself', () => {
     expect(safeRejection(SAFE, 4n)).toEqual({ ...PLAIN, to: SAFE, value: 0n, nonce: 4n });
     expect(d({ to: SAFE })).toEqual({ kind: 'cancel' });
+    // Coin sent to itself is a payment, not a rejection.
+    expect(d({ to: SAFE, value: 5n })).toEqual({ kind: 'coin', to: SAFE, amount: 5n });
   });
 
   it('will not call a delegatecall signable, whatever it says it is', () => {
