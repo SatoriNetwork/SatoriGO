@@ -30,21 +30,22 @@ async function hasHistory(rpc: ZcashRpc, address: string, tip: number): Promise<
 
 /**
  * The highest used index of one chain, -1 when none is; no address at or past
- * `max` is looked at. `failed` means a call did not answer, and `used` is then
- * a lower bound.
+ * `max` is looked at. `endedOnGapLimit` is true only when `gap` empty addresses
+ * were seen above it; a walk that stopped at `max` first has a lower bound.
+ * `failed` means a call did not answer, and `used` is then a lower bound too.
  */
 export async function zcashHighestUsed(
   rpc: ZcashRpc,
   addressAt: (index: number) => string,
   opts: { gap: number; max: number; onAddress?: () => void },
-): Promise<{ used: number; failed: boolean }> {
+): Promise<{ used: number; failed: boolean; endedOnGapLimit: boolean }> {
   let used = -1;
   let seen = 0;
   try {
     const tip = (await rpc.info()).height;
     for (;;) {
       const end = Math.min(used + 1 + opts.gap, opts.max);
-      if (end <= seen) return { used, failed: false };
+      if (end <= seen) return { used, failed: false, endedOnGapLimit: seen - (used + 1) >= opts.gap };
       const batch = Array.from({ length: end - seen }, (_, i) => addressAt(seen + i));
       const funded = new Set((await rpc.utxos(batch)).utxos.map((u) => u.address));
       for (let i = batch.length - 1; i >= 0; i--) {
@@ -57,6 +58,6 @@ export async function zcashHighestUsed(
       seen = end;
     }
   } catch {
-    return { used, failed: true };
+    return { used, failed: true, endedOnGapLimit: false };
   }
 }

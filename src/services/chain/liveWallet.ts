@@ -5528,7 +5528,9 @@ export class LiveWalletService implements WalletEngine {
         },
       });
     const receive = await walk(0);
-    const change = receive.used >= 0 && !receive.failed ? await walk(1) : { used: -1, failed: false };
+    // A change chain not looked at, because the receive one is empty, has ended.
+    const change =
+      receive.used >= 0 && !receive.failed ? await walk(1) : { used: -1, failed: false, endedOnGapLimit: true };
     const failed = receive.failed || change.failed;
     const after: AddressCounts = {
       receive: Math.max(before.receive, receive.used + 1),
@@ -5566,7 +5568,7 @@ export class LiveWalletService implements WalletEngine {
       changeScanned: 0,
       ...NOTHING_ADDED,
       failedReads: failed ? 1 : 0,
-      complete: !failed && open && receive.used + 1 < MAX_RECEIVE_ADDRESSES,
+      complete: !failed && open && receive.endedOnGapLimit && change.endedOnGapLimit,
     };
   }
 

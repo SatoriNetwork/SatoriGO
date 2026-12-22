@@ -36,7 +36,7 @@ const walk = (rpc: ZcashRpc, max = 500) => zcashHighestUsed(rpc, addressAt, { ga
 describe('zcashHighestUsed', () => {
   it('an unused chain: 20 addresses, every span from the floor to the tip, one utxos call', async () => {
     const { rpc, calls } = gateway();
-    expect(await walk(rpc)).toEqual({ used: -1, failed: false });
+    expect(await walk(rpc)).toEqual({ used: -1, failed: false, endedOnGapLimit: true });
     expect(calls.filter((c) => c.op === 'utxos')).toHaveLength(1);
     expect(calls.filter((c) => c.op === 'txs')).toHaveLength(20 * 4);
     const spans = calls.filter((c) => c.address === addressAt(0)).map((c) => c.span!);
@@ -66,6 +66,6 @@ describe('zcashHighestUsed', () => {
 
   it('retries one failed read, and says when the gateway does not answer', async () => {
     expect((await walk(gateway({ history: [0], fail: 1 }).rpc)).failed).toBe(false);
-    expect(await walk(gateway({ coins: [5], fail: 1000 }).rpc)).toEqual({ used: -1, failed: true });
+    expect(await walk(gateway({ coins: [5], fail: 1000 }).rpc)).toEqual({ used: -1, failed: true, endedOnGapLimit: false });
   });
 });

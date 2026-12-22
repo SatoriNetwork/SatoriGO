@@ -255,6 +255,25 @@ describe('LiveWalletService: Zcash', () => {
     expect((await rawWallets()).find((w) => w.id === summary.id)!.zcashWatch).toEqual(full);
   });
 
+  it('a Zcash scan that stopped at the last address it may look at is not complete, on either chain', async () => {
+    await svc.addZcashAccount(svc.activeWalletId()!);
+    const keys = await zcashKeysFromBip39(VECTOR_MNEMONIC);
+    // A coin on every 20th address up to `last`, so the walk gets that far.
+    const upTo = (change: 0 | 1, last: number) =>
+      [...Array.from({ length: Math.floor((last + 1) / 20) }, (_, i) => 20 * i + 19), last].map((i) =>
+        zcashAddressAt(keys, change, i),
+      );
+    const scan = async (funded: string[]) =>
+      (await svc.discoverUsedAddresses({ zcash: gateway(funded).rpc })).complete;
+
+    // The receive chain ends by the rule, the change chain at the limit.
+    expect(await scan([...upTo(0, 19), ...upTo(1, 499)])).toBe(false);
+    // Used up to 490, so only 9 empty ones were seen above it.
+    expect(await scan(upTo(0, 490))).toBe(false);
+    // 20 empty ones above 479, the last of them the last address it may look at.
+    expect(await scan(upTo(0, 479))).toBe(true);
+  }, 120_000);
+
   it('a gateway that does not answer, or a lock mid-scan, leaves the Zcash scan owed', async () => {
     await svc.addZcashAccount(svc.activeWalletId()!);
     const silent = gateway([], () => {
