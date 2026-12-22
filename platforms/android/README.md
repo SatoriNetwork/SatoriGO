@@ -7,6 +7,10 @@ save dialog), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlu
 in once), `MagicRecordsPlugin` (its channels and multisigs, read back), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
 location, below), `PhoneHttpPlugin` (the app's own requests, below), `MainActivity`. Kotlin tests run on the JVM.
 
+Capacitor writes nothing to the phone's log, in a debug build either (`loggingBehavior: 'none'` in
+`capacitor.config.ts`): it would write every plugin call whole. The page's console is therefore not in
+logcat; read it in `chrome://inspect`.
+
 ## Ids
 
 | build | application id | name | signed with |

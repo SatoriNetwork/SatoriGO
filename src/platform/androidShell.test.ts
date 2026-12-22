@@ -141,6 +141,16 @@ describe('Cookies on Android', () => {
   });
 });
 
+// In a debug build Capacitor writes each plugin call whole into the phone's log, and the page's
+// console with it: what is handed to the vault, a request with its token and its body, the answer.
+describe("The phone's log on Android", () => {
+  it('is given nothing by Capacitor, in a debug build either', async () => {
+    vi.stubEnv('SATORI_TARGET', 'android');
+    const { default: config } = await import('../../capacitor.config');
+    expect(config.android?.loggingBehavior).toBe('none');
+  });
+});
+
 describe("The app's own requests on Android", () => {
   it('leave by a plugin of its own, started with the app', () => {
     expect(activity).toContain('registerPlugin(PhoneHttpPlugin.class);');

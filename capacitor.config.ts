@@ -31,6 +31,10 @@ const config: CapacitorConfig = {
     path: 'platforms/android',
     // The wallet's dark canvas, so no white flash shows before first paint.
     backgroundColor: '#0d0d0d',
+    // A debug build would otherwise write every plugin call whole into the phone's log, and the
+    // page's console with it: the password kept for the fingerprint, a request with its token and
+    // body, the answer. chrome://inspect still shows the console.
+    loggingBehavior: 'none',
   },
   ios: {
     // The Xcode project sits with the other per-target files.
