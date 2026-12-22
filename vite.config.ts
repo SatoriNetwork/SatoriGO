@@ -153,13 +153,14 @@ function moneroGuard(): Plugin {
   };
 }
 
-/** The modules that ARE the swap feature. A native app build gets each one's
- *  `.off` sibling instead (same exports, no behaviour), so the app carries no
- *  swap screen, no router address and no swap encoder. Apple reads a token swap
- *  as an exchange service and allows no dormant features, so the first
- *  version of the app leaves it out of the binary; scripts/build.mjs greps the result.
+/** The modules that ARE the swap feature. The iPhone app's build gets each one's
+ *  `.off` sibling instead (same exports, no behaviour), so it carries no swap
+ *  screen, no router address and no swap encoder. Apple reads a token swap as an
+ *  exchange service and allows no dormant features, so the iPhone app leaves it
+ *  out of the binary. Every other build, the Android app included, carries it
+ *  whole; scripts/build.mjs greps the output both ways.
  *  Done at resolve time so the shared code keeps its plain imports and the
- *  extension builds are not touched at all. */
+ *  other builds are not touched at all. */
 const SWAP_MODULES = [
   'src/store/evmSwap.ts',
   'src/services/chain/evm/uniswapV3.ts',
@@ -172,7 +173,7 @@ function swapOff(): Plugin {
     name: 'satori-swap-off',
     enforce: 'pre',
     async resolveId(source, importer, options) {
-      if (!native || !importer) return null;
+      if (target !== 'ios' || !importer) return null;
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
       if (!resolved || !SWAP_MODULES.includes(resolved.id)) return resolved;
       return resolved.id.replace(/\.(tsx?)$/, '.off.$1');

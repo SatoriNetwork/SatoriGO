@@ -310,29 +310,28 @@ function assertNoDevKey(dist, secretsPath) {
   }
 }
 
-/** A native app build carries no swap (see swapOff() in vite.config.ts). The
- *  proof: no router or quoter address of any pinned deployment, read from the
- *  source so a new chain is covered without touching this, and no swap screen. */
-function assertNoSwap(dist) {
+/** Whether the build holds the swap (see swapOff() in vite.config.ts): the Android app holds all of
+ *  it, the iPhone app none. Looked for by the router and quoter address of every pinned deployment,
+ *  read from the source so a new chain is covered without touching this, and by words of the swap
+ *  screen, the bar on Home and the store. */
+function assertSwap(dist, wanted) {
   const source = readFileSync(path.join(root, 'src', 'services', 'chain', 'evm', 'uniswapV3.ts'), 'utf8');
   const addresses = [...source.matchAll(/(?:swapRouter02|quoterV2):\s*'0x([0-9a-fA-F]{40})'/g)].map((m) => m[1].toLowerCase());
   if (addresses.length === 0) {
-    console.error('assertNoSwap: found no router address in uniswapV3.ts, so the check would prove nothing.');
+    console.error('assertSwap: found no router address in uniswapV3.ts, so the check would prove nothing.');
     process.exit(1);
   }
-  const hits = [];
-  for (const file of jsFiles(dist)) {
-    const text = readFileSync(file, 'utf8');
-    const lower = text.toLowerCase();
-    for (const a of new Set(addresses)) if (lower.includes(a)) hits.push(`${path.relative(root, file)}: 0x${a}`);
-    if (text.includes('live-swap-')) hits.push(`${path.relative(root, file)}: the swap screen`);
-  }
-  if (hits.length > 0) {
-    console.error('Swap code found in a build that must not carry it:');
-    for (const h of hits) console.error(`  ${h}`);
+  const markers = [...new Set(addresses), 'live-swap-', 'live-swap-review', 'live-swap-status', 'uniswap has no route'];
+  const text = jsFiles(dist)
+    .map((file) => readFileSync(file, 'utf8').toLowerCase())
+    .join('\n');
+  const wrong = markers.filter((m) => text.includes(m) !== wanted);
+  if (wrong.length > 0) {
+    console.error(wanted ? 'Swap MISSING from a build that must carry it:' : 'Swap code found in a build that must not carry it:');
+    for (const m of wrong) console.error(`  ${m}`);
     process.exit(1);
   }
-  console.log(`  no swap in dist (checked ${new Set(addresses).size} router and quoter addresses, no swap screen)`);
+  console.log(`  swap ${wanted ? 'present in' : 'absent from'} dist (checked ${markers.length} markers, the router and quoter addresses among them)`);
 }
 
 /** What only the Android app has (Settings > Phone data, the move of Magic's keys, their plugins),
@@ -524,7 +523,8 @@ for (const target of targets) {
     assertNoMoneroSymbols(dist);
     if (manifestOut) assertNoMoneroCsp(manifestOut, path.join(root, 'platforms', target, 'manifest.json'));
   }
-  if (NATIVE.includes(target)) assertNoSwap(dist);
+  // An Android build without --evm has the screens and no chain to swap on: nothing to look for.
+  if (target === 'ios' || (target === 'android' && evm)) assertSwap(dist, target !== 'ios');
   assertAndroidOnly(dist, target === 'android');
   assertGatewayPrices(dist, manifestOut);
   writeBuildInfo(dist, target);

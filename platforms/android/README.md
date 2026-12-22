@@ -55,6 +55,9 @@ listed there). The dev server forgets the wallet on a reload, so change the stat
   (`https://localhost`), so the app reaches it through the phone's own HTTP (`src/platform/nativeFetch.ts`).
   The Monero engine's worker still goes through the web view and is refused until the gateway
   lists `https://localhost`.
+- The token swap (Base, Ethereum, BNB Chain, Avalanche) is in the Android app, the same code as the
+  extension's, and left out of the iPhone app, which Apple allows no exchange (`swapOff()` in
+  `vite.config.ts`). Its requests all go to the gateway, so they leave through the phone's own HTTP.
 - Cloud backup is off (`allowBackup="false"`, `res/xml/data_extraction_rules.xml`).
 - Magic's keys (`MagicKeys`, `MagicSecrets`, `MagicPrefs`; screen `LiveMagicImport`). The release is
   an update of Magic, so Magic's files and lock key are its own. They are read and never written;
