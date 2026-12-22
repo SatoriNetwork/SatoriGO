@@ -1,0 +1,228 @@
+// What is new in one account: the state kept for it and a new reading in, what to
+// tell and the new state out. No network and no clock. Every chain is read into
+// one of two shapes: a list of payments (Electrum, Zcash, NEB), or balances with
+// whatever list of payments the chain has (EVM, Bittensor).
+
+/** Money one transaction gave the account, net of what it took from it, in base
+ *  units. `asset` is '' for the chain's own coin. */
+export interface Gain {
+  asset: string;
+  base: bigint;
+  decimals: number;
+}
+
+export interface ReadTx {
+  id: string;
+  /** Block height; 0 while unconfirmed. */
+  height: number;
+  /** The account's addresses it was listed under. */
+  addresses: string[];
+  /** Empty: it gave the account nothing. Absent: not worked out. */
+  gains?: Gain[];
+}
+
+export interface PaymentsReading {
+  kind: 'payments';
+  /** The chain's height as the answering server has it. */
+  tip: number;
+  /** The addresses whose list was read. */
+  addresses: string[];
+  txs: ReadTx[];
+}
+
+export interface Balance {
+  asset: string;
+  base: bigint;
+  decimals: number;
+}
+
+export interface Incoming {
+  id: string;
+  asset: string;
+  base: bigint;
+  height: number;
+}
+
+export interface BalancesReading {
+  kind: 'balances';
+  block: number;
+  /** Only the assets that answered. */
+  balances: Balance[];
+  /** Payments to the account, where a list was asked for and answered. */
+  incoming?: Incoming[];
+  /** How many runs a rise waits for the list to name it. 0 where nothing lists. */
+  patience: number;
+}
+
+export type Reading = PaymentsReading | BalancesReading;
+
+export interface News {
+  /** The same for the same money every time it is worked out. */
+  ref: string;
+  asset: string;
+  base: bigint;
+  decimals: number;
+}
+
+interface AssetState {
+  bal: string;
+  /** Told from the list since `bal` was taken. */
+  told: string;
+  waits: number;
+  /** Listed payments at or below this block are old. */
+  floor: number;
+  /** What `bal` was before it last changed. */
+  was?: string;
+}
+
+export type AccountState =
+  | { kind: 'payments'; tip: number; addresses: string[]; seen: string[] }
+  | { kind: 'balances'; block: number; floor: number; seen: string[]; assets: Record<string, AssetState> };
+
+/** Blocks under the last look that an unseen payment is still new: a server can
+ *  answer a few blocks behind the one asked before. */
+const MARGIN = 20;
+/** Payments remembered beyond what the server lists now. */
+const SEEN_CAP = 2000;
+/** A node answering from this far back or less is behind, and is not believed. */
+const BEHIND = 10_000;
+
+/** Enough of a transaction id to tell it from every other one, to keep the state small. */
+const short = (txid: string) => txid.slice(0, 20);
+const rowKey = (row: { id: string; asset: string }) => `${row.id.toLowerCase()}:${row.asset}`;
+
+function remember(before: readonly string[], now: readonly string[]): string[] {
+  const listed = new Set(now);
+  return [...before.filter((k) => !listed.has(k)).slice(-SEEN_CAP), ...listed];
+}
+
+function newness(state: Extract<AccountState, { kind: 'payments' }>, reading: PaymentsReading) {
+  const seen = new Set(state.seen);
+  const known = new Set(state.addresses);
+  // The lower of the two, so one answer with a height far too high hides nothing.
+  const last = Math.min(state.tip, reading.tip);
+  return (tx: ReadTx) => {
+    if (seen.has(short(tx.id))) return false;
+    if (tx.height <= 0) return true;
+    // An address first read now: whatever it held at the last look was there before.
+    return tx.height > (tx.addresses.some((a) => known.has(a)) ? last - MARGIN : last);
+  };
+}
+
+/** The transactions whose detail the reader has to fetch. */
+export function unknownTxids(state: AccountState | undefined, reading: PaymentsReading): string[] {
+  if (state?.kind !== 'payments') return [];
+  return reading.txs.filter(newness(state, reading)).map((t) => t.id);
+}
+
+/** Whether the balances moved, so that the list of payments is worth asking for. */
+export function needsHistory(state: AccountState | undefined, reading: BalancesReading): boolean {
+  if (state?.kind !== 'balances') return false;
+  return reading.balances.some((b) => {
+    const known = state.assets[b.asset];
+    return known !== undefined && known.bal !== b.base.toString();
+  });
+}
+
+function advancePayments(state: AccountState | undefined, reading: PaymentsReading): { state: AccountState; news: News[] } {
+  if (state?.kind !== 'payments') {
+    return {
+      state: { kind: 'payments', tip: reading.tip, addresses: [...reading.addresses], seen: reading.txs.map((t) => short(t.id)) },
+      news: [],
+    };
+  }
+  const isNew = newness(state, reading);
+  const news: News[] = [];
+  const done: string[] = [];
+  let missed = false;
+  for (const tx of reading.txs) {
+    if (isNew(tx)) {
+      if (!tx.gains) {
+        missed = true;
+        continue;
+      }
+      for (const g of tx.gains) if (g.base > 0n) news.push({ ref: `${tx.id}:${g.asset}`, ...g });
+    }
+    done.push(short(tx.id));
+  }
+  return {
+    state: {
+      kind: 'payments',
+      // Held back while a detail is missing, so that it stays new until read.
+      tip: missed ? state.tip : reading.tip,
+      addresses: [...new Set([...state.addresses, ...reading.addresses])],
+      seen: remember(state.seen, done),
+    },
+    news,
+  };
+}
+
+const fresh = (b: Balance, floor: number): AssetState => ({ bal: b.base.toString(), told: '0', waits: 0, floor });
+
+function advanceBalances(state: AccountState | undefined, reading: BalancesReading): { state: AccountState; news: News[] } {
+  const { block, balances, patience } = reading;
+  if (state?.kind !== 'balances') {
+    const assets = Object.fromEntries(balances.map((b) => [b.asset, fresh(b, block)]));
+    return { state: { kind: 'balances', block, floor: block, seen: [], assets }, news: [] };
+  }
+  if (block < state.block && state.block - block < BEHIND) return { state, news: [] };
+
+  const news: News[] = [];
+  const seen = new Set(state.seen);
+  const listed: string[] = [];
+  const told: Record<string, bigint> = {};
+  for (const row of reading.incoming ?? []) {
+    const asset = balances.find((b) => b.asset === row.asset);
+    // A row past the block the balances were read at waits for them.
+    if (!asset || row.height > block) continue;
+    const key = rowKey(row);
+    listed.push(key);
+    if (seen.has(key) || row.base <= 0n || row.height <= (state.assets[row.asset]?.floor ?? state.floor)) continue;
+    seen.add(key);
+    news.push({ ref: rowKey(row), asset: row.asset, base: row.base, decimals: asset.decimals });
+    told[row.asset] = (told[row.asset] ?? 0n) + row.base;
+  }
+
+  const assets = { ...state.assets };
+  for (const b of balances) {
+    const a = assets[b.asset];
+    if (!a) {
+      assets[b.asset] = fresh(b, block);
+      continue;
+    }
+    const sinceBal = BigInt(a.told) + (told[b.asset] ?? 0n);
+    const unnamed = b.base - BigInt(a.bal) - sinceBal;
+    const moved = { ...fresh(b, a.floor), was: a.bal === b.base.toString() ? a.was : a.bal };
+    if (unnamed <= 0n || b.base.toString() === a.was) {
+      // Named, spent, or back to what it was before a short answer: nothing to add.
+      assets[b.asset] = moved;
+    } else if (a.waits + 1 >= patience) {
+      news.push({ ref: `${b.asset}:from:${a.bal}`, asset: b.asset, base: unnamed, decimals: b.decimals });
+      // The list may still name it later: that row is now old.
+      assets[b.asset] = { ...moved, floor: patience > 0 ? block : a.floor };
+    } else {
+      assets[b.asset] = { ...a, told: sinceBal.toString(), waits: a.waits + 1 };
+    }
+  }
+  return { state: { kind: 'balances', block, floor: state.floor, seen: remember(state.seen, listed), assets }, news };
+}
+
+export function advance(state: AccountState | undefined, reading: Reading): { state: AccountState; news: News[] } {
+  return reading.kind === 'payments' ? advancePayments(state, reading) : advanceBalances(state, reading);
+}
+
+/** What the open app has shown the person: it is noted and never told. With no
+ *  state yet there is nothing to note, as the first look tells nothing. */
+export function markSeen(
+  state: AccountState | undefined,
+  shown: { txids?: string[]; balances?: Balance[]; block?: number },
+): AccountState | undefined {
+  if (!state) return undefined;
+  const txids = shown.txids ?? [];
+  if (state.kind === 'payments') return { ...state, seen: remember(state.seen, [...state.seen, ...txids.map(short)]) };
+  const assets = { ...state.assets };
+  const block = shown.block ?? state.block;
+  for (const b of shown.balances ?? []) assets[b.asset] = fresh(b, shown.block ?? assets[b.asset]?.floor ?? state.floor);
+  const rows = txids.flatMap((id) => Object.keys(assets).map((asset) => rowKey({ id, asset })));
+  return { ...state, block: Math.max(state.block, block), assets, seen: remember(state.seen, [...state.seen, ...rows]) };
+}
