@@ -1,17 +1,9 @@
 package com.satori.wallet
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.security.GeneralSecurityException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,15 +27,7 @@ class MagicKeysTest {
 
     private fun keys(unwrap: (ByteArray) -> SecretKey = fixture.unwrap) = MagicKeys(magicDir, BlobFiles(copyFolder), crypto, unwrap)
 
-    private fun writeDataStore(entries: Map<String, String>) {
-        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        try {
-            val store = PreferenceDataStoreFactory.create(scope = scope) { File(magicDir, "files/datastore/FlutterSharedPreferences.preferences_pb") }
-            runBlocking { store.edit { p -> entries.forEach { (k, v) -> p[stringPreferencesKey(k)] = v } } }
-        } finally {
-            scope.cancel()
-        }
-    }
+    private fun writeDataStore(entries: Map<String, String>) = MagicFixture.writeDataStore(magicDir, entries)
 
     private fun opened(name: String) = String(crypto.open(name, BlobFiles(copyFolder).read(name)!!))
 

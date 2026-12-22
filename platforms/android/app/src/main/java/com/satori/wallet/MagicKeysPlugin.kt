@@ -17,7 +17,7 @@ class MagicKeysPlugin : Plugin() {
     private val keys by lazy {
         MagicKeys(
             context.filesDir.parentFile ?: context.filesDir,
-            BlobFiles(File(context.filesDir, "magic-copy")),
+            BlobFiles(File(context.filesDir, MagicKeys.COPIES_FOLDER)),
             VaultCrypto(KeystoreKey::get),
             MagicKeystore.unwrapper(context.packageName),
         )

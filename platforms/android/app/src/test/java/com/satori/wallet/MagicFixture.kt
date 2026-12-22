@@ -1,5 +1,8 @@
 package com.satori.wallet
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -9,6 +12,11 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 
 /**
  * What `flutter_secure_storage` 9.2.4 leaves in an app's `shared_prefs`, made the way the plugin makes
@@ -54,6 +62,17 @@ class MagicFixture(val prefs: File) {
                 init(Cipher.UNWRAP_MODE, pair.private)
                 unwrap(wrapped, "AES", Cipher.SECRET_KEY) as SecretKey
             }
+
+        /** Magic's plain preferences as `shared_preferences_android` writes them: AndroidX DataStore itself, under [dataDir]. */
+        fun writeDataStore(dataDir: File, entries: Map<String, String>) {
+            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+            try {
+                val store = PreferenceDataStoreFactory.create(scope = scope) { File(dataDir, "files/datastore/FlutterSharedPreferences.preferences_pb") }
+                runBlocking { store.edit { p -> entries.forEach { (k, v) -> p[stringPreferencesKey(k)] = v } } }
+            } finally {
+                scope.cancel()
+            }
+        }
 
         /** The bytes of every file under [folder] by path, to see that a read changed nothing. */
         fun snapshot(folder: File): Map<String, String> =

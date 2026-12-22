@@ -38,6 +38,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FileSavePlugin.class);
         registerPlugin(WalletClipboardPlugin.class);
         registerPlugin(MagicKeysPlugin.class);
+        registerPlugin(MagicRecordsPlugin.class);
         registerPlugin(PermissionsPlugin.class);
         registerPlugin(PhoneDataPlugin.class);
         super.onCreate(savedInstanceState);

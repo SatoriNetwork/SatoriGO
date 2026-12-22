@@ -44,9 +44,12 @@ class MagicKeys(
         }
     }
 
-    private companion object {
+    companion object {
+        /** Where the copies are, under the app's files. */
+        const val COPIES_FOLDER = "magic-copy"
+
         /** A name no Magic key can have: names in the folder are Magic's own. */
-        const val DONE = ".done"
+        private const val DONE = ".done"
         val COPIED_PREFIXES = listOf("channels:", "multisigs:", "multisigTransactions:")
     }
 }
