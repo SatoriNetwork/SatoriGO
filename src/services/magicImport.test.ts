@@ -285,6 +285,54 @@ describe('moving them into the real wallet service', () => {
     expect((await svc.listWallets()).map((w) => w.name)).toEqual(['Mine']);
   }, 120_000);
 
+  it('takes every key Magic takes: 12 to 24 words, each WIF, and a hex key', async () => {
+    // The 15 and 21 words and the keys were made for this test (BIP39 publishes no vectors of those lengths);
+    // every address is another library's (bip_utils).
+    const phrases = [
+      // 12 words
+      ['letter advice cage absurd amount doctor acoustic avoid letter advice cage above', 'EWEUJKE86ckaDtogr2HMirk9hDdjGvWeqP'],
+      // 15 words
+      ['card electric toward exile point table bonus maid borrow subject fragile open detect describe south', 'EL5C8gr3BSLizPgcinprrGYaNAsA5smB7b'],
+      // 18 words
+      ['legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will', 'EVf6sUdDHjMJEPKUymozVg4DwUxRk6mLnq'],
+      // 21 words
+      ['field buffalo license high dice piano robust man what retreat abuse cereal knock action young state chaos inflict thumb breeze street', 'EYZhaVizvG6eLxRDrgUemvoMBkqANCD1tt'],
+      // 24 words
+      ['legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title', 'EKuAJGKZcr4TYMFk3JBQoZehEjPiH3rMBs'],
+    ];
+    const wifs = [
+      // 0x80 compressed
+      ['L5AYFETPHDmF7qUeTrkDy1R9yk1SAUAhERy57XAkQrbiCBpRGk3k', 'Ebt6zUtdBq7v9rJpJ13Gaj7ikAhaBRcq5L'],
+      // 0x80 uncompressed
+      ['5KkNVFUAYBUQFd7g4Dn7wqgE3Jo33ioaBNQyKCWSoxCKWNj8zdW', 'ESLkEG6U8c869q9DLY91MXvcsNqQTQNZXH'],
+      // 0xEF compressed
+      ['cR1r3RGcYwjU5zTvxBKMTyu5yzzR8CXc7Fc77m1s5dEmrGFPkyU7', 'ES5g7yiEUg1VnrKDjxJV78eR6NuB23YRA9'],
+      // 0xEF uncompressed
+      ['91ezbi1AMRpNfwnb2TNJNQPRUrX77BQpavCPQpRzN9GvQc3BRBE', 'EeS33KHPBZsmc3kfERspReDV4eqeVrT8rF'],
+    ];
+    const withPrefix = ['0x72386d615344444189bc3afd6c34022ecbea84579e58ccec37ac5a5082e53d23', '0xC270dD8DfF9Fbb6f219Fb6294d6114E7a600854D'];
+    const bare = ['1A8711CAFBBE438DE1D6E0DCB458309C112BB0CE7563C69680F2713266296D95', '0x9d1BDE3d7a3D0B2b8345abB139D352ca13D09d50'];
+    const svc = new LiveWalletService(offline());
+    const first = planMagicImport({
+      mnemonics: JSON.stringify(phrases.map(([words]) => words)),
+      wifs: JSON.stringify(wifs.map(([wif]) => wif)),
+      'daily.evmPrivateKey': withPrefix[0],
+    }).items;
+    const second = planMagicImport({ 'daily.evmPrivateKey': bare[0] }).items;
+    for (const items of [first, second]) {
+      const results = await runMagicImport(svc, items);
+      expect(items.map((i) => results[i.key])).toEqual(items.map(() => 'moved'));
+    }
+    expect((await svc.listWallets()).map((w) => w.address)).toEqual([...phrases, ...wifs, withPrefix, bare].map(([, address]) => address));
+    // Each opens from the disk afterwards, in a new session, to that address.
+    const later = new LiveWalletService(offline());
+    for (const wallet of await later.listWallets()) {
+      await later.switchWallet(wallet.id);
+      expect(await later.unlock('')).toBe(true);
+      expect(later.getAddress()).toBe(wallet.address);
+    }
+  }, 300_000);
+
   it('puts what it makes under the app password, so none of it opens without it', async () => {
     const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
     const first = new LiveWalletService(client);
