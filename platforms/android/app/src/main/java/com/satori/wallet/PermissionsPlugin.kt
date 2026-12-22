@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -62,8 +63,11 @@ class PermissionsPlugin : Plugin() {
         val states = permissionStates
         fun told(alias: String) = refusals.told(alias, states[alias].toString())
         val location = told("location")
-        val notifications =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) told("notifications") else "granted"
+        val notifications = refusals.notifications(
+            Build.VERSION.SDK_INT,
+            NotificationManagerCompat.from(context).areNotificationsEnabled(),
+            states["notifications"].toString(),
+        )
         // "All the time" is asked in Android's Settings itself: Capacitor's word stands.
         val background =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) states["background"].toString() else location

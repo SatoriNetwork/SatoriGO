@@ -60,4 +60,22 @@ class RefusalsTest {
 
     @Test
     fun neverAskedStaysSo() = assertEquals("prompt", told("prompt"))
+
+    // Android 8 to 12 have no prompt for notifications, only the switch in Settings.
+    @Test
+    fun notificationsSwitchedOffBelowAndroid13AreSettingsToTurnOn() {
+        for (sdk in listOf(26, 32)) {
+            assertEquals("denied", refusals.notifications(sdk, false, "granted"))
+            assertEquals("granted", refusals.notifications(sdk, true, "granted"))
+        }
+    }
+
+    // From 13 they are a permission like the others, told as any other is.
+    @Test
+    fun notificationsFromAndroid13AreThePermissions() {
+        assertEquals("prompt", refusals.notifications(33, false, "denied"))
+        assertEquals("prompt-with-rationale", refusals.notifications(33, false, "prompt-with-rationale"))
+        assertEquals("denied", refusals.notifications(33, false, "denied"))
+        assertEquals("granted", refusals.notifications(36, true, "granted"))
+    }
 }

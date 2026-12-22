@@ -24,6 +24,15 @@ class Refusals(private val kept: Kept) {
         return state
     }
 
+    /** Notifications as the page is to hear them: a permission from Android 13 ([sdk] 33). Before it
+     *  there is no prompt, only the switch in Settings, so [enabled] false (Android shows none of
+     *  ours) is `denied` at once. */
+    fun notifications(sdk: Int, enabled: Boolean, state: String): String = when {
+        sdk >= 33 -> told("notifications", state)
+        enabled -> "granted"
+        else -> "denied"
+    }
+
     /** A request has been answered, [millis] after it was made. Answered faster than a person could,
      *  nothing was shown: what a phone says that was refused before this was written down. */
     fun answered(permission: String, state: String, millis: Long) {
