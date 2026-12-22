@@ -58,7 +58,7 @@ function when(at: number): string {
 }
 
 /** Said before the code is deleted: by Forget here, and by removing the last wallet (LiveSettings). */
-export const STOPS_AND_DELETES = "This phone stops sending and deletes your neuron's code";
+export const STOPS_AND_DELETES = "This phone stops sending your location and deletes your neuron's code";
 
 /** A code is kept on this phone, one that still works or not: there is something to forget. */
 export const isSetUp = (s: PhoneDataStatus): boolean => s.paired || s.problem === 'scan-again';

@@ -65,7 +65,7 @@ describe('removing a wallet, with Phone data', () => {
   const LAST =
     'This is your LAST wallet. Removing it deletes its encrypted vault and returns you to onboarding. You will need its recovery phrase to restore access. This cannot be undone.';
   const LAST_AND_PHONE =
-    "This is your LAST wallet. Removing it deletes its encrypted vault and returns you to onboarding. You will need its recovery phrase to restore access. This phone stops sending and deletes your neuron's code and any points still waiting. This cannot be undone.";
+    "This is your LAST wallet. Removing it deletes its encrypted vault and returns you to onboarding. You will need its recovery phrase to restore access. This phone stops sending your location and deletes your neuron's code and any points still waiting. This cannot be undone.";
 
   const wallet = (id: string, active: boolean) => ({
     id,
