@@ -4,12 +4,15 @@ import com.satori.wallet.VaultCrypto
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import javax.crypto.KeyGenerator
 
 private val able = Abilities(locationService = true, preciseLocation = true, locationOn = true, allTheTime = true)
@@ -129,6 +132,43 @@ class PhoneDataTest {
         assertEquals(Status(false, null, false, null, 0, null, true), data.status(able))
         assertNull(phone().neuron())
         assertFalse(folder.walk().any { it.isFile && it.parentFile!!.name == "waiting" })
+    }
+
+    @Test
+    fun aPairingThatCannotBeKeptLeavesTheFirstNeuronAndItsPoints() {
+        val data = paired()
+        data.take(1)
+        fullDisk(folder, "code")
+        assertThrows(IOException::class.java) { data.pair(pairingText(username = KEY_B)) }
+        assertEquals(KEY_A, data.neuron()!!.username)
+        assertEquals(1, data.nextTime())
+    }
+
+    @Test
+    fun aForgetThatStopsPartWayHasNotForgottenTheCode() {
+        val data = paired()
+        data.take(1)
+        val waiting = File(folder, "waiting")
+        assertTrue(waiting.setWritable(false))
+        try {
+            assertThrows(IOException::class.java) { data.forget() }
+        } finally {
+            waiting.setWritable(true)
+        }
+        assertTrue(data.status(able).paired)
+        assertNotNull("nor on the disk", phone().neuron())
+        data.forget()
+        assertNull(phone().neuron())
+    }
+
+    @Test
+    fun aFullDiskDoesNotThrowWhereTheServiceNotesWhetherItRan() {
+        // The service's own starts, the app coming to the screen and a restart of the phone come
+        // this way, with nobody to catch.
+        val data = paired()
+        fullDisk(folder, "not-started")
+        data.started(false)
+        assertFalse(data.mayRun(able.copy(allTheTime = false), outOfSight = true))
     }
 
     @Test

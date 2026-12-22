@@ -13,58 +13,43 @@ import com.getcapacitor.annotation.CapacitorPlugin
  */
 @CapacitorPlugin(name = "PhoneData")
 class PhoneDataPlugin : Plugin() {
-    private val data by lazy { Phone.data(context) }
+    private val answers by lazy {
+        PhoneDataAnswers(
+            Phone.data(context),
+            abilities = { Phone.abilities(context) },
+            run = { LocationService.start(context) },
+            end = { LocationService.stop(context) },
+        )
+    }
 
     /** With the app on screen the service may always be started: after a stop by Android, this is where. */
     override fun handleOnResume() = LocationService.start(context)
 
     /** `{code}`, the text of the neuron's QR. */
     @PluginMethod
-    fun pair(call: PluginCall) {
-        try {
-            data.pair(call.getString("code") ?: "")
-        } catch (e: PairingException) {
-            return call.reject(e.message)
-        } catch (e: Exception) {
-            return call.reject("Could not keep the code on this phone")
-        }
-        LocationService.start(context)
-        call.resolve(status())
-    }
+    fun pair(call: PluginCall) = tell(call, answers.pair(call.getString("code") ?: ""))
 
     @PluginMethod
-    fun start(call: PluginCall) {
-        if (data.neuron() == null) return call.reject("Scan your neuron's code first")
-        data.on = true
-        LocationService.start(context)
-        call.resolve(status())
-    }
+    fun start(call: PluginCall) = tell(call, answers.start())
 
     @PluginMethod
-    fun stop(call: PluginCall) {
-        LocationService.stop(context)
-        call.resolve(status())
-    }
+    fun stop(call: PluginCall) = tell(call, answers.stop())
 
     @PluginMethod
-    fun forget(call: PluginCall) {
-        data.forget()
-        LocationService.stop(context)
-        call.resolve(status())
-    }
+    fun forget(call: PluginCall) = tell(call, answers.forget())
 
     @PluginMethod
-    fun status(call: PluginCall) = call.resolve(status())
+    fun status(call: PluginCall) = tell(call, answers.status())
 
-    private fun status(): JSObject {
-        val status = data.status(Phone.abilities(context))
-        return JSObject()
-            .put("paired", status.paired)
-            .put("host", status.host ?: JSObject.NULL)
-            .put("on", status.on)
-            .put("lastSent", status.lastSent ?: JSObject.NULL)
-            .put("waiting", status.waiting)
-            .put("problem", status.problem ?: JSObject.NULL)
-            .put("locationService", status.locationService)
-    }
+    private fun tell(call: PluginCall, answer: Result<Status>) =
+        answer.fold({ call.resolve(json(it)) }, { call.reject(it.message) })
+
+    private fun json(status: Status) = JSObject()
+        .put("paired", status.paired)
+        .put("host", status.host ?: JSObject.NULL)
+        .put("on", status.on)
+        .put("lastSent", status.lastSent ?: JSObject.NULL)
+        .put("waiting", status.waiting)
+        .put("problem", status.problem ?: JSObject.NULL)
+        .put("locationService", status.locationService)
 }

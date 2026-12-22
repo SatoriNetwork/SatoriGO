@@ -113,10 +113,8 @@ class LocationService : Service() {
 
     /** Also what Android calls, with no intent, when it starts the service again after killing it. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            data.on = false
-            return end()
-        }
+        // A switch that cannot be turned off stays on, and so do the sending and its notice.
+        if (intent?.action == ACTION_STOP && runCatching { data.on = false }.isSuccess) return end()
         // First: a service started as a foreground one must show its notice, whatever follows.
         if (!show()) {
             data.started(false)

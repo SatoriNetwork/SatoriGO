@@ -67,26 +67,31 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
 
     /**
      * Takes the text of a neuron's code. Points waiting for another key are deleted, those for the
-     * same key stay and go out with the new code.
+     * same key stay and go out with the new code. Nothing is deleted before the new code is kept.
      */
     @Synchronized
     fun pair(text: String) {
         val neuron = readPairing(text)
-        if (neuron.username != neuron()?.username) files.remove(LAST_SENT)
-        queue.keepOnly(neuron.username)
+        val before = neuron()?.username
         val json = JSONObject().put("url", neuron.url).put("username", neuron.username).put("password", neuron.password)
         files.write(CODE, crypto.seal(CODE, json.toString().toByteArray(Charsets.UTF_8)))
         held = neuron
+        if (neuron.username != before) files.remove(LAST_SENT)
+        queue.keepOnly(neuron.username)
         files.remove(REFUSED)
         files.remove(UNDELIVERED)
     }
 
-    /** Deletes the code and every point waiting, and turns the switch off. */
+    /**
+     * Turns the switch off, then deletes every point waiting and the code. The code goes last: where
+     * this throws, it is still kept, and the screen still offers to forget it.
+     */
     @Synchronized
     fun forget() {
-        listOf(ON, CODE, LAST_SENT, REFUSED, UNDELIVERED, NOT_STARTED).forEach(files::remove)
-        held = null
+        files.remove(ON)
         queue.keepOnly(null)
+        listOf(LAST_SENT, REFUSED, UNDELIVERED, NOT_STARTED, CODE).forEach(files::remove)
+        held = null
     }
 
     /** `<model>-<4 hex>`, the hex made once for this install. */
@@ -168,9 +173,14 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
         return false
     }
 
-    /** Android refused to run the service, or it ran again. */
+    /**
+     * Android refused to run the service, or it ran again. Only a note for [status], made where
+     * nobody catches: a disk that will not take it loses the note.
+     */
     @Synchronized
-    fun started(ok: Boolean) = flag(NOT_STARTED, !ok)
+    fun started(ok: Boolean) {
+        runCatching { flag(NOT_STARTED, !ok) }
+    }
 
     /** The notice's words, from the same [status] the screen reads: it says no more than the screen. */
     @Synchronized

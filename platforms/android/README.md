@@ -39,9 +39,9 @@ starts, one after every 100 m moved (60 s apart, or a tenth less when Android ha
 and never for a move shorter than the fix's own accuracy) and one careful fix when the phone goes
 still. The numbers are in `Tuning.kt`. A point stays on disk until the server takes it or says it
 never will (400, 413), the neuron is forgotten or another one paired, or 5,000 newer ones wait.
-`Cadence`, `PointQueue`, `PhoneData`, `Uploader`, `Pairing` and `Message` have no Android in them and
-are tested on the JVM; `LocationService`, `RestartReceiver`, `Phone` and the plugin are Android
-around them. It needs Google's location service. The address in a neuron's code is Satori's Ingest
+`Cadence`, `PointQueue`, `PhoneData`, `PhoneDataAnswers`, `Uploader`, `Pairing` and `Message` have
+no Android in them and are tested on the JVM; `LocationService`, `RestartReceiver`, `Phone` and the
+plugin are Android around them. It needs Google's location service. The address in a neuron's code is Satori's Ingest
 server unless the neuron is set to another; Ingest passes each point on to the neuron.
 
 Its screen is Settings > Phone data (`src/screens/live/LivePhoneData.tsx`). In `npm run dev`,
