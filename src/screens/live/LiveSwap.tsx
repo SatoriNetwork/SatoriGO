@@ -622,7 +622,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
 
   // The one button says what is still missing, in the order it is needed.
   const inSymbol = tokenIn ? displaySymbol(tokenIn.symbol) : '';
-  const step: { label: string; ready: boolean } = !tokenOut
+  const step: { label: string; ready: boolean; again?: boolean } = !tokenOut
     ? { label: 'Choose a token', ready: false }
     : amountError
       ? { label: 'Enter a valid amount', ready: false }
@@ -633,7 +633,9 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
           : waitingApproval
             ? { label: 'Waiting for approval', ready: false }
             : !quote
-              ? { label: error ? 'No swap available' : 'Getting a price...', ready: false }
+              ? error && swap.unreachable
+                ? { label: 'Try again', ready: true, again: true }
+                : { label: error ? 'No swap available' : 'Getting a price...', ready: false }
               : { label: 'Review swap', ready: !quoting && !planning };
 
   const amountNumber = (base: bigint, decimals: number) => Number(formatAmount(base, decimals));
@@ -873,7 +875,10 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
           block
           disabled={!step.ready}
           loading={planning}
-          onClick={() => void planSwap(slippageBps)}
+          onClick={() => {
+            if (!step.again) void planSwap(slippageBps);
+            else if (tokenIn && tokenOut && amountIn !== null) void quoteSwap(tokenIn, tokenOut, amountIn);
+          }}
           style={{ marginTop: 14 }}
           data-testid="live-swap-review-btn"
         >

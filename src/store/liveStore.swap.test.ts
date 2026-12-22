@@ -49,7 +49,7 @@ interface Req { id: number; method: string; params: unknown[] }
 
 /** How many signed permits the fake chain has been shown. */
 let permitsShown = 0;
-let world: { allowance: bigint; pricesReadable: boolean; receipt: null | '0x1' | '0x0'; permit: boolean; permitRefused: boolean; estimateReverts: boolean };
+let world: { offline?: boolean; answerLost?: boolean; allowance: bigint; pricesReadable: boolean; receipt: null | '0x1' | '0x0'; permit: boolean; permitRefused: boolean; estimateReverts: boolean };
 let sentRaw: string[];
 
 function answer(req: Req): Record<string, unknown> {
@@ -138,8 +138,12 @@ function answer(req: Req): Record<string, unknown> {
 
 const fakeFetch = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
   if (init?.method !== 'POST') return new Response('{}', { status: 503 });
+  if (world.offline) throw new TypeError('Failed to fetch');
   const body = JSON.parse(String(init.body)) as Req | Req[];
-  return new Response(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)), { status: 200 });
+  const out = Array.isArray(body) ? body.map(answer) : answer(body);
+  // The node took the transaction; the connection died before it could say so.
+  if (world.answerLost && !Array.isArray(body) && body.method === 'eth_sendRawTransaction') throw new TypeError('Failed to fetch');
+  return new Response(JSON.stringify(out), { status: 200 });
 };
 
 type LiveStoreModule = typeof import('./liveStore');
@@ -386,6 +390,19 @@ describe('in-wallet swap on Base', () => {
     await state().quoteSwap(USDC, SATORI, 3_000_000n);
     expect(swap().plan).toBe(null);
     expect(swap().error).toBe(null);
+  });
+
+  it('a quote the network did not answer can be asked again; one with no route cannot', async () => {
+    world.offline = true;
+    await state().quoteSwap(USDC, SATORI, 2_000_000n);
+    expect(swap()).toMatchObject({ quote: null, unreachable: true, error: 'Base is unreachable right now. Try again.' });
+    world.offline = false;
+    await state().quoteSwap(USDC, SATORI, 2_000_000n);
+    expect(swap().quote).not.toBeNull();
+    expect(swap().unreachable).toBeFalsy();
+    await state().quoteSwap(USDC, { address: `0x${'77'.repeat(20)}`, symbol: 'NONE', decimals: 18 }, 2_000_000n);
+    expect(swap().error).toContain('no route');
+    expect(swap().unreachable).toBeFalsy();
   });
 
   it('changing the fee level keeps the swap fields, and clearing drops everything', async () => {

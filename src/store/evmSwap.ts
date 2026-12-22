@@ -141,6 +141,8 @@ export interface SwapState {
    *  yet been asked whether to sign one. Nothing is signed while this is set. */
   permitAsk: boolean;
   error: string | null;
+  /** The quote failed because the network did not answer, not for want of a route. */
+  unreachable?: boolean;
 }
 
 export const EMPTY_SWAP: SwapState = Object.freeze({ quote: null, quoting: false, plan: null, planning: false, permitAsk: false, error: null });
@@ -175,6 +177,14 @@ export class SwapNeedsApprovalError extends EvmSendError {
   constructor(symbol: string) {
     super('gated', `Approve ${symbol} first, then swap.`);
     this.name = 'SwapNeedsApprovalError';
+  }
+}
+
+/** The node did not answer, so nothing is known about the route: asking again may well work. */
+export class SwapUnreachableError extends EvmSendError {
+  constructor(message: string) {
+    super('quote-failed', message);
+    this.name = 'SwapUnreachableError';
   }
 }
 
@@ -220,7 +230,7 @@ async function batch(provider: EvmWalletDataProvider, chain: EvmChainInfo, calls
   try {
     return await provider.rpc.batch(calls);
   } catch {
-    throw new EvmSendError('quote-failed', `${chain.displayName} is unreachable right now. Try again.`);
+    throw new SwapUnreachableError(`${chain.displayName} is unreachable right now. Try again.`);
   }
 }
 
@@ -240,7 +250,7 @@ async function readTogether(
   if (reads.length === 0) return [];
   const [entry] = await batch(provider, chain, [ethCall(evm.MULTICALL3, evm.encodeAggregate3(reads))]);
   const answers = read(entry, (r) => evm.decodeAggregate3(r, reads.length));
-  if (answers === null) throw new EvmSendError('quote-failed', `${chain.displayName} is unreachable right now. Try again.`);
+  if (answers === null) throw new SwapUnreachableError(`${chain.displayName} is unreachable right now. Try again.`);
   return answers;
 }
 
@@ -385,7 +395,7 @@ export async function quoteSwap(args: {
   let needsApproval = false;
   if (tokenIn.address !== null) {
     const allowance = decoded(first.extra[0], evm.decodeUint256);
-    if (allowance === null) throw new EvmSendError('quote-failed', `${tokenIn.symbol} could not be read right now. Try again.`);
+    if (allowance === null) throw new SwapUnreachableError(`${tokenIn.symbol} could not be read right now. Try again.`);
     needsApproval = allowance < amountIn;
   }
 

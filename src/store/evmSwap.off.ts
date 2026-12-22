@@ -14,6 +14,7 @@ export const SWAP_FOLLOW_MAX_MS: typeof Real.SWAP_FOLLOW_MAX_MS = 180_000;
 export const EMPTY_SWAP: Real.SwapState = Object.freeze({ quote: null, quoting: false, plan: null, planning: false, permitAsk: false, error: null });
 
 export class SwapNeedsApprovalError extends Error {}
+export class SwapUnreachableError extends Error {}
 
 export const swapNeedsImpactAck: typeof Real.swapNeedsImpactAck = () => true;
 export const quoteSwap: typeof Real.quoteSwap = absent;

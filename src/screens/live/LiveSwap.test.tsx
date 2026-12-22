@@ -223,6 +223,23 @@ describe('LiveSwap', () => {
     expect(spies.planSwap).toHaveBeenCalledWith(100);
   });
 
+  it('a price the network did not answer: the button says Try again and asks again', () => {
+    setup({ error: 'Base is unreachable right now. Try again.', unreachable: true });
+    fill();
+    expect(button().textContent).toBe('Try again');
+    expect(button().disabled).toBe(false);
+    fireEvent.click(button());
+    expect(spies.quoteSwap).toHaveBeenCalledWith(USDC, SATORI, 2_000_000n);
+    expect(spies.planSwap).not.toHaveBeenCalled();
+  });
+
+  it('no route at all: the button stays off', () => {
+    setup({ error: 'Uniswap has no route from USDC to SATORI on Base for this amount.' });
+    fill();
+    expect(button().textContent).toBe('No swap available');
+    expect(button().disabled).toBe(true);
+  });
+
   it('leaves the approval question to the review, and warns about a thin pool', () => {
     setup({ quote: { ...QUOTE, needsApproval: true, impactBps: 850 } });
     fill();

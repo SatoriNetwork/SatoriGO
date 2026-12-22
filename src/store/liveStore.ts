@@ -139,6 +139,7 @@ import {
   buildSwapPlan,
   quoteSwap,
   swapAllowanceReady,
+  SwapUnreachableError,
   swapPermitAvailable,
   swapNeedsImpactAck,
   SwapNeedsApprovalError,
@@ -7070,7 +7071,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const run = ++swapRun;
     const startedOn = get().address;
     const abandoned = () => run !== swapRun || get().address !== startedOn;
-    set((s) => ({ swap: { ...s.swap, quoting: true, plan: null, planning: false, permitAsk: false, error: null } }));
+    set((s) => ({ swap: { ...s.swap, quoting: true, plan: null, planning: false, permitAsk: false, error: null, unreachable: false } }));
     svc.allowBroadcast = false;
     try {
       const chain = activeEvmChain(get());
@@ -7085,7 +7086,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     } catch (err) {
       if (abandoned()) return null;
       const error = err instanceof Error ? err.message : String(err);
-      set((s) => ({ swap: { ...s.swap, quote: null, quoting: false, error } }));
+      set((s) => ({ swap: { ...s.swap, quote: null, quoting: false, error, unreachable: err instanceof SwapUnreachableError } }));
       return null;
     }
   },
