@@ -3,7 +3,6 @@
 // (real scrypt) so the check is against the wallet's own derivation, not a stand-in.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { bytesToHex } from '@noble/hashes/utils';
 
 vi.mock('./chain/engine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./chain/engine')>();
@@ -21,7 +20,7 @@ import {
   type MagicTarget,
 } from './magicImport';
 import { LiveWalletService, type WalletSummary } from './chain/liveWallet';
-import { deriveAddress, encodeWif, mnemonicToSeed } from './chain/keys';
+import { encodeWif } from './chain/keys';
 import { EVRMORE_MAINNET } from './chain/chainParams';
 import { MemoryStorageAdapter, setStorageForTests } from './storage';
 import type { ElectrumClient } from './chain/electrumTypes';
