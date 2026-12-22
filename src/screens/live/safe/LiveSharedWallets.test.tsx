@@ -218,6 +218,30 @@ describe('the list of shared wallets', () => {
     gone('live-safes-unlisted');
   });
 
+  it('asks before a found one stops being shown, in words that do not call it listed', async () => {
+    fake.owned = [SAFE];
+    await open();
+    tap('live-safes-remove');
+    const ask = byId('live-safes-remove-ask');
+    expect(ask).toHaveTextContent(`Stop showing ${SAFE.slice(0, 6)}…${SAFE.slice(-4)}?`);
+    expect(ask).toHaveTextContent(/It is not on your list/);
+    expect(ask).toHaveTextContent(/only stops being shown/);
+    expect(ask).not.toHaveTextContent(/off the list/);
+    expect(byId('live-safes-remove-no')).toHaveTextContent('Go on showing it');
+    expect(byId('live-safes-remove-yes')).toHaveTextContent('Stop showing');
+    // The heading it stands under still says what it is.
+    expect(byId('live-safes-found')).toHaveTextContent('Found, not on your list');
+    tap('live-safes-remove-no');
+    expect(all('live-safes-found-row')).toHaveLength(1);
+    tap('live-safes-remove');
+    tap('live-safes-remove-yes');
+    await waitFor(() => gone('live-safes-found-row'));
+    gone('live-safes-row');
+    await again();
+    gone('live-safes-found-row');
+    gone('live-safes-row');
+  });
+
   it('says why the list may be short when the service is down, and still shows what the phone knows', async () => {
     await open();
     await addByAddress(SAFE, 'Family');

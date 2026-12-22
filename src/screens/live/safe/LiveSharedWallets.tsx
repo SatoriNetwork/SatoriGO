@@ -289,15 +289,17 @@ function Facts({ row, loading }: { row: SafeRow; loading: boolean }) {
   );
 }
 
-/** Asks before one is taken off the list. */
+/** Asks before one is taken off the list, or before one that was only found stops being shown. */
 function RemoveAsk({ row, onDone }: { row: SafeRow; onDone(): void }) {
   const remove = useSafeList((s) => s.remove);
+  const what = row.name ?? shortAccountAddress(row.address);
   return (
     <div className="card" data-testid="live-safes-remove-ask" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-      Take {row.name ?? shortAccountAddress(row.address)} off the list? It only stops being shown here: the shared wallet and what it holds are
-      untouched. You can add it again by its address.
+      {row.added
+        ? `Take ${what} off the list? It only stops being shown here: the shared wallet and what it holds are untouched. You can add it again by its address.`
+        : `Stop showing ${what}? It is not on your list. It only stops being shown here: the shared wallet and what it holds are untouched. You can add it by its address.`}
       <div style={{ display: 'flex', gap: 9, marginTop: 10 }}>
-        <Button size="sm" variant="secondary" onClick={onDone} data-testid="live-safes-remove-no">Keep it</Button>
+        <Button size="sm" variant="secondary" onClick={onDone} data-testid="live-safes-remove-no">{row.added ? 'Keep it' : 'Go on showing it'}</Button>
         <Button
           size="sm"
           variant="danger"
@@ -307,7 +309,7 @@ function RemoveAsk({ row, onDone }: { row: SafeRow; onDone(): void }) {
           }}
           data-testid="live-safes-remove-yes"
         >
-          Take off
+          {row.added ? 'Take off' : 'Stop showing'}
         </Button>
       </div>
     </div>
