@@ -7,5 +7,6 @@
     <string name="phone_data_channel">Phone data</string>
     <string name="phone_data_notice">Satori is sending your location to your neuron</string>
     <string name="phone_data_scan_again">Satori cannot send your location: scan your neuron\'s code again</string>
+    <string name="phone_data_location_off">Satori cannot read your location: the phone\'s location is turned off</string>
     <string name="phone_data_turn_off">Turn off</string>
 </resources>

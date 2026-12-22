@@ -27,6 +27,9 @@ data class Status(
     val locationService: Boolean,
 )
 
+/** What the standing notice says while the service runs. */
+enum class Notice { SENDING, SCAN_AGAIN, LOCATION_OFF }
+
 /** The point at the head of the queue, with where it goes. */
 class Outgoing(val id: Long, val neuron: Neuron, val device: String, val body: String)
 
@@ -168,6 +171,14 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
     /** Android refused to run the service, or it ran again. */
     @Synchronized
     fun started(ok: Boolean) = flag(NOT_STARTED, !ok)
+
+    /** The notice's words, from the same [status] the screen reads: it says no more than the screen. */
+    @Synchronized
+    fun notice(can: Abilities): Notice = when (status(can).problem) {
+        SCAN_AGAIN -> Notice.SCAN_AGAIN
+        LOCATION_OFF -> Notice.LOCATION_OFF
+        else -> Notice.SENDING
+    }
 
     @Synchronized
     fun status(can: Abilities): Status {

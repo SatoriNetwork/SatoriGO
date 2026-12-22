@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -57,7 +58,7 @@ class LocationService : Service() {
 
     /** The neuron the updates are running for; null before they are asked for. */
     private var tracked: Neuron? = null
-    private var noticeRefused = false
+    private var noticeSays = Notice.SENDING
     private var destroyed = false
 
     private val updates = object : LocationCallback() {
@@ -81,6 +82,11 @@ class LocationService : Service() {
         }
     }
 
+    /** The phone's location turned off or on. */
+    private val locationSwitch = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refreshNotice()
+    }
+
     private val networks = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             main.post {
@@ -100,6 +106,9 @@ class LocationService : Service() {
         fixing = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "satori:fixing").apply { setReferenceCounted(false) }
         val filter = IntentFilter(ACTION_STILL).apply { addAction(ACTION_RETRY) }
         ContextCompat.registerReceiver(this, timers, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(
+            this, locationSwitch, IntentFilter(LocationManager.MODE_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     /** Also what Android calls, with no intent, when it starts the service again after killing it. */
@@ -138,6 +147,7 @@ class LocationService : Service() {
         alarms.cancel(timer(ACTION_STILL))
         alarms.cancel(timer(ACTION_RETRY))
         unregisterReceiver(timers)
+        unregisterReceiver(locationSwitch)
         if (tracked != null) runCatching { connectivity.unregisterNetworkCallback(networks) }
         sender.shutdownNow()
         super.onDestroy()
@@ -161,8 +171,14 @@ class LocationService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.phone_data_channel), NotificationManager.IMPORTANCE_LOW),
         )
-        noticeRefused = data.refused
-        val text = getString(if (noticeRefused) R.string.phone_data_scan_again else R.string.phone_data_notice)
+        noticeSays = data.notice(Phone.abilities(this))
+        val text = getString(
+            when (noticeSays) {
+                Notice.SENDING -> R.string.phone_data_notice
+                Notice.SCAN_AGAIN -> R.string.phone_data_scan_again
+                Notice.LOCATION_OFF -> R.string.phone_data_location_off
+            },
+        )
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val off = PendingIntent.getService(
             this, 0, Intent(this, LocationService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
@@ -232,8 +248,12 @@ class LocationService : Service() {
                 uploader.send()?.let { wakeAt(ACTION_RETRY, SystemClock.elapsedRealtime() + it) }
             }
             sending.release()
-            main.post { if (!destroyed && data.refused != noticeRefused) show() }
+            main.post { refreshNotice() }
         }
+    }
+
+    private fun refreshNotice() {
+        if (!destroyed && data.notice(Phone.abilities(this)) != noticeSays) show()
     }
 
     private fun timer(action: String) = PendingIntent.getBroadcast(

@@ -208,4 +208,20 @@ class PhoneDataTest {
         assertFalse(data.mayRun(whileInUse, outOfSight = true))
         assertEquals(PhoneData.NOT_STARTED_PROBLEM, data.status(whileInUse).problem)
     }
+
+    @Test
+    fun theStandingNoticeNeverSaysSendingWhereTheScreenSaysItCannot() {
+        val data = paired()
+        assertEquals(Notice.SENDING, data.notice(able))
+        val off = able.copy(locationOn = false)
+        assertEquals(Notice.LOCATION_OFF, data.notice(off))
+        assertEquals(PhoneData.LOCATION_OFF, data.status(off).problem)
+        // A point that waits for a network is still being sent, by itself.
+        data.take(1)
+        data.answered(data.next()!!, null, 2)
+        assertEquals(Notice.SENDING, data.notice(able))
+        // A refused code comes first, as on the screen.
+        data.answered(data.next()!!, 401, 3)
+        assertEquals(Notice.SCAN_AGAIN, data.notice(off))
+    }
 }
