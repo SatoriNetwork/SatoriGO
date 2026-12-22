@@ -47,6 +47,7 @@ import { LiveSharedWallet } from './LiveSharedWallet';
 import { useLiveStore } from '../../../store/liveStore';
 import { useSafePayments } from '../../../store/safePayments';
 import { resetEvmProvidersForTests } from '../../../store/evmBalances';
+import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { safePayment, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
@@ -72,6 +73,7 @@ beforeEach(() => {
   fake = fakeSafe();
   vi.stubGlobal('fetch', fake.fetch);
   resetEvmProvidersForTests();
+  resetUnansweredEvmSendsForTests();
   signer.signedTyped = 0;
   signer.signedTx = 0;
   verifyPassword.mockClear();

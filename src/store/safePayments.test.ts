@@ -39,6 +39,7 @@ vi.mock('../services/chain/liveWallet', async () => {
 
 import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
+import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { nextSafeNonce, useSafePayments, type SafeDraft } from './safePayments';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { fakeSafe, O1, O2, O3, K1, K2, K3, SAFE, STRANGER_KEY, USDC, PAYEE, type FakeSafe } from '../test/fakeSafe';
@@ -63,6 +64,7 @@ beforeEach(() => {
   fake = fakeSafe();
   vi.stubGlobal('fetch', fake.fetch);
   resetEvmProvidersForTests();
+  resetUnansweredEvmSendsForTests();
   signer.signedTyped = 0;
   signer.signedTx = 0;
   as(K1);
