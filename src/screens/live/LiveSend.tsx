@@ -120,8 +120,6 @@ function friendlyError(msg: string, rawAssetId: string, native: NativeTicker, ch
     case 'input-verify-failed':
     case 'input-value-mismatch':
       return 'Could not verify your coins against the network (the server may be faulty or malicious). Nothing was sent. Try another Electrum server in Settings.';
-    case 'broadcast-unconfirmed':
-      return 'The server had a problem and the transaction could not be confirmed as sent. Nothing appears on the network. It is safe to try again.';
     case ELECTRUM_NOT_CONNECTED:
     case ELECTRUM_CLOSED:
       // Reachable by tapping Review in the seconds after a chain switch, before

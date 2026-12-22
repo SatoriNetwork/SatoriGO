@@ -22,6 +22,7 @@ import { PasswordField } from '../../components/TextField';
 import { getStorage } from '../../services/storage';
 import { LiveWalletService, type LiveSendPlan, type LiveNetworkId } from '../../services/chain/liveWallet';
 import { createElectrumClient, ELECTRUM_CLOSED, ELECTRUM_NOT_CONNECTED } from '../../services/chain/electrumClient';
+import { coinSendAsk } from '../../services/chain/unansweredSend';
 import { applyAllStoredElectrumServers } from '../../services/chain/network';
 import { isSpendableAddress } from '../../services/chain/keys';
 import { toBaseUnits, formatAmount } from '../../services/chain/amounts';
@@ -169,8 +170,6 @@ function friendlyError(msg: string, rawAssetName: string, native: NativeTicker, 
     case 'input-verify-failed':
     case 'input-value-mismatch':
       return 'Could not verify your coins against the network (the server may be faulty or malicious). Nothing was sent. Try another Electrum server in Settings.';
-    case 'broadcast-unconfirmed':
-      return 'The server had a problem and the transaction could not be confirmed as sent. Nothing appears on the network. It is safe to try again.';
     case ELECTRUM_NOT_CONNECTED:
     case ELECTRUM_CLOSED:
       // The approval window opens its own client, so an approval arriving before
@@ -540,7 +539,7 @@ export function DappApproval({ requestId, hosted = false, onDone, session }: Dap
     }
     try {
       review.service.allowBroadcast = true;
-      const txid = await review.service.broadcast(review.plan.built.rawHex, review.plan.built.txid);
+      const txid = await review.service.broadcast(review.plan.built.rawHex, review.plan.built.txid, coinSendAsk(review.plan));
       await settle({ result: { txid } });
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);

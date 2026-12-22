@@ -15,6 +15,7 @@
 
 import { loadEvmModules } from '../services/chain/engine';
 import { formatAmount, parseAmount } from '../services/chain/amounts';
+import { lastSendUnknownText, lastSendWentText, unansweredSendText } from '../services/chain/unansweredSend';
 import { displaySymbol } from '../services/displaySymbol';
 import { SATORI_BASE_TOKEN } from '../services/assetNotes';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
@@ -314,7 +315,7 @@ function capRefusalFor(evm: EvmMods, chainKey: string, quote: EvmFeeQuote): stri
 export class EvmUnansweredSendError extends EvmSendError {
   readonly txid: string;
   constructor(chainName: string, txid: string) {
-    super('maybe-sent', `${chainName} did not answer, so it is not known yet whether this was sent. Press again to check. It cannot be sent twice.`);
+    super('maybe-sent', unansweredSendText(chainName));
     this.name = 'EvmUnansweredSendError';
     this.txid = txid;
   }
@@ -440,16 +441,13 @@ export async function broadcastEvmPlan(args: {
     const fate = await settleUnansweredEvmSend(provider, plan.from, earlier.txid);
     if (fate === 'unknown') {
       if (same) throw new EvmUnansweredSendError(chainName, earlier.txid);
-      throw new EvmSendError(
-        'gated',
-        `It is not known yet whether your last transaction on ${chainName} was sent. Nothing else can be sent from this account until it is. Try again in a moment.`,
-      );
+      throw new EvmSendError('gated', lastSendUnknownText(chainName));
     }
     if (fate === 'sent') {
       // This press IS that transaction: it went, once.
       if (same) return { txid: earlier.txid, nonce: earlier.nonce, rawHex: earlier.rawHex };
       // Told first: the person may be sending this one because they took the other for lost.
-      throw new EvmSendError('gated', `Your last transaction on ${chainName} was sent. Check Activity before you send another.`);
+      throw new EvmSendError('gated', lastSendWentText(chainName));
     }
     // Not sent, or settled by someone else meanwhile: this one goes as any other.
   }

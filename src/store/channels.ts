@@ -33,6 +33,7 @@ import { addressToElectrumScripthash, addressToHash160, type DerivedKey } from '
 import { BroadcastGatedError, type LiveWalletService } from '../services/chain/liveWallet';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shAddress, readP2shUtxos } from '../services/chain/p2sh';
+import { CoinSendHeldError } from '../services/chain/unansweredSend';
 import type { SignableUtxo } from '../services/chain/txBuilder';
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
 import { getStorage } from '../services/storage';
@@ -140,12 +141,13 @@ const WORDS: Record<string, string> = {
   'assets-not-supported': 'On this network a channel can hold the coin only.',
   'input-verify-failed': 'What the server said does not match the chain, so nothing was signed. Try again.',
   'input-value-mismatch': 'What the server said does not match the chain, so nothing was signed. Try again.',
-  'broadcast-unconfirmed': 'It is not known whether this was sent. Look again in a minute before you try again.',
 };
 
 /** An error as words for the person. */
 function say(error: unknown, otherwise: string): Failed {
   if (error instanceof BroadcastGatedError) return no(NOT_ARMED);
+  // A send whose answer was lost, or one held up by it: its own words, never "nothing left this phone".
+  if (error instanceof CoinSendHeldError) return no(error.message);
   const text = error instanceof Error ? error.message : String(error);
   if (/non-BIP68-final/i.test(text)) return no('The lock has not ended yet.');
   if (/rejected by network rules/i.test(text)) return no('The network did not take it. Look at the channel again.', true);

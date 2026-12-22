@@ -116,6 +116,13 @@ import {
 } from './txBuilder';
 import { buildTransferAssetScriptFromHash160 } from './assetScript';
 import { ELECTRUM_METHODS, SATORI_ASSET } from './network';
+import {
+  broadcastAnswerMatches,
+  holdUnansweredCoinSend,
+  isCleanBroadcastRejection,
+  saysAlreadyOut,
+  settleUnansweredCoinSend,
+} from './unansweredSend';
 import type { WalletDataProvider } from '../provider';
 import {
   EVM_NETWORK,
@@ -954,35 +961,8 @@ export class BroadcastGatedError extends Error {
 // (code 1)")`. Any OTHER broadcast error (a crash, a timeout, a dropped
 // connection) leaves the outcome UNKNOWN, and an unknown outcome must never be
 // reported as a plain failure — we poll the chain for the tx before deciding.
-
-/** True only for a clean, definitive daemon rejection (Electrum error code 1,
- *  "rejected by network rules"). Any other error's outcome is UNKNOWN. */
-function isCleanBroadcastRejection(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /rejected by network rules/i.test(msg);
-}
-
-/** A transaction id as both sides write it: exactly 64 hex characters. */
-const TXID_HEX_RE = /^[0-9a-f]{64}$/i;
-
-/**
- * Does the server's answer to `blockchain.transaction.broadcast` name the SAME
- * transaction we signed?
- *
- * An honest server computes the txid itself from the bytes we handed it, so its
- * answer is character-for-character the id we already computed locally and this
- * is true with no extra work. A hostile or buggy server can instead swallow the
- * transaction and answer a plausible-looking id, which would show the user a
- * "sent" transaction and a transaction id that is not theirs. Compared trimmed
- * and case-insensitively; an answer that is not a 64-hex id at all (empty, a
- * status word, an object) is a mismatch, never a match.
- */
-function broadcastAnswerMatches(answer: unknown, expectedTxid: string): boolean {
-  if (typeof answer !== 'string') return false;
-  const got = answer.trim().toLowerCase();
-  if (!TXID_HEX_RE.test(got)) return false;
-  return got === expectedTxid.trim().toLowerCase();
-}
+// What a server's answer means, and what is done with a send none answered for,
+// is unansweredSend.ts.
 
 /** Poll cadence for an UNKNOWN broadcast outcome: 8 attempts with a growing
  *  delay, ~45s total. Overridable via the constructor so tests can shrink it. */
@@ -6130,14 +6110,21 @@ export class LiveWalletService implements WalletEngine {
    *  failure either, because a broadcast may well have happened. That case is
    *  routed into the same on-chain check an ambiguous error gets.
    *  On a CLEAN daemon rejection (code 1, "rejected by network rules"): the
-   *  outcome is definitively "not sent" — rethrown immediately, no polling.
+   *  outcome is definitively "not sent": rethrown immediately, no polling.
+   *  The same words around "already in mempool" or "already in block chain"
+   *  mean these bytes are out: success.
    *  On ANY other error (crash, timeout, dropped connection): the outcome is
    *  UNKNOWN, so we poll `blockchain.transaction.get` for the tx by its
    *  LOCALLY computed txid (never a server-supplied one) before deciding. If
-   *  it shows up, the send worked — return success. If it never appears,
-   *  throw the 'broadcast-unconfirmed' error code so the caller can tell the
-   *  user nothing was sent and it's safe to retry. */
-  async broadcast(rawHex: string, knownTxid?: string): Promise<string> {
+   *  it shows up, the send worked: return success. If it never appears, that
+   *  is no "not sent" (a lookup that could not ask finds nothing either): the
+   *  bytes are kept and UnansweredCoinSendError says it is not known yet.
+   *
+   *  While this wallet has such a send, the next call settles it first and
+   *  hands nothing new over until its fate is known (unansweredSend.ts).
+   *  `asked` is coinSendAsk of the plan, from a caller that holds one: by it a
+   *  new plan for the same payment is known for that payment. */
+  async broadcast(rawHex: string, knownTxid?: string, asked?: string): Promise<string> {
     if (!this.allowBroadcast) throw new BroadcastGatedError();
     // A txid is the hash of the WITNESS-FREE serialization. `rawHex` is what we
     // broadcast, which for a segwit spend INCLUDES the witness, so hashing it
@@ -6157,10 +6144,22 @@ export class LiveWalletService implements WalletEngine {
       // name the transaction we signed. Both converge on the same on-chain
       // check below, so the server's word is never what decides the outcome and
       // its string is never what the user is shown.
+      const chainName = this.net.displayName;
+      const wallet = `${chainName}:${this.activeId}:${this.activeAccount}`;
+      const earlier = await settleUnansweredCoinSend(
+        (method, params) => this.client.request(method, params),
+        wallet,
+        chainName,
+        expectedTxid,
+        asked,
+      );
+      // This press is that payment, and it is out: it went, once.
+      if (earlier) return earlier;
       let answer: unknown = null;
       try {
         answer = await this.client.request<string>(ELECTRUM_METHODS.txBroadcast, [rawHex]);
       } catch (err) {
+        if (saysAlreadyOut(err)) return expectedTxid;
         if (isCleanBroadcastRejection(err)) throw err;
       }
       // The honest case: the server hashed the same bytes and said so. Returns
@@ -6168,7 +6167,7 @@ export class LiveWalletService implements WalletEngine {
       if (broadcastAnswerMatches(answer, expectedTxid)) return expectedTxid;
       const landed = await this.pollForBroadcastOutcome(expectedTxid);
       if (landed) return expectedTxid;
-      throw new Error('broadcast-unconfirmed');
+      return holdUnansweredCoinSend(wallet, chainName, { txid: expectedTxid, rawHex, asked });
     } finally {
       this.allowBroadcast = false;
     }
@@ -6176,8 +6175,8 @@ export class LiveWalletService implements WalletEngine {
 
   /** Resolve an UNKNOWN broadcast outcome by polling for `expectedTxid` on
    *  chain (mempool or block). Returns true the moment it's found; false once
-   *  every attempt is exhausted. Never throws — a lookup failure just means
-   *  "not found yet" to the caller. */
+   *  every attempt is exhausted. Never throws. False is "not found", whether
+   *  the server knew no such txid or could not be asked: never "not sent". */
   private async pollForBroadcastOutcome(expectedTxid: string): Promise<boolean> {
     for (const delayMs of this.broadcastPollDelaysMs) {
       await sleep(delayMs);

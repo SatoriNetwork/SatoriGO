@@ -10,6 +10,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToHash160, p2pkhScript } from '../services/chain/keys';
 import { LiveWalletService } from '../services/chain/liveWallet';
+import { resetUnansweredCoinSendsForTests } from '../services/chain/unansweredSend';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { fakeChain, fakeRelay, type FakeChain, type FakeRelay } from '../test/fakeChannelWorld';
 import { fund, hideChannel, loadChannels, quoteFund, quoteOpen, type ChannelView, type FundDraft } from './channels';
@@ -75,6 +76,7 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(async () => {
+  resetUnansweredCoinSendsForTests();
   chain = fakeChain();
   relay = fakeRelay();
   vi.stubGlobal('fetch', relay.fetch);
@@ -163,6 +165,18 @@ describe('rule 1: what could be lost is on the phone before it leaves the phone'
     payer.allowBroadcast = true;
     expect(await fund(draft)).toMatchObject({ ok: false });
     expect(chain.sent).toEqual([]);
+  });
+
+  it('a funding the server did not answer for is not known yet, never "nothing left this phone", and pressed again it goes once', async () => {
+    const draft = await drawn();
+    chain.down = true;
+    payer.allowBroadcast = true;
+    const lost = await fund(draft);
+    expect(lost).toMatchObject({ ok: false, message: expect.stringMatching(/not known yet whether this was sent\. Press again to check\. It cannot be sent twice\./) });
+    chain.down = false;
+    payer.allowBroadcast = true;
+    expect(await fund(draft)).toMatchObject({ ok: true, txid: draft.txid });
+    expect(chain.sent).toHaveLength(1);
   });
 
   it('a stop between the two goes on from the channel that was kept', async () => {
