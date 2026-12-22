@@ -30,3 +30,4 @@ export * from './uniswapV3';
 export * from './safe';
 export * from './safeShare';
 export * from './safeService';
+export * from './safeChain';
