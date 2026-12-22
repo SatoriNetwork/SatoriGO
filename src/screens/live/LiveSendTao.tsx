@@ -27,7 +27,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle, Clock } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { ScanQrButton } from './ScanQrButton';
+import { ScanQrField } from './ScanQrField';
 import { useSuccessHaptic } from './useSuccessHaptic';
 import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
@@ -521,14 +521,16 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
               </div>
             )}
 
-            <TextField
+            <ScanQrField
               label="Recipient address"
               placeholder="Bittensor address (starts with 5)"
               value={to}
               onChange={(e) => setTo(e.target.value)}
               testId="live-tao-send-to"
               disabled={runtimeBlocked}
-              suffixEl={<ScanQrButton onScan={fillRecipient} onError={setFieldError} testId="live-tao-send-scan" />}
+              onScan={fillRecipient}
+              onError={setFieldError}
+              scanTestId="live-tao-send-scan"
             />
 
             <MyWalletsPicker wallets={myWallets} current={trimmedTo} onPick={fillRecipient} testIdPrefix="live-tao-send" />

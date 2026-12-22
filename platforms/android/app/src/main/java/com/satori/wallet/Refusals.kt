@@ -1,4 +1,4 @@
-package com.satori.wallet.phonedata
+package com.satori.wallet
 
 /**
  * Whether Android would still show its prompt for a permission that is not allowed. Capacitor's

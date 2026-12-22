@@ -20,7 +20,7 @@ import { UntrustedTokenBanner } from '../../components/UntrustedTokenBadge';
 import { RecipientRiskBanners } from '../../components/RecipientRiskBanners';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { ScanQrButton } from './ScanQrButton';
+import { ScanQrField } from './ScanQrField';
 import { useSuccessHaptic } from './useSuccessHaptic';
 import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
@@ -635,13 +635,15 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
               lookalikeOf={risk.lookalikeOf ? shortAccountAddress(risk.lookalikeOf) : null}
               isContract={recipientIsContract}
             />
-            <TextField
+            <ScanQrField
               label="Recipient address"
               placeholder="0x..."
               value={to}
               onChange={(e) => setTo(e.target.value)}
               testId="live-send-to"
-              suffixEl={<ScanQrButton onScan={setTo} onError={setFieldError} testId="live-send-scan" />}
+              onScan={setTo}
+              onError={setFieldError}
+              scanTestId="live-send-scan"
             />
 
             {/* Quick-pick your OWN accounts, saved contacts and "Save to address

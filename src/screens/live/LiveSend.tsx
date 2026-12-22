@@ -3,7 +3,7 @@ import { ChevronLeft, AlertTriangle, CheckCircle, ShieldCheck } from 'lucide-rea
 import { Button } from '../../components/Button';
 import { RecipientRiskBanners } from '../../components/RecipientRiskBanners';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
-import { ScanQrButton } from './ScanQrButton';
+import { ScanQrField } from './ScanQrField';
 import { useSuccessHaptic } from './useSuccessHaptic';
 import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
@@ -851,13 +851,15 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             firstTime={recipientRisk.firstTime}
             lookalikeOf={recipientRisk.lookalikeOf ? fmtShortAddress(recipientRisk.lookalikeOf) : null}
           />
-          <TextField
+          <ScanQrField
             label="Recipient address"
             placeholder={`${activeNet.displayName} address`}
             value={to}
             onChange={(e) => setTo(e.target.value)}
             testId="live-send-to"
-            suffixEl={<ScanQrButton onScan={fillRecipient} onError={setFieldError} testId="live-send-scan" />}
+            onScan={fillRecipient}
+            onError={setFieldError}
+            scanTestId="live-send-scan"
           />
 
           {/* Quick-pick your OWN wallets, saved contacts and "Save to address

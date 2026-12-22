@@ -1,4 +1,4 @@
-package com.satori.wallet.phonedata
+package com.satori.wallet
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

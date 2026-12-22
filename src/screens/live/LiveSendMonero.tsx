@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { ScanQrButton } from './ScanQrButton';
+import { ScanQrField } from './ScanQrField';
 import { useSuccessHaptic } from './useSuccessHaptic';
 import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
@@ -582,13 +582,15 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
       <div className="app-content send-pinned">
         <form onSubmit={(e) => { void handleBuild(e); }}>
           <div className="send-scroll">
-            <TextField
+            <ScanQrField
               label="Recipient address"
               placeholder="Monero address"
               value={to}
               onChange={(e) => setTo(e.target.value)}
               testId="live-xmr-send-to"
-              suffixEl={<ScanQrButton onScan={fillRecipient} onError={setFieldError} testId="live-xmr-send-scan" />}
+              onScan={fillRecipient}
+              onError={setFieldError}
+              scanTestId="live-xmr-send-scan"
             />
 
             {/* The same three recipient helpers as every other Send screen

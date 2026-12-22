@@ -51,8 +51,19 @@ export interface NativeClipboard {
 }
 
 /** The camera QR scanner; `instructions` is what it says over the picture. Answers the code's text, or null when the user closed
- *  the scanner. Rejects with `cameraDenied` true when camera access is off. */
-export type NativeScanQr = (instructions?: string) => Promise<string | null>;
+ *  the scanner. Rejects with `cameraDenied` true when camera access is off.
+ *
+ *  Android asks for the camera first, and a rejection for it says in `camera` what is left to do: `ask`, Android still
+ *  shows its prompt; `settings`, only its Settings allow it now. `readBehind`: the screen holds nothing of the wallet,
+ *  so the prompt is shown over it uncovered, its words read behind. */
+export type NativeScanQr = (instructions?: string, options?: { readBehind?: boolean }) => Promise<string | null>;
+export type CameraRefusal = 'ask' | 'settings';
+
+/** The camera after a refusal: whether it is allowed now (nothing is asked), and the app's page in Android's Settings. */
+export interface NativeCamera {
+  allowed(): Promise<boolean>;
+  openSettings(): Promise<void>;
+}
 
 /** Magic's keys on this phone, read once (platforms/android/.../MagicKeysPlugin.kt): the Android app is an
  *  update of Magic, so Magic's files and lock key are in its own storage. `values` are Magic's secure-storage
@@ -102,12 +113,11 @@ export interface PhoneDataStatus {
 
 export type PermissionAnswer = 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale';
 
-/** What sending the location needs, asked for in this order; `camera` scans the neuron's code, and
- *  `background` is "all the time". `denied` of the first three: Android will not ask again. */
+/** What sending the location needs, asked for in this order; `background` is "all the time".
+ *  `denied` of the first two: Android will not ask again. */
 export interface PhoneDataPermissions {
   location: PermissionAnswer;
   notifications: PermissionAnswer;
-  camera: PermissionAnswer;
   background: PermissionAnswer;
 }
 

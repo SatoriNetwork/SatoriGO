@@ -16,6 +16,8 @@ import { gatewayFetch } from './nativeFetch';
 import type {
   BiometricStore,
   BiometryKind,
+  CameraRefusal,
+  NativeCamera,
   NativeClipboard,
   NativeGetJson,
   NativeHaptic,
@@ -23,6 +25,7 @@ import type {
   NativeMagicKeys,
   MagicKeysAnswer,
   NativePhoneData,
+  PermissionAnswer,
   PhoneDataPermissions,
   PhoneDataStatus,
   NativeScanQr,
@@ -144,7 +147,40 @@ const BarcodeScanner = registerPlugin<{
   }): Promise<{ ScanResult: string }>;
 }>('CapacitorBarcodeScanner');
 
-export const nativeScanQr: NativeScanQr = async (instructions = 'Point the camera at the QR code of an address') => {
+/** platforms/android/.../PermissionsPlugin.kt: what Android is asked to allow, and its Settings. Android only. */
+const Permissions = registerPlugin<{
+  checkPermissions(): Promise<PhoneDataPermissions & { camera: PermissionAnswer }>;
+  requestPermissions(options: {
+    permissions: string[];
+    readBehind: boolean;
+  }): Promise<PhoneDataPermissions & { camera: PermissionAnswer }>;
+  openSettings(): Promise<void>;
+}>('Permissions');
+
+export const nativeCamera: NativeCamera = {
+  allowed: async () => (await Permissions.checkPermissions()).camera === 'granted',
+  openSettings: () => Permissions.openSettings(),
+};
+
+const cameraOff = (more: { camera?: CameraRefusal; where?: string } = {}) =>
+  Object.assign(new Error(`Camera access is off for ${appName()}.${more.where ?? ''}`), {
+    cameraDenied: true,
+    camera: more.camera,
+  });
+
+/** Asked here, not left to the scanner: refused there, Android's scanner shows words of its own that send the person to
+ *  Settings whether or not Android would ask again. */
+async function allowCamera(readBehind: boolean): Promise<void> {
+  let { camera } = await Permissions.checkPermissions();
+  if (camera !== 'granted') ({ camera } = await Permissions.requestPermissions({ permissions: ['camera'], readBehind }));
+  if (camera !== 'granted') throw cameraOff({ camera: camera === 'denied' ? 'settings' : 'ask' });
+}
+
+export const nativeScanQr: NativeScanQr = async (
+  instructions = 'Point the camera at the QR code of an address',
+  { readBehind = false } = {},
+) => {
+  if (isAndroid) await allowCamera(readBehind);
   try {
     const res = await BarcodeScanner.scanBarcode({
       hint: 0,
@@ -159,17 +195,9 @@ export const nativeScanQr: NativeScanQr = async (instructions = 'Point the camer
     // The same two codes on both phones (OS-PLUG-BARC-0006 and -0007).
     const code = (err as { code?: string }).code ?? '';
     if (code.endsWith('0006')) return null; // closed by the user
-    const cameraDenied = code.endsWith('0007');
-    throw Object.assign(
-      new Error(
-        cameraDenied
-          ? isAndroid
-            ? `Camera access is off for ${appName()}. Turn it on in the phone's Settings, under Apps, ${appName()}, Permissions.`
-            : `Camera access is off for ${appName()}. Turn it on in Settings, ${appName()}, Camera.`
-          : 'The scanner could not read a code. Try again, or paste the address.',
-      ),
-      { cameraDenied },
-    );
+    // The iPhone's own refusal: on Android the camera was allowed before the scanner opened.
+    if (code.endsWith('0007')) throw cameraOff({ where: ` Turn it on in Settings, ${appName()}, Camera.` });
+    throw Object.assign(new Error('The scanner could not read a code. Try again, or paste the address.'), { cameraDenied: false });
   }
 };
 
@@ -199,9 +227,6 @@ const PhoneData = registerPlugin<{
   stop(): Promise<PhoneDataStatus>;
   forget(): Promise<PhoneDataStatus>;
   status(): Promise<PhoneDataStatus>;
-  checkPermissions(): Promise<PhoneDataPermissions>;
-  requestPermissions(options: { permissions: (keyof PhoneDataPermissions)[] }): Promise<PhoneDataPermissions>;
-  openSettings(): Promise<void>;
 }>('PhoneData');
 export const nativePhoneData: NativePhoneData | null = isAndroid
   ? {
@@ -210,8 +235,9 @@ export const nativePhoneData: NativePhoneData | null = isAndroid
       stop: () => PhoneData.stop(),
       forget: () => PhoneData.forget(),
       status: () => PhoneData.status(),
-      permissions: () => PhoneData.checkPermissions(),
-      request: (permission) => PhoneData.requestPermissions({ permissions: [permission] }),
-      openSettings: () => PhoneData.openSettings(),
+      permissions: () => Permissions.checkPermissions(),
+      // Phone data's screens hold nothing of the wallet.
+      request: (permission) => Permissions.requestPermissions({ permissions: [permission], readBehind: true }),
+      openSettings: () => Permissions.openSettings(),
     }
   : null;

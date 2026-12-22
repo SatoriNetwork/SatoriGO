@@ -20,10 +20,10 @@ public class MainActivity extends BridgeActivity {
     private View cover;
     private boolean inFront;
 
-    // Set as Phone data asks Android for a permission: what takes the front next is that prompt,
-    // and the cover stays off for it, so the words of the screen that asked are read behind it (no
-    // balance, address or phrase is on that screen). Good for one loss of the front only, and gone
-    // with the answer, so it cannot stay on.
+    // Set as a screen with no balance, address or phrase on it (Phone data's) asks Android for a
+    // permission: what takes the front next is that prompt, and the cover stays off for it, so the
+    // words of the screen that asked are read behind it. Good for one loss of the front only, and
+    // gone with the answer, so it cannot stay on.
     private boolean promptNext;
 
     public void expectPrompt(boolean coming) {
@@ -38,6 +38,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FileSharePlugin.class);
         registerPlugin(WalletClipboardPlugin.class);
         registerPlugin(MagicKeysPlugin.class);
+        registerPlugin(PermissionsPlugin.class);
         registerPlugin(PhoneDataPlugin.class);
         super.onCreate(savedInstanceState);
         // Light icons from the first frame: the app is dark, whatever the phone's theme is (the

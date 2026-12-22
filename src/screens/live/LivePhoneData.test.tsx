@@ -8,6 +8,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LivePhoneData } from './LivePhoneData';
+import { nativeCamera } from '#platform-native';
 import type {
   NativePhoneData,
   PhoneDataPermissions,
@@ -17,7 +18,14 @@ import type {
 
 const CODE = 'owntracks:///config?inline=abc';
 
-vi.mock('#platform-native', () => ({ nativeHaptic: vi.fn(), nativeScanQr: vi.fn() }));
+vi.mock('#platform-native', () => ({
+  nativeHaptic: vi.fn(),
+  nativeScanQr: vi.fn(),
+  nativeCamera: { allowed: vi.fn(async () => false), openSettings: vi.fn(async () => undefined) },
+}));
+
+/** What a scan rejects with where the camera is not allowed (native.ts). */
+const noCamera = (left: 'ask' | 'settings') => Object.assign(new Error('Camera access is off for Satori.'), { camera: left });
 
 interface Phone {
   status?: Partial<PhoneDataStatus>;
@@ -43,7 +51,6 @@ function fakePhone({ status = {}, perms = {}, answers = {}, scans = [CODE] }: Ph
     location: 'prompt',
     notifications: 'prompt',
     background: 'prompt',
-    camera: 'prompt',
     ...perms,
   };
   const asked: (keyof PhoneDataPermissions)[] = [];
@@ -76,7 +83,7 @@ function fakePhone({ status = {}, perms = {}, answers = {}, scans = [CODE] }: Ph
     openSettings: vi.fn(async () => undefined),
   } satisfies NativePhoneData;
   let i = 0;
-  const scan = vi.fn(async (_instructions?: string) => {
+  const scan = vi.fn(async (_instructions?: string, _options?: { readBehind?: boolean }) => {
     const next = scans[Math.min(i++, scans.length - 1)];
     if (next instanceof Error) throw next;
     return next;
@@ -84,7 +91,7 @@ function fakePhone({ status = {}, perms = {}, answers = {}, scans = [CODE] }: Ph
   return { phone, scan, state, granted, asked };
 }
 
-const ALL = { location: 'granted', notifications: 'granted', background: 'granted', camera: 'granted' } as const;
+const ALL = { location: 'granted', notifications: 'granted', background: 'granted' } as const;
 const PAIRED = { paired: true, host: 'ingest.satorinet.io' };
 const RUNNING = { ...PAIRED, on: true };
 
@@ -150,12 +157,14 @@ describe('turning it on', () => {
     expect(notifications).toBeLessThan(fake.scan.mock.invocationCallOrder[0]!);
     expect(location).toBeLessThan(notifications!);
     expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
-    expect(fake.asked).toEqual(['location', 'notifications', 'camera']);
+    expect(fake.asked).toEqual(['location', 'notifications']);
+    // Our words are read behind the camera's prompt: nothing of the wallet is on this screen.
+    expect(fake.scan).toHaveBeenCalledWith('Point the camera at the code on your neuron', { readBehind: true });
     expect(text()).toMatch(/Allow all the time/);
     expect(fake.phone.start).not.toHaveBeenCalled();
 
     await tap('Continue');
-    expect(fake.asked).toEqual(['location', 'notifications', 'camera', 'background']);
+    expect(fake.asked).toEqual(['location', 'notifications', 'background']);
     expect(fake.phone.start).toHaveBeenCalled();
     expect(isOn()).toBe(true);
     expect(text()).toContain('It is on. The first point can take a minute.');
@@ -188,7 +197,7 @@ describe('turning it on', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     await tap('Scan the code');
     expect(text()).toMatch(/Allow all the time/);
-    expect(fake.asked).toEqual(['location', 'notifications', 'camera']);
+    expect(fake.asked).toEqual(['location', 'notifications']);
   });
 
   it('says a wrong code is wrong and lets them scan again', async () => {
@@ -237,7 +246,7 @@ describe('refusals', () => {
     await comeBack();
     await waitFor(() => expect(text()).toMatch(/Allow all the time/));
     expect(fake.scan).toHaveBeenCalled();
-    expect(fake.asked).toEqual(['location', 'notifications', 'camera']);
+    expect(fake.asked).toEqual(['location', 'notifications']);
   });
 
   // `prompt` is what the phone answers for a prompt only closed (Back, Home), `prompt-with-rationale`
@@ -267,34 +276,42 @@ describe('refusals', () => {
     expect(screen.queryByRole('button', { name: 'Allow location' })).toBeNull();
   });
 
-  it('keeps the camera shut behind its words, and asks again where Android would', async () => {
-    const fake = await show({ status: {}, answers: { camera: 'prompt-with-rationale' } });
+  it('says the camera is needed behind its words, and asks again where Android would', async () => {
+    const fake = await show({ scans: [noCamera('ask'), CODE] });
     await flip();
     await tap('Yes, send my location');
-    expect(fake.scan).not.toHaveBeenCalled();
     expect(text()).toContain('Satori needs your camera to scan the code.');
     expect(text()).not.toMatch(/settings/i);
-    fake.phone.request.mockImplementationOnce(async () => Object.assign(fake.granted, { camera: 'granted' as const }));
+    expect(screen.queryByRole('alert')).toBeNull();
     await tap('Scan the code');
-    expect(fake.scan).toHaveBeenCalled();
+    expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
     expect(text()).not.toContain('needs your camera');
   });
 
   it('offers settings for a camera Android will not ask about, and scans by itself on the way back', async () => {
-    const fake = await show({ answers: { camera: 'denied' } });
+    const fake = await show({ scans: [noCamera('settings'), CODE] });
     await flip();
     await tap('Yes, send my location');
-    expect(fake.scan).not.toHaveBeenCalled();
     expect(text()).toContain('In settings, tap Permissions, then Camera');
     expect(screen.queryByRole('button', { name: 'Scan the code' })).toBeNull();
     await tap('Open settings');
-    expect(fake.phone.openSettings).toHaveBeenCalled();
+    expect(nativeCamera.openSettings).toHaveBeenCalled();
 
     await comeBack(); // without allowing: nothing changes
-    expect(fake.scan).not.toHaveBeenCalled();
-    Object.assign(fake.granted, { camera: 'granted' });
+    expect(fake.scan).toHaveBeenCalledTimes(1);
+    vi.mocked(nativeCamera.allowed).mockResolvedValueOnce(true);
     await comeBack();
     await waitFor(() => expect(text()).toMatch(/Allow all the time/));
+    expect(fake.scan).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets the camera once they say not now', async () => {
+    const fake = await show({ scans: [noCamera('settings'), CODE] });
+    await flip();
+    await tap('Yes, send my location');
+    await tap('Not now');
+    vi.mocked(nativeCamera.allowed).mockResolvedValueOnce(true);
+    await comeBack();
     expect(fake.scan).toHaveBeenCalledTimes(1);
   });
 

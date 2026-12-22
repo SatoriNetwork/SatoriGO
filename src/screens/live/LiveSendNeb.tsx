@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { ScanQrButton } from './ScanQrButton';
+import { ScanQrField } from './ScanQrField';
 import { useSuccessHaptic } from './useSuccessHaptic';
 import { CopyButton } from '../../components/CopyButton';
 import { TextField, PasswordField } from '../../components/TextField';
@@ -480,7 +480,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
               </div>
             )}
 
-            <TextField
+            <ScanQrField
               label="Recipient address"
               placeholder="NEB address (starts with neb1)"
               value={to}
@@ -491,7 +491,9 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
               testId="live-neb-send-to"
               disabled={blocked}
               error={recipientError || undefined}
-              suffixEl={<ScanQrButton onScan={fillRecipient} onError={setRecipientError} testId="live-neb-send-scan" />}
+              onScan={fillRecipient}
+              onError={setRecipientError}
+              scanTestId="live-neb-send-scan"
             />
 
             <MyWalletsPicker wallets={myWallets} current={trimmedTo} onPick={fillRecipient} testIdPrefix="live-neb-send" />

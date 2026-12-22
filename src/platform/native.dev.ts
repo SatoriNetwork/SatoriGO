@@ -6,9 +6,11 @@
 // there and coming back.
 
 import type {
+  NativeCamera,
   NativeHaptic,
   NativePhoneData,
   NativeScanQr,
+  PermissionAnswer,
   PhoneDataPermissions,
   PhoneDataProblem,
   PhoneDataStatus,
@@ -24,11 +26,13 @@ interface Scene {
   perms?: Partial<PhoneDataPermissions>;
   /** What asking answers; 'granted' when not said. */
   answers?: Partial<PhoneDataPermissions>;
+  /** What asking for the camera answers, likewise. */
+  cameraAnswer?: PermissionAnswer;
   /** What the camera gives, one a scan, the last one again after that. */
   scans?: (string | null)[];
 }
 
-const ALL: PhoneDataPermissions = { location: 'granted', notifications: 'granted', camera: 'granted', background: 'granted' };
+const ALL: PhoneDataPermissions = { location: 'granted', notifications: 'granted', background: 'granted' };
 const minutesAgo = (n: number) => Date.now() - n * 60_000;
 const running = (more: Partial<PhoneDataStatus> = {}): Scene => ({
   status: { paired: true, host: 'ingest.satorinet.io', on: true, lastSent: minutesAgo(3), ...more },
@@ -40,8 +44,8 @@ const SCENES: Record<string, () => Scene> = {
   new: () => ({}),
   'wrong-code': () => ({ scans: ['not the code', CODE] }),
   cancel: () => ({ scans: [null, CODE] }),
-  'camera-off': () => ({ answers: { camera: 'denied' } }),
-  'camera-refused': () => ({ answers: { camera: 'prompt-with-rationale' } }),
+  'camera-off': () => ({ cameraAnswer: 'denied' }),
+  'camera-refused': () => ({ cameraAnswer: 'prompt-with-rationale' }),
   'no-location': () => ({ answers: { location: 'denied' } }),
   'location-refused': () => ({ answers: { location: 'prompt-with-rationale' } }),
   'no-notifications': () => ({ answers: { notifications: 'denied' } }),
@@ -61,7 +65,7 @@ const SCENES: Record<string, () => Scene> = {
   'no-service': () => ({ status: { locationService: false } }),
 };
 
-function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr } {
+function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr; camera: NativeCamera } {
   const status: PhoneDataStatus = {
     paired: false,
     host: null,
@@ -75,10 +79,11 @@ function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr }
   const perms: PhoneDataPermissions = {
     location: 'prompt',
     notifications: 'prompt',
-    camera: 'prompt',
     background: 'prompt',
     ...scene.perms,
   };
+  let cameraAllowed = scene.perms === ALL;
+  let cameraAnswer = scene.cameraAnswer ?? 'granted';
   let scans = scene.scans ?? [CODE];
   const now = async () => ({ ...status });
   const phone: NativePhoneData = {
@@ -108,13 +113,21 @@ function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr }
     },
     openSettings: async () => {
       Object.assign(perms, ALL);
+      cameraAllowed = true;
+      cameraAnswer = 'granted';
       scans = [CODE];
       if (status.problem === 'no-permission' || status.problem === 'not-started') status.problem = null;
       setTimeout(() => window.dispatchEvent(new Event('satori-resume')), 1500);
     },
   };
-  const scan: NativeScanQr = async () => (scans.length > 1 ? scans.shift()! : scans[0]!);
-  return { phone, scan };
+  const scan: NativeScanQr = async () => {
+    cameraAllowed ||= cameraAnswer === 'granted';
+    if (!cameraAllowed) {
+      throw Object.assign(new Error('Camera access is off.'), { camera: cameraAnswer === 'denied' ? 'settings' : 'ask' });
+    }
+    return scans.length > 1 ? scans.shift()! : scans[0]!;
+  };
+  return { phone, scan, camera: { allowed: async () => cameraAllowed, openSettings: phone.openSettings } };
 }
 
 const query = () => new URLSearchParams(location.search);
@@ -125,6 +138,10 @@ let fake = typeof location === 'undefined' || query().get('native') === null ? n
 
 export const nativePhoneData: NativePhoneData | null = fake && { ...fake.phone };
 export const nativeScanQr: NativeScanQr = async (instructions) => (fake ? fake.scan(instructions) : null);
+export const nativeCamera: NativeCamera = {
+  allowed: async () => (fake ? fake.camera.allowed() : false),
+  openSettings: async () => fake?.camera.openSettings(),
+};
 export const nativeHaptic: NativeHaptic = () => undefined;
 
 if (fake) {
