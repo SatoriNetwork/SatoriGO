@@ -382,19 +382,6 @@ export async function settleUnansweredEvmSend(provider: EvmWalletDataProvider, f
   return fate;
 }
 
-/** The same transaction but for its nonce: signed with the same nonce it is the same bytes. */
-function sameTransaction(evm: EvmMods, a: Omit<EvmTxRequest, 'nonce'>, b: Omit<EvmTxRequest, 'nonce'>): boolean {
-  const fee = (f: EvmTxRequest['fee']) => JSON.stringify(f, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
-  return (
-    a.chainId === b.chainId &&
-    a.to.toLowerCase() === b.to.toLowerCase() &&
-    a.value === b.value &&
-    a.gasLimit === b.gasLimit &&
-    evm.toHexData(a.data) === evm.toHexData(b.data) &&
-    fee(a.fee) === fee(b.fee)
-  );
-}
-
 /**
  * The subset of a plan the broadcast path actually reads. `EvmSendPlan`
  * satisfies it, and so does `EvmCallPlan` (store/evmCall.ts, the generic
@@ -437,14 +424,16 @@ export async function broadcastEvmPlan(args: {
   const earlier = unansweredSends.get(accountOn(plan.chainId, plan.from));
   if (earlier) {
     const chainName = provider.chain.displayName;
-    const same = sameTransaction(evm, earlier.unsigned, plan.unsigned);
+    // Only the plan that was pressed is the same press. A new plan alike in every field may be a second
+    // payment meant as one, days later: it is told, never called sent.
+    const same = earlier.unsigned === plan.unsigned;
     const fate = await settleUnansweredEvmSend(provider, plan.from, earlier.txid);
     if (fate === 'unknown') {
       if (same) throw new EvmUnansweredSendError(chainName, earlier.txid);
       throw new EvmSendError('gated', lastSendUnknownText(chainName));
     }
     if (fate === 'sent') {
-      // This press IS that transaction: it went, once.
+      // This press IS that plan: it went, once.
       if (same) return { txid: earlier.txid, nonce: earlier.nonce, rawHex: earlier.rawHex };
       // Told first: the person may be sending this one because they took the other for lost.
       throw new EvmSendError('gated', lastSendWentText(chainName));

@@ -97,16 +97,9 @@ export class UnansweredCoinSendError extends CoinSendHeldError {
   }
 }
 
-/** What the person asked for: to whom, how much, of which asset. Pressing Send again builds a new
- *  plan, perhaps with another fee or other coins, so other bytes: it is still that payment. */
-export const coinSendAsk = (plan: { toAddress: string; amountSats: bigint; assetName?: string }): string =>
-  `${plan.assetName ?? ''}|${plan.toAddress}|${plan.amountSats}`;
-
 interface UnansweredCoinSend {
   txid: string;
   rawHex: string;
-  /** coinSendAsk of its plan, when the caller had one. */
-  asked?: string;
 }
 
 /** At most one for a wallet on a chain. Held in memory only, never stored, and dropped the moment its
@@ -150,23 +143,23 @@ async function fateOf(ask: Ask, send: UnansweredCoinSend): Promise<'sent' | 'not
 
 /**
  * Before anything new is handed over for `wallet`: the fate of its unanswered send, if it has one.
- * `txid` and `asked` are those of the send now pressed.
+ * `txid` is that of the send now pressed. Only the same bytes are the same press: a new plan for the
+ * same recipient and amount may be a second payment meant as one, days later, and is never called sent.
  *
- * Returns the earlier send's txid when this press is that same payment and it is out: it went, once.
+ * Returns the earlier send's txid when this press is those same bytes and they are out: it went, once.
  * Returns null when nothing stands in the way (none held, or the held one was not sent and is dropped).
- * Throws when the earlier one's fate is still not known, and once when it went and this is another
- * payment, or one this cannot tell from it.
+ * Throws when the earlier one's fate is still not known, and once when it went and these are other
+ * bytes: the person looks at Activity, and the next press goes.
  */
 export async function settleUnansweredCoinSend(
   ask: Ask,
   wallet: string,
   chainName: string,
   txid: string,
-  asked?: string,
 ): Promise<string | null> {
   const held = unanswered.get(wallet);
   if (!held) return null;
-  const same = held.txid === txid || (asked !== undefined && held.asked === asked);
+  const same = held.txid === txid;
   const fate = await fateOf(ask, held);
   if (fate === 'unknown') {
     throw same ? new UnansweredCoinSendError(chainName, held.txid) : new CoinSendHeldError(lastSendUnknownText(chainName));

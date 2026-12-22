@@ -8,7 +8,7 @@ import {
 import { MemoryStorageAdapter, setStorageForTests, getStorage } from '../storage';
 import { ELECTRUM_METHODS } from './network';
 import { ELECTRUM_NOT_CONNECTED } from './electrumClient';
-import { coinSendAsk, resetUnansweredCoinSendsForTests } from './unansweredSend';
+import { resetUnansweredCoinSendsForTests } from './unansweredSend';
 import { deriveAddress, mnemonicToSeed, decodeWif, addressToHash160, p2pkhScript, addressToScript } from './keys';
 import {
   EVRMORE_MAINNET,
@@ -602,8 +602,6 @@ describe('LiveWalletService', () => {
       /** The next plan: other coins, so other bytes and another txid. */
       const RAW_HEX_2 = '0200000001' + 'cd'.repeat(60);
       const TXID_2 = computeTxid(RAW_HEX_2);
-      /** What the person asked for, as a caller holding a plan names it. */
-      const ASKED = '|EXAMPLEADDRESS|500000000';
 
       const DIED = new Error('Electrum error: internal server error (code -32603)');
       const NO_REPLY = new Error('request timeout after 15000ms (blockchain.transaction.broadcast)');
@@ -620,10 +618,10 @@ describe('LiveWalletService', () => {
         'It is not known yet whether your last transaction on Evrmore was sent. Nothing else can be sent from this account until it is. Try again in a moment.';
 
       /** A server scripted call by call. `handOvers`: what each hand-over of bytes answers in turn
-       *  (null, or past the end: taken). `lookUps`: what each lookup of a txid answers in turn (null:
+       *  (null, or past the end: taken; a string: taken, it says, under that txid). `lookUps`: what each lookup of a txid answers in turn (null:
        *  found; past the end: the last one again). */
       function lostClient(
-        handOvers: Array<Error | null>,
+        handOvers: Array<Error | string | null>,
         lookUps: Array<Error | null>,
       ): ElectrumClient & { broadcastCalls: string[]; txGetCalls: string[] } {
         const broadcastCalls: string[] = [];
@@ -639,8 +637,8 @@ describe('LiveWalletService', () => {
             if (method === ELECTRUM_METHODS.txBroadcast) {
               const answer = handOvers[broadcastCalls.length] ?? null;
               broadcastCalls.push(params[0] as string);
-              if (answer) throw answer;
-              return computeTxid(params[0] as string) as never;
+              if (answer instanceof Error) throw answer;
+              return (answer ?? computeTxid(params[0] as string)) as never;
             }
             if (method === ELECTRUM_METHODS.txGet) {
               const answer = lookUps[Math.min(txGetCalls.length, lookUps.length - 1)] ?? null;
@@ -654,9 +652,9 @@ describe('LiveWalletService', () => {
       }
 
       /** One press of Send: armed, then broadcast. */
-      const press = (svc: LiveWalletService, rawHex: string, asked?: string) => {
+      const press = (svc: LiveWalletService, rawHex: string) => {
         svc.allowBroadcast = true;
-        return svc.broadcast(rawHex, undefined, asked);
+        return svc.broadcast(rawHex);
       };
 
       for (const [where, already] of [['mempool', IN_MEMPOOL], ['block chain', IN_CHAIN]] as const) {
@@ -696,64 +694,18 @@ describe('LiveWalletService', () => {
         expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX, RAW_HEX]);
       });
 
-      it('pressed again with the first one\'s coins gone from the list: the same payment succeeds with the FIRST txid, and the new bytes never go out', async () => {
-        const client = lostClient([DIED, IN_MEMPOOL], [NOT_FOUND]);
-        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
-        await expect(press(svc, RAW_HEX, ASKED)).rejects.toThrow(NOT_KNOWN_YET);
-        expect(await press(svc, RAW_HEX_2, ASKED)).toBe(EXPECTED_TXID);
-        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
-      });
-
-      it('a payment that cannot be told from the last one is told once that it went, and its bytes do not go out with it', async () => {
+      it('the same payment asked again on a new plan (the first one\'s coins gone from the list) is told once that the last one went, never called sent', async () => {
         // The second hand-over of the first bytes is refused (their coins are spent, by them), and the
         // lookup knows their txid: out.
         const client = lostClient([DIED, REFUSED], [NOT_FOUND, null]);
         const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
-        await expect(press(svc, RAW_HEX, ASKED)).rejects.toThrow(NOT_KNOWN_YET);
-        // No word on what this one is for: never guessed to be the same payment.
+        await expect(press(svc, RAW_HEX)).rejects.toThrow(NOT_KNOWN_YET);
+        // Other bytes are another press, whoever they pay: it may be a second payment, meant as one.
         await expect(press(svc, RAW_HEX_2)).rejects.toThrow(LAST_WENT);
         expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
         // Told once. Pressed again, it is the person's choice and goes.
         expect(await press(svc, RAW_HEX_2)).toBe(TXID_2);
         expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX, RAW_HEX_2]);
-      });
-
-      it('another amount to the same address is another payment', async () => {
-        const client = lostClient([DIED, null], [NOT_FOUND]);
-        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
-        await expect(press(svc, RAW_HEX, ASKED)).rejects.toThrow(NOT_KNOWN_YET);
-        await expect(press(svc, RAW_HEX_2, '|EXAMPLEADDRESS|700000000')).rejects.toThrow(LAST_WENT);
-        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
-      });
-
-      it('another recipient, the same amount: not that same payment, and never said to have gone', async () => {
-        const client = lostClient([DIED, IN_MEMPOOL], [NOT_FOUND]);
-        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
-        const paying = (toAddress: string) => coinSendAsk({ toAddress, amountSats: 500_000_000n });
-        await expect(press(svc, RAW_HEX, paying('EXAMPLEADDRESSONE'))).rejects.toThrow(NOT_KNOWN_YET);
-        await expect(press(svc, RAW_HEX_2, paying('EXAMPLEADDRESSTWO'))).rejects.toThrow(LAST_WENT);
-        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
-      });
-
-      it('another asset, or the coin, to the same recipient in the same amount: not that same payment', async () => {
-        for (const assetName of ['OTHERASSET', undefined]) {
-          resetUnansweredCoinSendsForTests();
-          const client = lostClient([DIED, IN_MEMPOOL], [NOT_FOUND]);
-          const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
-          const paying = (asset?: string) => coinSendAsk({ toAddress: 'EXAMPLEADDRESSONE', amountSats: 500_000_000n, assetName: asset });
-          await expect(press(svc, RAW_HEX, paying('SATORI'))).rejects.toThrow(NOT_KNOWN_YET);
-          await expect(press(svc, RAW_HEX_2, paying(assetName))).rejects.toThrow(LAST_WENT);
-          expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
-        }
-      });
-
-      it('a new plan for the same recipient, amount and asset is that payment: it went, once', async () => {
-        const client = lostClient([DIED, IN_MEMPOOL], [NOT_FOUND]);
-        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
-        const paying = () => coinSendAsk({ toAddress: 'EXAMPLEADDRESSONE', amountSats: 500_000_000n, assetName: 'SATORI' });
-        await expect(press(svc, RAW_HEX, paying())).rejects.toThrow(NOT_KNOWN_YET);
-        expect(await press(svc, RAW_HEX_2, paying())).toBe(EXPECTED_TXID);
-        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
       });
 
       it('refused, and the lookup answers with an error that is not "no such transaction": not known, never "not sent"', async () => {
@@ -778,6 +730,26 @@ describe('LiveWalletService', () => {
         await expect(press(svc, RAW_HEX)).rejects.toThrow(NOT_KNOWN_YET);
         await expect(press(svc, RAW_HEX_2)).rejects.toThrow(LAST_NOT_KNOWN);
         expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
+      });
+
+      it('the second hand-over dies as the first did, and the lookup knows no such txid: not known, never "not sent"', async () => {
+        // No refusal, so "no trace" is no answer: the bytes may be on their way from either hand-over.
+        const client = lostClient([DIED, DIED], [NOT_FOUND]);
+        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
+        await expect(press(svc, RAW_HEX)).rejects.toThrow(NOT_KNOWN_YET);
+        await expect(press(svc, RAW_HEX_2)).rejects.toThrow(LAST_NOT_KNOWN);
+        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
+      });
+
+      it('the second hand-over is answered with another txid than ours: not sent on its word, the lookup decides', async () => {
+        const client = lostClient([DIED, TXID_2, TXID_2], [NOT_FOUND, NOT_FOUND, null]);
+        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
+        await expect(press(svc, RAW_HEX)).rejects.toThrow(NOT_KNOWN_YET);
+        // The lookup knows no such txid: the server's word is not taken for "sent".
+        await expect(press(svc, RAW_HEX)).rejects.toThrow(NOT_KNOWN_YET);
+        // The lookup finds it: out, under OUR txid.
+        expect(await press(svc, RAW_HEX)).toBe(EXPECTED_TXID);
+        expect(client.txGetCalls).toEqual([EXPECTED_TXID, EXPECTED_TXID, EXPECTED_TXID]);
       });
 
       it('refused outright stays a plain refusal: nothing is held, and those bytes are not handed over again', async () => {

@@ -158,7 +158,6 @@ import {
 import type { EvmFeeLevel } from '../services/chain/evm/fees';
 import type { EvmNonceTracker } from '../services/chain/evm/nonce';
 import { checkElectrumServer } from '../services/chain/electrumClient';
-import { coinSendAsk } from '../services/chain/unansweredSend';
 import {
   DEFAULT_ELECTRUM_SERVER_URLS,
   ELECTRUM_SERVERS_STORAGE_KEY,
@@ -7322,7 +7321,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // service derives it defensively otherwise.
       const planned = get().sendPlan;
       const knownTxid = planned && planned.built.rawHex === rawHex ? planned.built.txid : undefined;
-      const txid = await svc.broadcast(rawHex, knownTxid, knownTxid && planned ? coinSendAsk(planned) : undefined);
+      const txid = await svc.broadcast(rawHex, knownTxid);
 
       // SHOW IT NOW. The refreshes below cannot: the tx-sync guard skips a
       // refresh whose wallet is already classifying, so on a wallet with real
@@ -7331,9 +7330,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // needs, so it is built locally and displayed with no network call, then
       // retired by whichever sync first reports the real transaction.
       const address = get().address;
-      // Not when an earlier send of this same payment is what went (unansweredSend.ts): this plan's
-      // bytes never left, and its row would be a payment that does not exist.
-      if (planned && txid === knownTxid && address) {
+      if (planned && planned.built.rawHex === rawHex && address) {
         const pending = localPendingFromPlan(planned, activeChainId());
         localPendingTxs = [
           { address, tx: pending, at: Date.now() },

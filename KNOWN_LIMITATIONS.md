@@ -573,6 +573,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     Receive addresses past the 100th and on Zcash addresses past the first 10
     receive and 5 change ones are not shown.
 
+47. **A coin send whose answer was lost, refused at the next press by another
+    server that has not seen its coins, counts as not sent**, though the first
+    server may have passed it on (on Base the account's nonce holds it).
+
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
 QR-code scanning, 24 h price change, an in-wallet asset explorer,

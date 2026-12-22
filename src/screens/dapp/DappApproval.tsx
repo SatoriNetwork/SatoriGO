@@ -22,7 +22,6 @@ import { PasswordField } from '../../components/TextField';
 import { getStorage } from '../../services/storage';
 import { LiveWalletService, type LiveSendPlan, type LiveNetworkId } from '../../services/chain/liveWallet';
 import { createElectrumClient, ELECTRUM_CLOSED, ELECTRUM_NOT_CONNECTED } from '../../services/chain/electrumClient';
-import { coinSendAsk } from '../../services/chain/unansweredSend';
 import { applyAllStoredElectrumServers } from '../../services/chain/network';
 import { isSpendableAddress } from '../../services/chain/keys';
 import { toBaseUnits, formatAmount } from '../../services/chain/amounts';
@@ -539,7 +538,7 @@ export function DappApproval({ requestId, hosted = false, onDone, session }: Dap
     }
     try {
       review.service.allowBroadcast = true;
-      const txid = await review.service.broadcast(review.plan.built.rawHex, review.plan.built.txid, coinSendAsk(review.plan));
+      const txid = await review.service.broadcast(review.plan.built.rawHex, review.plan.built.txid);
       await settle({ result: { txid } });
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);

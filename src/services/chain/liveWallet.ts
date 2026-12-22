@@ -6121,10 +6121,8 @@ export class LiveWalletService implements WalletEngine {
    *  bytes are kept and UnansweredCoinSendError says it is not known yet.
    *
    *  While this wallet has such a send, the next call settles it first and
-   *  hands nothing new over until its fate is known (unansweredSend.ts).
-   *  `asked` is coinSendAsk of the plan, from a caller that holds one: by it a
-   *  new plan for the same payment is known for that payment. */
-  async broadcast(rawHex: string, knownTxid?: string, asked?: string): Promise<string> {
+   *  hands nothing new over until its fate is known (unansweredSend.ts). */
+  async broadcast(rawHex: string, knownTxid?: string): Promise<string> {
     if (!this.allowBroadcast) throw new BroadcastGatedError();
     // A txid is the hash of the WITNESS-FREE serialization. `rawHex` is what we
     // broadcast, which for a segwit spend INCLUDES the witness, so hashing it
@@ -6151,9 +6149,8 @@ export class LiveWalletService implements WalletEngine {
         wallet,
         chainName,
         expectedTxid,
-        asked,
       );
-      // This press is that payment, and it is out: it went, once.
+      // This press is those same bytes, and they are out: it went, once.
       if (earlier) return earlier;
       let answer: unknown = null;
       try {
@@ -6167,7 +6164,7 @@ export class LiveWalletService implements WalletEngine {
       if (broadcastAnswerMatches(answer, expectedTxid)) return expectedTxid;
       const landed = await this.pollForBroadcastOutcome(expectedTxid);
       if (landed) return expectedTxid;
-      return holdUnansweredCoinSend(wallet, chainName, { txid: expectedTxid, rawHex, asked });
+      return holdUnansweredCoinSend(wallet, chainName, { txid: expectedTxid, rawHex });
     } finally {
       this.allowBroadcast = false;
     }

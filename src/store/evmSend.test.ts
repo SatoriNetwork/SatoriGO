@@ -495,6 +495,25 @@ describe('broadcastEvmPlan', () => {
       expect(node.taken).toHaveLength(2);
     });
 
+    it('10q. the same payment asked again on a new plan is told that the last one went, never called sent', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      node.lost = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      // Alike in every field, the fee too: it may be a second payment, meant as one, days later.
+      const again = await planFor(provider);
+      expect(again.unsigned).toEqual(plan.unsigned);
+      await expect(broadcastEvmPlan({ provider, plan: again, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(WAS_SENT);
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(node.taken).toHaveLength(1);
+      // Told once. Pressed again it is the person's choice: a second payment, after the first.
+      expect((await broadcastEvmPlan({ provider, plan: again, nonces, sign: signed, allowBroadcast: true })).nonce).toBe(8n);
+      expect(node.taken).toHaveLength(2);
+    });
+
     it('10l. another recipient, the same amount: not that same payment, and never said to have gone', async () => {
       const { provider, node } = fakeBase();
       const plan = await planFor(provider);
