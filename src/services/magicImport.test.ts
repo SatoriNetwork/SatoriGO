@@ -23,7 +23,7 @@ import { LiveWalletService, type WalletSummary } from './chain/liveWallet';
 import { deriveAddress, encodeWif, mnemonicToSeed } from './chain/keys';
 import { EVRMORE_MAINNET } from './chain/chainParams';
 import { MemoryStorageAdapter, setStorageForTests } from './storage';
-import { isVaultRecordV2 } from './chain/vault';
+import { createVault, isVaultRecordV2 } from './chain/vault';
 import type { ElectrumClient } from './chain/electrumTypes';
 
 // Phrases BIP39 publishes among its test vectors, never to be funded. The addresses written out here
@@ -269,6 +269,16 @@ describe('moving them into the real wallet service', () => {
     const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) });
     const results = await runMagicImport(svc, items);
     expect(items.map((i) => results[i.key])).toEqual(['not-moved', 'not-moved']);
+    expect(await svc.listWallets()).toEqual([]);
+  }, 120_000);
+
+  it('does not say moved when the stored wallet opens to another key', async () => {
+    // Listed with the right address, and what is sealed under it is another phrase.
+    const other = await createVault(LEGAL, '');
+    setStorageForTests(new Spoiled((all) => all.forEach((w) => (w.vault = other))));
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+    expect((await runMagicImport(svc, items))['words-0']).toBe('not-moved');
     expect(await svc.listWallets()).toEqual([]);
   }, 120_000);
 
