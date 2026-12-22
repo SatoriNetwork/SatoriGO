@@ -87,7 +87,7 @@ describe('the list', () => {
     fake.owned = [SAFE, SECOND, THIRD];
     await state().open('base');
     expect(state().rows).toEqual([
-      { address: SAFE, name: null, owner: true, threshold: 2, owners: 3, checked: true, warnings: [] },
+      { address: SAFE, name: null, added: false, owner: true, threshold: 2, owners: 3, checked: true, warnings: [] },
     ]);
     expect(state()).toMatchObject({ loading: false, note: null, unchecked: 0, problem: null });
     expect(owners()).toHaveLength(1);
@@ -124,7 +124,7 @@ describe('the list', () => {
     fake.nodeDown = true;
     await reopen();
     expect(state().rows).toEqual([
-      { address: SAFE, name: null, owner: true, threshold: 2, owners: 3, checked: false, warnings: [] },
+      { address: SAFE, name: null, added: false, owner: true, threshold: 2, owners: 3, checked: false, warnings: [] },
     ]);
     expect(state().unchecked).toBe(1);
   });
@@ -150,7 +150,7 @@ describe('the list', () => {
     fake.owned = [];
     await reopen();
     expect(state().rows).toEqual([
-      { address: SECOND, name: 'Family', owner: false, threshold: 1, owners: 1, checked: true, warnings: [] },
+      { address: SECOND, name: 'Family', added: true, owner: false, threshold: 1, owners: 1, checked: true, warnings: [] },
     ]);
   });
 
@@ -164,6 +164,38 @@ describe('the list', () => {
     fake.down = 503;
     await reopen();
     expect(addresses()).toEqual([SAFE]);
+  });
+
+  it('does not call one its own that only the service names, until the person keeps it', async () => {
+    // Anyone can make one that names this account: the chain says owner, and the service lists it.
+    fake.others[SECOND.toLowerCase()] = { owners: [O1, PAYEE], threshold: 1 };
+    fake.owned = [SECOND];
+    await state().open('base');
+    expect(state().rows).toMatchObject([{ address: SECOND, added: false, owner: true, threshold: 1, owners: 2 }]);
+    expect(await state().check(SECOND)).toMatchObject({ found: { listed: false } });
+    await state().keep(SECOND);
+    expect(state().rows).toMatchObject([{ address: SECOND, added: true }]);
+    expect(await state().check(SECOND)).toMatchObject({ found: { listed: true } });
+    // Kept on this phone: it stands when the service is down, and for another account.
+    fake.down = 503;
+    as(STRANGER_KEY);
+    await reopen();
+    expect(state().rows).toMatchObject([{ address: SECOND, added: true, owner: false }]);
+  });
+
+  it('calls one its own once it is added by its address, though the service found it first', async () => {
+    fake.owned = [SAFE];
+    await state().open('base');
+    expect(state().rows).toMatchObject([{ address: SAFE, added: false }]);
+    await add(SAFE, 'Family');
+    expect(state().rows).toMatchObject([{ address: SAFE, name: 'Family', added: true }]);
+  });
+
+  it('keeps nothing that is not on the list', async () => {
+    await state().open('base');
+    await state().keep(SECOND);
+    expect(state().rows).toEqual([]);
+    expect(await getStorage().get('safeList:base')).toBeFalsy();
   });
 
   it('says what can spend without the owners, what can refuse them, and what it cannot sign for', async () => {
@@ -307,7 +339,7 @@ describe('making one', () => {
     await reopen();
     await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
     expect(state().making[0]).toMatchObject({ address: quote.address, name: 'Family', network: 'Base' });
-    await vi.waitFor(() => expect(state().rows).toMatchObject([{ address: quote.address, name: 'Family', owner: true, threshold: 2 }]));
+    await vi.waitFor(() => expect(state().rows).toMatchObject([{ address: quote.address, name: 'Family', added: true, owner: true, threshold: 2 }]));
   });
 
   it('keeps the name and keeps it on the list when the service names it too', async () => {
@@ -320,7 +352,7 @@ describe('making one', () => {
     fake.owned = [quote.address];
     await reopen();
     await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
-    await vi.waitFor(() => expect(state().rows).toMatchObject([{ address: quote.address, name: 'Family', owner: false }]));
+    await vi.waitFor(() => expect(state().rows).toMatchObject([{ address: quote.address, name: 'Family', added: true, owner: false }]));
     expect(state().rows).toHaveLength(1);
   });
 

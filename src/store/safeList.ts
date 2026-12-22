@@ -1,9 +1,11 @@
 // The list of shared wallets (Safe) on one network, adding one by its address and making a new one. One shared
 // wallet's own payments are store/safePayments.ts.
 //
-// Safe's service only names addresses: each is read from the chain (evm/safeChain.ts), and is shown as this account's
-// only when the chain says it is an owner. The service is asked when the list opens and when the person asks again,
-// never on a timer. What this phone found, was given or made is kept, so the list stands when the service does not.
+// Safe's service only names addresses: each is read from the chain (evm/safeChain.ts), and is shown only when the
+// chain says this account is an owner. Even then it is not the person's own: anyone can make one that names them. A
+// row is theirs (`added`) once they added it by its address, made it here or kept it. The service is asked when the
+// list opens and when the person asks again, never on a timer. What this phone found, was given or made is kept, so
+// the list stands when the service does not.
 //
 // A new one is kept, with what was asked and its transaction, before the node is waited for: an app closed meanwhile
 // finds it again.
@@ -34,6 +36,8 @@ export type SafeWarning = 'too-old' | 'module' | 'guard' | 'handler';
 export interface SafeRow {
   address: string;
   name: string | null;
+  /** The person added it by its address, made it here or kept it. False: only Safe's service named it. */
+  added: boolean;
   /** The account is one of its owners, as the chain last said. */
   owner: boolean;
   threshold: number;
@@ -51,7 +55,7 @@ export interface SafeFound {
   ownerList: string[];
   threshold: number;
   warnings: SafeWarning[];
-  /** It is on the list already. */
+  /** It is on the person's own list already. */
   listed: boolean;
 }
 
@@ -104,6 +108,8 @@ interface SafeListState extends SafeListView {
   close(): void;
   check(text: string): Promise<Result<{ found: SafeFound }>>;
   add(found: SafeFound, name: string): Promise<void>;
+  /** Make one that only the service named the person's own. */
+  keep(address: string): Promise<void>;
   rename(address: string, name: string): Promise<void>;
   /** Stop showing it. The wallet and what it holds are untouched. */
   remove(address: string): Promise<void>;
@@ -132,7 +138,7 @@ const EMPTY: SafeListView = {
 interface Kept {
   address: string;
   name?: string;
-  /** Added by address or made here: shown whichever account is open. One only found is shown to its owners. */
+  /** Added by address, made here or kept: shown whichever account is open. One only found is shown to its owners. */
   added?: boolean;
   /** Taken off the list, and stays off though the service still names it. */
   hidden?: boolean;
@@ -239,6 +245,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
         return {
           address: k.address,
           name: k.name ?? null,
+          added: !!k.added,
           owner: among(owners, account),
           threshold: read?.threshold ?? k.threshold,
           owners: owners.length,
@@ -432,7 +439,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
             ownerList: read.owners,
             threshold: read.threshold,
             warnings: warningsOf(read),
-            listed: get().rows.some((r) => sameAddress(r.address, read.address)),
+            listed: get().rows.some((r) => r.added && sameAddress(r.address, read.address)),
           },
         };
       } catch {
@@ -453,6 +460,15 @@ export const useSafeList = create<SafeListState>((set, get) => {
         });
       });
       await draw(mine);
+    },
+
+    async keep(address) {
+      const { chainKey } = get();
+      if (!chainKey) return;
+      await changeRows<Kept>(listKey(chainKey), (rows) =>
+        rows.map((k) => (sameAddress(k.address, address) ? { ...k, added: true } : k)),
+      );
+      await draw(turn);
     },
 
     async rename(address, name) {
