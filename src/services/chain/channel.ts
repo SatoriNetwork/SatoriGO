@@ -66,8 +66,8 @@ export interface ChannelTerms {
   timeout: number;
 }
 
-/** A coin or asset on the channel's address. `height` is 0 or absent until it is confirmed. */
-export type ChannelCoin = P2shUtxo & { height?: number };
+/** A coin or asset on the channel's address. `height` is absent until it is confirmed. */
+export type ChannelCoin = P2shUtxo;
 
 export interface Commitment {
   partialTxHex: string;

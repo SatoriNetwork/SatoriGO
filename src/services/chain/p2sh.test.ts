@@ -218,7 +218,7 @@ describe('what is on the address', () => {
     { valueSats: 1n, scriptPubKey: p2shOutputScript(channel) },
   ]);
 
-  function server(vouts: number[], raw = prev.rawHex) {
+  function server(vouts: number[], raw = prev.rawHex, height: unknown = 1) {
     const asked: unknown[][] = [];
     const client = {
       isConnected: () => true,
@@ -226,20 +226,29 @@ describe('what is on the address', () => {
         if (method === 'blockchain.transaction.get') return raw;
         asked.push(params);
         // The server's own value is a lie here: the chain's bytes are what count.
-        return vouts.map((tx_pos) => ({ tx_hash: prev.txid, tx_pos, height: 1, value: 999 }));
+        return vouts.map((tx_pos) => ({ tx_hash: prev.txid, tx_pos, height, value: 999 }));
       },
     } as unknown as ElectrumClient;
     return { client, asked };
   }
 
   it('coins, an asset and an owner token, each amount from its own transaction', async () => {
-    const { client, asked } = server([0, 1, 2]);
+    const { client, asked } = server([0, 1, 2], prev.rawHex, 812);
     expect(await readP2shUtxos(client, group, EVRMORE_MAINNET)).toEqual([
-      { txid: prev.txid, vout: 0, valueSats: 123_000_000n },
-      { txid: prev.txid, vout: 1, valueSats: 250_000_000n, assetName: 'SATORI' },
-      { txid: prev.txid, vout: 2, valueSats: 100_000_000n, assetName: 'SATORI!' },
+      { txid: prev.txid, vout: 0, valueSats: 123_000_000n, height: 812 },
+      { txid: prev.txid, vout: 1, valueSats: 250_000_000n, assetName: 'SATORI', height: 812 },
+      { txid: prev.txid, vout: 2, valueSats: 100_000_000n, assetName: 'SATORI!', height: 812 },
     ]);
     expect(asked).toEqual([[scriptToElectrumScripthash(p2shOutputScript(group)), true]]);
+  });
+
+  it('a coin has the height of its block, and none until it is in one', async () => {
+    const at = async (height: unknown) => (await readP2shUtxos(server([0], prev.rawHex, height).client, group, EVRMORE_MAINNET))[0];
+    expect((await at(1)).height).toBe(1);
+    // In the mempool (0), there with a parent that is (-1), or not a height at all.
+    for (const height of [0, -1, 1.5, '7', null, 2 ** 53]) {
+      expect(await at(height)).toEqual({ txid: prev.txid, vout: 0, valueSats: 123_000_000n });
+    }
   });
 
   it('coins alone on Ravencoin', async () => {

@@ -71,6 +71,8 @@ export interface P2shUtxo {
   /** Coin sats, or the asset's amount when `assetName` is set. */
   valueSats: bigint;
   assetName?: string;
+  /** The block it is in, as the server says; absent until it is in one. */
+  height?: number;
 }
 
 /**
@@ -94,13 +96,14 @@ export async function readP2shUtxos(
 
   const raws = new Map<string, string>();
   const found: P2shUtxo[] = [];
-  for (const { tx_hash, tx_pos } of rows) {
+  for (const { tx_hash, tx_pos, height } of rows) {
     let raw = raws.get(tx_hash);
     if (!raw) {
       raw = await electrumGetRawTx(client, tx_hash);
       raws.set(tx_hash, raw);
     }
-    found.push(readP2shOutput(raw, tx_hash, tx_pos, redeemScript, net));
+    const coin = readP2shOutput(raw, tx_hash, tx_pos, redeemScript, net);
+    found.push(Number.isSafeInteger(height) && height > 0 ? { ...coin, height } : coin);
   }
   return found;
 }

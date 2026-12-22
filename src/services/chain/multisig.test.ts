@@ -336,7 +336,7 @@ describe('a payment, built as Magic builds it', () => {
           ? coins.map((c) => ({ tx_hash: c.txid, tx_pos: c.vout, height: 1, value: 1, asset: 'OTHER' }))
           : previous.get(params[0] as string),
     } as unknown as ElectrumClient;
-    expect(await readP2shUtxos(lying, trio.script, EVRMORE_TESTNET)).toEqual(coins);
+    expect(await readP2shUtxos(lying, trio.script, EVRMORE_TESTNET)).toEqual(coins.map((c) => ({ ...c, height: 1 })));
   });
 });
 
