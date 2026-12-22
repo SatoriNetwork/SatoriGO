@@ -48,6 +48,8 @@ interface MyWalletsPickerProps {
   shortLen?: number;
   /** Case-insensitive match (EVM addresses are case-insensitive hex). */
   caseInsensitive?: boolean;
+  /** What picking one does, where that is not sending to it. */
+  verb?: string;
 }
 
 /** Quick-pick one of your OWN wallets: one tap fills the recipient. The
@@ -62,6 +64,7 @@ export function MyWalletsPicker({
   noun = 'wallets',
   shortLen = 8,
   caseInsensitive = false,
+  verb = 'Send to',
 }: MyWalletsPickerProps) {
   if (wallets.length === 0) return null;
   const same = (a: string, b: string) => (caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b);
@@ -73,10 +76,10 @@ export function MyWalletsPicker({
           className="live-picker"
           value={wallets.find((w) => !!w.address && same(current, w.address))?.address ?? ''}
           onChange={(e) => { if (e.target.value) onPick(e.target.value); }}
-          aria-label={`Send to one of my ${noun}`}
+          aria-label={`${verb} one of my ${noun}`}
           style={{ width: '100%' }}
         >
-          <option value="">Send to one of my {noun} ({wallets.length})…</option>
+          <option value="">{verb} one of my {noun} ({wallets.length})…</option>
           {wallets.map((w) => (
             <option key={w.id} value={w.address}>
               {w.name} · {w.address.slice(0, shortLen)}…{w.address.slice(-4)}
@@ -98,7 +101,7 @@ export function MyWalletsPicker({
               type="button"
               className="chip"
               onClick={() => onPick(w.address)}
-              aria-label={`Send to my wallet ${w.name}`}
+              aria-label={`${verb} my wallet ${w.name}`}
               aria-pressed={isPicked}
               title={`${w.name}: ${w.address}`}
               data-testid={`${testIdPrefix}-wallet-${i}`}

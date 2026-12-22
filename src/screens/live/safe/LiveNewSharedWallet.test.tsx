@@ -1,0 +1,288 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Making a new shared wallet: who owns it, how many must sign, what it costs, and the tick and password before it is
+ * sent. Over the real store and engine, with a stand-in for the node and for Safe's service (test/fakeSafe.ts).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTx: 0 }));
+
+vi.mock('../../../services/chain/engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../services/chain/engine')>();
+  return { ...actual, loadEvmModules: async () => await import('../../../services/chain/evm') };
+});
+
+vi.mock('../../../services/chain/liveWallet', async () => {
+  const evm = await import('../../../services/chain/evm');
+  class BroadcastGatedError extends Error {}
+  class LiveWalletService {
+    allowBroadcast = false;
+    network() {
+      return 'mainnet';
+    }
+    isUnlocked() {
+      return true;
+    }
+    activeWalletFamily() {
+      return 'evm';
+    }
+    signEvmTransaction(request: Parameters<typeof evm.signTx>[0]) {
+      signer.signedTx++;
+      return evm.signTx(request, signer.key!);
+    }
+    lock() {}
+  }
+  return { LiveWalletService, BroadcastGatedError };
+});
+
+vi.mock('../LiveNav', () => ({ LiveNav: () => null }));
+
+import { LiveNewSharedWallet } from './LiveNewSharedWallet';
+import { useLiveStore } from '../../../store/liveStore';
+import { useSafeList } from '../../../store/safeList';
+import { resetEvmProvidersForTests } from '../../../store/evmBalances';
+import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
+import { privateKeyToEvmKey } from '../../../services/chain/evm';
+import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, type FakeSafe } from '../../../test/fakeSafe';
+
+let fake: FakeSafe;
+const verifyPassword = vi.fn(async (pw: string) => pw === 'right');
+const onBack = vi.fn();
+const onMade = vi.fn();
+const realQuote = useSafeList.getState().quote;
+
+beforeEach(async () => {
+  setStorageForTests(new MemoryStorageAdapter());
+  fake = fakeSafe();
+  vi.stubGlobal('fetch', fake.fetch);
+  resetEvmProvidersForTests();
+  signer.key = K1;
+  signer.signedTx = 0;
+  verifyPassword.mockClear();
+  onBack.mockClear();
+  onMade.mockClear();
+  useLiveStore.setState({
+    address: O1,
+    activeWalletId: 'w1',
+    wallets: [
+      { id: 'w1', name: 'Account 1', address: O1, network: 'evm:base', family: 'evm' },
+      { id: 'w2', name: 'Savings', address: privateKeyToEvmKey(K2).address, network: 'evm:base', family: 'evm' },
+    ] as never,
+    addressBook: [{ label: 'Ana', address: O3 }],
+    txs: [],
+    requirePasswordToSend: true,
+    verifyPassword,
+    evm: { chains: [], activeChainKey: 'base' },
+  });
+  await useSafeList.getState().open('base');
+});
+
+afterEach(() => {
+  cleanup();
+  useSafeList.setState({ quote: realQuote });
+  useSafeList.getState().close();
+  vi.unstubAllGlobals();
+});
+
+const byId = (id: string) => screen.getByTestId(id);
+const all = (id: string) => screen.queryAllByTestId(id);
+const gone = (id: string) => expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+const tap = (id: string) => fireEvent.click(byId(id));
+const type = (id: string, value: string) => fireEvent.change(byId(id), { target: { value } });
+const open = () => render(<LiveNewSharedWallet onBack={onBack} onMade={onMade} />);
+
+function addOwner(address: string) {
+  type('live-newsafe-owner-address', address);
+  tap('live-newsafe-owner-add');
+}
+
+async function review() {
+  tap('live-newsafe-review-button');
+  await waitFor(() => byId('live-newsafe-review'));
+}
+
+function confirm(password = 'right') {
+  tap('live-safe-arm');
+  type('live-safe-password', password);
+  tap('live-safe-confirm');
+}
+
+describe('who owns it and how many must sign', () => {
+  it('starts with the open account as its one owner', () => {
+    open();
+    expect(all('live-newsafe-owner')).toHaveLength(1);
+    expect(byId('live-newsafe-owner')).toHaveTextContent('Account 1');
+    expect(byId('live-newsafe-owner')).toHaveTextContent(O1);
+    expect(byId('live-newsafe-threshold')).toHaveTextContent('1 of 1 must sign');
+  });
+
+  it('asks two to sign once there are two owners or more, until the person chooses', () => {
+    open();
+    addOwner(O2);
+    expect(byId('live-newsafe-threshold')).toHaveTextContent('2 of 2 must sign');
+    addOwner(O3);
+    expect(byId('live-newsafe-threshold')).toHaveTextContent('2 of 3 must sign');
+    expect(byId('live-newsafe-sign-2')).toHaveAttribute('aria-pressed', 'true');
+    tap('live-newsafe-sign-3');
+    expect(byId('live-newsafe-threshold')).toHaveTextContent('3 of 3 must sign');
+    // One owner fewer: it cannot ask for more signatures than there are owners.
+    fireEvent.click(all('live-newsafe-owner-remove')[2]);
+    expect(byId('live-newsafe-threshold')).toHaveTextContent('2 of 2 must sign');
+    gone('live-newsafe-sign-3');
+  });
+
+  it('takes an owner from my other accounts and from the address book', () => {
+    open();
+    tap('live-newsafe-wallet-0');
+    expect(all('live-newsafe-owner')[1]).toHaveTextContent('Savings');
+    expect(all('live-newsafe-owner')[1]).toHaveTextContent(O2);
+    fireEvent.change(byId('live-newsafe-contacts'), { target: { value: O3 } });
+    expect(all('live-newsafe-owner')[2]).toHaveTextContent('Ana');
+    expect(all('live-newsafe-owner')[2]).toHaveTextContent(O3);
+    // An account that is an owner already is not offered again.
+    gone('live-newsafe-wallet-0');
+  });
+
+  it.each([
+    ['what is not an address', '0x12', /0x followed by 40 letters and numbers/],
+    ['an owner a second time', O1.toLowerCase(), /already an owner/],
+    ['the zero address', '0x0000000000000000000000000000000000000000', /zero address/],
+  ])('refuses %s', (_what, text, words) => {
+    open();
+    addOwner(text);
+    expect(screen.getByRole('alert')).toHaveTextContent(words);
+    expect(all('live-newsafe-owner')).toHaveLength(1);
+  });
+
+  it('says which owner has a typo in its capitals, and prices nothing', async () => {
+    open();
+    const typo = O2.replace(/[a-fA-F]/, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
+    expect(typo).not.toBe(O2);
+    addOwner(typo);
+    tap('live-newsafe-review-button');
+    await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(typo));
+    expect(byId('live-newsafe-error')).toHaveTextContent(/not an address/);
+    gone('live-newsafe-review');
+  });
+
+  it('says that with one signature any one owner can take it all', () => {
+    open();
+    addOwner(O2);
+    tap('live-newsafe-sign-1');
+    expect(byId('live-newsafe-advice')).toHaveTextContent(/[Aa]ny one of them can take it all/);
+  });
+
+  it('says that when all must sign, one lost key and the money is stuck', () => {
+    open();
+    addOwner(O2);
+    expect(byId('live-newsafe-advice')).toHaveTextContent(/one lost key and the money is stuck/);
+    addOwner(O3);
+    gone('live-newsafe-advice');
+  });
+
+  it('says that the open account will not be able to sign when it is not among the owners', () => {
+    open();
+    addOwner(O2);
+    addOwner(O3);
+    fireEvent.click(all('live-newsafe-owner-remove')[0]);
+    expect(byId('live-newsafe-advice')).toHaveTextContent(/Account 1.*not one of the owners.*will not be able to sign/);
+  });
+
+  it('goes back to the list from the form', () => {
+    open();
+    tap('live-safe-back');
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the cost and the confirm step', () => {
+  it('shows who owns it, how many sign, the network, who pays and what it costs before anything is sent', async () => {
+    open();
+    type('live-newsafe-name', 'Family');
+    addOwner(O2);
+    addOwner(O3);
+    await review();
+    const shown = byId('live-newsafe-review');
+    expect(shown).toHaveTextContent('Family');
+    expect(shown).toHaveTextContent('2 of 3');
+    expect(shown).toHaveTextContent('Base');
+    for (const owner of [O1, O2, O3]) expect(shown).toHaveTextContent(owner);
+    expect(shown).toHaveTextContent(/Estimated fee.*ETH/);
+    expect(shown).toHaveTextContent(/Maximum fee.*ETH/);
+    expect(shown).toHaveTextContent(/You pay the network fee from Account 1/);
+    // Where it will be is not shown before it is there.
+    expect(shown).toHaveTextContent(/address is shown once it is made/);
+    expect(fake.broadcast).toEqual([]);
+    expect(signer.signedTx).toBe(0);
+  });
+
+  it('sends nothing without the tick, and nothing with a wrong password', async () => {
+    open();
+    addOwner(O2);
+    await review();
+    expect(byId('live-safe-confirm')).toBeDisabled();
+    confirm('wrong');
+    await waitFor(() => expect(byId('live-safe-password-error')).toHaveTextContent('Incorrect password'));
+    expect(fake.broadcast).toEqual([]);
+    expect(signer.signedTx).toBe(0);
+    expect(onMade).not.toHaveBeenCalled();
+  });
+
+  it('sends what was reviewed, once, and goes back to the list', async () => {
+    open();
+    type('live-newsafe-name', 'Family');
+    addOwner(O2);
+    await review();
+    confirm();
+    tap('live-safe-confirm');
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith(null));
+    expect(fake.broadcast).toHaveLength(1);
+    expect(await getStorage().get('safeNew')).toMatchObject([{ owners: [O1, O2], threshold: 2, name: 'Family' }]);
+  });
+
+  it('blocks the button and says why when the account cannot pay the fee', async () => {
+    useSafeList.setState({
+      quote: async (owners, threshold) => {
+        const got = await realQuote(owners, threshold);
+        return got.ok ? { ok: true, quote: { ...got.quote, plan: { ...got.quote.plan, shortfall: 'Not enough ETH to pay the network fee.' } } } : got;
+      },
+    });
+    open();
+    addOwner(O2);
+    await review();
+    expect(byId('live-newsafe-review')).toHaveTextContent('Not enough ETH to pay the network fee.');
+    tap('live-safe-arm');
+    type('live-safe-password', 'right');
+    expect(byId('live-safe-confirm')).toBeDisabled();
+  });
+
+  it('says why when the node refuses it, and stays on the review', async () => {
+    fake.refuse = 'insufficient funds for gas';
+    open();
+    addOwner(O2);
+    await review();
+    confirm();
+    await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(/insufficient funds/));
+    expect(onMade).not.toHaveBeenCalled();
+    expect(byId('live-newsafe-review')).toBeInTheDocument();
+  });
+
+  it('asks the tick for what making one is, not for a payment', async () => {
+    open();
+    addOwner(O2);
+    await review();
+    expect(byId('live-newsafe-review')).toHaveTextContent(/cannot be undone/);
+    expect(byId('live-newsafe-review')).not.toHaveTextContent(/moves real money/);
+  });
+
+  it('goes back from the review to the form with the owners as they were', async () => {
+    open();
+    addOwner(PAYEE);
+    await review();
+    tap('live-safe-back');
+    expect(all('live-newsafe-owner')).toHaveLength(2);
+    expect(all('live-newsafe-owner')[1]).toHaveTextContent(PAYEE);
+  });
+});

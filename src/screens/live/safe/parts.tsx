@@ -68,9 +68,11 @@ export function Frame({ title, onBack, right, children, rootRef, footer }: {
 // The confirm step, for a signature as for a send
 // ---------------------------------------------------------------------------
 
-export function Confirm({ label, rejecting, blocked, onBack, onConfirm }: {
+export function Confirm({ label, rejecting, undone, blocked, onBack, onConfirm }: {
   label: string;
   rejecting?: boolean;
+  /** What cannot be undone, when it is neither a payment nor a rejection. */
+  undone?: string;
   blocked?: boolean;
   onBack(): void;
   onConfirm(): Promise<void>;
@@ -83,7 +85,7 @@ export function Confirm({ label, rejecting, blocked, onBack, onConfirm }: {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
-  const final = rejecting ? 'A rejection that is sent cannot be undone.' : 'This moves real money and cannot be undone.';
+  const final = undone ?? (rejecting ? 'A rejection that is sent cannot be undone.' : 'This moves real money and cannot be undone.');
   // A second tap while the password is being checked must not sign or send twice.
   const started = useRef(false);
 
