@@ -61,7 +61,7 @@ class Cadence(private val wakeAt: (Long) -> Unit = {}) {
         stillDueAt()?.let(wakeAt)
     }
 
-    private fun tooSoon(from: Fix, to: Fix) = to.atMs - from.atMs < Tuning.MOVE_INTERVAL_MS
+    private fun tooSoon(from: Fix, to: Fix) = to.atMs - from.atMs < Tuning.MOVE_INTERVAL_MS - Tuning.MOVE_EARLY_MS
 }
 
 private const val EARTH_METRES = 6_371_008.8

@@ -6,6 +6,12 @@ object Tuning {
     const val MOVE_METRES = 100f
     const val MOVE_INTERVAL_MS = 60_000L
 
+    /**
+     * Android hands a fix over up to a tenth of the asked interval early. One refused for that is
+     * not offered again: the next comes a whole interval later, and half a walk's points were lost.
+     */
+    const val MOVE_EARLY_MS = MOVE_INTERVAL_MS / 10
+
     /** No new point for this long: the phone is still, and gets one careful fix for the stay. */
     const val STILL_AFTER_MS = 5 * 60_000L
 

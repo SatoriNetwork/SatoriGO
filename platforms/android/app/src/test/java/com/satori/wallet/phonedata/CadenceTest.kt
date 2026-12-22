@@ -29,10 +29,19 @@ class CadenceTest {
         val cadence = Cadence()
         cadence.moved(at(0.0, 0))
         assertFalse("near", cadence.moved(at(99.0, 600)))
-        assertFalse("soon", cadence.moved(at(500.0, 59)))
+        assertFalse("soon", cadence.moved(at(500.0, 53)))
         assertTrue(cadence.moved(at(101.0, 60)))
         assertFalse("measured from the last point", cadence.moved(at(150.0, 300)))
         assertTrue(cadence.moved(at(202.0, 300)))
+    }
+
+    /** Asked for one a minute, Android hands a fix over up to a tenth of it early (seen: 55, 56 and 58 s). */
+    @Test
+    fun aFixHandedOverALittleEarlyIsAPoint() {
+        val cadence = Cadence()
+        cadence.moved(at(0.0, 0))
+        assertTrue(cadence.moved(at(101.0, 55)))
+        assertTrue(cadence.moved(at(202.0, 109)))
     }
 
     @Test
