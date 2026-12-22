@@ -223,13 +223,18 @@ export interface VerifiableInput {
  * prevouts are decoded ONLY as that family, so a prevout carrying a different
  * chain's marker (e.g. an "evrt" output while sending on Ravencoin) fails closed.
  * Defaults to 'evr' to keep Evrmore callers/tests unchanged.
+ *
+ * Returns the scriptPubKey the chain holds for each input, in input order. That
+ * is what a spend has to be signed over: an asset that has not moved since it was
+ * made sits in an issue, owner or reissue script, not the transfer script claimed.
  */
 export async function verifyInputAmounts(
   client: ElectrumClient,
   inputs: VerifiableInput[],
   assetMarkerPrefix: AssetMarkerPrefix = DEFAULT_MARKER_PREFIX,
-): Promise<void> {
+): Promise<string[]> {
   const cache = new Map<string, TxOutput[]>();
+  const chainScripts: string[] = [];
   for (const inp of inputs) {
     let outputs = cache.get(inp.txid);
     if (!outputs) {
@@ -286,5 +291,7 @@ export async function verifyInputAmounts(
       }
       if (out.nValue !== inp.valueSats) throw new Error('input-value-mismatch');
     }
+    chainScripts.push(out.scriptHex);
   }
+  return chainScripts;
 }

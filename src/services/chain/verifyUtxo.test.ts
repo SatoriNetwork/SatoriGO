@@ -100,7 +100,7 @@ describe('verifyInputAmounts — EVR inputs', () => {
       verifyInputAmounts(txGetClient(raws), [
         { txid: id, vout: 1, valueSats: 100_000_000n, scriptPubKeyHex: P2PKH, kind: 'evr' },
       ]),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([P2PKH]);
   });
 
   it('THROWS when the server under-reports a value (the drain attack)', async () => {
@@ -163,7 +163,7 @@ describe('verifyInputAmounts — EVR inputs', () => {
       verifyInputAmounts(txGetClient(raws), [
         { txid: id, vout: 0, valueSats: 42n, scriptPubKeyHex: P2PKH },
       ]),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([P2PKH]);
   });
 
   it('fetches each prevout only once (cached across inputs of the same tx)', async () => {
@@ -213,7 +213,7 @@ describe('verifyInputAmounts — ASSET inputs (nValue=0, amount in the script)',
       verifyInputAmounts(txGetClient(raws), [
         { txid: id, vout: 0, valueSats: SATORI_AMT, scriptPubKeyHex: assetScriptHex, kind: 'asset' },
       ]),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([assetScriptHex]);
   });
 
   it('THROWS when the prevout script encodes a DIFFERENT amount than claimed (drain)', async () => {
@@ -298,7 +298,7 @@ describe('verifyInputAmounts — cross-chain marker family (fail closed)', () =>
         [{ txid: id, vout: 0, valueSats: AMT, scriptPubKeyHex: rvntScript, kind: 'asset' }],
         'rvn',
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([rvntScript]);
   });
 
   it('REJECTS an evrt prevout while the wallet is sending on RVN (rvnt claimed, verify as rvn)', async () => {

@@ -5928,10 +5928,10 @@ export class LiveWalletService implements WalletEngine {
    * `amountSats` is the asset amount in 1e8 base units (whole units × 1e8), the
    * same base every Evrmore asset uses on-chain regardless of its `divisions`.
    *
-   * The asset input's sighash prevout script is the FULL asset scriptPubKey
-   * (P2PKH || OP_EVR_ASSET transfer script), reconstructed per-UTXO with
-   * buildTransferAssetScriptFromHash160 — verified byte-for-byte against real
-   * on-chain asset UTXOs (SATORIEVR/SATORI/CHUPPA_CHUB). EVR inputs pay the fee.
+   * An asset input is signed over the FULL asset scriptPubKey the chain holds for
+   * it, as verifyInputAmounts hands it back: a transfer script for an asset that
+   * has moved, the issue, owner or reissue script for one that has not. EVR
+   * inputs pay the fee.
    */
   async buildAssetSend(
     toAddress: string,
@@ -6022,7 +6022,7 @@ export class LiveWalletService implements WalletEngine {
     // a lying server from inflating the real fee. For asset inputs it also binds
     // the claimed asset amount (encoded in the OP_EVR_ASSET script, nValue=0).
     // Throws on a lie.
-    await verifyInputAmounts(
+    const chainScripts = await verifyInputAmounts(
       this.client,
       [
         ...assetInputs.map((u) => ({
@@ -6046,7 +6046,8 @@ export class LiveWalletService implements WalletEngine {
     );
 
     const built = buildAndSignAssetTransfer({
-      assetInputs,
+      // The asset inputs lead the list verified above.
+      assetInputs: assetInputs.map((u, i) => ({ ...u, scriptPubKeyHex: chainScripts[i] })),
       evrInputs,
       assetOut: { address: toAddress, assetName: name, amountSats },
       assetChange:
