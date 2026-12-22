@@ -1,6 +1,6 @@
 # Privacy Policy: Satori GO
 
-**Last updated: 21 December 2026**
+**Last updated: 22 December 2026**
 
 Satori GO is a non-custodial multi-chain wallet distributed as a browser extension.
 This policy describes exactly what data the extension handles, what leaves your
@@ -12,16 +12,17 @@ Every statement below was checked against the source code, which is public at
 
 ## The short version
 
-- **We do not collect anything.** Satori GO has no accounts, no sign-up, no
-  analytics, no telemetry, no tracking, no advertising, and no cookies. We keep no
-  database of users and nothing you do here is tied to an identity. The one feature
-  that sends something about you is Phone data in the Android app. It is off until
-  you turn it on, and what our server keeps for it is listed in its section.
+- **We do not collect anything from the wallet.** Satori GO has no accounts, no
+  sign-up, no analytics, no telemetry, no tracking, no advertising, and no cookies.
+  We keep no database of its users and nothing you do in the wallet is tied to an
+  identity. Phone data, in the Android app, is apart from the wallet: it sends your
+  phone's location to your own neuron. It is off until you turn it on, and what our
+  servers keep for it is listed in its section.
 - **Your keys never leave your device.** Your recovery phrase and private keys are
   stored only on your own computer, only as AES-256-GCM ciphertext, and are never
   transmitted anywhere: not to us, not to a website, not even to the extension's
   own background process.
-- **For the wallet we run one server.** It is a relay, described in full below. It never sees
+- **For the wallet we run a relay**, described in full below. It never sees
   your keys or your password, but it does see which addresses the wallet is asking
   about, because that is what a relay does.
 - **We do not sell or rent your data to anyone**, and the wallet gives us nothing
@@ -165,30 +166,39 @@ normal browser tab, where that site sees you as any visitor.
 
 Phone data sends your phone's location to your own Satori neuron, the computer you
 run Satori on. It is off until you turn on "Send my location to my neuron" in
-Settings, scan your neuron's code and allow the permissions Android asks for. The
-browser extension and the iPhone app do not have it.
+Settings, scan your neuron's code and allow your precise location. The browser
+extension and the iPhone app do not have it.
 
 **What is collected.** While it is on, also when the app is closed or not in use:
 the phone's position (latitude and longitude) with its accuracy and time, height
 and speed when the phone knows them, the battery level and whether it is charging,
-whether it is on wifi or mobile data, and a name for the phone made of its model
-and four random characters. A point is taken after you have moved about 100 metres
-(at most one a minute) and once more when you have stayed put for five minutes.
+whether it is on wifi, mobile data or no network, and a name for the phone made of
+its model and four random characters. A point is taken when sending starts, then
+when you have moved about 100 metres (about one a minute at most), and once more
+after five minutes without moving that far.
 
 **Where it goes.** Each point is sent over HTTPS to the address in your neuron's
 code. That is our server, `ingest.satorinet.io`, unless your neuron is set to use
-another. It checks the code, encrypts the point so that only your neuron's key can
-open it, and passes it to a message relay (your own if your neuron runs one that we
-list, otherwise one of ours), from which your neuron reads it. The server sees the
-point while it encrypts it.
+another. It checks the code, encrypts the point to your neuron's key, and passes it
+to a message relay (your own if your neuron runs one that we list, otherwise one of
+ours), from which your neuron reads it. Our server sees the point while it encrypts
+it, and its own key, like your neuron's, can open what it encrypted. The server's
+code is not in the repository named above, so what is said of it here cannot be
+checked there.
 
-**What our servers keep.** Never a position in a form we can read. The server
+**What our servers keep.** Never a position that is not encrypted. The server
 stores your neuron's public key, which relay it uses, the number of its newest
 code, and the names of its streams (each holds the phone's model and the four
-random characters). It keeps no access log, and holds your IP address in memory
-for about a minute to limit abuse. The relay keeps the newest point of each stream,
-encrypted, until the next one replaces it. It sees the time and size, and cannot
-read it. What your neuron keeps is on your own computer and yours to delete.
+random characters). It keeps no access log, and holds your IP address only in
+memory, to limit abuse. It never reads a point back from a relay.
+
+A relay keeps the newest point of each stream, encrypted, until the next one
+replaces it, so the last one stays there after you stop. Anyone can ask one of our
+relays for it: they see when it was sent, its size and a label that stays the same
+for one stream and names neither you nor the phone, and cannot read it without one
+of the two keys above. Turning Phone data off or forgetting the neuron removes
+nothing from our server or the relay. What your neuron keeps is on your own
+computer and yours to delete.
 
 **What stays on the phone.** Your neuron's code (encrypted with a key in the
 Android Keystore), and any points not yet delivered, up to 5,000, in the app's
@@ -201,9 +211,10 @@ points still waiting. Uninstalling the app deletes everything it kept on the pho
 **Permissions it uses.** Precise location, and "Allow all the time" so that it
 starts again after a restart of the phone (without it, it works only until the
 phone restarts, the app is updated or Android closes it). Notifications, for the
-notice that stands while it sends (it works without them). The camera, only to
-scan your neuron's code: the picture is neither kept nor sent. The position itself
-comes from Google's location service on your phone, under Google's own policy.
+notice that stands while it sends (it works without them). The camera, here to
+scan your neuron's code (Send uses it too, to scan an address): no picture is kept
+or sent. The position itself comes from Google's location service on your phone,
+under Google's own policy.
 
 We do not sell it, share it, or use it for anything but delivering it to your
 neuron.

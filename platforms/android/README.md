@@ -4,7 +4,8 @@ The same wallet UI as the extension and the iPhone app, in a Capacitor shell. Na
 only what a web view cannot do, behind `src/platform/native.ts`: `SecureVaultPlugin` (the vault,
 sealed with a key in the Android Keystore), `FileSharePlugin` (backup and CSV through the share
 sheet), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
-in once), `PhoneDataPlugin` (the location, below), `MainActivity`. Kotlin tests run on the JVM.
+in once), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
+location, below), `MainActivity`. Kotlin tests run on the JVM.
 
 ## Ids
 
@@ -33,14 +34,15 @@ never used here.
 ## Phone data
 
 While its switch is on, `phonedata/LocationService` sends the phone's location to the person's own
-neuron: the message OwnTracks posts, to the address in the neuron's QR code, one point after every
-100 m moved (never closer than 60 s, and never for a move shorter than the fix's own accuracy) and one
-careful fix when the phone goes still. The numbers are
-in `Tuning.kt`. Every point is on disk until the server takes it, or says it never will (400, 413). `Cadence`, `PointQueue`,
-`PhoneData`, `Uploader`, `Pairing` and `Message` have no Android in them and are tested on the JVM;
-`LocationService`, `RestartReceiver`, `Phone` and the plugin are Android around them. It needs
-Google's location service. The address in a neuron's code is Satori's Ingest server, which passes
-each point on to the neuron.
+neuron: the message OwnTracks posts, to the address in the neuron's QR code, one point when it
+starts, one after every 100 m moved (60 s apart, or a tenth less when Android hands a fix over early,
+and never for a move shorter than the fix's own accuracy) and one careful fix when the phone goes
+still. The numbers are in `Tuning.kt`. A point stays on disk until the server takes it or says it
+never will (400, 413), the neuron is forgotten or another one paired, or 5,000 newer ones wait.
+`Cadence`, `PointQueue`, `PhoneData`, `Uploader`, `Pairing` and `Message` have no Android in them and
+are tested on the JVM; `LocationService`, `RestartReceiver`, `Phone` and the plugin are Android
+around them. It needs Google's location service. The address in a neuron's code is Satori's Ingest
+server unless the neuron is set to another; Ingest passes each point on to the neuron.
 
 Its screen is Settings > Phone data (`src/screens/live/LivePhoneData.tsx`). In `npm run dev`,
 `?native=36,24&phone=<state>` stands a fake phone behind it (`src/platform/native.dev.ts`, the states
