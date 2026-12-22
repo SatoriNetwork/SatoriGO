@@ -102,6 +102,8 @@ class PageTest {
 
     @Test
     fun onlyHttpsIsAsked() {
+        // The server would answer: only the rule keeps the request from it.
+        answer("200 OK")
         val got = ask(scheme = "https")
         assertTrue(got.has("error"))
         assertTrue(requests.isEmpty())
