@@ -36,7 +36,7 @@ class BlobFiles(private val folder: File) {
 
     fun keys(): List<String> =
         (folder.listFiles() ?: emptyArray())
-            .filter { it.isFile && !it.name.endsWith(TEMP) }
+            .filter { it.isFile }
             .mapNotNull { decodeName(it.name) }
             .sorted()
 

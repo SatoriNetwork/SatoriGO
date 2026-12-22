@@ -75,11 +75,7 @@ object MagicPrefs {
             when ((tag and 7).toInt()) {
                 0 -> varint()
                 1 -> at += fixed(8)
-                2 -> {
-                    // length() moves `at` past the size, so it is read before the sum, not inside it.
-                    val size = length()
-                    at += size
-                }
+                2 -> bytes()
                 5 -> at += fixed(4)
                 else -> throw IOException("unsupported wire type")
             }

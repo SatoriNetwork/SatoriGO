@@ -150,7 +150,7 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
     }
 
     /** The neuron's code was refused: it must be scanned again. */
-    val refused: Boolean @Synchronized get() = files.has(REFUSED)
+    private val refused get() = files.has(REFUSED)
 
     /**
      * Whether the location may be sent now. Every way into the service asks this: the app's own
