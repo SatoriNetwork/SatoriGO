@@ -8,6 +8,7 @@ import { installBackButton, installReturnClosesKeyboard, installSwipeBack } from
 import { GATEWAY_URL } from './services/gateway';
 import { isDetachedWindow } from './services/detachWindow';
 import { isSidePanelWindow } from './services/sidePanel';
+import { SATORI_RELAY_URL } from './services/chain/satoriRelay';
 import { appName } from './platform/shell';
 import './styles/global.css';
 
@@ -54,6 +55,8 @@ if (__NATIVE__) {
   // Android's origin cannot take as a browser (platform/nativeFetch.ts).
   installBackButton(document, window);
   installGatewayFetch(GATEWAY_URL);
+  // The channels' and shared wallets' relay, which answers no browser at all.
+  installGatewayFetch(SATORI_RELAY_URL);
 }
 
 // The app opens on the Satori mark being brushed, drawn natively
