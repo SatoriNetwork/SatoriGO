@@ -450,6 +450,15 @@ interface AddressSlot {
   legacy?: true;
 }
 
+/** What a scan that looks at no other type and no other account answers. */
+const NOTHING_ADDED = {
+  legacyCountBefore: 0,
+  legacyCountAfter: 0,
+  watchedCountBefore: 0,
+  watchedCountAfter: 0,
+  accountsAdded: 0,
+} as const;
+
 /** How one chain's walk under the gap rule ended. */
 interface ChainScan {
   highestUsedIndex: number;
@@ -4928,6 +4937,13 @@ export class LiveWalletService implements WalletEngine {
     );
   }
 
+  /** The group a UTXO wallet's further accounts join: its own, or (never
+   *  grouped yet) its primary address, lowercased. Needs the open seed only for
+   *  an entry with no cached address. */
+  private utxoSeedGroupOf(entry: WalletEntry): string {
+    return entry.seedGroup ?? (entry.address || this.deriveKey(0, 0, false, entry.account ?? 0).address).toLowerCase();
+  }
+
   /** A further account of `source`'s words on the same chain. The vault record
    *  is COPIED, as for an EVM account: one seed, one ciphertext, one password. */
   private buildUtxoAccountEntry(
@@ -5004,11 +5020,9 @@ export class LiveWalletService implements WalletEngine {
     const from = this.sessionEntry(before);
     if (!from) throw new Error('no-active-wallet');
     if (!this.seed) throw new Error('locked');
-    const highest = (wallets: WalletEntry[], source: WalletEntry, seedGroup: string) =>
-      Math.max(...this.utxoSiblings(wallets, source, seedGroup).map((w) => w.account ?? 0));
-    const groupOf = (source: WalletEntry) =>
-      source.seedGroup ?? (source.address || this.deriveKey(0).address).toLowerCase();
-    const last = highest(before.wallets, from, groupOf(from));
+    const highest = (wallets: WalletEntry[], source: WalletEntry) =>
+      Math.max(...this.utxoSiblings(wallets, source, this.utxoSeedGroupOf(source)).map((w) => w.account ?? 0));
+    const last = highest(before.wallets, from);
     if (last + 1 >= MAX_ACCOUNTS) throw new Error('account-limit-reached');
     let used: boolean;
     try {
@@ -5021,10 +5035,10 @@ export class LiveWalletService implements WalletEngine {
       const source = this.sessionEntry(store);
       if (!source) throw new Error('no-active-wallet');
       if (!this.seed) throw new Error('locked');
-      const seedGroup = groupOf(source);
+      const seedGroup = this.utxoSeedGroupOf(source);
       // Past the highest, not the count: a deleted account leaves its number free
       // for the scan, never for a second wallet of one account.
-      const account = highest(store.wallets, source, seedGroup) + 1;
+      const account = highest(store.wallets, source) + 1;
       // The wallet or its accounts changed while the history was read.
       if (source.id !== from.id || account !== last + 1) return NO_WRITE;
       const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
@@ -5159,7 +5173,8 @@ export class LiveWalletService implements WalletEngine {
    * newly-covered address becomes visible AND spendable with no other change.
    *
    * The receive chain, then the change chain (a seed used in another wallet has
-   * one); on Bitcoin and Litecoin the legacy (BIP-44) chains too.
+   * one); on Bitcoin and Litecoin the legacy (BIP-44) chains too, and on
+   * Bitcoin the watched ones. Zcash has its own walk (discoverZcashAddresses).
    *
    * "Used" means HAS HISTORY, not has a balance: an address that received coins
    * and later spent them all is used, and BIP44's gap rule is defined over
@@ -5185,7 +5200,7 @@ export class LiveWalletService implements WalletEngine {
    * all exist, and an address the user created by hand but never used must not
    * be dropped. The store is re-read after the scan so a concurrent
    * addReceiveAddress() cannot be clobbered, and nothing is written at all
-   * unless the count actually grows.
+   * unless something changes.
    *
    * ACCOUNTS: when the scanned account has history, the next one is walked the
    * same way, and on until one has none; each with history that this wallet
@@ -5210,11 +5225,7 @@ export class LiveWalletService implements WalletEngine {
         changeCountBefore: 0,
         changeCountAfter: 0,
         changeScanned: 0,
-        legacyCountBefore: 0,
-        legacyCountAfter: 0,
-        watchedCountBefore: 0,
-        watchedCountAfter: 0,
-        accountsAdded: 0,
+        ...NOTHING_ADDED,
         failedReads: 0,
         complete: true,
       };
@@ -5241,32 +5252,34 @@ export class LiveWalletService implements WalletEngine {
     const ownAccount = entry.account ?? 0;
     const lookForAccounts = opts?.accounts ?? true;
     // Names the group a further account joins (utxoSiblings).
-    const seedGroup = entry.seedGroup ?? (entry.address || this.deriveKey(0, 0, false, ownAccount).address).toLowerCase();
+    const seedGroup = this.utxoSeedGroupOf(entry);
 
     let scanned = 0;
     let changeScanned = 0;
     let otherScanned = 0;
     let failedReads = 0;
     let stopped = false; // lost the connection, or the session, before the end
+    const sessionMoved = () => this.seed !== seed || this.net !== net;
 
-    // The scanned account's own receive chain, for the progress report.
-    let receive: ChainScan = { highestUsedIndex: -1, endedOnGapLimit: false };
+    // Of the scanned account's own receive chain, for the progress report.
+    let receiveHighest = -1;
+    const none: ChainScan = { highestUsedIndex: -1, endedOnGapLimit: false };
 
     // One BIP44 chain, walked from index 0 under the gap rule. `change` is the
     // chain: 0 = receive (external), 1 = change (internal).
     const scanChain = async (account: number, change: 0 | 1, type: ScanType = 'native'): Promise<ChainScan> => {
-      const own = account === ownAccount && type === 'native';
+      const ownNative = account === ownAccount && type === 'native';
       let highestUsedIndex = -1;
       let consecutiveEmpty = 0;
       let consecutiveFailures = 0;
       let endedOnGapLimit = false;
 
       for (let index = 0; index <= MAX_SCAN_INDEX; index++) {
-        if (this.seed !== seed || this.net !== net) {
+        if (sessionMoved()) {
           stopped = true;
           break;
         }
-        if (!own) otherScanned++;
+        if (!ownNative) otherScanned++;
         else if (change === 0) scanned++;
         else changeScanned++;
 
@@ -5291,7 +5304,7 @@ export class LiveWalletService implements WalletEngine {
 
         opts?.onProgress?.({
           scanned: scanned + changeScanned + otherScanned,
-          highestUsedIndex: own && change === 0 ? highestUsedIndex : receive.highestUsedIndex,
+          highestUsedIndex: ownNative && change === 0 ? highestUsedIndex : receiveHighest,
         });
 
         if (used === false && consecutiveEmpty >= GAP_LIMIT) {
@@ -5312,9 +5325,8 @@ export class LiveWalletService implements WalletEngine {
     // whether it was ever used: a change chain is read only behind a receive
     // chain with history. That is the rule for the added types everywhere.
     const walkAccount = async (account: number, probe: boolean): Promise<AccountWalk> => {
-      const none: ChainScan = { highestUsedIndex: -1, endedOnGapLimit: false };
       const native = await scanChain(account, 0);
-      if (!probe) receive = native;
+      if (!probe) receiveHighest = native.highestUsedIndex;
       // THE CHANGE CHAIN (m/…/1/i). This wallet never sends change there, but a
       // seed that was used in a Core-style desktop wallet has: every payment
       // made from that wallet left its change on the next internal address, so
@@ -5360,7 +5372,7 @@ export class LiveWalletService implements WalletEngine {
       );
       for (let account = 1; account < MAX_ACCOUNTS; account++) {
         if (held.has(account)) continue;
-        if (stopped || this.seed !== seed || this.net !== net) {
+        if (stopped || sessionMoved()) {
           stopped = true;
           complete = false;
           break;
@@ -5374,8 +5386,8 @@ export class LiveWalletService implements WalletEngine {
     }
 
     // Raise an entry's counts to what a walk saw; true when one grew. Never
-    // lowers: min() with the cap only where it can raise nothing, so a corrupt
-    // stored count above it is left alone.
+    // lowers: the cap is put on what was seen, not on what is stored, so a
+    // corrupt stored count above it is left alone.
     const raise = (target: WalletEntry, walk: AccountWalk): boolean => {
       let wrote = false;
       const addresses = Math.max(1, target.addressCount ?? 1);
@@ -5457,7 +5469,7 @@ export class LiveWalletService implements WalletEngine {
 
     return {
       scanned,
-      highestUsedIndex: receive.highestUsedIndex,
+      highestUsedIndex: receiveHighest,
       addressCountBefore,
       addressCountAfter,
       changeCountBefore,
@@ -5535,11 +5547,7 @@ export class LiveWalletService implements WalletEngine {
       changeCountBefore: before.change,
       changeCountAfter: open ? after.change : before.change,
       changeScanned: 0,
-      legacyCountBefore: 0,
-      legacyCountAfter: 0,
-      watchedCountBefore: 0,
-      watchedCountAfter: 0,
-      accountsAdded: 0,
+      ...NOTHING_ADDED,
       failedReads: failed ? 1 : 0,
       complete: !failed && open && receive.used + 1 < MAX_RECEIVE_ADDRESSES,
     };
@@ -5571,7 +5579,8 @@ export class LiveWalletService implements WalletEngine {
    *  itself. */
   async needsWiderScan(): Promise<boolean> {
     if (!this.isUnlocked() || this.activeKind === 'pk') return false;
-    if (this.activeFamily !== 'zcash' && (this.activeFamily !== 'utxo' || !this.net.legacyBip44)) return false;
+    const hasWiderScan = this.activeFamily === 'zcash' || (this.activeFamily === 'utxo' && !!this.net.legacyBip44);
+    if (!hasWiderScan) return false;
     const entry = this.sessionEntry(await this.loadStore());
     return entry !== undefined && !entry.widerScanned;
   }
