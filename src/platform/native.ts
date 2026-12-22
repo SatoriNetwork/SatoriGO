@@ -93,6 +93,11 @@ export const nativeGetJson: NativeGetJson = async (url, timeoutMs) => {
   return { status: res.status, data: res.data as unknown };
 };
 
+/** The Android app's test builds before 2026-12-23 read every answer from the gateway as text, a
+ *  token's picture too, which no picture survives: what they kept of pictures is asked again
+ *  (TOKEN_TRUST_RULE in liveStore.ts). */
+export const picturesWereReadAsText = isAndroid;
+
 /** platforms/android/.../PhoneHttpPlugin.kt: a request by the phone's own HTTP, its body and the answer's as base64. Android only. */
 const PhoneHttp = /* @__PURE__ */ registerPlugin<{ request(options: PhoneRequest): Promise<PhoneAnswer> }>('PhoneHttp');
 

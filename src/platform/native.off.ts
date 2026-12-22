@@ -62,3 +62,5 @@ export const nativeAlerts: NativeAlerts | null = null;
 export function installGatewayFetch(): void {}
 /** Nothing is frozen outside the app: the page's own visibility is what it is. */
 export const pageFreezesInBackground = false;
+/** Only the Android app's early test builds did. */
+export const picturesWereReadAsText = false;

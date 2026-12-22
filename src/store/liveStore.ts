@@ -196,7 +196,7 @@ import {
   type LenderStatus,
 } from '../services/satoriPool';
 import { fetchFeaturedPools } from '../services/featuredPools';
-import { nativePhoneData, pageFreezesInBackground } from '#platform-native';
+import { nativePhoneData, pageFreezesInBackground, picturesWereReadAsText } from '#platform-native';
 
 // Module-level singleton — one service, one connection.
 const svc = new LiveWalletService();
@@ -857,8 +857,12 @@ export interface EvmTrackedToken {
  * will stand behind, so it is cleared on read and decided again. An older
  * `false` survives: "no mark" is untrusted under every rule, and re-asking
  * would cost a probe per spam token on every unlock.
+ *
+ * 3, in the Android app alone: rule 2 with its pictures whole. That app's early
+ *   test builds read each picture as text, which damaged every one, so their
+ *   `false` was no answer: there an older `false` is cleared too, once.
  */
-export const TOKEN_TRUST_RULE = 2;
+export const TOKEN_TRUST_RULE = picturesWereReadAsText ? 3 : 2;
 
 /** One row of the Add token search on an EVM chain: a token from the chain's
  *  public token list. `symbol`/`name` label the ROW only; adding the token
@@ -916,11 +920,13 @@ async function readEvmTokens(key: string): Promise<EvmTrackedToken[]> {
 }
 
 /** Drop a `trusted: true` (and the mark it came with) that an older, weaker
- *  rule recorded, so the current rule decides it again. See TOKEN_TRUST_RULE.
+ *  rule recorded, so the current rule decides it again; in the Android app an
+ *  older `false` as well. See TOKEN_TRUST_RULE.
  *  Until the re-check lands the token simply carries no claim: no vouching, and
  *  no warning it has not earned. */
 export function retireStaleTrust(token: EvmTrackedToken): EvmTrackedToken {
-  if (token.trusted !== true || token.trustRule === TOKEN_TRUST_RULE) return token;
+  const asked = picturesWereReadAsText ? token.trusted !== undefined : token.trusted === true;
+  if (!asked || token.trustRule === TOKEN_TRUST_RULE) return token;
   const next: EvmTrackedToken = { ...token };
   delete next.trusted;
   delete next.logo;
