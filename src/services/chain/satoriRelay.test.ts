@@ -61,6 +61,9 @@ describe('publishing a commitment', () => {
   it('is not taken as done unless the relay says so', async () => {
     relay('{"error":"no"}', 400);
     await expect(publishCommitment(offer)).rejects.toMatchObject({ kind: 'refused' });
+    // A server that failed may still have stored it.
+    relay('<html>Bad gateway</html>', 502);
+    await expect(publishCommitment(offer)).rejects.toMatchObject({ kind: 'unreachable' });
     relay('<html>captive portal</html>');
     await expect(publishCommitment(offer)).rejects.toMatchObject({ kind: 'answer' });
     relay('{}');
