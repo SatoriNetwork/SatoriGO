@@ -187,18 +187,14 @@ describe('liveStore.removeWallet — reclaims the removed wallet cache', () => {
 describe("liveStore.removeWallet, the Android app's Phone data", () => {
   beforeEach(() => phone.forget.mockClear());
 
-  it('stops and forgets the neuron with the last wallet: no screen is left to turn the sending off', async () => {
-    for (const id of ['w1', 'w2', 'w3']) await useLiveStore.getState().removeWallet(id);
-
-    expect(useLiveStore.getState().phase).toBe('onboarding');
-    expect(phone.forget).toHaveBeenCalledTimes(1);
-  });
-
-  it('leaves it running while a wallet is left', async () => {
+  it('stops and forgets the neuron with the last wallet, not before: no screen is left to turn the sending off', async () => {
     await useLiveStore.getState().removeWallet('w1');
     await useLiveStore.getState().removeWallet('w2');
-
     expect(phone.forget).not.toHaveBeenCalled();
+
+    await useLiveStore.getState().removeWallet('w3');
+    expect(useLiveStore.getState().phase).toBe('onboarding');
+    expect(phone.forget).toHaveBeenCalledTimes(1);
   });
 
   it('removes the last wallet all the same when the phone cannot forget', async () => {

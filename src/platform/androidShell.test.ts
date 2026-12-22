@@ -26,8 +26,16 @@ describe('Recents on Android', () => {
   // Opened over the app, Recents draws its live window, not a saved picture, and does not even
   // pause it: all the app is told is that it is no longer the top one.
   it('covers the wallet as soon as the app is no longer the one in front', () => {
-    expect(activity).toMatch(/void onTopResumedActivityChanged\(boolean \w+\)/);
+    // Android 10 and newer say which app is in front; an older one only pauses.
+    expect(activity).toMatch(/void onTopResumedActivityChanged\(boolean \w+\) \{[^}]*else leave\(\);/);
+    expect(activity).toMatch(/VERSION_CODES\.Q\) leave\(\);/);
     expect(activity).toMatch(/cover\.setVisibility\(View\.VISIBLE\)/);
+  });
+
+  // The picture the system saves of an app that was left, which the cover is not in time for.
+  it('has no picture of the wallet saved, before Android 13 or from it on', () => {
+    expect(activity).toContain('setRecentsScreenshotEnabled(false)');
+    expect(activity).toMatch(/void onPause\(\) \{[^}]*setFlags\(WindowManager\.LayoutParams\.FLAG_SECURE,/);
   });
 
   // The web view's first frame on the way back is the one it drew last: the open wallet, though

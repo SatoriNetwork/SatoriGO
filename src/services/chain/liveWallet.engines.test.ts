@@ -191,7 +191,7 @@ describe('LiveWalletService: Zcash', () => {
   });
 
   /** A gateway with these addresses holding a coin and no other history. */
-  const gateway = (funded: string[], fail = false) => {
+  const gateway = (funded: string[], whileReading: () => void = () => {}) => {
     const calls: string[] = [];
     const rpc = {
       info: async () => ({ height: 3_700_000 }),
@@ -201,7 +201,7 @@ describe('LiveWalletService: Zcash', () => {
       },
       txs: async () => {
         calls.push('txs');
-        if (fail) throw new Error('gateway busy');
+        whileReading();
         return { txs: [], truncated: false };
       },
     } as unknown as ZcashRpc;
@@ -234,6 +234,14 @@ describe('LiveWalletService: Zcash', () => {
     svc.lock();
     await svc.unlock(PW);
     expect(svc.zcashKeysOfActive().watch.map((k) => k.address)).toEqual(grown);
+
+    // A restored file cannot make it derive past the cap.
+    const store = await getStorage().get<{ wallets: { id: string; zcashCounts?: { receive: number } }[] }>('liveWallets');
+    store!.wallets.find((w) => w.id === summary.id)!.zcashCounts!.receive = 501;
+    await getStorage().set('liveWallets', store);
+    svc.lock();
+    await svc.unlock(PW);
+    expect(svc.zcashKeysOfActive().watch).toHaveLength(500 + 22);
   });
 
   it('an entry with the fifteen watch addresses of before grows at its unlock', async () => {
@@ -247,10 +255,17 @@ describe('LiveWalletService: Zcash', () => {
     expect((await rawWallets()).find((w) => w.id === summary.id)!.zcashWatch).toEqual(full);
   });
 
-  it('a gateway that does not answer leaves the Zcash scan owed', async () => {
+  it('a gateway that does not answer, or a lock mid-scan, leaves the Zcash scan owed', async () => {
     await svc.addZcashAccount(svc.activeWalletId()!);
-    const res = await svc.discoverUsedAddresses({ zcash: gateway([], true).rpc });
-    expect(res).toMatchObject({ complete: false, failedReads: 1 });
+    const silent = gateway([], () => {
+      throw new Error('gateway busy');
+    });
+    expect(await svc.discoverUsedAddresses({ zcash: silent.rpc })).toMatchObject({ complete: false, failedReads: 1 });
+    expect(await svc.needsWiderScan()).toBe(true);
+
+    // Locked once the addresses are derived, their history still being read.
+    expect((await svc.discoverUsedAddresses({ zcash: gateway([], () => svc.lock()).rpc })).complete).toBe(false);
+    await svc.unlock(PW);
     expect(await svc.needsWiderScan()).toBe(true);
   });
 });

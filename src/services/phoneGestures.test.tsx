@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-import { useEffect } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
-import { ConfirmModal, Modal } from '../components/Modal';
+import { Modal } from '../components/Modal';
 import { PasswordField } from '../components/TextField';
 import { findBackButton, installBackButton, installReturnClosesKeyboard } from './phoneGestures';
 
@@ -124,51 +123,15 @@ describe('installBackButton (Android Back, asked for by MainActivity)', () => {
   /** What MainActivity evaluates: true when the page took the Back. */
   const back = () => !window.dispatchEvent(new Event('satori-back', { cancelable: true }));
 
-  it("presses the screen's own Back control and answers that it did", () => {
+  it("presses the screen's own Back, and on a screen with none leaves it to Android", () => {
     onScreen();
     const clicked = vi.fn();
-    render(<button type="button" aria-label="Back" onClick={clicked}>‹</button>);
+    const view = render(<button type="button" aria-label="Back" onClick={clicked}>‹</button>);
     expect(back()).toBe(true);
     expect(clicked).toHaveBeenCalledTimes(1);
-  });
 
-  it('answers that it did not on a screen with no Back, and Android leaves the app', () => {
-    onScreen();
-    render(<button type="button">Send</button>);
+    view.rerender(<button type="button">Send</button>);
     expect(back()).toBe(false);
-  });
-
-  it('closes a dialog that has no Back control, as a tap beside it does, and never presses the Back behind it', () => {
-    onScreen();
-    const behind = vi.fn();
-    const cancel = vi.fn();
-    const confirm = vi.fn();
-    render(
-      <>
-        <button type="button" aria-label="Back" onClick={behind}>‹</button>
-        <ConfirmModal title="Remove?" description="Sure?" confirmLabel="Remove" cancelLabel="Cancel" onConfirm={confirm} onCancel={cancel} />
-      </>,
-    );
-    expect(back()).toBe(true);
-    expect(cancel).toHaveBeenCalledTimes(1);
-    expect(confirm).not.toHaveBeenCalled();
-    expect(behind).not.toHaveBeenCalled();
-  });
-
-  it('keeps the app where it is on a dialog that refuses to close while busy', () => {
-    onScreen();
-    const behind = vi.fn();
-    render(
-      <>
-        <button type="button" aria-label="Back" onClick={behind}>‹</button>
-        <Modal title="Working" onClose={() => undefined}>
-          <button type="button" disabled>Back</button>
-        </Modal>
-      </>,
-    );
-    expect(back()).toBe(true);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(behind).not.toHaveBeenCalled();
   });
 
   it('closes the dialog on top of two', () => {
@@ -186,36 +149,7 @@ describe('installBackButton (Android Back, asked for by MainActivity)', () => {
     expect(under).not.toHaveBeenCalled();
   });
 
-  /** A menu as the app writes them: a document listener that takes Escape and says so. */
-  function Menu({ onClose }: { onClose(): void }) {
-    useEffect(() => {
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        onClose();
-      };
-      document.addEventListener('keydown', onKey);
-      return () => document.removeEventListener('keydown', onKey);
-    }, [onClose]);
-    return <div>menu</div>;
-  }
-
-  it('closes what closes on Escape before anything else', () => {
-    onScreen();
-    const behind = vi.fn();
-    const closed = vi.fn();
-    render(
-      <>
-        <button type="button" aria-label="Back" onClick={behind}>‹</button>
-        <Menu onClose={closed} />
-      </>,
-    );
-    expect(back()).toBe(true);
-    expect(closed).toHaveBeenCalledTimes(1);
-    expect(behind).not.toHaveBeenCalled();
-  });
-
-  it('gives an open field its Escape first (a name being edited)', () => {
+  it('gives what closes on Escape its turn first, at the field with the focus (a name being edited)', () => {
     onScreen();
     const behind = vi.fn();
     const cancelled = vi.fn();

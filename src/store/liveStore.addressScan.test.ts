@@ -29,13 +29,15 @@ const hoisted = vi.hoisted(() => ({
   unlock: vi.fn(),
   needsWiderScan: vi.fn(),
   network: vi.fn(),
+  family: vi.fn(),
+  listWallets: vi.fn(),
 }));
 
 vi.mock('../services/chain/liveWallet', () => {
   class BroadcastGatedError extends Error {}
   class LiveWalletService {
     activeWalletFamily() {
-      return 'utxo';
+      return hoisted.family() ?? 'utxo';
     }
     evmChainKey() {
       return null;
@@ -68,7 +70,7 @@ vi.mock('../services/chain/liveWallet', () => {
       return ADDR;
     }
     async listWallets() {
-      return [];
+      return hoisted.listWallets() ?? [];
     }
     listAddresses(...args: unknown[]) {
       return hoisted.listAddresses(...args);
@@ -85,12 +87,19 @@ vi.mock('../services/chain/liveWallet', () => {
     lock() {}
     lockApp() {}
     async switchWallet() {}
+    async addZcashAccount() {}
     async importPrivateKey() {}
   }
   // liveStore reads the cap for its "address limit reached" copy, so the mocked
   // module has to carry it too.
   return { LiveWalletService, BroadcastGatedError, MAX_RECEIVE_ADDRESSES: 100 };
 });
+
+// No gateway is built into tests; the scan only hands it on.
+vi.mock('./zcashBalances', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  openZcashRpc: () => 'the gateway',
+}));
 
 import { useLiveStore } from './liveStore';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
@@ -234,6 +243,13 @@ describe('liveStore.scanForUsedAddresses', () => {
     expect(hoisted.provider.getAllAssetBalances).not.toHaveBeenCalled();
   });
 
+  it('gives a Zcash scan the gateway it asks', async () => {
+    hoisted.family.mockReturnValue('zcash');
+    hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({}));
+    await state().scanForUsedAddresses();
+    expect(hoisted.discoverUsedAddresses.mock.calls[0][0].zcash).toBe('the gateway');
+  });
+
   it('exposes live progress while the scan runs', async () => {
     const gate = deferred<ReturnType<typeof scanResult>>();
     hoisted.discoverUsedAddresses.mockImplementation(
@@ -351,6 +367,7 @@ describe('liveStore — when the scan runs by itself', () => {
   it('scans again on every UNLOCK of an X Coin wallet', async () => {
     hoisted.network.mockReturnValue('xfer-mainnet');
     hoisted.unlock.mockResolvedValue(true);
+    hoisted.needsWiderScan.mockResolvedValue(false);
     hoisted.listAddresses.mockResolvedValue(addressList(4));
     hoisted.discoverUsedAddresses.mockResolvedValue(
       scanResult({ highestUsedIndex: 4, addressCountBefore: 4, addressCountAfter: 5 }),
@@ -366,6 +383,8 @@ describe('liveStore — when the scan runs by itself', () => {
 
     expect(await state().unlock('pw')).toBe(true);
     await vi.waitFor(() => expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(2));
+    // A repeat scan asks for no further accounts.
+    expect(hoisted.discoverUsedAddresses.mock.calls[0][0]).toMatchObject({ accounts: false });
   });
 
   // A wallet imported before the scan looked at legacy addresses finds them by
@@ -375,9 +394,11 @@ describe('liveStore — when the scan runs by itself', () => {
     hoisted.unlock.mockResolvedValue(true);
     hoisted.needsWiderScan.mockResolvedValue(true);
     hoisted.listAddresses.mockResolvedValue(addressList(1));
-    hoisted.discoverUsedAddresses.mockResolvedValue(
-      scanResult({ legacyCountAfter: 2, watchedCountAfter: 1, accountsAdded: 3 }),
-    );
+    // The accounts it makes are there to list only once it has answered.
+    hoisted.discoverUsedAddresses.mockImplementation(async () => {
+      hoisted.listWallets.mockReturnValue([{ id: 'w1' }, { id: 'w2' }]);
+      return scanResult({ legacyCountAfter: 2, watchedCountAfter: 1, accountsAdded: 3 });
+    });
 
     expect(await state().unlock('pw')).toBe(true);
 
@@ -386,6 +407,23 @@ describe('liveStore — when the scan runs by itself', () => {
     expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1);
     // The one-time scan is the one that looks for further accounts.
     expect(hoisted.discoverUsedAddresses.mock.calls[0][0]).toMatchObject({ accounts: true });
+    // The accounts it made are read into the switcher.
+    await vi.waitFor(() => expect(state().wallets).toHaveLength(2));
+  });
+
+  // Two more ways a wallet comes to be open, neither through the lock screen.
+  it.each([
+    ['a switch that keeps the words open', () => state().switchWallet('w2')],
+    ['Zcash is added to the words', () => state().enableChain('zec:mainnet', '')],
+  ])('runs the owed scan after %s', async (_, open) => {
+    useLiveStore.setState({ wallets: [{ id: 'w1', name: 'Wallet 1', kind: 'seed', passwordless: true } as never], activeWalletId: 'w1' });
+    hoisted.needsWiderScan.mockResolvedValue(true);
+    hoisted.listAddresses.mockResolvedValue(addressList(1));
+    hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({}));
+
+    await open();
+
+    await vi.waitFor(() => expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1));
   });
 
   it('does NOT scan on unlock on a chain whose rewards go to a chosen address', async () => {

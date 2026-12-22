@@ -113,4 +113,21 @@ describe('LiveReceive with a UTXO active wallet renders as before', () => {
     expect(screen.getByTestId('live-receive-network').textContent).toMatch(/Evrmore/);
     expect(screen.getByTestId('live-receive-new-address')).toBeTruthy();
   }, 30_000);
+
+  it('offers no change or legacy address: they are counted, never handed out', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'My Bitcoin', 'bitcoin-mainnet');
+    await state().loadWallets();
+    storeMod.useLiveStore.setState({
+      addresses: [
+        { index: 0, address: 'bc1qfirst' },
+        { index: 1, address: 'bc1qsecond' },
+        { index: 0, address: 'bc1qchange', change: true },
+        { index: 0, address: '1legacy', legacy: true },
+      ],
+    });
+
+    renderReceive();
+
+    expect(screen.getAllByTestId(/^live-receive-addr-/)).toHaveLength(2);
+  }, 30_000);
 });

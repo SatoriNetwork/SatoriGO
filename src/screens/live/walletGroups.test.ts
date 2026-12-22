@@ -13,6 +13,7 @@ import {
   flattenGroups,
   groupWallets,
   isEvmSeedAccount,
+  isUtxoSeedAccount,
   shortAccountAddress,
   siblingAccounts,
   type GroupableWallet,
@@ -109,6 +110,8 @@ describe('groupWallets', () => {
     expect(nodes.map((n) => n.kind)).toEqual(['single', 'single', 'single']);
     expect(isEvmSeedAccount(evmPk)).toBe(false);
     expect(isEvmSeedAccount(utxo)).toBe(false);
+    // Home offers "Add account" by this, and one key has none to add.
+    expect(isUtxoSeedAccount(pk)).toBe(false);
   });
 
   it('flattens back to the visible row order (headings take no index)', () => {

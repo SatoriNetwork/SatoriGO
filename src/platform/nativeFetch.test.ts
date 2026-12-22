@@ -40,16 +40,12 @@ describe('gatewayFetch', () => {
     expect(http.mock.calls[0][0].headers['x-a']).toBe('1');
   });
 
-  it('leaves every other host to the page', async () => {
+  it('leaves every other host to the page, one that only starts like the gateway included', async () => {
     const { web, http, fetch } = setup();
     const res = await fetch('https://mempool.space/api/blocks/tip/height', { headers: { a: 'b' } });
     expect(http).not.toHaveBeenCalled();
     expect(web).toHaveBeenCalledWith('https://mempool.space/api/blocks/tip/height', { headers: { a: 'b' } });
     expect(await res.text()).toBe('from the page');
-  });
-
-  it('does not mistake a host that only starts like the gateway for it', async () => {
-    const { http, fetch } = setup();
     await fetch('https://network.satorigo.app.evil.example/prices');
     await fetch('http://network.satorigo.app/prices');
     expect(http).not.toHaveBeenCalled();
@@ -65,7 +61,8 @@ describe('gatewayFetch', () => {
   it('is the page for every request when the build has no gateway', async () => {
     const web = vi.fn(async () => new Response('page'));
     const http = vi.fn();
-    await gatewayFetch('', web as unknown as typeof fetch, http as unknown as NativeHttp)(`${GATEWAY}/prices`);
+    // A path, which has no origin either, is the one that could match no gateway.
+    await gatewayFetch('', web as unknown as typeof fetch, http as unknown as NativeHttp)('/prices');
     expect(http).not.toHaveBeenCalled();
   });
 

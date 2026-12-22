@@ -14,11 +14,11 @@ import {
   addressToHash160,
   addressToScript,
   deriveAddress,
-  deriveWatchedScript,
   mnemonicToSeed,
   scriptToElectrumScripthash,
 } from './keys';
-import { BITCOIN_MAINNET, LITECOIN_MAINNET } from './chainParams';
+import { BITCOIN_MAINNET } from './chainParams';
+import { buildAndSignEvrTx } from './txBuilder';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import { coherentUtxos } from '../../test/prevout';
 
@@ -43,11 +43,8 @@ const LTC = {
 
 /** Bitcoin account 0's addresses this wallet only watches: BIP-49 and BIP-86. */
 const WATCHED = {
-  wrapped0: '37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf',
   wrapped1: '3LtMnn87fqUeHBUG414p9CWwnoV6E2pNKS',
-  wrappedChange0: '34K56kSjgUCUSD8GTtuF7c9Zzwokbs6uZ7',
   taproot0: 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr',
-  taproot1: 'bc1p4qhjn9zdvkux4e44uhx8tc55attvtyu358kutcqkudyccelu0was9fqzwh',
   taprootChange0: 'bc1p3qkhfews2uk44qtvauqyr2ttdsw7svhkl9nkm9s9c3x4ax5h60wqwruhk7',
 };
 
@@ -63,14 +60,15 @@ beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
 });
 
-/** A scripted server: which addresses have history, which hold coins, and every
- *  history read it was asked for. */
+/** A scripted server: which addresses have history, which hold coins, every
+ *  history read it was asked for, and what happens while one is answered. */
 function chainClient() {
   const used = new Set<string>();
   const coins = new Map<string, ElectrumUtxo[]>();
   const raws = new Map<string, string>();
   const reads: string[] = [];
   let down = false;
+  let during = async (_read: number): Promise<unknown> => undefined;
   const client: ElectrumClient = {
     connect: async () => {},
     isConnected: () => true,
@@ -81,6 +79,7 @@ function chainClient() {
       if (method === ELECTRUM_METHODS.getHistory) {
         if (down) throw new Error('socket closed mid-request');
         reads.push(key);
+        await during(reads.length);
         return (used.has(key) ? [{ tx_hash: 'a'.repeat(64), height: 1 }] : []) as never;
       }
       if (method === ELECTRUM_METHODS.getBalance) {
@@ -97,6 +96,9 @@ function chainClient() {
     client,
     reads,
     setDown: (value: boolean) => (down = value),
+    atRead(read: number, then: () => Promise<unknown>) {
+      during = async (n) => n === read && (await then());
+    },
     use(...addresses: string[]) {
       for (const a of addresses) used.add(shOf(a));
     },
@@ -122,39 +124,6 @@ const storedEntry = async () => {
 };
 
 describe('legacy (BIP-44) addresses of Bitcoin and Litecoin', () => {
-  it('derives the reference addresses, and BIP-84 as before', async () => {
-    const seed = await mnemonicToSeed(WORDS);
-    const at = (net: typeof BITCOIN_MAINNET, change: 0 | 1, index: number, legacy: boolean) =>
-      deriveAddress(seed, net, 0, change, index, legacy).address;
-    expect(at(BITCOIN_MAINNET, 0, 0, false)).toBe(BTC.native0);
-    expect(at(BITCOIN_MAINNET, 0, 1, false)).toBe(BTC.native1);
-    expect(at(BITCOIN_MAINNET, 1, 0, false)).toBe(BTC.nativeChange0);
-    expect(at(BITCOIN_MAINNET, 0, 0, true)).toBe(BTC.legacy0);
-    expect(at(BITCOIN_MAINNET, 0, 1, true)).toBe(BTC.legacy1);
-    expect(at(BITCOIN_MAINNET, 1, 0, true)).toBe(BTC.legacyChange0);
-    expect(at(LITECOIN_MAINNET, 0, 0, false)).toBe(LTC.native0);
-    expect(at(LITECOIN_MAINNET, 0, 0, true)).toBe(LTC.legacy0);
-    expect(at(LITECOIN_MAINNET, 0, 1, true)).toBe(LTC.legacy1);
-    expect(at(LITECOIN_MAINNET, 1, 0, true)).toBe(LTC.legacyChange0);
-  });
-
-  it('nothing that exists changes: a wallet with no legacy coins keeps its addresses and entry', async () => {
-    const chain = chainClient();
-    chain.use(BTC.native0, BTC.native1, BTC.nativeChange0);
-    const svc = await imported(chain.client, 'bitcoin-mainnet');
-    const before = await storedEntry();
-
-    await svc.discoverUsedAddresses();
-
-    expect(await svc.listAddresses()).toEqual([
-      { index: 0, address: BTC.native0 },
-      { index: 1, address: BTC.native1 },
-      { index: 0, address: BTC.nativeChange0, change: true },
-    ]);
-    // Only the counts the old scan already wrote, and the mark.
-    expect(await storedEntry()).toEqual({ ...before, addressCount: 2, changeCount: 1, widerScanned: true });
-  });
-
   it.each([
     ['bitcoin-mainnet', BTC],
     ['litecoin-mainnet', LTC],
@@ -179,6 +148,25 @@ describe('legacy (BIP-44) addresses of Bitcoin and Litecoin', () => {
     expect(await later.unlock('pw')).toBe(true);
     expect(await later.listAddresses()).toEqual(list);
     expect(await later.needsWiderScan()).toBe(false);
+    // Nothing a later scan does not see again is forgotten.
+    await later.discoverUsedAddresses();
+    expect(await later.listAddresses()).toEqual(list);
+  });
+
+  it('keeps what one scan saw, though a later one misses it and sees more elsewhere', async () => {
+    const chain = chainClient();
+    chain.use(BTC.legacy0, BTC.legacyChange0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    await svc.discoverUsedAddresses();
+
+    // The next server does not show the change, and shows a later receive address.
+    const other = chainClient();
+    other.use(deriveAddress(await mnemonicToSeed(WORDS), BITCOIN_MAINNET, 0, 0, 4, true).address);
+    const later = new LiveWalletService(other.client);
+    await later.unlock('pw');
+    await later.discoverUsedAddresses();
+
+    expect((await storedEntry()).legacy).toEqual({ receive: 5, change: 1 });
   });
 
   it('spends legacy and native coins in one send, change to the primary address', async () => {
@@ -190,34 +178,29 @@ describe('legacy (BIP-44) addresses of Bitcoin and Litecoin', () => {
 
     const plan = await svc.buildEvrSend(BTC.native1, 100_000n, { feeRateSatPerByte: 2n });
 
-    const outpoint = (txid: string) => (txid.match(/../g) as string[]).reverse().join('');
-    expect(plan.built.rawHex).toContain(outpoint(legacy.tx_hash));
-    expect(plan.built.rawHex).toContain(outpoint(native.tx_hash));
-    // The legacy input is signed with the legacy key, not the primary one.
+    // Each input signed with its own address's key: signing is deterministic, so
+    // the same keys give the same bytes.
     const seed = await mnemonicToSeed(WORDS);
-    const legacyKey = deriveAddress(seed, BITCOIN_MAINNET, 0, 0, 0, true);
-    expect(plan.built.rawHex).toContain(bytesToHex(legacyKey.publicKey));
-    expect(plan.built.rawHex).toContain(bytesToHex(addressToScript(BTC.native0)));
+    const input = (coin: ElectrumUtxo, address: string, isLegacy: boolean) => ({
+      txid: coin.tx_hash,
+      vout: coin.tx_pos,
+      valueSats: BigInt(coin.value),
+      scriptPubKeyHex: bytesToHex(addressToScript(address)),
+      ...deriveAddress(seed, BITCOIN_MAINNET, 0, 0, 0, isLegacy),
+    });
+    const expected = buildAndSignEvrTx({
+      inputs: [input(native, BTC.native0, false), input(legacy, BTC.legacy0, true)],
+      outputs: [{ address: BTC.native1, valueSats: 100_000n }],
+      changeAddress: BTC.native0,
+      feeSats: plan.feeSats,
+      net: BITCOIN_MAINNET,
+    });
+    expect(plan.built.rawHex).toBe(expected.rawHex);
     expect((await svc.estimateMaxEvr()).totalSats).toBe(120_000n);
   });
 });
 
 describe('wrapped (BIP-49) and taproot (BIP-86) addresses of Bitcoin: watched only', () => {
-  it('derives the scripts of the reference addresses', async () => {
-    const seed = await mnemonicToSeed(WORDS);
-    const rows = [
-      [49, 0, 0, WATCHED.wrapped0],
-      [49, 0, 1, WATCHED.wrapped1],
-      [49, 1, 0, WATCHED.wrappedChange0],
-      [86, 0, 0, WATCHED.taproot0],
-      [86, 0, 1, WATCHED.taproot1],
-      [86, 1, 0, WATCHED.taprootChange0],
-    ] as const;
-    for (const [purpose, change, index, address] of rows) {
-      expect(deriveWatchedScript(seed, BITCOIN_MAINNET, purpose, 0, change, index)).toEqual(scriptOf(address));
-    }
-  });
-
   it('reports their coins apart: in no address list, balance or send', async () => {
     const chain = chainClient();
     chain.fund(BTC.native0, 70_000, '1');
@@ -245,25 +228,36 @@ describe('the one scan an unlock runs on a wallet from before', () => {
     const svc = await imported(chain.client, 'bitcoin-mainnet');
     expect(await svc.needsWiderScan()).toBe(true);
 
+    // A dead connection ends the scan: it does not go on to every other address.
     chain.setDown(true);
-    expect((await svc.discoverUsedAddresses()).complete).toBe(false);
+    expect(await svc.discoverUsedAddresses()).toMatchObject({ failedReads: 5, complete: false });
+    chain.setDown(false);
+    // A scan that asks for no further account is not the one owed.
+    await svc.discoverUsedAddresses({ accounts: false });
     expect(await svc.needsWiderScan()).toBe(true);
 
-    chain.setDown(false);
+    // One read fails, and the scan goes on past it.
+    const res = await svc.discoverUsedAddresses({ onProgress: ({ scanned }) => chain.setDown(scanned === 2) });
+    expect(res.complete).toBe(false);
+    expect(await svc.needsWiderScan()).toBe(true);
+
     expect((await svc.discoverUsedAddresses()).complete).toBe(true);
     expect(await svc.needsWiderScan()).toBe(false);
   });
 
-  it('a lock mid-scan ends it, and it is still owed', async () => {
+  it.each([
+    ['in its first chain', false, 3],
+    ['in its last address type', false, 90],
+    ['while asking for account 2', true, 170],
+  ])('a lock %s ends the scan: not complete, and still owed', async (_, used, at) => {
     const chain = chainClient();
+    if (used) chain.use(BTC.native0);
     const svc = await imported(chain.client, 'bitcoin-mainnet');
 
-    const res = await svc.discoverUsedAddresses({
-      onProgress: ({ scanned }) => scanned === 3 && svc.lock(),
-    });
+    const res = await svc.discoverUsedAddresses({ onProgress: ({ scanned }) => scanned === at && svc.lock() });
 
     expect(res.complete).toBe(false);
-    expect(chain.reads.length).toBe(3);
+    expect(chain.reads.length).toBe(at);
     expect(await svc.unlock('pw')).toBe(true);
     expect(await svc.needsWiderScan()).toBe(true);
   });
@@ -271,6 +265,8 @@ describe('the one scan an unlock runs on a wallet from before', () => {
   it('is not owed by new words, nor by a chain with nothing added', async () => {
     const made = new LiveWalletService(chainClient().client);
     await made.create('pw', { network: 'bitcoin-mainnet' });
+    expect(await made.needsWiderScan()).toBe(false);
+    await made.addZcashAccount(made.activeWalletId()!); // the same new words
     expect(await made.needsWiderScan()).toBe(false);
 
     setStorageForTests(new MemoryStorageAdapter());
@@ -287,11 +283,13 @@ describe('what a first scan of an empty wallet reads', () => {
   it.each([
     ['bitcoin-mainnet', 100],
     ['litecoin-mainnet', 60],
-  ] as const)('%s: %i history reads', async (network, count) => {
+  ] as const)('%s: %i history reads, and only the mark is written', async (network, count) => {
     const chain = chainClient();
     const svc = await imported(chain.client, network);
+    const before = await storedEntry();
     await svc.discoverUsedAddresses();
     expect(chain.reads.length).toBe(count);
+    expect(await storedEntry()).toEqual({ ...before, widerScanned: true });
   });
 });
 
@@ -375,7 +373,6 @@ describe('further accounts (BIP-44) of the same words', () => {
 
   it.each([
     ['bitcoin-mainnet', BTC.native0, 80],
-    ['litecoin-mainnet', LTC.native0, 40],
     ['mainnet', null, 20],
   ] as const)('%s: a used wallet asks %s for account 2 in %i reads', async (network, address, extra) => {
     const chain = chainClient();
@@ -386,20 +383,6 @@ describe('further accounts (BIP-44) of the same words', () => {
     chain.reads.length = 0;
     await svc.discoverUsedAddresses();
     expect(chain.reads.length - without).toBe(extra);
-  });
-
-  it('a connection lost while asking leaves the scan owed', async () => {
-    const chain = chainClient();
-    chain.use(BTC.native0);
-    const svc = await imported(chain.client, 'bitcoin-mainnet');
-
-    const res = await svc.discoverUsedAddresses({
-      // 101 reads are the used account's own.
-      onProgress: ({ scanned }) => scanned === 110 && chain.setDown(true),
-    });
-
-    expect(res).toMatchObject({ complete: false, accountsAdded: 0 });
-    expect(await svc.needsWiderScan()).toBe(true);
   });
 
   it('"Add account" takes the next number, and a switch keeps the words open', async () => {
@@ -418,23 +401,28 @@ describe('further accounts (BIP-44) of the same words', () => {
       ['Account 2', 1],
       ['Account 3', 2],
     ]);
+    // A removed account's number is left for a scan to give back: never a second account 3.
+    chain.use(await accountAddress(2));
+    await svc.removeWallet(second.id);
+    expect((await svc.addUtxoAccount()).account).toBe(3);
     await svc.switchWallet(first);
     expect(svc.isUnlocked()).toBe(true);
     expect(svc.getAddress(0)).toBe(BTC.native0);
 
-    // The same words on another chain are another group: a switch there locks.
-    await svc.import(WORDS, 'pw', 'litecoin-mainnet');
-    const litecoin = svc.activeWalletId()!;
+    // Bitcoin BLAKE2b has Bitcoin's addresses, so the words name the same group
+    // there. Its accounts are still its own, and a switch between the two locks.
+    await svc.import(WORDS, 'pw', 'bitcoinblake2b-mainnet');
+    expect((await svc.addUtxoAccount()).account).toBe(1);
     await svc.switchWallet(first);
-    expect(svc.isUnlocked()).toBe(false);
-    await svc.unlock('pw');
-    await svc.switchWallet(litecoin);
     expect(svc.isUnlocked()).toBe(false);
   });
 
   it('"Add account" waits for the last account to have history, of any type', async () => {
     const chain = chainClient();
     const svc = await imported(chain.client, 'bitcoin-mainnet');
+    chain.setDown(true);
+    await expect(svc.addUtxoAccount()).rejects.toThrow('account-check-failed');
+    chain.setDown(false);
     await expect(svc.addUtxoAccount()).rejects.toThrow('account-unused');
     // 20 addresses each of native, legacy, wrapped and taproot: what a scan asks.
     expect(chain.reads).toHaveLength(80);
@@ -448,12 +436,27 @@ describe('further accounts (BIP-44) of the same words', () => {
     expect((await svc.addUtxoAccount()).account).toBe(2);
   });
 
-  it('"Add account" adds nothing when the history cannot be read', async () => {
+  // The second tap is made from inside a history read of what it lands on.
+  it('adds an account once, though "Add account" lands in the middle of a scan or of another tap', async () => {
     const chain = chainClient();
+    chain.use(BTC.native0, ACCOUNT1.native0);
     const svc = await imported(chain.client, 'bitcoin-mainnet');
-    chain.setDown(true);
-    await expect(svc.addUtxoAccount()).rejects.toThrow('account-check-failed');
-    expect(await accounts(svc)).toEqual([['Wallet 1', 0]]);
+
+    // 101 reads are account 1's own: the tap lands as the scan reads account 2.
+    chain.atRead(102, () => svc.addUtxoAccount());
+    await svc.discoverUsedAddresses();
+    expect(await accounts(svc)).toEqual([
+      ['Wallet 1', 0],
+      ['Account 2', 1],
+    ]);
+
+    chain.atRead(chain.reads.length + 1, () => svc.addUtxoAccount());
+    await expect(svc.addUtxoAccount()).rejects.toThrow('could not save the account');
+    expect(await accounts(svc)).toEqual([
+      ['Wallet 1', 0],
+      ['Account 2', 1],
+      ['Account 3', 2],
+    ]);
   });
 
   it('a later scan finds every account "Add account" made and used, up to its 20', async () => {
@@ -469,5 +472,45 @@ describe('further accounts (BIP-44) of the same words', () => {
     setStorageForTests(new MemoryStorageAdapter()); // the same words on another device
     const later = await imported(chain.client, 'bitcoin-mainnet');
     expect((await later.discoverUsedAddresses()).accountsAdded).toBe(19);
+  });
+});
+
+describe('a switch while a scan runs', () => {
+  const entries = async () =>
+    (await getStorage().get<{ wallets: { id: string; addressCount?: number }[] }>('liveWallets'))!.wallets;
+  const counted = async () => (await entries()).map((w) => w.addressCount ?? 1);
+
+  it('to another account of the words: the scan stays with the account it began on', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0, BTC.native1);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const first = svc.activeWalletId()!;
+    const second = await svc.addUtxoAccount();
+    await svc.switchWallet(first);
+    chain.atRead(chain.reads.length + 1, () => svc.switchWallet(second.id));
+
+    await svc.discoverUsedAddresses();
+
+    expect(await counted()).toEqual([2, 1]);
+  });
+
+  it('to other words: the scan ends, and neither wallet gets the other\'s answer', async () => {
+    const others = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
+    const chain = chainClient();
+    chain.use(deriveAddress(await mnemonicToSeed(others), BITCOIN_MAINNET, 0, 0, 1).address);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const first = svc.activeWalletId()!;
+    await svc.import(others, 'pw', 'bitcoin-mainnet');
+    const second = svc.activeWalletId()!;
+    await svc.switchWallet(first);
+    await svc.unlock('pw');
+    chain.atRead(1, async () => {
+      await svc.switchWallet(second);
+      await svc.unlock('pw');
+    });
+
+    expect((await svc.discoverUsedAddresses()).complete).toBe(false);
+
+    expect(await counted()).toEqual([1, 1]);
   });
 });

@@ -113,11 +113,19 @@ describe('the camera said no to', () => {
     expect(scan).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves any other failure to the screen', async () => {
-    scan.mockRejectedValueOnce(new Error('The scanner could not read a code. Try again, or paste the address.'));
+  it('puts nothing in the field unless a code was read: said no, closed, or failed', async () => {
+    const failure = 'The scanner could not read a code. Try again, or paste the address.';
+    scan.mockRejectedValueOnce(refused('ask')).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error(failure));
     show();
-    await tap('Scan a QR code');
-    expect(onError).toHaveBeenCalledWith('The scanner could not read a code. Try again, or paste the address.');
+    fireEvent.change(screen.getByTestId('to'), { target: { value: 'typed' } });
+
+    await tap('Scan a QR code'); // said no
+    await tap('Allow camera'); // closed
+    await tap('Scan a QR code'); // failed
+
+    expect(value()).toBe('typed');
+    // Only the failure is the screen's to say.
+    expect(onError.mock.calls).toEqual([[failure]]);
     expect(screen.queryByTestId('camera-refused')).toBeNull();
   });
 });
