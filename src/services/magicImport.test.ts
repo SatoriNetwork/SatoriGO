@@ -23,6 +23,7 @@ import { LiveWalletService, type WalletSummary } from './chain/liveWallet';
 import { deriveAddress, encodeWif, mnemonicToSeed } from './chain/keys';
 import { EVRMORE_MAINNET } from './chain/chainParams';
 import { MemoryStorageAdapter, setStorageForTests } from './storage';
+import { isVaultRecordV2 } from './chain/vault';
 import type { ElectrumClient } from './chain/electrumTypes';
 
 // Phrases BIP39 publishes among its test vectors, never to be funded. The addresses written out here
@@ -120,7 +121,7 @@ function fakeService(opts: { wrongAddressFor?: string; throwFor?: string } = {})
   const wallets: WalletSummary[] = [];
   const made = (secret: string, kind: 'seed' | 'pk', family: 'utxo' | 'evm', address: string, name: string) => {
     wallets.forEach((w) => (w.active = false));
-    wallets.push({ id: `w${next++}`, name, kind, family, address: secret === opts.wrongAddressFor ? 'EnotIt' : address, active: true } as WalletSummary);
+    wallets.push({ id: `w${next++}`, name, passwordless: true, kind, family, address: secret === opts.wrongAddressFor ? 'EnotIt' : address, active: true } as WalletSummary);
     // Saved, then the call fails: half an import.
     if (secret === opts.throwFor) throw new Error('disk full');
   };
@@ -144,6 +145,7 @@ function fakeService(opts: { wrongAddressFor?: string; throwFor?: string } = {})
     appUnlocked: vi.fn(() => false),
     unlockApp: vi.fn(async () => true),
     unlock: vi.fn(async () => true),
+    getAddress: vi.fn(() => wallets.find((w) => w.active)!.address),
   };
   return { svc: svc as typeof svc & MagicTarget, wallets };
 }
@@ -210,7 +212,8 @@ describe('moving them into the real wallet service', () => {
     expect(await svc.appPasswordRequired()).toBe(true);
     const again = await runMagicImport(new LiveWalletService(client), items);
     expect(items.map((i) => again[i.key])).toEqual(items.map(() => 'already'));
-  });
+    // Scrypt over and over, on a machine that may be busy.
+  }, 120_000);
 
   it("makes both of one phrase's wallets when a Magic wallet and Daily hold the same words", async () => {
     const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
@@ -222,7 +225,7 @@ describe('moving them into the real wallet service', () => {
       ['utxo', evrmoreAddressOfWords(ABANDON)],
       ['evm', ABANDON_EVM],
     ]);
-  });
+  }, 120_000);
 
   it("makes the phrase's wallet even when a single key already has its first address", async () => {
     const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
@@ -240,7 +243,47 @@ describe('moving them into the real wallet service', () => {
       ['seed', 'utxo'],
       ['seed', 'evm'],
     ]);
-  });
+  }, 120_000);
+
+  /** A store that writes what [spoil] leaves of the wallets, as a failing disk or a fault of ours would. */
+  class Spoiled extends MemoryStorageAdapter {
+    constructor(private readonly spoil: (vaults: { vault: unknown }[]) => void) {
+      super();
+    }
+    async set(key: string, value: unknown) {
+      const copy = structuredClone(value);
+      if (key === 'liveWallets') this.spoil((copy as { wallets: { vault: unknown }[] }).wallets);
+      await super.set(key, copy);
+    }
+  }
+  const offline = () => ({ connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} }) as unknown as ElectrumClient;
+
+  it('does not say moved when the wallet on the disk does not open to the key', async () => {
+    // Listed with the right address, and its sealed words are not what was sealed.
+    setStorageForTests(new Spoiled((all) => all.forEach((w) => ((w.vault as { ciphertext: string }).ciphertext = 'A'.repeat(44)))));
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) });
+    const results = await runMagicImport(svc, items);
+    expect(items.map((i) => results[i.key])).toEqual(['not-moved', 'not-moved']);
+    expect(await svc.listWallets()).toEqual([]);
+  }, 120_000);
+
+  it('does not say moved when the wallet could not be put under the app password', async () => {
+    let full = false;
+    const store = new Spoiled((all) => {
+      if (full && all.some((w) => isVaultRecordV2(w.vault as never))) throw new Error('no space left');
+    });
+    setStorageForTests(store);
+    const svc = new LiveWalletService(offline());
+    await svc.import(LEGAL, 'its own password', 'mainnet', 'Mine');
+    expect(await svc.setAppPassword('the app password')).toBe(true);
+    full = true;
+    const { items } = planMagicImport({ wifs: JSON.stringify([WIF]) });
+    const results = await runMagicImport(svc, items);
+    expect(results['wif-0']).toBe('not-moved');
+    // No copy of the key is left that opens without the password.
+    expect((await svc.listWallets()).map((w) => w.name)).toEqual(['Mine']);
+  }, 120_000);
 
   it('puts what it makes under the app password, so none of it opens without it', async () => {
     const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;

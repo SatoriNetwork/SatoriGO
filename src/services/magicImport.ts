@@ -5,10 +5,11 @@
 // the MagicNote says what the person was already told.
 //
 // planMagicImport says what Magic held and what each key becomes; runMagicImport makes the wallets
-// and CHECKS each one: the wallet GO made must show the same first address as Magic's key does, worked
-// out here again from the key with code of its own (not the wallet's deriveAddress), or the copy GO
-// just made is removed and the key is reported as not moved. Nothing of Magic's is deleted, and a
-// key that did not move is never dropped: it stays in Magic's files.
+// and CHECKS each one as it is on the disk: the stored wallet is read back and opened, under the app
+// password where there is one, and its own key must give the same first address as Magic's does, worked
+// out here with code of its own (not the wallet's deriveAddress). Otherwise the copy GO just made is
+// removed and the key is reported as not moved. Nothing of Magic's is deleted, and a key that did not
+// move is never dropped: it stays in Magic's files.
 
 import { mnemonicToSeedSync, validateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
@@ -219,7 +220,7 @@ export async function writeMagicNote(note: MagicNote): Promise<void> {
 
 export type MagicTarget = Pick<
   LiveWalletService,
-  'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet' | 'hasAppPassword' | 'appUnlocked' | 'unlockApp' | 'unlock'
+  'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet' | 'hasAppPassword' | 'appUnlocked' | 'unlockApp' | 'unlock' | 'getAddress'
 >;
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -231,24 +232,40 @@ const holds = (w: WalletSummary, item: MagicItem) =>
 /** A wallet can be made of it: it gives an address, and Magic's own record of it agrees. */
 const usable = (item: MagicItem) => item.address !== null && (!item.recorded || sameAddress(item.recorded, item.address));
 
-/** Is there a key a run could still move? What a later open asks the app password for. */
+/** A wallet with a password of its own: the person's, made from a key they typed, and not ours to open. */
+const hasOwnPassword = (w: WalletSummary) => !w.passwordless && !w.appProtected;
+
+/** Is there a key a run could still move, or has to open? What a later open asks the app password for. */
 export async function magicWaits(svc: MagicTarget, items: MagicItem[], note: MagicNote): Promise<boolean> {
   const wallets = await svc.listWallets();
-  return items.some((item) => !note.in.includes(item.key) && usable(item) && !wallets.some((w) => holds(w, item) && !w.passwordless));
+  return items.some((item) => !note.in.includes(item.key) && usable(item) && !wallets.some((w) => holds(w, item) && hasOwnPassword(w)));
+}
+
+/** Is this wallet, as it is on the disk, the key? unlock reads the stored secret back and opens it (under
+ *  the app password it moves the wallet there first), and the key it gave must give Magic's address. */
+async function checked(svc: MagicTarget, id: string, item: MagicItem): Promise<boolean> {
+  const read = async () => (await svc.listWallets()).find((w) => w.id === id)!;
+  await svc.switchWallet(id);
+  if (hasOwnPassword(await read())) return true;
+  if (!(await svc.unlock(''))) return false;
+  if ((await svc.hasAppPassword()) && !(await read()).appProtected) return false;
+  return item.address !== null && sameAddress(svc.getAddress(), item.address);
 }
 
 async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> {
   if (!usable(item)) return 'not-moved';
   const before = await svc.listWallets();
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
-  if (before.some((w) => holds(w, item))) return 'already';
+  for (const wallet of before.filter((w) => holds(w, item))) {
+    if (await checked(svc, wallet.id, item).catch(() => false)) return 'already';
+  }
   const known = new Set(before.map((w) => w.id));
   try {
     const family = isEvm(item.kind) ? { family: 'evm' as const } : undefined;
     if (isPhrase(item.kind)) await svc.import(item.secret, '', 'mainnet', item.name, '', family);
     else await svc.importPrivateKey(item.secret, '', 'mainnet', item.name, family);
     const made = (await svc.listWallets()).filter((w) => !known.has(w.id));
-    if (made.length === 1 && holds(made[0], item)) return 'moved';
+    if (made.length === 1 && holds(made[0], item) && (await checked(svc, made[0].id, item))) return 'moved';
   } catch {
     // The same as a wrong address: whatever was made is removed below.
   }
@@ -260,17 +277,6 @@ async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> 
   return 'not-moved';
 }
 
-/** A wallet is made with no password of its own. One set up before the move means the app password is
- *  to protect it, and the wallet service moves a wallet under it by opening it (the app is unlocked). */
-async function protect(svc: MagicTarget, items: MagicItem[]): Promise<void> {
-  if (!svc.appUnlocked()) return;
-  for (const wallet of await svc.listWallets()) {
-    if (!wallet.passwordless || !items.some((item) => holds(wallet, item))) continue;
-    await svc.switchWallet(wallet.id);
-    await svc.unlock('');
-  }
-}
-
 /** `note` is there from the second look on: what got in is left as it is, and so is the wallet in use. */
 export async function runMagicImport(
   svc: MagicTarget,
@@ -279,16 +285,15 @@ export async function runMagicImport(
   note: MagicNote | null = null,
 ): Promise<Record<string, MagicResult>> {
   const results: Record<string, MagicResult> = {};
-  const inUse = note ? (await svc.listWallets()).find((w) => w.active)?.id : undefined;
+  const inUse = (await svc.listWallets()).find((w) => w.active)?.id;
   for (const item of items) {
     results[item.key] = note?.in.includes(item.key) ? 'already' : await moveOne(svc, item);
     onResult(item.key, results[item.key]);
   }
-  await protect(svc, items);
   const wallets = await svc.listWallets();
   const first = items.find((item) => isIn(results[item.key]));
   // The first look opens the first of Magic's; a later one hands back the wallet the person was on.
-  const open = note ? wallets.find((w) => w.id === inUse) : first && wallets.find((w) => holds(w, first));
+  const open = (!note && first && wallets.find((w) => holds(w, first))) || wallets.find((w) => w.id === inUse);
   if (open && !open.active) await svc.switchWallet(open.id);
   return results;
 }

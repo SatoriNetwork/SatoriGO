@@ -39,7 +39,7 @@ function walletService(failing: string[] = []) {
     import: vi.fn(async (words: string) => {
       if (failing.includes(words)) throw new Error('no room');
       wallets.forEach((w) => (w.active = false));
-      wallets.push({ id: `w${wallets.length}`, kind: 'seed', family: 'utxo', address: ADDRESSES[words], active: true } as WalletSummary);
+      wallets.push({ id: `w${wallets.length}`, passwordless: true, kind: 'seed', family: 'utxo', address: ADDRESSES[words], active: true } as WalletSummary);
     }),
     importPrivateKey: vi.fn(async () => undefined),
     listWallets: vi.fn(async () => [...wallets]),
@@ -51,6 +51,7 @@ function walletService(failing: string[] = []) {
     appUnlocked: vi.fn(() => false),
     unlockApp: vi.fn(async (password: string) => password === 'the app password'),
     unlock: vi.fn(async () => true),
+    getAddress: vi.fn(() => wallets.find((w) => w.active)!.address),
   };
   return { wallets, service: service as typeof service & MagicTarget };
 }
