@@ -5360,7 +5360,7 @@ export class LiveWalletService implements WalletEngine {
           if (used === null) {
             failedReads++;
             consecutiveFailures++;
-          } else if (kept[i] === undefined) {
+          } else {
             consecutiveFailures = 0;
           }
 
