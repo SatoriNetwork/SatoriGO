@@ -283,17 +283,29 @@ function signed(chainKey: string, safe: string, tx: SafeTx, signature: string) {
 
 type SafeSent = { ok: true; hash: string } | SafeServiceFailure;
 
+/** Whether an answer to a write names the payment, and the signature when one
+ *  was added: a proposal is answered with the payment as recorded, an added
+ *  signature with a list of those added (seen on Base's test network; the
+ *  schema shows one, not a list). */
+function names(json: unknown, hash: string, signature: string | null): boolean {
+  return [json].flat().some((item: unknown) => {
+    const theirs = record(item);
+    if (typeof theirs?.safeTxHash !== 'string' || theirs.safeTxHash.toLowerCase() !== hash) return false;
+    return signature === null || (typeof theirs.signature === 'string' && theirs.signature.toLowerCase() === signature);
+  });
+}
+
 /**
- * One write. A 201 that names our hash has taken it. Any other success may have
- * too (an answer that is not as Safe's schema says), so what waits on the Safe
- * is asked, once: it is sent when what was sent is there, which is what the
- * other owners see.
+ * One write. A 201 that names what was sent has taken it. Any other success may
+ * have too, so what waits on the Safe is asked, once: it is sent when what was
+ * sent is there, which is what the other owners see.
  */
 async function write(
   path: string,
   fields: Record<string, string | number | bigint | string[]>,
   to: { chainKey: string; address: string; hash: string },
-  there: (payment: SafeWaiting) => boolean,
+  /** The signature that must be there too, when one is being added. */
+  added: string | null,
   /** What a "not found" answer means for this write. */
   notFound: SafeServiceWhy,
   options: SafeServiceOptions,
@@ -303,13 +315,13 @@ async function write(
   if ('silent' in got) return failed('unreachable', BY_TEXT);
   if ('status' in got) {
     if (got.status < 200 || got.status >= 300) return failed(got.status === 404 ? notFound : whyOf(got.status), BY_TEXT);
-  } else {
-    const theirs = record(got.json)?.safeTxHash;
-    if (typeof theirs === 'string' && theirs.toLowerCase() === to.hash) return sent;
+  } else if (names(got.json, to.hash, added)) {
+    return sent;
   }
   const list = await waitingOnSafe(to.chainKey, to.address, options);
   if (!list.ok) return list;
-  return list.waiting.some((p) => p.hash === to.hash && there(p)) ? sent : failed('answer', BY_TEXT);
+  const listed = list.waiting.some((p) => p.hash === to.hash && (added === null || p.signatures.includes(added)));
+  return listed ? sent : failed('answer', BY_TEXT);
 }
 
 /** Put a payment on the Safe's list, with the first owner's signature. */
@@ -323,7 +335,7 @@ export async function proposeSafeTx(
   const s = signed(chainKey, safe, tx, signature);
   if (!s) return failed('input', BY_TEXT);
   const fields = { safe: s.address, chainId: s.chainId, ...tx, signatures: s.signatures };
-  return write('/queue/api/v1/multisig-transactions', fields, s, () => true, 'refused', options);
+  return write('/queue/api/v1/multisig-transactions', fields, s, null, 'refused', options);
 }
 
 /** Add an owner's signature to a payment already on the list. */
@@ -337,5 +349,5 @@ export async function addSafeSignature(
   const s = signed(chainKey, safe, tx, signature);
   if (!s) return failed('input', BY_TEXT);
   const path = `/queue/api/v1/multisig-transactions/${s.hash}/signatures`;
-  return write(path, { signatures: s.signatures }, s, (p) => p.signatures.includes(s.signatures[0]), 'missing', options);
+  return write(path, { signatures: s.signatures }, s, s.signatures[0], 'missing', options);
 }

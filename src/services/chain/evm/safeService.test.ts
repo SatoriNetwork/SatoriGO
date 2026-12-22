@@ -415,17 +415,19 @@ describe('proposing a payment', () => {
 });
 
 describe('adding a signature', () => {
-  it('posts it under the hash worked out here', async () => {
-    says(201, { safeTxHash: safeTxHash(8453, SAFE, COIN), owner: OWNERS[1] });
+  it('posts it under the hash worked out here, and takes the real answer: a list of those added', async () => {
     const signature = signSafeTx(8453, SAFE, COIN, KEYS[1]);
+    says(201, [{ owner: OWNERS[1], signature, signatureType: 'EOA', safeTxHash: safeTxHash(8453, SAFE, COIN) }]);
     expect(await add()).toEqual({ ok: true, hash: safeTxHash(8453, SAFE, COIN) });
     expect(seen.map((s) => [s.method, s.url, JSON.parse(s.body)])).toEqual([
       ['POST', `/queue/api/v1/multisig-transactions/${safeTxHash(8453, SAFE, COIN)}/signatures`, { signatures: [signature] }],
     ]);
   });
 
-  it('asks the list after a success that does not name our hash, and looks for this signature there', async () => {
-    saysBoth([201, [{ owner: OWNERS[1] }]], [200, page([row(COIN, 2)])]);
+  it('asks the list after a success that does not name this signature, and looks for it there', async () => {
+    // Another owner's signature on our hash is not this one.
+    const others = [{ signature: signSafeTx(8453, SAFE, COIN, KEYS[0]), safeTxHash: safeTxHash(8453, SAFE, COIN) }];
+    saysBoth([201, others], [200, page([row(COIN, 2)])]);
     expect(await add()).toEqual({ ok: true, hash: safeTxHash(8453, SAFE, COIN) });
     // The payment is there, this owner's signature on it is not.
     saysBoth([200, {}], [200, page([row(COIN, 1)])]);
