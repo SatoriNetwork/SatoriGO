@@ -3,6 +3,7 @@ import * as secp256k1 from '@noble/secp256k1';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import {
   CHANNEL_FEE_RATE,
+  assetStep,
   bestCommitment,
   buildClaim,
   buildFunding,
@@ -51,6 +52,8 @@ const stranger = newKey();
 const channel: Channel = {
   script: channelScript({ senderPubkey: sender.pub, receiverPubkey: receiver.pub, timeout: timeoutOfDays(90) }),
   net: EVRMORE_MAINNET,
+  // Each moves in single sats, as an asset of 8 divisions does; WHOLE has none.
+  steps: { SATORI: 1n, OTHER: 1n, MINE: 1n, WHOLE: COIN },
 };
 const address = p2shAddress(channel.script, channel.net);
 const mine = p2pkhScript(hash160(receiver.pub));
@@ -135,7 +138,8 @@ describe("the same inputs as Magic's own code", () => {
     const keys = [given.senderKey, given.receiverKey].map(hexToBytes);
     const [senderPubkey, receiverPubkey] = keys.map((k) => secp256k1.getPublicKey(k, true));
     const timeout = given.timeoutBlocks ?? timeoutOfDays(given.timeoutMinutes! / 1440);
-    const theirChannel = { script: channelScript({ senderPubkey, receiverPubkey, timeout }), net: nets[given.chain] };
+    const steps = Object.fromEntries((given.utxos ?? []).flatMap((u) => (u.symbol ? [[u.symbol, 1n]] : [])));
+    const theirChannel = { script: channelScript({ senderPubkey, receiverPubkey, timeout }), net: nets[given.chain], steps };
     expect(bytesToHex(theirChannel.script)).toBe(out.redeemScript);
     expect(p2shAddress(theirChannel.script, theirChannel.net)).toBe(out.p2shAddress);
     expect(readChannelScript(theirChannel.script)).toEqual({ senderPubkey, receiverPubkey, timeout });
@@ -672,6 +676,57 @@ describe('what a payment will give, before it is signed', () => {
     expect(quote(money(545n), [a])).toThrow('too-small');
     expect(quote(money(COIN), [a, a])).toThrow('not-enough');
     expect(quote(money(COIN), [])).toThrow('not-enough');
+  });
+});
+
+describe("an asset moves only in its own steps", () => {
+  // No divisions: it moves in whole units.
+  const whole = () => [coin(3n * COIN), coin(10n * COIN, 'WHOLE')];
+  const wholeBack = (amount: bigint) => assetBack(amount, 'WHOLE');
+  const wholeMine = (amount: bigint) => assetMine(amount, 'WHOLE');
+
+  it('a payment of a fraction is not laid out, signed or quoted', () => {
+    const coins = whole();
+    expect(() => pay(money(0n, { WHOLE: COIN / 2n }), coins)).toThrow('bad-amount');
+    expect(() => pay(money(0n, { WHOLE: 3n * COIN + 1n }), coins)).toThrow('bad-amount');
+    expect(() => quoteCommitment(channel, { coins, known: [], pay: money(0n, { WHOLE: COIN / 2n }) })).toThrow('bad-amount');
+    expect(pay(money(0n, { WHOLE: 3n * COIN }), coins).paid.assets).toEqual({ WHOLE: 3n * COIN });
+  });
+
+  it('one that pays or returns a fraction pays nothing, and takes no good one\'s place', () => {
+    const coins = whole();
+    const good = pay(money(0n, { WHOLE: 3n * COIN }), coins).commitment;
+    const fee = 3n * COIN - txOf(good).outputs[0].valueSats;
+    const fraction = handmade(coins, [back(3n * COIN - fee), wholeBack(5n * COIN + COIN / 2n), wholeMine(4n * COIN + COIN / 2n)]);
+    expect(() => read(fraction, coins)).toThrow('bad-amount');
+    expect(best([fraction], coins)).toBeNull();
+    // It says it pays more, and it is the newer: the good one stays and is the one claimed.
+    const kept = keepCommitments(channel, [good], fraction, coins);
+    expect(kept).toContainEqual(good);
+    expect(best(kept, coins)!.commitment).toEqual(good);
+    expect(() => buildClaim(channel, { commitment: fraction, coins, address, receiverKey: receiver.key })).toThrow('bad-amount');
+  });
+
+  it('an asset whose step is not known is not paid in at all', () => {
+    const blind: Channel = { script: channel.script, net: channel.net };
+    const coins = [coin(3n * COIN), coin(10n * COIN, 'SATORI')];
+    const signed = pay(money(0n, { SATORI: COIN }), coins);
+    expect(() => signCommitment(blind, { coins, known: [], pay: money(0n, { SATORI: COIN }), senderKey: sender.key })).toThrow('bad-amount');
+    expect(() => readCommitment(blind, { commitment: signed.commitment, coins, address, receiverPubkey: receiver.pub })).toThrow('bad-amount');
+    // The coin alone needs none.
+    expect(signCommitment(blind, { coins: [coins[0]], known: [], pay: money(COIN), senderKey: sender.key }).paid.coin).toBe(COIN);
+  });
+
+  it('funding sends no fraction either', () => {
+    const coinOwn = own(3n * COIN, sender);
+    const assetOwn = own(0n, sender, buildTransferAssetScriptFromHash160(hash160(sender.pub), 'WHOLE', 5n * COIN));
+    expect(() => buildFunding(channel, { pay: money(0n, { WHOLE: COIN / 2n }), own: [coinOwn, assetOwn] })).toThrow('bad-amount');
+    expect(buildFunding(channel, { pay: money(0n, { WHOLE: 2n * COIN }), own: [coinOwn, assetOwn] }).fee).toBeGreaterThan(0n);
+  });
+
+  it('the step is ten to the divisions left of eight', () => {
+    expect([0, 2, 8].map(assetStep)).toEqual([COIN, 1_000_000n, 1n]);
+    expect(() => assetStep(9)).toThrow('bad-amount');
   });
 });
 

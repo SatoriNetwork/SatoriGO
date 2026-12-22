@@ -105,9 +105,12 @@ function giveAsset(who: Person, units: number): string {
 function parties(timeout: number) {
   const sender = person();
   const receiver = person();
+  const steps: Record<string, bigint> = {};
   const channel: Channel = {
     script: channelScript({ senderPubkey: sender.pub, receiverPubkey: receiver.pub, timeout }),
     net: NET,
+    // The node issues an asset with no divisions: it moves in whole units.
+    steps,
   };
   const address = p2shAddress(channel.script, NET);
   const assets: string[] = [];
@@ -126,6 +129,7 @@ function parties(timeout: number) {
   }
   const open = (pay: Amounts) => {
     assets.push(...Object.keys(pay.assets).filter((a) => !assets.includes(a)));
+    for (const name of assets) steps[name] = COIN;
     const own = [...sender.utxos(), ...Object.keys(pay.assets).flatMap((a) => sender.utxos(a))];
     return send(buildFunding(channel, { pay, own }).rawHex);
   };

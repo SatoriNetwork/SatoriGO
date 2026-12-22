@@ -57,6 +57,17 @@ export interface Channel {
   /** The redeem script. */
   script: Uint8Array;
   net: ChainNetwork;
+  /** The smallest amount each asset moves in, by name, as the chain has it: 10 ** (8 - its
+   *  divisions). A node refuses any other amount, so an asset with no step here is not paid in. */
+  steps?: AssetSteps;
+}
+
+export type AssetSteps = Readonly<Record<string, bigint>>;
+
+/** The step of an asset with so many divisions (0 to 8), as its issue says. */
+export function assetStep(divisions: number): bigint {
+  if (!Number.isInteger(divisions) || divisions < 0 || divisions > 8) throw new Error('bad-amount');
+  return 10n ** BigInt(8 - divisions);
 }
 
 export interface ChannelTerms {
@@ -213,6 +224,13 @@ function given(channel: Channel, terms: ChannelTerms, coin: ChannelCoin, out: Tx
   return back < coin.valueSats ? coin.valueSats - back : 0n;
 }
 
+/** Whether an amount is one a node lets this asset move in. The coin moves in any. */
+function onStep(channel: Channel, { asset, amount }: { asset?: string; amount: bigint }): boolean {
+  if (asset === undefined) return true;
+  const step = Object.hasOwn(channel.steps ?? {}, asset) ? channel.steps![asset] : 0n;
+  return step > 0n && amount % step === 0n;
+}
+
 function total(entries: { asset?: string; amount: bigint }[]): Amounts {
   const amounts: Amounts = { coin: 0n, assets: {} };
   for (const { asset, amount } of entries) {
@@ -288,6 +306,8 @@ function planClaim(channel: Channel, tx: Tx, coins: readonly ChannelCoin[], feeR
   const reads = tx.outputs.map((out, i) => {
     const read = readOutput(channel, terms, out);
     if (!read) throw new Error('unknown-output');
+    // No node takes a claim that moves a fraction of an asset's step.
+    if (!onStep(channel, read)) throw new Error('bad-amount');
     const dust = read.asset === undefined && read.amount < DUST;
     if (dust && i < n) throw new Error('dust');
     return { ...read, out, dust, signed: i < n };
@@ -621,6 +641,8 @@ function laidOut(channel: Channel, payment: Omit<Payment, 'senderKey'>) {
   const { tx, fee } = built;
   const reads = tx.outputs.map((out) => readOutput(channel, terms, out)!);
   if (reads.some((r) => (r.asset === undefined ? r.amount < DUST : r.amount <= 0n))) throw new Error('dust');
+  // A commitment off an asset's step could never be claimed.
+  if (reads.some((r) => !onStep(channel, r))) throw new Error('bad-amount');
   const paid = total(reads.filter((r) => r.to === 'receiver'));
   if (paid.coin < pay.coin) throw new Error('not-enough');
   return { tx, paid, fee };
@@ -779,7 +801,10 @@ export function buildFunding(
   const { pay } = funding;
   if (pay.coin < 0n || (pay.coin > 0n && pay.coin < DUST)) throw new Error('too-small');
   const outs: TxOut[] = pay.coin > 0n ? [paysTo('channel', channel, pay.coin)] : [];
-  for (const [name, amount] of Object.entries(pay.assets)) outs.push(paysTo('channel', channel, amount, name));
+  for (const [name, amount] of Object.entries(pay.assets)) {
+    if (!onStep(channel, { asset: name, amount })) throw new Error('bad-amount');
+    outs.push(paysTo('channel', channel, amount, name));
+  }
   if (outs.length === 0) throw new Error('nothing-to-pay');
   for (const name of Object.keys({ ...have.assets, ...pay.assets })) {
     const left = (have.assets[name] ?? 0n) - (pay.assets[name] ?? 0n);
