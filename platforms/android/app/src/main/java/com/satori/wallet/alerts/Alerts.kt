@@ -39,8 +39,9 @@ data class Status(val on: Boolean, val allowed: Boolean, val lastRun: Long?, val
  * Everything the alerts keep and every change to it. One instance in the app's process:
  * the plugin, the job and the page's bridge are on different threads.
  *
- * What the check is to look at and what it has told are its own text, kept and handed
- * back unread.
+ * What the check is to look at, what it has told and what the open app has shown are the
+ * check's own text, kept and handed back unread. A run alone writes an account's state, the
+ * open app alone the watch list and what was shown.
  */
 class Alerts(
     private val box: Box,
@@ -68,13 +69,26 @@ class Alerts(
     /**
      * What the open app says to watch: [json] for the check, [keys] its accounts. An account
      * gone loses its state; one not watched before is looked at at once, as on switching on.
+     * Off, nothing is kept.
      */
     @Synchronized
     fun watch(json: String, keys: List<String>) {
+        if (!on) return
         val before = box.get(KEYS)?.let { JSONArray(it) }?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
-        val gone = box.keys().filter { it.startsWith(STATE) && it.removePrefix(STATE) !in keys }
+        val gone = box.keys().filter { it.startsWith(STATE) && it.removePrefix(STATE) !in keys } +
+            box.keys().filter { it.startsWith(SHOWN) && it.removePrefix(SHOWN) !in keys }
         keep(mapOf(WATCH to json, KEYS to JSONArray(keys).toString()) + gone.associateWith { null })
-        if (on && !before.containsAll(keys)) jobs.now()
+        if (!before.containsAll(keys)) jobs.now()
+    }
+
+    /** The watch list as last kept, for the open app to make the next one from. */
+    @Synchronized
+    fun watching(): String? = box.get(WATCH)
+
+    /** What the open app has shown the person of one account, for the next run. Off, nothing is kept. */
+    @Synchronized
+    fun shown(key: String, json: String) {
+        if (on) keep(mapOf(SHOWN + key to json))
     }
 
     /** The app is open: a force stop cancels its jobs, and this is where they are set again. */
@@ -83,15 +97,17 @@ class Alerts(
         if (on) jobs.every()
     }
 
-    /** What the page is given, `{watch, state}`, or null when there is nothing to run. */
+    /** What the page is given, `{watch, state, shown}`, or null when there is nothing to run. */
     @Synchronized
     fun input(): String? {
         if (!on || !notices.allowed()) return null
         val watch = box.get(WATCH) ?: return null
-        val states = box.keys().filter { it.startsWith(STATE) }
-            .joinToString(",") { JSONObject.quote(it.removePrefix(STATE)) + ":" + box.get(it) }
-        return """{"watch":$watch,"state":{$states}}"""
+        return """{"watch":$watch,"state":${perAccount(STATE)},"shown":${perAccount(SHOWN)}}"""
     }
+
+    /** The texts kept under [prefix], by account key, as one JSON object. */
+    private fun perAccount(prefix: String) = box.keys().filter { it.startsWith(prefix) }
+        .joinToString(",", "{", "}") { JSONObject.quote(it.removePrefix(prefix)) + ":" + box.get(it) }
 
     /**
      * One account read: its notices are posted, then its state is kept. Throws with the state
@@ -125,6 +141,7 @@ class Alerts(
         const val WATCH = "watch"
         const val KEYS = "keys"
         const val STATE = "state:"
+        const val SHOWN = "shown:"
         const val RAN = "ran"
         const val ANSWERED = "answered"
     }

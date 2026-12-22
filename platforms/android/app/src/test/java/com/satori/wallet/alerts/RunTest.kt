@@ -24,8 +24,8 @@ class RunTest {
     )
 
     private fun on() {
-        alerts.watch("""{"v":1}""", listOf("w1:evrmore"))
         alerts.set(true)
+        alerts.watch("""{"v":1}""", listOf("w1:evrmore"))
     }
 
     private fun next(after: Long = 0) {

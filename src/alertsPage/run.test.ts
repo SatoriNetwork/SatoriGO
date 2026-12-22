@@ -19,12 +19,14 @@ const seen = { kind: 'payments', tip: 7, addresses: [], seen: [] };
 
 describe('A run', () => {
   it('gives the check what the shell keeps, and the shell each account as it is read', async () => {
-    const bridge = shell({ watch, state: { 'w1:evrmore-mainnet': seen } });
+    const shown = { 'w1:evrmore-mainnet': { txids: ['abc'] } };
+    const bridge = shell({ watch, state: { 'w1:evrmore-mainnet': seen }, shown });
     const check = vi.fn<Check>(async (_watch, _state, report) => {
       await report('w1:evrmore-mainnet', [{ id: 'a', walletId: 'w1', title: 't', text: 'x' }], { ...seen, kind: 'payments', tip: 8 });
     });
     await run(bridge, check);
     expect(check.mock.calls[0].slice(0, 2)).toEqual([watch, { 'w1:evrmore-mainnet': seen }]);
+    expect(check.mock.calls[0][3]).toEqual({ shown });
     expect(bridge.report.mock.calls).toEqual([
       ['w1:evrmore-mainnet', '[{"id":"a","walletId":"w1","title":"t","text":"x"}]', JSON.stringify({ ...seen, tip: 8 })],
     ]);
@@ -38,7 +40,7 @@ describe('A run', () => {
 
   // The module graph of the real check, loaded where there is no Capacitor and no storage.
   it("is what the page's script does with the real check", async () => {
-    const bridge = shell({ watch, state: {} });
+    const bridge = shell({ watch, state: {}, shown: {} });
     vi.stubGlobal('window', { AlertsBridge: bridge, fetch });
     await import('./index');
     await vi.waitFor(() => expect(bridge.done).toHaveBeenCalledTimes(1));
@@ -47,7 +49,7 @@ describe('A run', () => {
   });
 
   it('says it is done however the check ends', async () => {
-    const bridge = shell({ watch, state: {} });
+    const bridge = shell({ watch, state: {}, shown: {} });
     await expect(run(bridge, async () => Promise.reject(new Error('down')))).rejects.toThrow('down');
     expect(bridge.done).toHaveBeenCalledTimes(1);
   });

@@ -59,6 +59,26 @@ class AlertsPlugin : Plugin() {
         }
     }
 
+    /** `{json}`: the watch list as last kept, null when there is none. */
+    @PluginMethod
+    fun watching(call: PluginCall) {
+        call.resolve(JSObject().put("json", alerts.watching() ?: JSONObject.NULL))
+    }
+
+    /** `{key, json}`: what the app has shown the person of one account. */
+    @PluginMethod
+    fun shown(call: PluginCall) {
+        try {
+            alerts.shown(
+                requireNotNull(call.getString("key")) { "no account" },
+                requireNotNull(call.getString("json")) { "nothing shown" },
+            )
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject(e.message)
+        }
+    }
+
     /** `{walletId}`: the wallet of a notice just tapped, told once. */
     @PluginMethod
     fun opened(call: PluginCall) {

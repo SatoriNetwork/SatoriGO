@@ -22,8 +22,8 @@ class AlertsTest {
         """[{"id":"$prefix|a","walletId":"w1","title":"Received 1 EVR","text":"In One"},{"id":"$prefix|b","walletId":"w1","title":"Received 2 EVR","text":"In One"}]"""
 
     private fun on(vararg keys: String = arrayOf("w1:evrmore")) {
-        alerts.watch(watch, keys.toList())
         alerts.set(true)
+        alerts.watch(watch, keys.toList())
         log.events.clear()
         jobs.calls.clear()
     }
@@ -92,10 +92,50 @@ class AlertsTest {
 
     @Test
     fun switchingOnSetsTheQuarterHourRunAndLooksAtOnce() {
-        alerts.watch(watch, listOf("w1:evrmore"))
-        assertEquals("nothing runs while off", emptyList<String>(), jobs.calls)
         alerts.set(true)
         assertEquals(listOf("every", "now"), jobs.calls)
+    }
+
+    @Test
+    fun nothingGivenWhileOffIsKept() {
+        alerts.watch(watch, listOf("w1:evrmore"))
+        alerts.shown("w1:evrmore", "{}")
+        assertEquals(emptyMap<String, String>(), box.kept)
+        assertEquals(emptyList<String>(), jobs.calls)
+    }
+
+    @Test
+    fun theOpenAppIsToldTheWatchListKept() {
+        assertNull(alerts.watching())
+        on()
+        assertEquals(watch, alerts.watching())
+        alerts.set(false)
+        assertNull(alerts.watching())
+    }
+
+    @Test
+    fun whatTheAppShowedIsHandedToTheCheckBesideTheState() {
+        on()
+        alerts.report("w1:evrmore", "[]", """{"tip":7}""")
+        alerts.shown("w1:evrmore", """{"txids":["a"]}""")
+        val input = JSONObject(alerts.input()!!)
+        assertEquals("a", input.getJSONObject("shown").getJSONObject("w1:evrmore").getJSONArray("txids").getString(0))
+        assertEquals(7, input.getJSONObject("state").getJSONObject("w1:evrmore").getInt("tip"))
+        // One writer each: a run's report leaves what was shown, and showing leaves the state.
+        alerts.report("w1:evrmore", "[]", """{"tip":8}""")
+        assertEquals("""{"txids":["a"]}""", box.kept["shown:w1:evrmore"])
+        alerts.shown("w1:evrmore", "{}")
+        assertEquals("""{"tip":8}""", state("w1:evrmore"))
+    }
+
+    @Test
+    fun whatWasShownGoesWithItsAccount() {
+        on("w1:evrmore", "w2:evrmore")
+        alerts.shown("w1:evrmore", "1")
+        alerts.shown("w2:evrmore", "2")
+        alerts.watch(watch, listOf("w2:evrmore"))
+        assertNull(box.kept["shown:w1:evrmore"])
+        assertEquals("2", box.kept["shown:w2:evrmore"])
     }
 
     @Test
@@ -134,6 +174,7 @@ class AlertsTest {
         alerts.set(true)
         assertNull("no watch list yet", alerts.input())
         alerts.watch(watch, listOf("w1:evrmore"))
+        assertTrue(alerts.input() != null)
         alerts.set(false)
         assertNull(alerts.input())
     }
