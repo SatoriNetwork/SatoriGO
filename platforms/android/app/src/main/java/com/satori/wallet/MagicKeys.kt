@@ -30,12 +30,7 @@ class MagicKeys(
         } catch (e: Exception) {
             return MagicAnswer("failed")
         }
-        return when (val read = MagicSecrets(File(dataDir, "shared_prefs"), unwrap).read()) {
-            is MagicRead.None -> MagicAnswer("none")
-            is MagicRead.Lost -> MagicAnswer("lost")
-            is MagicRead.Failed -> MagicAnswer("failed")
-            is MagicRead.Found -> MagicAnswer("found", read.values, read.unreadable)
-        }
+        return MagicSecrets(File(dataDir, "shared_prefs"), unwrap).read()
     }
 
     /** The page has shown what it moved and the person went on: do not offer it again. */

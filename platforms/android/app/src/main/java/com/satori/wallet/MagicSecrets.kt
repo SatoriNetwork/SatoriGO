@@ -12,24 +12,6 @@ import javax.crypto.spec.IvParameterSpec
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
-/** What reading Magic's secure storage found. */
-sealed interface MagicRead {
-    /** Magic left nothing to read here. */
-    object None : MagicRead
-
-    /** [values] by Magic's own key names; [unreadable] names a key that is stored and could not be decrypted. */
-    class Found(val values: Map<String, String>, val unreadable: List<String>) : MagicRead
-
-    /** Magic's data is here and cannot be opened: its lock key is not on this phone (a restore brings the files, not the key). */
-    object Lost : MagicRead
-
-    /** Something went wrong that may not be so next time: nothing is decided from it. */
-    class Failed(val reason: String) : MagicRead
-}
-
-/** The Keystore holds no key under Magic's alias. */
-class MagicKeyGone : GeneralSecurityException("the key Magic locked its data with is not on this phone")
-
 /**
  * Magic's `flutter_secure_storage` 9.2.4 values, read by hand and only read. The plugin's own classes
  * are never run: when it cannot unwrap its key it makes a NEW one and overwrites the stored one, which
@@ -41,40 +23,42 @@ class MagicKeyGone : GeneralSecurityException("the key Magic locked its data wit
  * value, named [ENTRY_PREFIX] plus Magic's key; its text is Base64 (with line breaks) of a 16-byte iv
  * and the AES/CBC/PKCS7 ciphertext. The AES key is in `FlutterSecureKeyStorage.xml`, Base64 of the key
  * wrapped with RSA/ECB/PKCS1Padding by a Keystore key. [unwrap] turns the wrapped bytes into the AES key
- * (the Keystore's RSA key on the phone, [MagicKeystore]; a plain RSA key in tests) and throws
- * [MagicKeyGone] when that key is missing.
+ * (the Keystore's RSA key on the phone, [MagicKeystore]; a plain RSA key in tests) and throws a
+ * [GeneralSecurityException] when that key is missing.
+ *
+ * [read] answers `none` (Magic left nothing to read here), `found`, `lost` (Magic's data is here and
+ * cannot be opened: its lock key is not on this phone, as after a restore, which brings the files and
+ * not the key) or `failed` (something that may not be so next time: nothing is decided from it).
  */
 class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray) -> SecretKey) {
-    fun read(): MagicRead {
+    fun read(): MagicAnswer {
         val stored = try {
-            entriesOf(File(prefsFolder, VALUES_FILE)) ?: return MagicRead.None
+            entriesOf(File(prefsFolder, VALUES_FILE)) ?: return MagicAnswer("none")
         } catch (e: Exception) {
-            return MagicRead.Failed("could not read Magic's stored values: ${e.javaClass.simpleName}")
+            return MagicAnswer("failed")
         }
         // Nothing of the wallets to read: no Keystore access at all (a phone that never had Magic).
-        if (SECRET_KEYS.none { (ENTRY_PREFIX + it) in stored }) return MagicRead.None
+        if (SECRET_KEYS.none { (ENTRY_PREFIX + it) in stored }) return MagicAnswer("none")
         // A cipher other than the defaults would need a different reading: say it cannot be read, never guess.
         if (stored[ALGORITHM_KEY].let { it != null && it != DEFAULT_KEY_ALGORITHM } ||
             stored[ALGORITHM_STORAGE].let { it != null && it != DEFAULT_STORAGE_ALGORITHM }
-        ) return MagicRead.Lost
+        ) return MagicAnswer("lost")
 
         val wrapped = try {
             entriesOf(File(prefsFolder, KEY_FILE))?.get(AES_KEY_ENTRY)
         } catch (e: Exception) {
-            return MagicRead.Failed("could not read Magic's lock key file: ${e.javaClass.simpleName}")
-        } ?: return MagicRead.Lost
+            return MagicAnswer("failed")
+        } ?: return MagicAnswer("lost")
         val aes = try {
             unwrap(Base64.getMimeDecoder().decode(wrapped))
-        } catch (e: MagicKeyGone) {
-            return MagicRead.Lost
         } catch (e: KeyStoreException) {
-            return MagicRead.Failed("the Keystore could not be used: ${e.javaClass.simpleName}")
+            return MagicAnswer("failed")
         } catch (e: GeneralSecurityException) {
-            return MagicRead.Lost
+            return MagicAnswer("lost")
         } catch (e: IllegalArgumentException) {
-            return MagicRead.Lost
+            return MagicAnswer("lost")
         } catch (e: Exception) {
-            return MagicRead.Failed("could not open Magic's lock key: ${e.javaClass.simpleName}")
+            return MagicAnswer("failed")
         }
 
         val values = LinkedHashMap<String, String>()
@@ -91,7 +75,7 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
             if (plain == null) unreadable.add(name) else values[name] = plain
         }
         // A key that opens none of the secrets is not Magic's key (or not one that fits its data).
-        return if (SECRET_KEYS.none { it in values }) MagicRead.Lost else MagicRead.Found(values, unreadable)
+        return if (SECRET_KEYS.none { it in values }) MagicAnswer("lost") else MagicAnswer("found", values, unreadable)
     }
 
     private fun decrypt(key: SecretKey, text: String): String {
@@ -146,7 +130,7 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
 object MagicKeystore {
     fun unwrapper(applicationId: String): (ByteArray) -> SecretKey = { wrapped ->
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val key = store.getKey("$applicationId.FlutterSecureStoragePluginKey", null) as? PrivateKey ?: throw MagicKeyGone()
+        val key = store.getKey("$applicationId.FlutterSecureStoragePluginKey", null) as? PrivateKey ?: throw GeneralSecurityException("the key Magic locked its data with is not on this phone")
         // The same call as the plugin's (RSACipher18Implementation.unwrap).
         val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding", "AndroidKeyStoreBCWorkaround")
         cipher.init(Cipher.UNWRAP_MODE, key)

@@ -7,7 +7,6 @@ import java.security.KeyStoreException
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +35,8 @@ class MagicSecretsTest {
     @Test
     fun readsWhatThePluginWroteAndWhatItAskedFor() {
         fixture.write(secrets + ("someOtherKey" to "not asked for"))
-        val found = read() as MagicRead.Found
+        val found = read()
+        assertEquals("found", found.status)
         assertEquals(secrets, found.values)
         assertEquals(emptyList<String>(), found.unreadable)
     }
@@ -47,51 +47,45 @@ class MagicSecretsTest {
             secrets,
             mapOf("FlutterSecureSAlgorithmKey" to "RSA_ECB_PKCS1Padding", "FlutterSecureSAlgorithmStorage" to "AES_CBC_PKCS7Padding"),
         )
-        assertEquals(secrets, (read() as MagicRead.Found).values)
+        assertEquals(secrets, read().values)
     }
 
     @Test
     fun anotherCipherIsSaidToBeUnreadableNotGuessed() {
         fixture.write(secrets, mapOf("FlutterSecureSAlgorithmStorage" to "AES_GCM_NoPadding"))
-        assertEquals(MagicRead.Lost, read())
+        assertEquals("lost", read().status)
     }
 
     @Test
     fun noFilesIsNothing() {
-        assertEquals(MagicRead.None, read(noKeystore))
+        assertEquals("none", read(noKeystore).status)
     }
 
     @Test
     fun aStorageWithoutAnyKeyIsNothingAndTheKeystoreIsNotTouched() {
         fixture.write(mapOf("authed" to "true", "clientID" to "x"))
-        assertEquals(MagicRead.None, read(noKeystore))
+        assertEquals("none", read(noKeystore).status)
     }
 
     @Test
     fun aMissingLockKeyFileIsLost() {
         fixture.write(secrets)
         File(prefs, MagicSecrets.KEY_FILE).delete()
-        assertEquals(MagicRead.Lost, read())
-    }
-
-    @Test
-    fun aKeystoreWithoutMagicsKeyIsLost() {
-        fixture.write(secrets)
-        assertEquals(MagicRead.Lost, read { throw MagicKeyGone() })
+        assertEquals("lost", read().status)
     }
 
     @Test
     fun aKeyThatCannotUnwrapIsLost() {
         fixture.write(secrets)
         val other = MagicFixture(File(tmp.root, "other")).rsa
-        assertEquals(MagicRead.Lost, read { MagicFixture.unwrapWith(other, it) })
+        assertEquals("lost", read { MagicFixture.unwrapWith(other, it) }.status)
     }
 
     @Test
     fun anAesKeyThatOpensNothingIsLost() {
         fixture.write(secrets)
         val wrong = SecretKeySpec(ByteArray(16) { (it + 101).toByte() }, "AES")
-        assertEquals(MagicRead.Lost, read { wrong })
+        assertEquals("lost", read { wrong }.status)
     }
 
     @Test
@@ -102,7 +96,8 @@ class MagicSecretsTest {
         val broken = fixture.encrypt(fixture.aes, "x".repeat(40)).trim().dropLast(8)
         val entry = MagicSecrets.ENTRY_PREFIX + "wifs"
         file.writeText(file.readText().replace(Regex("(name=\"$entry\">)[^<]*"), "$1$broken"))
-        val found = read() as MagicRead.Found
+        val found = read()
+        assertEquals("found", found.status)
         assertEquals(listOf("wifs"), found.unreadable)
         assertEquals(secrets - "wifs", found.values)
     }
@@ -113,28 +108,28 @@ class MagicSecretsTest {
         val file = File(prefs, MagicSecrets.VALUES_FILE)
         val entry = MagicSecrets.ENTRY_PREFIX + "mnemonics"
         file.writeText(file.readText().replace(Regex("(name=\"$entry\">)[^<]*"), "$1AAAA"))
-        assertEquals(MagicRead.Lost, read())
+        assertEquals("lost", read().status)
     }
 
     @Test
     fun aFileThatIsNotXmlFailsAndIsNotLost() {
         fixture.write(secrets)
         File(prefs, MagicSecrets.VALUES_FILE).writeText("not xml at all")
-        assertTrue(read() is MagicRead.Failed)
+        assertEquals("failed", read().status)
     }
 
     @Test
     fun aKeystoreThatCannotBeUsedFailsAndIsNotLost() {
         fixture.write(secrets)
-        assertTrue(read { throw KeyStoreException("no keystore") } is MagicRead.Failed)
-        assertTrue(read { throw IOException("disk") } is MagicRead.Failed)
-        assertTrue(read { throw IllegalStateException("provider") } is MagicRead.Failed)
+        assertEquals("failed", read { throw KeyStoreException("no keystore") }.status)
+        assertEquals("failed", read { throw IOException("disk") }.status)
+        assertEquals("failed", read { throw IllegalStateException("provider") }.status)
     }
 
     @Test
-    fun aGeneralSecurityFailureOfTheUnwrapIsLost() {
+    fun aKeystoreWithoutMagicsKeyOrAnUnwrapThatFailsIsLost() {
         fixture.write(secrets)
-        assertEquals(MagicRead.Lost, read { throw GeneralSecurityException("bad padding") })
+        assertEquals("lost", read { throw GeneralSecurityException("bad padding") }.status)
     }
 
     @Test
@@ -142,7 +137,7 @@ class MagicSecretsTest {
         fixture.write(secrets)
         val before = MagicFixture.snapshot(tmp.root)
         read()
-        read { throw MagicKeyGone() }
+        read { throw GeneralSecurityException("gone") }
         read { throw KeyStoreException("x") }
         assertEquals(before, MagicFixture.snapshot(tmp.root))
     }
