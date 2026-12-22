@@ -320,6 +320,9 @@ export class EvmUnansweredSendError extends EvmSendError {
   }
 }
 
+/** A node's words for "I hold these very bytes already": the transaction is out, whichever node says so. */
+const ALREADY_KNOWN = /already known/i;
+
 /** Held in memory only, never stored, and dropped the moment its fate is known. */
 interface UnansweredEvmSend {
   txid: string;
@@ -348,9 +351,9 @@ export type EvmSendFate = 'sent' | 'not-sent' | 'unknown';
  *   sent      it took the bytes, holds them already, or has mined them;
  *   not sent  it refused them and has no trace of that hash;
  *   unknown   it did not answer.
- * A fate that is known is final here: the bytes are dropped and the nonce is counted or freed. After
- * "not sent" the next transaction takes that same nonce, so even a node that answered wrongly cannot
- * make the two of them both count.
+ * A refusal from a node asked after another went silent on this same request is no "not sent": the
+ * silent one may have taken the bytes. A fate that is known is final here: the bytes are dropped and
+ * the nonce is counted or freed.
  */
 export async function settleUnansweredEvmSend(provider: EvmWalletDataProvider, from: string, txid?: string): Promise<EvmSendFate | null> {
   const key = accountOn(provider.rpc.chain.chainId, from);
@@ -363,9 +366,9 @@ export async function settleUnansweredEvmSend(provider: EvmWalletDataProvider, f
       { method: 'eth_getTransactionReceipt', params: [held.txid] },
       { method: 'eth_getTransactionByHash', params: [held.txid] },
     ]);
-    if (handed.ok || (receipt.ok && receipt.result) || (known.ok && known.result) || (!handed.ok && /already known/i.test(handed.error.message))) {
+    if (handed.ok || (receipt.ok && receipt.result) || (known.ok && known.result) || ALREADY_KNOWN.test(handed.error.message)) {
       fate = 'sent';
-    } else if (receipt.ok && known.ok) {
+    } else if (receipt.ok && known.ok && !handed.error.afterSilence) {
       fate = 'not-sent';
     }
   } catch {
@@ -483,10 +486,14 @@ export async function broadcastEvmPlan(args: {
     try {
       txid = (await provider.rpc.call<string>('eth_sendRawTransaction', [signed.rawHex])) ?? '';
     } catch (err) {
-      if (err instanceof evm.EvmRpcError) {
+      const refused = err instanceof evm.EvmRpcError;
+      if (refused && ALREADY_KNOWN.test(err.message)) {
+        txid = signed.hash;
+      } else if (refused && !err.afterSilence) {
+        // The first node asked, with none silent before it: a plain refusal, nothing was sent.
         throw new EvmSendError('broadcast-failed', `${provider.chain.displayName} rejected the transaction: ${err.message}`);
-      }
-      if (err instanceof evm.EvmRpcUnavailableError) {
+      } else if (refused || err instanceof evm.EvmRpcUnavailableError) {
+        // No answer, or a refusal that came after another node went silent on these bytes.
         unansweredSends.set(accountOn(plan.chainId, plan.from), {
           txid: signed.hash,
           rawHex: signed.rawHex,
@@ -496,8 +503,9 @@ export async function broadcastEvmPlan(args: {
         });
         unanswered = true; // its nonce is not freed: it is that transaction's until its fate is known
         throw new EvmUnansweredSendError(provider.chain.displayName, signed.hash);
+      } else {
+        throw err;
       }
-      throw err;
     }
     if (typeof txid !== 'string' || txid.toLowerCase() !== signed.hash.toLowerCase()) {
       // The node accepted SOMETHING but not under the hash we computed: treat as

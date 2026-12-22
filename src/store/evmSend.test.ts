@@ -105,7 +105,7 @@ function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sen
   };
   const node = lossyNode(fetchImpl);
   const provider = new EvmWalletDataProvider(createEvmRpcClient(evmChainByKey('base')!, { fetchImpl: node.fetch }));
-  return { provider, seen, node };
+  return { provider, seen, node, fetchImpl };
 }
 
 const sign = (request: Parameters<typeof signTx>[0]) => signTx(request, FROM_KEY);
@@ -404,6 +404,82 @@ describe('broadcastEvmPlan', () => {
       // The same nonce: whatever a node may have said, only one of the two could ever be mined.
       expect(fresh.nonce).toBe(7n);
       expect(node.taken).toEqual([fresh.rawHex]);
+    });
+
+    /** Two servers of one chain. The first takes the transaction it is handed and dies before it can
+     *  answer; the client then hands the same bytes to the second, which refuses them in `says`. */
+    function twoServers(says: string) {
+      const { fetchImpl: inner } = fakeBase();
+      const world = { says, mined: false, offline: false, firstDead: false, firstTook: [] as string[] };
+      const fetchImpl = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        if (world.offline) throw new TypeError('Failed to fetch');
+        const body = JSON.parse(String(init?.body)) as Req | Req[];
+        const reqs = Array.isArray(body) ? body : [body];
+        if (String(url).includes('one.test')) {
+          if (world.firstDead) throw new TypeError('Failed to fetch');
+          const handed = reqs.find((r) => r.method === 'eth_sendRawTransaction');
+          if (!handed) return inner(url, init);
+          world.firstTook.push(String(handed.params[0]));
+          world.firstDead = true;
+          throw new TypeError('Failed to fetch');
+        }
+        const one = async (req: Req): Promise<unknown> => {
+          if (req.method === 'eth_sendRawTransaction') return { jsonrpc: '2.0', id: req.id, error: { code: -32000, message: world.says } };
+          if (req.method === 'eth_getTransactionReceipt') return { jsonrpc: '2.0', id: req.id, result: world.mined ? { status: '0x1' } : null };
+          if (req.method === 'eth_getTransactionByHash') return { jsonrpc: '2.0', id: req.id, result: world.mined ? { hash: req.params[0] } : null };
+          return (await inner(url, { ...init, body: JSON.stringify(req) })).json();
+        };
+        const out = Array.isArray(body) ? await Promise.all(reqs.map(one)) : await one(body);
+        return new Response(JSON.stringify(out), { status: 200 });
+      };
+      const rpc = createEvmRpcClient(evmChainByKey('base')!, { fetchImpl, endpoints: ['https://one.test', 'https://two.test'] });
+      return { provider: new EvmWalletDataProvider(rpc), world };
+    }
+
+    it('10i. the first server takes it and dies, the second says "already known": it is out, and counted', async () => {
+      const { provider, world } = twoServers('already known');
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const out = await broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true });
+      expect(world.firstTook).toEqual([out.rawHex]);
+      expect(out).toMatchObject({ txid: decodeSignedTx(out.rawHex).hash, nonce: 7n });
+      expect(nonces.outstanding(8453, FROM)).toEqual([]);
+    });
+
+    it('10j. the first server takes it and dies, the second says "nonce too low": not known, never "rejected"; pressed again, it is the one', async () => {
+      const { provider, world } = twoServers('nonce too low');
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      const failure = (await broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true }).catch((e: unknown) => e)) as { txid: string };
+      expect(failure).toMatchObject({ code: 'maybe-sent', message: NOT_KNOWN });
+      // Its nonce is still its own.
+      expect(nonces.outstanding(8453, FROM)).toEqual([7n]);
+      // It is in a block by now, which is why the second server said what it said.
+      world.mined = true;
+      const again = await broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true });
+      expect(again).toMatchObject({ txid: failure.txid, nonce: 7n, rawHex: world.firstTook[0] });
+      expect(signed).toHaveBeenCalledTimes(1);
+    });
+
+    it('10k. asked what became of it, a server that refuses after another went silent settles nothing', async () => {
+      const { provider, world } = twoServers('transaction underpriced');
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      const realCall = provider.rpc.call.bind(provider.rpc);
+      const handOver = vi.spyOn(provider.rpc, 'call').mockImplementation(async (method: string, params?: unknown[]) => {
+        if (method === 'eth_sendRawTransaction') world.offline = true; // the hand-over reaches nobody
+        return realCall(method, params);
+      });
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      handOver.mockRestore();
+      expect(world.firstTook).toHaveLength(0);
+      world.offline = false;
+      // Pressed again: the first server takes the bytes and dies, the second refuses them and has no trace.
+      await expect(broadcastEvmPlan({ provider, plan: other(plan), nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(HELD);
+      expect(world.firstTook).toHaveLength(1);
+      expect(signed).toHaveBeenCalledTimes(1);
     });
 
     it('10h. holds up only its own account', async () => {

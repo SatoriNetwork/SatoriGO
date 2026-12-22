@@ -103,6 +103,10 @@ export class EvmRpcError extends Error {
   readonly code: number;
   readonly data?: unknown;
   readonly method: string;
+  /** True when another endpoint was handed this same request first and did not answer. For a read that
+   *  changes nothing. For a transaction it does: the silent endpoint may have taken it, so this refusal
+   *  does not say it was not sent. */
+  afterSilence = false;
 
   constructor(method: string, code: number, message: string, data?: unknown) {
     super(`${method} failed: ${code} ${message}`);
@@ -367,11 +371,16 @@ class HttpEvmRpcClient implements EvmRpcClient {
   }
 
   async call<T = unknown>(method: string, params: unknown[] = []): Promise<T> {
-    const outcome = await this.withEndpoint(`for ${method}`, (url) =>
-      this.retryingRateLimits(
-        () => this.roundTripSingle(url, method, params),
-        (o) => (!o.ok && isRateLimited(o.error) ? o.error : null),
-      ),
+    const outcome = await this.withEndpoint(
+      `for ${method}`,
+      (url) =>
+        this.retryingRateLimits(
+          () => this.roundTripSingle(url, method, params),
+          (o) => (!o.ok && isRateLimited(o.error) ? o.error : null),
+        ),
+      (o) => {
+        if (!o.ok) o.error.afterSilence = true;
+      },
     );
     // The endpoint answered, so it is sticky either way; only now does a
     // refusal become the caller's problem.
@@ -381,14 +390,19 @@ class HttpEvmRpcClient implements EvmRpcClient {
 
   async batch(calls: EvmRpcCall[]): Promise<EvmRpcBatchResult[]> {
     if (calls.length === 0) return [];
-    return this.withEndpoint(batchLabel(calls), (url) =>
-      this.retryingRateLimits(
-        () => this.roundTripBatch(url, calls),
-        (results) => {
-          const hit = results.find((r) => !r.ok && isRateLimited(r.error));
-          return hit && !hit.ok ? hit.error : null;
-        },
-      ),
+    return this.withEndpoint(
+      batchLabel(calls),
+      (url) =>
+        this.retryingRateLimits(
+          () => this.roundTripBatch(url, calls),
+          (results) => {
+            const hit = results.find((r) => !r.ok && isRateLimited(r.error));
+            return hit && !hit.ok ? hit.error : null;
+          },
+        ),
+      (results) => {
+        for (const r of results) if (!r.ok) r.error.afterSilence = true;
+      },
     );
   }
 
@@ -437,8 +451,11 @@ class HttpEvmRpcClient implements EvmRpcClient {
    * around, so every url is attempted exactly once and every url appears in
    * the attempts list if the whole loop fails.
    */
-  private async withEndpoint<T>(label: string, exec: (url: string) => Promise<T>): Promise<T> {
+  private async withEndpoint<T>(label: string, exec: (url: string) => Promise<T>, afterSilence: (out: T) => void): Promise<T> {
     const attempts: EvmRpcAttempt[] = [];
+    // An endpoint that was handed the request and did not answer (not one that failed its chain check:
+    // that one was never handed it).
+    let silent = false;
     for (const index of this.candidateOrder()) {
       const url = this.endpoints[index];
       if (this.wrongChain.has(index)) {
@@ -459,6 +476,7 @@ class HttpEvmRpcClient implements EvmRpcClient {
       try {
         const out = await exec(url);
         this.activeIndex = index;
+        if (silent) afterSilence(out);
         return out;
       } catch (err) {
         // EvmRpcError never reaches here (a refusal is returned as data by
@@ -467,6 +485,7 @@ class HttpEvmRpcClient implements EvmRpcClient {
         if (!(err instanceof TransportFailure)) throw err;
         attempts.push({ url, reason: err.message });
         this.unstick(index);
+        silent = true;
       }
     }
     throw new EvmRpcUnavailableError(label, attempts);
