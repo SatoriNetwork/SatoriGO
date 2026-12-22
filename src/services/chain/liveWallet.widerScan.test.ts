@@ -68,6 +68,7 @@ function chainClient() {
   const raws = new Map<string, string>();
   const reads: string[] = [];
   let down = false;
+  const failures = new Map<string, Error[]>();
   let during = async (_read: number): Promise<unknown> => undefined;
   const client: ElectrumClient = {
     connect: async () => {},
@@ -80,6 +81,8 @@ function chainClient() {
         if (down) throw new Error('socket closed mid-request');
         reads.push(key);
         await during(reads.length);
+        const failure = failures.get(key)?.shift();
+        if (failure) throw failure;
         return (used.has(key) ? [{ tx_hash: 'a'.repeat(64), height: 1 }] : []) as never;
       }
       if (method === ELECTRUM_METHODS.getBalance) {
@@ -97,6 +100,10 @@ function chainClient() {
     client,
     reads,
     setDown: (value: boolean) => (down = value),
+    /** The next history reads of `address` fail, one with each error. */
+    fail(address: string, ...errors: Error[]) {
+      failures.set(shOf(address), errors);
+    },
     atRead(read: number, then: () => Promise<unknown>) {
       during = async (n) => n === read && (await then());
     },
@@ -269,8 +276,9 @@ describe('the one scan an unlock runs on a wallet from before', () => {
     expect(await svc.needsWiderScan()).toBe(true);
 
     // One read fails, and the scan goes on past it.
-    const res = await svc.discoverUsedAddresses({ onProgress: ({ scanned }) => chain.setDown(scanned === 2) });
-    expect(res.complete).toBe(false);
+    chain.fail(BTC.native1, new Error('request timeout'));
+    const res = await svc.discoverUsedAddresses();
+    expect(res).toMatchObject({ failedReads: 1, complete: false });
     expect(await svc.needsWiderScan()).toBe(true);
 
     expect((await svc.discoverUsedAddresses()).complete).toBe(true);
@@ -286,10 +294,18 @@ describe('the one scan an unlock runs on a wallet from before', () => {
     if (used) chain.use(BTC.native0);
     const svc = await imported(chain.client, 'bitcoin-mainnet');
 
-    const res = await svc.discoverUsedAddresses({ onProgress: ({ scanned }) => scanned === at && svc.lock() });
+    let sent = 0; // reads out when the lock came: they cannot be taken back
+    const res = await svc.discoverUsedAddresses({
+      onProgress: ({ scanned }) => {
+        if (scanned !== at) return;
+        sent = chain.reads.length;
+        svc.lock();
+      },
+    });
 
     expect(res.complete).toBe(false);
-    expect(chain.reads.length).toBe(at);
+    expect(sent).toBeGreaterThanOrEqual(at);
+    expect(chain.reads.length).toBe(sent);
     expect(await svc.unlock('pw')).toBe(true);
     expect(await svc.needsWiderScan()).toBe(true);
   });
@@ -316,7 +332,9 @@ describe('the one scan an unlock runs on a wallet from before', () => {
     chain.reads.length = 0;
     const again = await imported(chain.client, network);
     await cutAt(chain, again, 50); // past both used addresses
-    expect(chain.reads).toHaveLength(50);
+    // The lock comes as read 50 is answered; those sent with it are kept too.
+    expect(chain.reads.length).toBeGreaterThanOrEqual(50);
+    expect(chain.reads.length).toBeLessThan(whole.length);
     expect(await again.needsWiderScan()).toBe(true);
     expect((await again.discoverUsedAddresses({ byItself: true })).complete).toBe(true);
 
@@ -329,9 +347,10 @@ describe('the one scan an unlock runs on a wallet from before', () => {
 
   it('a read that failed is not taken as answered: the next unlock asks it again', async () => {
     const chain = chainClient();
-    chain.use(BTC.legacy0); // the 41st read of a wallet otherwise empty
+    chain.use(BTC.legacy0);
+    chain.fail(BTC.legacy0, new Error('request timeout'));
     const svc = await imported(chain.client, 'bitcoin-mainnet');
-    await svc.discoverUsedAddresses({ byItself: true, onProgress: ({ scanned }) => chain.setDown(scanned === 40) });
+    await svc.discoverUsedAddresses({ byItself: true });
     expect((await storedEntry()).legacy).toBeUndefined();
 
     await svc.discoverUsedAddresses({ byItself: true });

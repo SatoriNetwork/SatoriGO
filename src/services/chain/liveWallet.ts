@@ -5325,50 +5325,66 @@ export class LiveWalletService implements WalletEngine {
       let consecutiveFailures = 0;
       let endedOnGapLimit = false;
 
-      for (let index = 0; index <= MAX_SCAN_INDEX; index++) {
+      const chain = `${account}/${type}/${change}`;
+      // true = has history, false = provably empty, null = could not be read.
+      const ask = async (index: number): Promise<boolean | null> => {
+        let used: boolean;
+        try {
+          used = await this.hasHistory(account, change, index, type);
+        } catch {
+          return null;
+        }
+        await notes?.keep(chain, index, used);
+        return used;
+      };
+
+      walk: for (let next = 0; next <= MAX_SCAN_INDEX && !endedOnGapLimit; ) {
         if (sessionMoved()) {
           stopped = true;
           break;
         }
-        if (!ownNative) otherScanned++;
-        else if (change === 0) scanned++;
-        else changeScanned++;
+        // Asked together: the addresses the gap rule must read whatever they
+        // answer, as it cannot end before this many more empty ones.
+        const first = next;
+        next = Math.min(first + GAP_LIMIT - consecutiveEmpty, MAX_SCAN_INDEX + 1);
+        const indexes = Array.from({ length: next - first }, (_, i) => first + i);
+        const kept = indexes.map((index) => notes?.known(chain, index));
+        const answers = await Promise.all(indexes.map((index, i) => kept[i] ?? ask(index)));
 
-        // true = has history, false = provably empty, null = could not be read.
-        const chain = `${account}/${type}/${change}`;
-        let used: boolean | null = notes?.known(chain, index) ?? null;
-        if (used === null) {
-          try {
-            used = await this.hasHistory(account, change, index, type);
-            consecutiveFailures = 0;
-          } catch {
+        // The rule is applied in the addresses' order, whatever order they came in.
+        for (const [i, used] of answers.entries()) {
+          if (!ownNative) otherScanned++;
+          else if (change === 0) scanned++;
+          else changeScanned++;
+
+          if (used === null) {
             failedReads++;
             consecutiveFailures++;
+          } else if (kept[i] === undefined) {
+            consecutiveFailures = 0;
           }
-          if (used !== null) await notes?.keep(chain, index, used);
-        }
 
-        if (used === true) {
-          highestUsedIndex = index;
-          consecutiveEmpty = 0;
-        } else if (used === false) {
-          consecutiveEmpty++;
-        }
-        // used === null deliberately touches neither counter.
+          if (used === true) {
+            highestUsedIndex = indexes[i];
+            consecutiveEmpty = 0;
+          } else if (used === false) {
+            consecutiveEmpty++;
+          }
+          // used === null deliberately touches neither gap counter.
 
-        opts?.onProgress?.({
-          scanned: scanned + changeScanned + otherScanned,
-          highestUsedIndex: ownNative && change === 0 ? highestUsedIndex : receiveHighest,
-        });
+          opts?.onProgress?.({
+            scanned: scanned + changeScanned + otherScanned,
+            highestUsedIndex: ownNative && change === 0 ? highestUsedIndex : receiveHighest,
+          });
 
-        if (used === false && consecutiveEmpty >= GAP_LIMIT) {
-          endedOnGapLimit = true;
-          break;
+          if (used === false && consecutiveEmpty >= GAP_LIMIT) endedOnGapLimit = true;
+          if (used === null && consecutiveFailures >= MAX_CONSECUTIVE_READ_FAILURES) {
+            stopped = true; // the connection is gone; keep whatever was proven before it died
+            break walk;
+          }
         }
-        if (used === null && consecutiveFailures >= MAX_CONSECUTIVE_READ_FAILURES) {
-          stopped = true; // the connection is gone; keep whatever was proven before it died
-          break;
-        }
+        // A lock or a switch while those were out: what they brought is kept, and the scan is cut.
+        if (sessionMoved()) stopped = true;
       }
       return { highestUsedIndex, endedOnGapLimit };
     };
@@ -5552,8 +5568,8 @@ export class LiveWalletService implements WalletEngine {
       accountsAdded,
       failedReads,
       // A gap-limit finish on EVERY chain with every address answered is the only
-      // authoritative outcome. The ceiling and a dead connection leave a lower bound.
-      complete: complete && failedReads === 0,
+      // authoritative outcome. The ceiling, a dead connection and a lock leave a lower bound.
+      complete: complete && !stopped && failedReads === 0,
     };
   }
 

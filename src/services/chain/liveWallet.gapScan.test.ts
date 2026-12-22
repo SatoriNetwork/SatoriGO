@@ -249,6 +249,65 @@ describe('discoverUsedAddresses — termination', () => {
   });
 });
 
+// A server that answers lone requests about one a second answers many sent
+// together in one: what the gap rule already obliges goes out at once.
+describe('discoverUsedAddresses: what is asked at once', () => {
+  /** scanClient, noting which receive indexes were in flight together. */
+  function inRounds(answer: (index: number) => Answer) {
+    const client = scanClient(answer);
+    const rounds: number[][] = [];
+    let answered = true;
+    const request = client.request.bind(client);
+    client.request = (async (method: string, params?: unknown[]) => {
+      const before = client.asked.length;
+      const reply = request(method, params);
+      reply.catch(() => {});
+      if (client.asked.length > before) {
+        if (answered) rounds.push([]);
+        answered = false;
+        rounds[rounds.length - 1].push(client.asked[before]);
+        await new Promise((r) => setTimeout(r, 0));
+        answered = true;
+      }
+      return reply;
+    }) as typeof client.request;
+    return { client, rounds };
+  }
+
+  const span = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+  it.each([
+    ['nothing used', [], [], [span(0, 19)]],
+    ['a use at the first index', [0], [], [span(0, 19), [20]]],
+    ['a use inside the first batch', [5], [], [span(0, 19), span(20, 25)]],
+    ['a use at the last index of a batch', [19], [], [span(0, 19), span(20, 39)]],
+    ['a failed read in the middle', [], [5], [span(0, 19), [20]]],
+    ['a failed read at the last index of a batch', [], [19], [span(0, 19), [20]]],
+  ] as [string, number[], number[], number[][]][])('%s', async (_, used, failed, expected) => {
+    const { client, rounds } = inRounds((i) => (used.includes(i) ? 'used' : failed.includes(i) ? 'fail' : 'empty'));
+    const svc = await importedWallet(client);
+
+    const res = await svc.discoverUsedAddresses({ accounts: false });
+
+    expect(rounds).toEqual(expected);
+    expect(res.scanned).toBe(expected.flat().length);
+    expect(res.failedReads).toBe(failed.length);
+    expect(res.highestUsedIndex).toBe(used.length ? Math.max(...used) : -1);
+  });
+
+  it('never past the ceiling', async () => {
+    // A use every 19th keeps the batches off the round number the ceiling is.
+    const { client, rounds } = inRounds((i) => (i % 19 === 0 ? 'used' : 'empty'));
+    const svc = await importedWallet(client);
+
+    const res = await svc.discoverUsedAddresses({ accounts: false });
+
+    expect(rounds.flat()).toEqual(span(0, MAX_SCAN_INDEX));
+    expect(res.scanned).toBe(MAX_SCAN_INDEX + 1);
+    expect(res.complete).toBe(false);
+  });
+});
+
 describe('discoverUsedAddresses — safety', () => {
   it('does NOT treat a failed read as empty (a failure must not end the scan early)', async () => {
     // Index 20 fails. If a failure counted as empty it would complete a run of
