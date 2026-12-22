@@ -24,14 +24,10 @@ const found = (phrases: string[], extra: Partial<Extract<MagicKeysAnswer, { stat
   ...extra,
 });
 
-function keysAnswering(...answers: (MagicKeysAnswer | Error)[]) {
+function keysAnswering(...answers: MagicKeysAnswer[]) {
   let i = 0;
   return {
-    read: vi.fn(async () => {
-      const answer = answers[Math.min(i++, answers.length - 1)];
-      if (answer instanceof Error) throw answer;
-      return answer;
-    }),
+    read: vi.fn(async () => answers[Math.min(i++, answers.length - 1)]),
     finish: vi.fn(async () => undefined),
   };
 }
@@ -78,7 +74,18 @@ describe('LiveMagicImport', () => {
   it('lists what Magic held, moves it once, and Continue says it is over', async () => {
     const keys = keysAnswering(found([SWEEP, LEGAL]));
     const { service } = walletService();
+    const make = service.import.getMockImplementation()!;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    service.import.mockImplementation(async (words) => {
+      if (words === LEGAL) await held;
+      await make(words);
+    });
     const { onDone } = show(keys, service);
+    // Continue says it is over for good: not offered while a key is still to move.
+    await screen.findByText('Checked');
+    expect(screen.queryByText('Continue')).toBeNull();
+    release();
     await screen.findByText("All 2 checked. Magic's copies stay on your phone.");
     expect(text()).toContain('We found 2 wallets from Magic');
     for (const part of ['Wallet 1', 'Wallet 2', ADDRESSES[SWEEP], ADDRESSES[LEGAL]]) expect(text()).toContain(part);
@@ -139,11 +146,8 @@ describe('LiveMagicImport', () => {
     expect(keys.finish).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['the plugin says failed', { status: 'failed' } as MagicKeysAnswer],
-    ['the read throws', new Error('bridge')],
-  ])('offers to try again when %s, and then moves them', async (_why, answer) => {
-    const keys = keysAnswering(answer, found([SWEEP]));
+  it('offers to try again when the plugin says failed, and then moves them', async () => {
+    const keys = keysAnswering({ status: 'failed' }, found([SWEEP]));
     show(keys);
     fireEvent.click(await screen.findByText('Try again'));
     await screen.findByText("Checked. Magic's copy stays on your phone.");

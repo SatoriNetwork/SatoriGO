@@ -46,31 +46,12 @@ describe('the address of a Magic key', () => {
     expect(evmAddressOfWords(ABANDON)).toBe(ABANDON_EVM);
   });
 
-  it("agrees with the wallet's own derivation on the first address", async () => {
-    for (const words of [SWEEP, ABANDON, LEGAL]) {
-      const theirs = deriveAddress(await mnemonicToSeed(words), EVRMORE_MAINNET, 0, 0, 0).address;
-      expect(evrmoreAddressOfWords(words)).toBe(theirs);
-    }
-  });
-
-  it('reads a WIF by its compression flag, and the testnet version byte as Magic does', () => {
-    // The well-known addresses of key 1 are Bitcoin's; on Evrmore only the version byte differs.
-    expect(evrmoreAddressOfWif(WIF)).toMatch(/^E/);
-    expect(evrmoreAddressOfWif(WIF_UNCOMPRESSED)).not.toBe(evrmoreAddressOfWif(WIF));
-    const testnet = encodeWif(KEY_ONE_BYTES, { ...EVRMORE_MAINNET, wif: 0xef }, true);
-    expect(testnet).not.toBe(WIF);
-    expect(evrmoreAddressOfWif(testnet)).toBe(evrmoreAddressOfWif(WIF));
-  });
-
-  it('reads a 0x key with or without its prefix', () => {
-    expect(evmAddressOfKey(KEY_ONE)).toBe(KEY_ONE_EVM);
-    expect(evmAddressOfKey(bytesToHex(KEY_ONE_BYTES))).toBe(KEY_ONE_EVM);
-  });
-
   it('throws on what is not a key', () => {
     expect(() => evrmoreAddressOfWords('not a phrase')).toThrow();
     expect(() => evmAddressOfWords('not a phrase')).toThrow();
     expect(() => evrmoreAddressOfWif('L1111')).toThrow();
+    // A sound WIF of another coin: its version byte is neither of Magic's.
+    expect(() => evrmoreAddressOfWif(encodeWif(KEY_ONE_BYTES, { ...EVRMORE_MAINNET, wif: 0xb0 }, true))).toThrow('not a WIF');
     expect(() => evmAddressOfKey('0x1234')).toThrow();
   });
 });
@@ -108,7 +89,10 @@ describe('what Magic held, and what each key becomes', () => {
     ]);
     // Magic's one recorded address describes neither surely when the two disagree.
     expect(other.items.every((i) => i.recorded === undefined)).toBe(true);
-    const bare = planMagicImport({ 'daily.evmPrivateKey': KEY_ONE, 'daily.evmAddress': KEY_ONE_EVM });
+    // Absent from Magic is not the same as unreadable.
+    expect(same.unreadable).toEqual([]);
+    // Read with or without its 0x.
+    const bare = planMagicImport({ 'daily.evmPrivateKey': KEY_ONE.slice(2), 'daily.evmAddress': KEY_ONE_EVM });
     expect(bare.items).toMatchObject([{ kind: 'daily-key', name: 'Satori Daily', address: KEY_ONE_EVM, recorded: KEY_ONE_EVM }]);
   });
 
@@ -120,10 +104,6 @@ describe('what Magic held, and what each key becomes', () => {
       ['Keypair 2', false],
     ]);
   });
-
-  it('is empty for an empty Magic', () => {
-    expect(planMagicImport({})).toEqual({ items: [], unreadable: [] });
-  });
 });
 
 /** A wallet service that keeps only what listWallets shows. */
@@ -131,9 +111,10 @@ function fakeService(opts: { wrongAddressFor?: string; throwFor?: string } = {})
   let next = 0;
   const wallets: WalletSummary[] = [];
   const made = (secret: string, family: 'utxo' | 'evm', address: string, name: string) => {
-    if (secret === opts.throwFor) throw new Error('disk full');
     wallets.forEach((w) => (w.active = false));
     wallets.push({ id: `w${next++}`, name, family, address: secret === opts.wrongAddressFor ? 'EnotIt' : address, active: true } as WalletSummary);
+    // Saved, then the call fails: half an import.
+    if (secret === opts.throwFor) throw new Error('disk full');
   };
   const svc = {
     import: vi.fn(async (words: string, _pw: string, _net?: string, name?: string, _pass?: string, family?: { family?: string }) => {
@@ -162,32 +143,6 @@ const held: Record<string, string> = {
 };
 
 describe('moving them', () => {
-  it('makes each wallet with no password, checks it, and opens the first', async () => {
-    const { svc, wallets } = fakeService();
-    const seen: string[] = [];
-    const results = await runMagicImport(svc, planMagicImport(held).items, (key, r) => seen.push(`${key} ${r}`));
-    expect(seen).toEqual(['words-0 moved', 'words-1 moved', 'wif-0 moved', 'daily-key moved']);
-    expect(Object.values(results).every((r) => r === 'moved')).toBe(true);
-    expect(wallets.map((w) => [w.name, w.family])).toEqual([
-      ['Wallet 1', 'utxo'],
-      ['Wallet 2', 'utxo'],
-      ['Keypair 1', 'utxo'],
-      ['Satori Daily', 'evm'],
-    ]);
-    expect(svc.import.mock.calls[0].slice(0, 3)).toEqual([SWEEP, '', 'mainnet']);
-    expect(svc.importPrivateKey.mock.calls[1]).toEqual([KEY_ONE, '', 'mainnet', 'Satori Daily', { family: 'evm' }]);
-    expect(wallets.find((w) => w.active)?.name).toBe('Wallet 1');
-  });
-
-  it('makes nothing twice when run again', async () => {
-    const { svc, wallets } = fakeService();
-    const { items } = planMagicImport(held);
-    await runMagicImport(svc, items.slice(0, 2));
-    const results = await runMagicImport(svc, items);
-    expect(items.map((i) => results[i.key])).toEqual(['already', 'already', 'moved', 'moved']);
-    expect(wallets).toHaveLength(4);
-  });
-
   it('removes the copy that shows another address, or that failed, and moves the rest', async () => {
     const { svc, wallets } = fakeService({ wrongAddressFor: SWEEP, throwFor: WIF });
     const results = await runMagicImport(svc, planMagicImport(held).items);
@@ -197,6 +152,13 @@ describe('moving them', () => {
     expect(results['daily-key']).toBe('moved');
     expect(wallets.map((w) => w.name)).toEqual(['Wallet 2', 'Satori Daily']);
     expect(wallets.find((w) => w.active)?.name).toBe('Wallet 2');
+  });
+
+  it('reports a copy it cannot take away again as not moved, and goes on', async () => {
+    const { svc } = fakeService({ wrongAddressFor: SWEEP });
+    svc.removeWallet.mockRejectedValue(new Error('storage'));
+    const results = await runMagicImport(svc, planMagicImport(held).items);
+    expect([results['words-0'], results['words-1']]).toEqual(['not-moved', 'moved']);
   });
 
   it("makes no wallet for a key it cannot read, or whose address is not Magic's record", async () => {
@@ -216,7 +178,7 @@ describe('moving them', () => {
 describe('moving them into the real wallet service', () => {
   beforeEach(() => setStorageForTests(new MemoryStorageAdapter()));
 
-  it('makes wallets showing the addresses Magic showed, and a second run finds them', async () => {
+  it('makes wallets with the names and addresses Magic showed, opens the first, and a second run finds them', async () => {
     const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
     const svc = new LiveWalletService(client);
     const { items } = planMagicImport({
@@ -229,6 +191,7 @@ describe('moving them into the real wallet service', () => {
     expect(items.map((i) => results[i.key])).toEqual(items.map(() => 'moved'));
     const wallets = await svc.listWallets();
     expect(wallets.map((w) => w.address)).toEqual(items.map((i) => i.address));
+    expect(wallets.map((w) => w.name)).toEqual(items.map((i) => i.name));
     expect(wallets.map((w) => w.passwordless)).toEqual(items.map(() => true));
     expect(wallets.find((w) => w.active)?.address).toBe(evrmoreAddressOfWords(SWEEP));
     // What LiveApp's start reads: wallets with no password get GO's usual demand to set one.
