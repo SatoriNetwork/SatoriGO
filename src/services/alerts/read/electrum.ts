@@ -129,12 +129,12 @@ export async function readElectrum(
     return [...sums].map(([asset, base]) => ({ asset, base, decimals: asset ? 8 : net.decimals }));
   };
 
-  const gainsOf = async (id: string): Promise<Gain[]> => {
+  const gainsOf = async (id: string): Promise<Pick<ReadTx, 'gains' | 'spends'>> => {
     let tx: ParsedTx;
     try {
       tx = await bytesOf(id);
     } catch (err) {
-      if (err instanceof Unreadable) return unspentOf(id);
+      if (err instanceof Unreadable) return { gains: await unspentOf(id) };
       throw err;
     }
     const sums = new Map<string, Gain>();
@@ -144,12 +144,13 @@ export async function readElectrum(
     for (const out of tx.outputs) count(paysMe(out), 1n);
     // A coin of the account was made by a transaction in its own history. With
     // an address refused that history has holes, and every input is looked at.
-    for (const spent of spentBy(tx.strippedHex)) {
-      if (/^0+$/.test(spent.txid) || !(refused || txs.has(spent.txid))) continue;
+    const inputs = spentBy(tx.strippedHex).filter((s) => !/^0+$/.test(s.txid));
+    for (const spent of inputs) {
+      if (!(refused || txs.has(spent.txid))) continue;
       const out = (await bytesOf(spent.txid)).outputs[spent.vout];
       if (out) count(paysMe(out), -1n);
     }
-    return [...sums.values()].filter((g) => g.base > 0n);
+    return { gains: [...sums.values()].filter((g) => g.base > 0n), spends: inputs.map((s) => `${s.txid}:${s.vout}`) };
   };
 
   const reading: PaymentsReading = { kind: 'payments', tip: tip as number, addresses: read, txs: [...txs.values()] };
@@ -158,7 +159,7 @@ export async function readElectrum(
     for (let id = wanted.shift(); id !== undefined; id = wanted.shift()) {
       if (Date.now() > ctx.deadline || ctx.signal.aborted) return;
       try {
-        txs.get(id)!.gains = await gainsOf(id);
+        Object.assign(txs.get(id)!, await gainsOf(id));
       } catch {
         // Left without: it stays new and is read on a later run.
       }

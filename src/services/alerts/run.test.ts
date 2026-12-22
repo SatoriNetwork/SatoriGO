@@ -9,6 +9,7 @@ import { addressToElectrumScripthash, addressToScript, privateKeyToDerived } fro
 import { encodeNebAddress } from '../chain/neb/address';
 import { txid } from '../chain/txBuilder';
 import { scriptToZcashAddress } from '../chain/zcash/address';
+import { parseZcashTx } from '../chain/zcash/tx';
 import { spentBy } from './read/electrum';
 import { runCheck, type CheckState, type Servers } from './run';
 import type { Watch, WatchAccount } from './watch';
@@ -223,6 +224,31 @@ describe('runCheck: Electrum chains', () => {
     expect((await run({ accountMs: 200 })).reported).toEqual(['w1:mainnet']);
   });
 
+  it('a payment sent again with a higher fee is the same payment', async () => {
+    const s = new Server();
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    const theirs = makeTx([{ txid: 'ab'.repeat(32), vout: 0 }], [{ to: PAYER, value: 5_00000000n }], 77);
+    s.all.set(theirs.id, theirs);
+    const pay = (change: bigint) => makeTx([{ txid: theirs.id, vout: 0 }], [{ to: MAIN, value: 1_00000000n }, { to: PAYER, value: change }]);
+    s.add(pay(3_99000000n));
+    expect((await run()).titles).toEqual(['Received 1 EVR']);
+    s.chain = [];
+    s.add(pay(3_90000000n));
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('a slow chain does not hold up another', async () => {
+    const good = new Server();
+    const never = { connect: () => new Promise(() => {}), close: () => {} } as unknown as ElectrumClient;
+    const slow = account({ key: 'w2:ravencoin-mainnet', chain: 'ravencoin-mainnet' });
+    const from = servers((a) => (a.chain === 'mainnet' ? good.client() : never));
+    const at: Record<string, number> = {};
+    const start = Date.now();
+    await runCheck(watchOf([slow, account()]), {}, async (key) => void (at[key] = Date.now() - start), { servers: from, accountMs: 1500 });
+    expect(at['w1:mainnet']).toBeLessThan(1000);
+  });
+
   it('a transaction that cannot be fetched is asked again, and the rest are told', async () => {
     const s = new Server();
     const run = phone(watchOf([account()]), servers(() => s.client()));
@@ -301,6 +327,11 @@ describe('runCheck: the other chains', () => {
     expect((await run()).titles).toEqual(['Received 1.000000000000000001 ETH', 'Received 2.5 USDT']);
     node.block = 111n;
     expect((await run()).told).toEqual([]);
+    // Sent to itself: the balance moves by the fee and nothing was received.
+    node.block = 120n;
+    node.native -= 5n;
+    node.listed = [{ hash: '0x4', from: EVM, to: EVM, value: 1_000000n, blockNumber: 115n, isError: false }];
+    expect((await run()).told).toEqual([]);
   });
 
   const tAddress = scriptToZcashAddress(hexToBytes('76a914' + '11'.repeat(20) + '88ac'))!;
@@ -333,6 +364,36 @@ describe('runCheck: the other chains', () => {
     expect((await run()).told).toEqual([]);
   });
 
+  it("Zcash: the own change of a send is not money received", async () => {
+    const key = privateKeyToDerived(new Uint8Array(32).fill(3), EVRMORE_MAINNET);
+    const keyHash = addressToScript(key.address).slice(3, 23);
+    const script = concatBytes(hexToBytes('76a914'), keyHash, hexToBytes('88ac'));
+    const mineT = scriptToZcashAddress(script)!;
+    const scriptSig = concatBytes(Uint8Array.of(1, 0x30, key.publicKey.length), key.publicKey);
+    const sapling = '00000000' + '00000000' + '0000000000000000' + '000000';
+    const v4 = (prev: string, sig: Uint8Array, value: bigint) =>
+      '0400008085202f89' + '01' + prev + '00000000' + hex([sig.length]) + bytesToHex(sig) + 'ffffffff' + '01' + hex(le(value, 8)) + '19' + bytesToHex(script) + sapling;
+    const funding = v4('22'.repeat(32), new Uint8Array(), 5_00000000n);
+    const fundingId = parseZcashTx(hexToBytes(funding));
+    const send = v4(bytesToHex(hexToBytes(fundingId.txid).reverse()), scriptSig, 4_00000000n);
+    let mined: { hex: string; height: number }[] = [];
+    let height = 3_000_000;
+    const zcash = () =>
+      ({
+        info: async () => ({ height }),
+        txs: async (_a: string, start: number, end: number) => ({ txs: mined.filter((t) => t.height >= start && t.height <= end), truncated: false, resumeFrom: null }),
+        tx: async (id: string) => (id === fundingId.txid ? { hex: funding, height: 2_000_000 } : null),
+      }) as never;
+    const watch = watchOf([account({ key: 'z:zec', kind: 'zcash', chain: 'zec:mainnet', addresses: [mineT] })]);
+    const run = phone(watch, servers(() => none(), { zcash }));
+    await run();
+    mined = [{ hex: send, height: 3_000_003 }];
+    height = 3_000_004;
+    const { told, reported } = await run();
+    expect(reported).toEqual(['z:zec']);
+    expect(told).toEqual([]);
+  });
+
   it('NEB: tells what came in and not the own send', async () => {
     const address = encodeNebAddress(new Uint8Array(32).fill(5));
     const entry = (n: string, received: bigint, sent: bigint) => ({ txid: n.repeat(64), height: null, time: 0, coinbase: false, received, sent, fee: null });
@@ -341,7 +402,8 @@ describe('runCheck: the other chains', () => {
     const watch = watchOf([account({ key: 'n:neb', kind: 'neb', chain: 'neb:mainnet', addresses: [address] })]);
     const run = phone(watch, servers(() => none(), { neb }));
     await run();
-    pending = [entry('a', 250_000_000n, 0n), entry('b', 100n, 500n)];
+    // 'c' is a row the indexer has not finished: what it spent is not known yet.
+    pending = [entry('a', 250_000_000n, 0n), entry('b', 100n, 500n), { ...entry('c', 900n, 0n), complete: false }];
     expect((await run()).titles).toEqual(['Received 2.5 NEB']);
   });
 

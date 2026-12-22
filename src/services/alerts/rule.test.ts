@@ -92,6 +92,11 @@ describe('payments', () => {
     expect(out[1]).toHaveLength(1);
   });
 
+  it('a payment a few blocks under the last look is told: that server was a little ahead', () => {
+    const out = run(read(1000, []), read(1002, [tx(1, 995)]));
+    expect(out[1]).toHaveLength(1);
+  });
+
   it('an address new to the account tells nothing that was there before', () => {
     const out = run(read(1000, []), read(1001, [tx(1, 990, got(5n), [NEW]), tx(2, 200, got(5n), [NEW])], [ME, NEW]));
     expect(out[1]).toEqual([]);
@@ -211,6 +216,11 @@ describe('balances', () => {
   it('tells a rise at once where nothing lists payments', () => {
     const out = runBal(bal(100, 100n, undefined, 0), bal(101, 150n, undefined, 0), bal(102, 150n, undefined, 0));
     expect(out.map((n) => n.map((x) => x.base))).toEqual([[], [50n], []]);
+  });
+
+  it('a payment listed past the block the balances were read at waits for them', () => {
+    const out = runBal(bal(100, 100n), bal(101, 130n, [row(1, 30n, 102)]), bal(102, 130n, [row(1, 30n, 102)]), bal(103, 130n), bal(104, 130n));
+    expect(out.map((n) => n.length)).toEqual([0, 0, 1, 0, 0]);
   });
 
   it('ignores an answer from a node that is behind', () => {

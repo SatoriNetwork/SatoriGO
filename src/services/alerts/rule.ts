@@ -19,6 +19,9 @@ export interface ReadTx {
   addresses: string[];
   /** Empty: it gave the account nothing. Absent: not worked out. */
   gains?: Gain[];
+  /** The outputs it spends (`txid:index`), where known: a transaction that
+   *  spends one an earlier payment spent has replaced it (a raised fee). */
+  spends?: string[];
 }
 
 export interface PaymentsReading {
@@ -89,6 +92,9 @@ const BEHIND = 10_000;
 
 /** Enough of a transaction id to tell it from every other one, to keep the state small. */
 const short = (txid: string) => txid.slice(0, 20);
+const spentKey = (outpoint: string) => `i${outpoint.slice(0, 20)}${outpoint.slice(64)}`;
+/** Inputs remembered of one payment. */
+const SPENDS_KEPT = 20;
 const rowKey = (row: { id: string; asset: string }) => `${row.id.toLowerCase()}:${row.asset}`;
 
 function remember(before: readonly string[], now: readonly string[]): string[] {
@@ -134,6 +140,7 @@ function advancePayments(state: AccountState | undefined, reading: PaymentsReadi
   const isNew = newness(state, reading);
   const news: News[] = [];
   const done: string[] = [];
+  const told = new Set(state.seen);
   let missed = false;
   for (const tx of reading.txs) {
     if (isNew(tx)) {
@@ -141,7 +148,11 @@ function advancePayments(state: AccountState | undefined, reading: PaymentsReadi
         missed = true;
         continue;
       }
-      for (const g of tx.gains) if (g.base > 0n) news.push({ ref: `${tx.id}:${g.asset}`, ...g });
+      const spends = (tx.spends ?? []).slice(0, SPENDS_KEPT).map(spentKey);
+      if (!spends.some((k) => told.has(k))) {
+        for (const g of tx.gains) if (g.base > 0n) news.push({ ref: `${tx.id}:${g.asset}`, ...g });
+      }
+      if (tx.gains.length) done.push(...spends);
     }
     done.push(short(tx.id));
   }
