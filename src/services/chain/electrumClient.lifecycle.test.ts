@@ -88,8 +88,7 @@ function makeClient(servers = ONE, opts: { idleReleaseMs?: number; requestTimeou
 }
 
 /** Open the newest socket and answer its server.version handshake. */
-async function acceptNewest(): Promise<MockWebSocket> {
-  const ws = last();
+async function acceptNewest(ws = last()): Promise<MockWebSocket> {
   ws.emitOpen();
   await tick();
   expect(ws.lastSent().method).toBe(ELECTRUM_METHODS.version);
@@ -521,6 +520,89 @@ describe('requests out when the server closes the connection', () => {
     expect(await again).toBeInstanceOf(Error);
     expect(shared.readyState).toBe(MockWebSocket.OPEN);
     client.close();
+  });
+
+  it('nor at the next sync: the others asked with it are answered on the shared connection', async () => {
+    const { client, ws } = await connected();
+    const sync = () => ['A', 'BIG', 'C'].map((id) => end(tx(client, id)));
+    const first = sync();
+    ws.drop();
+    await tick();
+    const alone = await acceptNewest();
+    alone.reply('raw A');
+    await tick();
+    expect(alone.asked()).toEqual(['transaction.get A', 'transaction.get BIG']);
+    alone.drop();
+    await tick();
+    (await acceptNewest()).reply('raw C');
+    expect(await Promise.all(first)).toEqual(['raw A', expect.any(Error), 'raw C']);
+    await tick();
+
+    const before = MockWebSocket.instances.length;
+    const second = sync();
+    await tick();
+    const [shared, side] = MockWebSocket.instances.slice(before);
+    await acceptNewest(shared);
+    await acceptNewest(side);
+    expect(shared.asked()).toEqual(['transaction.get A', 'transaction.get C']);
+    expect(side.asked()).toEqual(['transaction.get BIG']);
+    side.drop();
+    for (const raw of shared.sent.slice(1)) {
+      const { id, params } = JSON.parse(raw);
+      shared.onmessage?.({ data: JSON.stringify({ jsonrpc: '2.0', id, result: `raw ${params[0]}` }) });
+    }
+    expect(await Promise.all(second)).toEqual(['raw A', expect.any(Error), 'raw C']);
+    expect(shared.readyState).toBe(MockWebSocket.OPEN);
+    expect(MockWebSocket.instances).toHaveLength(before + 2);
+    client.close();
+  });
+
+  it('nor after close() and a new connect, as when the app comes back', async () => {
+    const { client, ws } = await connected();
+    const first = [end(tx(client, 'A')), end(tx(client, 'BIG'))];
+    ws.drop();
+    await tick();
+    const alone = await acceptNewest();
+    alone.reply('raw A');
+    await tick();
+    alone.drop();
+    await Promise.all(first);
+    client.close();
+
+    const back = client.connect();
+    await tick();
+    const shared = await acceptNewest();
+    await back;
+    const second = [end(tx(client, 'A')), end(tx(client, 'BIG'))];
+    await tick();
+    const side = await acceptNewest();
+    expect(shared.asked()).toEqual(['transaction.get A']);
+    expect(side.asked()).toEqual(['transaction.get BIG']);
+    side.drop();
+    shared.reply('raw A');
+    expect(await Promise.all(second)).toEqual(['raw A', expect.any(Error)]);
+    expect(shared.readyState).toBe(MockWebSocket.OPEN);
+    client.close();
+  });
+
+  it('what was only out with it is asked on the shared one again after close()', async () => {
+    const { client, ws } = await connected();
+    const first = [end(tx(client, 'A')), end(tx(client, 'B'))];
+    ws.drop();
+    await tick();
+    last().refuse();
+    await Promise.all(first);
+    client.close();
+
+    const back = client.connect();
+    await tick();
+    const shared = await acceptNewest();
+    await back;
+    const second = [end(tx(client, 'A')), end(tx(client, 'B'))];
+    await tick();
+    expect(shared.asked()).toEqual(['transaction.get A', 'transaction.get B']);
+    client.close();
+    await Promise.all(second);
   });
 
   it("a read of an address's own is never asked of another server", async () => {

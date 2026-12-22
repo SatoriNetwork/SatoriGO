@@ -161,6 +161,9 @@ export class WssElectrumClient implements ElectrumClient {
    *  been answered since. Any of them may be what closed it, so none goes on
    *  the shared socket again: each is asked alone. */
   private readonly suspects = new Set<string>();
+  /** Those of them that closed a connection with nothing else out on it. Kept
+   *  over close(), which the app coming back calls. */
+  private readonly closers = new Set<string>();
   /** The lone asks, one after another, and how many have not ended. */
   private lone: Promise<unknown> = Promise.resolve();
   private loneLeft = 0;
@@ -565,9 +568,12 @@ export class WssElectrumClient implements ElectrumClient {
       try {
         const value = await this.askOn<T>([server], method, params);
         this.suspects.delete(key);
+        this.closers.delete(key);
         return value;
       } catch (err) {
-        if ((err as Error).message !== DROPPED || method !== ELECTRUM_METHODS.txGet) throw err;
+        if ((err as Error).message !== DROPPED) throw err;
+        this.closers.add(key);
+        if (method !== ELECTRUM_METHODS.txGet) throw err;
         const url = electrumWssUrl(server);
         const others = this.pool().filter((s) => electrumWssUrl(s) !== url);
         if (others.length === 0) throw err;
@@ -632,6 +638,7 @@ export class WssElectrumClient implements ElectrumClient {
     this.clearIdleTimer();
     this.released = false;
     this.suspects.clear();
+    this.closers.forEach((key) => this.suspects.add(key));
     this.sides.forEach((side) => side.close());
     this.sides.clear();
     // A close is a deliberate reset (chain switch, server-pool edit): the next
