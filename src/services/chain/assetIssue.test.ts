@@ -176,6 +176,29 @@ describe('which chains can do this', () => {
     }
   });
 
+  it('burns to the address the chain names for each kind, as its source spells them', () => {
+    // src/chainparams.cpp: the node refuses the transaction if the coin goes anywhere else.
+    const spelled = [
+      [EVRMORE_ISSUE, ['EXissueAssetXXXXXXXXXXXXXXXXYiYRBD', 'EXissueSubAssetXXXXXXXXXXXXXWW1ASo',
+        'EXissueUniqueAssetXXXXXXXXXXTZjZJ5', 'EXReissueAssetXXXXXXXXXXXXXXY1ANQH']],
+      [EVRMORE_TESTNET_ISSUE, ['n1issueAssetXXXXXXXXXXXXXXXXWdnemQ', 'n1issueSubAssetXXXXXXXXXXXXXbNiH6v',
+        'n1issueUniqueAssetXXXXXXXXXXS4695i', 'n1ReissueAssetXXXXXXXXXXXXXXWG9NLd']],
+      [RAVENCOIN_ISSUE, ['RXissueAssetXXXXXXXXXXXXXXXXXhhZGt', 'RXissueSubAssetXXXXXXXXXXXXXWcwhwL',
+        'RXissueUniqueAssetXXXXXXXXXXWEAe58', 'RXReissueAssetXXXXXXXXXXXXXXVEFAWu']],
+    ] as const;
+    const issues = [fresh(), fresh({ name: 'MYASSET/A' }), fresh({ name: 'MYASSET#A', amountSats: ASSET_SATS, units: 0, reissuable: false }), again()];
+    for (const [chain, addresses] of spelled) {
+      const to = address(chain.pubKeyHash);
+      issues.forEach((issue, i) => {
+        const [burn] = issueOutputs(chain, issue, { to, changeAddress: to, changeSats: 0n });
+        expect(burn.valueSats, issue.name).toBe(issueBurnSats(chain, issue));
+        expect(bytesToHex(burn.scriptPubKey), `${addresses[i]}`).toBe(
+          bytesToHex(p2pkhScript(addressToHash160(addresses[i]).hash)),
+        );
+      });
+    }
+  });
+
   it('says which owner token is spent', () => {
     expect(ownerTokenSpent(fresh())).toBeNull();
     expect(ownerTokenSpent(fresh({ name: 'A.B/C/D' }))).toBe('A.B/C!');
@@ -315,6 +338,17 @@ describe('signing with the wallet\'s own keys', () => {
     expect(() =>
       buildAndSignIssue({ ...base, issue: fresh(), coinInputs: [coin(600n * ASSET_SATS)], ownerInput: token('MYASSET!') }),
     ).toThrow(/owner token/i);
+  });
+
+  it('will not take an owner token another key holds', () => {
+    const theirs = secp256k1.getPublicKey(hexToBytes('22'.repeat(32)), true);
+    const other = {
+      ...token('MYASSET!'),
+      scriptPubKeyHex: bytesToHex(buildTransferAssetScriptFromHash160(hash160(theirs), 'MYASSET!', ASSET_SATS)),
+    };
+    expect(() =>
+      buildAndSignIssue({ ...base, issue: again(), coinInputs: [coin(200n * ASSET_SATS)], ownerInput: other }),
+    ).toThrow(/MYASSET!/);
   });
 
   it('will not spend an asset as if it were coin', () => {
