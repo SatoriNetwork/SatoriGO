@@ -3,10 +3,10 @@
 // collected, pairs with the neuron's code, asks for the permissions, switches it on and off and
 // says how it goes.
 //
-// The location said no to: `denied` means Android will not ask again (the app's Refusals.kt), and
-// only then is the person sent to Android's Settings for it, with the taps named; otherwise the
-// button asks. Either way, what was stopped goes on once the permission is there and the app is on
-// screen, with no further tap. The camera's part is the whole app's (cameraRefusal.tsx). What each
+// Location or notifications said no to: `denied` means Android will not ask again (the app's
+// Refusals.kt), and only then is the person sent to Android's Settings for it, with the taps named;
+// otherwise the button asks. Either way, what was stopped goes on once the permission is there and
+// the app is on screen, with no further tap. The camera's part is the whole app's (cameraRefusal.tsx). What each
 // refusal leaves working follows from the service's code: without precise location nothing is sent; without "all the time" the service
 // started here goes on after the app is left, and does not start again by itself after a restart or
 // an update; without notifications it runs, unannounced.
@@ -29,6 +29,7 @@ const SWITCH = 'Send my location to my neuron';
 const WHERE = 'On your neuron, open Pub/Sub and tap Show my code.';
 /** The taps in the page openSettings opens. */
 const LOCATION_TAPS = 'In settings, tap Permissions, then Location: allow it, with Use precise location on.';
+const NOTIFICATION_TAPS = 'In settings, tap Notifications, then turn them on.';
 /** Android tells a stopped service nothing of a permission given: opening the app starts it. */
 const RESUMES = 'Once it is allowed, sending starts again when you open Satori.';
 const UNREADABLE = 'Could not read the phone data on this phone.';
@@ -371,9 +372,11 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
         <>
           <div className="banner info" style={{ marginTop: 10 }}>
             Notifications are off. It still sends, but the phone shows no notice while it does, or when the code stops
-            working.
+            working.{perms.notifications === 'denied' && ` ${NOTIFICATION_TAPS}`}
           </div>
-          {action('Open settings', openSettings)}
+          {perms.notifications === 'denied'
+            ? action('Open settings', openSettings)
+            : action('Allow notifications', () => void run(async () => setPerms(await phone.request('notifications'))))}
         </>
       )}
 

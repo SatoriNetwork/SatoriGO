@@ -296,6 +296,42 @@ describe('refusals', () => {
     await tap('Continue');
     expect(isOn()).toBe(true);
     expect(text()).toContain('Notifications are off');
+    // Android will not ask again: the taps in settings are named, and no button asks.
+    expect(text()).toContain('In settings, tap Notifications');
+    expect(screen.queryByRole('button', { name: 'Allow notifications' })).toBeNull();
+    await tap('Open settings');
+    expect(fake.phone.openSettings).toHaveBeenCalled();
+
+    await comeBack(); // without allowing: the notice stays
+    expect(text()).toContain('Notifications are off');
+    Object.assign(fake.granted, { notifications: 'granted' });
+    await comeBack();
+    expect(text()).not.toContain('Notifications are off');
+  });
+
+  it.each(['prompt', 'prompt-with-rationale'] as const)(
+    'asks for notifications from their notice where Android still would (%s)',
+    async (notifications) => {
+      const fake = await show({ status: RUNNING, perms: { ...ALL, notifications } });
+      expect(text()).toContain('Notifications are off');
+      expect(text()).not.toMatch(/settings/i);
+      expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
+      await tap('Allow notifications');
+      expect(fake.asked).toEqual(['notifications']);
+      expect(text()).not.toContain('Notifications are off');
+      expect(fake.phone.openSettings).not.toHaveBeenCalled();
+    },
+  );
+
+  it('offers settings for notifications once the answer is that Android will not ask again', async () => {
+    const fake = await show({
+      status: RUNNING,
+      perms: { ...ALL, notifications: 'prompt-with-rationale' },
+      answers: { notifications: 'denied' },
+    });
+    await tap('Allow notifications');
+    expect(text()).toContain('Notifications are off');
+    expect(screen.queryByRole('button', { name: 'Allow notifications' })).toBeNull();
     await tap('Open settings');
     expect(fake.phone.openSettings).toHaveBeenCalled();
   });

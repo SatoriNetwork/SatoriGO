@@ -57,6 +57,7 @@ const SCENES: Record<string, () => Scene> = {
   yesterday: () => running({ lastSent: minutesAgo(26 * 60), waiting: 3 }),
   'scan-again': () => stuck('scan-again'),
   'no-permission': () => ({ ...stuck('no-permission'), perms: { ...ALL, location: 'prompt' } }),
+  'notifications-off': () => ({ ...running(), perms: { ...ALL, notifications: 'prompt-with-rationale' } }),
   'location-off': () => stuck('location-off'),
   'not-started': () => stuck('not-started'),
   'no-network': () => stuck('no-network'),
