@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * The page of a chain's own tools: Home leads to it on an Evrmore or Ravencoin
- * wallet, and only while it has a row. No other wallet sees any of it.
+ * The page of a chain's own tools: each row says which chains it is for, and Home
+ * leads to the page only on a chain that has a row. No other wallet sees any of it.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,11 +50,19 @@ const ROW = {
   title: 'Probe tool',
   desc: 'A row for this test',
   icon: Wrench,
+  chains: ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'] as const,
   screen: ({ onBack }: { onBack(): void }) => (
     <button type="button" data-testid="probe-screen" onClick={onBack}>
       back
     </button>
   ),
+};
+
+const EVRMORE_ROW = {
+  ...ROW,
+  id: 'evrmore-only',
+  title: 'Evrmore tool',
+  chains: ['evrmore-mainnet', 'evrmore-testnet'] as const,
 };
 
 beforeAll(async () => {
@@ -99,6 +107,18 @@ describe('the way from Home to the chain tools', () => {
     }
   });
 
+  it('is there for a row of Evrmore alone on Evrmore and its testnet, and not on Ravencoin', async () => {
+    tools.CHAIN_TOOLS.push(EVRMORE_ROW);
+    for (const [chain, there] of [['mainnet', true], ['testnet', true], ['ravencoin-mainnet', false]] as const) {
+      await state().resetLiveWallet();
+      await state().init();
+      await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', chain);
+      renderHome();
+      expect(screen.queryByTestId('live-chain-tools-open') !== null, chain).toBe(there);
+      cleanup();
+    }
+  });
+
   it('is not there on any other chain', async () => {
     tools.CHAIN_TOOLS.push(ROW);
     for (const chain of ['bitcoin-mainnet', 'neoxa-mainnet'] as const) {
@@ -113,6 +133,18 @@ describe('the way from Home to the chain tools', () => {
 });
 
 describe('the tools page', () => {
+  it('leaves out a row that is not for the chain on screen', async () => {
+    tools.CHAIN_TOOLS.push(EVRMORE_ROW, ROW);
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'My Ravencoin', 'ravencoin-mainnet');
+    render(
+      <NavProvider value={NAV}>
+        <LiveChainTools onBack={() => {}} />
+      </NavProvider>,
+    );
+    expect(screen.getByTestId('live-chain-tool-probe')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-chain-tool-evrmore-only')).toBeNull();
+  });
+
   it('lists a row a tool, opens it, and comes back', async () => {
     tools.CHAIN_TOOLS.push(ROW);
     await state().importWallet(VECTOR_MNEMONIC, PW, 'My Evrmore', 'mainnet');
