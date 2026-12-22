@@ -24,7 +24,7 @@ import {
   unsignedTx,
   type Tx,
 } from './txBuilder';
-import { parseTx } from './verifyUtxo';
+import { parseTx, type ParsedTx } from './verifyUtxo';
 
 /** A script longer than this can be paid to and never spent: it has to be pushed
  *  whole to spend, and no push is longer (16 compressed keys make 547 bytes). */
@@ -75,17 +75,29 @@ export interface P2shUtxo {
   height?: number;
 }
 
+/** What is on a script address: the coins and assets read, and the outputs the
+ *  server lists there that this wallet does not read, each named. */
+export interface P2shCoins {
+  coins: P2shUtxo[];
+  leftOut: { txid: string; vout: number }[];
+}
+
 /**
  * The coins and assets on the address of `redeemScript`. The server only says
  * which outputs there are: each is read from its own transaction, whose bytes
- * must hash to its txid, and its script must be one that pays this address.
- * Throws `input-verify-failed` otherwise.
+ * must hash to its txid.
+ *
+ * Anyone can send any output to an address. One this wallet does not read (an
+ * asset written another way, a coin value beside an asset, a script that does
+ * not pay this address) is left out and named in `leftOut`: it never fails the
+ * read. Only what cannot be fetched does: the list, or a transaction, and bytes
+ * that do not hash to its txid are not that transaction (`input-verify-failed`).
  */
-export async function readP2shUtxos(
+export async function readP2shCoins(
   client: ElectrumClient,
   redeemScript: Uint8Array,
   net: ChainNetwork,
-): Promise<P2shUtxo[]> {
+): Promise<P2shCoins> {
   const lock = p2shOutputScript(redeemScript);
   const scripthash = scriptToElectrumScripthash(lock);
   if (!client.isConnected()) await client.connect();
@@ -94,24 +106,34 @@ export async function readP2shUtxos(
     holdsAssets(net) ? [scripthash, true] : [scripthash],
   );
 
-  const raws = new Map<string, string>();
-  const found: P2shUtxo[] = [];
+  const prevs = new Map<string, ParsedTx>();
+  const read: P2shCoins = { coins: [], leftOut: [] };
   for (const { tx_hash, tx_pos, height } of rows) {
-    let raw = raws.get(tx_hash);
-    if (!raw) {
-      raw = await electrumGetRawTx(client, tx_hash);
-      raws.set(tx_hash, raw);
+    let prev = prevs.get(tx_hash);
+    if (!prev) {
+      prev = transactionOf(await electrumGetRawTx(client, tx_hash), tx_hash);
+      prevs.set(tx_hash, prev);
     }
-    const coin = readP2shOutput(raw, tx_hash, tx_pos, redeemScript, net);
-    found.push(Number.isSafeInteger(height) && height > 0 ? { ...coin, height } : coin);
+    const coin = outputOf(prev, tx_hash, tx_pos, redeemScript, net);
+    if (!coin) read.leftOut.push({ txid: tx_hash, vout: tx_pos });
+    else read.coins.push(Number.isSafeInteger(height) && height > 0 ? { ...coin, height } : coin);
   }
-  return found;
+  return read;
+}
+
+/** The coins and assets of readP2shCoins alone, without what it left out. */
+export async function readP2shUtxos(
+  client: ElectrumClient,
+  redeemScript: Uint8Array,
+  net: ChainNetwork,
+): Promise<P2shUtxo[]> {
+  return (await readP2shCoins(client, redeemScript, net)).coins;
 }
 
 /**
  * What output `vout` of the transaction `rawHex` holds on the address of
  * `redeemScript`. The bytes must hash to `id`, and the output must pay that
- * address. Throws `input-verify-failed` otherwise.
+ * address in a form this wallet reads. Throws `input-verify-failed` otherwise.
  */
 export function readP2shOutput(
   rawHex: string,
@@ -120,20 +142,35 @@ export function readP2shOutput(
   redeemScript: Uint8Array,
   net: ChainNetwork,
 ): P2shUtxo {
+  const coin = outputOf(transactionOf(rawHex, id), id, vout, redeemScript, net);
+  if (!coin) throw new Error('input-verify-failed');
+  return coin;
+}
+
+/** The transaction of these bytes, which must be the one named `id`. */
+function transactionOf(rawHex: string, id: string): ParsedTx {
   const prev = parseTx(rawHex);
   if (txid(prev.strippedHex) !== id) throw new Error('input-verify-failed');
+  return prev;
+}
+
+/** What output `vout` of `prev` holds on the address of `redeemScript`; null
+ *  when it is not there, does not pay that address, or is not read here. */
+function outputOf(
+  prev: ParsedTx,
+  id: string,
+  vout: number,
+  redeemScript: Uint8Array,
+  net: ChainNetwork,
+): P2shUtxo | null {
   const lock = p2shOutputScript(redeemScript);
   const lockHex = bytesToHex(lock);
   const out = prev.outputs[vout];
   if (out?.scriptHex === lockHex) return { txid: id, vout, valueSats: out.nValue };
-  if (!holdsAssets(net) || !out?.scriptHex.startsWith(lockHex) || out.nValue !== 0n) {
-    throw new Error('input-verify-failed');
-  }
+  if (!holdsAssets(net) || !out?.scriptHex.startsWith(lockHex) || out.nValue !== 0n) return null;
   const asP2pkh = concatBytes(p2pkhScript(lock.slice(2, 22)), hexToBytes(out.scriptHex).slice(lock.length));
   const asset = decodeAssetScript(asP2pkh);
-  if (!asset) throw new Error('input-verify-failed');
-  const { name, amount } = asset.transfer;
-  return { txid: id, vout, valueSats: amount, assetName: name };
+  return asset && { txid: id, vout, valueSats: asset.transfer.amount, assetName: asset.transfer.name };
 }
 
 /** A transaction someone else sent as hex (a proposal, a commitment). */

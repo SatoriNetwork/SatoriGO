@@ -15,6 +15,11 @@ import { p2shAssetScript, p2shOutputScript } from '../services/chain/p2sh';
 import { SATORI_RELAY_URL } from '../services/chain/satoriRelay';
 import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
 
+/** What follows the address in an output on Evrmore's main chain (533ff7b3caab0e5dfe161fdb56afe42902219d805da417e644dd4c6652804ebd,
+ *  output 3, height 1225402): 0.04 SATORI, with a second length byte before "evrt". The node counts it as SATORI;
+ *  this wallet's decoder does not read it. */
+export const UNREADABLE_ASSET = 'c0141365767274065341544f524900093d000000000075';
+
 export interface FakeKey {
   privateKey: Uint8Array;
   publicKey: Uint8Array;
@@ -127,11 +132,13 @@ export function fakeChain(net: ChainNetwork = EVRMORE_MAINNET) {
     /** No answer to anything. */
     down: false,
     scripthash: (script: Uint8Array) => scriptToElectrumScripthash(p2shOutputScript(script)),
-    /** One transaction that pays the address of `script`: coins, and each asset by its name. */
-    pay(script: Uint8Array, coin: bigint, assets: Record<string, bigint> = {}) {
+    /** One transaction that pays the address of `script`: coins, each asset by its name, and `unreadable`
+     *  outputs this wallet cannot read. */
+    pay(script: Uint8Array, coin: bigint, assets: Record<string, bigint> = {}, unreadable = 0) {
       const outs: TxOut[] = [
         { valueSats: coin, scriptPubKey: p2shOutputScript(script) },
         ...Object.entries(assets).map(([name, amount]) => ({ valueSats: 0n, scriptPubKey: p2shAssetScript(script, name, amount, net) })),
+        ...Array.from({ length: unreadable }, () => ({ valueSats: 0n, scriptPubKey: concatBytes(p2shOutputScript(script), hexToBytes(UNREADABLE_ASSET)) })),
       ];
       const tx = serializeSignedTx(unsignedTx([{ txid: (++paid).toString(16).padStart(64, '0'), vout: 0 }], outs));
       raws.set(tx.txid, tx.rawHex);

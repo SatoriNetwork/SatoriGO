@@ -9,6 +9,7 @@ import {
   p2shAssetScript,
   p2shOutputScript,
   p2shScriptSig,
+  readP2shCoins,
   readP2shUtxos,
   signP2shInput,
   signedBytes,
@@ -23,6 +24,7 @@ import { p2pkhScript, scriptToElectrumScripthash } from './keys';
 // 0x22 and 0x33: a 2 of 3 group, a payment channel, a 15 of 15 group, and a two
 // input transaction signed over each.
 import magic from './testdata/p2sh.magic.json';
+import { UNREADABLE_ASSET } from '../../test/fakeGroups';
 
 const KEYS = ['11', '22', '33'].map((b) => hexToBytes(b.repeat(32)));
 const PUBS = magic.pubkeys.map(hexToBytes);
@@ -218,7 +220,7 @@ describe('what is on the address', () => {
     { valueSats: 1n, scriptPubKey: p2shOutputScript(channel) },
   ]);
 
-  function server(vouts: number[], raw = prev.rawHex, height: unknown = 1) {
+  function server(vouts: number[], raw = prev.rawHex, height: unknown = 1, id = prev.txid) {
     const asked: unknown[][] = [];
     const client = {
       isConnected: () => true,
@@ -226,7 +228,7 @@ describe('what is on the address', () => {
         if (method === 'blockchain.transaction.get') return raw;
         asked.push(params);
         // The server's own value is a lie here: the chain's bytes are what count.
-        return vouts.map((tx_pos) => ({ tx_hash: prev.txid, tx_pos, height, value: 999 }));
+        return vouts.map((tx_pos) => ({ tx_hash: id, tx_pos, height, value: 999 }));
       },
     } as unknown as ElectrumClient;
     return { client, asked };
@@ -255,16 +257,56 @@ describe('what is on the address', () => {
     const coins = server([0]);
     expect(await readP2shUtxos(coins.client, group, RAVENCOIN_MAINNET)).toHaveLength(1);
     expect(coins.asked).toEqual([[scriptToElectrumScripthash(p2shOutputScript(group))]]);
-    await expect(readP2shUtxos(server([1]).client, group, RAVENCOIN_MAINNET)).rejects.toThrow('input-verify-failed');
+    // What says "asset" means nothing there: left out, beside the coin.
+    expect(await readP2shCoins(server([0, 1]).client, group, RAVENCOIN_MAINNET)).toEqual({
+      coins: [{ txid: prev.txid, vout: 0, valueSats: 123_000_000n, height: 1 }],
+      leftOut: [{ txid: prev.txid, vout: 1 }],
+    });
   });
 
-  it('refuses an output that does not pay this address, is not there, or is from other bytes', async () => {
-    for (const vout of [3, 4, 9]) {
-      await expect(readP2shUtxos(server([vout]).client, group, EVRMORE_MAINNET)).rejects.toThrow('input-verify-failed');
-    }
+  it('an output this wallet cannot read is left out and named, and the rest is read', async () => {
+    // Anyone can send one, so one may not stop the address from being read.
+    const sent = funding([
+      { valueSats: 123_000_000n, scriptPubKey: p2shOutputScript(group) },
+      { valueSats: 0n, scriptPubKey: concatBytes(p2shOutputScript(group), hexToBytes(UNREADABLE_ASSET)) },
+      { valueSats: 0n, scriptPubKey: p2shAssetScript(group, 'SATORI', 250_000_000n, EVRMORE_MAINNET) },
+    ]);
+    const read = [
+      { txid: sent.txid, vout: 0, valueSats: 123_000_000n, height: 7 },
+      { txid: sent.txid, vout: 2, valueSats: 250_000_000n, assetName: 'SATORI', height: 7 },
+    ];
+    const at = () => server([0, 1, 2], sent.rawHex, 7, sent.txid).client;
+    expect(await readP2shUtxos(at(), group, EVRMORE_MAINNET)).toEqual(read);
+    expect(await readP2shCoins(at(), group, EVRMORE_MAINNET)).toEqual({ coins: read, leftOut: [{ txid: sent.txid, vout: 1 }] });
+  });
+
+  it('so is one that does not pay this address, one with a coin value beside an asset, and one that is not there', async () => {
+    const mixed = funding([{ valueSats: 5n, scriptPubKey: p2shAssetScript(group, 'SATORI', 250_000_000n, EVRMORE_MAINNET) }]);
+    expect(await readP2shCoins(server([0], mixed.rawHex, 1, mixed.txid).client, group, EVRMORE_MAINNET)).toEqual({
+      coins: [],
+      leftOut: [{ txid: mixed.txid, vout: 0 }],
+    });
+    expect(await readP2shCoins(server([0, 3, 4, 9]).client, group, EVRMORE_MAINNET)).toEqual({
+      coins: [{ txid: prev.txid, vout: 0, valueSats: 123_000_000n, height: 1 }],
+      leftOut: [3, 4, 9].map((vout) => ({ txid: prev.txid, vout })),
+    });
+    expect(await readP2shUtxos(server([3, 4, 9]).client, group, EVRMORE_MAINNET)).toEqual([]);
+  });
+
+  it('what cannot be fetched fails the read: the list, a transaction, or bytes that are not that transaction', async () => {
+    const failing = (method: string) =>
+      ({
+        isConnected: () => true,
+        request: async (asked: string) => {
+          if (asked === method) throw new Error('no answer');
+          return asked === 'blockchain.transaction.get' ? prev.rawHex : [{ tx_hash: prev.txid, tx_pos: 0, height: 1, value: 1 }];
+        },
+      }) as unknown as ElectrumClient;
+    await expect(readP2shCoins(failing('blockchain.scripthash.listunspent'), group, EVRMORE_MAINNET)).rejects.toThrow('no answer');
+    await expect(readP2shCoins(failing('blockchain.transaction.get'), group, EVRMORE_MAINNET)).rejects.toThrow('no answer');
+    await expect(readP2shUtxos(failing('blockchain.transaction.get'), group, EVRMORE_MAINNET)).rejects.toThrow('no answer');
     const other = funding([{ valueSats: 999n, scriptPubKey: p2shOutputScript(group) }]);
-    await expect(readP2shUtxos(server([0], other.rawHex).client, group, EVRMORE_MAINNET)).rejects.toThrow(
-      'input-verify-failed',
-    );
+    await expect(readP2shCoins(server([0], other.rawHex).client, group, EVRMORE_MAINNET)).rejects.toThrow('input-verify-failed');
+    await expect(readP2shUtxos(server([0], other.rawHex).client, group, EVRMORE_MAINNET)).rejects.toThrow('input-verify-failed');
   });
 });
