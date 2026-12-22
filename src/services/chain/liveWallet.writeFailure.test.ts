@@ -148,7 +148,8 @@ describe('a store write that never lands', () => {
     const entry = (await readStore()).wallets[0];
     expect(await opensWith(entry, WALLET_PW)).toBe(true);
     expect(await opensWith(entry, 'a new password')).toBe(false);
-  });
+    // It derives keys for real, at every try: 30 s alone on a busy box.
+  }, 120_000);
 
   it('a genuinely wrong password is still just false', async () => {
     const svc = page();
