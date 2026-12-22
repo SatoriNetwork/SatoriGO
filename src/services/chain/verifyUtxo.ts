@@ -53,10 +53,13 @@ export interface TxOutput {
   scriptHex: string;
 }
 
-/** A parsed raw transaction: its outputs, plus the STRIPPED (witness-free)
- *  serialization the txid is defined over. */
+/** A parsed raw transaction: its inputs and outputs, plus the STRIPPED
+ *  (witness-free) serialization the txid is defined over. */
 export interface ParsedTx {
+  version: number;
+  inputs: { txid: string; vout: number; scriptSig: Uint8Array; sequence: number }[];
   outputs: TxOutput[];
+  locktime: number;
   /** version || inputs || outputs || locktime, with no marker/flag/witness.
    *  For a legacy tx this is byte-identical to the input. */
   strippedHex: string;
@@ -65,8 +68,8 @@ export interface ParsedTx {
 }
 
 /**
- * Parse a raw transaction, LEGACY or SEGWIT (BIP144), returning its outputs and
- * its witness-free serialization.
+ * Parse a raw transaction, LEGACY or SEGWIT (BIP144), returning its inputs, its
+ * outputs and its witness-free serialization.
  *
  * WHY THE STRIPPED FORM MATTERS: a transaction's txid is the double-SHA256 of
  * the serialization WITHOUT marker, flag and witness. Hashing the bytes an
@@ -116,13 +119,18 @@ export function parseTx(rawHex: string): ParsedTx {
 
   const bodyStart = o; // inputs + outputs, identical in both serializations
   const vinCount = readVarint();
+  const inputs: ParsedTx['inputs'] = [];
   for (let i = 0; i < vinCount; i++) {
-    o += 36; // prevout hash (32) + index (4)
-    need(0);
+    need(32);
+    const prevTxid = bytesToHex(b.slice(o, o + 32).reverse());
+    o += 32;
+    const vout = Number(readUintLE(4));
     const scriptLen = readVarint();
-    o += scriptLen; // scriptSig
-    o += 4; // sequence
-    need(0);
+    need(scriptLen);
+    const scriptSig = b.slice(o, o + scriptLen);
+    o += scriptLen;
+    const sequence = Number(readUintLE(4));
+    inputs.push({ txid: prevTxid, vout, scriptSig, sequence });
   }
 
   const voutCount = readVarint();
@@ -160,7 +168,8 @@ export function parseTx(rawHex: string): ParsedTx {
     ? bytesToHex(versionBytes) + bytesToHex(b.slice(bodyStart, bodyEnd)) + bytesToHex(lockTime)
     : rawHex.toLowerCase();
 
-  return { outputs, strippedHex, isSegwit };
+  const le32 = (bytes: Uint8Array) => new DataView(bytes.buffer).getUint32(0, true);
+  return { version: le32(versionBytes), inputs, outputs, locktime: le32(lockTime), strippedHex, isSegwit };
 }
 
 /**

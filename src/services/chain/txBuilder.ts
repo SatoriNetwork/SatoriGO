@@ -206,17 +206,19 @@ function varint(n: number | bigint): Uint8Array {
 }
 
 /**
- * A canonical data push: <len><bytes>. Only supports direct pushes (len < 0x4c)
- * and OP_PUSHDATA1 (0x4c). scriptSig components (DER sig ~71-72 bytes, 33-byte
- * pubkey) and prevout scripts (25-33 bytes) all fit comfortably.
+ * A canonical data push: <len><bytes>, with OP_PUSHDATA1 (0x4c) or OP_PUSHDATA2
+ * (0x4d, what a long redeem script needs) before a length that wants it.
  */
-function pushData(data: Uint8Array): Uint8Array {
+export function pushData(data: Uint8Array): Uint8Array {
   const len = data.length;
   if (len < 0x4c) {
     return concatBytes(Uint8Array.of(len), data);
   }
   if (len <= 0xff) {
     return concatBytes(Uint8Array.of(0x4c, len), data);
+  }
+  if (len <= 0xffff) {
+    return concatBytes(Uint8Array.of(0x4d, len & 0xff, len >> 8), data);
   }
   throw new Error(`pushData: data too long for supported push encodings: ${len}`);
 }
@@ -237,7 +239,7 @@ function hash256(data: Uint8Array): Uint8Array {
  * with each integer minimally encoded and a leading 0x00 prepended when the high
  * bit of the first byte is set (to keep the value positive per DER).
  */
-function derEncodeSignature(r: bigint, s: bigint): Uint8Array {
+export function derEncodeSignature(r: bigint, s: bigint): Uint8Array {
   const encodeInt = (value: bigint): Uint8Array => {
     if (value <= 0n) {
       throw new Error(`derEncodeSignature: integer must be positive, got ${value}`);
@@ -382,21 +384,44 @@ function serializeWitnessTx(tx: Tx): Uint8Array {
 }
 
 /**
- * Compute the legacy SIGHASH_ALL digest for input `index`:
- *   preimage = serializeTx(tx, overrides) || LE_u32(SIGHASH_ALL)
+ * Compute the legacy digest for input `index`:
+ *   preimage = serializeTx(tx, overrides) || LE_u32(hashType)
  *   digest   = hash256(preimage)
- * where override[index] = prevout scriptPubKey and every other override = empty.
+ * where override[index] = the script code (the prevout scriptPubKey, or the
+ * redeem script for a P2SH input) and every other override = empty.
+ *
+ * Two hash types: ALL (0x01), and SINGLE|ANYONECANPAY (0x83), which keeps only
+ * this input and the output at the same index (those before it blanked). With no
+ * output there, consensus signs the number 1, a signature good for any spend of
+ * that key's coins, so that is refused.
  *
  * Note this reads NONE of the inputs' current scriptSigs or witnesses (every one
  * is overridden), so a legacy input signs identically whether or not the same
  * transaction also contains segwit inputs.
  */
-function legacySighash(tx: Tx, index: number, prevoutScript: Uint8Array): Uint8Array {
-  const overrides: Uint8Array[] = tx.inputs.map((_, i) =>
-    i === index ? prevoutScript : new Uint8Array(0),
-  );
-  const preimage = concatBytes(serializeTx(tx, overrides), u32LE(SIGHASH_ALL));
-  return hash256(preimage);
+export function legacySighash(
+  tx: Tx,
+  index: number,
+  scriptCode: Uint8Array,
+  hashType: number = SIGHASH_ALL,
+): Uint8Array {
+  if (!tx.inputs[index]) throw new Error(`no input ${index}`);
+  let signed = tx;
+  let at = index;
+  if (hashType === (SIGHASH_SINGLE | SIGHASH_ANYONECANPAY)) {
+    if (!tx.outputs[index]) throw new Error(`SIGHASH_SINGLE: no output at input ${index}`);
+    const blank: TxOut = { valueSats: 0xffffffffffffffffn, scriptPubKey: new Uint8Array(0) };
+    signed = {
+      ...tx,
+      inputs: [tx.inputs[index]],
+      outputs: [...new Array<TxOut>(index).fill(blank), tx.outputs[index]],
+    };
+    at = 0;
+  } else if (hashType !== SIGHASH_ALL) {
+    throw new Error(`unsupported hash type ${hashType}`);
+  }
+  const overrides: Uint8Array[] = signed.inputs.map((_, i) => (i === at ? scriptCode : new Uint8Array(0)));
+  return hash256(concatBytes(serializeTx(signed, overrides), u32LE(hashType)));
 }
 
 // ---------------------------------------------------------------------------
@@ -868,7 +893,7 @@ export function selectCoins(
  * low-S (malleability-safe). The hash type byte is SIGHASH_ALL, or
  * SIGHASH_ALL|SIGHASH_UNIFIED on a chain that signs the unified message.
  */
-function signDigest(sighash: Uint8Array, privateKey: Uint8Array, hashType: number = SIGHASH_ALL): Uint8Array {
+export function signDigest(sighash: Uint8Array, privateKey: Uint8Array, hashType: number = SIGHASH_ALL): Uint8Array {
   const sig = secp256k1.sign(sighash, privateKey, { lowS: true });
   const der = derEncodeSignature(sig.r, sig.s);
   return concatBytes(der, Uint8Array.of(hashType & 0xff));
@@ -925,15 +950,36 @@ export function signP2wpkhInput(
   return p2wpkhWitness(tx, index, valueSats, privateKey, publicKey, bip143Midstate(tx));
 }
 
-/** Build the (unsigned) TxInput list from SignableUtxos. */
-function toInputs(utxos: SignableUtxo[]): TxInput[] {
+/** Sign one of the wallet's own P2PKH inputs and return its scriptSig, for a
+ *  transaction that also spends what the builders below do not sign. */
+export function signP2pkhInput(
+  tx: Tx,
+  index: number,
+  prevoutScript: Uint8Array,
+  privateKey: Uint8Array,
+  publicKey: Uint8Array,
+): Uint8Array {
+  return signInput(legacySighash(tx, index, prevoutScript), privateKey, publicKey);
+}
+
+/** Build the (unsigned) TxInput list from outpoints; an input is final unless
+ *  it says its sequence (a time lock's spend does). */
+function toInputs(utxos: readonly { txid: string; vout: number; sequence?: number }[]): TxInput[] {
   return utxos.map((u) => ({
     txid: u.txid,
     vout: u.vout,
     scriptSig: new Uint8Array(0),
-    sequence: SEQUENCE_FINAL,
+    sequence: u.sequence ?? SEQUENCE_FINAL,
     witness: [],
   }));
+}
+
+/** A transaction of this wallet's version and locktime, nothing signed yet. */
+export function unsignedTx(
+  inputs: readonly { txid: string; vout: number; sequence?: number }[],
+  outputs: TxOut[],
+): Tx {
+  return { version: TX_VERSION, inputs: toInputs(inputs), outputs, locktime: LOCKTIME };
 }
 
 /**
