@@ -358,6 +358,26 @@ describe('runCheck: a wallet with many addresses', () => {
     s.fails.clear();
     expect((await run()).titles).toEqual(['Received 0.00000005 EVR']);
   });
+
+  it('an account held back by an address that never answers tells nothing old of an address added to it later', async () => {
+    const s = new Server();
+    const watch = watchOf([account()]);
+    const run = phone(watch, servers(() => s.client()));
+    await run();
+    s.fails.set(addressToElectrumScripthash(SECOND), 'WebSocket closed with request pending');
+    const third = addressOf(3);
+    coin(s, third, 5n, 1050, 1);
+    for (const tip of [1100, 1200]) {
+      s.tip = tip;
+      expect((await run()).told).toEqual([]);
+    }
+    // The address joins the account: what it was paid before the last look was there before.
+    coin(s, third, 7n, 1205, 2);
+    s.tip = 1210;
+    watch.accounts[0].addresses.push(third);
+    expect((await run()).titles).toEqual(['Received 0.00000007 EVR']);
+    expect((await run()).told).toEqual([]);
+  });
 });
 
 describe('runCheck: a run has an end', () => {

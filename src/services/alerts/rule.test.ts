@@ -107,6 +107,22 @@ describe('payments', () => {
     expect(out[1]).toHaveLength(2);
   });
 
+  it.each([
+    ['an address that never answers', (r: PaymentsReading): PaymentsReading => ({ ...r, unread: true })],
+    ['a detail that is never given', (r: PaymentsReading): PaymentsReading => ({ ...r, txs: [...r.txs, { id: id(9), height: 1001, addresses: [ME] }] })],
+  ])('an account held back by %s tells nothing old of an address added to it later', (_, held) => {
+    // The address joins at the fourth look: paid at 1150, before the look at 1200, and at 1205, after it.
+    const joined = [tx(1, 1150, got(5n), [NEW]), tx(2, 1205, got(7n), [NEW])];
+    const out = run(
+      read(1000, []),
+      held(read(1100, [])),
+      held(read(1200, [])),
+      held(read(1210, joined, [ME, NEW])),
+      held(read(1220, joined, [ME, NEW])),
+    );
+    expect(out.map((n) => n.map((x) => x.base))).toEqual([[], [], [], [7n], []]);
+  });
+
   it('an unused address watched from the start tells what arrives on it', () => {
     const out = run(read(1000, [], [ME, NEW]), read(1001, [tx(1, 0, got(5n), [NEW])], [ME, NEW]));
     expect(out[1]).toHaveLength(1);

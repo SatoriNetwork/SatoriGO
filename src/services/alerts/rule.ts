@@ -88,7 +88,14 @@ interface AssetState {
 }
 
 export type AccountState =
-  | { kind: 'payments'; tip: number; addresses: string[]; seen: string[] }
+  | {
+      kind: 'payments';
+      tip: number;
+      addresses: string[];
+      seen: string[];
+      /** The height of the last look, kept while `tip` is held back under it. */
+      look?: number;
+    }
   | { kind: 'balances'; block: number; floor: number; seen: string[]; assets: Record<string, AssetState> };
 
 /** Blocks under the last look that an unseen payment is still new: a server can
@@ -116,11 +123,13 @@ function newness(state: Extract<AccountState, { kind: 'payments' }>, reading: Pa
   const known = new Set(state.addresses);
   // The lower of the two, so one answer with a height far too high hides nothing.
   const last = Math.min(state.tip, reading.tip);
+  // An address first read now: whatever it held at the last look was there
+  // before, wherever the account's own height is held back.
+  const lastLook = Math.min(state.look ?? state.tip, reading.tip);
   return (tx: ReadTx) => {
     if (seen.has(short(tx.id))) return false;
     if (tx.height <= 0) return true;
-    // An address first read now: whatever it held at the last look was there before.
-    return tx.height > (tx.addresses.some((a) => known.has(a)) ? last - MARGIN : last);
+    return tx.height > (tx.addresses.some((a) => known.has(a)) ? last - MARGIN : lastLook);
   };
 }
 
@@ -171,6 +180,7 @@ function advancePayments(state: AccountState | undefined, reading: PaymentsReadi
       kind: 'payments',
       // Held back while something is missing, so that it stays new until read.
       tip: missed ? state.tip : reading.tip,
+      ...(missed ? { look: reading.tip } : {}),
       addresses: [...new Set([...state.addresses, ...reading.addresses])],
       seen: remember(state.seen, done),
     },
