@@ -33,7 +33,7 @@ class SecureVaultPlugin : Plugin() {
 
     @PluginMethod
     fun get(call: PluginCall) {
-        val key = call.getString("key") ?: return call.reject("Must provide a key")
+        val key = call.getString("key") ?: return call.reject("Must provide key")
         try {
             call.resolve(JSObject().put("value", files.get(key) ?: JSObject.NULL))
         } catch (e: Exception) {
@@ -43,8 +43,8 @@ class SecureVaultPlugin : Plugin() {
 
     @PluginMethod
     fun set(call: PluginCall) {
-        val key = call.getString("key") ?: return call.reject("Must provide a key")
-        val value = call.getString("value") ?: return call.reject("Must provide a value")
+        val key = call.getString("key") ?: return call.reject("Must provide key")
+        val value = call.getString("value") ?: return call.reject("Must provide value")
         try {
             files.set(key, value)
             call.resolve()
@@ -55,7 +55,7 @@ class SecureVaultPlugin : Plugin() {
 
     @PluginMethod
     fun remove(call: PluginCall) {
-        val key = call.getString("key") ?: return call.reject("Must provide a key")
+        val key = call.getString("key") ?: return call.reject("Must provide key")
         try {
             files.remove(key)
             call.resolve()
@@ -86,8 +86,8 @@ class SecureVaultPlugin : Plugin() {
 
     @PluginMethod
     fun setBiometric(call: PluginCall) {
-        val key = call.getString("key") ?: return call.reject("Must provide a key")
-        val value = call.getString("value") ?: return call.reject("Must provide a value")
+        val key = call.getString("key") ?: return call.reject("Must provide key")
+        val value = call.getString("value") ?: return call.reject("Must provide value")
         try {
             passwords.save(key, value)
             call.resolve()
@@ -99,7 +99,7 @@ class SecureVaultPlugin : Plugin() {
     /** Whether a saved password exists, WITHOUT a prompt. */
     @PluginMethod
     fun hasBiometric(call: PluginCall) {
-        val key = call.getString("key") ?: return call.reject("Must provide a key")
+        val key = call.getString("key") ?: return call.reject("Must provide key")
         call.resolve(JSObject().put("exists", passwords.has(key)))
     }
 
@@ -111,7 +111,7 @@ class SecureVaultPlugin : Plugin() {
      */
     @PluginMethod
     fun getBiometric(call: PluginCall) {
-        val key = call.getString("key") ?: return call.reject("Must provide a key")
+        val key = call.getString("key") ?: return call.reject("Must provide key")
         val reason = call.getString("reason") ?: "Unlock your wallet"
         val gone = {
             runCatching { forgetAll() }

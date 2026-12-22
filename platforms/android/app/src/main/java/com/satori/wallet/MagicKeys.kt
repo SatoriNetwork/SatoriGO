@@ -44,9 +44,9 @@ class MagicKeys(
         }
     }
 
-    companion object {
+    private companion object {
         /** A name no Magic key can have: names in the folder are Magic's own. */
-        private const val DONE = ".done"
-        private val COPIED_PREFIXES = listOf("channels:", "multisigs:", "multisigTransactions:")
+        const val DONE = ".done"
+        val COPIED_PREFIXES = listOf("channels:", "multisigs:", "multisigTransactions:")
     }
 }

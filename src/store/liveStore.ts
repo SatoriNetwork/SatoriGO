@@ -52,7 +52,7 @@ import {
 // The Zcash and Bittensor read and send paths (their design notes §8/§15).
 // Neither engine has a build flag (§13): these are ordinary static imports,
 // and the two rows are plain constants rather than flag-loaded mirrors.
-import { refreshZcashWallet, openZcashRpc } from './zcashBalances';
+import { refreshZcashWallet, zcashRpcClient } from './zcashBalances';
 import { refreshZcashHistory, expiredZcashSends } from './zcashHistory';
 import { broadcastZcashPlan, dropLocalZcashSends, ZcashSendError, type ZcashLocalSend, type ZcashSendPlan } from './zcashSend';
 import { ZCASH_CHAIN, isZcashChainTarget, type ZcashChainInfo } from './zcashChain';
@@ -3528,7 +3528,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     try {
       const res = await svc.discoverUsedAddresses({
         accounts: opts?.accounts,
-        ...(activeFamily() === 'zcash' ? { zcash: openZcashRpc() } : {}),
+        ...(activeFamily() === 'zcash' ? { zcash: zcashRpcClient() } : {}),
         onProgress: ({ scanned }) => {
           tell((s) => ({ ...s, scanned }));
         },

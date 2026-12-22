@@ -56,7 +56,7 @@ function activeZcashChain(): ZcashChainInfo {
 }
 
 /** The gateway a refresh and the address scan read the open chain from. */
-export function openZcashRpc() {
+export function zcashRpcClient() {
   return zcashRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN, activeZcashChain().defaultNodeSet);
 }
 
@@ -100,7 +100,7 @@ export async function refreshZcashWallet(walletId: string): Promise<ZcashRefresh
   if (!watch) {
     throw new Error('No Zcash wallet is open.');
   }
-  const rpc = openZcashRpc();
+  const rpc = zcashRpcClient();
   const priorCache = (await loadZcashHistory(walletId).catch(() => null)) ?? emptyZcashHistory();
 
   // refreshZcash never modifies `priorCache`; the next cache to persist is

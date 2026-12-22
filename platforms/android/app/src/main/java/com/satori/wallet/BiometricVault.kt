@@ -2,6 +2,7 @@ package com.satori.wallet
 
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
+import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.spec.MGF1ParameterSpec
 import javax.crypto.Cipher
@@ -60,7 +61,7 @@ class BiometricVault(private val blobs: BlobFiles, private val publicKey: () -> 
         private val OAEP = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)
 
         /** A cipher ready to unwrap, initialised with the private half of the pair. */
-        fun unwrapCipher(privateKey: java.security.PrivateKey): Cipher =
+        fun unwrapCipher(privateKey: PrivateKey): Cipher =
             Cipher.getInstance(TRANSFORM).apply { init(Cipher.DECRYPT_MODE, privateKey, OAEP) }
     }
 }

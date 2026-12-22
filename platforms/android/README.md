@@ -23,7 +23,7 @@ over the last; a release needs `-PversionCode=N` above what Play has. `minSdk` 2
 Needs JDK 21, Node 24, the Android SDK (`ANDROID_HOME`) and `SATORI_TEST_KEY_DIR` set to the test
 key's folder (below). From the repo root
 
-    npm run android:sync                                  # web build for Android + cap sync
+    npm run sync:android                                  # web build for Android + cap sync
     cd platforms/android
     ./gradlew --max-workers=2 :app:testDebugUnitTest :app:assembleQa
 

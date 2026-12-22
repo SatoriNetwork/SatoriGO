@@ -68,7 +68,7 @@ describe('LiveMagicImport', () => {
     const { onDone } = show(keys);
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(keys.finish).not.toHaveBeenCalled();
-    expect(screen.getByTestId('magic-import-reading')).toBeTruthy();
+    expect(screen.getByTestId('live-magic-import-reading')).toBeTruthy();
   });
 
   it('lists what Magic held, moves it once, and Continue says it is over', async () => {
@@ -111,7 +111,7 @@ describe('LiveMagicImport', () => {
     show(keysAnswering(found([SWEEP, LEGAL], { unreadable: ['wifs'] })), walletService([LEGAL]).service);
     await screen.findByText('1 of 2 checked.');
     expect(text()).toContain('Not moved. Your words are safe, enter them by hand.');
-    expect(screen.getByTestId('magic-import-more').textContent).toContain('could not be read');
+    expect(screen.getByTestId('live-magic-import-more').textContent).toContain('could not be read');
   });
 
   it('goes on even when the marker cannot be written', async () => {
@@ -136,7 +136,7 @@ describe('LiveMagicImport', () => {
     const keys = keysAnswering(answer);
     const { service } = walletService();
     const { onDone } = show(keys, service);
-    await screen.findByTestId('magic-import-lost');
+    await screen.findByTestId('live-magic-import-lost');
     expect(text()).toContain('lock key');
     expect(text()).toContain('no wallet was created');
     expect(text()).toContain('written-down words');
@@ -158,7 +158,7 @@ describe('LiveMagicImport', () => {
     const { service } = walletService();
     service.listWallets.mockRejectedValue(new Error('storage'));
     show(keysAnswering(found([SWEEP])), service);
-    await screen.findByTestId('magic-import-failed');
+    await screen.findByTestId('live-magic-import-failed');
   });
 
   it('Skip goes on without marking it over', async () => {

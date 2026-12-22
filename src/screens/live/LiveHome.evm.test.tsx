@@ -19,7 +19,6 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveWalletService } from '../../services/chain/liveWallet';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 const hoisted = vi.hoisted(() => ({ evmEnabled: true }));
@@ -47,7 +46,7 @@ vi.mock('../../services/prices', () => ({
 }));
 
 import { MemoryStorageAdapter, setStorageForTests, type KeyValueStorage } from '../../services/storage';
-import type { WalletSummary } from '../../services/chain/liveWallet';
+import { LiveWalletService, type WalletSummary } from '../../services/chain/liveWallet';
 import { NavProvider } from './LiveNav';
 
 class NoNetWebSocket {

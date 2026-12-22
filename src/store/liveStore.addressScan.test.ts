@@ -98,7 +98,7 @@ vi.mock('../services/chain/liveWallet', () => {
 // No gateway is built into tests; the scan only hands it on.
 vi.mock('./zcashBalances', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  openZcashRpc: () => 'the gateway',
+  zcashRpcClient: () => 'the gateway',
 }));
 
 import { useLiveStore } from './liveStore';

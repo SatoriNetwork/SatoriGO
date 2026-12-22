@@ -28,7 +28,13 @@ function summary(items: MagicItem[], results: Record<string, MagicResult>): stri
   return n === 1 ? "Checked. Magic's copy stays on your phone." : `All ${n} checked. Magic's copies stay on your phone.`;
 }
 
-export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKeys; onDone: () => void; service?: MagicTarget }) {
+interface LiveMagicImportProps {
+  keys: NativeMagicKeys;
+  onDone: () => void;
+  service?: MagicTarget;
+}
+
+export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps) {
   const [view, setView] = useState<View>({ kind: 'reading' });
   const [busy, setBusy] = useState(false);
   /** The first run is under way: two at once would make every wallet twice. */
@@ -69,7 +75,7 @@ export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKe
 
   if (view.kind === 'reading') {
     return (
-      <div className="app-frame" data-testid="magic-import-reading">
+      <div className="app-frame" data-testid="live-magic-import-reading">
         <div className="result-screen">
           <span className="spinner lg" style={{ color: 'var(--accent)' }} />
         </div>
@@ -86,7 +92,7 @@ export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKe
 
   return (
     <div className="live-scope">
-      <div className="app-frame screen-enter" data-testid={`magic-import-${view.kind}`}>
+      <div className="app-frame screen-enter" data-testid={`live-magic-import-${view.kind}`}>
         <ConstellationField variant="calm" />
         <div className="lock-screen" style={{ justifyContent: 'flex-start', paddingTop: 22 }}>
           <div className="lock-brand" style={{ marginBottom: 12 }}>
@@ -100,7 +106,7 @@ export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKe
               {view.items.map((item) => {
                 const result = view.results[item.key];
                 return (
-                  <div className="card" key={item.key} data-testid={`magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0 }}>
+                  <div className="card" key={item.key} data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0 }}>
                     <strong>{item.name}</strong>
                     {item.address && (
                       <div className="mono text-dim" style={{ wordBreak: 'break-all' }}>
@@ -118,13 +124,13 @@ export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKe
                 );
               })}
               {view.more && (
-                <p className="text-dim" data-testid="magic-import-more">
+                <p className="text-dim" data-testid="live-magic-import-more">
                   Magic held more that could not be read. If a wallet is missing here, enter its written-down words by hand.
                 </p>
               )}
               {view.finished && (
                 <>
-                  <p data-testid="magic-import-summary">{summary(view.items, view.results)}</p>
+                  <p data-testid="live-magic-import-summary">{summary(view.items, view.results)}</p>
                   <Button block style={{ marginTop: 10 }} disabled={busy} onClick={() => void finish()}>
                     Continue
                   </Button>

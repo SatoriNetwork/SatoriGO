@@ -55,7 +55,7 @@ export function CameraRefused({
 }) {
   const settings = refused === 'settings';
   return (
-    <div data-testid="camera-refused">
+    <div data-testid="live-camera-refused">
       <div className="banner warning" style={{ marginTop: 10 }}>
         {WORDS[refused]}
       </div>

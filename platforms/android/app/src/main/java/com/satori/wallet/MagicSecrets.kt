@@ -1,6 +1,8 @@
 package com.satori.wallet
 
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.KeyStoreException
@@ -86,8 +88,8 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
         val plain = cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
         // A wrong key can still end in valid padding; its text is then not UTF-8.
         return try {
-            Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(plain)).toString()
-        } catch (e: java.nio.charset.CharacterCodingException) {
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(plain)).toString()
+        } catch (e: CharacterCodingException) {
             throw GeneralSecurityException("not text")
         }
     }

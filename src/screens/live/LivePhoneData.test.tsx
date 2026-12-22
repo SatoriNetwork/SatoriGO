@@ -102,7 +102,7 @@ async function show(options: Phone = {}) {
       <LivePhoneData phone={fake.phone} scan={fake.scan} />
     </StrictMode>,
   );
-  await screen.findByTestId('phone-data');
+  await screen.findByTestId('live-phone-data');
   return fake;
 }
 
@@ -122,7 +122,7 @@ const comeBack = async () => {
     window.dispatchEvent(new Event('satori-resume'));
   });
 };
-const text = () => screen.getByTestId('phone-data').textContent ?? '';
+const text = () => screen.getByTestId('live-phone-data').textContent ?? '';
 const isOn = () => screen.getByRole('switch').getAttribute('aria-checked') === 'true';
 
 afterEach(() => {
@@ -415,14 +415,14 @@ describe('while on', () => {
   ];
   it.each(lines)('says what to do for %s', async (problem, words) => {
     await show({ status: { ...RUNNING, problem }, perms: ALL });
-    expect(screen.getByTestId('phone-data-problem').textContent).toContain(words);
+    expect(screen.getByTestId('live-phone-data-problem').textContent).toContain(words);
   });
 
   it('scans again from the refused code, without asking for anything', async () => {
     const fake = await show({ status: { ...RUNNING, problem: 'scan-again' }, perms: ALL });
     await tap('Scan again');
     expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
-    expect(screen.queryByTestId('phone-data-problem')).toBeNull();
+    expect(screen.queryByTestId('live-phone-data-problem')).toBeNull();
     expect(fake.asked).toEqual([]);
   });
 
@@ -444,7 +444,7 @@ describe('while on', () => {
       status: { ...RUNNING, problem: 'no-permission' },
       perms: { ...ALL, location: 'prompt' },
     });
-    expect(screen.getByTestId('phone-data-problem').textContent).toContain('sending starts again when you open Satori');
+    expect(screen.getByTestId('live-phone-data-problem').textContent).toContain('sending starts again when you open Satori');
     await tap('Allow location');
     expect(fake.asked).toEqual([]);
     await tap('Yes, send my location');
@@ -455,9 +455,9 @@ describe('while on', () => {
 
   it('opens settings from its problem line only where Android will not ask', async () => {
     const fake = await show({ status: { ...RUNNING, problem: 'no-permission' }, perms: { ...ALL, location: 'denied' } });
-    expect(screen.getByTestId('phone-data-problem').textContent).toContain('In settings, tap Permissions, then Location');
+    expect(screen.getByTestId('live-phone-data-problem').textContent).toContain('In settings, tap Permissions, then Location');
     expect(screen.queryByRole('button', { name: 'Allow location' })).toBeNull();
-    expect(screen.getByTestId('phone-data-problem').textContent).toContain('sending starts again when you open Satori');
+    expect(screen.getByTestId('live-phone-data-problem').textContent).toContain('sending starts again when you open Satori');
     await tap('Open settings');
     expect(fake.phone.openSettings).toHaveBeenCalled();
   });

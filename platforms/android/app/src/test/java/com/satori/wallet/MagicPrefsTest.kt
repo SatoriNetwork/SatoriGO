@@ -1,5 +1,6 @@
 package com.satori.wallet
 
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -26,7 +27,7 @@ class MagicPrefsTest {
     val tmp = TemporaryFolder()
 
     /** A file written by AndroidX DataStore itself, as shared_preferences_android 2.4.4 writes Magic's. */
-    private fun dataStoreFile(write: androidx.datastore.preferences.core.MutablePreferences.() -> Unit): File {
+    private fun dataStoreFile(write: MutablePreferences.() -> Unit): File {
         val file = File(tmp.root, "files/datastore/FlutterSharedPreferences.preferences_pb")
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         try {

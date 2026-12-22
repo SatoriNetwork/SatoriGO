@@ -1,25 +1,25 @@
 // A recipient field with a camera button inside it, in the phone apps only. A scanned code fills the field with its
 // address (services/scanAddress.ts); the send screen validates it like anything typed. A camera said no to is told
-// under the field (cameraRefusal.tsx).
+// under the field (CameraRefused.tsx).
 import { useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import { nativeHaptic, nativeScanQr } from '#platform-native';
 import { TextField, type TextFieldProps } from '../../components/TextField';
 import { addressFromScan } from '../../services/scanAddress';
-import { CameraRefused, cameraRefusal, useCameraRefusal } from './cameraRefusal';
+import { CameraRefused, cameraRefusal, useCameraRefusal } from './CameraRefused';
 
-interface Props extends Omit<TextFieldProps, 'suffixEl' | 'onError'> {
+interface ScanQrFieldProps extends Omit<TextFieldProps, 'suffixEl' | 'onError'> {
   onScan: (address: string) => void;
   onError: (message: string) => void;
   scanTestId: string;
 }
 
-export function ScanQrField({ onScan, onError, scanTestId, ...field }: Props) {
+export function ScanQrField({ onScan, onError, scanTestId, ...field }: ScanQrFieldProps) {
   if (!__NATIVE__) return <TextField {...field} />;
   return <FieldWithScan {...field} onScan={onScan} onError={onError} scanTestId={scanTestId} />;
 }
 
-export function FieldWithScan({ onScan, onError, scanTestId, ...field }: Props) {
+export function FieldWithScan({ onScan, onError, scanTestId, ...field }: ScanQrFieldProps) {
   const [busy, setBusy] = useState(false);
   const scan = async () => {
     if (busy) return;

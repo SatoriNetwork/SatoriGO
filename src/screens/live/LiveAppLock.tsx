@@ -18,10 +18,10 @@
 // the same act.
 
 import { getAppVersion } from '../../services/constants';
-import { appName } from '../../platform/shell';
 import { useState, useCallback } from 'react';
 import { nativeHaptic } from '#platform-native';
 import { Button } from '../../components/Button';
+import { appName } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock } from './useBiometricUnlock';

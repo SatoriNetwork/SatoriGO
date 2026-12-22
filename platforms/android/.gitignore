@@ -10,7 +10,7 @@ local.properties
 .idea/
 *.iml
 
-# What `cap sync` writes (npm run android:sync).
+# What `cap sync` writes (npm run sync:android).
 capacitor-cordova-android-plugins
 app/src/main/assets/public
 app/src/main/assets/capacitor.config.json

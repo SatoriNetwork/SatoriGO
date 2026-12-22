@@ -10,7 +10,7 @@ import { KeyboardResize } from '@capacitor/keyboard';
 // one in a release build.
 //
 // One config serves both phones, and the Capacitor CLI reads it per command:
-// SATORI_TARGET=android picks the Android side (`npm run android:sync`), and
+// SATORI_TARGET=android picks the Android side (`npm run sync:android`), and
 // without it every command is the iOS one it always was.
 //
 // The iOS web view's origin is `capacitor://localhost`, which the gateway

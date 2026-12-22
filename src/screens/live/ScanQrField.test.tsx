@@ -70,20 +70,20 @@ describe('the camera said no to', () => {
     scan.mockRejectedValueOnce(refused('ask')).mockResolvedValueOnce('EXyz');
     show();
     await tap('Scan a QR code');
-    expect(screen.getByTestId('camera-refused')).toHaveTextContent('Satori needs your camera to scan the code.');
-    expect(screen.getByTestId('camera-refused').textContent).not.toMatch(/settings/i);
+    expect(screen.getByTestId('live-camera-refused')).toHaveTextContent('Satori needs your camera to scan the code.');
+    expect(screen.getByTestId('live-camera-refused').textContent).not.toMatch(/settings/i);
     expect(onError).not.toHaveBeenCalled();
 
     await tap('Allow camera');
     expect(value()).toBe('EXyz');
-    expect(screen.queryByTestId('camera-refused')).toBeNull();
+    expect(screen.queryByTestId('live-camera-refused')).toBeNull();
   });
 
   it('opens Settings where Android will not ask, names the taps, and scans on the way back', async () => {
     scan.mockRejectedValueOnce(refused('settings')).mockResolvedValueOnce('EXyz');
     show();
     await tap('Scan a QR code');
-    expect(screen.getByTestId('camera-refused')).toHaveTextContent(
+    expect(screen.getByTestId('live-camera-refused')).toHaveTextContent(
       'In settings, tap Permissions, then Camera, then Allow only while using the app.',
     );
     await tap('Open settings');
@@ -91,13 +91,13 @@ describe('the camera said no to', () => {
 
     await comeBack(); // without allowing: nothing changes
     expect(scan).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('camera-refused')).toBeInTheDocument();
+    expect(screen.getByTestId('live-camera-refused')).toBeInTheDocument();
 
     camera.allowed.mockResolvedValue(true);
     await comeBack();
     expect(scan).toHaveBeenCalledTimes(2);
     expect(value()).toBe('EXyz');
-    expect(screen.queryByTestId('camera-refused')).toBeNull();
+    expect(screen.queryByTestId('live-camera-refused')).toBeNull();
   });
 
   // Back from Settings to a wallet due to lock: the screen is gone before the answer is.
@@ -126,6 +126,6 @@ describe('the camera said no to', () => {
     expect(value()).toBe('typed');
     // Only the failure is the screen's to say.
     expect(onError.mock.calls).toEqual([[failure]]);
-    expect(screen.queryByTestId('camera-refused')).toBeNull();
+    expect(screen.queryByTestId('live-camera-refused')).toBeNull();
   });
 });

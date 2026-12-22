@@ -5,7 +5,6 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
-import org.json.JSONObject
 
 /**
  * `PhoneData` in src/platform/native.ts: the person's location, sent to their own neuron. The
@@ -61,11 +60,11 @@ class PhoneDataPlugin : Plugin() {
         val status = data.status(Phone.abilities(context))
         return JSObject()
             .put("paired", status.paired)
-            .put("host", status.host ?: JSONObject.NULL)
+            .put("host", status.host ?: JSObject.NULL)
             .put("on", status.on)
-            .put("lastSent", status.lastSent ?: JSONObject.NULL)
+            .put("lastSent", status.lastSent ?: JSObject.NULL)
             .put("waiting", status.waiting)
-            .put("problem", status.problem ?: JSONObject.NULL)
+            .put("problem", status.problem ?: JSObject.NULL)
             .put("locationService", status.locationService)
     }
 }

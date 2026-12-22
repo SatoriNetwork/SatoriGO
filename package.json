@@ -14,7 +14,7 @@
     "build:evm": "node scripts/build.mjs --target=chrome --evm --monero",
     "build:ios": "node scripts/build.mjs --target=ios --evm --monero",
     "build:android": "node scripts/build.mjs --target=android --evm --monero",
-    "android:sync": "npm run build:android && SATORI_TARGET=android cap sync android",
+    "sync:android": "npm run build:android && SATORI_TARGET=android cap sync android",
     "preview": "vite preview --port 4173 --strictPort",
     "test": "vitest run",
     "lint": "eslint .",

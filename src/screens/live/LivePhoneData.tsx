@@ -6,7 +6,7 @@
 // Location or notifications said no to: `denied` means Android will not ask again (the app's
 // Refusals.kt), and only then is the person sent to Android's Settings for it, with the taps named;
 // otherwise the button asks. Either way, what was stopped goes on once the permission is there and
-// the app is on screen, with no further tap. The camera's part is the whole app's (cameraRefusal.tsx). What each
+// the app is on screen, with no further tap. The camera's part is the whole app's (CameraRefused.tsx). What each
 // refusal leaves working follows from the service's code: without precise location nothing is sent; without "all the time" the service
 // started here goes on after the app is left, and does not start again by itself after a restart or
 // an update; without notifications it runs, unannounced.
@@ -16,7 +16,7 @@ import { nativeHaptic, nativeScanQr } from '#platform-native';
 import { Button } from '../../components/Button';
 import { ConfirmModal } from '../../components/Modal';
 import { Toggle } from '../../components/Toggle';
-import { CameraRefused, cameraRefusal, useCameraRefusal } from './cameraRefusal';
+import { CameraRefused, cameraRefusal, useCameraRefusal } from './CameraRefused';
 import type {
   NativePhoneData,
   NativeScanQr,
@@ -64,7 +64,12 @@ export const isSetUp = (s: PhoneDataStatus): boolean => s.paired || s.problem ==
 
 type Step = 'home' | 'consent' | 'code' | 'why';
 
-export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePhoneData; scan?: NativeScanQr }) {
+interface LivePhoneDataProps {
+  phone: NativePhoneData;
+  scan?: NativeScanQr;
+}
+
+export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps) {
   const [status, setStatus] = useState<PhoneDataStatus | null>(null);
   const [perms, setPerms] = useState<PhoneDataPermissions | null>(null);
   const [step, setStep] = useState<Step>('home');
@@ -232,7 +237,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
 
   if (step === 'consent') {
     return (
-      <div data-testid="phone-data">
+      <div data-testid="live-phone-data">
         <h3 style={{ margin: '4px 0 10px' }}>Send your location?</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 6 }}>
           <p>
@@ -255,7 +260,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
 
   if (step === 'code') {
     return (
-      <div data-testid="phone-data">
+      <div data-testid="live-phone-data">
         <h3 style={{ margin: '4px 0 10px' }}>Scan your neuron&apos;s code</h3>
         <p>{WHERE}</p>
         {alert}
@@ -277,7 +282,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
 
   if (step === 'why') {
     return (
-      <div data-testid="phone-data">
+      <div data-testid="live-phone-data">
         <h3 style={{ margin: '4px 0 10px' }}>One more permission</h3>
         <p>
           So your location keeps going to your neuron with the app closed, also after a restart, choose &quot;Allow all the
@@ -302,7 +307,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
   const running = status.on && status.locationService;
 
   return (
-    <div data-testid="phone-data">
+    <div data-testid="live-phone-data">
       {/* The row has no sides, to line up with what is under it. */}
       {status.locationService ? (
         <div className="list-row" style={{ padding: 'var(--row-pad) 0', border: 0 }}>
@@ -316,7 +321,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
       )}
 
       {running && (
-        <p data-testid="phone-data-sent">
+        <p data-testid="live-phone-data-sent">
           {status.lastSent === null && status.waiting === 0 && !problem
             ? 'It is on. The first point can take a minute.'
             : `${status.lastSent === null ? 'Nothing sent yet' : `Last sent ${when(status.lastSent)}`}, ${status.waiting} waiting`}
@@ -335,7 +340,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
 
       {problem && (
         <>
-          <div className="banner warning" style={{ marginTop: 10 }} data-testid="phone-data-problem">
+          <div className="banner warning" style={{ marginTop: 10 }} data-testid="live-phone-data-problem">
             {PROBLEMS[problem]}
             {problem === 'no-permission' && `${noAsking ? ` ${LOCATION_TAPS}` : ''} ${RESUMES}`}
           </div>

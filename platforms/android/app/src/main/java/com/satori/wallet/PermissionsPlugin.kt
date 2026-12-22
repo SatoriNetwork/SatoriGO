@@ -42,7 +42,7 @@ class PermissionsPlugin : Plugin() {
     @PluginMethod
     override fun requestPermissions(call: PluginCall) {
         val alias = call.getArray("permissions")?.optString(0)
-        if (alias.isNullOrEmpty()) return call.reject("No permission was named")
+        if (alias.isNullOrEmpty()) return call.reject("Must provide permissions")
         (activity as MainActivity).expectPrompt(call.getBoolean("readBehind", false) == true)
         askedAt = SystemClock.elapsedRealtime()
         requestPermissionForAlias(alias, call, "answered")
