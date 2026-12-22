@@ -202,6 +202,32 @@ describe('LiveWalletService: EVM accounts on one seed', () => {
     expect(await fresh.unlock('other-pw')).toBe(true);
   }, 60_000);
 
+  it('4b. one phrase imported twice: each password moves its own copy, and the app password takes it', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    const importCopy = async (password: string) => {
+      await svc.import(VECTOR_MNEMONIC, password, 'mainnet', `copy ${password}`, '', { family: 'evm' });
+      return svc.activeWalletId()!;
+    };
+    const mine = await importCopy(PW);
+    const theirs = await importCopy('other-pw');
+    await importCopy(''); // a third copy, with no password
+    const before = await storedWallets();
+
+    await svc.switchWallet(mine);
+    expect(await svc.changePassword(PW, 'new-password')).toBe(true);
+    let after = await storedWallets();
+    expect(after[0].vault).not.toEqual(before[0].vault);
+    expect(after.slice(1)).toEqual(before.slice(1));
+
+    await svc.setAppPassword('one password for the app');
+    expect(await svc.unlock('new-password')).toBe(true);
+    after = await storedWallets();
+    expect(after.map((w) => w.vault.version)).toEqual([2, 1, 1]);
+    // The second copy still changes its own, beside the first copy's v2 record.
+    await svc.switchWallet(theirs);
+    expect(await svc.changePassword('other-pw', 'other-new')).toBe(true);
+  }, 60_000);
+
   it('5. discoverEvmAccounts creates every index up to the highest used one, once', async () => {
     const svc = new LiveWalletService(offlineClient);
     await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'EVM', '', { family: 'evm' });

@@ -2763,12 +2763,14 @@ export class LiveWalletService implements WalletEngine {
    * - THE GROUP MUST BE ONE SECRET. §4 rule 4: every EVM account of one seed
    *   holds a COPY of one vault record, so migrating one and not the others
    *   leaves a group half-readable, and handing this record to a member whose
-   *   ciphertext differs would hand it another wallet's secret.
+   *   ciphertext differs would hand it another wallet's secret. A member this
+   *   password does not open is another copy of the phrase, and is left alone.
    */
   private async migrateEntryToAppKey(
     store: LiveWalletsStore,
     entry: WalletEntry,
     secret: string,
+    password: string,
   ): Promise<boolean> {
     if (!this.masterKey) return false;
     if (isVaultRecordV2(entry.vault)) return false;
@@ -2793,11 +2795,19 @@ export class LiveWalletService implements WalletEngine {
         if (v1.iv !== decrypted.iv || v1.ciphertext !== decrypted.ciphertext) return NO_WRITE;
 
         const group = target.seedGroup;
-        const members = group ? fresh.wallets.filter((w) => w.seedGroup === group) : [target];
-        for (const m of members) {
-          if (isVaultRecordV2(m.vault) || m.vault.ciphertext !== v1.ciphertext || m.vault.iv !== v1.iv) {
+        const named = group ? fresh.wallets.filter((w) => w.seedGroup === group) : [target];
+        const members: WalletEntry[] = [];
+        for (const m of named) {
+          if (isVaultRecordV2(m.vault)) continue;
+          if (m.vault.ciphertext !== v1.ciphertext || m.vault.iv !== v1.iv) {
+            // One this password does not open is another import of the phrase,
+            // and keeps its own. One it does open refuses the whole move.
+            const other = await unlockVault(m.vault, target.passwordless ? NO_PASSWORD : password).catch(() => null);
+            if (!other) continue;
+            other.fill(0);
             return NO_WRITE;
           }
+          members.push(m);
         }
 
         // 1 + 2 + 3, and the guard on the key, against the store this write
@@ -2987,7 +2997,7 @@ export class LiveWalletService implements WalletEngine {
         kept.push(next.id);
         continue;
       }
-      const ok = await this.migrateEntryToAppKey(store, next, secret);
+      const ok = await this.migrateEntryToAppKey(store, next, secret, NO_PASSWORD);
       (ok ? migrated : kept).push(next.id);
     }
   }
@@ -3143,7 +3153,7 @@ export class LiveWalletService implements WalletEngine {
     // unlock has already succeeded and already been persisted, so nothing below
     // can fail it. A wallet that does not migrate is simply still a v1 wallet.
     if (wasV1 && this.masterKey && opts?.migrate !== false) {
-      await this.migrateEntryToAppKey(store, entry, secret);
+      await this.migrateEntryToAppKey(store, entry, secret, password);
     }
     // Both writes above re-read the store, and loadStore() points the service at
     // whatever entry that store calls active. Re-assert THIS entry: the secret in
@@ -3213,13 +3223,12 @@ export class LiveWalletService implements WalletEngine {
         // refused, forever, while the transitional prompt kept promising the wallet
         // would move. So exactly ONE new record is computed and assigned to all of
         // them, which restores the invariant instead of testing around it.
+        // The group names a PHRASE, and one phrase can be imported twice under two
+        // passwords. This copy's records are the ones this password opens. A v2
+        // one, or one it does not open, is left as it is.
         const group = entry.seedGroup;
-        const members = group ? store.wallets.filter((w) => w.seedGroup === group) : [entry];
-        for (const member of members) {
-          // A group with a v2 member is not one this password can move; refusing
-          // the whole group is what keeps every member openable.
-          if (isVaultRecordV2(member.vault)) return NO_WRITE;
-        }
+        const named = group ? store.wallets.filter((w) => w.seedGroup === group) : [entry];
+        const members: WalletEntry[] = [];
         const canonical = entry.vault as VaultRecord;
         const secret = await unlockVault(canonical, oldPw); // throws on a wrong password
         let rebuilt: VaultRecord;
@@ -3230,15 +3239,19 @@ export class LiveWalletService implements WalletEngine {
           // byte, or a divergent member could be silently given another wallet's
           // secret. Members that already match need no proof: identical bytes
           // under one password are the same plaintext by construction.
-          for (const member of members) {
-            const v = member.vault as VaultRecord;
-            if (v.iv === canonical.iv && v.ciphertext === canonical.ciphertext) continue;
-            const mine = await unlockVault(v, member.passwordless ? NO_PASSWORD : oldPassword);
-            try {
-              if (!bytesEqual(mine, secret)) return NO_WRITE;
-            } finally {
-              mine.fill(0);
+          for (const member of named) {
+            const v = member.vault;
+            if (isVaultRecordV2(v)) continue;
+            if (v.iv !== canonical.iv || v.ciphertext !== canonical.ciphertext) {
+              const mine = await unlockVault(v, oldPw).catch(() => null);
+              if (!mine) continue;
+              try {
+                if (!bytesEqual(mine, secret)) return NO_WRITE;
+              } finally {
+                mine.fill(0);
+              }
             }
+            members.push(member);
           }
           rebuilt = await createVault(secret, newPw);
         } finally {

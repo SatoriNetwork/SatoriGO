@@ -433,6 +433,27 @@ describe('further accounts (BIP-44) of the same words', () => {
     expect(svc.isUnlocked()).toBe(false);
   });
 
+  it('one phrase imported twice: "Change password" moves only the copy the password opens', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0, ACCOUNT1.native0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const first = svc.activeWalletId()!;
+    await svc.addUtxoAccount();
+    await svc.import(WORDS, 'other pw', 'bitcoin-mainnet');
+    await svc.addUtxoAccount();
+    const stored = async () => (await getStorage().get<{ wallets: { vault: unknown; seedGroup?: string }[] }>('liveWallets'))!.wallets;
+    const before = await stored();
+    expect(new Set(before.map((w) => w.seedGroup)).size).toBe(1);
+
+    await svc.switchWallet(first);
+    expect(await svc.changePassword('pw', 'new pw')).toBe(true);
+
+    const after = await stored();
+    expect(after[1].vault).toEqual(after[0].vault);
+    expect(after[0].vault).not.toEqual(before[0].vault);
+    expect(after.slice(2)).toEqual(before.slice(2));
+  });
+
   it('"Add account" waits for the last account to have history, of any type', async () => {
     const chain = chainClient();
     const svc = await imported(chain.client, 'bitcoin-mainnet');
