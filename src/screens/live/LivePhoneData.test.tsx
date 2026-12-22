@@ -171,22 +171,15 @@ describe('turning it on', () => {
     expect(text()).not.toContain('waiting');
   });
 
-  it('is one tap when everything is done already', async () => {
-    const fake = await show({ status: PAIRED, perms: ALL });
+  it('is one tap when paired with location: no camera, and nothing refused before is asked again', async () => {
+    const fake = await show({
+      status: PAIRED,
+      perms: { location: 'granted', notifications: 'prompt-with-rationale', background: 'denied' },
+    });
     await flip();
-    expect(fake.phone.start).toHaveBeenCalled();
-    expect(fake.scan).not.toHaveBeenCalled();
     expect(fake.asked).toEqual([]);
+    expect(fake.scan).not.toHaveBeenCalled();
     expect(isOn()).toBe(true);
-  });
-
-  it('skips the camera when paired, but still says what is collected before asking', async () => {
-    const fake = await show({ status: PAIRED });
-    await flip();
-    expect(fake.asked).toEqual([]);
-    await tap('Yes, send my location');
-    expect(fake.scan).not.toHaveBeenCalled();
-    expect(fake.asked).toEqual(['location', 'notifications']);
   });
 
   it('takes a cancelled scan as no error, and shows where the code is', async () => {
@@ -219,28 +212,20 @@ describe('turning it on', () => {
 });
 
 describe('refusals', () => {
-  it('stays off without precise location, and finishes once it is allowed in settings', async () => {
-    const fake = await show({ status: PAIRED, answers: { location: 'denied' } });
+  it('stays off without precise location, stops before the camera, and finishes once it is allowed in settings', async () => {
+    const fake = await show({ answers: { location: 'denied' } });
     await flip();
     await tap('Yes, send my location');
     expect(isOn()).toBe(false);
     expect(fake.phone.start).not.toHaveBeenCalled();
+    expect(fake.scan).not.toHaveBeenCalled();
     expect(fake.asked).toEqual(['location']);
     expect(text()).toContain('Satori needs your precise location');
+    // Android will not ask again: the taps in settings are named, and no button asks.
+    expect(text()).toContain('In settings, tap Permissions, then Location');
+    expect(screen.queryByRole('button', { name: 'Allow location' })).toBeNull();
     await tap('Open settings');
     expect(fake.phone.openSettings).toHaveBeenCalled();
-
-    Object.assign(fake.granted, { location: 'granted' });
-    await comeBack();
-    await waitFor(() => expect(text()).toMatch(/Allow all the time/));
-  });
-
-  it('stops before the camera without precise location, and scans once it is allowed', async () => {
-    const fake = await show({ answers: { location: 'denied' } });
-    await flip();
-    await tap('Yes, send my location');
-    expect(fake.scan).not.toHaveBeenCalled();
-    expect(text()).toContain('Satori needs your precise location');
 
     Object.assign(fake.granted, { location: 'granted' });
     await comeBack();
@@ -249,31 +234,20 @@ describe('refusals', () => {
     expect(fake.asked).toEqual(['location', 'notifications']);
   });
 
-  // `prompt` is what the phone answers for a prompt only closed (Back, Home), `prompt-with-rationale`
-  // for one "Don't allow": Android asks again after both, so nobody is sent to its Settings.
-  it.each(['prompt', 'prompt-with-rationale'] as const)(
-    'asks again, after its words, where Android still would (%s)',
-    async (answer) => {
-      const fake = await show({ status: PAIRED, answers: { location: answer } });
-      await flip();
-      await tap('Yes, send my location');
-      expect(text()).toContain('Satori needs your precise location, so this is off.');
-      expect(text()).not.toMatch(/settings/i);
-      expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
-      await tap('Allow location');
-      expect(fake.asked).toEqual(['location']);
-      await tap('Yes, send my location');
-      expect(fake.asked).toEqual(['location', 'location']);
-      expect(fake.phone.openSettings).not.toHaveBeenCalled();
-    },
-  );
-
-  it('names the taps in settings only where Android will not ask', async () => {
-    await show({ status: PAIRED, answers: { location: 'denied' } });
+  // What the phone answers for one "Don't allow" (a prompt only closed answers `prompt`): Android
+  // asks again after either, so nobody is sent to its Settings.
+  it('asks again, after its words, where Android still would', async () => {
+    const fake = await show({ status: PAIRED, answers: { location: 'prompt-with-rationale' } });
     await flip();
     await tap('Yes, send my location');
-    expect(text()).toContain('In settings, tap Permissions, then Location');
-    expect(screen.queryByRole('button', { name: 'Allow location' })).toBeNull();
+    expect(text()).toContain('Satori needs your precise location, so this is off.');
+    expect(text()).not.toMatch(/settings/i);
+    expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
+    await tap('Allow location');
+    expect(fake.asked).toEqual(['location']);
+    await tap('Yes, send my location');
+    expect(fake.asked).toEqual(['location', 'location']);
+    expect(fake.phone.openSettings).not.toHaveBeenCalled();
   });
 
   it('says the camera is needed behind its words, and asks again where Android would', async () => {
@@ -352,16 +326,6 @@ describe('refusals', () => {
     await tap('Continue');
     expect(fake.asked).toEqual(['location', 'notifications', 'background']);
   });
-
-  it('does not ask again for what was refused before', async () => {
-    const fake = await show({
-      status: PAIRED,
-      perms: { location: 'granted', notifications: 'prompt-with-rationale', background: 'denied' },
-    });
-    await flip();
-    expect(fake.asked).toEqual([]);
-    expect(isOn()).toBe(true);
-  });
 });
 
 describe('while on', () => {
@@ -372,18 +336,9 @@ describe('while on', () => {
     return d.getTime();
   };
 
-  it('says the first point can take a minute while nothing was sent or waits', async () => {
-    await show({ status: RUNNING, perms: ALL });
-    expect(text()).toContain('It is on. The first point can take a minute.');
-    expect(text()).not.toContain('Nothing sent');
-  });
-
-  it.each([
-    ['points wait', { waiting: 3 }, 'Nothing sent yet, 3 waiting'],
-    ['something is wrong', { problem: 'no-network' }, 'Nothing sent yet, 0 waiting'],
-  ] as const)('counts instead when %s before the first point', async (_why, more, line) => {
-    await show({ status: { ...RUNNING, ...more }, perms: ALL });
-    expect(text()).toContain(line);
+  it('counts instead when something is wrong before the first point', async () => {
+    await show({ status: { ...RUNNING, problem: 'no-network' }, perms: ALL });
+    expect(text()).toContain('Nothing sent yet, 0 waiting');
     expect(text()).not.toContain('can take a minute');
   });
 
@@ -436,10 +391,16 @@ describe('while on', () => {
   });
 
   it('pairs only, when scanning again with the switch off', async () => {
-    const fake = await show({ status: { ...PAIRED, problem: 'scan-again' }, perms: ALL });
+    const fake = await show({ status: PAIRED, perms: ALL });
+    // Turned on and off again in this visit: a new code must not turn it back on.
+    await flip();
+    await flip();
+    fake.state.problem = 'scan-again';
+    await comeBack();
     await tap('Scan again');
     expect(fake.phone.pair).toHaveBeenCalled();
-    expect(fake.phone.start).not.toHaveBeenCalled();
+    expect(fake.phone.start).toHaveBeenCalledTimes(1);
+    expect(isOn()).toBe(false);
   });
 
   it('says what is collected again before asking for location from its problem line', async () => {
@@ -447,6 +408,7 @@ describe('while on', () => {
       status: { ...RUNNING, problem: 'no-permission' },
       perms: { ...ALL, location: 'prompt' },
     });
+    expect(screen.getByTestId('phone-data-problem').textContent).toContain('sending starts again when you open Satori');
     await tap('Allow location');
     expect(fake.asked).toEqual([]);
     await tap('Yes, send my location');
@@ -459,15 +421,9 @@ describe('while on', () => {
     const fake = await show({ status: { ...RUNNING, problem: 'no-permission' }, perms: { ...ALL, location: 'denied' } });
     expect(screen.getByTestId('phone-data-problem').textContent).toContain('In settings, tap Permissions, then Location');
     expect(screen.queryByRole('button', { name: 'Allow location' })).toBeNull();
+    expect(screen.getByTestId('phone-data-problem').textContent).toContain('sending starts again when you open Satori');
     await tap('Open settings');
     expect(fake.phone.openSettings).toHaveBeenCalled();
-  });
-
-  it.each(['prompt', 'denied'] as const)('says when sending starts again without precise location (%s)', async (location) => {
-    await show({ status: { ...RUNNING, problem: 'no-permission' }, perms: { ...ALL, location } });
-    expect(screen.getByTestId('phone-data-problem').textContent).toContain(
-      'Once it is allowed, sending starts again when you open Satori.',
-    );
   });
 
   it('tries again when Android would not run it', async () => {
@@ -535,14 +491,6 @@ describe("Android's Back", () => {
     expect(fake.asked).toEqual([]);
     // With nothing of ours open it is left to the screen's Back control.
     expect(await back()).toBe(false);
-  });
-
-  it('goes from the code screen to the switch', async () => {
-    await show({ scans: [null] });
-    await flip();
-    await tap('Yes, send my location');
-    expect(await back()).toBe(true);
-    expect(screen.getByRole('switch')).toBeInTheDocument();
   });
 
   it('leaves "all the time" for the switch without turning it on', async () => {

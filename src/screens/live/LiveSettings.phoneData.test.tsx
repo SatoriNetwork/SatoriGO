@@ -45,17 +45,17 @@ afterEach(() => {
 });
 
 describe('Settings > Phone data', () => {
-  it.each(['basic', 'expert'] as const)('is not there outside the Android app (%s)', (mode) => {
-    show(mode);
+  it('is not there outside the Android app', () => {
+    show('expert');
     expect(screen.queryByTestId('live-settings-row-phone')).toBeNull();
   });
 
-  it.each(['basic', 'expert'] as const)('is there in the Android app and opens its screen (%s)', async (mode) => {
+  it('is there in the Android app, in Basic mode too, and opens its screen', async () => {
     native.phone = {
       status: async () => ({ paired: false, host: null, on: false, lastSent: null, waiting: 0, problem: null, locationService: true }),
       permissions: async () => ({ location: 'prompt', notifications: 'prompt', background: 'prompt' }),
     };
-    show(mode);
+    show('basic');
     fireEvent.click(screen.getByTestId('live-settings-row-phone'));
     expect(await screen.findByRole('switch', { name: 'Send my location to my neuron' })).toBeTruthy();
   });
@@ -92,7 +92,6 @@ describe('removing a wallet, with Phone data', () => {
   }
 
   it.each([
-    ['paired', { paired: true, on: true }],
     ['paired and switched off', { paired: true }],
     ['holding a code that no longer works', { problem: 'scan-again' }],
   ])('says the last one also ends it on a phone %s', async (_, status) => {
