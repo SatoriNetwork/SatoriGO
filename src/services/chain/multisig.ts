@@ -383,9 +383,9 @@ function readOutput(out: TxOut, group: Group, net: ChainNetwork): ProposalOutput
   let name: string;
   let amount: bigint;
   try {
-    const asset = decodeAssetScript(concatBytes(p2pkhScript(hash), script.slice(lock.length)));
-    if (asset?.transfer.kind !== 'transfer') throw new Error('unreadable');
-    ({ name, amount } = asset.transfer);
+    // Written again as a transfer, it must be these bytes: that also refuses a
+    // new asset, more of one, its owner token and a transfer with a message.
+    ({ name, amount } = decodeAssetScript(concatBytes(p2pkhScript(hash), script.slice(lock.length)))!.transfer);
     if (bytesToHex(assetScriptFor(lock, name, amount)) !== bytesToHex(script)) throw new Error('unreadable');
   } catch {
     throw new Error('unreadable');

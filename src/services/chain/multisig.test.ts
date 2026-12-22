@@ -197,9 +197,8 @@ const request = (over: Partial<SpendRequest> & Pick<SpendRequest, 'coins'>): Spe
 });
 
 /** The vectors that are payments, each with its group and coins. */
-const payments = vectors
-  .filter((v) => v.send)
-  .map((v) => {
+const payments = () =>
+  vectors.filter((v) => v.send).map((v) => {
     const net = NET[v.chain];
     const record = { ...recordFor(v.threshold, v.magic.pubkeys, net), p2shAddress: v.magic.p2shAddress };
     const read = readGroupRecord(record, v.magic.pubkeys, net);
@@ -231,8 +230,8 @@ const payments = vectors
 
 describe('a payment, built as Magic builds it', () => {
   it("is Magic's transaction byte for byte, under Magic's id", () => {
-    expect(payments).toHaveLength(8);
-    for (const p of payments) {
+    expect(payments()).toHaveLength(8);
+    for (const p of payments()) {
       const record = proposeSpend(p.spend);
       expect(record.partialTxHex, p.name).toBe(p.magic.partialTxHex);
       expect(record.id, p.name).toBe(p.magic.id);
@@ -410,6 +409,13 @@ describe('what a person is shown (rules 2 and 3)', () => {
     expect(() => reviewProposal(trio, none, previous, EVRMORE_TESTNET)).toThrow('input-verify-failed');
   });
 
+  it('takes no asset input that has coin on it too', () => {
+    const outputs = [{ ...assetBack('SATORI', 5n * EVR), valueSats: 1000n }];
+    const { rawHex, txid: id } = serializeSignedTx(unsignedTx([{ txid: 'ab'.repeat(32), vout: 0 }], outputs));
+    const spent = recordOf(spending([{ txid: id, vout: 0, valueSats: 0n }], [assetBack('SATORI', 5n * EVR)]));
+    expect(() => reviewProposal(trio, spent, new Map([[id, rawHex]]), EVRMORE_TESTNET)).toThrow('input-verify-failed');
+  });
+
   it('cannot sign what it cannot read', () => {
     const { coins, previous } = fund(trio, [[10n * EVR], [5n * EVR, 'SATORI']]);
     const rest = back(9_990_000_00n);
@@ -476,8 +482,15 @@ describe('what a person is shown (rules 2 and 3)', () => {
     // 0.1 EVR: far over the ceiling rate for a few hundred bytes, though under
     // the most a transaction may ever pay.
     refused([back(9_900_000_00n), asset], 'fee-too-high');
-    // Over that most.
-    refused([back(8n * EVR), asset], 'fee-too-high');
+  });
+
+  it('refuses a fee over the most any payment may pay, even at a rate that is allowed', () => {
+    // 15 of 15 inputs are large: ten of them may pay 1.6 EVR at the ceiling rate.
+    const many = makeGroup(15, pubs(15), EVRMORE_TESTNET);
+    const { coins, previous } = fund(many, new Array<[bigint]>(10).fill([1n * EVR]));
+    const change = (value: bigint) => recordOf(spending(coins, [{ valueSats: value, scriptPubKey: p2shOutputScript(many.script) }]), many);
+    expect(reviewProposal(many, change(10n * EVR - 90_000_000n), previous, EVRMORE_TESTNET).feeSats).toBe(90_000_000n);
+    expect(() => reviewProposal(many, change(10n * EVR - 120_000_000n), previous, EVRMORE_TESTNET)).toThrow('fee-too-high');
   });
 
   it("is of this group and this chain, under the id of its own bytes", () => {
@@ -498,7 +511,7 @@ describe('signing what was reviewed (rule 4)', () => {
   const mine = [0, 1, 2].map(key).find((k) => bytesToHex(secp256k1.getPublicKey(k, true)) === trio.pubkeys[0])!;
 
   it("signs as Magic does, and the review says who has", () => {
-    for (const p of payments) {
+    for (const p of payments()) {
       let review = reviewProposal(p.group, proposeSpend(p.spend), p.previous, p.net);
       for (const signer of p.signers) review = signProposal(review, review.record, signer.privateKey);
       expect(review.record.signatures, p.name).toEqual(p.magic.signatures);
@@ -543,6 +556,8 @@ describe('who has signed (rule 5)', () => {
     expect(review(both(by(2), by(0)))).toMatchObject({ signers: [a, c], enough: true });
     // The same member again, under the key written another way.
     expect(review(both(by(0), by(0, a.toUpperCase())))).toMatchObject({ signers: [a], enough: false });
+    // A key written in capitals is the same member.
+    expect(review(by(0, a.toUpperCase()))).toMatchObject({ signers: [a], record: { signatures: by(0) } });
     // Only one input.
     const half = review(both(by(0), [{ [b]: sig(0, keyAt(1)) }, {}]));
     expect(half).toMatchObject({ signers: [a], enough: false });
@@ -594,7 +609,7 @@ describe('who has signed (rule 5)', () => {
   });
 
   it("finishes into Magic's final transaction, with no more signatures than it takes", () => {
-    for (const p of payments) {
+    for (const p of payments()) {
       const sent = { ...proposeSpend(p.spend), signatures: p.magic.signatures };
       const got = reviewProposal(p.group, sent, p.previous, p.net);
       expect(got.enough, p.name).toBe(true);
