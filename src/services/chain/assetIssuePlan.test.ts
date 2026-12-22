@@ -30,12 +30,15 @@ async function ownAddress() {
 
 /** A wallet holding plain coins of these values (in sats). `claim` changes what
  *  the server says a coin holds, without changing what the chain holds. */
-async function walletWith(values: number[], opts: { claim?: (value: number) => number; meta?: unknown } = {}) {
+async function walletWith(
+  values: number[],
+  opts: { claim?: (value: number) => number; meta?: unknown; coinPerKb?: number } = {},
+) {
   const own = await ownAddress();
   const coinScript = bytesToHex(p2pkhScript(addressToHash160(own).hash));
   const raws = new Map<string, string>();
   const coins = coherentUtxos(
-    values.map((value, i) => ({ tx_hash: String(i + 1).repeat(64), tx_pos: 0, height: 1900000, value })),
+    values.map((value, i) => ({ tx_hash: (i + 1).toString(16).padStart(64, '0'), tx_pos: 0, height: 1900000, value })),
     raws,
     coinScript,
   ).map((c) => ({ ...c, value: opts.claim ? opts.claim(c.value) : c.value }));
@@ -47,7 +50,7 @@ async function walletWith(values: number[], opts: { claim?: (value: number) => n
     close: () => {},
     request: async (method: string, params: unknown[] = []) => {
       asked.push({ method, params });
-      if (method === ELECTRUM_METHODS.estimateFee) return 0.01 as never;
+      if (method === ELECTRUM_METHODS.estimateFee) return (opts.coinPerKb ?? 0.01) as never;
       if (method === ELECTRUM_METHODS.assetGetMeta) return (opts.meta ?? {}) as never;
       if (method === ELECTRUM_METHODS.listUnspent) return coins as never;
       if (method === ELECTRUM_METHODS.txGet) return raws.get(params[0] as string) as never;
@@ -97,6 +100,22 @@ describe('the plan for a new asset', () => {
     const short = await service.buildIssue(NEW).catch((e) => e);
     expect(short).toBeInstanceOf(NotEnoughCoinError);
     expect(short.missingSats).toBe(short.feeSats);
+  });
+
+  it('spends no more coins than the burn and the fee need, the largest first', async () => {
+    const { service, coinScript } = await walletWith([50 * EVR, 400 * EVR, 200 * EVR, 300 * EVR]);
+    const plan = await service.buildIssue(NEW);
+    // 400 and 300 pay it: the other two stay where they are.
+    expect(parseTxOutputs(plan.built.rawHex)[0]).toEqual({
+      nValue: 700n * ASSET_SATS - plan.burnSats - plan.feeSats,
+      scriptHex: coinScript,
+    });
+  });
+
+  it('builds nothing when the fee would be over what the chain allows for one transaction', async () => {
+    // Small coins at the highest rate the wallet takes from a server: 72 of them are needed, over 1 EVR of fee.
+    const { service } = await walletWith(Array.from({ length: 80 }, () => 7 * EVR), { coinPerKb: 1 });
+    await expect(service.buildIssue(NEW)).rejects.toThrow('fee-too-high');
   });
 
   it('refuses an IPFS text the chain cannot store, and never makes the asset without it', async () => {
