@@ -20,7 +20,7 @@
 // every intermediate BIP32 node is wiped before this module returns.
 
 import { HDKey } from '@scure/bip32';
-import { hash160, mnemonicToSeed, validateMnemonic } from '../keys';
+import { hash160, mnemonicToSeed, validateMnemonic, type AddressCounts } from '../keys';
 import { ZCASH_NETWORKS, encodeP2pkh, p2pkhScript, type ZcashNetwork } from './address';
 
 export type { ZcashNetwork } from './address';
@@ -59,12 +59,6 @@ export interface ZcashKeys {
   net?: ZcashNetwork;
 }
 
-/** How many addresses are watched on each chain (WalletEntry.zcashCounts). */
-export interface ZcashCounts {
-  receive: number;
-  change: number;
-}
-
 /** The BIP44 path of one transparent key. */
 export function zcashPath(change: 0 | 1, index: number, net: ZcashNetwork = 'main', account = ZCASH_ACCOUNT): string {
   return `m/44'/${ZCASH_NETWORKS[net].coinType}'/${account}'/${change}/${index}`;
@@ -86,7 +80,7 @@ function keyFromNode(node: HDKey, change: 0 | 1, index: number, net: ZcashNetwor
 
 /** Extends the watch set, in place, to `counts`. It never shrinks, and each
  *  chain holds at least its floor. */
-export function growZcashKeys(keys: ZcashKeys, counts?: ZcashCounts): void {
+export function growZcashKeys(keys: ZcashKeys, counts?: AddressCounts): void {
   const { account, net = 'main' } = keys;
   if (!account) throw new Error('zcash: these keys cannot derive more addresses');
   const chain = (change: 0 | 1, count: number): ZcashKey[] => {
@@ -124,7 +118,7 @@ export function zcashAddressAt(keys: ZcashKeys, change: 0 | 1, index: number): s
  * ZIP-320 vectors use a 32-byte one). The seed is not modified or zeroed; its
  * owner does that.
  */
-export function zcashKeysFromSeed(seed64: Uint8Array, net: ZcashNetwork = 'main', counts?: ZcashCounts): ZcashKeys {
+export function zcashKeysFromSeed(seed64: Uint8Array, net: ZcashNetwork = 'main', counts?: AddressCounts): ZcashKeys {
   if (!(seed64 instanceof Uint8Array) || seed64.length < 16 || seed64.length > 64) {
     throw new Error('zcash: seed must be 16 to 64 bytes');
   }

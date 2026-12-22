@@ -38,6 +38,7 @@ import {
   deriveWatchedScript,
   WATCHED_PURPOSES,
   type WatchedPurpose,
+  type AddressCounts,
   addressToElectrumScripthash,
   p2pkScript,
   scriptToElectrumScripthash,
@@ -436,12 +437,6 @@ export interface AddressScanResult {
    *  answered. False means the answer is a lower bound: the hard ceiling stopped
    *  it, the connection died, or at least one address could not be read. */
   complete: boolean;
-}
-
-/** How many addresses of one type the scan found in use, by chain. */
-export interface AddressCounts {
-  receive: number;
-  change: number;
 }
 
 /** A type of address the scan looks at: the chain's own, BIP-44 legacy, or one

@@ -766,6 +766,12 @@ export function deriveAddress(
 export const WATCHED_PURPOSES = [49, 86] as const;
 export type WatchedPurpose = (typeof WATCHED_PURPOSES)[number];
 
+/** How many addresses of one type there are on each chain of an account. */
+export interface AddressCounts {
+  receive: number;
+  change: number;
+}
+
 /** BIP341/BIP86: the output key of an internal key with no script tree,
  *  lift_x(P) + taggedHash('TapTweak', P)G, x coordinate only. */
 function taprootOutputKey(publicKey: Uint8Array): Uint8Array {
