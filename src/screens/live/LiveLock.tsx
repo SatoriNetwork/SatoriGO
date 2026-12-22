@@ -507,7 +507,7 @@ export function LiveLock(_props: LiveLockProps) {
           No entrance choreography here: this screen stays calm. */}
       <ConstellationField variant="calm" />
       <div className="lock-screen">
-        {/* The wordmark is appName(): Satori in the phone app. Satori GO branding — the lock screen previously had no wordmark at
+        {/* Satori GO branding — the lock screen previously had no wordmark at
             all, just a bare red lock circle (user report: "na ekranie
             logowania nic nie ma" — nothing on the login screen). Matches the
             header brand block on LiveHome (BrandLogo "satori" slot + "Satori
