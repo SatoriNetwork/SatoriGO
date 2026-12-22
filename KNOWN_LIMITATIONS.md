@@ -554,6 +554,13 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     BLOZ was received and sent with Satori GO; mining rewards paid to a
     wallet address have not been tried. Start with small amounts.
 
+46. **Going back to 1.9.0 shows less than this version does.** Installing 1.9.0
+    over this version, or restoring a backup made here in it, loses no coin, and
+    updating shows everything again. Until then, Account 2 of a Bitcoin-family
+    phrase opens on Account 1's addresses, and coins on legacy addresses, on
+    Receive addresses past the 100th and on Zcash addresses past the first 10
+    receive and 5 change ones are not shown.
+
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
 QR-code scanning, 24 h price change, an in-wallet asset explorer,
