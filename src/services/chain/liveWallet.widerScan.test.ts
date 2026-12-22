@@ -263,6 +263,64 @@ describe('the one scan an unlock runs on a wallet from before', () => {
     expect(await svc.needsWiderScan()).toBe(true);
   });
 
+  /** A scan by itself, cut by a lock as its read `at` is answered, then unlocked again. */
+  const cutAt = async (chain: ReturnType<typeof chainClient>, svc: LiveWalletService, at: number) => {
+    chain.atRead(at, async () => svc.lock());
+    expect((await svc.discoverUsedAddresses({ byItself: true })).complete).toBe(false);
+    chain.atRead(0, async () => undefined);
+    expect(await svc.unlock('pw')).toBe(true);
+  };
+
+  it.each([
+    ['bitcoin-mainnet', BTC],
+    ['litecoin-mainnet', LTC],
+  ] as const)('%s: cut by a lock, it goes on at the next unlock past what was answered', async (network, v) => {
+    const chain = chainClient();
+    chain.use(v.native0, v.legacy1);
+    const svc = await imported(chain.client, network);
+    await svc.discoverUsedAddresses({ byItself: true });
+    const whole = [...chain.reads];
+
+    setStorageForTests(new MemoryStorageAdapter());
+    chain.reads.length = 0;
+    const again = await imported(chain.client, network);
+    await cutAt(chain, again, 50); // past both used addresses
+    expect(chain.reads).toHaveLength(50);
+    expect(await again.needsWiderScan()).toBe(true);
+    expect((await again.discoverUsedAddresses({ byItself: true })).complete).toBe(true);
+
+    // Each address asked once over the two, and what the first found is counted.
+    expect(chain.reads).toEqual(whole);
+    const entry = await storedEntry();
+    expect(entry).toMatchObject({ legacy: { receive: 2, change: 0 }, widerScanned: true });
+    expect(entry).not.toHaveProperty('widerScanRead');
+  });
+
+  it('a read that failed is not taken as answered: the next unlock asks it again', async () => {
+    const chain = chainClient();
+    chain.use(BTC.legacy0); // the 41st read of a wallet otherwise empty
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    await svc.discoverUsedAddresses({ byItself: true, onProgress: ({ scanned }) => chain.setDown(scanned === 40) });
+    expect((await storedEntry()).legacy).toBeUndefined();
+
+    await svc.discoverUsedAddresses({ byItself: true });
+    expect(await storedEntry()).toMatchObject({ legacy: { receive: 1, change: 0 }, widerScanned: true });
+  });
+
+  it('a scan the person asks for reads every address again, one noted empty among them', async () => {
+    const chain = chainClient();
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    await cutAt(chain, svc, 50);
+    chain.use(BTC.legacy0); // a coin since, on an address the cut scan found empty
+    chain.reads.length = 0;
+
+    await svc.discoverUsedAddresses();
+
+    expect(chain.reads[40]).toBe(shOf(BTC.legacy0));
+    expect(await storedEntry()).toMatchObject({ legacy: { receive: 1, change: 0 } });
+    expect(await storedEntry()).not.toHaveProperty('widerScanRead');
+  });
+
   it('is not owed by new words, nor by a chain with nothing added', async () => {
     const made = new LiveWalletService(chainClient().client);
     await made.create('pw', { network: 'bitcoin-mainnet' });
@@ -274,9 +332,13 @@ describe('the one scan an unlock runs on a wallet from before', () => {
     const chain = chainClient();
     const evr = await imported(chain.client, 'mainnet');
     expect(await evr.needsWiderScan()).toBe(false);
-    await evr.discoverUsedAddresses();
+    await evr.discoverUsedAddresses({ byItself: true });
     expect(chain.reads.length).toBe(40);
+    // A chain that may scan at every unlock keeps no answer: it asks all again.
+    await evr.discoverUsedAddresses({ byItself: true });
+    expect(chain.reads.length).toBe(80);
     expect((await storedEntry()).widerScanned).toBeUndefined();
+    expect(await storedEntry()).not.toHaveProperty('widerScanRead');
   });
 });
 

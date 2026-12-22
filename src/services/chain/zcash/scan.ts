@@ -68,8 +68,8 @@ async function hasHistory(rpc: ZcashRpc, address: string, tip: number): Promise<
  * `max` is looked at. `endedOnGapLimit` is true only when `gap` empty addresses
  * were seen above it; a walk that stopped at `max` first has a lower bound.
  * `failed` means a call did not answer, or `stopped` ended the walk, and `used`
- * is then a lower bound too. The history of an address in `known` to be empty is
- * not asked again, and `onEmpty` is told each one that was read and is.
+ * is then a lower bound too. The history of an address `known` answers for (true
+ * = it has some) is not asked again, and `answered` is told each one that was read.
  */
 export async function zcashHighestUsed(
   rpc: ZcashRpc,
@@ -78,8 +78,8 @@ export async function zcashHighestUsed(
     gap: number;
     max: number;
     onAddress?: () => void;
-    known?: ReadonlySet<number>;
-    onEmpty?: (index: number) => Promise<unknown>;
+    known?: (index: number) => boolean | undefined;
+    answered?: (index: number, used: boolean) => Promise<unknown>;
     stopped?: () => boolean;
   },
 ): Promise<{ used: number; failed: boolean; endedOnGapLimit: boolean }> {
@@ -99,12 +99,15 @@ export async function zcashHighestUsed(
           used = seen + i;
           break;
         }
-        if (opts.known?.has(seen + i)) continue;
-        if (await hasHistory(rpc, batch[i], tip)) {
+        let has = opts.known?.(seen + i);
+        if (has === undefined) {
+          has = await hasHistory(rpc, batch[i], tip);
+          await opts.answered?.(seen + i, has);
+        }
+        if (has) {
           used = seen + i;
           break;
         }
-        await opts.onEmpty?.(seen + i);
       }
       seen = end;
     }

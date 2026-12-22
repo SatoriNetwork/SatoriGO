@@ -310,11 +310,11 @@ describe('LiveWalletService: Zcash', () => {
     await svc.unlock(PW);
     expect(await svc.needsWiderScan()).toBe(true);
     const rest = gateway([]);
-    expect((await svc.discoverUsedAddresses({ zcash: rest.rpc })).complete).toBe(true);
+    expect((await svc.discoverUsedAddresses({ zcash: rest.rpc, byItself: true })).complete).toBe(true);
     expect(rest.calls.filter((c) => c === 'txs')).toHaveLength((20 - 8) * 17);
     expect(await svc.needsWiderScan()).toBe(false);
     // Once it has finished, what it kept to go on from is gone.
-    expect(JSON.stringify(await getStorage().get('liveWallets'))).not.toContain('widerScanEmpty');
+    expect(JSON.stringify(await getStorage().get('liveWallets'))).not.toContain('widerScanRead');
   });
 
   it('a used wallet cut in its change chain goes on there, each chain past its own empty addresses', async () => {
@@ -330,7 +330,7 @@ describe('LiveWalletService: Zcash', () => {
 
     await svc.unlock(PW);
     const rest = gateway([ZEC_ADDRESS]);
-    expect((await svc.discoverUsedAddresses({ zcash: rest.rpc })).complete).toBe(true);
+    expect((await svc.discoverUsedAddresses({ zcash: rest.rpc, byItself: true })).complete).toBe(true);
     expect(rest.calls.filter((c) => c === 'txs')).toHaveLength(15 * 17); // /1/0../1/14 alone
   });
 
@@ -352,7 +352,7 @@ describe('LiveWalletService: Zcash', () => {
     expect(await svc.needsWiderScan()).toBe(false);
     answer();
     expect((await late).complete).toBe(true);
-    expect(JSON.stringify(await getStorage().get('liveWallets'))).not.toContain('widerScanEmpty');
+    expect(JSON.stringify(await getStorage().get('liveWallets'))).not.toContain('widerScanRead');
   });
 });
 

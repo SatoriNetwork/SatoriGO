@@ -163,6 +163,12 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     wrapped segwit (BIP49) and taproot (BIP86) ones: this wallet cannot sign for
     them, so their coins are in no balance and no send, and Home says how much
     is there.
+    On a wallet from before, that scan runs by itself at unlock until every read
+    has answered: an unused wallet asks about 100 on Bitcoin and 60 on Litecoin,
+    one after another, which took one to two minutes when measured. A lock or a
+    closed popup keeps what was answered and the next unlock asks the rest; an
+    address answered empty is not asked again by that scan, only by the one
+    Settings runs.
     When an account has history, the scan also asks about the next one
     (`.../1'/...`), up to 20: each with history becomes a wallet of its own,
     "Account 2" and on, under the same heading in the wallet switcher, where
@@ -450,7 +456,7 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     340 history reads, because the gateway answers history one address and 200,000
     blocks at a time. It asks eight a second, under the gateway's limit, so it
     takes about a minute; cut short by a lock or a closed popup, it goes on at the
-    next unlock past the addresses already found empty. Activity still lists only
+    next unlock past what was already answered. Activity still lists only
     /0/0 and addresses that hold, or have held while watched, a coin. Reads and sends go through the Satori GO
     gateway to public lightwalletd servers, which therefore see the wallet's addresses. There are
     no desktop notifications for incoming Zcash.

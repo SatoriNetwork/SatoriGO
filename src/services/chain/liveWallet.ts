@@ -285,9 +285,10 @@ export interface WalletEntry {
   /** The scan has had every answer on the addresses it added for Bitcoin,
    *  Litecoin and Zcash, so no unlock runs it by itself again (needsWiderScan). */
   widerScanned?: true;
-  /** Zcash: the addresses, by index, that a wider scan not yet finished has read
-   *  and found empty, so the next unlock goes on from there. Absent once it has. */
-  widerScanEmpty?: { receive: number[]; change: number[] };
+  /** What a wider scan not yet finished has had answered, true for an address
+   *  with history, by `<account>/<type>/<change>` and then index, so the next
+   *  unlock asks only for the rest. Absent once it has. */
+  widerScanRead?: Record<string, Record<number, boolean>>;
   /** UTXO seed entries only: the BIP-44 account this entry is, the third level
    *  of every path it derives. Absent = 0. */
   account?: number;
@@ -5308,6 +5309,9 @@ export class LiveWalletService implements WalletEngine {
     // Of the scanned account's own receive chain, for the progress report.
     let receiveHighest = -1;
     const none: ChainScan = { highestUsedIndex: -1, endedOnGapLimit: false };
+    // Only a chain with the wider scan keeps answers: one whose reward key moves
+    // scans at every unlock and asks all again.
+    const notes = net.legacyBip44 ? this.widerScanNotes(entry, opts?.byItself) : null;
 
     // One BIP44 chain, walked from index 0 under the gap rule. `change` is the
     // chain: 0 = receive (external), 1 = change (internal).
@@ -5328,14 +5332,17 @@ export class LiveWalletService implements WalletEngine {
         else changeScanned++;
 
         // true = has history, false = provably empty, null = could not be read.
-        let used: boolean | null;
-        try {
-          used = await this.hasHistory(account, change, index, type);
-          consecutiveFailures = 0;
-        } catch {
-          used = null;
-          failedReads++;
-          consecutiveFailures++;
+        const chain = `${account}/${type}/${change}`;
+        let used: boolean | null = notes?.known(chain, index) ?? null;
+        if (used === null) {
+          try {
+            used = await this.hasHistory(account, change, index, type);
+            consecutiveFailures = 0;
+          } catch {
+            failedReads++;
+            consecutiveFailures++;
+          }
+          if (used !== null) await notes?.keep(chain, index, used);
         }
 
         if (used === true) {
@@ -5489,6 +5496,7 @@ export class LiveWalletService implements WalletEngine {
       const answered = !!net.legacyBip44 && lookForAccounts && !stopped && failedReads === 0;
       if (answered && !freshEntry.widerScanned) {
         freshEntry.widerScanned = true;
+        delete freshEntry.widerScanRead;
         wrote = true;
       }
       if (others.length > 0) {
@@ -5533,6 +5541,25 @@ export class LiveWalletService implements WalletEngine {
     };
   }
 
+  /** The answers an unfinished wider scan keeps on its entry (widerScanRead).
+   *  `keep` writes one. `known` gives them back only to a scan that runs by
+   *  itself: one the person asks for reads every address. */
+  private widerScanNotes(entry: WalletEntry, byItself: boolean | undefined) {
+    return {
+      known: (chain: string, index: number): boolean | undefined =>
+        byItself ? entry.widerScanRead?.[chain]?.[index] : undefined,
+      keep: (chain: string, index: number, used: boolean) =>
+        this.updateStore((fresh) => {
+          const target = fresh.wallets.find((w) => w.id === entry.id);
+          // Finished meanwhile by another window: there is nothing to go on to.
+          if (!target || target.widerScanned) return NO_WRITE;
+          const answers = { ...target.widerScanRead?.[chain], [index]: used };
+          target.widerScanRead = { ...target.widerScanRead, [chain]: answers };
+          return true as const;
+        }),
+    };
+  }
+
   /** discoverUsedAddresses for the open Zcash wallet: each chain of its account
    *  under the gap rule, the change chain only if the receive chain was used. The
    *  session's keys grow with the watch list, so what is found can be spent. */
@@ -5547,8 +5574,9 @@ export class LiveWalletService implements WalletEngine {
       change: keys.watch.filter((k) => k.change === 1).length,
     };
     let scanned = 0;
+    const notes = this.widerScanNotes(entry, opts?.byItself);
     const walk = (change: 0 | 1) => {
-      const chain = change === 0 ? 'receive' : 'change';
+      const chain = `0/native/${change}`;
       return zcashHighestUsed(rpc, (index) => zcashAddressAt(keys, change, index), {
         gap: GAP_LIMIT,
         max: MAX_RECEIVE_ADDRESSES,
@@ -5558,16 +5586,8 @@ export class LiveWalletService implements WalletEngine {
         },
         // A lock or a switch mid-scan: the next unlock goes on with it.
         stopped: () => this.zcashKeys !== keys,
-        known: new Set(entry.widerScanEmpty?.[chain]),
-        onEmpty: (index) =>
-          this.updateStore((fresh) => {
-            const target = fresh.wallets.find((w) => w.id === entry.id);
-            if (!target) return NO_WRITE;
-            const empty = target.widerScanEmpty ?? { receive: [], change: [] };
-            if (empty[chain].includes(index)) return NO_WRITE;
-            target.widerScanEmpty = { ...empty, [chain]: [...empty[chain], index] };
-            return true as const;
-          }),
+        known: (index) => notes.known(chain, index),
+        answered: (index, used) => notes.keep(chain, index, used),
       });
     };
     const receive = await walk(0);
@@ -5593,9 +5613,9 @@ export class LiveWalletService implements WalletEngine {
           target.zcashCounts = after;
           wrote = true;
         }
-        if (!failed && (!target.widerScanned || target.widerScanEmpty)) {
+        if (!failed && !target.widerScanned) {
           target.widerScanned = true;
-          delete target.widerScanEmpty;
+          delete target.widerScanRead;
           wrote = true;
         }
         return wrote ? (true as const) : NO_WRITE;

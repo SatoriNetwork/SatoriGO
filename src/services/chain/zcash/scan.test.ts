@@ -69,19 +69,20 @@ describe('zcashHighestUsed', () => {
     expect(await walk(gateway({ coins: [5], fail: 1000 }).rpc)).toEqual({ used: -1, failed: true, endedOnGapLimit: false });
   });
 
-  it('tells each address it found empty, and reads none it is told is', async () => {
-    const found: number[] = [];
+  it('tells what each history read answered, and reads none it is told', async () => {
+    const answered = new Map<number, boolean>();
     const first = gateway({ history: [3] });
-    await zcashHighestUsed(first.rpc, addressAt, { gap: 20, max: 500, onEmpty: async (i) => void found.push(i) });
-    expect(found).toHaveLength(16 + 4); // 4..19 from the top, then 20..23 past the find
+    await zcashHighestUsed(first.rpc, addressAt, { gap: 20, max: 500, answered: async (i, used) => void answered.set(i, used) });
+    expect(answered.size).toBe(16 + 1 + 4); // 4..19 from the top, 3 itself, then 20..23 past the find
+    expect([...answered].filter(([, used]) => used).map(([i]) => i)).toEqual([3]);
     const second = gateway({ history: [3] });
-    const known = new Set(found);
-    expect((await zcashHighestUsed(second.rpc, addressAt, { gap: 20, max: 500, known })).used).toBe(3);
-    expect(second.calls.some((c) => c.op === 'txs' && found.map(addressAt).includes(c.address!))).toBe(false);
+    const res = await zcashHighestUsed(second.rpc, addressAt, { gap: 20, max: 500, known: (i) => answered.get(i) });
+    expect(res.used).toBe(3);
+    expect(second.calls.filter((c) => c.op === 'txs' && [...answered.keys()].map(addressAt).includes(c.address!))).toEqual([]);
   });
 
   it('finds a coin that came to an address it was told is empty', async () => {
-    const known = new Set([0, 1, 2, 3, 4, 5]);
+    const known = (i: number) => (i <= 5 ? false : undefined);
     expect((await zcashHighestUsed(gateway({ coins: [5] }).rpc, addressAt, { gap: 20, max: 500, known })).used).toBe(5);
   });
 
