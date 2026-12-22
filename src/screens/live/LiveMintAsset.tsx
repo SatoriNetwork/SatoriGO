@@ -90,6 +90,8 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
 
   const [name, setName] = useState('');
   const [nameState, setNameState] = useState<NameState>('unchecked');
+  // Counted up to ask for the same name once more.
+  const [nameAsks, setNameAsks] = useState(0);
   const [amountText, setAmountText] = useState('');
   const [units, setUnits] = useState(0);
   const [reissuable, setReissuable] = useState(true);
@@ -132,7 +134,7 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
       stale = true;
       clearTimeout(timer);
     };
-  }, [name, nameProblem]);
+  }, [name, nameProblem, nameAsks]);
 
   const typeName = (text: string) => {
     const typed = text.toUpperCase().trim();
@@ -142,8 +144,13 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
     setFormError('');
   };
 
-  const ready =
-    name !== '' && nameProblem === null && nameState === 'free' && amount !== null && 'sats' in amount && ipfsProblem === null;
+  const checkNameAgain = () => {
+    setNameState('checking');
+    setNameAsks(nameAsks + 1);
+  };
+
+  // 'free' is only ever the answer for the name now in the field, and only a name the chain allows is asked for.
+  const ready = nameState === 'free' && amount !== null && 'sats' in amount && ipfsProblem === null;
 
   const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -454,8 +461,18 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
                 error={nameError}
                 hint={nameHint}
                 suffixEl={
-                  nameState === 'free' && nameError === undefined && name !== '' ? (
+                  nameState === 'free' ? (
                     <CheckCircle size={16} style={{ color: 'var(--success)', flexShrink: 0 }} />
+                  ) : nameState === 'unchecked' && name !== '' ? (
+                    <button
+                      type="button"
+                      className="chip neutral"
+                      style={{ cursor: 'pointer', flexShrink: 0 }}
+                      onClick={checkNameAgain}
+                      data-testid="live-mint-name-again"
+                    >
+                      Check again
+                    </button>
                   ) : undefined
                 }
               />

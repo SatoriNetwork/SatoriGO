@@ -181,6 +181,19 @@ describe('as a name is typed', () => {
     expect(reviewButton().disabled).toBe(true);
   });
 
+  it('asks again, at a tap, for a name that could not be checked', async () => {
+    onChain.mockRejectedValueOnce(new Error('offline'));
+    openForm();
+    type('live-mint-amount', '10');
+    type('live-mint-name', 'NEWTHING');
+    await screen.findByText('The name could not be checked. Check your connection.');
+    fireEvent.click(screen.getByTestId('live-mint-name-again'));
+    await screen.findByText('This name is free');
+    expect(onChain.mock.calls).toEqual([['NEWTHING'], ['NEWTHING']]);
+    expect(reviewButton().disabled).toBe(false);
+    expect(screen.queryByTestId('live-mint-name-again')).toBeNull();
+  });
+
   it('says what is wrong with an amount', async () => {
     openForm();
     type('live-mint-name', 'NEWTHING');
