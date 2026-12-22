@@ -124,14 +124,15 @@ export function groupWallets<T extends GroupableWallet>(wallets: T[]): WalletGro
   const order = new Map<T, number>();
 
   // A UTXO wallet alone on its chain stays a plain row.
-  const utxo = new Map<string, number>();
+  const utxoAccounts = new Map<string, number>();
   for (const w of wallets) {
-    if (isUtxoSeedAccount(w)) utxo.set(groupKeyOf(w), (utxo.get(groupKeyOf(w)) ?? 0) + 1);
+    if (isUtxoSeedAccount(w)) utxoAccounts.set(groupKeyOf(w), (utxoAccounts.get(groupKeyOf(w)) ?? 0) + 1);
   }
 
   wallets.forEach((w, i) => {
     order.set(w, i);
-    if (!isEvmSeedAccount(w) && !(isUtxoSeedAccount(w) && utxo.get(groupKeyOf(w))! > 1)) {
+    const grouped = isEvmSeedAccount(w) || (isUtxoSeedAccount(w) && utxoAccounts.get(groupKeyOf(w))! > 1);
+    if (!grouped) {
       nodes.push({ kind: 'single', wallet: w });
       return;
     }

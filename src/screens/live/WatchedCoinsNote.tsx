@@ -10,9 +10,7 @@
 import { useEffect, useState } from 'react';
 import { liveService, useLiveStore } from '../../store/liveStore';
 import { formatListAmount } from '../../services/chain/amounts';
-
-/** After a failed read: try again after these waits, then stop. */
-const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
+import { RETRY_DELAYS_MS } from './ImmatureRewardsNote';
 
 /** The sentence itself, kept pure so it can be tested without a wallet. */
 export function watchedCoinsText(sats: bigint, ticker: string, scale: number, hide: boolean): string {

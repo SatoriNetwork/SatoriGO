@@ -18,7 +18,7 @@ import { formatListAmount } from '../../services/chain/amounts';
 /** While something is waiting, look again this often: a block is a minute. */
 const RECHECK_MS = 60_000;
 /** After a failed read: try again after these waits, then stop. */
-const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
+export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
 
 /** "about 37 min", "about 1 h 35 min". Null when the block time is unknown. */
 export function aboutDuration(blocks: number, blockSeconds: number | null): string | null {
