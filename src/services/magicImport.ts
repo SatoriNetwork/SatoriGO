@@ -178,7 +178,7 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
 }
 
 /** What each wallet came to: made and checked, found made already by an earlier run, or not moved. */
-export type MagicResult = { status: 'moved' | 'already' } | { status: 'not-moved'; reason: string };
+export type MagicResult = 'moved' | 'already' | 'not-moved';
 
 /** The part of the wallet service this needs. */
 export type MagicTarget = Pick<LiveWalletService, 'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet'>;
@@ -188,32 +188,28 @@ const familyOf = (kind: MagicItemKind) => (isEvm(kind) ? 'evm' : 'utxo');
 const holds = (w: WalletSummary, item: MagicItem) => item.address !== null && w.family === familyOf(item.kind) && sameAddress(w.address, item.address);
 
 async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> {
-  if (item.address === null) return { status: 'not-moved', reason: 'its key could not be read' };
-  if (item.recorded && !sameAddress(item.recorded, item.address)) return { status: 'not-moved', reason: "its address is not the one Magic recorded" };
+  // Not moved: a key that could not be read, or one whose address is not the one Magic recorded.
+  if (item.address === null || (item.recorded && !sameAddress(item.recorded, item.address))) return 'not-moved';
   const before = await svc.listWallets();
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
-  if (before.some((w) => holds(w, item))) return { status: 'already' };
+  if (before.some((w) => holds(w, item))) return 'already';
   const known = new Set(before.map((w) => w.id));
-  const undo = async () => {
-    for (const w of await svc.listWallets()) if (!known.has(w.id)) await svc.removeWallet(w.id);
-  };
-  let problem: string | null = null;
   try {
     const family = isEvm(item.kind) ? { family: 'evm' as const } : undefined;
     if (item.kind === 'words' || item.kind === 'daily-words') await svc.import(item.secret, '', 'mainnet', item.name, '', family);
     else await svc.importPrivateKey(item.secret, '', 'mainnet', item.name, family);
     const made = (await svc.listWallets()).filter((w) => !known.has(w.id));
-    if (made.length !== 1 || !holds(made[0], item)) problem = 'the wallet made from it showed another address';
+    if (made.length === 1 && holds(made[0], item)) return 'moved';
   } catch {
-    problem = 'it could not be saved';
+    // It could not be saved.
   }
-  if (problem === null) return { status: 'moved' };
+  // What was made showed another address, or nothing was: take it away again.
   try {
-    await undo();
+    for (const w of await svc.listWallets()) if (!known.has(w.id)) await svc.removeWallet(w.id);
   } catch {
     // The wallet stays; it is reported as not moved all the same.
   }
-  return { status: 'not-moved', reason: problem };
+  return 'not-moved';
 }
 
 /** Moves each item in turn, telling [onResult] as each is done, then makes the first wallet moved the active one. */
@@ -223,7 +219,7 @@ export async function runMagicImport(svc: MagicTarget, items: MagicItem[], onRes
     results[item.key] = await moveOne(svc, item);
     onResult(item.key, results[item.key]);
   }
-  const first = items.find((item) => results[item.key].status !== 'not-moved');
+  const first = items.find((item) => results[item.key] !== 'not-moved');
   if (first) {
     const wallets = await svc.listWallets();
     const wallet = wallets.find((w) => holds(w, first));

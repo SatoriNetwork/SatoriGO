@@ -23,17 +23,16 @@ const wallets = (n: number) => `${n} ${n === 1 ? 'wallet' : 'wallets'}`;
 
 function summary(items: MagicItem[], results: Record<string, MagicResult>): string {
   const n = items.length;
-  const checked = items.filter((i) => results[i.key] && results[i.key].status !== 'not-moved').length;
+  const checked = items.filter((i) => results[i.key] && results[i.key] !== 'not-moved').length;
   if (checked < n) return `${checked} of ${n} checked.`;
   return n === 1 ? "Checked. Magic's copy stays on your phone." : `All ${n} checked. Magic's copies stay on your phone.`;
 }
 
 export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKeys; onDone: () => void; service?: MagicTarget }) {
   const [view, setView] = useState<View>({ kind: 'reading' });
-  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
-  /** The attempt already under way: two runs at once would make every wallet twice. */
-  const started = useRef(-1);
+  /** The first run is under way: two at once would make every wallet twice. */
+  const started = useRef(false);
 
   /** Over for good: never offered again. A marker that cannot be written only means being asked again. */
   const finish = async () => {
@@ -61,12 +60,12 @@ export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKe
   };
 
   useEffect(() => {
-    if (started.current === attempt) return;
-    started.current = attempt;
+    if (started.current) return;
+    started.current = true;
     void move();
-    // One run an attempt: `move` is new each render and must not start another.
+    // Once: `move` is new each render and must not start another.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
+  }, []);
 
   if (view.kind === 'reading') {
     return (
@@ -108,7 +107,7 @@ export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKe
                         {item.address}
                       </div>
                     )}
-                    {result?.status === 'not-moved' ? (
+                    {result === 'not-moved' ? (
                       <div className="banner warning" style={{ marginTop: 6 }}>
                         Not moved. Your words are safe, enter them by hand.
                       </div>
@@ -155,7 +154,7 @@ export function LiveMagicImport({ keys, onDone, service }: { keys: NativeMagicKe
                 style={{ marginTop: 14 }}
                 onClick={() => {
                   setView({ kind: 'reading' });
-                  setAttempt((a) => a + 1);
+                  void move();
                 }}
               >
                 Try again

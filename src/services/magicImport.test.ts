@@ -165,9 +165,9 @@ describe('moving them', () => {
   it('makes each wallet with no password, checks it, and opens the first', async () => {
     const { svc, wallets } = fakeService();
     const seen: string[] = [];
-    const results = await runMagicImport(svc, planMagicImport(held).items, (key, r) => seen.push(`${key} ${r.status}`));
+    const results = await runMagicImport(svc, planMagicImport(held).items, (key, r) => seen.push(`${key} ${r}`));
     expect(seen).toEqual(['words-0 moved', 'words-1 moved', 'wif-0 moved', 'daily-key moved']);
-    expect(Object.values(results).every((r) => r.status === 'moved')).toBe(true);
+    expect(Object.values(results).every((r) => r === 'moved')).toBe(true);
     expect(wallets.map((w) => [w.name, w.family])).toEqual([
       ['Wallet 1', 'utxo'],
       ['Wallet 2', 'utxo'],
@@ -184,17 +184,17 @@ describe('moving them', () => {
     const { items } = planMagicImport(held);
     await runMagicImport(svc, items.slice(0, 2));
     const results = await runMagicImport(svc, items);
-    expect(items.map((i) => results[i.key].status)).toEqual(['already', 'already', 'moved', 'moved']);
+    expect(items.map((i) => results[i.key])).toEqual(['already', 'already', 'moved', 'moved']);
     expect(wallets).toHaveLength(4);
   });
 
   it('removes the copy that shows another address, or that failed, and moves the rest', async () => {
     const { svc, wallets } = fakeService({ wrongAddressFor: SWEEP, throwFor: WIF });
     const results = await runMagicImport(svc, planMagicImport(held).items);
-    expect(results['words-0']).toEqual({ status: 'not-moved', reason: 'the wallet made from it showed another address' });
-    expect(results['wif-0']).toEqual({ status: 'not-moved', reason: 'it could not be saved' });
-    expect(results['words-1'].status).toBe('moved');
-    expect(results['daily-key'].status).toBe('moved');
+    expect(results['words-0']).toBe('not-moved');
+    expect(results['wif-0']).toBe('not-moved');
+    expect(results['words-1']).toBe('moved');
+    expect(results['daily-key']).toBe('moved');
     expect(wallets.map((w) => w.name)).toEqual(['Wallet 2', 'Satori Daily']);
     expect(wallets.find((w) => w.active)?.name).toBe('Wallet 2');
   });
@@ -206,7 +206,7 @@ describe('moving them', () => {
       { key: 'b', kind: 'daily-key', name: 'B', secret: KEY_ONE, address: KEY_ONE_EVM, recorded: ABANDON_EVM },
     ];
     const results = await runMagicImport(svc, items);
-    expect([results.a.status, results.b.status]).toEqual(['not-moved', 'not-moved']);
+    expect([results.a, results.b]).toEqual(['not-moved', 'not-moved']);
     expect(svc.import).not.toHaveBeenCalled();
     expect(svc.importPrivateKey).not.toHaveBeenCalled();
     expect(svc.switchWallet).not.toHaveBeenCalled();
@@ -226,7 +226,7 @@ describe('moving them into the real wallet service', () => {
       'daily.evmPrivateKey': KEY_ONE,
     });
     const results = await runMagicImport(svc, items);
-    expect(items.map((i) => results[i.key])).toEqual(items.map(() => ({ status: 'moved' })));
+    expect(items.map((i) => results[i.key])).toEqual(items.map(() => 'moved'));
     const wallets = await svc.listWallets();
     expect(wallets.map((w) => w.address)).toEqual(items.map((i) => i.address));
     expect(wallets.map((w) => w.passwordless)).toEqual(items.map(() => true));
@@ -234,6 +234,6 @@ describe('moving them into the real wallet service', () => {
     // What LiveApp's start reads: wallets with no password get GO's usual demand to set one.
     expect(await svc.appPasswordRequired()).toBe(true);
     const again = await runMagicImport(new LiveWalletService(client), items);
-    expect(items.map((i) => again[i.key].status)).toEqual(items.map(() => 'already'));
+    expect(items.map((i) => again[i.key])).toEqual(items.map(() => 'already'));
   });
 });
