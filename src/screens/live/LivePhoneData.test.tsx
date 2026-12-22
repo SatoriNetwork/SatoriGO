@@ -558,3 +558,13 @@ describe("Android's Back", () => {
     expect(isOn()).toBe(false);
   });
 });
+
+// The address comes from the code that was scanned. Cut off at the screen's edge, a long one
+// that only begins like Satori's own would read as it.
+describe('the address it sends through', () => {
+  it('wraps whole, however long', async () => {
+    const host = `ingest.satorinet.io.${'a'.repeat(60)}.example`;
+    await show({ status: { paired: true, host } });
+    expect(screen.getByText(`Sends through ${host}`).style.wordBreak).toBe('break-all');
+  });
+});

@@ -392,7 +392,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
       {isSetUp(status) && (
         <div style={{ marginTop: 22 }}>
           {status.host && (
-            <p className="text-faint" style={{ fontSize: 11, margin: 0 }}>
+            <p className="text-faint" style={{ fontSize: 11, margin: 0, wordBreak: 'break-all' }}>
               Sends through {status.host}
             </p>
           )}
