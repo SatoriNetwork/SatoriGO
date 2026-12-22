@@ -1,0 +1,789 @@
+// A payment channel, as Magic makes it: coins at the address of a script that the payer and the
+// receiver spend together, or the payer alone once a time lock has passed. The payer offers money by
+// signing half of a spend of it (a commitment) and handing that over off the chain; the receiver
+// completes the newest, best one and broadcasts it. Everything money can be lost by is here: the
+// script, the commitment's layout and signatures, what a commitment really pays, the claim and the
+// take-back. No screen, no storage, no network: coins come in as read from the chain (readP2shUtxos),
+// and whoever keeps the commitments keeps what keepCommitments returns.
+//
+// A payer's signature covers its own input and the one output at the same position (0x83), nothing
+// else, and the receiver chooses the rest. So in every commitment made here output i is what is left
+// of input i, back to the channel (or a payment to the receiver when nothing is left), what an input
+// gives never goes down from one commitment to the next, and what a commitment pays is counted from
+// those pairs, never from amounts sent beside it.
+
+import * as secp256k1 from '@noble/secp256k1';
+import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
+import { buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
+import type { ChainNetwork } from './chainParams';
+import { hash160, p2pkhScript } from './keys';
+import {
+  SIGHASH_SINGLE_ANYONECANPAY,
+  SIGNATURE_PLACEHOLDER,
+  p2shAddress,
+  p2shAssetScript,
+  p2shOutputScript,
+  p2shScriptSig,
+  signP2shInput,
+  signedBytes,
+  txFromHex,
+  verifyP2shSignature,
+  type P2shUtxo,
+} from './p2sh';
+import {
+  DUST_THRESHOLD_SATS as DUST,
+  pushData,
+  serializeSignedTx,
+  signP2pkhInput,
+  unsignedTx,
+  type SignableUtxo,
+  type Tx,
+  type TxOut,
+} from './txBuilder';
+
+/** Sat a byte, Magic's rate, so both lay out the same bytes. The relay floor is 1000. */
+export const CHANNEL_FEE_RATE = 1100n;
+const RELAY_FEE_RATE = 1000n;
+/** What Magic counts for the two signatures and the script of one input of a claim. The most they
+ *  take is 2 bytes more, which the rate above the floor covers many times over. */
+const CLAIM_INPUT_BYTES = 265;
+/** Larger than this and no node relays it. */
+const MAX_TX_BYTES = 100_000;
+const FINAL = 0xffffffff;
+const EMPTY = new Uint8Array(0);
+const OWN_INPUT_PLACEHOLDER = concatBytes(pushData(SIGNATURE_PLACEHOLDER), pushData(new Uint8Array(33)));
+
+export interface Channel {
+  /** The redeem script. */
+  script: Uint8Array;
+  net: ChainNetwork;
+}
+
+export interface ChannelTerms {
+  senderPubkey: Uint8Array;
+  receiverPubkey: Uint8Array;
+  /** What OP_CHECKSEQUENCEVERIFY is given: a count of blocks, or TIME_LOCK | a count of 512 s. */
+  timeout: number;
+}
+
+/** A coin or asset on the channel's address. `height` is 0 or absent until it is confirmed. */
+export type ChannelCoin = P2shUtxo & { height?: number };
+
+export interface Commitment {
+  partialTxHex: string;
+  /** One signature an input, hex, the sighash byte last. */
+  senderSigs: string[];
+}
+
+/** Sats of the chain's coin, and of each asset by name. */
+export interface Amounts {
+  coin: bigint;
+  assets: Record<string, bigint>;
+}
+
+const same = (a: Uint8Array, b: Uint8Array) => bytesToHex(a) === bytesToHex(b);
+const outpoint = (x: { txid: string; vout: number }) => `${x.txid}:${x.vout}`;
+const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n);
+const addressScript = (publicKey: Uint8Array) => p2pkhScript(hash160(publicKey));
+
+// ---------------------------------------------------------------------------
+// The script
+// ---------------------------------------------------------------------------
+
+const TIME_LOCK = 0x400000;
+const MAX_UNITS = 0xffff;
+
+/** A time lock of so many days (Magic's screen offers 1 to 388). */
+export function timeoutOfDays(days: number): number {
+  const units = Math.ceil((days * 86_400) / 512);
+  if (!Number.isInteger(days) || days < 1 || units > MAX_UNITS) throw new Error('bad-timeout');
+  return TIME_LOCK | units;
+}
+
+/** How long the lock runs, from each coin's own confirmation. */
+export function timeoutLength(timeout: number): { seconds: number } | { blocks: number } {
+  return timeout & TIME_LOCK ? { seconds: (timeout & MAX_UNITS) * 512 } : { blocks: timeout };
+}
+
+export function channelScript({ senderPubkey, receiverPubkey, timeout }: ChannelTerms): Uint8Array {
+  for (const key of [senderPubkey, receiverPubkey]) {
+    // A mistyped key would lock the money to nobody.
+    try {
+      if (key.length !== 33) throw new Error();
+      secp256k1.ProjectivePoint.fromHex(key).assertValidity();
+    } catch {
+      throw new Error('bad-key');
+    }
+  }
+  if (same(senderPubkey, receiverPubkey)) throw new Error('bad-key');
+  const units = timeout & ~TIME_LOCK;
+  if (!Number.isInteger(timeout) || units < 1 || units > MAX_UNITS) throw new Error('bad-timeout');
+
+  const number: number[] = [];
+  for (let v = timeout; v > 0; v >>= 8) number.push(v & 0xff);
+  if (number[number.length - 1] & 0x80) number.push(0);
+  const lock = timeout <= 16 ? [0x50 + timeout] : [number.length, ...number];
+  const key = (k: Uint8Array) => pushData(k);
+  return concatBytes(
+    Uint8Array.of(0x63, 0x52), // IF 2
+    key(senderPubkey),
+    key(receiverPubkey),
+    Uint8Array.of(0x52, 0xae, 0x67, ...lock, 0xb2, 0x75), // 2 CHECKMULTISIG ELSE t CSV DROP
+    key(senderPubkey),
+    Uint8Array.of(0xac, 0x68), // CHECKSIG ENDIF
+  );
+}
+
+/** The terms of a channel script, or null when it is not exactly one. */
+export function readChannelScript(script: Uint8Array): ChannelTerms | null {
+  const op = script[73];
+  if (op === undefined) return null;
+  let timeout = op - 0x50;
+  if (op <= 4) timeout = [...script.slice(74, 74 + op)].reduce((n, byte, i) => n + byte * 256 ** i, 0);
+  const terms = { senderPubkey: script.slice(3, 36), receiverPubkey: script.slice(37, 70), timeout };
+  try {
+    // Every byte is the one these terms give, the payer's second key included.
+    return same(channelScript(terms), script) ? terms : null;
+  } catch {
+    return null;
+  }
+}
+
+function termsOf(channel: Channel): ChannelTerms {
+  const terms = readChannelScript(channel.script);
+  if (!terms) throw new Error('not-a-channel');
+  return terms;
+}
+
+// ---------------------------------------------------------------------------
+// Outputs
+// ---------------------------------------------------------------------------
+
+/** The output that pays `amount` of the coin, or of `asset`, behind the lock of `script`. */
+function paysTo(lock: 'channel' | Uint8Array, channel: Channel, amount: bigint, asset?: string): TxOut {
+  if (asset === undefined) {
+    return { valueSats: amount, scriptPubKey: lock === 'channel' ? p2shOutputScript(channel.script) : addressScript(lock) };
+  }
+  const script =
+    lock === 'channel'
+      ? p2shAssetScript(channel.script, asset, amount, channel.net)
+      : buildTransferAssetScriptFromHash160(hash160(lock), asset, amount, channel.net.assetMarkerPrefix);
+  return { valueSats: 0n, scriptPubKey: script };
+}
+
+interface ReadOutput {
+  to: 'channel' | 'receiver' | 'other';
+  asset?: string;
+  amount: bigint;
+}
+
+/** What an output pays and to whom; null for any form but a plain payment or asset transfer. */
+function readOutput(channel: Channel, terms: ChannelTerms, out: TxOut): ReadOutput | null {
+  const s = out.scriptPubKey;
+  const p2sh = s[0] === 0xa9 && s[1] === 0x14 && s[22] === 0x87;
+  const p2pkh = s[0] === 0x76 && s[1] === 0xa9 && s[2] === 0x14 && s[23] === 0x88 && s[24] === 0xac;
+  if (!p2sh && !p2pkh) return null;
+  const lock = s.slice(0, p2sh ? 23 : 25);
+  const to = same(lock, p2shOutputScript(channel.script))
+    ? 'channel'
+    : same(lock, addressScript(terms.receiverPubkey))
+      ? 'receiver'
+      : 'other';
+  if (s.length === lock.length) return { to, amount: out.valueSats };
+
+  if (channel.net.assetMarkerPrefix !== 'evr' || out.valueSats !== 0n) return null;
+  const blank = new Uint8Array(20);
+  const tail = s.slice(lock.length);
+  const decoded = decodeAssetScript(concatBytes(p2pkhScript(blank), tail));
+  if (!decoded) return null;
+  const { name, amount } = decoded.transfer;
+  try {
+    // A plain transfer and nothing after it, or it is not what this pays.
+    if (!same(buildTransferAssetScriptFromHash160(blank, name, amount).slice(25), tail)) return null;
+  } catch {
+    return null;
+  }
+  return { to, asset: name, amount };
+}
+
+/** What input `coin` gives away when output `out` is the one signed with it. */
+function given(channel: Channel, terms: ChannelTerms, coin: ChannelCoin, out: TxOut): bigint {
+  const read = readOutput(channel, terms, out);
+  const back = read?.to === 'channel' && read.asset === coin.assetName ? read.amount : 0n;
+  return back < coin.valueSats ? coin.valueSats - back : 0n;
+}
+
+function total(entries: { asset?: string; amount: bigint }[]): Amounts {
+  const amounts: Amounts = { coin: 0n, assets: {} };
+  for (const { asset, amount } of entries) {
+    if (asset === undefined) amounts.coin += amount;
+    else amounts.assets[asset] = (amounts.assets[asset] ?? 0n) + amount;
+  }
+  return amounts;
+}
+
+// ---------------------------------------------------------------------------
+// Signatures
+// ---------------------------------------------------------------------------
+
+function payerSigned(channel: Channel, terms: ChannelTerms, tx: Tx, index: number, signatureHex = ''): boolean {
+  if (!/^(?:[0-9a-f]{2})+$/i.test(signatureHex)) return false;
+  const signature = hexToBytes(signatureHex);
+  return verifyP2shSignature(tx, index, channel.script, signature, terms.senderPubkey, SIGHASH_SINGLE_ANYONECANPAY);
+}
+
+/** A commitment whose every input the payer signed over its own output, in the form a claim of it
+ *  is relayed and mined at once. Throws otherwise. Says nothing of the coins it spends. */
+function verifiedTx(channel: Channel, commitment: Commitment): Tx {
+  const terms = termsOf(channel);
+  let tx: Tx;
+  try {
+    tx = txFromHex(commitment.partialTxHex);
+  } catch {
+    throw new Error('unreadable');
+  }
+  // A locktime or a sequence of the payer's choosing could hold the claim back past the take-back.
+  const final = tx.inputs.every((input) => input.sequence === FINAL);
+  if (tx.version !== 2 || tx.locktime !== 0 || !final || tx.inputs.length === 0) throw new Error('unreadable');
+  if (new Set(tx.inputs.map(outpoint)).size !== tx.inputs.length) throw new Error('unreadable');
+  if (tx.outputs.length < tx.inputs.length) throw new Error('no-output-for-input');
+  if (commitment.senderSigs.length !== tx.inputs.length) throw new Error('bad-signature');
+  tx.inputs.forEach((_, i) => {
+    if (!payerSigned(channel, terms, tx, i, commitment.senderSigs[i])) throw new Error('bad-signature');
+  });
+  return tx;
+}
+
+// ---------------------------------------------------------------------------
+// What an incoming commitment pays
+// ---------------------------------------------------------------------------
+
+export interface CommitmentRead {
+  /** What claiming it adds to the receiver: the coin after the fee, below zero when the fee is the
+   *  receiver's to pay. */
+  paid: Amounts;
+  /** What it lets the receiver take, fee included. */
+  gives: Amounts;
+  /** Coin the receiver must bring to claim it; 0n for none. */
+  needsCoin: bigint;
+  /** Whether every coin it spends is confirmed. Until then the payer may still take them back. */
+  confirmed: boolean;
+}
+
+/**
+ * The claim of a verified commitment, short of signatures and of any coin the receiver adds. Its
+ * outputs are the commitment's as written when they account for everything and pay a fee a node
+ * takes. Otherwise: the outputs signed with the inputs, whatever else returns to the channel, and all
+ * that is left in one payment each to the receiver.
+ */
+function planClaim(channel: Channel, tx: Tx, coins: readonly ChannelCoin[], feeRate?: bigint) {
+  const terms = termsOf(channel);
+  const byOutpoint = new Map(coins.map((coin) => [outpoint(coin), coin]));
+  const spent = tx.inputs.map((input) => {
+    const coin = byOutpoint.get(outpoint(input));
+    if (!coin) throw new Error('input-not-unspent');
+    return coin;
+  });
+  const n = spent.length;
+  const reads = tx.outputs.map((out, i) => {
+    const read = readOutput(channel, terms, out);
+    if (!read) throw new Error('unknown-output');
+    const dust = read.asset === undefined && read.amount < DUST;
+    if (dust && i < n) throw new Error('dust');
+    return { ...read, out, dust, signed: i < n };
+  });
+  const inputs = total(spent.map((c) => ({ asset: c.assetName, amount: c.valueSats })));
+  const toReceiver = (entries: ReadOutput[]) => total(entries.filter((r) => r.to === 'receiver'));
+  const read = (paid: Amounts, needsCoin: bigint): CommitmentRead => ({
+    paid,
+    gives: total(spent.map((c, i) => ({ asset: c.assetName, amount: given(channel, terms, c, tx.outputs[i]) }))),
+    needsCoin,
+    confirmed: spent.every((c) => (c.height ?? 0) > 0),
+  });
+
+  const scriptSig = p2shScriptSig(
+    [EMPTY, SIGNATURE_PLACEHOLDER, SIGNATURE_PLACEHOLDER, Uint8Array.of(1)],
+    channel.script,
+  );
+  /** The claim's size with these outputs and `own` of the receiver's coins added. */
+  const sizeOf = (outs: TxOut[], own = 0): bigint => {
+    const added = Array.from({ length: own }, (_, i) => ({ txid: '00'.repeat(32), vout: i }));
+    const shape = unsignedTx([...tx.inputs, ...added], outs);
+    const size = signedBytes(shape, [...tx.inputs.map(() => scriptSig), ...added.map(() => OWN_INPUT_PLACEHOLDER)]);
+    if (size > MAX_TX_BYTES) throw new Error('too-big');
+    return BigInt(size);
+  };
+
+  const written = total(reads);
+  const exact = Object.keys({ ...inputs.assets, ...written.assets }).every((a) => written.assets[a] === inputs.assets[a]);
+  if (exact && !reads.some((r) => r.dust)) {
+    const fee = inputs.coin - written.coin;
+    const size = sizeOf(tx.outputs);
+    // Enough to be relayed, and not over by more than the payer's estimate of the size may run (a few
+    // bytes an input) and an output of its own would cost.
+    const slack = (feeRate ?? CHANNEL_FEE_RATE) * BigInt(40 + 8 * n);
+    if (fee >= size * (feeRate ?? RELAY_FEE_RATE) && fee - size * (feeRate ?? CHANNEL_FEE_RATE) < slack) {
+      const fund = (_own: readonly SignableUtxo[]) => ({ added: [] as SignableUtxo[], fee, change: 0n });
+      return { terms, outs: tx.outputs, fund, read: read(toReceiver(reads), 0n) };
+    }
+  }
+
+  // Past the inputs nothing is signed: a payment to the receiver is made anew, and a dust return
+  // could not be on the chain anyway.
+  const kept = reads.filter((r) => r.signed || (r.to !== 'receiver' && !r.dust));
+  const held = total(kept);
+  const outs = kept.map((k) => k.out);
+  for (const [name, amount] of Object.entries(held.assets)) {
+    if (amount > (inputs.assets[name] ?? 0n)) throw new Error('costs-me');
+  }
+  const receiver: ReadOutput[] = kept.filter((k) => k.to === 'receiver');
+  for (const [name, amount] of Object.entries(inputs.assets)) {
+    const left = amount - (held.assets[name] ?? 0n);
+    if (left === 0n) continue;
+    outs.push(paysTo(terms.receiverPubkey, channel, left, name));
+    receiver.push({ to: 'receiver', asset: name, amount: left });
+  }
+  const excess = inputs.coin - held.coin;
+  if (excess < 0n) throw new Error('costs-me');
+
+  const rate = feeRate ?? CHANNEL_FEE_RATE;
+  const feeWith = (own: number, change: boolean) =>
+    rate * sizeOf(change ? [...outs, paysTo(terms.receiverPubkey, channel, 0n)] : outs, own);
+  let fee = feeWith(0, true);
+  if (excess - fee < DUST) fee = excess >= feeWith(0, false) ? excess : feeWith(1, true);
+  const paid = total(receiver);
+  paid.coin += excess - fee;
+  const fund = (own: readonly SignableUtxo[]) => topUp(own, excess, feeWith);
+  return { terms, outs, fund, read: read(paid, fee > excess ? fee - excess : 0n) };
+}
+
+export interface Incoming {
+  commitment: Commitment;
+  /** The address the commitment (or the record kept) says it is for. */
+  address: string;
+  /** The receiver's own channel key: a channel to any other pays this wallet nothing. */
+  receiverPubkey: Uint8Array;
+  /** The unspent coins of the channel, as the chain has them. */
+  coins: readonly ChannelCoin[];
+  feeRate?: bigint;
+}
+
+function incomingClaim(channel: Channel, { commitment, address, receiverPubkey, coins, feeRate }: Incoming) {
+  const ours = same(termsOf(channel).receiverPubkey, receiverPubkey) && p2shAddress(channel.script, channel.net) === address;
+  if (!ours) throw new Error('not-my-channel');
+  const tx = verifiedTx(channel, commitment);
+  return { tx, plan: planClaim(channel, tx, coins, feeRate) };
+}
+
+/** What a commitment really pays, from its transaction and the chain's coins alone. Throws when it
+ *  pays nothing: not this wallet's channel, a signature missing, a coin gone, a claim no node takes. */
+export function readCommitment(channel: Channel, incoming: Incoming): CommitmentRead {
+  return incomingClaim(channel, incoming).plan.read;
+}
+
+/** Whether `next` pays no less than `current`: of every asset, and of the coin (a few sats of a
+ *  bigger claim's fee aside, when it gives more of an asset and no less coin). */
+export function paysNoLess(next: CommitmentRead, current: CommitmentRead): boolean {
+  const of = (amounts: Amounts, name: string) => amounts.assets[name] ?? 0n;
+  const names = Object.keys({ ...current.paid.assets, ...next.paid.assets });
+  if (names.some((name) => of(next.paid, name) < of(current.paid, name))) return false;
+  if (next.paid.coin >= current.paid.coin) return true;
+  return next.gives.coin >= current.gives.coin && names.some((name) => of(next.paid, name) > of(current.paid, name));
+}
+
+/**
+ * The commitments to keep once `incoming` arrives, newest first. One is let go only for another
+ * that spends no coin it does not and pays no less, so whatever a server says of a coin today, the
+ * best claim is still here. `coins` is every coin of the channel ever read, spent or not; a
+ * commitment spending one that is not among them is kept.
+ */
+export function keepCommitments(
+  channel: Channel,
+  kept: readonly Commitment[],
+  incoming: Commitment,
+  coins: readonly ChannelCoin[],
+): Commitment[] {
+  verifiedTx(channel, incoming);
+  const worth = (commitment: Commitment) => {
+    try {
+      // One that does not verify covers nothing.
+      const tx = verifiedTx(channel, commitment);
+      const { read } = planClaim(channel, tx, coins);
+      return { commitment, inputs: tx.inputs.map(outpoint), read };
+    } catch {
+      return { commitment, inputs: [], read: undefined };
+    }
+  };
+  type Worth = ReturnType<typeof worth>;
+  const covers = (a: Worth, b: Worth) =>
+    !!a.read && !!b.read && a.inputs.every((input) => b.inputs.includes(input)) && paysNoLess(a.read, b.read);
+
+  let result: Worth[] = [];
+  for (const next of [incoming, ...kept].map(worth)) {
+    if (result.some((r) => r.commitment.partialTxHex === next.commitment.partialTxHex || covers(r, next))) continue;
+    result = [...result.filter((r) => !covers(next, r)), next];
+  }
+  return result.map((r) => r.commitment);
+}
+
+/** Of the commitments kept (newest first), the one to claim now; null when none pays. A newer one
+ *  takes an older one's place only by paying no less. */
+export function bestCommitment(
+  channel: Channel,
+  kept: readonly Commitment[],
+  incoming: Omit<Incoming, 'commitment'>,
+): { commitment: Commitment; read: CommitmentRead } | null {
+  let best: { commitment: Commitment; read: CommitmentRead } | null = null;
+  for (const commitment of [...kept].reverse()) {
+    let read: CommitmentRead;
+    try {
+      read = readCommitment(channel, { ...incoming, commitment });
+    } catch {
+      continue;
+    }
+    if (!best || paysNoLess(read, best.read)) best = { commitment, read };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Paying
+// ---------------------------------------------------------------------------
+
+/** The most each coin was ever offered by, over every commitment known that the payer signed. */
+function floors(channel: Channel, known: readonly Commitment[], coins: readonly ChannelCoin[]) {
+  const terms = termsOf(channel);
+  const byOutpoint = new Map(coins.map((coin) => [outpoint(coin), coin]));
+  const floor = new Map<string, bigint>();
+  for (const { partialTxHex, senderSigs } of known) {
+    let tx: Tx;
+    try {
+      tx = txFromHex(partialTxHex);
+    } catch {
+      continue;
+    }
+    tx.inputs.forEach((input, i) => {
+      const coin = byOutpoint.get(outpoint(input));
+      // Only the payer can have signed it, so anything else here binds nobody.
+      if (!coin || !tx.outputs[i] || !payerSigned(channel, terms, tx, i, senderSigs[i])) return;
+      const gives = given(channel, terms, coin, tx.outputs[i]);
+      if (gives > (floor.get(outpoint(coin)) ?? 0n)) floor.set(outpoint(coin), gives);
+    });
+  }
+  return floor;
+}
+
+/** The most the receiver can take of the unspent coins with all the commitments known, a Magic one
+ *  included: what is offered, the fee share with it. */
+export function offered(channel: Channel, known: readonly Commitment[], coins: readonly ChannelCoin[]): Amounts {
+  const floor = floors(channel, known, coins);
+  return total(coins.map((c) => ({ asset: c.assetName, amount: floor.get(outpoint(c)) ?? 0n })));
+}
+
+export interface Payment {
+  /** The unspent coins of the channel, as the chain has them. */
+  coins: readonly ChannelCoin[];
+  /** Every commitment signed or seen for this channel, wherever it was made. */
+  known: readonly Commitment[];
+  /** What the receiver is to get in all, not what is added to the last offer. */
+  pay: Amounts;
+  senderKey: Uint8Array;
+}
+
+export interface SignedPayment {
+  commitment: Commitment;
+  /** What its outputs pay the receiver: at least what was asked, more where an earlier commitment
+   *  already gave more. */
+  paid: Amounts;
+  /** Taken from the channel's coin for the claim; 0n when it has none. */
+  fee: bigint;
+}
+
+interface Slot {
+  coin: ChannelCoin;
+  gives: bigint;
+}
+
+/** Coin inputs first, then each asset's, in a fixed order. */
+function inOrder(coins: readonly ChannelCoin[]): ChannelCoin[] {
+  const key = (c: ChannelCoin) => `${c.assetName === undefined ? 0 : 1}:${c.assetName ?? ''}:${c.txid}:${String(c.vout).padStart(10, '0')}`;
+  return [...coins].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+}
+
+/** The outputs of a commitment whose claim costs `fee`: output i what is left of input i, or a
+ *  payment to the receiver when nothing is, then what remains to pay. `all` gives every coin. */
+function layout(channel: Channel, payment: Payment, floor: Map<string, bigint>, fee: bigint, all: boolean) {
+  const terms = termsOf(channel);
+  const slots: Slot[] = inOrder(payment.coins).map((coin) => ({ coin, gives: floor.get(outpoint(coin)) ?? 0n }));
+  const outs: (TxOut | undefined)[] = slots.map(() => undefined);
+  const owed = new Map<string | undefined, bigint>();
+
+  const asked = total([{ amount: payment.pay.coin }, ...Object.entries(payment.pay.assets).map(([asset, amount]) => ({ asset, amount }))]);
+  const names = new Set([undefined, ...slots.map((s) => s.coin.assetName), ...Object.keys(asked.assets)]);
+  let short = false;
+  for (const name of names) {
+    const group = slots.filter((s) => s.coin.assetName === name);
+    const isCoin = name === undefined;
+    const pay = isCoin ? asked.coin : (asked.assets[name] ?? 0n);
+    const have = sum(group.map((s) => s.coin.valueSats));
+    let want = pay + (isCoin && group.length ? fee : 0n);
+    if (isCoin && all) want = have;
+    if (want > have) {
+      if (!isCoin || pay > have || group.length === 0) throw new Error('not-enough');
+      // Short only for the fee. With no coin payment asked, the receiver brings the rest of it.
+      short = pay > 0n;
+      want = have;
+    }
+    let extra = want - sum(group.map((s) => s.gives));
+    for (const slot of group) {
+      const room = slot.coin.valueSats - slot.gives;
+      const add = extra < room ? extra : room;
+      if (add > 0n) {
+        slot.gives += add;
+        extra -= add;
+      }
+      // What would be left is too small to be on the chain.
+      const left = slot.coin.valueSats - slot.gives;
+      if (isCoin && left > 0n && left < DUST) slot.gives = slot.coin.valueSats;
+    }
+    const gives = sum(group.map((s) => s.gives));
+    const cost = isCoin && group.length ? fee : 0n;
+    owed.set(name, gives > cost ? gives - cost : 0n);
+  }
+
+  const receiver = (amount: bigint, asset?: string) => paysTo(terms.receiverPubkey, channel, amount, asset);
+  slots.forEach(({ coin, gives }, i) => {
+    if (gives < coin.valueSats) outs[i] = paysTo('channel', channel, coin.valueSats - gives, coin.assetName);
+  });
+  // An asset input taken whole pays the receiver its own amount, a whole number of the asset's units.
+  slots.forEach(({ coin }, i) => {
+    if (outs[i] || coin.assetName === undefined) return;
+    outs[i] = receiver(coin.valueSats, coin.assetName);
+    owed.set(coin.assetName, owed.get(coin.assetName)! - coin.valueSats);
+  });
+  // The coin inputs taken whole share the coin payment, none of them as dust.
+  const whole = slots.flatMap((_, i) => (outs[i] ? [] : [i]));
+  let coin = owed.get(undefined) ?? 0n;
+  if (coin >= DUST * BigInt(whole.length)) {
+    whole.forEach((at, j) => {
+      const most = coin - DUST * BigInt(whole.length - 1 - j);
+      let amount = slots[at].coin.valueSats < most ? slots[at].coin.valueSats : most;
+      if (j === whole.length - 1 && coin - amount < DUST) amount = coin;
+      outs[at] = receiver(amount);
+      coin -= amount;
+    });
+  } else {
+    // No coin payment to put there (the fee took it all): an asset payment goes there instead.
+    for (const at of whole) {
+      const [name, amount] = [...owed].find(([asset, left]) => asset !== undefined && left > 0n) ?? [];
+      if (name === undefined || amount === undefined) throw new Error('cannot-lay-out');
+      outs[at] = receiver(amount, name);
+      owed.set(name, 0n);
+    }
+  }
+  const rest = outs as TxOut[];
+  if (coin >= DUST) rest.push(receiver(coin));
+  for (const [name, left] of owed) {
+    if (name !== undefined && left > 0n) rest.push(receiver(left, name));
+  }
+  return { tx: unsignedTx(slots.map((s) => s.coin), rest), coinInputs: slots.some((s) => s.coin.assetName === undefined), short };
+}
+
+/** A layout and the fee it was laid out for, which its own claim's size asks. */
+function withFee(channel: Channel, payment: Payment, floor: Map<string, bigint>, all: boolean) {
+  let fee = 0n;
+  let built = layout(channel, payment, floor, fee, all);
+  // As Magic does: the fee moves outputs, which moves the size, so a few passes.
+  for (let pass = 0; pass < 3 && built.coinInputs && !built.short; pass++) {
+    const size = serializeSignedTx(built.tx).virtualSize + CLAIM_INPUT_BYTES * built.tx.inputs.length;
+    const needed = BigInt(size) * CHANNEL_FEE_RATE;
+    if (needed <= fee) break;
+    fee = needed;
+    built = layout(channel, payment, floor, fee, all);
+  }
+  return { ...built, fee: built.coinInputs ? fee : 0n };
+}
+
+/** Lays out and signs the payer's half of a payment. */
+export function signCommitment(channel: Channel, payment: Payment): SignedPayment {
+  const terms = termsOf(channel);
+  if (!same(secp256k1.getPublicKey(payment.senderKey, true), terms.senderPubkey)) throw new Error('not-my-channel');
+  const { pay, coins } = payment;
+  const amounts = [pay.coin, ...Object.values(pay.assets)];
+  if (amounts.some((a) => a < 0n) || amounts.every((a) => a === 0n)) throw new Error('nothing-to-pay');
+  if (pay.coin > 0n && pay.coin < DUST) throw new Error('too-small');
+  if (coins.length === 0 || new Set(coins.map(outpoint)).size !== coins.length) throw new Error('not-enough');
+
+  const floor = floors(channel, payment.known, coins);
+  let built = withFee(channel, payment, floor, false);
+  // What is left would not carry the fee of a claim that returns it: give every coin, whose claim is
+  // smaller, if that pays what was asked.
+  if (built.short) built = withFee(channel, payment, floor, true);
+  const { tx, fee } = built;
+  const reads = tx.outputs.map((out) => readOutput(channel, terms, out)!);
+  if (reads.some((r) => (r.asset === undefined ? r.amount < DUST : r.amount <= 0n))) throw new Error('dust');
+
+  // signP2shInput refuses an input with no output at its index, where a signature would be good for
+  // any spend of the payer's coins.
+  const senderSigs = tx.inputs.map((_, i) =>
+    bytesToHex(signP2shInput(tx, i, channel.script, payment.senderKey, SIGHASH_SINGLE_ANYONECANPAY)),
+  );
+  const paid = total(reads.filter((r) => r.to === 'receiver'));
+  if (paid.coin < pay.coin) throw new Error('not-enough');
+  return { commitment: { partialTxHex: serializeSignedTx(tx).rawHex, senderSigs }, paid, fee };
+}
+
+// ---------------------------------------------------------------------------
+// Claiming, taking back, funding
+// ---------------------------------------------------------------------------
+
+export interface BuiltChannelTx {
+  rawHex: string;
+  txid: string;
+  fee: bigint;
+}
+
+/** The plain coins of one key, which may be added for a fee: an asset spent as one would be lost. */
+function plainCoins(own: readonly SignableUtxo[]): SignableUtxo[] {
+  for (const u of own) {
+    if (u.scriptPubKeyHex !== bytesToHex(addressScript(u.publicKey))) throw new Error('bad-coin');
+  }
+  return [...own].sort((a, b) => (a.valueSats < b.valueSats ? 1 : a.valueSats > b.valueSats ? -1 : 0));
+}
+
+/** As many of `own`, largest first, as it takes to pay what `excess` does not, with their change. */
+function topUp(
+  own: readonly SignableUtxo[],
+  excess: bigint,
+  feeWith: (own: number, change: boolean) => bigint,
+): { added: SignableUtxo[]; fee: bigint; change: bigint } {
+  const sorted = plainCoins(own);
+  for (let count = 0; count <= sorted.length; count++) {
+    const added = sorted.slice(0, count);
+    const have = excess + sum(added.map((u) => u.valueSats));
+    const withChange = feeWith(count, true);
+    if (have - withChange >= DUST) return { added, fee: withChange, change: have - withChange };
+    if (have >= feeWith(count, false)) return { added, fee: have, change: 0n };
+  }
+  throw new Error('need-coin');
+}
+
+function signOwn(tx: Tx, from: number, added: readonly SignableUtxo[]) {
+  added.forEach((u, i) => {
+    tx.inputs[from + i].scriptSig = signP2pkhInput(tx, from + i, hexToBytes(u.scriptPubKeyHex), u.privateKey, u.publicKey);
+  });
+}
+
+function built(tx: Tx, fee: bigint): BuiltChannelTx {
+  const { rawHex, txid } = serializeSignedTx(tx);
+  return { rawHex, txid, fee };
+}
+
+/** Completes a commitment: the receiver's signature beside the payer's on every channel input, and
+ *  the receiver's own coins (`own`) only where the commitment left too little for the fee. */
+export function buildClaim(
+  channel: Channel,
+  claim: Omit<Incoming, 'receiverPubkey'> & { receiverKey: Uint8Array; own?: readonly SignableUtxo[] },
+): BuiltChannelTx & { read: CommitmentRead } {
+  const receiverPubkey = secp256k1.getPublicKey(claim.receiverKey, true);
+  const { tx: offer, plan } = incomingClaim(channel, { ...claim, receiverPubkey });
+  const { added, fee, change } = plan.fund(claim.own ?? []);
+  const outs = change > 0n ? [...plan.outs, paysTo(receiverPubkey, channel, change)] : plan.outs;
+  const tx = unsignedTx([...offer.inputs, ...added], outs);
+  offer.inputs.forEach((_, i) => {
+    const mine = signP2shInput(tx, i, channel.script, claim.receiverKey);
+    const theirs = hexToBytes(claim.commitment.senderSigs[i]);
+    tx.inputs[i].scriptSig = p2shScriptSig([EMPTY, theirs, mine, Uint8Array.of(1)], channel.script);
+  });
+  signOwn(tx, offer.inputs.length, added);
+  return { ...built(tx, fee), read: plan.read };
+}
+
+/**
+ * When the payer can first take a coin back, the earliest over `since`: for each confirmed coin its
+ * height (a lock in blocks) or the median time of the block before it (a lock in time). A claim has
+ * to be on the chain before that: the OLDEST coin's lock ends first. Null with no confirmed coin.
+ */
+export function claimDeadline(channel: Channel, since: readonly number[]): number | null {
+  const length = timeoutLength(termsOf(channel).timeout);
+  if (since.length === 0) return null;
+  // A lock of N blocks is over for the block after the tip once the tip is N - 1 past the coin's.
+  return Math.min(...since) + ('seconds' in length ? length.seconds : length.blocks - 1);
+}
+
+/** The coins whose lock has passed at `tip`: its median time, or its height for a lock in blocks. */
+export function maturedCoins<T extends { since?: number }>(channel: Channel, coins: readonly T[], tip: number): T[] {
+  return coins.filter((coin) => coin.since !== undefined && claimDeadline(channel, [coin.since])! <= tip);
+}
+
+/** Takes `coins`, their lock passed, back to the payer's own address; `own` pays the fee where the
+ *  channel's coin does not. The node refuses it while any of them is still locked. */
+export function buildReclaim(
+  channel: Channel,
+  reclaim: { coins: readonly ChannelCoin[]; senderKey: Uint8Array; own?: readonly SignableUtxo[]; feeRate?: bigint },
+): BuiltChannelTx {
+  const terms = termsOf(channel);
+  const publicKey = secp256k1.getPublicKey(reclaim.senderKey, true);
+  if (!same(publicKey, terms.senderPubkey)) throw new Error('not-my-channel');
+  const coins = inOrder(reclaim.coins);
+  if (coins.length === 0) throw new Error('not-enough');
+  const held = total(coins.map((c) => ({ asset: c.assetName, amount: c.valueSats })));
+  const outs = Object.entries(held.assets).map(([name, amount]) => paysTo(publicKey, channel, amount, name));
+  const locked = coins.map((c) => ({ txid: c.txid, vout: c.vout, sequence: terms.timeout }));
+  const placeholder = p2shScriptSig([SIGNATURE_PLACEHOLDER, EMPTY], channel.script);
+  const feeWith = (count: number, change: boolean) => {
+    const added = Array.from({ length: count }, (_, i) => ({ txid: '00'.repeat(32), vout: i }));
+    const back = change ? [paysTo(publicKey, channel, 0n)] : [];
+    const shape = unsignedTx([...locked, ...added], [...outs, ...back]);
+    const sigs = [...locked.map(() => placeholder), ...added.map(() => OWN_INPUT_PLACEHOLDER)];
+    return BigInt(signedBytes(shape, sigs)) * (reclaim.feeRate ?? CHANNEL_FEE_RATE);
+  };
+  const { added, fee, change } = topUp(reclaim.own ?? [], held.coin, feeWith);
+  if (change > 0n) outs.push(paysTo(publicKey, channel, change));
+  if (outs.length === 0) throw new Error('not-enough');
+  const tx = unsignedTx([...locked, ...added], outs);
+  locked.forEach((_, i) => {
+    const signature = signP2shInput(tx, i, channel.script, reclaim.senderKey);
+    tx.inputs[i].scriptSig = p2shScriptSig([signature, EMPTY], channel.script);
+  });
+  signOwn(tx, locked.length, added);
+  return built(tx, fee);
+}
+
+/** Funds the channel from the payer's own coins and assets (`own`, all of them spent), the change
+ *  back to the payer's channel address. */
+export function buildFunding(
+  channel: Channel,
+  funding: { pay: Amounts; own: readonly SignableUtxo[]; feeRate?: bigint },
+): BuiltChannelTx {
+  const { senderPubkey } = termsOf(channel);
+  const held: { asset?: string; amount: bigint }[] = funding.own.map((u) => {
+    if (u.scriptPubKeyHex === bytesToHex(addressScript(u.publicKey))) return { amount: u.valueSats };
+    const asset = decodeAssetScript(u.scriptPubKeyHex);
+    if (!asset || !same(asset.p2pkhHash160, hash160(u.publicKey))) throw new Error('bad-coin');
+    return { asset: asset.transfer.name, amount: asset.transfer.amount };
+  });
+  const have = total(held);
+  const { pay } = funding;
+  if (pay.coin < 0n || (pay.coin > 0n && pay.coin < DUST)) throw new Error('too-small');
+  const outs: TxOut[] = pay.coin > 0n ? [paysTo('channel', channel, pay.coin)] : [];
+  for (const [name, amount] of Object.entries(pay.assets)) outs.push(paysTo('channel', channel, amount, name));
+  if (outs.length === 0) throw new Error('nothing-to-pay');
+  for (const name of Object.keys({ ...have.assets, ...pay.assets })) {
+    const left = (have.assets[name] ?? 0n) - (pay.assets[name] ?? 0n);
+    if (left < 0n) throw new Error('not-enough');
+    if (left > 0n) outs.push(paysTo(senderPubkey, channel, left, name));
+  }
+  const sigs = funding.own.map(() => OWN_INPUT_PLACEHOLDER);
+  const feeOf = (all: TxOut[]) => BigInt(signedBytes(unsignedTx(funding.own, all), sigs)) * (funding.feeRate ?? CHANNEL_FEE_RATE);
+  let fee = feeOf([...outs, paysTo(senderPubkey, channel, 0n)]);
+  const change = have.coin - pay.coin - fee;
+  if (change >= DUST) outs.push(paysTo(senderPubkey, channel, change));
+  else {
+    fee = have.coin - pay.coin;
+    if (fee < feeOf(outs)) throw new Error('not-enough');
+  }
+  const tx = unsignedTx(funding.own, outs);
+  signOwn(tx, 0, funding.own);
+  return built(tx, fee);
+}
