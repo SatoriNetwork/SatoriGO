@@ -35,7 +35,8 @@ import {
 } from './feePolicy';
 import {
   deriveAddress,
-  deriveWatched,
+  deriveWatchedScript,
+  WATCHED_PURPOSES,
   type WatchedPurpose,
   addressToElectrumScripthash,
   p2pkScript,
@@ -4961,7 +4962,7 @@ export class LiveWalletService implements WalletEngine {
   private addedScanTypes(): ScanType[] {
     return [
       ...(this.net.legacyBip44 ? (['legacy'] as const) : []),
-      ...(this.net.watchBip49And86 ? ([49, 86] as const) : []),
+      ...(this.net.watchBip49And86 ? WATCHED_PURPOSES : []),
     ];
   }
 
@@ -4970,7 +4971,7 @@ export class LiveWalletService implements WalletEngine {
   private async hasHistory(account: number, change: 0 | 1, index: number, type: ScanType): Promise<boolean> {
     let read: () => Promise<unknown[]>;
     if (typeof type === 'number') {
-      const { script } = deriveWatched(this.requireSeed(), this.net, type, account, change, index);
+      const script = deriveWatchedScript(this.requireSeed(), this.net, type, account, change, index);
       read = () => this.provider.getScriptHistory(script);
     } else {
       const { address } = this.deriveKey(index, change, type === 'legacy', account);
@@ -5235,7 +5236,7 @@ export class LiveWalletService implements WalletEngine {
     const changeCountBefore = Math.max(0, entry.changeCount ?? 0);
     const total = (c?: AddressCounts) => (c?.receive ?? 0) + (c?.change ?? 0);
     const legacyCountBefore = total(entry.legacy);
-    const watchedTotal = (e: WalletEntry) => total(e.watched?.[49]) + total(e.watched?.[86]);
+    const watchedTotal = (e: WalletEntry) => WATCHED_PURPOSES.reduce((n, p) => n + total(e.watched?.[p]), 0);
     const watchedCountBefore = watchedTotal(entry);
     // What this scan derives from. A lock or a switch to other words or another
     // chain mid-scan ends it. A switch between accounts changes neither, so the
@@ -5404,7 +5405,7 @@ export class LiveWalletService implements WalletEngine {
         target.legacy = legacy;
         wrote = true;
       }
-      for (const purpose of [49, 86] as const) {
+      for (const purpose of WATCHED_PURPOSES) {
         const watched = raised(target.watched?.[purpose], purpose);
         if (watched) {
           target.watched = { ...target.watched, [purpose]: watched };
@@ -5557,11 +5558,11 @@ export class LiveWalletService implements WalletEngine {
     if (!this.net.watchBip49And86) return null;
     const watched = this.sessionEntry(await this.loadStore())?.watched;
     let sats = 0n;
-    for (const purpose of [49, 86] as const) {
+    for (const purpose of WATCHED_PURPOSES) {
       for (const change of [0, 1] as const) {
         const count = watched?.[purpose]?.[change === 0 ? 'receive' : 'change'] ?? 0;
         for (let index = 0; index < Math.min(count, MAX_RECEIVE_ADDRESSES); index++) {
-          const { script } = deriveWatched(this.requireSeed(), this.net, purpose, this.activeAccount, change, index);
+          const script = deriveWatchedScript(this.requireSeed(), this.net, purpose, this.activeAccount, change, index);
           sats += await this.provider.getScriptSats(script);
         }
       }

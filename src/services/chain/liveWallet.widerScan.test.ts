@@ -14,7 +14,7 @@ import {
   addressToHash160,
   addressToScript,
   deriveAddress,
-  deriveWatched,
+  deriveWatchedScript,
   mnemonicToSeed,
   scriptToElectrumScripthash,
 } from './keys';
@@ -203,7 +203,7 @@ describe('legacy (BIP-44) addresses of Bitcoin and Litecoin', () => {
 });
 
 describe('wrapped (BIP-49) and taproot (BIP-86) addresses of Bitcoin: watched only', () => {
-  it('derives the reference addresses and their scripts', async () => {
+  it('derives the scripts of the reference addresses', async () => {
     const seed = await mnemonicToSeed(WORDS);
     const rows = [
       [49, 0, 0, WATCHED.wrapped0],
@@ -214,9 +214,7 @@ describe('wrapped (BIP-49) and taproot (BIP-86) addresses of Bitcoin: watched on
       [86, 1, 0, WATCHED.taprootChange0],
     ] as const;
     for (const [purpose, change, index, address] of rows) {
-      const got = deriveWatched(seed, BITCOIN_MAINNET, purpose, 0, change, index);
-      expect(got.address).toBe(address);
-      expect(got.script).toEqual(scriptOf(address));
+      expect(deriveWatchedScript(seed, BITCOIN_MAINNET, purpose, 0, change, index)).toEqual(scriptOf(address));
     }
   });
 
