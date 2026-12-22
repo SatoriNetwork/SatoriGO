@@ -243,8 +243,8 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
             connection, speed and height.
           </p>
           <p>
-            It is for your neuron only. Satori&apos;s server locks each point so only your neuron can read it and passes it
-            on. Only the newest one is kept on the way, still locked.
+            It goes to your neuron. Satori&apos;s server sees each point as it passes through, locks it and sends it on. Only
+            the newest one is kept on the way, locked, and we never open it.
           </p>
           <p>To stop, turn the switch off here, or tap Turn off on the notification.</p>
           {!status.paired && <p className="text-dim">Next you scan your neuron&apos;s code. {WHERE}</p>}

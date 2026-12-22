@@ -137,7 +137,7 @@ describe('turning it on', () => {
     expect(text()).toMatch(/location/i);
     expect(text()).toMatch(/when the app is closed or not in use/);
     expect(text()).toMatch(/battery level, connection, speed and height/);
-    expect(text()).toMatch(/only your neuron can read it/);
+    expect(text()).toMatch(/server sees each point as it passes/);
     expect(text()).toMatch(/turn the switch off/i);
     expect(text()).toMatch(/Pub\/Sub.*Show my code/);
     expect(fake.asked).toEqual([]);
