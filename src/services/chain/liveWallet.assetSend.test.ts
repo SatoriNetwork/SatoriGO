@@ -36,7 +36,7 @@ function madeScript(issue: Issue, to: string, name: string): string {
 }
 
 /** A wallet holding one plain coin and `amount` of `name` under `script`. */
-async function walletHolding(script: string, amount: bigint) {
+async function walletHolding(script: string, amount: bigint, alsoListed: object[] = []) {
   const key = await ownKey();
   const coinScript = bytesToHex(p2pkhScript(addressToHash160(key.address).hash));
   const raws = new Map<string, string>();
@@ -55,7 +55,7 @@ async function walletHolding(script: string, amount: bigint) {
       if (method === ELECTRUM_METHODS.assetGetMeta) {
         return { sats_in_circulation: Number(amount), divisions: 0, reissuable: true, has_ipfs: false } as never;
       }
-      if (method === ELECTRUM_METHODS.listUnspent) return (params[1] ? [asset] : [coin]) as never;
+      if (method === ELECTRUM_METHODS.listUnspent) return (params[1] ? [asset, ...alsoListed] : [coin]) as never;
       if (method === ELECTRUM_METHODS.txGet) return raws.get(params[0] as string) as never;
       throw new Error(`unexpected method ${method}`);
     },
@@ -92,6 +92,20 @@ describe('sending an asset that has not moved since it was made', () => {
     const script = madeScript(issue, (await ownKey()).address, name);
     const { service, signedOverTheChain } = await walletHolding(script, amount);
     const plan = await service.buildAssetSend(RECIPIENT, name, amount);
+    expect(plan.built.rawHex).toBe(signedOverTheChain(plan.built.rawHex));
+  });
+});
+
+// The server lists unconfirmed coin in answer to a query for any one asset, and,
+// by the same test on the name, NEWTHING when asked for NEWTHING!.
+describe('what else the server lists when asked for one asset', () => {
+  it.each([
+    ['unconfirmed coin', { tx_hash: 'd'.repeat(64), tx_pos: 0, height: 0, value: 20_000_000_000, asset: null }],
+    ['another asset', { tx_hash: 'e'.repeat(64), tx_pos: 0, height: 0, value: 500_000_000, asset: 'NEWTHING' }],
+  ])('leaves %s out of the send', async (_, stray) => {
+    const script = madeScript(FRESH, (await ownKey()).address, 'NEWTHING!');
+    const { service, signedOverTheChain } = await walletHolding(script, ASSET_SATS, [stray]);
+    const plan = await service.buildAssetSend(RECIPIENT, 'NEWTHING!', ASSET_SATS);
     expect(plan.built.rawHex).toBe(signedOverTheChain(plan.built.rawHex));
   });
 });
