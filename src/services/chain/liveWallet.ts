@@ -4937,6 +4937,18 @@ export class LiveWalletService implements WalletEngine {
     );
   }
 
+  /** Whether a seed wallet on `source`'s chain already shows `address`. The
+   *  same words imported again join no group, so utxoSiblings misses them. */
+  private utxoShows(wallets: WalletEntry[], source: WalletEntry, address: string): boolean {
+    return wallets.some(
+      (w) =>
+        (w.family ?? 'utxo') === 'utxo' &&
+        (w.kind ?? 'seed') === 'seed' &&
+        w.network === source.network &&
+        w.address === address,
+    );
+  }
+
   /** The group a UTXO wallet's further accounts join: its own, or (never
    *  grouped yet) its primary address, lowercased. Needs the open seed only for
    *  an entry with no cached address. */
@@ -5202,9 +5214,11 @@ export class LiveWalletService implements WalletEngine {
    * addReceiveAddress() cannot be clobbered, and nothing is written at all
    * unless something changes.
    *
-   * ACCOUNTS: when the scanned account has history, the next one is walked the
-   * same way, and on until one has none; each with history that this wallet
-   * does not hold becomes a wallet of its own, in the same seed group.
+   * ACCOUNTS: every account below the highest one held that this device has no
+   * wallet for is walked the same way, Account 1 too. Past the highest, when
+   * the scanned account has history, the next one is walked, and on until one
+   * has none. Each with history becomes a wallet of its own, in the same seed
+   * group.
    *
    * Requires an UNLOCKED wallet (deriving each address needs the seed). A 'pk'
    * wallet is single-address by construction and returns immediately, unchanged.
@@ -5363,25 +5377,28 @@ export class LiveWalletService implements WalletEngine {
     const own = await walkAccount(ownAccount, false);
     let complete = own.complete;
 
-    // The further accounts (BIP-44: the next one only behind one with history),
-    // past the ones this wallet already holds.
+    // The other accounts of these words. Below the highest one held, a missing
+    // one was removed (or skipped) and is always asked, Account 1 included.
+    // Past it, BIP-44: the next one only behind one with history.
     const others: (AccountWalk & { address: string })[] = [];
-    if (lookForAccounts && own.used) {
-      const held = new Set(
-        this.utxoSiblings((await this.loadStore()).wallets, entry, seedGroup).map((w) => w.account ?? 0),
-      );
-      for (let account = 1; account < MAX_ACCOUNTS; account++) {
+    if (lookForAccounts) {
+      const { wallets } = await this.loadStore();
+      const held = new Set(this.utxoSiblings(wallets, entry, seedGroup).map((w) => w.account ?? 0));
+      const highest = Math.max(...held);
+      for (let account = 0; account < MAX_ACCOUNTS; account++) {
         if (held.has(account)) continue;
+        if (account > highest && !own.used) break;
         if (stopped || sessionMoved()) {
           stopped = true;
           complete = false;
           break;
         }
         const { address } = this.deriveKey(0, 0, false, account);
+        if (this.utxoShows(wallets, entry, address)) continue;
         const walk = await walkAccount(account, true);
         complete &&= walk.complete;
-        if (!walk.used) break;
-        others.push({ ...walk, address });
+        if (walk.used) others.push({ ...walk, address });
+        else if (account > highest) break;
       }
     }
 
@@ -5453,7 +5470,7 @@ export class LiveWalletService implements WalletEngine {
         const held = new Set(this.utxoSiblings(fresh.wallets, freshEntry, seedGroup).map((w) => w.account ?? 0));
         const ids = new Set(fresh.wallets.map((w) => w.id));
         for (const walk of others) {
-          if (held.has(walk.account)) continue;
+          if (held.has(walk.account) || this.utxoShows(fresh.wallets, freshEntry, walk.address)) continue;
           const id = genWalletId(ids);
           ids.add(id);
           const created = this.buildUtxoAccountEntry(freshEntry, id, walk.account, walk.address, seedGroup);

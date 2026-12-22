@@ -492,6 +492,64 @@ describe('further accounts (BIP-44) of the same words', () => {
     ]);
   });
 
+  it('a scan gives back a removed Account 1, from an account nothing has used yet', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const first = svc.activeWalletId()!;
+    await svc.addUtxoAccount(); // Account 2, still empty, and open
+    await svc.removeWallet(first);
+    chain.reads.length = 0;
+
+    expect(await svc.discoverUsedAddresses()).toMatchObject({ accountsAdded: 1, complete: true });
+
+    expect(await accounts(svc)).toEqual([
+      ['Account 2', 1],
+      ['Account 1', 0],
+    ]);
+    expect((await svc.listWallets())[1].address).toBe(BTC.native0);
+    // Past the highest one held, BIP-44: nothing behind an unused account.
+    expect(chain.reads).not.toContain(shOf(await accountAddress(2)));
+  });
+
+  it('a removed account nothing used does not end the scan below the ones held', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0, ACCOUNT1.native0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const first = svc.activeWalletId()!;
+    const second = await svc.addUtxoAccount();
+    await svc.addUtxoAccount(); // Account 3
+    await svc.removeWallet(second.id);
+    await svc.switchWallet(first);
+    const empty = chainClient(); // Account 2 has no history here, Account 4 does
+    empty.use(BTC.native0, await accountAddress(3));
+    const later = new LiveWalletService(empty.client);
+    later.adoptWallet(first);
+    await later.unlock('pw');
+
+    expect((await later.discoverUsedAddresses()).accountsAdded).toBe(1);
+
+    expect(await accounts(later)).toEqual([
+      ['Wallet 1', 0],
+      ['Account 3', 2],
+      ['Account 4', 3],
+    ]);
+  });
+
+  it('a scan makes no second Account 1 of words that were imported twice', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const first = svc.activeWalletId()!;
+    const second = await svc.addUtxoAccount();
+    await svc.import(WORDS, 'pw', 'bitcoin-mainnet');
+    await svc.removeWallet(first);
+    await svc.switchWallet(second.id);
+    await svc.unlock('pw');
+
+    expect((await svc.discoverUsedAddresses()).accountsAdded).toBe(0);
+  });
+
   it('a later scan finds every account "Add account" made and used, up to its 20', async () => {
     const chain = chainClient();
     chain.use(BTC.native0);
