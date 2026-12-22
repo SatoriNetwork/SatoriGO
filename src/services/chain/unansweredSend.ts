@@ -31,9 +31,11 @@ export const lastSendWentText = (chainName: string): string =>
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** A server answered, with an error of its own. A request that could not be asked (no connection, no
- *  reply in time, a closed socket) is not one. */
-const serverAnswered = (err: unknown): boolean => /Electrum error: /.test(errorText(err));
+/** A server's answer to a lookup by txid: it knows no such transaction, in its mempool or in a block.
+ *  The daemon's own words. A request that could not be asked (no connection, no reply in time), a
+ *  server's error of another kind, and "No such mempool transaction. Use -txindex" (it cannot look in
+ *  blocks) are not that answer. */
+const NO_SUCH_TRANSACTION = /no such (mempool or blockchain )?transaction|missing transaction|transaction not found/i;
 
 /** A server's words for "these very bytes are out already", in its mempool or in a block. They come
  *  inside the same "rejected by network rules" a refusal does, and mean the opposite. The daemon's own
@@ -126,8 +128,9 @@ type Ask = (method: string, params: unknown[]) => Promise<unknown>;
 /**
  * What became of bytes handed over before. They are handed over again and their txid is asked for:
  *   sent      the server took them, holds them already, or knows their txid;
- *   not sent  it refused them and, asked, knows no such txid;
- *   unknown   anything else: it did not answer, or what it answered settles nothing.
+ *   not sent  it refused them and, asked, answers that it knows no such txid;
+ *   unknown   anything else: it did not answer, or what it answered settles nothing (a lookup that
+ *             fails for a reason of the server's own says nothing of the txid).
  */
 async function fateOf(ask: Ask, send: UnansweredCoinSend): Promise<'sent' | 'not-sent' | 'unknown'> {
   let refused = false;
@@ -141,7 +144,7 @@ async function fateOf(ask: Ask, send: UnansweredCoinSend): Promise<'sent' | 'not
     await ask(ELECTRUM_METHODS.txGet, [send.txid]);
     return 'sent';
   } catch (err) {
-    return refused && serverAnswered(err) ? 'not-sent' : 'unknown';
+    return refused && NO_SUCH_TRANSACTION.test(errorText(err)) ? 'not-sent' : 'unknown';
   }
 }
 

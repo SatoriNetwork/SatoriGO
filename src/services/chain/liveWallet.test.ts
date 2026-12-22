@@ -8,7 +8,7 @@ import {
 import { MemoryStorageAdapter, setStorageForTests, getStorage } from '../storage';
 import { ELECTRUM_METHODS } from './network';
 import { ELECTRUM_NOT_CONNECTED } from './electrumClient';
-import { resetUnansweredCoinSendsForTests } from './unansweredSend';
+import { coinSendAsk, resetUnansweredCoinSendsForTests } from './unansweredSend';
 import { deriveAddress, mnemonicToSeed, decodeWif, addressToHash160, p2pkhScript, addressToScript } from './keys';
 import {
   EVRMORE_MAINNET,
@@ -723,6 +723,44 @@ describe('LiveWalletService', () => {
         const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
         await expect(press(svc, RAW_HEX, ASKED)).rejects.toThrow(NOT_KNOWN_YET);
         await expect(press(svc, RAW_HEX_2, '|EXAMPLEADDRESS|700000000')).rejects.toThrow(LAST_WENT);
+        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
+      });
+
+      it('another recipient, the same amount: not that same payment, and never said to have gone', async () => {
+        const client = lostClient([DIED, IN_MEMPOOL], [NOT_FOUND]);
+        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
+        const paying = (toAddress: string) => coinSendAsk({ toAddress, amountSats: 500_000_000n });
+        await expect(press(svc, RAW_HEX, paying('EXAMPLEADDRESSONE'))).rejects.toThrow(NOT_KNOWN_YET);
+        await expect(press(svc, RAW_HEX_2, paying('EXAMPLEADDRESSTWO'))).rejects.toThrow(LAST_WENT);
+        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
+      });
+
+      it('another asset, or the coin, to the same recipient in the same amount: not that same payment', async () => {
+        for (const assetName of ['OTHERASSET', undefined]) {
+          resetUnansweredCoinSendsForTests();
+          const client = lostClient([DIED, IN_MEMPOOL], [NOT_FOUND]);
+          const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
+          const paying = (asset?: string) => coinSendAsk({ toAddress: 'EXAMPLEADDRESSONE', amountSats: 500_000_000n, assetName: asset });
+          await expect(press(svc, RAW_HEX, paying('SATORI'))).rejects.toThrow(NOT_KNOWN_YET);
+          await expect(press(svc, RAW_HEX_2, paying(assetName))).rejects.toThrow(LAST_WENT);
+          expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
+        }
+      });
+
+      it('a new plan for the same recipient, amount and asset is that payment: it went, once', async () => {
+        const client = lostClient([DIED, IN_MEMPOOL], [NOT_FOUND]);
+        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
+        const paying = () => coinSendAsk({ toAddress: 'EXAMPLEADDRESSONE', amountSats: 500_000_000n, assetName: 'SATORI' });
+        await expect(press(svc, RAW_HEX, paying())).rejects.toThrow(NOT_KNOWN_YET);
+        expect(await press(svc, RAW_HEX_2, paying())).toBe(EXPECTED_TXID);
+        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
+      });
+
+      it('refused, and the lookup answers with an error that is not "no such transaction": not known, never "not sent"', async () => {
+        const client = lostClient([DIED, REFUSED], [NOT_FOUND, DIED]);
+        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
+        await expect(press(svc, RAW_HEX)).rejects.toThrow(NOT_KNOWN_YET);
+        await expect(press(svc, RAW_HEX_2)).rejects.toThrow(LAST_NOT_KNOWN);
         expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX]);
       });
 
