@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- No task affinity: another app cannot put a screen of its own where this one opens
+         (Android 8 to 10 allow it by name). -->
     <application
+        android:taskAffinity=""
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"

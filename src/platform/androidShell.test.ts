@@ -115,3 +115,13 @@ describe("Phone data's standing notice on Android", () => {
     expect(refresh).not.toMatch(/show\(\)|startForeground\(/);
   });
 });
+
+// Android 8 to 10 let another installed app put a screen of its own into an app's task, to stand
+// where that app opens: a look-alike lock screen asking for the password or the phrase. A task that
+// is named after nothing cannot be joined that way.
+describe("The app's task on Android", () => {
+  it('cannot be joined by another app', () => {
+    const manifest = readFileSync(new URL('../../platforms/android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
+    expect(manifest.match(/<application\b[^>]*>/)?.[0]).toContain('android:taskAffinity=""');
+  });
+});
