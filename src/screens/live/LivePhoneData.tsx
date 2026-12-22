@@ -1,8 +1,12 @@
 // SETTINGS > PHONE DATA (the Android app): the phone's location, sent to the person's neuron. The
 // sending is the native service's (platforms/android/.../phonedata); this screen says what is
 // collected, pairs with the neuron's code, asks for the permissions, switches it on and off and
-// says how it goes. What each refusal leaves working follows from that code: without precise
-// location nothing is sent; without "all the time" the service started here goes on after the app
+// says how it goes.
+//
+// A permission said no to: `denied` means Android will not ask again (the plugin's Refusals.kt),
+// and only then is the person sent to Android's Settings, with the taps named; otherwise the button
+// asks. Either way, what was stopped goes on by itself once the permission is there. What each
+// refusal leaves working follows from the service's code: without precise location nothing is sent; without "all the time" the service started here goes on after the app
 // is left, and does not start again by itself after a restart or an update; without notifications
 // it runs, unannounced.
 
@@ -21,6 +25,13 @@ import type {
 
 const SWITCH = 'Send my location to my neuron';
 const WHERE = 'On your neuron, open Pub/Sub and tap Show my code.';
+/** The taps in the page openSettings opens. */
+const TAPS = {
+  location: 'In settings, tap Permissions, then Location: allow it, with Use precise location on.',
+  camera: 'In settings, tap Permissions, then Camera, then Allow only while using the app.',
+};
+/** What turning it on, or scanning, stopped at. */
+type Needed = keyof typeof TAPS;
 const UNREADABLE = 'Could not read the phone data on this phone.';
 
 /** `no-location-service` takes the switch's place instead. */
@@ -52,9 +63,9 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
   const [status, setStatus] = useState<PhoneDataStatus | null>(null);
   const [perms, setPerms] = useState<PhoneDataPermissions | null>(null);
   const [step, setStep] = useState<Step>('home');
-  /** Turning on stopped at location, and goes on once it is allowed. */
-  const [blocked, setBlocked] = useState(false);
-  const [error, setError] = useState<{ text: string; settings?: boolean } | null>(null);
+  /** Stopped at a permission that was not given, and goes on once it is. */
+  const [blocked, setBlocked] = useState<Needed | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [forgetting, setForgetting] = useState(false);
   const [busy, setBusy] = useState(false);
   /** Whether a scan is part of turning it on, or only a new code. */
@@ -65,9 +76,9 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
       const [s, p] = await Promise.all([phone.status(), phone.permissions()]);
       setStatus(s);
       setPerms(p);
-      setError((e) => (e?.text === UNREADABLE ? null : e));
+      setError((e) => (e === UNREADABLE ? null : e));
     } catch {
-      setError({ text: UNREADABLE });
+      setError(UNREADABLE);
     }
   }, [phone]);
 
@@ -92,7 +103,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     try {
       await action();
     } catch (err) {
-      setError({ text: err instanceof Error ? err.message : 'That did not work. Try again.' });
+      setError(err instanceof Error ? err.message : 'That did not work. Try again.');
     } finally {
       setBusy(false);
     }
@@ -110,14 +121,23 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
   };
 
   const pair = async () => {
+    setBlocked(null);
+    // Asked here, not by the scanner: refused there, it shows words of its own that send the person
+    // to Android's Settings whether or not Android would ask again.
+    let p = await phone.permissions();
+    if (p.camera !== 'granted') p = await phone.request('camera');
+    setPerms(p);
+    if (p.camera !== 'granted') {
+      setBlocked('camera');
+      return setStep('code');
+    }
     let code: string | null;
     try {
       code = await scan('Point the camera at the code on your neuron');
-    } catch (err) {
-      const denied = (err as { cameraDenied?: boolean }).cameraDenied === true;
+    } catch {
       setStep('code');
-      // The scanner's other words are about wallet addresses.
-      setError({ text: denied ? (err as Error).message : 'The camera could not read a code. Try again.', settings: denied });
+      // The scanner's own words are about wallet addresses.
+      setError('The camera could not read a code. Try again.');
       return;
     }
     if (code === null) return setStep('code');
@@ -139,7 +159,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     if (p.location !== 'granted') p = await phone.request('location');
     setPerms(p);
     if (p.location !== 'granted') {
-      setBlocked(true);
+      setBlocked('location');
       setStep('home');
       return;
     }
@@ -149,17 +169,32 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     await allTheTime(p);
   };
 
-  // Allowed in the phone's Settings after all: finish what the switch began.
+  // Allowed in the phone's Settings after all: finish what was begun.
   useEffect(() => {
-    if (!blocked || perms?.location !== 'granted') return;
-    setBlocked(false);
-    void run(allow);
-    // `run` and `allow` are new each render and must not start it again.
+    if (!blocked || perms?.[blocked] !== 'granted') return;
+    setBlocked(null);
+    void run(blocked === 'location' ? allow : pair);
+    // `run`, `allow` and `pair` are new each render and must not start it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocked, perms]);
 
+  // Android's Back, offered as Escape (phoneGestures.ts): from a step of ours to the switch.
+  useEffect(() => {
+    if (step === 'home') return;
+    const back = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      setError(null);
+      // Leaving the code screen is "Not now"; our words lead back to what was behind them.
+      if (step === 'code') setBlocked(null);
+      setStep('home');
+    };
+    document.addEventListener('keydown', back);
+    return () => document.removeEventListener('keydown', back);
+  }, [step]);
+
   const onSwitch = (on: boolean) => {
-    setBlocked(false);
+    setBlocked(null);
     void run(async () => {
       if (!on) return setStatus(await phone.stop());
       turningOn.current = true;
@@ -178,13 +213,15 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
   );
 
   const alert = error && (
-    <>
-      <div className="banner danger" role="alert" style={{ marginTop: 10 }}>
-        {error.text}
-      </div>
-      {error.settings && action('Open settings', openSettings)}
-    </>
+    <div className="banner danger" role="alert" style={{ marginTop: 10 }}>
+      {error}
+    </div>
   );
+
+  const refused = (needed: Needed) => perms?.[needed] === 'denied';
+  /** The one button for a permission that is missing. */
+  const askOrSettings = (needed: Needed, label: string, ask: () => void) =>
+    refused(needed) ? action('Open settings', openSettings, 'primary') : action(label, ask, 'primary');
 
   if (!status) return <>{alert}</>;
 
@@ -216,9 +253,17 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
       <div data-testid="phone-data">
         <h3 style={{ margin: '4px 0 10px' }}>Scan your neuron&apos;s code</h3>
         <p>{WHERE}</p>
+        {blocked === 'camera' && (
+          <div className="banner warning" style={{ marginTop: 10 }}>
+            {refused('camera')
+              ? `Satori is not allowed your camera, so it cannot scan. ${TAPS.camera}`
+              : 'Satori needs your camera to scan the code.'}
+          </div>
+        )}
         {alert}
-        {action('Scan the code', () => void run(pair), 'primary')}
+        {askOrSettings('camera', 'Scan the code', () => void run(pair))}
         {action('Not now', () => {
+          setBlocked(null);
           setError(null);
           setStep('home');
         })}
@@ -274,13 +319,13 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
         </p>
       )}
 
-      {blocked && !status.on && (
+      {blocked === 'location' && !status.on && (
         <>
           <div className="banner warning" style={{ marginTop: 10 }}>
-            Satori needs your precise location, so this is off. In settings, tap Permissions, then Location: allow it, with
-            Use precise location on.
+            Satori needs your precise location, so this is off.{refused('location') && ` ${TAPS.location}`}
           </div>
-          {action('Open settings', openSettings, 'primary')}
+          {/* The words stand before the prompt here too. */}
+          {askOrSettings('location', 'Allow location', () => setStep('consent'))}
         </>
       )}
 
@@ -288,6 +333,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
         <>
           <div className="banner warning" style={{ marginTop: 10 }} data-testid="phone-data-problem">
             {PROBLEMS[problem]}
+            {problem === 'no-permission' && refused('location') && ` ${TAPS.location}`}
           </div>
           {problem === 'scan-again' &&
             action(
@@ -298,9 +344,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
               },
               'primary',
             )}
-          {problem === 'no-permission' &&
-            // The words stand before the prompt here too; where the phone no longer asks, its Settings.
-            action('Allow location', () => (perms?.location === 'denied' ? openSettings() : setStep('consent')), 'primary')}
+          {problem === 'no-permission' && askOrSettings('location', 'Allow location', () => setStep('consent'))}
           {problem === 'not-started' && (
             <>
               {action('Try again', () => void run(start), 'primary')}
@@ -353,7 +397,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
           onCancel={() => setForgetting(false)}
           onConfirm={() => {
             setForgetting(false);
-            setBlocked(false);
+            setBlocked(null);
             void run(async () => setStatus(await phone.forget()));
           }}
         />

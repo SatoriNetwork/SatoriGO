@@ -25,28 +25,25 @@ interface Scene {
   /** What asking answers; 'granted' when not said. */
   answers?: Partial<PhoneDataPermissions>;
   /** What the camera gives, one a scan, the last one again after that. */
-  scans?: (string | null | Error)[];
+  scans?: (string | null)[];
 }
 
-const ALL: PhoneDataPermissions = { location: 'granted', notifications: 'granted', background: 'granted' };
+const ALL: PhoneDataPermissions = { location: 'granted', notifications: 'granted', camera: 'granted', background: 'granted' };
 const minutesAgo = (n: number) => Date.now() - n * 60_000;
 const running = (more: Partial<PhoneDataStatus> = {}): Scene => ({
   status: { paired: true, host: 'ingest.satorinet.io', on: true, lastSent: minutesAgo(3), ...more },
   perms: ALL,
 });
 const stuck = (problem: PhoneDataProblem) => running({ problem, waiting: 2 });
-const cameraOff = () =>
-  Object.assign(new Error("Camera access is off for Satori. Turn it on in the phone's Settings, under Apps, Satori, Permissions."), {
-    cameraDenied: true,
-  });
-
 const SCENES: Record<string, () => Scene> = {
   // Not paired: flip the switch.
   new: () => ({}),
   'wrong-code': () => ({ scans: ['not the code', CODE] }),
   cancel: () => ({ scans: [null, CODE] }),
-  'camera-off': () => ({ scans: [cameraOff()] }),
+  'camera-off': () => ({ answers: { camera: 'denied' } }),
+  'camera-refused': () => ({ answers: { camera: 'prompt-with-rationale' } }),
   'no-location': () => ({ answers: { location: 'denied' } }),
+  'location-refused': () => ({ answers: { location: 'prompt-with-rationale' } }),
   'no-notifications': () => ({ answers: { notifications: 'denied' } }),
   'while-in-use': () => ({ answers: { background: 'denied' } }),
   // Paired.
@@ -75,7 +72,13 @@ function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr }
     locationService: true,
     ...scene.status,
   };
-  const perms: PhoneDataPermissions = { location: 'prompt', notifications: 'prompt', background: 'prompt', ...scene.perms };
+  const perms: PhoneDataPermissions = {
+    location: 'prompt',
+    notifications: 'prompt',
+    camera: 'prompt',
+    background: 'prompt',
+    ...scene.perms,
+  };
   let scans = scene.scans ?? [CODE];
   const now = async () => ({ ...status });
   const phone: NativePhoneData = {
@@ -110,11 +113,7 @@ function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr }
       setTimeout(() => window.dispatchEvent(new Event('satori-resume')), 1500);
     },
   };
-  const scan: NativeScanQr = async () => {
-    const next = scans.length > 1 ? scans.shift()! : scans[0]!;
-    if (next instanceof Error) throw next;
-    return next;
-  };
+  const scan: NativeScanQr = async () => (scans.length > 1 ? scans.shift()! : scans[0]!);
   return { phone, scan };
 }
 

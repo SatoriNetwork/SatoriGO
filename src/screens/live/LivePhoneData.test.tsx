@@ -39,7 +39,13 @@ function fakePhone({ status = {}, perms = {}, answers = {}, scans = [CODE] }: Ph
     locationService: true,
     ...status,
   };
-  const granted: PhoneDataPermissions = { location: 'prompt', notifications: 'prompt', background: 'prompt', ...perms };
+  const granted: PhoneDataPermissions = {
+    location: 'prompt',
+    notifications: 'prompt',
+    background: 'prompt',
+    camera: 'prompt',
+    ...perms,
+  };
   const asked: (keyof PhoneDataPermissions)[] = [];
   const now = async () => ({ ...state });
   const phone = {
@@ -78,7 +84,7 @@ function fakePhone({ status = {}, perms = {}, answers = {}, scans = [CODE] }: Ph
   return { phone, scan, state, granted, asked };
 }
 
-const ALL = { location: 'granted', notifications: 'granted', background: 'granted' } as const;
+const ALL = { location: 'granted', notifications: 'granted', background: 'granted', camera: 'granted' } as const;
 const PAIRED = { paired: true, host: 'ingest.satorinet.io' };
 const RUNNING = { ...PAIRED, on: true };
 
@@ -144,12 +150,12 @@ describe('turning it on', () => {
     expect(notifications).toBeLessThan(fake.scan.mock.invocationCallOrder[0]!);
     expect(location).toBeLessThan(notifications!);
     expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
-    expect(fake.asked).toEqual(['location', 'notifications']);
+    expect(fake.asked).toEqual(['location', 'notifications', 'camera']);
     expect(text()).toMatch(/Allow all the time/);
     expect(fake.phone.start).not.toHaveBeenCalled();
 
     await tap('Continue');
-    expect(fake.asked).toEqual(['location', 'notifications', 'background']);
+    expect(fake.asked).toEqual(['location', 'notifications', 'camera', 'background']);
     expect(fake.phone.start).toHaveBeenCalled();
     expect(isOn()).toBe(true);
     expect(text()).toContain('It is on. The first point can take a minute.');
@@ -182,7 +188,7 @@ describe('turning it on', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     await tap('Scan the code');
     expect(text()).toMatch(/Allow all the time/);
-    expect(fake.asked).toEqual(['location', 'notifications']);
+    expect(fake.asked).toEqual(['location', 'notifications', 'camera']);
   });
 
   it('says a wrong code is wrong and lets them scan again', async () => {
@@ -193,16 +199,6 @@ describe('turning it on', () => {
     await tap('Scan the code');
     expect(fake.phone.pair).toHaveBeenLastCalledWith(CODE);
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('offers the settings when the camera is not allowed', async () => {
-    const denied = Object.assign(new Error('Camera access is off for Satori.'), { cameraDenied: true });
-    const fake = await show({ scans: [denied] });
-    await flip();
-    await tap('Yes, send my location');
-    expect(screen.getByRole('alert')).toHaveTextContent('Camera access is off for Satori.');
-    await tap('Open settings');
-    expect(fake.phone.openSettings).toHaveBeenCalled();
   });
 
   it('does not repeat the scanner\'s words about addresses when it fails otherwise', async () => {
@@ -241,7 +237,65 @@ describe('refusals', () => {
     await comeBack();
     await waitFor(() => expect(text()).toMatch(/Allow all the time/));
     expect(fake.scan).toHaveBeenCalled();
-    expect(fake.asked).toEqual(['location', 'notifications']);
+    expect(fake.asked).toEqual(['location', 'notifications', 'camera']);
+  });
+
+  // `prompt` is what the phone answers for a prompt only closed (Back, Home), `prompt-with-rationale`
+  // for one "Don't allow": Android asks again after both, so nobody is sent to its Settings.
+  it.each(['prompt', 'prompt-with-rationale'] as const)(
+    'asks again, after its words, where Android still would (%s)',
+    async (answer) => {
+      const fake = await show({ status: PAIRED, answers: { location: answer } });
+      await flip();
+      await tap('Yes, send my location');
+      expect(text()).toContain('Satori needs your precise location, so this is off.');
+      expect(text()).not.toMatch(/settings/i);
+      expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
+      await tap('Allow location');
+      expect(fake.asked).toEqual(['location']);
+      await tap('Yes, send my location');
+      expect(fake.asked).toEqual(['location', 'location']);
+      expect(fake.phone.openSettings).not.toHaveBeenCalled();
+    },
+  );
+
+  it('names the taps in settings only where Android will not ask', async () => {
+    await show({ status: PAIRED, answers: { location: 'denied' } });
+    await flip();
+    await tap('Yes, send my location');
+    expect(text()).toContain('In settings, tap Permissions, then Location');
+    expect(screen.queryByRole('button', { name: 'Allow location' })).toBeNull();
+  });
+
+  it('keeps the camera shut behind its words, and asks again where Android would', async () => {
+    const fake = await show({ status: {}, answers: { camera: 'prompt-with-rationale' } });
+    await flip();
+    await tap('Yes, send my location');
+    expect(fake.scan).not.toHaveBeenCalled();
+    expect(text()).toContain('Satori needs your camera to scan the code.');
+    expect(text()).not.toMatch(/settings/i);
+    fake.phone.request.mockImplementationOnce(async () => Object.assign(fake.granted, { camera: 'granted' as const }));
+    await tap('Scan the code');
+    expect(fake.scan).toHaveBeenCalled();
+    expect(text()).not.toContain('needs your camera');
+  });
+
+  it('offers settings for a camera Android will not ask about, and scans by itself on the way back', async () => {
+    const fake = await show({ answers: { camera: 'denied' } });
+    await flip();
+    await tap('Yes, send my location');
+    expect(fake.scan).not.toHaveBeenCalled();
+    expect(text()).toContain('In settings, tap Permissions, then Camera');
+    expect(screen.queryByRole('button', { name: 'Scan the code' })).toBeNull();
+    await tap('Open settings');
+    expect(fake.phone.openSettings).toHaveBeenCalled();
+
+    await comeBack(); // without allowing: nothing changes
+    expect(fake.scan).not.toHaveBeenCalled();
+    Object.assign(fake.granted, { camera: 'granted' });
+    await comeBack();
+    await waitFor(() => expect(text()).toMatch(/Allow all the time/));
+    expect(fake.scan).toHaveBeenCalledTimes(1);
   });
 
   it('turns on without notifications and says what is missed', async () => {
@@ -384,6 +438,14 @@ describe('while on', () => {
     expect(fake.phone.start).toHaveBeenCalled();
   });
 
+  it('opens settings from its problem line only where Android will not ask', async () => {
+    const fake = await show({ status: { ...RUNNING, problem: 'no-permission' }, perms: { ...ALL, location: 'denied' } });
+    expect(screen.getByTestId('phone-data-problem').textContent).toContain('In settings, tap Permissions, then Location');
+    expect(screen.queryByRole('button', { name: 'Allow location' })).toBeNull();
+    await tap('Open settings');
+    expect(fake.phone.openSettings).toHaveBeenCalled();
+  });
+
   it('tries again when Android would not run it', async () => {
     const fake = await show({ status: { ...RUNNING, problem: 'not-started' }, perms: ALL });
     await tap('Try again');
@@ -428,5 +490,43 @@ describe('off and forget', () => {
     fake.phone.status.mockImplementation(async () => ({ ...fake.state }));
     await comeBack();
     expect(screen.getByRole('switch')).toBeInTheDocument();
+  });
+});
+
+describe("Android's Back", () => {
+  // phoneGestures.ts offers it as Escape first; taken, the screen's own Back control is not pressed.
+  const back = async () => {
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    await act(async () => {
+      document.body.dispatchEvent(escape);
+    });
+    return escape.defaultPrevented;
+  };
+
+  it('goes from our words to the switch, not out of Phone data', async () => {
+    const fake = await show();
+    await flip();
+    expect(await back()).toBe(true);
+    expect(screen.getByRole('switch')).toBeInTheDocument();
+    expect(fake.asked).toEqual([]);
+    // With nothing of ours open it is left to the screen's Back control.
+    expect(await back()).toBe(false);
+  });
+
+  it('goes from the code screen to the switch', async () => {
+    await show({ scans: [null] });
+    await flip();
+    await tap('Yes, send my location');
+    expect(await back()).toBe(true);
+    expect(screen.getByRole('switch')).toBeInTheDocument();
+  });
+
+  it('leaves "all the time" for the switch without turning it on', async () => {
+    const fake = await show({ status: PAIRED });
+    await flip();
+    await tap('Yes, send my location');
+    expect(await back()).toBe(true);
+    expect(fake.phone.start).not.toHaveBeenCalled();
+    expect(isOn()).toBe(false);
   });
 });

@@ -102,10 +102,12 @@ export interface PhoneDataStatus {
 
 export type PermissionAnswer = 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale';
 
-/** What the location needs, asked for in this order. `background` is "all the time". */
+/** What sending the location needs, asked for in this order; `camera` scans the neuron's code, and
+ *  `background` is "all the time". `denied` of the first three: Android will not ask again. */
 export interface PhoneDataPermissions {
   location: PermissionAnswer;
   notifications: PermissionAnswer;
+  camera: PermissionAnswer;
   background: PermissionAnswer;
 }
 
