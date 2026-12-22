@@ -31,7 +31,7 @@ import {
   type GroupRecord,
   type ReadGroup,
 } from '../services/chain/multisig';
-import { readP2shUtxos } from '../services/chain/p2sh';
+import { readP2shCoins, type P2shCoins } from '../services/chain/p2sh';
 import { groupsFor, publishGroup, RelayError } from '../services/chain/satoriRelay';
 import { readMagicRecords, type MagicUnread } from '../services/magicRecords';
 import { liveService } from './liveStore';
@@ -52,6 +52,8 @@ export interface GroupBalance {
   coin: bigint;
   /** Each asset's amount by its name. */
   assets: Record<string, bigint>;
+  /** Outputs on the address that this wallet cannot read: not counted above, and not to be spent from here. */
+  leftOut: P2shCoins['leftOut'];
 }
 
 export interface GroupRow {
@@ -280,8 +282,8 @@ export const useGroupList = create<GroupListState>((set, get) => {
       const group = queue.shift();
       if (!group || turn !== mine) return;
       try {
-        const coins = await readP2shUtxos(list.client, group.script, list.net);
-        const balance: GroupBalance = { coin: 0n, assets: {} };
+        const { coins, leftOut } = await readP2shCoins(list.client, group.script, list.net);
+        const balance: GroupBalance = { coin: 0n, assets: {}, leftOut };
         for (const c of coins) {
           if (c.assetName === undefined) balance.coin += c.valueSats;
           else balance.assets[c.assetName] = (balance.assets[c.assetName] ?? 0n) + c.valueSats;

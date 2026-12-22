@@ -380,11 +380,23 @@ describe('4. gaps are said', () => {
   it('a balance that could not be read is unknown, never zero', async () => {
     await open();
     const made = await state().make(2, [ANN, ME[0].hex], '');
-    expect(state().rows[0].balance).toEqual({ coin: 0n, assets: {} });
+    expect(state().rows[0].balance).toEqual({ coin: 0n, assets: {}, leftOut: [] });
     chain.down = true;
     await state().refresh();
     expect(state().rows).toMatchObject([{ address: made.ok && made.address, balance: null }]);
     expect(state().loading).toBe(false);
+  });
+
+  it('an output on its address that cannot be read does not hide the rest: the balance is known and names what it left out', async () => {
+    const group = makeGroup(2, [ANN, ME[0].hex], EVRMORE_MAINNET);
+    chain.pay(group.script, 5n * EVR, { SATORI: 2n * EVR }, 1);
+    await open();
+    await state().make(2, [ANN, ME[0].hex], '');
+    expect(state().rows[0].balance).toEqual({
+      coin: 5n * EVR,
+      assets: { SATORI: 2n * EVR },
+      leftOut: [{ txid: expect.stringMatching(/^[0-9a-f]{64}$/), vout: 2 }],
+    });
   });
 
   it('with no wallet of this kind open there is no list, and it says why', async () => {
