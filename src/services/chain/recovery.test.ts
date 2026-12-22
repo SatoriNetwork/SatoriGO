@@ -417,11 +417,11 @@ describe('recovery code: upgrading a legacy v1 record', () => {
 
 describe('backup file: the envelope', () => {
   it('round-trips a store and names nothing in the clear', async () => {
-    const store = { wallets: [{ id: 'w1', name: 'My savings' }], activeId: 'w1' };
+    const store = { wallets: [{ id: 'w-1', name: 'My savings' }], activeId: 'w-1' };
     const text = await createBackup(store, FILE_PW, new Date('2026-08-26T10:00:00Z'));
-    // Nothing identifying survives outside the ciphertext.
+    // Nothing identifying survives outside the ciphertext. ('-' is not in base64, so chance cannot spell the id.)
     expect(text).not.toContain('My savings');
-    expect(text).not.toContain('w1');
+    expect(text).not.toContain('w-1');
     const envelope = JSON.parse(text);
     expect(envelope.format).toBe('satori-go-backup');
     expect(envelope.createdAt).toBe('2026-08-26T10:00:00.000Z');
