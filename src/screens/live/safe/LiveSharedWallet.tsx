@@ -154,6 +154,12 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
   const n = sent.tx.nonce;
   switch (sent.kind) {
     case 'pending':
+      if (sent.unsure) {
+        return {
+          tone: 'warning',
+          text: 'The network did not answer when this was sent, so it may or may not have gone out. It is followed here, and cannot be sent again until the network says how it ended.',
+        };
+      }
       return {
         tone: 'info',
         text: sent.late
@@ -301,7 +307,7 @@ export function LiveSharedWallet({ chainKey, address, name, onBack }: Props) {
 function Main({ go }: { go(view: View): void }) {
   const words = useWords();
   const { nameOf, short, amountOf, chain } = words;
-  const { safe, payments, holdings, holdingsComplete, problem, serviceNote, leftOut, more, loading } = useSafePayments();
+  const { safe, payments, holdings, holdingsComplete, problem, serviceNote, leftOut, more, loading, sent } = useSafePayments();
   const wallets = useLiveStore((s) => s.wallets);
   useLiveStore((s) => s.address);
   if (!safe || !chain) return null;
@@ -369,7 +375,7 @@ function Main({ go }: { go(view: View): void }) {
             <span className="row-main">
               <span className="row-title" style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>{said.title}</span>
               <span className="text-dim" style={{ fontSize: 11.5 }}>
-                {said.to && !said.why ? `To ${short(said.to)}. ` : ''}Number {p.tx.nonce.toString()}. {p.sentTxid ? 'Sent, not confirmed yet' : `${p.signed.length} of ${safe.threshold} signed`}
+                {said.to && !said.why ? `To ${short(said.to)}. ` : ''}Number {p.tx.nonce.toString()}. {p.sentTxid ? (sent.some((s) => s.txid === p.sentTxid && s.unsure) ? 'May have been sent' : 'Sent, not confirmed yet') : `${p.signed.length} of ${safe.threshold} signed`}
                 {said.why ? '. Cannot be signed here' : ''}
               </span>
             </span>
@@ -574,7 +580,11 @@ function Payment({ payment, go, setNotice }: {
       {!why && signedByMe && !sending && missing > 0 && (
         <p className="text-dim" style={{ fontSize: 12.5, marginBottom: 10 }}>You have signed. {missing} more {missing > 1 ? 'owners have' : 'owner has'} to sign.</p>
       )}
-      {sending && <p className="text-dim" style={{ fontSize: 12.5, marginBottom: 10 }}>It has been sent. Wait for the network to confirm it.</p>}
+      {sending && (
+        <p className="text-dim" style={{ fontSize: 12.5, marginBottom: 10 }}>
+          Its sending is being followed. It cannot be sent again until the network says how that ended.
+        </p>
+      )}
       {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 14 }}>

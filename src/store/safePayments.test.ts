@@ -261,6 +261,53 @@ describe('sending', () => {
     return state().payments[0].hash;
   }
 
+  /** A payment two owners can send, priced and tried. */
+  async function quoted() {
+    const got = await state().quoteSend(await ready());
+    if (!got.ok) throw new Error(got.message);
+    return got.quote;
+  }
+
+  /** The node stops answering as soon as it has been given a transaction. */
+  function nodeDiesOnceSent() {
+    const real = fake.fetch;
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      const answer = await real(input, init);
+      if (String(init?.body).includes('eth_sendRawTransaction')) fake.nodeDown = true;
+      return answer;
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+  }
+
+  it('says sent, never failed, when the node stops answering right after it left, and follows it', async () => {
+    nodeDiesOnceSent();
+    fake.receipt = 'success';
+    const quote = await quoted();
+    vi.useFakeTimers();
+    expect(await state().send(quote)).toMatchObject({ ok: true });
+    expect(fake.broadcast).toHaveLength(1);
+    expect(state().payments[0].sentTxid).toBeTruthy();
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: false }]);
+    fake.nodeDown = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state().sent).toMatchObject([{ kind: 'done' }]);
+    expect(state().payments).toEqual([]);
+  });
+
+  it('keeps a sending the node never answered as maybe sent, and follows it, across a restart too', async () => {
+    const quote = await quoted();
+    fake.silent = 'lost';
+    vi.useFakeTimers();
+    expect(await state().send(quote)).toMatchObject({ ok: true });
+    expect(state().payments[0].sentTxid).toBeTruthy();
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
+    state().close();
+    await state().open(ref);
+    expect(state().payments[0].sentTxid).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
+  });
+
   it('counts the sending owner as a signature, tries the payment, and says paid only when the wallet says so', async () => {
     const hash = await ready();
     const quoted = await state().quoteSend(hash);

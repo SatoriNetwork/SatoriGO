@@ -18,7 +18,7 @@ import type { EvmRpcBatchResult } from '../services/chain/evm/rpc';
 import { evmProviderFor } from './evmBalances';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
 import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmChains';
-import { broadcastEvmPlan } from './evmSend';
+import { broadcastEvmPlan, EvmUnansweredSendError } from './evmSend';
 import {
   activeFamily,
   followEvmBroadcast,
@@ -80,6 +80,8 @@ export interface SafeSent {
   kind: SafeSentKind;
   /** Still pending after FOLLOW_FOR_MS. */
   late: boolean;
+  /** The node never answered the sending: it may have left, or not. */
+  unsure: boolean;
 }
 
 /** What a confirm step was drawn from. Signing and sending refuse when the Safe or the account is no longer this. */
@@ -201,17 +203,29 @@ export function nextSafeNonce(safe: SafeState, payments: readonly SafePayment[])
 // What this phone keeps
 // ---------------------------------------------------------------------------
 
+/** A sending of a payment from this phone that the chain has not yet told the end of. */
+interface Sending {
+  txid: string;
+  /** The node never answered it. */
+  unsure: boolean;
+}
+
 interface Kept {
   /** The payment and its signatures as evm/safeShare.ts writes them: read back through the same strict reader. */
   share: string;
-  sentTxid?: string;
+  sending?: Sending;
 }
 
 interface KeptPayment {
   tx: SafeTx;
   hash: string;
   signatures: string[];
-  sentTxid?: string;
+  sending?: Sending;
+}
+
+function sendingOf(row: Kept): Sending | undefined {
+  const s = row.sending;
+  return s && typeof s.txid === 'string' && typeof s.unsure === 'boolean' ? { txid: s.txid, unsure: s.unsure } : undefined;
 }
 
 const keptKey = (ref: SafeRef) => `safePayments:${ref.chainKey}:${ref.address.toLowerCase()}`;
@@ -224,8 +238,7 @@ async function readKept(evm: Evm, ref: SafeRef): Promise<KeptPayment[]> {
   return rows.flatMap((row) => {
     const read = typeof row?.share === 'string' ? evm.readSafeShare(row.share, { chainKey: ref.chainKey, safe: ref.address }) : null;
     if (!read?.ok) return [];
-    const sentTxid = typeof row.sentTxid === 'string' ? row.sentTxid : undefined;
-    return [{ tx: read.tx, hash: read.hash, signatures: read.signatures, sentTxid }];
+    return [{ tx: read.tx, hash: read.hash, signatures: read.signatures, sending: sendingOf(row) }];
   });
 }
 
@@ -237,7 +250,7 @@ function changeKept(evm: Evm, ref: SafeRef, change: (kept: KeptPayment[]) => Kep
     const next = change(await readKept(evm, ref));
     const rows: Kept[] = next.map((p) => ({
       share: evm.writeSafeShare(ref.chainKey, ref.address, p.tx, p.signatures),
-      sentTxid: p.sentTxid,
+      sending: p.sending,
     }));
     if (rows.length) await getStorage().set(keptKey(ref), rows);
     else await getStorage().remove(keptKey(ref));
@@ -306,7 +319,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         candidates: [...new Set([...(theirs?.candidates ?? []), ...k.signatures])],
         onService: !!theirs,
         hashDiffers: !!theirs?.hashDiffers,
-        sentTxid: k.sentTxid,
+        sentTxid: k.sending?.txid,
       });
     }
     const payments: SafePayment[] = [];
@@ -385,7 +398,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       await gather(evm, ref, read, mine);
       await holdings(ref, read, get().chain!, mine);
       // What was sent from here is followed, across a restart too, until the chain has said how it went.
-      for (const p of before) if (p.sentTxid) follow(ref, p.hash, p.tx, p.sentTxid, mine);
+      for (const p of before) if (p.sending) follow(ref, p, p.sending, mine);
       return read;
     } catch {
       if (turn === mine) set({ problem: UNREAD });
@@ -393,16 +406,24 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     }
   }
 
-  function follow(ref: SafeRef, hash: string, tx: SafeTx, txid: string, mine: number) {
-    if (following.has(txid)) return;
+  /** Look for how a sending ended until the chain says, and tell it in `sent`. */
+  function follow(ref: SafeRef, payment: { hash: string; tx: SafeTx }, sending: Sending, mine: number) {
+    const { hash, tx } = payment;
+    const { txid, unsure } = sending;
+    if (following.has(txid) || !loaded) return;
     following.add(txid);
+    const evm = loaded;
     const started = Date.now();
+    const tell = (kind: SafeSentKind, late: boolean) => {
+      const explorerUrl = evmExplorerTxUrl(get().chain!, txid);
+      const row: SafeSent = { hash, tx, meaning: evm.describeSafeTx(ref.address, tx), txid, explorerUrl, kind, late, unsure };
+      set((s) => ({ sent: [...s.sent.filter((x) => x.txid !== txid), row] }));
+    };
     const look = async () => {
       if (turn !== mine) return;
-      const chain = get().chain!;
       let kind: SafeSentKind = 'pending';
       try {
-        const { evm, rpc } = await engine(ref);
+        const { rpc } = await engine(ref);
         const outcome = await evm.safeExecOutcome(rpc, txid, ref.address, tx);
         kind = outcome.kind === 'reverted' && outcome.numberUsed ? 'number-used' : outcome.kind;
       } catch {
@@ -410,25 +431,16 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       }
       if (turn !== mine) return;
       const late = kind === 'pending' && Date.now() - started >= FOLLOW_FOR_MS;
-      const evm = await loadEvmModules();
-      const row: SafeSent = {
-        hash,
-        tx,
-        meaning: evm!.describeSafeTx(ref.address, tx),
-        txid,
-        explorerUrl: evmExplorerTxUrl(chain, txid),
-        kind,
-        late,
-      };
-      set((s) => ({ sent: [...s.sent.filter((x) => x.txid !== txid), row] }));
+      tell(kind, late);
       if (kind === 'pending') {
         if (!late) setTimeout(() => void look(), FOLLOW_EVERY_MS);
         return;
       }
       // The sending is over, however it went: it may be sent again only if its number is still free.
-      await changeKept(evm!, ref, (rows) => rows.map((p) => (p.sentTxid === txid ? { ...p, sentTxid: undefined } : p)));
+      await changeKept(evm, ref, (rows) => rows.map((p) => (p.sending?.txid === txid ? { ...p, sending: undefined } : p)));
       await fromChain(ref, mine);
     };
+    tell('pending', false);
     void look();
   }
 
@@ -655,20 +667,31 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         if (evm.toHexData(ready.data) !== evm.toHexData(quote.plan.data)) return { ok: false, message: CHANGED, changed: true };
         const refused = await evm.trySafeExec(rpc, quote.account, ready, quote.plan.unsigned.gasLimit);
         if (refused) return { ok: false, message: refusalWords(refused) };
-        const { txid } = await broadcastEvmPlan({
+        const sending = await broadcastEvmPlan({
           provider,
           plan: quote.plan,
           nonces: liveEvmNonces(evm),
           sign: (request) => liveService().signEvmTransaction(request),
           // The person pressed Send on a priced and tried payment: that is the arming act.
           allowBroadcast: true,
-        });
-        await changeKept(evm, ref, (rows) =>
-          withSignatures(rows, quote.tx, quote.hash, []).map((p) => (p.hash === quote.hash ? { ...p, sentTxid: txid } : p)),
+        }).then(
+          ({ txid }): Sending => ({ txid, unsure: false }),
+          (err: unknown): Sending => {
+            // It left and nothing came back: followed as sent, and never offered again until the chain says.
+            if (!(err instanceof EvmUnansweredSendError)) throw err;
+            return { txid: err.txid, unsure: true };
+          },
         );
-        await gather(evm, ref, drawn.safe, mine);
-        followEvmBroadcast(ref.chainKey, txid);
-        follow(ref, quote.hash, quote.tx, txid, mine);
+        // It has left. Nothing from here on may turn that into a failure.
+        if (turn === mine) {
+          set((s) => ({ payments: s.payments.map((p) => (p.hash === quote.hash ? { ...p, sentTxid: sending.txid } : p)) }));
+        }
+        // Kept before it is followed, so that the end of the following is what is kept last.
+        await changeKept(evm, ref, (rows) =>
+          withSignatures(rows, quote.tx, quote.hash, []).map((p) => (p.hash === quote.hash ? { ...p, sending } : p)),
+        ).catch(() => undefined);
+        if (turn === mine) follow(ref, quote, sending, mine);
+        followEvmBroadcast(ref.chainKey, sending.txid);
         return { ok: true, hash: quote.hash, note: null };
       } catch (err) {
         return failed(err);

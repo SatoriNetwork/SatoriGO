@@ -399,6 +399,21 @@ describe('sending', () => {
     gone('live-safe-payment');
   });
 
+  it('says so when the network never answered the sending, and does not offer it again', async () => {
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    fake.silent = 'lost';
+    confirm();
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/may or may not have gone out/));
+    expect(byId('live-safe-payment')).toHaveTextContent(/cannot be sent again until the network says/);
+    gone('live-safe-send');
+    gone('live-safe-sign');
+    tap('live-safe-back');
+    expect(byId('live-safe-waiting')).toHaveTextContent('May have been sent');
+  });
+
   it.each([
     ['failure', /payment failed inside the shared wallet.*Nobody was paid/],
     ['beaten', /someone else used number 0 first.*before paying again/],
