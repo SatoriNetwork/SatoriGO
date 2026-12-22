@@ -194,9 +194,12 @@ function seenOf(safe: SafeState): string {
   ]);
 }
 
-/** The number a new payment gets: after every waiting one an owner has signed, so it takes nobody's place. */
+/** The number a new payment gets: the lowest one, from the chain's on, that no payment an owner has signed holds. A
+ *  gap left by a payment someone took off the list is filled first: nothing after it can be sent before. */
 export function nextSafeNonce(safe: SafeState, payments: readonly SafePayment[]): bigint {
-  return payments.reduce((n, p) => (p.signed.length && p.tx.nonce >= n ? p.tx.nonce + 1n : n), safe.nonce);
+  let nonce = safe.nonce;
+  while (payments.some((p) => p.tx.nonce === nonce && p.signed.length)) nonce += 1n;
+  return nonce;
 }
 
 // ---------------------------------------------------------------------------
@@ -305,10 +308,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const kept = await changeKept(evm, ref, (rows) => rows.filter((p) => p.tx.nonce >= safe.nonce));
     // A number this screen has seen used stays used, though a node that lags may not say so yet.
     const free = get().sent.reduce((n, s) => ((s.kind === 'done' || s.kind === 'payment-failed') && s.tx.nonce >= n ? s.tx.nonce + 1n : n), safe.nonce);
-    const all = new Map<string, Omit<SafePayment, 'signed' | 'unread' | 'meaning' | 'share'>>();
+    const all = new Map<string, Omit<SafePayment, 'signed' | 'meaning' | 'share'>>();
     for (const w of listed) {
       if (w.tx.nonce < free) continue;
-      all.set(w.hash, { hash: w.hash, tx: w.tx, candidates: w.signatures, onService: true, hashDiffers: w.hashDiffers });
+      all.set(w.hash, { hash: w.hash, tx: w.tx, candidates: w.signatures, unread: w.unread, onService: true, hashDiffers: w.hashDiffers });
     }
     for (const k of kept) {
       if (k.tx.nonce < free) continue;
@@ -317,6 +320,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         hash: k.hash,
         tx: k.tx,
         candidates: [...new Set([...(theirs?.candidates ?? []), ...k.signatures])],
+        unread: theirs?.unread ?? 0,
         onService: !!theirs,
         hashDiffers: !!theirs?.hashDiffers,
         sentTxid: k.sending?.txid,
@@ -325,13 +329,9 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const payments: SafePayment[] = [];
     for (const p of all.values()) {
       const signed = (await evm.safeSignatures(rpc, safe, p.tx, p.candidates)).map((s) => s.owner);
-      const unread = p.candidates.filter((c) => {
-        const by = evm.recoverSafeSigner(p.hash, c);
-        if (by && safe.owners.some((o) => sameAddress(o, by))) return false;
-        // An approval written as a signature, counted when the chain has it.
-        return !(c.endsWith('01') && signed.some((o) => sameAddress(o, `0x${c.slice(26, 66)}`)));
-      }).length;
       const proved = evm.verifiedSignatures(p.hash, p.candidates, safe.owners).map((s) => s.signature);
+      // Not counted: what the service lists that cannot be read here, and what reads as no owner's.
+      const unread = p.unread + p.candidates.filter((c) => !isSafeOwner(safe, evm.recoverSafeSigner(p.hash, c))).length;
       const share = evm.writeSafeShare(ref.chainKey, safe.address, p.tx, proved);
       payments.push({ ...p, signed, unread, share, meaning: evm.describeSafeTx(safe.address, p.tx) });
     }
@@ -557,8 +557,9 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     },
 
     async take(text) {
-      const { ref, safe } = get();
-      if (!ref || !safe) return { ok: false, message: 'Wait for the shared wallet to be read first.' };
+      const { ref, safe, chain } = get();
+      if (!ref || !safe || !chain) return { ok: false, message: 'Wait for the shared wallet to be read first.' };
+      const mine = turn;
       try {
         const { evm } = await engine(ref);
         const read = evm.readSafeShare(text.trim(), { chainKey: ref.chainKey, safe: ref.address });
@@ -567,8 +568,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
           return { ok: false, message: `Payment number ${read.tx.nonce} is already used, so this one can no longer happen.` };
         }
         await changeKept(evm, ref, (rows) => withSignatures(rows, read.tx, read.hash, read.signatures));
-        await gather(evm, ref, safe, turn);
-        await holdings(ref, safe, get().chain!, turn);
+        await gather(evm, ref, safe, mine);
+        await holdings(ref, safe, chain, mine);
         return { ok: true, hash: read.hash, note: null };
       } catch (err) {
         return failed(err);
@@ -609,14 +610,15 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       const { ref, safe, payments } = get();
       const payment = payments.find((p) => p.hash === hash);
       if (!ref || !safe || !payment) return { ok: false, message: CHANGED };
+      const mine = turn;
       try {
         const { evm } = await engine(ref);
         const signatures = evm.verifiedSignatures(hash, payment.candidates, safe.owners).map((s) => s.signature);
         if (!signatures.length) return { ok: false, message: 'No owner has signed it yet.' };
         const note = await post(evm, ref, payment.tx, signatures, payment.onService);
         if (note !== null) return { ok: false, message: note };
-        await relist(evm, ref, turn);
-        await gather(evm, ref, safe, turn);
+        await relist(evm, ref, mine);
+        await gather(evm, ref, safe, mine);
         return { ok: true, hash, note: null };
       } catch (err) {
         return failed(err);

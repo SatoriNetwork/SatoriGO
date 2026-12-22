@@ -224,11 +224,75 @@ describe('signing', () => {
     expect(signer.signedTyped).toBe(0);
   });
 
+  it('gives a new payment the lowest number no signed payment has, so a gap is filled first', async () => {
+    fake.nonce = 3n;
+    fake.wait(pay(3n), [K2]);
+    fake.wait(pay(5n), [K2]);
+    await state().open(ref);
+    expect(nextSafeNonce(state().safe!, state().payments)).toBe(4n);
+    expect(state().payment(null, PAYEE, 1n)).toMatchObject({ nonce: 4n });
+  });
+
+  it('counts a signature the service lists that cannot be read here, a contract owner\'s, as not checked', async () => {
+    const byContract = `0x${'00'.repeat(12)}${O3.slice(2).toLowerCase()}${'00'.repeat(31)}4100`;
+    fake.wait(pay(), [K2], { extra: [byContract, signSafeTx(CHAIN, SAFE, pay(), STRANGER_KEY)] });
+    await state().open(ref);
+    expect(state().payments[0]).toMatchObject({ signed: [O2], unread: 2 });
+  });
+
   it('numbers a new payment after those an owner has signed', async () => {
     fake.wait(pay(0n), [K2]);
     fake.wait(pay(40n), []);
     await state().open(ref);
     expect(nextSafeNonce(state().safe!, state().payments)).toBe(1n);
+  });
+});
+
+describe('leaving for another shared wallet while one is at work', () => {
+  const OTHER = '0x1111111111111111111111111111111111111111';
+
+  /** Requests that `held` picks out wait until the returned function is called. */
+  function hold(held: (url: string, init?: RequestInit) => boolean) {
+    const real = fake.fetch;
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      if (held(String(input), init)) await gate;
+      return real(input, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    return go;
+  }
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('puts nothing of the first on the second one\'s screen when Safe\'s service answers late', async () => {
+    fake.down = 500;
+    await state().open(ref);
+    await state().sign(draft(pay()));
+    fake.down = null;
+    const go = hold((url, init) => init?.method === 'POST' && url.includes('api.safe.global'));
+    const putting = state().putOnList(state().payments[0].hash);
+    await soon();
+    await state().open({ chainKey: 'base', address: OTHER });
+    go();
+    await putting;
+    expect(state().ref!.address).toBe(OTHER);
+    expect(state().payments).toEqual([]);
+  });
+
+  it('nor when a payment taken in as text is still being read', async () => {
+    fake.down = 500;
+    await state().open(ref);
+    const text = writeSafeShare('base', SAFE, pay(), [signSafeTx(CHAIN, SAFE, pay(), K2)]);
+    const go = hold((url, init) => !url.includes('api.safe.global') && String(init?.body).toLowerCase().includes(SAFE.slice(2).toLowerCase()));
+    const taking = state().take(text);
+    await soon();
+    await state().open({ chainKey: 'base', address: OTHER });
+    go();
+    await taking;
+    expect(state().ref!.address).toBe(OTHER);
+    expect(state().payments).toEqual([]);
+    expect(state().holdings).toEqual([]);
   });
 });
 
