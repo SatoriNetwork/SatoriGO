@@ -95,6 +95,14 @@ describe('what Magic held, and what each key becomes', () => {
     expect(bare.items).toMatchObject([{ kind: 'daily-key', name: 'Satori Daily', address: KEY_ONE_EVM, recorded: KEY_ONE_EVM }]);
   });
 
+  it("keeps Daily's words when a wallet has the same words: they are a Base account besides", () => {
+    const plan = planMagicImport({ mnemonics: JSON.stringify([ABANDON]), 'daily.evmMnemonic': ABANDON, 'daily.evmAddress': ABANDON_EVM });
+    expect(plan.items.map((i) => [i.kind, i.name, i.address])).toEqual([
+      ['words', 'Wallet 1', evrmoreAddressOfWords(ABANDON)],
+      ['daily-words', 'Satori Daily', ABANDON_EVM],
+    ]);
+  });
+
   it('names what could not be read, and keeps an unusable key as one with no address', () => {
     const plan = planMagicImport({ mnemonics: '{broken', wifs: JSON.stringify(['nonsense', WIF, WIF, ' ']), walletNames: '[' }, ['daily.evmPrivateKey']);
     expect(plan.unreadable).toEqual(['daily.evmPrivateKey', 'mnemonics']);
@@ -197,5 +205,17 @@ describe('moving them into the real wallet service', () => {
     expect(await svc.appPasswordRequired()).toBe(true);
     const again = await runMagicImport(new LiveWalletService(client), items);
     expect(items.map((i) => again[i.key])).toEqual(items.map(() => 'already'));
+  });
+
+  it("makes both of one phrase's wallets when a Magic wallet and Daily hold the same words", async () => {
+    const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
+    const svc = new LiveWalletService(client);
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([ABANDON]), 'daily.evmMnemonic': ABANDON });
+    const results = await runMagicImport(svc, items);
+    expect(items.map((i) => results[i.key])).toEqual(['moved', 'moved']);
+    expect((await svc.listWallets()).map((w) => [w.family, w.address])).toEqual([
+      ['utxo', evrmoreAddressOfWords(ABANDON)],
+      ['evm', ABANDON_EVM],
+    ]);
   });
 });

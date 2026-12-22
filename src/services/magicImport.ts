@@ -44,6 +44,7 @@ const EVRMORE_P2PKH = 0x21;
 const b58c = base58check(sha256);
 
 const isEvm = (kind: MagicItemKind) => kind === 'daily-words' || kind === 'daily-key';
+const familyOf = (kind: MagicItemKind) => (isEvm(kind) ? 'evm' : 'utxo');
 const squash = (words: string) => words.trim().replace(/\s+/g, ' ');
 
 function hash160Address(publicKey: Uint8Array): string {
@@ -139,10 +140,12 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
   const names = nameMap(values.walletNames);
   const items: MagicItem[] = [];
   const seen = new Set<string>();
-  const add = (item: Omit<MagicItem, 'address'>, secret = item.secret) => {
-    if (seen.has(secret)) return;
-    seen.add(secret);
-    items.push({ ...item, address: addressOf(item.kind, secret) });
+  // One key once in each family: a wallet's words are a Base account besides when Daily holds them too.
+  const add = (item: Omit<MagicItem, 'address'>) => {
+    const id = `${familyOf(item.kind)} ${item.secret}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    items.push({ ...item, address: addressOf(item.kind, item.secret) });
   };
 
   const phrases = stringList(values.mnemonics);
@@ -180,7 +183,6 @@ export type MagicResult = 'moved' | 'already' | 'not-moved';
 export type MagicTarget = Pick<LiveWalletService, 'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet'>;
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const familyOf = (kind: MagicItemKind) => (isEvm(kind) ? 'evm' : 'utxo');
 const holds = (w: WalletSummary, item: MagicItem) => item.address !== null && w.family === familyOf(item.kind) && sameAddress(w.address, item.address);
 
 async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> {
