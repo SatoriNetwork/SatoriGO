@@ -111,6 +111,31 @@ class MagicSecretsTest {
         assertEquals("lost", read().status)
     }
 
+    /**
+     * Android's SharedPreferences writes by renaming X.xml to X.xml.bak, writing X.xml and deleting the
+     * .bak; a .bak found at the next load wins (SharedPreferencesImpl.loadFromDisk). Magic killed in
+     * between, by the update itself for one, leaves both.
+     */
+    @Test
+    fun aSaveCutOffIsReadFromTheBackupAsAndroidWouldAndNothingIsTouched() {
+        val halfWritten = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n    <str"
+        val wholeButNewer = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map />\n"
+        for (name in listOf(MagicSecrets.VALUES_FILE, MagicSecrets.KEY_FILE)) {
+            for (leftBehind in listOf(null, "", halfWritten, wholeButNewer)) {
+                prefs.deleteRecursively()
+                fixture.write(secrets)
+                val file = File(prefs, name)
+                check(file.renameTo(File(prefs, "$name.bak")))
+                if (leftBehind != null) file.writeText(leftBehind)
+                val before = MagicFixture.snapshot(tmp.root)
+                val answer = read()
+                assertEquals("$name, then ${leftBehind?.length}", "found", answer.status)
+                assertEquals(secrets, answer.values)
+                assertEquals(before, MagicFixture.snapshot(tmp.root))
+            }
+        }
+    }
+
     @Test
     fun aFileThatIsNotXmlFailsAndIsNotLost() {
         fixture.write(secrets)

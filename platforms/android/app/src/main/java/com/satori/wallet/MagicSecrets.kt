@@ -19,7 +19,7 @@ import org.w3c.dom.Element
  * are never run: when it cannot unwrap its key it makes a NEW one and overwrites the stored one, which
  * would destroy what a restored phone can still be told apart from. So the two files in
  * `shared_prefs` are parsed here as XML (not through `getSharedPreferences`, whose load can rename or
- * delete a backup file), and nothing is written.
+ * delete a backup file), and nothing is written. The file Android would load is the one read: see [asLoaded].
  *
  * The scheme (verified against the plugin's source): `FlutterSecureStorage.xml` holds one entry per
  * value, named [ENTRY_PREFIX] plus Magic's key; its text is Base64 (with line breaks) of a 16-byte iv
@@ -94,8 +94,16 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
         }
     }
 
+    /**
+     * Android saves preferences by renaming X.xml to X.xml.bak, writing X.xml and then deleting the .bak,
+     * and a .bak it finds at the next load wins (SharedPreferencesImpl.loadFromDisk). Magic killed in
+     * between, by the update itself for one, leaves the good copy there.
+     */
+    private fun asLoaded(file: File): File = File(file.path + ".bak").takeIf { it.exists() } ?: file
+
     /** Every `<string name=..>` directly under `<map>`; null when the file is not there. */
-    private fun entriesOf(file: File): Map<String, String>? {
+    private fun entriesOf(named: File): Map<String, String>? {
+        val file = asLoaded(named)
         if (!file.isFile) return null
         val factory = DocumentBuilderFactory.newInstance()
         runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
