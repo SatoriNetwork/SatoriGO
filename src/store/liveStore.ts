@@ -2794,7 +2794,12 @@ function emptyEvmAccountScan(): EvmAccountScanState {
   return { scanning: false, added: null, error: null };
 }
 
+/** The scan whose answer the screen is waiting for. A lock or a change of wallet
+ *  clears addressScan, and with it the claim of a scan still running. */
+let addressScanRun: object | null = null;
+
 function emptyAddressScan(): AddressScanState {
+  addressScanRun = null;
   return { scanning: false, scanned: 0, result: null, error: null };
 }
 
@@ -2976,6 +2981,7 @@ async function landPkImport(set: LiveSet, get: LiveGet, doImport: () => Promise<
       addingWallet: false,
       syncProgress: null,
       lastSyncAt: null,
+      addressScan: emptyAddressScan(),
     });
     void get().loadWallets();
     void get().loadWalletAssets();
@@ -3303,6 +3309,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         addingWallet: false,
         syncProgress: null,
         lastSyncAt: null,
+        addressScan: emptyAddressScan(),
       });
       void get().loadWallets();
       void get().loadWalletAssets();
@@ -3513,33 +3520,37 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       return { ok: false, error: 'A scan is already running.' };
     }
     set({ addressScan: { scanning: true, scanned: 0, result: null, error: null } });
+    const run = {};
+    addressScanRun = run;
+    // This scan may end on a locked screen or on another wallet's: neither is told.
+    const tell = (next: (s: AddressScanState) => AddressScanState) => {
+      if (addressScanRun === run) set((s) => ({ addressScan: next(s.addressScan) }));
+    };
     try {
       const res = await svc.discoverUsedAddresses({
         accounts: opts?.accounts,
         ...(activeFamily() === 'zcash' ? { zcash: openZcashRpc() } : {}),
         onProgress: ({ scanned }) => {
-          set((s) => ({ addressScan: { ...s.addressScan, scanned } }));
+          tell((s) => ({ ...s, scanned }));
         },
       });
       const found =
         Math.max(0, res.addressCountAfter - res.addressCountBefore) +
         Math.max(0, res.changeCountAfter - res.changeCountBefore) +
         Math.max(0, res.legacyCountAfter - res.legacyCountBefore);
-      set({
-        addressScan: {
-          scanning: false,
-          scanned: res.scanned,
-          result: {
-            found,
-            addressCount: res.addressCountAfter,
-            complete: res.complete,
-            failedReads: res.failedReads,
-            watched: Math.max(0, res.watchedCountAfter - res.watchedCountBefore),
-            accountsAdded: res.accountsAdded,
-          },
-          error: null,
+      tell(() => ({
+        scanning: false,
+        scanned: res.scanned,
+        result: {
+          found,
+          addressCount: res.addressCountAfter,
+          complete: res.complete,
+          failedReads: res.failedReads,
+          watched: Math.max(0, res.watchedCountAfter - res.watchedCountBefore),
+          accountsAdded: res.accountsAdded,
         },
-      });
+        error: null,
+      }));
       // Before the refresh: a Zcash one reads its watch list from the wallets.
       if (res.accountsAdded > 0 || (found > 0 && activeFamily() === 'zcash')) await get().loadWallets();
       if (found > 0) {
@@ -3558,7 +3569,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           : msg === 'no-active-wallet'
             ? 'No wallet is active.'
             : msg;
-      set((s) => ({ addressScan: { ...s.addressScan, scanning: false, error } }));
+      tell((s) => ({ ...s, scanning: false, error }));
       return { ok: false, error };
     }
   },

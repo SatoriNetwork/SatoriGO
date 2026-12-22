@@ -83,6 +83,9 @@ vi.mock('../services/chain/liveWallet', () => {
       return hoisted.create(...args);
     }
     lock() {}
+    lockApp() {}
+    async switchWallet() {}
+    async importPrivateKey() {}
   }
   // liveStore reads the cap for its "address limit reached" copy, so the mocked
   // module has to carry it too.
@@ -148,11 +151,14 @@ function addressList(n: number) {
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (e: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
+type Deferred = ReturnType<typeof deferred<ReturnType<typeof scanResult>>>;
 
 const state = () => useLiveStore.getState();
 
@@ -275,6 +281,31 @@ describe('liveStore.scanForUsedAddresses', () => {
     expect(state().addressScan.scanning).toBe(false);
     expect(state().addressScan.error).toBe('Unlock this wallet before scanning.');
     expect(state().addressScan.result).toBeNull();
+  });
+
+  // Each of these puts another screen up, and the scan it interrupted still ends.
+  const answers = (scan: Deferred) => scan.resolve(scanResult({ addressCountAfter: 6, accountsAdded: 2 }));
+  it.each([
+    ['a lock', () => state().lock(), (scan: Deferred) => scan.reject(new Error('Live wallet is locked'))],
+    ['a switch to another wallet', () => state().switchWallet('w2'), answers],
+    ['a new wallet', () => state().createWallet('pw'), answers],
+    ['an imported private key', () => state().importPrivateKeyWallet('key', 'pw'), answers],
+  ])('shows nothing of a scan that ends after %s', async (_, leave, end) => {
+    hoisted.create.mockResolvedValue({ mnemonic: VECTOR_MNEMONIC });
+    const answer = deferred<ReturnType<typeof scanResult>>();
+    let progress!: (p: { scanned: number }) => void;
+    hoisted.discoverUsedAddresses.mockImplementation((opts: { onProgress: typeof progress }) => {
+      progress = opts.onProgress;
+      return answer.promise;
+    });
+    const scan = state().scanForUsedAddresses();
+
+    await leave();
+    progress({ scanned: 7 });
+    end(answer);
+    await scan;
+
+    expect(state().addressScan).toEqual({ scanning: false, scanned: 0, result: null, error: null });
   });
 
   it('refuses a second scan while one is running', async () => {
