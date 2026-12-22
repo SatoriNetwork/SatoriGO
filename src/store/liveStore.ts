@@ -239,10 +239,11 @@ function rewardKeysRotate(): boolean {
 
 /** The scan an unlock runs by itself: every time where the reward key moves, and
  *  once on a Bitcoin, Litecoin or Zcash wallet the wider scan has not finished on.
- *  Only that one-time scan looks for further accounts. */
-async function scanOnUnlock(scan: (opts: { accounts: boolean }) => Promise<unknown>): Promise<void> {
+ *  Only that one-time scan looks for further accounts, and it gives back none the
+ *  person removed. */
+async function scanOnUnlock(scan: (opts: { accounts: boolean; byItself: true }) => Promise<unknown>): Promise<void> {
   const wider = await svc.needsWiderScan();
-  if (wider || rewardKeysRotate()) await scan({ accounts: wider });
+  if (wider || rewardKeysRotate()) await scan({ accounts: wider, byItself: true });
 }
 
 /** The chain id the UI should treat as active: the UTXO LiveNetworkId, or the
@@ -2528,7 +2529,7 @@ interface LiveState {
    *  refreshing balances when it found any. Requires an unlocked wallet; a 'pk'
    *  wallet is single-address and returns found:0. Never throws — failures land
    *  in addressScan.error and in the returned `error`. */
-  scanForUsedAddresses(opts?: { accounts?: boolean }): Promise<{ ok: boolean; found?: number; error?: string }>;
+  scanForUsedAddresses(opts?: { accounts?: boolean; byItself?: boolean }): Promise<{ ok: boolean; found?: number; error?: string }>;
   /** Add the next account of the ACTIVE, unlocked UTXO seed wallet and switch
    *  to it without locking. */
   addUtxoAccount(): Promise<{ ok: true; id: string } | { ok: false; error: string }>;
@@ -3528,6 +3529,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     try {
       const res = await svc.discoverUsedAddresses({
         accounts: opts?.accounts,
+        byItself: opts?.byItself,
         ...(activeFamily() === 'zcash' ? { zcash: zcashRpcClient() } : {}),
         onProgress: ({ scanned }) => {
           tell((s) => ({ ...s, scanned }));

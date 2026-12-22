@@ -485,6 +485,10 @@ export interface DiscoverAddressesOptions {
   /** Also look for further accounts of these words and create a wallet for
    *  each one with history. Default true. */
   accounts?: boolean;
+  /** Nobody asked for this scan (an unlock runs it): further accounts are
+   *  looked for past the highest one held only, so one the person removed stays
+   *  removed. */
+  byItself?: boolean;
   /** The gateway a Zcash wallet's scan asks; no other family reads it. */
   zcash?: ZcashRpc;
 }
@@ -5215,7 +5219,8 @@ export class LiveWalletService implements WalletEngine {
    * unless something changes.
    *
    * ACCOUNTS: every account below the highest one held that this device has no
-   * wallet for is walked the same way, Account 1 too. Past the highest, when
+   * wallet for is walked the same way, Account 1 too, unless the scan runs
+   * `byItself`. Past the highest, when
    * the scanned account has history, the next one is walked, and on until one
    * has none. Each with history becomes a wallet of its own, in the same seed
    * group.
@@ -5378,14 +5383,14 @@ export class LiveWalletService implements WalletEngine {
     let complete = own.complete;
 
     // The other accounts of these words. Below the highest one held, a missing
-    // one was removed (or skipped) and is always asked, Account 1 included.
-    // Past it, BIP-44: the next one only behind one with history.
+    // one was removed (or skipped): a scan the person asked for asks it, Account
+    // 1 included. Past it, BIP-44: the next one only behind one with history.
     const others: (AccountWalk & { address: string })[] = [];
     if (lookForAccounts) {
       const { wallets } = await this.loadStore();
       const held = new Set(this.utxoSiblings(wallets, entry, seedGroup).map((w) => w.account ?? 0));
       const highest = Math.max(...held);
-      for (let account = 0; account < MAX_ACCOUNTS; account++) {
+      for (let account = opts?.byItself ? highest + 1 : 0; account < MAX_ACCOUNTS; account++) {
         if (held.has(account)) continue;
         if (account > highest && !own.used) break;
         if (stopped || sessionMoved()) {
