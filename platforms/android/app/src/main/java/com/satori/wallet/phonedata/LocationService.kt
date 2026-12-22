@@ -252,8 +252,14 @@ class LocationService : Service() {
         }
     }
 
+    /**
+     * The notice's new words, when they changed. Not by starting in the foreground again: from out of
+     * sight Android may refuse that with the phone's location off, and the old words stay.
+     */
     private fun refreshNotice() {
-        if (!destroyed && data.notice(Phone.abilities(this)) != noticeSays) show()
+        if (!destroyed && data.notice(Phone.abilities(this)) != noticeSays) {
+            getSystemService(NotificationManager::class.java).notify(NOTICE_ID, notice())
+        }
     }
 
     private fun timer(action: String) = PendingIntent.getBroadcast(

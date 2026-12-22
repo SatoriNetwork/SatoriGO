@@ -17,6 +17,10 @@ const activity = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/MainActivity.java', import.meta.url),
   'utf8',
 );
+const locationService = readFileSync(
+  new URL('../../platforms/android/app/src/main/java/com/satori/wallet/phonedata/LocationService.kt', import.meta.url),
+  'utf8',
+);
 
 describe('Recents on Android', () => {
   // Opened over the app, Recents draws its live window, not a saved picture, and does not even
@@ -56,5 +60,15 @@ describe('system bars on Android', () => {
     expect(activity).toMatch(
       /EdgeToEdge\.enable\(this, SystemBarStyle\.dark\(Color\.TRANSPARENT\), SystemBarStyle\.dark\(Color\.TRANSPARENT\)\)/,
     );
+  });
+});
+
+describe("Phone data's standing notice on Android", () => {
+  // Seen on Android 14, on the service started at boot: with the phone's location turned off,
+  // startForeground again from out of sight changed nothing, and the notice went on saying it sends.
+  it('takes new words through the notification manager, not by starting in the foreground again', () => {
+    const refresh = locationService.match(/fun refreshNotice\(\)[\s\S]*?\n {4}}\n/)?.[0];
+    expect(refresh).toMatch(/\.notify\(NOTICE_ID, notice\(\)\)/);
+    expect(refresh).not.toMatch(/show\(\)|startForeground\(/);
   });
 });
