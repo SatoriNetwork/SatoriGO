@@ -21,4 +21,15 @@ describe('two writes to the wallet list at once', () => {
 
     expect((await svc.listWallets()).map((w) => w.name)).toEqual(['Savings', 'Spending']);
   });
+
+  it('a write that failed does not stop the next one', async () => {
+    const svc = new LiveWalletService();
+    await svc.import(WORDS, 'pw', 'bitcoin-mainnet');
+    const [a] = await svc.listWallets();
+
+    await expect(svc.renameWallet('no-such-wallet', 'x')).rejects.toThrow('unknown-wallet');
+    await svc.renameWallet(a.id, 'Savings');
+
+    expect((await svc.listWallets()).map((w) => w.name)).toEqual(['Savings']);
+  });
 });
