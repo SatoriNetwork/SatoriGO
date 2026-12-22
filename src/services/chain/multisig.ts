@@ -58,7 +58,7 @@ export type ReadGroup =
   | { kind: 'unpayable'; threshold: number; pubkeys: string[]; address: string };
 
 /** The relay's name for the chain. Shared wallets are Evrmore's only. */
-function relayChain(net: ChainNetwork): string {
+export function relayChain(net: ChainNetwork): string {
   if (net.chainId === 'evrmore-mainnet') return 'evrmore_mainnet';
   if (net.chainId === 'evrmore-testnet') return 'evrmore_testnet';
   throw new Error('evrmore-only');

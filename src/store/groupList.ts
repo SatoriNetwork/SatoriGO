@@ -1,0 +1,494 @@
+// The list of a person's shared wallets on Evrmore (multisig, M of N): found, made and kept. The payments of one
+// are not here.
+//
+// A shared wallet is found in three places: what this phone keeps, what Magic kept (services/magicRecords.ts), and
+// the relay, asked once an open with every key of this wallet. Whatever names one, it counts only as the engine
+// reads it with this wallet's keys (chain/multisig.ts readGroupRecord): its address and script are the engine's
+// answer, never the record's own words.
+//
+// Anyone can register one with a key of mine in it. So one the relay alone names is listed apart, as one somebody
+// added me to, and gives no address to receive at until the person keeps it. All the relay names are read and held
+// in memory; they are drawn a page at a time with their count, and none is written to the phone until the person
+// keeps, names or hides it. No chain is read for one that is not the person's own.
+//
+// A row on the phone is never deleted, only hidden. A new one is on the phone before the relay is told; a relay
+// that does not take it leaves it usable, marked as not yet seen by the others, and is told again at the next open.
+// A name and "hidden" stay on the phone.
+//
+// Nothing is asked of anyone until open(): the first question tells the relay this wallet's public keys.
+
+import { create } from 'zustand';
+import { bytesToHex } from '@noble/hashes/utils';
+import { getStorage } from '../services/storage';
+import type { ChainId, ChainNetwork } from '../services/chain/chainParams';
+import type { ElectrumClient } from '../services/chain/electrumTypes';
+import {
+  groupRecord,
+  makeGroup,
+  readGroupRecord,
+  relayChain,
+  type Group,
+  type GroupRecord,
+  type ReadGroup,
+} from '../services/chain/multisig';
+import { readP2shUtxos } from '../services/chain/p2sh';
+import { groupsFor, publishGroup, RelayError } from '../services/chain/satoriRelay';
+import { readMagicRecords, type MagicUnread } from '../services/magicRecords';
+import { liveService } from './liveStore';
+
+/** How many of those somebody added me to are drawn at first, and by each more(). */
+export const GROUP_PAGE = 50;
+const READ_AT_ONCE = 4;
+const MAX_NAME = 40;
+
+/** What the list needs of the open wallet: its server, its chain and its keys, the first one first. */
+export interface GroupAccess {
+  client: ElectrumClient;
+  net: ChainNetwork;
+  keys: readonly { publicKey: Uint8Array }[];
+}
+
+export interface GroupBalance {
+  coin: bigint;
+  /** Each asset's amount by its name. */
+  assets: Record<string, bigint>;
+}
+
+export interface GroupRow {
+  address: string;
+  name: string | null;
+  threshold: number;
+  /** Lowercase hex, in the script's order. */
+  pubkeys: string[];
+  /** Those of `pubkeys` that are this wallet's. */
+  myKeys: string[];
+  /** Made here, found in Magic's records, or kept. Else somebody added me to it. */
+  mine: boolean;
+  hidden: boolean;
+  /** 16 keys: what is paid into it can never be spent. */
+  unpayable: boolean;
+  /** Where to receive; null unless it is mine and can be spent from. */
+  receiveAt: string | null;
+  /** The relay does not have it yet, so the other members do not see it. */
+  unpublished: boolean;
+  /** null: not known. Not read yet while `loading`, could not be read after. */
+  balance: GroupBalance | null;
+  /** What the payments are made with; null when `unpayable`. */
+  group: Group | null;
+}
+
+/** One of Magic's that is not on the list. `not-mine`: sound, with no key of this wallet in it (another
+ *  wallet's, or a key this wallet has not reached). `wrong`: its keys do not give its address. The rest are
+ *  MagicUnread's own; a null name is Magic's whole list. */
+export interface MagicGroupUnread {
+  name: string | null;
+  why: MagicUnread['why'] | 'not-mine' | 'wrong';
+}
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
+
+interface GroupListView {
+  chainId: ChainId | null;
+  loading: boolean;
+  /** This wallet's first public key: what the others need to make a shared wallet with me. */
+  myKey: string | null;
+  /** Mine, shown. */
+  rows: GroupRow[];
+  /** Those somebody added me to: the first of `addedCount`, more() draws the next page. */
+  added: GroupRow[];
+  addedCount: number;
+  /** Hidden, mine or not. */
+  hidden: GroupRow[];
+  /** null until the relay was asked this time. Else `ok`, or why it gave nothing: the lists are then the phone's
+   *  own, and are not all there may be. */
+  relay: null | 'ok' | RelayError['kind'];
+  magicUnread: MagicGroupUnread[];
+  /** The phone could not be asked for Magic's records. */
+  magicFailed: boolean;
+  problem: string | null;
+}
+
+interface GroupListState extends GroupListView {
+  /** `access` is the open wallet's. Call it again when the wallet or its network changes. */
+  open(access?: () => Promise<GroupAccess>): Promise<void>;
+  refresh(): Promise<void>;
+  close(): void;
+  /** Draw the next page of `added`. */
+  more(): Promise<void>;
+  /** Make one somebody added me to my own. */
+  keep(address: string): Promise<void>;
+  rename(address: string, name: string): Promise<void>;
+  hide(address: string): Promise<void>;
+  show(address: string): Promise<void>;
+  /** `pubkeys`: every member's, one of mine among them. `published` false: kept and usable, the relay not told yet. */
+  make(threshold: number, pubkeys: readonly string[], name: string): Promise<Result<{ address: string; published: boolean }>>;
+}
+
+const EMPTY: GroupListView = {
+  chainId: null,
+  loading: false,
+  myKey: null,
+  rows: [],
+  added: [],
+  addedCount: 0,
+  hidden: [],
+  relay: null,
+  magicUnread: [],
+  magicFailed: false,
+  problem: null,
+};
+
+// ---------------------------------------------------------------------------
+// What this phone keeps
+// ---------------------------------------------------------------------------
+
+interface Kept {
+  /** As it is, or would be, on the relay. Read by the engine at every draw. */
+  record: GroupRecord;
+  /** Where it was first found. One from the relay is mine only once `kept`. */
+  from: 'here' | 'magic' | 'relay';
+  kept?: boolean;
+  name?: string;
+  hidden?: boolean;
+  /** Made here and not on the relay yet. */
+  unpublished?: boolean;
+}
+
+/** One list a wallet and chain. A wallet is known by its first public key: the same words brought in again find
+ *  the same rows. */
+const listKey = (chainId: string, firstKey: string) => `groupList:${chainId}:${firstKey}`;
+
+// One write after another: each reads what the one before wrote.
+let writing: Promise<unknown> = Promise.resolve();
+
+async function readList(key: string): Promise<Kept[]> {
+  const rows = await getStorage().get<Kept[]>(key);
+  return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object' && typeof r.record?.p2shAddress === 'string') : [];
+}
+
+function changeRows(key: string, change: (rows: Kept[]) => Kept[]): Promise<void> {
+  const done = writing.then(async () => {
+    const next = change(await readList(key));
+    if (next.length) await getStorage().set(key, next);
+  });
+  writing = done.catch(() => undefined);
+  return done;
+}
+
+const at = (rows: Kept[], address: string) => rows.find((r) => r.record.p2shAddress === address);
+
+/** Put `row` in the list in place of the one with its address, or at its end. */
+function put(rows: Kept[], row: Kept): Kept[] {
+  const was = at(rows, row.record.p2shAddress);
+  return was ? rows.map((r) => (r === was ? row : r)) : [...rows, row];
+}
+
+const named = (name: string | undefined | null) => name?.trim().slice(0, MAX_NAME) || undefined;
+
+// ---------------------------------------------------------------------------
+// The store
+// ---------------------------------------------------------------------------
+
+/** The list that is open: where its rows are, and what they are read with. */
+interface Open {
+  key: string;
+  net: ChainNetwork;
+  client: ElectrumClient;
+  myKeys: string[];
+}
+
+/** Bumped by open(), refresh() and close(): an answer for a list that has gone changes nothing. */
+let turn = 0;
+let asked: (() => Promise<GroupAccess>) | null = null;
+let opened: Open | null = null;
+/** What the relay named this time and the engine read, by address. */
+const finds = new Map<string, { record: GroupRecord; read: ReadGroup }>();
+/** What the chain said of each this time, by address. */
+const balances = new Map<string, GroupBalance>();
+let pages = 1;
+
+function forget() {
+  opened = null;
+  finds.clear();
+  balances.clear();
+  pages = 1;
+}
+
+const addressOf = (read: ReadGroup) => (read.kind === 'group' ? read.group.address : read.address);
+
+function rowOf(read: ReadGroup, kept: Kept, myKeys: readonly string[]): GroupRow {
+  const group = read.kind === 'group' ? read.group : null;
+  const { address, threshold, pubkeys } = group ?? (read as Exclude<ReadGroup, { kind: 'group' }>);
+  const mine = kept.from !== 'relay' || !!kept.kept;
+  return {
+    address,
+    name: kept.name ?? null,
+    threshold,
+    pubkeys,
+    myKeys: pubkeys.filter((key) => myKeys.includes(key)),
+    mine,
+    hidden: !!kept.hidden,
+    unpayable: !group,
+    receiveAt: mine && group ? address : null,
+    unpublished: !!kept.unpublished,
+    balance: balances.get(address) ?? null,
+    group,
+  };
+}
+
+const walletAccess = (): Promise<GroupAccess> => liveService().channelAccess();
+
+const NO_WALLET = 'Switch to an Evrmore wallet of yours first.';
+const BAD_KEYS = 'These keys cannot make a shared wallet. It takes 2 to 15 different public keys, and no more signers than keys.';
+const NOT_MINE = 'One of the keys must be yours.';
+const NOT_KEPT = 'It could not be kept on this phone, so it was not made.';
+
+export const useGroupList = create<GroupListState>((set, get) => {
+  /** The lists, from what is kept, what the relay named and what the chain said this time. */
+  async function draw(mine: number) {
+    const list = opened;
+    if (!list) return;
+    const kept = await readList(list.key);
+    if (turn !== mine) return;
+    const rows: GroupRow[] = [];
+    const added: GroupRow[] = [];
+    const hidden: GroupRow[] = [];
+    const onPhone = new Set<string>();
+    for (const k of kept) {
+      // One the engine refuses is not shown, and stays where it is.
+      const read = readGroupRecord(k.record, list.myKeys, list.net);
+      if (!read) continue;
+      const row = rowOf(read, k, list.myKeys);
+      onPhone.add(row.address);
+      (row.hidden ? hidden : row.mine ? rows : added).push(row);
+    }
+    const fresh = [...finds.values()].filter((f) => !onPhone.has(addressOf(f.read)));
+    const addedCount = added.length + fresh.length;
+    const most = pages * GROUP_PAGE;
+    for (const f of fresh) {
+      if (added.length >= most) break;
+      added.push(rowOf(f.read, { record: f.record, from: 'relay' }, list.myKeys));
+    }
+    set({ rows, added: added.slice(0, most), addedCount, hidden });
+  }
+
+  /** What the chain holds for each of `rows` that is mine and has a script. */
+  async function readBalances(list: Open, mine: number, rows: readonly GroupRow[]) {
+    const queue = rows.flatMap((r) => (r.mine && r.group ? [r.group] : []));
+    if (!queue.length) return;
+    const next = async (): Promise<void> => {
+      const group = queue.shift();
+      if (!group || turn !== mine) return;
+      try {
+        const coins = await readP2shUtxos(list.client, group.script, list.net);
+        const balance: GroupBalance = { coin: 0n, assets: {} };
+        for (const c of coins) {
+          if (c.assetName === undefined) balance.coin += c.valueSats;
+          else balance.assets[c.assetName] = (balance.assets[c.assetName] ?? 0n) + c.valueSats;
+        }
+        if (turn === mine) balances.set(group.address, balance);
+      } catch {
+        // Not known, which is not nothing.
+        if (turn === mine) balances.delete(group.address);
+      }
+      return next();
+    };
+    await Promise.all(Array.from({ length: READ_AT_ONCE }, next));
+    await draw(mine);
+  }
+
+  /** Magic's shared wallets of this chain, onto the phone. Its name and "hidden" come over with one the first
+   *  time it is written; after that the phone's own stand. */
+  async function takeMagic(list: Open, mine: number) {
+    let magic: Awaited<ReturnType<typeof readMagicRecords>>;
+    try {
+      magic = await readMagicRecords();
+    } catch {
+      if (turn === mine) set({ magicFailed: true });
+      return;
+    }
+    if (turn !== mine) return;
+    const unread: MagicGroupUnread[] = magic.unread
+      .filter((u) => u.kind === 'multisig' && u.chainId === list.net.chainId)
+      .map(({ name, why }) => ({ name, why }));
+    const theirs: Kept[] = [];
+    for (const m of magic.multisigs) {
+      if (m.chainId !== list.net.chainId) continue;
+      const record: GroupRecord = {
+        blockchain: relayChain(list.net),
+        p2shAddress: m.address,
+        threshold: m.threshold,
+        participantPubkeys: m.participantPubkeys,
+        // Magic keeps none: the first of my keys in it, as Magic names one when it makes a group.
+        proposerPubkey: m.participantPubkeys.find((key) => list.myKeys.includes(key.toLowerCase())) ?? '',
+        createdAt: m.createdAt,
+      };
+      if (readGroupRecord(record, list.myKeys, list.net)) {
+        theirs.push({ record, from: 'magic', name: named(m.label), hidden: m.hidden || undefined });
+      } else {
+        unread.push({ name: m.address, why: readGroupRecord(record, m.participantPubkeys, list.net) ? 'not-mine' : 'wrong' });
+      }
+    }
+    let written = true;
+    if (theirs.length) {
+      await changeRows(list.key, (rows) => {
+        let next = rows;
+        for (const row of theirs) {
+          const was = at(next, row.record.p2shAddress);
+          if (!was) next = [...next, row];
+          else if (was.from === 'relay') next = put(next, { ...was, from: 'magic' });
+        }
+        return next;
+      }).catch(() => (written = false));
+    }
+    if (turn === mine) set({ magicUnread: unread, magicFailed: !written });
+  }
+
+  /** Give the relay a group made here; true once it has it and the phone knows. */
+  async function tell(list: Open, record: GroupRecord, known = false): Promise<boolean> {
+    try {
+      if (!known) await publishGroup(record);
+      await changeRows(list.key, (rows) => rows.map((r) => (r.record.p2shAddress === record.p2shAddress ? { ...r, unpublished: undefined } : r)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function load(mine: number) {
+    set({ loading: true, problem: null });
+    let list: Open;
+    try {
+      const { client, net, keys } = await asked!();
+      if (turn !== mine) return;
+      relayChain(net);
+      const myKeys = keys.map((key) => bytesToHex(key.publicKey));
+      if (!myKeys.length) throw new Error('no keys');
+      list = { key: listKey(net.chainId, myKeys[0]), net, client, myKeys };
+    } catch {
+      // Locked, not a wallet of this kind, or not Evrmore.
+      if (turn !== mine) return;
+      forget();
+      set({ ...EMPTY, problem: NO_WALLET });
+      return;
+    }
+    if (opened && opened.key !== list.key) {
+      forget();
+      set({ ...EMPTY, loading: true });
+    }
+    opened = list;
+    set({ chainId: list.net.chainId, myKey: list.myKeys[0] });
+    await draw(mine);
+
+    await takeMagic(list, mine);
+    if (turn !== mine) return;
+    await draw(mine);
+
+    // One question, for all my keys.
+    let relay: GroupListView['relay'] = 'ok';
+    let answer: GroupRecord[] = [];
+    try {
+      answer = await groupsFor(list.myKeys);
+    } catch (err) {
+      relay = err instanceof RelayError ? err.kind : 'unreachable';
+    }
+    if (turn !== mine) return;
+    if (relay === 'ok') {
+      finds.clear();
+      for (const record of answer) {
+        const read = readGroupRecord(record, list.myKeys, list.net);
+        if (read) finds.set(addressOf(read), { record, read });
+      }
+      // What was made here while the relay could not be told.
+      for (const k of await readList(list.key)) {
+        if (turn !== mine) return;
+        if (k.unpublished && readGroupRecord(k.record, list.myKeys, list.net)) await tell(list, k.record, finds.has(k.record.p2shAddress));
+      }
+    }
+    if (turn !== mine) return;
+    set({ relay });
+    await draw(mine);
+    if (turn !== mine) return;
+
+    await readBalances(list, mine, get().rows);
+    if (turn === mine) set({ loading: false });
+  }
+
+  /** Change the row of `address` on the phone. One the relay named, and the phone does not have, is written. */
+  async function change(address: string, how: (row: Kept) => Kept) {
+    const list = opened;
+    if (!list) return;
+    const find = finds.get(address);
+    await changeRows(list.key, (rows) => {
+      const was = at(rows, address) ?? (find ? { record: find.record, from: 'relay' as const } : undefined);
+      return was ? put(rows, how(was)) : rows;
+    });
+    if (opened !== list) return;
+    await draw(turn);
+    await readBalances(list, turn, get().rows.filter((r) => r.address === address && !r.balance));
+  }
+
+  return {
+    ...EMPTY,
+
+    async open(access = walletAccess) {
+      const mine = ++turn;
+      asked = access;
+      forget();
+      set({ ...EMPTY });
+      await load(mine);
+    },
+
+    async refresh() {
+      if (asked) await load(++turn);
+    },
+
+    close() {
+      turn++;
+      asked = null;
+      forget();
+      set({ ...EMPTY });
+    },
+
+    async more() {
+      pages++;
+      await draw(turn);
+    },
+
+    keep: (address) => change(address, (row) => ({ ...row, kept: true })),
+    rename: (address, name) => change(address, (row) => ({ ...row, name: named(name) })),
+    hide: (address) => change(address, (row) => ({ ...row, hidden: true })),
+    show: (address) => change(address, (row) => ({ ...row, hidden: undefined })),
+
+    async make(threshold, pubkeys, name) {
+      const list = opened;
+      if (!list) return { ok: false, message: NO_WALLET };
+      const keys = pubkeys.map((key) => key.trim().toLowerCase());
+      const proposer = keys.find((key) => list.myKeys.includes(key));
+      if (!proposer) return { ok: false, message: NOT_MINE };
+      let group: Group;
+      try {
+        group = makeGroup(threshold, keys, list.net);
+      } catch {
+        return { ok: false, message: BAD_KEYS };
+      }
+      // On the phone before anyone is told. One already here stays as it is, and is mine.
+      let row: Kept = { record: groupRecord(group, proposer, new Date(), list.net), from: 'here', name: named(name), unpublished: true };
+      try {
+        await changeRows(list.key, (rows) => {
+          const was = at(rows, group.address);
+          if (was) row = { ...was, from: 'here', name: named(name) ?? was.name, hidden: undefined };
+          return put(rows, row);
+        });
+      } catch {
+        return { ok: false, message: NOT_KEPT };
+      }
+      const published = !row.unpublished || (await tell(list, row.record));
+      if (opened === list) {
+        await draw(turn);
+        await readBalances(list, turn, get().rows.filter((r) => r.address === group.address));
+      }
+      return { ok: true, address: group.address, published };
+    },
+  };
+});
