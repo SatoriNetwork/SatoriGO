@@ -131,7 +131,8 @@ interface SafeView {
 
 interface SafePaymentsState extends SafeView {
   open(ref: SafeRef): Promise<void>;
-  /** A payment out of the Safe, numbered after those waiting. Null before the Safe is read. */
+  /** A payment out of the Safe, numbered after those waiting. Null before the Safe is read, and for an address that
+   *  is not one: mixed capitals that do not add up are a typo, never to be written over. */
   payment(token: string | null, to: string, amount: bigint): SafeTx | null;
   /** The transaction that only uses up number `nonce`. */
   rejection(nonce: bigint): SafeTx | null;
@@ -505,7 +506,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
 
     payment(token, to, amount) {
       const { safe, payments } = get();
-      if (!safe || !loaded) return null;
+      if (!safe || !loaded || !loaded.isEvmAddress(to)) return null;
       const nonce = nextSafeNonce(safe, payments);
       return token ? loaded.safeTokenPayment(token, to, amount, nonce) : loaded.safePayment(to, amount, nonce);
     },

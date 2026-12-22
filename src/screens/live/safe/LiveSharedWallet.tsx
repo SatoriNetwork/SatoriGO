@@ -4,7 +4,7 @@
 // build flag).
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, RefreshCw, ScanLine } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Info, RefreshCw, ScanLine } from 'lucide-react';
 import { nativeScanQr } from '#platform-native';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
@@ -103,8 +103,8 @@ const SETTINGS_WORDS: Record<string, string> = {
   upgrade: 'Change the contract version',
 };
 
-/** What a payment does, the address it goes to and, when it cannot be signed here, why. */
-function describe(meaning: SafeTxMeaning, nonce: bigint, words: ReturnType<typeof useWords>): { title: string; to: string | null; why: string | null } {
+/** What a payment does, the address it names (and what that address is to it) and, when it cannot be signed here, why. */
+function describe(meaning: SafeTxMeaning, nonce: bigint, words: ReturnType<typeof useWords>): { title: string; to: string | null; toIs?: string; why: string | null } {
   const { amountOf, token } = words;
   switch (meaning.kind) {
     case 'coin':
@@ -119,12 +119,14 @@ function describe(meaning: SafeTxMeaning, nonce: bigint, words: ReturnType<typeo
       return {
         title: meaning.batch ? 'Several actions in one batch' : "Run another contract's code as the shared wallet",
         to: meaning.to,
+        toIs: 'Code from',
         why: 'It could take everything the shared wallet holds, and this app cannot show what it does, so it cannot be signed here.',
       };
     case 'refund':
       return {
         title: 'Pays a fee out of the shared wallet',
         to: meaning.refundTo,
+        toIs: 'Fee to',
         why: 'It pays whoever sends it from the shared wallet, on top of what it shows, so it cannot be signed here.',
       };
     case 'settings':
@@ -136,17 +138,19 @@ function describe(meaning: SafeTxMeaning, nonce: bigint, words: ReturnType<typeo
     case 'approve': {
       const t = token(meaning.token);
       const what = meaning.unlimited ? `all its ${t.symbol ? displaySymbol(t.symbol) : `token ${t.address}`}` : amountOf(meaning.amount, t);
-      return { title: `Let an address spend ${what}`, to: meaning.spender, why: 'Allowances cannot be signed here.' };
+      return { title: `Let an address spend ${what}`, to: meaning.spender, toIs: 'Spender', why: 'Allowances cannot be signed here.' };
     }
     case 'call':
       return {
         title: meaning.value > 0n ? `Call a contract with ${amountOf(meaning.value, null)}` : 'Call a contract',
         to: meaning.to,
+        toIs: 'Contract',
         why: 'This app cannot show what this call does, so it cannot be signed here.',
       };
   }
 }
 
+/** "Paid 0.1 ETH to Bob (0x...)" and the other ways a sending ends. */
 function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | 'danger'; text: string } {
   const n = sent.tx.nonce;
   switch (sent.kind) {
@@ -186,7 +190,7 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
 function Banner({ tone, testId, children }: { tone: 'info' | 'warning' | 'danger'; testId?: string; children: ReactNode }) {
   return (
     <div className={`banner ${tone}`} data-testid={testId} style={{ alignItems: 'flex-start', marginBottom: 10 }}>
-      <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+      {tone === 'info' ? <Info size={14} style={{ flexShrink: 0, marginTop: 2 }} /> : <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />}
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{children}</span>
     </div>
   );
@@ -227,14 +231,15 @@ function Frame({ title, onBack, right, children, rootRef, footer }: {
   );
 }
 
-/** Each payment sent from here, and how it went. */
-function SentList() {
+/** The payments sent from here, or one of them, and how each went. */
+function SentList({ only }: { only?: string }) {
   const words = useWords();
   const sent = useSafePayments((s) => s.sent);
   return (
     <>
-      {sent.map((s) => {
-        const said = sentWords(s, describe(s.meaning, s.tx.nonce, words).title.replace(/^Send /, ''));
+      {sent.filter((s) => !only || s.hash === only).map((s) => {
+        const what = describe(s.meaning, s.tx.nonce, words);
+        const said = sentWords(s, `${what.title.replace(/^Send /, '')}${what.to ? ` to ${words.short(what.to)}` : ''}`);
         return (
           <Banner key={s.txid} tone={said.tone} testId="live-safe-sent">
             {said.text}{' '}
@@ -250,9 +255,9 @@ function SentList() {
 // The confirm step, for a signature as for a send
 // ---------------------------------------------------------------------------
 
-function Confirm({ label, unit, blocked, onBack, onConfirm }: {
+function Confirm({ label, rejecting, blocked, onBack, onConfirm }: {
   label: string;
-  unit: string;
+  rejecting?: boolean;
   blocked?: boolean;
   onBack(): void;
   onConfirm(): Promise<void>;
@@ -265,6 +270,7 @@ function Confirm({ label, unit, blocked, onBack, onConfirm }: {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
+  const final = rejecting ? 'A rejection that is sent cannot be undone.' : 'This moves real money and cannot be undone.';
   // A second tap while the password is being checked must not sign or send twice.
   const started = useRef(false);
 
@@ -291,10 +297,10 @@ function Confirm({ label, unit, blocked, onBack, onConfirm }: {
         {requirePasswordToSend ? (
           <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', fontSize: 12, lineHeight: 1.5 }}>
             <input type="checkbox" checked={armed} onChange={(e) => setArmed(e.target.checked)} data-testid="live-safe-arm" />
-            <span>I understand this moves real {unit} and cannot be undone.</span>
+            <span>I understand. {final}</span>
           </label>
         ) : (
-          <SendFinalNotice>This moves real {unit} and cannot be undone.</SendFinalNotice>
+          <SendFinalNotice>{final}</SendFinalNotice>
         )}
       </div>
       {needsPassword && (
@@ -345,7 +351,7 @@ export function LiveSharedWallet({ chainKey, address, name, onBack }: Props) {
   const close = useSafePayments((s) => s.close);
   const refresh = useSafePayments((s) => s.refresh);
   const ref = useSafePayments((s) => s.ref);
-  const { safe, payments, loading, problem } = useSafePayments();
+  const { safe, payments, loading, problem, sent } = useSafePayments();
   const [view, setView] = useState<View>({ name: 'main' });
   const [notice, setNotice] = useState<{ tone: 'info' | 'warning' | 'danger'; text: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -365,6 +371,7 @@ export function LiveSharedWallet({ chainKey, address, name, onBack }: Props) {
   };
   const banner = notice && <Banner tone={notice.tone} testId="live-safe-notice">{notice.text}</Banner>;
   const payment = view.name === 'payment' ? payments.find((p) => p.hash === view.hash) : undefined;
+  const gone = view.name === 'payment' && !payment ? sent.find((s) => s.hash === view.hash) : undefined;
 
   if (!ref || !safe) {
     return (
@@ -391,15 +398,14 @@ export function LiveSharedWallet({ chainKey, address, name, onBack }: Props) {
     return <Take go={go} />;
   }
   if (view.name === 'payment') {
+    const shown = payment ?? gone;
+    const number = shown?.tx.nonce.toString();
     return (
-      <Frame title={!payment ? 'Payment' : payment.meaning.kind === 'cancel' ? `Rejection of number ${payment.tx.nonce}` : `Payment number ${payment.tx.nonce}`} onBack={() => go({ name: 'main' })}>
+      <Frame title={!shown ? 'Payment' : shown.meaning.kind === 'cancel' ? `Rejection of number ${number}` : `Payment number ${number}`} onBack={() => go({ name: 'main' })}>
         {banner}
-        <SentList />
-        {payment ? (
-          <Payment key={payment.hash} payment={payment} go={go} setNotice={setNotice} />
-        ) : (
-          <p className="text-dim" data-testid="live-safe-payment">This payment no longer waits: its number is used.</p>
-        )}
+        <SentList only={view.hash} />
+        {payment && <Payment key={payment.hash} payment={payment} go={go} setNotice={setNotice} />}
+        {!shown && <p className="text-dim" data-testid="live-safe-payment">This payment no longer waits: its number is used.</p>}
       </Frame>
     );
   }
@@ -499,7 +505,7 @@ function Main({ go }: { go(view: View): void }) {
             <span className="row-main">
               <span className="row-title" style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>{said.title}</span>
               <span className="text-dim" style={{ fontSize: 11.5 }}>
-                {said.to ? `To ${short(said.to)}. ` : ''}Number {p.tx.nonce.toString()}. {p.sentTxid ? 'Sent, not confirmed yet' : `${p.signed.length} of ${safe.threshold} signed`}
+                {said.to && !said.why ? `To ${short(said.to)}. ` : ''}Number {p.tx.nonce.toString()}. {p.sentTxid ? 'Sent, not confirmed yet' : `${p.signed.length} of ${safe.threshold} signed`}
                 {said.why ? '. Cannot be signed here' : ''}
               </span>
             </span>
@@ -611,6 +617,7 @@ function Payment({ payment, go, setNotice }: {
   const held = (token: string | null) => holdings.find((h) => (h.token?.address.toLowerCase() ?? null) === token)?.amount ?? 0n;
   const short =
     (meaning.kind === 'coin' && held(null) < meaning.amount) || (meaning.kind === 'token' && held(meaning.token.toLowerCase()) < meaning.amount);
+  const canSend = signable && !sending && !!account && tx.nonce === safe.nonce && missing <= 0;
   const reject = rejection(tx.nonce);
   const rejectDraft = reject && draft(reject);
   const alreadyRejected =
@@ -654,12 +661,13 @@ function Payment({ payment, go, setNotice }: {
         <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 8, overflowWrap: 'anywhere' }}>{said.title}</div>
         <div className="summary-table">
           {said.to && (
-            <Row label="To" mono>
+            <Row label={said.toIs ?? 'To'} mono>
               {nameOf(said.to) ? `${nameOf(said.to)} ` : ''}
               {said.to}
             </Row>
           )}
           {meaning.kind === 'token' && <Row label="Token" mono>{meaning.token}</Row>}
+          {meaning.kind === 'cancel' && <Row label="What it does">Uses up number {tx.nonce.toString()}. Nothing is paid.</Row>}
           <Row label="Network">{chain.displayName}</Row>
           <Row label="Number">{tx.nonce.toString()}</Row>
         </div>
@@ -699,16 +707,21 @@ function Payment({ payment, go, setNotice }: {
       </div>
 
       {why && <p className="text-dim" data-testid="live-safe-why" style={{ fontSize: 12.5, lineHeight: 1.5 }}>{why}</p>}
+      {!why && signedByMe && !sending && missing > 0 && (
+        <p className="text-dim" style={{ fontSize: 12.5 }}>You have signed. {missing} more {missing > 1 ? 'owners have' : 'owner has'} to sign.</p>
+      )}
       {sending && <p className="text-dim" style={{ fontSize: 12.5 }}>It has been sent. Wait for the network to confirm it.</p>}
       {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 14 }}>
-        {signable && !sending && owner && !signedByMe && (
-          <Button block onClick={() => startSign(draft(tx), false)} data-testid="live-safe-sign">Sign</Button>
-        )}
-        {signable && !sending && account && tx.nonce === safe.nonce && missing <= 0 && (
-          <Button block variant={signedByMe || !owner ? 'primary' : 'secondary'} loading={busy === 'send'} onClick={() => void startSend()} data-testid="live-safe-send">
+        {canSend && (
+          <Button block loading={busy === 'send'} onClick={() => void startSend()} data-testid="live-safe-send">
             {owner && !signedByMe ? 'Sign and send' : 'Send'}
+          </Button>
+        )}
+        {signable && !sending && owner && !signedByMe && (
+          <Button block variant={canSend ? 'secondary' : 'primary'} onClick={() => startSign(draft(tx), false)} data-testid="live-safe-sign">
+            {canSend ? 'Sign only' : 'Sign'}
           </Button>
         )}
         {!payment.onService && payment.signed.length > 0 && !sending && (
@@ -813,7 +826,7 @@ function SignStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
         {said.to && <Recipient to={said.to} />}
         {draft.tx.nonce > safe.nonce && <Banner tone="info">It can be sent after the payments before it.</Banner>}
         {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
-        <Confirm label="Sign" unit="money" onBack={() => go(view.back)} onConfirm={confirm} />
+        <Confirm label={rejecting ? 'Sign rejection' : 'Sign'} rejecting={rejecting} onBack={() => go(view.back)} onConfirm={confirm} />
       </div>
     </Frame>
   );
@@ -854,8 +867,10 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
                 {said.to}
               </Row>
             )}
+            {meaning.kind === 'token' && <Row label="Token" mono>{meaning.token}</Row>}
             <Row label="From" mono>{safe.address}</Row>
             <Row label="Network">{chain!.displayName}</Row>
+            <Row label="Number">{quote.tx.nonce.toString()}</Row>
             <Row label="Estimated fee">{amountOf(plan.quote.estimatedTotal, null)}</Row>
             <Row label="Maximum fee">{amountOf(plan.quote.maxTotal, null)}</Row>
           </div>
@@ -867,7 +882,13 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
         {said.to && <Recipient to={said.to} />}
         {problem && <Banner tone="danger">{problem}</Banner>}
         {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
-        <Confirm label={quote.signsToo ? 'Sign and send' : 'Send'} unit="money" blocked={!!problem} onBack={() => go(view.back)} onConfirm={confirm} />
+        <Confirm
+          label={quote.signsToo ? 'Sign and send' : 'Send'}
+          rejecting={meaning.kind === 'cancel'}
+          blocked={!!problem}
+          onBack={() => go(view.back)}
+          onConfirm={confirm}
+        />
       </div>
     </Frame>
   );
@@ -917,7 +938,8 @@ function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
     if (base <= 0n) return setAmountError('Enter an amount.');
     if (base > picked.amount) return setAmountError('The shared wallet does not hold that much.');
     const tx = payment(picked.token?.address ?? null, trimmed, base);
-    const made = tx && draft(tx);
+    if (!tx) return setToError('That address has a typo: its capital letters do not add up. Copy it again.');
+    const made = draft(tx);
     if (made) go({ name: 'sign', draft: made, rejecting: false, back: { name: 'pay' } });
   };
 

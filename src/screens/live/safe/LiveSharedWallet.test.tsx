@@ -189,6 +189,36 @@ describe('a waiting payment', () => {
     expect(rows[2]).toMatch(/Not yet/);
   });
 
+  it('offers to sign and send at once when that is enough, and says who still has to sign', async () => {
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    expect(byId('live-safe-send')).toHaveTextContent('Sign and send');
+    expect(byId('live-safe-sign')).toHaveTextContent('Sign only');
+    cleanup();
+    fake.rows.length = 0;
+    fake.wait(pay(), [K1]);
+    await openPayment();
+    gone('live-safe-send');
+    gone('live-safe-sign');
+    expect(byId('live-safe-payment')).toHaveTextContent('You have signed. 1 more owner has to sign.');
+  });
+
+  it('keeps how one payment ended off the next one', async () => {
+    fake.wait(pay(1n, O3), [K2]);
+    // Last, as the stand-in's receipt names the payment last put on it.
+    fake.wait(pay(), [K2]);
+    fake.receipt = 'success';
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    confirm();
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent('Paid'));
+    tap('live-safe-back');
+    tap('live-safe-waiting');
+    expect(byId('live-safe-payment')).toBeInTheDocument();
+    gone('live-safe-sent');
+  });
+
   it('asks the password to sign, as a send does', async () => {
     fake.wait(pay(), [K2]);
     await openPayment();
@@ -313,6 +343,21 @@ describe('paying out of it', () => {
     gone('live-safe-review');
   });
 
+  it('refuses an address whose capital letters do not add up, for the coin as for a token', async () => {
+    // One letter of a good address in the other case: a typo, as the wallet's own send reads it.
+    const at = [...O2].findIndex((c, i) => i > 1 && /[a-f]/i.test(c));
+    const typo = `${O2.slice(0, at)}${O2[at] === O2[at].toLowerCase() ? O2[at].toUpperCase() : O2[at].toLowerCase()}${O2.slice(at + 1)}`;
+    await form();
+    for (const asset of [0, 1]) {
+      tap(`live-safe-asset-${asset}`);
+      type('live-safe-to', typo);
+      type('live-safe-amount', '0.1');
+      tap('live-safe-review-button');
+      expect(screen.getByText(/has a typo/)).toBeInTheDocument();
+      gone('live-safe-review');
+    }
+  });
+
   it('refuses more than it holds', async () => {
     await form();
     type('live-safe-to', PAYEE);
@@ -348,8 +393,10 @@ describe('sending', () => {
     expect(byId('live-safe-review')).toHaveTextContent(/You pay the network fee from Account 1, not the shared wallet/);
     expect(byId('live-safe-review')).toHaveTextContent(/Sending is also your signature/);
     confirm();
-    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent('Paid'));
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(`Paid: 0.1 ETH to ${PAYEE.slice(0, 6)}`));
     expect(signer.signedTx).toBe(1);
+    expect(screen.getByRole('heading', { name: 'Payment number 0' })).toBeInTheDocument();
+    gone('live-safe-payment');
   });
 
   it.each([
