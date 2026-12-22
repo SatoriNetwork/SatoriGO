@@ -162,3 +162,24 @@ export interface NativeLaunch {
   ready(): void;
   settled(): Promise<void>;
 }
+
+/** What the Android shell says of its alerts (platforms/android/.../alerts/Alerts.kt). */
+export interface AlertsStatus {
+  on: boolean;
+  /** False where the phone would show no notice. */
+  allowed: boolean;
+  /** Unix milliseconds: when a run last ended. */
+  lastRun: number | null;
+  /** Whether a server answered in that run. */
+  answered: boolean;
+}
+
+export interface NativeAlerts {
+  /** The switch. On runs a first look at once, off forgets all that was kept. */
+  set(on: boolean): Promise<AlertsStatus>;
+  status(): Promise<AlertsStatus>;
+  /** What the check is to look at, as JSON, and its accounts' keys. */
+  watch(json: string, keys: string[]): Promise<void>;
+  /** The wallet of a notice just tapped, told once. */
+  opened(): Promise<string | null>;
+}

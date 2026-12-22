@@ -370,6 +370,8 @@ export default defineConfig({
         main: resolve(rootDir, 'index.html'),
         // A native app has no extension background worker (see NATIVE_TARGETS).
         ...(native ? {} : { background: resolve(rootDir, 'src/background/index.ts') }),
+        // The Android app's check for money received, a page of its own drawn nowhere (alerts.html).
+        ...(target === 'android' ? { alerts: resolve(rootDir, 'alerts.html') } : {}),
       },
       output: {
         // The worker must sit at a stable root path; everything else keeps the

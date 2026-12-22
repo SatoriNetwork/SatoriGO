@@ -345,6 +345,8 @@ const ANDROID_ONLY_MARKERS = [
   'live-magic-import',
   'PhoneData',
   'MagicKeys',
+  'AlertsBridge',
+  'WalletAlerts',
 ];
 
 function assertAndroidOnly(dist, android) {

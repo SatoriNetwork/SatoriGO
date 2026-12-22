@@ -14,7 +14,9 @@ import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { appName } from './shell';
 import { gatewayFetch } from './nativeFetch';
 import type {
+  AlertsStatus,
   BiometricStore,
+  NativeAlerts,
   BiometryKind,
   CameraRefusal,
   NativeCamera,
@@ -222,6 +224,22 @@ export const nativeMagicKeys: NativeMagicKeys | null = isAndroid ? { read: () =>
 /** platforms/android/.../MagicRecordsPlugin.kt: what Magic kept of channels and multisigs. Android only. */
 const MagicRecords = /* @__PURE__ */ registerPlugin<NativeMagicRecords>('MagicRecords');
 export const nativeMagicRecords: NativeMagicRecords | null = isAndroid ? { read: () => MagicRecords.read() } : null;
+
+/** platforms/android/.../alerts/AlertsPlugin.kt: money received, told while the app is closed. Android only. */
+const WalletAlerts = /* @__PURE__ */ registerPlugin<{
+  set(options: { on: boolean }): Promise<AlertsStatus>;
+  status(): Promise<AlertsStatus>;
+  watch(options: { json: string; keys: string[] }): Promise<void>;
+  opened(): Promise<{ walletId: string | null }>;
+}>('WalletAlerts');
+export const nativeAlerts: NativeAlerts | null = isAndroid
+  ? {
+      set: (on) => WalletAlerts.set({ on }),
+      status: () => WalletAlerts.status(),
+      watch: (json, keys) => WalletAlerts.watch({ json, keys }),
+      opened: async () => (await WalletAlerts.opened()).walletId,
+    }
+  : null;
 
 /** platforms/android/.../phonedata/PhoneDataPlugin.kt: the location, sent to the person's neuron. Android only. */
 const PhoneData = /* @__PURE__ */ registerPlugin<{
