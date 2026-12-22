@@ -43,6 +43,10 @@ const NO_SUCH_TRANSACTION = /no such (mempool or blockchain )?transaction|missin
  *  refusal of this one. */
 const ALREADY_OUT = /txn-already-known|txn-already-in-mempool|already in block chain|outputs already in utxo set/i;
 
+export function saysNoSuchTransaction(err: unknown): boolean {
+  return NO_SUCH_TRANSACTION.test(errorText(err));
+}
+
 export function saysAlreadyOut(err: unknown): boolean {
   return ALREADY_OUT.test(errorText(err));
 }

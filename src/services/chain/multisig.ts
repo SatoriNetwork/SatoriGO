@@ -438,6 +438,12 @@ function withSignatures(review: Omit<Review, 'signers' | 'enough'>, signatures: 
   };
 }
 
+/** The id a proposal of this transaction has, signed or not: how a payment is
+ *  known again on the chain, whoever signed the one that was sent. */
+export function proposalIdOf(txHex: string): string {
+  return bodyId(readBody(txHex).unsignedHex);
+}
+
 /**
  * Reads a proposed payment of `group`: all a person is shown comes from the
  * transaction itself, and what each input holds from `previous`, the raw

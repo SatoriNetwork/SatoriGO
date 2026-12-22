@@ -8,6 +8,7 @@ import {
   groupRecord,
   joinSignatures,
   makeGroup,
+  proposalIdOf,
   proposeSpend,
   readGroupRecord,
   reviewProposal,
@@ -621,6 +622,22 @@ describe('who has signed (rule 5)', () => {
     expect(all.signers).toEqual([a, b, c]);
     expect(finalTransaction(all)).toEqual(finalTransaction(review(both(by(1), by(0)))));
     expect(() => finalTransaction(review(by(0)))).toThrow('not-enough-signatures');
+  });
+});
+
+describe('a payment known again on the chain', () => {
+  it('has the id of its proposal whoever signed the one that was sent', () => {
+    const { coins, previous } = fund(trio, [[5n * EVR]]);
+    const record = proposeSpend(request({ coins, to: elsewhere, amount: EVR }));
+    const reviewed = reviewProposal(trio, record, previous, EVRMORE_TESTNET);
+    const by = (a: number, b: number) =>
+      finalTransaction(signProposal(signProposal(reviewed, record, key(a)), record, key(b)));
+    const [one, other] = [by(0, 1), by(1, 2)];
+    expect(one.txid).not.toBe(other.txid);
+    expect(proposalIdOf(one.rawHex)).toBe(record.id);
+    expect(proposalIdOf(other.rawHex)).toBe(record.id);
+    expect(proposalIdOf(record.partialTxHex)).toBe(record.id);
+    expect(() => proposalIdOf('00')).toThrow('unreadable');
   });
 });
 
