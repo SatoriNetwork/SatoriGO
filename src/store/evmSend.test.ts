@@ -59,7 +59,7 @@ interface Req { id: number; method: string; params: unknown[] }
 
 /** A scripted Base node: chain id, fee market, gas estimate, L1 oracle, nonce
  *  and broadcast, all by METHOD; every request is recorded. */
-function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sendRejects?: boolean; gasPriceWei?: bigint; satoriLockRound?: bigint } = {}) {
+function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sendRejects?: boolean; gasPriceWei?: bigint; satoriLockRound?: bigint; offline?: () => boolean; answerLost?: boolean } = {}) {
   const seen: Req[] = [];
   const baseFee = '0x4c4b40'; // 5,000,000 wei
   const answer = (req: Req): Record<string, unknown> => {
@@ -97,7 +97,10 @@ function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sen
   };
   const fetchImpl = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const body = JSON.parse(String(init?.body)) as Req | Req[];
+    if (opts.offline?.()) throw new TypeError('Failed to fetch');
     const out = Array.isArray(body) ? body.map(answer) : answer(body);
+    // The node took the transaction; the connection died before it could say so.
+    if (opts.answerLost && !Array.isArray(body) && body.method === 'eth_sendRawTransaction') throw new TypeError('Failed to fetch');
     return new Response(JSON.stringify(out), { status: 200 });
   };
   const provider = new EvmWalletDataProvider(createEvmRpcClient(evmChainByKey('base')!, { fetchImpl }));
@@ -293,6 +296,33 @@ describe('broadcastEvmPlan', () => {
     const ok = fakeBase();
     const next = await broadcastEvmPlan({ provider: ok.provider, plan: await planFor(ok.provider), nonces, sign, allowBroadcast: true });
     expect(next.nonce).toBe(7n);
+  });
+
+  it('10a. no network before the send: says nothing was sent', async () => {
+    let offline = false;
+    const { provider, seen } = fakeBase({ offline: () => offline });
+    const plan = await planFor(provider);
+    offline = true;
+    await expect(broadcastEvmPlan({ provider, plan, nonces: new EvmNonceTracker(), sign, allowBroadcast: true })).rejects.toMatchObject({
+      code: 'broadcast-failed',
+      message: 'Base is unreachable right now. Nothing was sent.',
+    });
+    expect(seen.some((r) => r.method === 'eth_sendRawTransaction')).toBe(false);
+  });
+
+  it('10b. the answer to the send is lost: it may have gone out, so it is never called not sent, and carries its hash', async () => {
+    const { provider, seen } = fakeBase({ answerLost: true });
+    const plan = await planFor(provider);
+    const nonces = new EvmNonceTracker();
+    const failure = await broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true }).catch((e: unknown) => e);
+    const raw = seen.find((r) => r.method === 'eth_sendRawTransaction')!.params[0] as string;
+    expect(failure).toMatchObject({
+      code: 'maybe-sent',
+      txid: decodeSignedTx(raw).hash,
+      message: 'Base did not answer, so this may have been sent. Check your balance and Activity before you try again.',
+    });
+    // The node's own count says whether the nonce was used; nothing is held here.
+    expect(nonces.outstanding(8453, FROM)).toEqual([]);
   });
 
   it('11. a shortfall plan is refused before any node call; a poisoned fee is refused by the caps at signing time', async () => {

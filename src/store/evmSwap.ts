@@ -164,6 +164,8 @@ export interface SwapStatus {
   receiveSymbol: string;
   /** `late`: no answer within SWAP_FOLLOW_MAX_MS; it may still confirm. */
   state: 'pending' | 'confirmed' | 'failed' | 'late';
+  /** The node never answered the send, so it may not have gone out at all. */
+  unsure?: boolean;
 }
 
 /** How often, and for how long, a sent swap is watched for its receipt. */

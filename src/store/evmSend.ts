@@ -74,7 +74,8 @@ export class EvmSendError extends Error {
     | 'fee-cap'
     | 'gated'
     | 'locked'
-    | 'broadcast-failed';
+    | 'broadcast-failed'
+    | 'maybe-sent';
   constructor(code: EvmSendError['code'], message: string) {
     super(message);
     this.name = 'EvmSendError';
@@ -301,6 +302,17 @@ function capRefusalFor(evm: EvmMods, chainKey: string, quote: EvmFeeQuote): stri
   }
 }
 
+/** The signed transaction left and no answer came back. It may be on its way, so nothing may call it
+ *  unsent, or send another on its own. `txid` is its hash, by which the chain will know it. */
+export class EvmUnansweredSendError extends EvmSendError {
+  readonly txid: string;
+  constructor(chainName: string, txid: string) {
+    super('maybe-sent', `${chainName} did not answer, so this may have been sent. Check your balance and Activity before you try again.`);
+    this.name = 'EvmUnansweredSendError';
+    this.txid = txid;
+  }
+}
+
 /**
  * The subset of a plan the broadcast path actually reads. `EvmSendPlan`
  * satisfies it, and so does `EvmCallPlan` (store/evmCall.ts, the generic
@@ -343,7 +355,13 @@ export async function broadcastEvmPlan(args: {
   // alone: the plan is data that crossed the UI.
   evm.assertEvmFeeWithinCaps(plan.chainKey, { fee: plan.unsigned.fee, maxTotal: plan.quote.maxTotal });
 
-  const reservation = await nonces.reserve(provider.rpc, plan.from);
+  const reservation = await nonces.reserve(provider.rpc, plan.from).catch((err: unknown) => {
+    // Nothing has left yet: say so, not the node client's own account of itself.
+    if (err instanceof evm.EvmRpcUnavailableError) {
+      throw new EvmSendError('broadcast-failed', `${provider.chain.displayName} is unreachable right now. Nothing was sent.`);
+    }
+    throw err;
+  });
   let accepted = false;
   try {
     const request: EvmTxRequest = { ...plan.unsigned, nonce: reservation.nonce };
@@ -367,9 +385,7 @@ export async function broadcastEvmPlan(args: {
       if (err instanceof evm.EvmRpcError) {
         throw new EvmSendError('broadcast-failed', `${provider.chain.displayName} rejected the transaction: ${err.message}`);
       }
-      if (err instanceof evm.EvmRpcUnavailableError) {
-        throw new EvmSendError('broadcast-failed', `${provider.chain.displayName} is unreachable; the transaction was not sent.`);
-      }
+      if (err instanceof evm.EvmRpcUnavailableError) throw new EvmUnansweredSendError(provider.chain.displayName, signed.hash);
       throw err;
     }
     if (typeof txid !== 'string' || txid.toLowerCase() !== signed.hash.toLowerCase()) {

@@ -108,4 +108,14 @@ describe('SwapStatusBar', () => {
     expect(bar().textContent).toContain('It may still go through.');
     expect(bar().className).toContain('late');
   });
+
+  it('no answer to the send: says it may have gone out and not to swap again, then what to check', () => {
+    show({ ...STATUS, unsure: true });
+    expect(bar().textContent).toContain('Swap may have been sent');
+    expect(bar().textContent).toContain('No answer from Base yet. Do not swap again for now.');
+    cleanup();
+    show({ ...STATUS, unsure: true, state: 'late' });
+    expect(bar().textContent).toContain('Swap may not have gone out');
+    expect(bar().textContent).toContain('Check your balances and Activity before you swap again.');
+  });
 });

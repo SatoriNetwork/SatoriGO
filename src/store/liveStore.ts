@@ -109,6 +109,7 @@ import {
   buildEvmSendPlan,
   withEvmFeeLevel,
   EvmSendError,
+  EvmUnansweredSendError,
   type EvmSendInput,
   type EvmSendPlan,
 } from './evmSend';
@@ -2435,7 +2436,7 @@ interface LiveState {
   selectSwapFeeLevel(level: EvmFeeLevel): Promise<void>;
   /** Sign and broadcast the step under review (requires arm(true)). A swap
    *  whose price impact is high or unmeasured also needs `ackImpact`. */
-  confirmSwap(ackImpact?: boolean): Promise<{ txid: string; explorerUrl: string; chainKey: string; kind: SwapPlan['kind'] }>;
+  confirmSwap(ackImpact?: boolean): Promise<{ txid: string; explorerUrl: string; chainKey: string; kind: SwapPlan['kind']; unsure?: boolean }>;
   /** Drop the plan under review and keep the quote (Back from the review). */
   clearSwapPlan(): void;
   clearSwap(): void;
@@ -7192,7 +7193,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // Before the first await: both calls of a double click get this far otherwise.
     swapSending = true;
     let evm: NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
-    let result: Awaited<ReturnType<typeof broadcastEvmPlan>>;
+    let result: { txid: string };
+    let unsure = false;
     try {
       const provider = await evmProviderFor(chain.key);
       const modules = await loadEvmModules();
@@ -7205,12 +7207,17 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         nonces: evmNonces,
         sign: (request) => svc.signEvmTransaction(request),
         allowBroadcast: svc.allowBroadcast,
+      }).catch((err: unknown) => {
+        // It left and nothing came back: follow it as sent, and never offer it again.
+        if (!(err instanceof EvmUnansweredSendError)) throw err;
+        unsure = true;
+        return { txid: err.txid };
       });
     } finally {
       swapSending = false;
     }
     svc.allowBroadcast = false;
-    const done = { txid: result.txid, explorerUrl: evmExplorerTxUrl(chain, result.txid), chainKey: chain.key, kind: plan.kind };
+    const done = { txid: result.txid, explorerUrl: evmExplorerTxUrl(chain, result.txid), chainKey: chain.key, kind: plan.kind, unsure };
     if (plan.kind === 'approve') {
       // Activity shows it at once, as the indexer will report it: a call to the
       // token that moves nothing and costs its fee.
@@ -7270,6 +7277,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         receiveAmount: formatListAmount(plan.amountOut, plan.tokenOut.decimals),
         receiveSymbol: plan.tokenOut.symbol,
         state: 'pending',
+        unsure,
       },
     }));
     void get().refresh({ silent: true });

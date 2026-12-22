@@ -303,6 +303,39 @@ describe('in-wallet swap on Base', () => {
     expect(state().swapStatus).toBeNull();
   }, 30_000);
 
+  it('no network at the send: nothing left the phone, and the words say so', async () => {
+    world.allowance = 10n ** 30n;
+    await state().quoteSwap(USDC, SATORI, 2_000_000n);
+    await state().planSwap(50);
+    state().arm(true);
+    world.offline = true;
+    await expect(state().confirmSwap()).rejects.toThrow('Base is unreachable right now. Nothing was sent.');
+    expect(sentRaw).toHaveLength(0);
+    expect(state().swapStatus).toBeNull();
+  });
+
+  it('the node took the swap and its answer was lost: followed as maybe sent, and never offered again', async () => {
+    world.answerLost = true;
+    const out = await sendSwap();
+    expect(out).toMatchObject({ kind: 'swap', unsure: true });
+    expect(state().swapStatus).toMatchObject({ txid: out.txid, state: 'pending', unsure: true });
+    expect(swap().plan).toBeNull();
+    state().arm(true);
+    await expect(state().confirmSwap()).rejects.toThrow('Nothing to confirm.');
+    expect(sentRaw).toHaveLength(1);
+    world.receipt = '0x1';
+    expect(await settled()).toBe('confirmed');
+  }, 30_000);
+
+  it('an approval whose answer was lost is reported unsure, not as not sent', async () => {
+    await state().quoteSwap(USDC, SATORI, 2_000_000n);
+    await state().planSwap(50);
+    state().arm(true);
+    world.answerLost = true;
+    await expect(state().confirmSwap()).resolves.toMatchObject({ kind: 'approve', unsure: true });
+    expect(swap().plan).toBeNull();
+  });
+
   it('a swap the chain reverted is reported as failed, never as done', async () => {
     await sendSwap();
     world.receipt = '0x0';

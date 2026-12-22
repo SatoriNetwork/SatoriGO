@@ -32,10 +32,14 @@ export function SwapStatusBar() {
   const pay = `${status.payAmount} ${displaySymbol(status.paySymbol)}`;
   const receive = `${status.receiveAmount} ${receiveSymbol}`;
   const text = {
-    pending: { title: `Swapping ${pay} for ${receiveSymbol}`, detail: `Waiting for ${status.chainName} to confirm` },
+    pending: status.unsure
+      ? { title: 'Swap may have been sent', detail: `No answer from ${status.chainName} yet. Do not swap again for now.` }
+      : { title: `Swapping ${pay} for ${receiveSymbol}`, detail: `Waiting for ${status.chainName} to confirm` },
     confirmed: { title: 'Swap complete', detail: `${pay} for about ${receive}` },
     failed: { title: 'Swap failed', detail: 'Nothing was swapped. The network fee was still paid.' },
-    late: { title: 'Swap still pending', detail: `${status.chainName} has not confirmed it yet. It may still go through.` },
+    late: status.unsure
+      ? { title: 'Swap may not have gone out', detail: 'Check your balances and Activity before you swap again.' }
+      : { title: 'Swap still pending', detail: `${status.chainName} has not confirmed it yet. It may still go through.` },
   }[status.state];
 
   return (

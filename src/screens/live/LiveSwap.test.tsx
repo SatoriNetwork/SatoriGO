@@ -343,6 +343,30 @@ describe('LiveSwap', () => {
     expect((screen.getByTestId('live-swap-review-btn') as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('approval with no answer: does not claim it was sent, and says not to approve again', async () => {
+    spies.confirmSwap.mockImplementation(async () => {
+      storeMod.useLiveStore.setState({ swap: { ...state().swap, plan: null } });
+      return { txid: '0xdef', explorerUrl: 'x', chainKey: 'base', kind: 'approve', unsure: true };
+    });
+    setup({ quote: { ...QUOTE, needsApproval: true }, plan: APPROVE_PLAN });
+    fireEvent.click(screen.getByTestId('live-swap-confirm'));
+    await waitFor(() => expect(screen.getByTestId('live-swap-waiting-approval')).toBeTruthy());
+    expect(screen.getByTestId('live-swap-waiting-approval').textContent).toBe(
+      'Base did not answer, so the approval may not have gone out. Waiting to see if it arrives. Do not approve again yet.',
+    );
+  });
+
+  it('a token list out of reach is said in words', async () => {
+    const searchEvmTokens = vi.fn(async () => ({ ok: false as const, error: 'token list unreachable' }));
+    setup();
+    storeMod.useLiveStore.setState({ searchEvmTokens });
+    fireEvent.click(screen.getByTestId('live-swap-token-out'));
+    fireEvent.change(screen.getByTestId('live-swap-search'), { target: { value: 'degen' } });
+    fireEvent.click(screen.getByTestId('live-swap-search-go'));
+    await waitFor(() => expect(screen.getByTestId('live-swap-sheet').textContent).toContain('Could not reach the token list. Try again, or paste the contract address.'));
+    expect(screen.getByTestId('live-swap-sheet').textContent).not.toContain('token list unreachable');
+  });
+
   it('permit: asks before anything is signed, and passes the answer on', () => {
     setup({ quote: { ...QUOTE, needsApproval: true }, permitAsk: true });
     const ask = screen.getByTestId('live-swap-permit-ask');
