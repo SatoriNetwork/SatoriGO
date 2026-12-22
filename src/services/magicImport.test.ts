@@ -20,7 +20,7 @@ import {
   type MagicTarget,
 } from './magicImport';
 import { LiveWalletService, type WalletSummary } from './chain/liveWallet';
-import { encodeWif } from './chain/keys';
+import { deriveAddress, encodeWif, mnemonicToSeed } from './chain/keys';
 import { EVRMORE_MAINNET } from './chain/chainParams';
 import { MemoryStorageAdapter, setStorageForTests } from './storage';
 import type { ElectrumClient } from './chain/electrumTypes';
@@ -118,20 +118,20 @@ describe('what Magic held, and what each key becomes', () => {
 function fakeService(opts: { wrongAddressFor?: string; throwFor?: string } = {}) {
   let next = 0;
   const wallets: WalletSummary[] = [];
-  const made = (secret: string, family: 'utxo' | 'evm', address: string, name: string) => {
+  const made = (secret: string, kind: 'seed' | 'pk', family: 'utxo' | 'evm', address: string, name: string) => {
     wallets.forEach((w) => (w.active = false));
-    wallets.push({ id: `w${next++}`, name, family, address: secret === opts.wrongAddressFor ? 'EnotIt' : address, active: true } as WalletSummary);
+    wallets.push({ id: `w${next++}`, name, kind, family, address: secret === opts.wrongAddressFor ? 'EnotIt' : address, active: true } as WalletSummary);
     // Saved, then the call fails: half an import.
     if (secret === opts.throwFor) throw new Error('disk full');
   };
   const svc = {
     import: vi.fn(async (words: string, _pw: string, _net?: string, name?: string, _pass?: string, family?: { family?: string }) => {
       const evm = family?.family === 'evm';
-      made(words, evm ? 'evm' : 'utxo', evm ? evmAddressOfWords(words) : evrmoreAddressOfWords(words), name ?? '');
+      made(words, 'seed', evm ? 'evm' : 'utxo', evm ? evmAddressOfWords(words) : evrmoreAddressOfWords(words), name ?? '');
     }),
     importPrivateKey: vi.fn(async (key: string, _pw: string, _net?: string, name?: string, family?: { family?: string }) => {
       const evm = family?.family === 'evm';
-      made(key, evm ? 'evm' : 'utxo', evm ? evmAddressOfKey(key) : evrmoreAddressOfWif(key), name ?? '');
+      made(key, 'pk', evm ? 'evm' : 'utxo', evm ? evmAddressOfKey(key) : evrmoreAddressOfWif(key), name ?? '');
     }),
     listWallets: vi.fn(async () => wallets.map((w) => ({ ...w }))),
     removeWallet: vi.fn(async (id: string) => {
@@ -221,6 +221,24 @@ describe('moving them into the real wallet service', () => {
     expect((await svc.listWallets()).map((w) => [w.family, w.address])).toEqual([
       ['utxo', evrmoreAddressOfWords(ABANDON)],
       ['evm', ABANDON_EVM],
+    ]);
+  });
+
+  it("makes the phrase's wallet even when a single key already has its first address", async () => {
+    const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
+    const svc = new LiveWalletService(client);
+    // The person brought over one key of each phrase by hand: its later addresses are not in the app.
+    await svc.importPrivateKey(deriveAddress(await mnemonicToSeed(LETTER), EVRMORE_MAINNET, 0, 0, 0).wif, '', 'mainnet', 'One key');
+    await svc.importPrivateKey('0x1ab42cc412b618bdea3a599e3c9bae199ebf030895b039e9db1e30dafb12b727', '', 'mainnet', 'One Base key', { family: 'evm' });
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]), 'daily.evmMnemonic': ABANDON });
+    expect((await svc.listWallets()).map((w) => w.address)).toEqual(items.map((i) => i.address));
+    const results = await runMagicImport(svc, items);
+    expect(items.map((i) => results[i.key])).toEqual(['moved', 'moved']);
+    expect((await svc.listWallets()).map((w) => [w.kind, w.family])).toEqual([
+      ['pk', 'utxo'],
+      ['pk', 'evm'],
+      ['seed', 'utxo'],
+      ['seed', 'evm'],
     ]);
   });
 

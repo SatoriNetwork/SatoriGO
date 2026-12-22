@@ -109,7 +109,7 @@ describe('LiveMagicImport', () => {
 
   it('says it in the singular, and finds again what an earlier run made', async () => {
     const { service, wallets } = walletService();
-    wallets.push({ id: 'old', family: 'utxo', address: ADDRESSES[LETTER], active: true } as WalletSummary);
+    wallets.push({ id: 'old', kind: 'seed', family: 'utxo', address: ADDRESSES[LETTER], active: true } as WalletSummary);
     show(keysAnswering(found([LETTER])), service);
     await screen.findByText("Checked. Magic's copy stays on your phone.");
     expect(text()).toContain('We found 1 wallet from Magic');

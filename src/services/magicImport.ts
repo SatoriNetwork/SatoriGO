@@ -223,7 +223,11 @@ export type MagicTarget = Pick<
 >;
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const holds = (w: WalletSummary, item: MagicItem) => item.address !== null && w.family === familyOf(item.kind) && sameAddress(w.address, item.address);
+const isPhrase = (kind: MagicItemKind) => kind === 'words' || kind === 'daily-words';
+/** A single key is in any wallet at its address. A phrase is only in a wallet made from a phrase: a single
+ *  key at its first address has none of its later ones. */
+const holds = (w: WalletSummary, item: MagicItem) =>
+  item.address !== null && w.family === familyOf(item.kind) && sameAddress(w.address, item.address) && (!isPhrase(item.kind) || w.kind === 'seed');
 /** A wallet can be made of it: it gives an address, and Magic's own record of it agrees. */
 const usable = (item: MagicItem) => item.address !== null && (!item.recorded || sameAddress(item.recorded, item.address));
 
@@ -241,7 +245,7 @@ async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> 
   const known = new Set(before.map((w) => w.id));
   try {
     const family = isEvm(item.kind) ? { family: 'evm' as const } : undefined;
-    if (item.kind === 'words' || item.kind === 'daily-words') await svc.import(item.secret, '', 'mainnet', item.name, '', family);
+    if (isPhrase(item.kind)) await svc.import(item.secret, '', 'mainnet', item.name, '', family);
     else await svc.importPrivateKey(item.secret, '', 'mainnet', item.name, family);
     const made = (await svc.listWallets()).filter((w) => !known.has(w.id));
     if (made.length === 1 && holds(made[0], item)) return 'moved';
