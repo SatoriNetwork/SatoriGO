@@ -23,7 +23,7 @@ if (isSidePanelWindow()) {
   document.documentElement.dataset.panel = 'true';
 }
 
-// The native app (the iOS shell): the canvas follows the phone's screen and
+// The native app (either phone): the canvas follows the phone's screen and
 // keeps clear of its safe areas, see `:root[data-native]` in global.css.
 //
 // `?native` on the DEV server previews that layout in a desktop browser, where

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * Settings > Security on a Zcash or Bittensor wallet. Neither has a single
- * private key to show (fifteen transparent keys; an sr25519 mini secret), and
+ * private key to show (many transparent keys; an sr25519 mini secret), and
  * the service answers null for those families, which the reveal modal read
  * as "Incorrect password" against a RIGHT password. The button is gone for
  * them and a line says why; the recovery phrase button stays, and every

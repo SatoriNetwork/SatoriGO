@@ -1,4 +1,4 @@
-// './LiveSwap' in a build without swap (the iOS app). See swapOff() in vite.config.ts.
+// './LiveSwap' in a build without swap (the apps). See swapOff() in vite.config.ts.
 export function LiveSwap(_props: { onBack: () => void; onDone: () => void }): null {
   return null;
 }

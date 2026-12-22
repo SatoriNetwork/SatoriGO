@@ -3,7 +3,7 @@
 // unlock with a password saves that password where only the phone's biometric
 // can read it (SecureVaultPlugin.swift, SecureVaultPlugin.kt), and the lock
 // screen offers it from then on. The vault, its encryption
-// and the unlock itself do not change: Face ID only types the password.
+// and the unlock itself do not change: the biometric only types the password.
 //
 // A password is saved per SLOT, named after what it opens: 'app' for the app
 // password, 'wallet:<id>' for a wallet that still has its own. Every saved
@@ -70,11 +70,11 @@ export async function savePasswordFor(slot: string, password: string): Promise<v
     if (!(await biometricUnlockEnabled()) || !(await availableBiometry())) return;
     await nativeBiometric.save(slot, password);
   } catch {
-    // Face ID stays unavailable for this slot; the password still works.
+    // The biometric stays unavailable for this slot; the password still works.
   }
 }
 
-/** Whether the lock screen should offer Face ID for `slot`. Shows no prompt. */
+/** Whether the lock screen should offer the biometric for `slot`. Shows no prompt. */
 export async function canUnlockWithBiometry(slot: string): Promise<boolean> {
   try {
     return (await biometricUnlockEnabled()) && !!(await availableBiometry()) && (await nativeBiometric.has(slot));
@@ -83,7 +83,7 @@ export async function canUnlockWithBiometry(slot: string): Promise<boolean> {
   }
 }
 
-/** Shows the Face ID prompt and answers the saved password, or why not. */
+/** Shows the biometric prompt and answers the saved password, or why not. */
 export async function readSavedPassword(
   slot: string,
   reason: string,

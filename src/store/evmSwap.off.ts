@@ -1,4 +1,4 @@
-// './evmSwap' in a build without swap (the iOS app): swapOff() in
+// './evmSwap' in a build without swap (the apps): swapOff() in
 // vite.config.ts puts this file in its place. The store's swap actions keep
 // their imports and are never reached, because no chain reports `swap: true`
 // (see uniswapV3.off.ts) and so no screen offers the action.

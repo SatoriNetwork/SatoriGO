@@ -2,7 +2,7 @@
 // code that uses it. This file imports nothing, so anything may import it
 // without pulling a native module into an extension build.
 
-/** A flat string store: what the iOS Keychain and UserDefaults both are, seen
+/** A flat string store: what the secure store and the plain preferences both are, seen
  *  from the web view. Values are opaque strings (the storage adapter JSON
  *  encodes them); a missing key reads as null.
  *
@@ -39,12 +39,14 @@ export interface BiometricStore {
   removeAll(): Promise<void>;
 }
 
-/** Hands a text file to the phone's share sheet (FileSharePlugin.swift).
- *  Answers true when the user saved or sent it, false when they closed the sheet. */
+/** Hands a text file to the phone's share sheet (FileSharePlugin.swift, FileSharePlugin.kt).
+ *  Answers true when the user saved or sent it, false when they closed the sheet (Android
+ *  cannot tell, and answers true once the sheet is shown). */
 export type NativeShareFile = (fileName: string, text: string) => Promise<boolean>;
 
-/** The phone's clipboard (ClipboardPlugin.swift). A copy with `clearAfterSeconds`
- *  above 0 is cleared by iOS itself then, and stays on this device. */
+/** The phone's clipboard (ClipboardPlugin.swift, WalletClipboardPlugin.kt). A copy with
+ *  `clearAfterSeconds` above 0 is cleared then: by iOS itself, staying on this device, or by
+ *  the Android app's timer. */
 export interface NativeClipboard {
   copy(text: string, clearAfterSeconds: number): Promise<void>;
   clear(): Promise<void>;

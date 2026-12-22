@@ -1,4 +1,4 @@
-// One success tap of the phone's haptic engine when a send goes out (iOS app only).
+// One success tap of the phone's haptic engine when a send goes out (the apps only).
 import { useEffect } from 'react';
 import { nativeHaptic } from '#platform-native';
 

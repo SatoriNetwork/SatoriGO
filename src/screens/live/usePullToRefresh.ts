@@ -21,7 +21,7 @@ function scrolledAway(from: EventTarget | null, root: HTMLElement): boolean {
 }
 
 /**
- * Pull to refresh (the iOS app's Home): drag down from the top and let go past
+ * Pull to refresh (the apps' Home): drag down from the top and let go past
  * PULL_TRIGGER to run `onRefresh`. `pull` is how far the indicator is drawn
  * (0 when idle), `refreshing` is true until `onRefresh` settles.
  */

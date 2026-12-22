@@ -1,4 +1,4 @@
-// './SwapStatusBar' in a build without swap (the iOS app). See swapOff() in vite.config.ts.
+// './SwapStatusBar' in a build without swap (the apps). See swapOff() in vite.config.ts.
 export function SwapStatusBar(): null {
   return null;
 }

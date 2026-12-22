@@ -156,8 +156,8 @@ function moneroGuard(): Plugin {
 /** The modules that ARE the swap feature. A native app build gets each one's
  *  `.off` sibling instead (same exports, no behaviour), so the app carries no
  *  swap screen, no router address and no swap encoder. Apple reads a token swap
- *  as an exchange service and allows no dormant features, so the first iOS
- *  version leaves it out of the binary; scripts/build.mjs greps the result.
+ *  as an exchange service and allows no dormant features, so the first
+ *  version of the app leaves it out of the binary; scripts/build.mjs greps the result.
  *  Done at resolve time so the shared code keeps its plain imports and the
  *  extension builds are not touched at all. */
 const SWAP_MODULES = [

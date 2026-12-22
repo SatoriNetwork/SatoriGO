@@ -1,5 +1,5 @@
-// The Face ID button under a lock screen's Unlock button (useBiometricUnlock.ts),
-// and the note that says why Face ID went away when it did.
+// The biometric button under a lock screen's Unlock button (useBiometricUnlock.ts),
+// and the note that says why it went away when it did.
 import { Button } from '../../components/Button';
 import { biometryLabel, type BiometryKind } from '../../services/biometricUnlock';
 

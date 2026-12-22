@@ -26,7 +26,7 @@ function outputHex(valueSats: bigint, scriptHex: string): string {
  * REAL SHAPE: for an EVR UTXO pass the owning address's P2PKH scriptPubKey (that
  * is what the wallet reconstructs as SignableUtxo.scriptPubKeyHex). For an ASSET
  * UTXO pass valueSats=0 and the OP_EVR_ASSET transfer script (the asset amount
- * lives INSIDE the script; on-chain nValue is 0 — proven live in
+ * lives INSIDE the script; on-chain nValue is 0, proven live in
  * scripts/verify-utxo-probe.ts).
  */
 export function makePrevoutRaw(

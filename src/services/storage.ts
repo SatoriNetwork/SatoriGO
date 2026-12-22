@@ -2,8 +2,9 @@
 // they go through stores/services which use this adapter. In the extension the
 // backing store is chrome.storage.local; in a plain browser tab (npm run dev /
 // preview) it falls back to localStorage, and to memory as a last resort. In
-// the native app (the iOS shell) it is NativeStorageAdapter: the vault in the
-// Keychain, everything else in UserDefaults.
+// the native app (either phone) it is NativeStorageAdapter: the vault in the
+// phone's secure store (the Keychain; on Android, Keystore-sealed files),
+// everything else in its preferences.
 
 import { nativePlainStore, nativeSecureStore } from '#platform-native';
 import type { StringStore } from '../platform/types';
@@ -127,15 +128,16 @@ export class LocalStorageAdapter implements KeyValueStorage {
 }
 
 /**
- * The native app's storage (the iOS shell, `__NATIVE__` builds only).
+ * The native app's storage (`__NATIVE__` builds only).
  *
  * TWO BACKING STORES, split by the same SENSITIVE_KEYS rule as above:
  *
- *   the vault keys   -> `secure`, the iOS Keychain. Readable only while the
+ *   the vault keys   -> `secure`: the iOS Keychain, readable only while the
  *                       phone is unlocked, never synced to iCloud and never
- *                       restored onto another device. This matters most for a
+ *                       restored onto another device; on Android, files sealed
+ *                       with a Keystore key and kept out of backups. This matters most for a
  *                       passwordless wallet, whose ciphertext protects nothing
- *                       by itself: on the phone the Keychain is what does.
+ *                       by itself: on the phone the secure store is what does.
  *   everything else  -> `plain`, UserDefaults: settings and caches, the same
  *                       non-secret data chrome.storage.local holds beside the
  *                       vault in the extension.
@@ -145,7 +147,7 @@ export class LocalStorageAdapter implements KeyValueStorage {
  *
  * A VAULT READ THAT FAILS REJECTS, it never answers "nothing stored": the
  * caller would show onboarding over a wallet that is still on the phone, and a
- * new wallet written there would replace it. That covers a Keychain error (the
+ * new wallet written there would replace it. That covers a secure store error (the
  * store rejects) and a stored value that does not parse (thrown here). A
  * non-vault value that does not parse reads as absent, like LocalStorageAdapter:
  * losing a cache is harmless.

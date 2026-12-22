@@ -1,7 +1,7 @@
 // The lock screens' Face ID, fingerprint or face unlock (services/biometricUnlock.ts). Offered when
 // a password is saved for `slot`; asks once by itself when the screen appears,
 // and again whenever the user taps the button. `open` is the screen's own
-// unlock with a password: Face ID only supplies the password.
+// unlock with a password: the biometric only supplies the password.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nativeLaunch } from '#platform-native';
@@ -36,7 +36,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
     setBusy(false);
     if (ok || (res.password === null && res.outcome !== 'gone')) return;
     // The saved password is unreadable (faces changed) or no longer opens the
-    // wallet: drop it, and say how to get Face ID back.
+    // wallet: drop it, and say how to get it back.
     await forgetSavedPasswords();
     setKind(null);
     const label = biometryLabel(kindNow ?? lastKind.current);

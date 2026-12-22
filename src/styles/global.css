@@ -195,7 +195,7 @@ body {
 :root[data-panel] #root { min-height: 100vh; }
 :root[data-panel] .app-frame { max-width: 480px; margin: 0 auto; }
 
-/* The native app (the iOS shell; main.tsx stamps data-native in a `__NATIVE__`
+/* The native app (the iOS and Android shells; main.tsx stamps data-native in a `__NATIVE__`
    build). The web view IS the phone's screen, so, exactly like the side panel,
    the fixed popup box must not apply: the canvas follows the screen and the
    column fills its width up to the same readable cap (which is what an iPad

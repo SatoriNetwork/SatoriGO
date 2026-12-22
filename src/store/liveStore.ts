@@ -239,8 +239,8 @@ function rewardKeysRotate(): boolean {
 }
 
 /** The scan an unlock runs by itself: every time where the reward key moves, and
- *  once on a Bitcoin or Litecoin wallet the wider scan has not finished on. Only
- *  that one-time scan looks for further accounts. */
+ *  once on a Bitcoin, Litecoin or Zcash wallet the wider scan has not finished on.
+ *  Only that one-time scan looks for further accounts. */
 async function scanOnUnlock(scan: (opts: { accounts: boolean }) => Promise<unknown>): Promise<void> {
   const wider = await svc.needsWiderScan();
   if (wider || rewardKeysRotate()) await scan({ accounts: wider });
@@ -3513,7 +3513,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async scanForUsedAddresses(opts) {
-    // One scan at a time: it is up to a hundred sequential round-trips, and two
+    // One scan at a time: it can be hundreds of sequential round-trips, and two
     // in parallel would double that load on servers that are often one
     // volunteer's machine, for no extra information.
     if (get().addressScan.scanning) {
@@ -7497,7 +7497,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       }
       set({ appPasswordSet: true, appUnlocked: svc.appUnlocked() });
       await get().loadWallets();
-      // Any password change drops every password Face ID saved (biometricUnlock.ts).
+      // Any password change drops every password saved for the biometric (biometricUnlock.ts).
       await forgetSavedPasswords();
       return { ok: true };
     } catch (err) {

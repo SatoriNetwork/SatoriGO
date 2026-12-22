@@ -5,8 +5,8 @@
 //     data (see the constant's comment in txCache.ts).
 //   - MAX_CONCURRENT_CLASSIFY is per WALLET. A refresh runs one cache loop per
 //     receive address, all at once, all over ONE socket, so without this the
-//     batch size would multiply by the address count (now up to
-//     MAX_RECEIVE_ADDRESSES = 100, raised for the gap-limit scan) and a server
+//     batch size would multiply by the address count (up to
+//     MAX_RECEIVE_ADDRESSES after a gap-limit scan) and a server
 //     would see a burst far larger than anything that was measured.
 //
 // These tests watch the FAKE PROVIDER, i.e. the requests that would actually

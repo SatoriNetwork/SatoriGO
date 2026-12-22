@@ -190,7 +190,7 @@ export function LiveLock(_props: LiveLockProps) {
     }
   };
 
-  // Face ID (useBiometricUnlock.ts), for the wallet whose password form is on
+  // The biometric (useBiometricUnlock.ts), for the wallet whose password form is on
   // screen: its slot is the password that opens it, the app's or its own.
   const biometricSlot =
     view === 'password' && activeWallet && !activeWallet.passwordless

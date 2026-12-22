@@ -1190,7 +1190,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // no summary line, and the effect below makes no request at all.
   const stakeChain = evmStakingSupported() ? activeEvmChain({ evm }) : null;
   const stakeChainKey = stakeChain?.staking ? stakeChain.key : null;
-  // The iOS app ships without swap (swapOff() in vite.config.ts).
+  // The apps ship without swap (swapOff() in vite.config.ts).
   const canSwap = !__NATIVE__ && activeFamily() === 'evm' && activeEvmChain({ evm })?.swap === true;
   // A snapshot belongs to ONE chain: the store clears it on a chain or account
   // switch, but a read still in flight when the user leaves would otherwise

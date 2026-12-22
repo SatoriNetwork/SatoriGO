@@ -10,8 +10,8 @@ declare const __EVM_ENABLED__: boolean;
  *  test see a wallet with no Monero engine in it. */
 declare const __MONERO_ENABLED__: boolean;
 
-/** True only in a native app build (`scripts/build.mjs --target=ios`, Android
- *  later): the popup UI inside a Capacitor shell instead of a browser
+/** True only in a native app build (`scripts/build.mjs --target=ios` or
+ *  `--target=android`): the popup UI inside a Capacitor shell instead of a browser
  *  extension. False in every extension build, in `npm run dev` and in tests, so
  *  everything it guards (src/platform/) is dropped from an extension package. */
 declare const __NATIVE__: boolean;

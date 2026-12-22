@@ -19,9 +19,10 @@
 // exposure window from "up to 30 s, or forever if the popup closed" to "until
 // you leave the screen" for every flow except closing the popup outright.
 //
-// IN THE iOS APP none of the timer business applies: the copy carries an
-// expiry date and iOS clears it by itself, suspended app or not, and an
-// expiring copy stays off Universal Clipboard (ClipboardPlugin.swift).
+// IN THE APPS none of the timer business here applies: the phone's own code
+// clears the copy. On iOS it carries an expiry date, is cleared suspended app or
+// not and stays off Universal Clipboard (ClipboardPlugin.swift); on Android the
+// plugin keeps the timer (ClipboardTimer.kt).
 
 import { nativeClipboard, nativeHaptic } from '#platform-native';
 
@@ -78,7 +79,7 @@ export async function copyText(
   // whatever the user just copied on purpose.
   secretPending = opts?.secret === true;
 
-  // iOS expires the copy itself (see above).
+  // The phone clears its own copy (see above).
   if (effectiveClearSeconds > 0 && !__NATIVE__) {
     clearTimer = setTimeout(async () => {
       clearTimer = null;

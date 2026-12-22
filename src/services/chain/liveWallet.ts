@@ -351,7 +351,7 @@ export type { WalletOrigin } from './engine';
 /**
  * Upper bound on derived receive addresses per wallet (UI/scan sanity cap).
  *
- * WHY 100 and not the old 20: 20 is exactly the BIP44 gap limit, so it could not
+ * WHY FAR ABOVE THE GAP LIMIT: a cap of 20, the BIP44 gap limit itself, could not
  * hold the RESULT of a proper gap scan. A seed whose highest used index is 19
  * already needs 20 addresses, leaving no room for one the user adds by hand, and
  * a scan could never record a used address above 19 at all.
@@ -360,8 +360,8 @@ export type { WalletOrigin } from './engine';
  * derived address costs one balance query on every refresh, and `addressCount`
  * only ever grows when addReceiveAddress() or discoverUsedAddresses() has proven
  * that address is wanted. Normal wallets stay at 1 to 5 (a Satori single-key
- * wallet is always exactly 1), so the ordinary refresh is byte-for-byte what it
- * was. 500 is where a heavily used seed from another wallet still works, while
+ * wallet is always exactly 1), so the cap costs their ordinary refresh nothing.
+ * 500 is where a heavily used seed from another wallet still works, while
  * a hostile server that claims every address has history can widen a refresh to
  * 500 queries a chain and no further. It caps each chain of each type, Zcash's
  * two included.
@@ -3740,7 +3740,7 @@ export class LiveWalletService implements WalletEngine {
     // (monero/scanner.ts) and Receive's business, never a derivation index here.
     if (this.activeFamily === 'monero') return this.moneroModules().primaryAddress(this.requireMoneroKeys());
     // ONE shown address per Zcash wallet (/0/0, also the change address); the
-    // other fourteen are watched, never offered (the Zcash engine design notes
+    // others are watched, never offered (the Zcash engine design notes
     // §6.2). One account per Bittensor wallet.
     if (this.activeFamily === 'zcash') return this.requireZcashKeys().primary.address;
     if (this.activeFamily === 'substrate') return this.requireSubstrateAccount().address;

@@ -1,6 +1,6 @@
 package com.satori.wallet.phonedata
 
-/** The numbers of the phone data, together: a real phone will tune them. */
+/** The numbers of the phone data, in one place. */
 object Tuning {
     /** A point after this far moved, and never sooner than this after the last one. */
     const val MOVE_METRES = 100f

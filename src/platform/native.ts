@@ -1,6 +1,6 @@
 // The native side of the app (the iOS and Android shells): the ONLY module
 // that imports Capacitor. It is reached through the `#platform-native` alias,
-// which points here in a native build (`scripts/build.mjs --target=ios`) and at
+// which points here in a native build (`scripts/build.mjs --target=ios|android`) and at
 // native.off.ts in every extension build, in `npm run dev` and in tests, so no
 // Capacitor code can reach an extension package (vite.config.ts fails the build
 // if it does, see nativeGuard).
@@ -57,7 +57,7 @@ const isAndroid = Capacitor.getPlatform() === 'android';
 /** iOS suspends the whole page in the background; Android keeps it running (liveStore.ts's poll). */
 export const pageFreezesInBackground = !isAndroid;
 
-/** The Keychain. Holds the encrypted vault and nothing else. */
+/** The Keychain; on Android, sealed files. Holds the encrypted vault and nothing else. */
 export const nativeSecureStore: StringStore = {
   get: async (key) => (await SecureVault.get({ key })).value,
   set: (key, value) => SecureVault.set({ key, value }),
@@ -65,7 +65,7 @@ export const nativeSecureStore: StringStore = {
   keys: async () => (await SecureVault.keys()).keys,
 };
 
-/** UserDefaults (through @capacitor/preferences): settings and caches, the
+/** UserDefaults or SharedPreferences (through @capacitor/preferences): settings and caches, the
  *  things that are not secret and that chrome.storage.local holds in the
  *  extension. */
 export const nativePlainStore: StringStore = {
@@ -116,7 +116,7 @@ export const nativeBiometric: BiometricStore = {
   removeAll: () => SecureVault.removeAllBiometric(),
 };
 
-/** platforms/ios/App/App/FileSharePlugin.swift: a web view cannot download. */
+/** FileSharePlugin (.swift, .kt): a web view cannot download. */
 const FileShare = registerPlugin<{ share(options: { fileName: string; text: string }): Promise<{ completed: boolean }> }>('FileShare');
 
 export const nativeShareFile: NativeShareFile = async (fileName, text) => (await FileShare.share({ fileName, text })).completed;

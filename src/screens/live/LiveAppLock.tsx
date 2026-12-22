@@ -135,7 +135,7 @@ export function LiveAppLock() {
             // the word directly under itself reads as clutter on a screen whose
             // whole point is that it asks for one thing.
             // On a phone the keyboard waits for a tap: the app opens on the
-            // launch animation and may ask for Face ID first. Return unlocks.
+            // launch animation and may ask for the biometric first. Return unlocks.
             autoFocus={!__NATIVE__}
             enterKeyHint="go"
             testId="live-app-unlock"

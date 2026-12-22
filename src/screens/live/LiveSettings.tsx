@@ -290,7 +290,7 @@ export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: strin
 function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nativeTicker: string): void {
   if (typeof document === 'undefined') return; // guard for jsdom / non-DOM env
   const csv = buildTransactionsCsv(txs, nativeTicker);
-  // A download in the extension, the share sheet in the iOS app (saveFile.ts).
+  // A download in the extension, the share sheet in the apps (saveFile.ts).
   saveTextFile(csvFileNameFor(chainName), csv, 'text/csv;charset=utf-8').catch(() => {
     // ignore: saving unavailable here (no object URLs, or no share sheet)
   });
@@ -416,7 +416,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         ]
     : [];
   const settingsMode = useLiveStore((s) => s.settingsMode);
-  // Face ID unlock, in the app only (services/biometricUnlock.ts). `biometry`
+  // Biometric unlock, in the app only (services/biometricUnlock.ts). `biometry`
   // stays null outside the app and on a phone with none enrolled, and the row
   // is not shown then.
   const [biometry, setBiometry] = useState<BiometryKind | null>(null);
@@ -434,7 +434,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     };
   }, []);
   // Turning it on asks for the password once, here, and keeps it behind
-  // Face ID at once: the next lock screen opens with Face ID, with no extra
+  // the biometric at once: the next lock screen asks for it, with no extra
   // unlock by password in between.
   const [biometricPw, setBiometricPw] = useState<string | null>(null);
   const [biometricErr, setBiometricErr] = useState<string | null>(null);
@@ -1229,7 +1229,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       // the Receive screen; the UTXO controls here (derive #N, gap scan) have
       // no Monero meaning and only failed with an internal error.
       if (id === 'addresses' && isMoneroWallet) return false;
-      // A Zcash wallet shows ONE address (its fourteen other watch addresses
+      // A Zcash wallet shows ONE address (its other watch addresses
       // are read, never offered, the Zcash engine design notes §6.2) and a
       // Bittensor wallet is one account: neither has a derive or scan control.
       if (id === 'addresses' && (isZcashWallet || isTaoWallet || isNebWallet)) return false;
