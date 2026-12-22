@@ -102,18 +102,6 @@ const CHAINS: Partial<Record<string, ChainId>> = {
   ravencoin_mainnet: 'ravencoin-mainnet',
 };
 
-// Dart writes a 64-bit amount in full and JSON.parse would round one above 2^53, so an integer that
-// long is read as a bigint. Text is matched first, so digits inside it stay as they are.
-const TOKEN = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
-const LONG = '\u0000int:';
-
-function parseExact(json: string): unknown {
-  const marked = json.replace(TOKEN, (token) => (/^-?\d{16,}$/.test(token) ? `"\\u0000int:${token}"` : token));
-  return JSON.parse(marked, (_, value: unknown) =>
-    typeof value === 'string' && value.startsWith(LONG) ? BigInt(value.slice(LONG.length)) : value,
-  );
-}
-
 type Json = Record<string, unknown>;
 type Is<T> = (value: unknown) => value is T;
 
@@ -137,6 +125,23 @@ const isSignatures = (v: unknown): v is Record<string, string>[] =>
 const isSignedSats = (v: unknown): v is number | bigint => typeof v === 'bigint' || isInteger(v);
 const isSats = (v: unknown): v is number | bigint => isSignedSats(v) && v >= 0;
 const isAmounts = (v: unknown): v is Record<string, number | bigint> => isObject(v) && Object.values(v).every(isSats);
+
+// Dart writes a 64-bit amount in full and JSON.parse would round one above 2^53, so an integer that
+// long goes in as an object, which no text can be, and comes out a bigint. Text is matched first, so
+// digits inside it stay as they are.
+const TOKEN = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const LONG_INTEGER = /^-?\d{16,}$/;
+const MARK = '\u0000int';
+
+function parseExact(json: string): unknown {
+  const marked = json.replace(TOKEN, (token) => (LONG_INTEGER.test(token) ? `{"\\u0000int":"${token}"}` : token));
+  return JSON.parse(marked, (_, value: unknown) => {
+    if (!isObject(value) || Object.keys(value).length !== 1) return value;
+    // A map's keys can come from other people: only what could have been put in here is taken back.
+    const digits = value[MARK];
+    return isText(digits) && LONG_INTEGER.test(digits) ? BigInt(digits) : value;
+  });
+}
 
 function need<T>(record: Json, field: string, is: Is<T>): T {
   const value = record[field];

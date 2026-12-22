@@ -161,6 +161,27 @@ describe("Magic's records", () => {
     expect(read.address).toBe('22222222222222222222');
   });
 
+  it.each(['\u0000int:not a number', '\u0000int:12', '\u0000int:12345678901234567890', '\u0000int'])(
+    'reads text that looks like a mark of its own exactly as written: %j',
+    (text) => {
+      const records = parse({
+        [TRANSACTIONS]: list({ a: transaction({ description: text }), b: transaction() }),
+        [MULTISIGS]: list({ c: multisig({ label: text }), d: multisig() }),
+      });
+      expect(records.unread).toEqual([]);
+      expect(records.transactions.map((t) => t.description)).toEqual([text, 'rent']);
+      expect(records.multisigs.map((m) => m.label)).toEqual([text, 'Family 家族 Zoë 🚀 "savings" \\ 1']);
+    },
+  );
+
+  // A signature map's keys come from other people, so an object can be made to look like the mark.
+  it.each(['3045ab01', '12'])('leaves a map that looks like the mark a map: %s', (sig) => {
+    const forged = { '\u0000int': sig };
+    const records = parse({ [TRANSACTIONS]: list({ a: transaction({ signatures: [forged] }), b: transaction() }) });
+    expect(records.unread).toEqual([]);
+    expect(records.transactions.map((x) => x.signatures[0])).toEqual([forged, { [KEY_A]: '3045aa01' }]);
+  });
+
   it('takes a remainder below zero, which Magic can write when its fee did not settle', () => {
     expect(oneChannel({ remainderSats: -500 }).channels[0].remainderSats).toBe(-500n);
   });
