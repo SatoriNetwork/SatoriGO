@@ -3745,7 +3745,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         if (isStoreWriteFailed(err)) set({ error: err.message });
         return;
       }
-      get().stopAutoRefresh();
+      // Kept open (another account of one seed), the screen stays 'ready' and
+      // would not start a stopped poll again.
+      if (!svc.isUnlocked()) get().stopAutoRefresh();
       txSyncRun = null;
       // The wallet being left may be a Monero wallet with its worker open:
       // close it (save, terminate) BEFORE the reset, so its keys never outlive
