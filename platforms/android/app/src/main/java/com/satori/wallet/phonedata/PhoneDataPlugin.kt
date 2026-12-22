@@ -11,6 +11,8 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
+import com.satori.wallet.MainActivity
 import org.json.JSONObject
 
 /**
@@ -73,6 +75,21 @@ class PhoneDataPlugin : Plugin() {
 
     @PluginMethod
     fun status(call: PluginCall) = call.resolve(status())
+
+    /** `{permissions: [alias]}`, one at a time. The app's cover stays off under its prompt. */
+    @PluginMethod
+    override fun requestPermissions(call: PluginCall) {
+        val alias = call.getArray("permissions")?.optString(0)
+        if (alias.isNullOrEmpty()) return call.reject("No permission was named")
+        (activity as MainActivity).expectPrompt(true)
+        requestPermissionForAlias(alias, call, "answered")
+    }
+
+    @PermissionCallback
+    private fun answered(call: PluginCall) {
+        (activity as MainActivity).expectPrompt(false)
+        checkPermissions(call)
+    }
 
     /** `requestPermissions` answers with this too. What a phone does not ask for counts as given. */
     @PluginMethod

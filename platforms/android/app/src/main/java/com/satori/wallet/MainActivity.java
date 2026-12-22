@@ -20,6 +20,16 @@ public class MainActivity extends BridgeActivity {
     private View cover;
     private boolean inFront;
 
+    // Set as Phone data asks Android for a permission: what takes the front next is that prompt,
+    // and the cover stays off for it, so the words of the screen that asked are read behind it (no
+    // balance, address or phrase is on that screen). Good for one loss of the front only, and gone
+    // with the answer, so it cannot stay on.
+    private boolean promptNext;
+
+    public void expectPrompt(boolean coming) {
+        promptNext = coming;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // The plugins that are this app's own (the others are found by `cap sync`). They are
@@ -68,6 +78,10 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void leave() {
+        if (promptNext) {
+            promptNext = false;
+            return;
+        }
         inFront = false;
         cover.setVisibility(View.VISIBLE);
     }
@@ -93,7 +107,7 @@ public class MainActivity extends BridgeActivity {
 
     // Android 10 and newer say which app is the one in front. Recents opened over the app (and the
     // other half of a split screen, and a system prompt, as on the iPhone) does not pause it, so
-    // onPause and onResume are too late or never. The fingerprint prompt is no other activity and
+    // onPause and onResume are too late or never. Recents opened over a prompt says nothing at all. The fingerprint prompt is no other activity and
     // leaves the wallet as it is.
     @Override
     public void onTopResumedActivityChanged(boolean isTop) {
