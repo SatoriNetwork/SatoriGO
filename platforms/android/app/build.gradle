@@ -65,7 +65,7 @@ android {
             matchingFallbacks = ['release']
             applicationIdSuffix '.test'
             minifyEnabled false
-            signingConfig signingConfigs.satoriTest
+            signingConfig = signingConfigs.satoriTest
         }
     }
 }
