@@ -113,8 +113,10 @@ class LocationService : Service() {
 
     /** Also what Android calls, with no intent, when it starts the service again after killing it. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // A switch that cannot be turned off stays on, and so do the sending and its notice.
+        // The notice's "Turn off". A switch that cannot be turned off stays on, and so do the sending
+        // and its notice.
         if (intent?.action == ACTION_STOP && runCatching { data.on = false }.isSuccess) return end()
+        if (intent?.action == ACTION_END) return end()
         // First: a service started as a foreground one must show its notice, whatever follows.
         if (!show()) {
             data.started(false)
@@ -301,6 +303,7 @@ class LocationService : Service() {
 
     companion object {
         private const val ACTION_STOP = "com.satori.wallet.phonedata.STOP"
+        private const val ACTION_END = "com.satori.wallet.phonedata.END"
         private const val ACTION_STILL = "com.satori.wallet.phonedata.STILL"
         private const val ACTION_RETRY = "com.satori.wallet.phonedata.RETRY"
         private const val CHANNEL = "phone-data"
@@ -322,13 +325,12 @@ class LocationService : Service() {
             }
         }
 
-        /** Turns the switch off and ends the service; the pairing stays. */
+        /** Ends the service. The switch is [PhoneDataAnswers]': it has turned it off before it asks this. */
         fun stop(context: Context) {
-            Phone.data(context).on = false
             val intent = Intent(context, LocationService::class.java)
             // As a command, so it comes after a start still on its way.
             try {
-                context.startService(intent.setAction(ACTION_STOP))
+                context.startService(intent.setAction(ACTION_END))
             } catch (e: IllegalStateException) {
                 context.stopService(intent)
             }
