@@ -5806,6 +5806,19 @@ export class LiveWalletService implements WalletEngine {
     });
   }
 
+  /** What a payment channel is made with (store/channels.ts): the server, the
+   *  chain, this wallet's keys and, when asked, the plain coins of them all.
+   *  Requires the wallet to be unlocked. */
+  async channelAccess(): Promise<{
+    client: ElectrumClient;
+    net: EvrmoreNetwork;
+    keys: DerivedKey[];
+    coins: () => Promise<SignableUtxo[]>;
+  }> {
+    const keys = await this.allKeys();
+    return { client: this.client, net: this.net, keys, coins: () => this.gatherEvrUtxos(keys) };
+  }
+
   /** Gather signable EVR UTXOs across ALL of the wallet's addresses. Each UTXO
    *  carries its own address's key + prevout script, so multi-address spends
    *  sign correctly without any txBuilder change. */
