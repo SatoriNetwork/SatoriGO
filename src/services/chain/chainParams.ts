@@ -582,8 +582,8 @@ export interface EvrmoreNetwork {
   /**
    * The scan also looks at BIP-44 (m/44') legacy P2PKH addresses of a seed wallet
    * on this chain: other wallets of the same words may have used them. What it
-   * finds is counted and spendable, never offered for receiving. Set only on a
-   * segwit chain whose other wallets did both.
+   * finds is counted and spendable, never offered for receiving. Set only where
+   * the chain is segwit and other wallets used legacy addresses too.
    */
   legacyBip44?: true;
   /**

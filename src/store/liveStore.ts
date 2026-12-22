@@ -196,7 +196,6 @@ import { nativePhoneData, pageFreezesInBackground } from '#platform-native';
 
 // Module-level singleton — one service, one connection.
 const svc = new LiveWalletService();
-/** addEvmAccount's and addUtxoAccount's one shared refusal. */
 const UNLOCK_BEFORE_ADDING = 'Unlock this wallet before adding an account.';
 
 /** The page's one wallet service, for the dApp approval hosted in this page:
@@ -2794,8 +2793,8 @@ function emptyEvmAccountScan(): EvmAccountScanState {
   return { scanning: false, added: null, error: null };
 }
 
-/** The scan whose answer the screen is waiting for. A lock or a change of wallet
- *  clears addressScan, and with it the claim of a scan still running. */
+/** The scan the screen is waiting for. Emptying addressScan (a lock, another
+ *  wallet) disowns a scan still running. */
 let addressScanRun: object | null = null;
 
 function emptyAddressScan(): AddressScanState {
@@ -4617,7 +4616,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       get().stopAutoRefresh();
       txSyncRun = null;
       // Phone data's switch is in Settings, which no longer opens: left on, the phone would go on
-      // sending its location. The sending stops and the neuron's code goes, as the app password did.
+      // sending its location. forget() stops that and deletes the neuron's code.
       await nativePhoneData?.forget().catch(() => undefined);
       set({
         phase: 'onboarding',
@@ -4834,7 +4833,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     await get().loadWallets();
     await get().loadWalletAssets();
     // See scanOnUnlock: the words of an added Zcash wallet may have been used by
-    // another wallet. A no-op for Monero.
+    // another wallet. A no-op for the other families that land here.
     void get()
       .refresh()
       .then(() => scanOnUnlock(get().scanForUsedAddresses));
@@ -5662,8 +5661,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // Not in the iOS app: iOS pauses the whole page in the background, so a
       // tick only ever runs on screen, and a web view that still says "hidden"
       // after the phone wakes must not stop the poll for good. Android keeps
-      // the page running in the background and says "visible" again on return,
-      // so the check stays there.
+      // the page running in the background and says "visible" again on return.
       if (!(__NATIVE__ && pageFreezesInBackground) && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       // Piggyback the price refresh on the poll tick (self-throttled to 60s).
       void get().loadPrices();

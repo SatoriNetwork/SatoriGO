@@ -680,7 +680,7 @@ export interface WalletSummary {
   evmChainKey?: string;
   /** EVM seed accounts only: address index (MetaMask "Account hdIndex+1"). */
   hdIndex?: number;
-  /** EVM seed accounts only: the seed's index-0 address, lowercased (groups accounts). */
+  /** Names the seed an account belongs to (WalletEntry.seedGroup). */
   seedGroup?: string;
   /** UTXO seed entries past the first account only (WalletEntry.account). */
   account?: number;

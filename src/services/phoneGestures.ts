@@ -13,9 +13,9 @@
 //    exactly what that button does, and nothing where there is none. While a
 //    modal is open, only a Back inside it counts. The page follows the finger.
 //
-// 3. On Android, its Back button or gesture closes what is open (a menu, a
-//    dialog), else does the same press, and on a screen with no Back control
-//    sends the app to the background (installBackButton).
+// 3. On Android, its Back button or gesture closes what is open or does the
+//    same press; with neither to do, the app goes to the background
+//    (installBackButton).
 
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'password', 'search', 'email', 'number', 'url', 'tel']);
 
@@ -69,11 +69,10 @@ function tookEscape(doc: Document): boolean {
 }
 
 /** Android's Back (the button, or the swipe in from either edge). MainActivity asks the page with a
- *  `satori-back` event, and no plugin listener, which a page start would wipe. In turn: what closes
- *  on Escape closes; the Back control the screen shows is pressed; an open dialog gets the tap
- *  beside it that closes it (and keeps it open while it refuses). The page says it took the Back by
- *  preventing the event. Unanswered (nothing of these here, or the page still loading), Android
- *  sends the app to the background, as on any app's last screen. */
+ *  `satori-back` event rather than a plugin listener, which a page start would wipe. The page takes
+ *  it by preventing the event: what closes on Escape closes, else the screen's Back is pressed, else
+ *  an open dialog gets the tap beside it, which closes it unless it refuses. Not taken, Android sends
+ *  the app to the background. */
 export function installBackButton(doc: Document, page: Window): void {
   page.addEventListener('satori-back', (e) => {
     if (tookEscape(doc)) return e.preventDefault();

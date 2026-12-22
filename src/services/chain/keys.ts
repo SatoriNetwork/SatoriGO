@@ -772,8 +772,8 @@ export interface AddressCounts {
   change: number;
 }
 
-/** BIP341/BIP86: the output key of an internal key with no script tree,
- *  lift_x(P) + taggedHash('TapTweak', P)G, x coordinate only. */
+/** BIP-86's output key: the internal key tweaked with no script tree (BIP-341),
+ *  x coordinate only. */
 function taprootOutputKey(publicKey: Uint8Array): Uint8Array {
   const { lift_x, taggedHash, bytesToNumberBE, pointToBytes } = schnorr.utils;
   const internal = publicKey.slice(1);
@@ -783,8 +783,7 @@ function taprootOutputKey(publicKey: Uint8Array): Uint8Array {
 }
 
 /** The script of one watched key of the seed, which is all the server is asked
- *  by. Public data only: no private key leaves here, since nothing is ever
- *  signed for it. */
+ *  by. No private key leaves here: nothing is ever signed for it. */
 export function deriveWatchedScript(
   seed: Uint8Array,
   net: EvrmoreNetwork,

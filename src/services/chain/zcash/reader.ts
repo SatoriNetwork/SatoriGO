@@ -2,10 +2,12 @@
 // gateway's small JSON API into what the wallet shows and spends from.
 //
 //   /info      tip, the consensus branch ID a send must sign under
-//   /balance   the confirmed balance of the watch set (one call per 20 addresses)
-//   /utxos     the confirmed UTXOs of the watch set (likewise, as /mempool)
+//   /balance   the confirmed balance of the watch set
+//   /utxos     the confirmed UTXOs of the watch set
 //   /mempool   unconfirmed transactions that pay us or spend our outpoints
 //   /txs       history pages per active address, incremental from `scannedTo`
+// balance, utxos and mempool are asked ZCASH_ADDRESSES_PER_CALL addresses at a
+// time.
 //
 // History arrives as raw transactions WITHOUT txids. Each one is parsed here
 // (tx.ts: ZIP-244 txid for v5/v6, SHA256d for v1..v4) and reduced to a small

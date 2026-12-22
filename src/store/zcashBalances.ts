@@ -33,11 +33,11 @@ import type { LiveAssetBalance } from '../services/chain/electrumProvider';
 const ZEC_DECIMALS = 8;
 
 /**
- * The active wallet's public watch-address list (§6.2), or null when `walletId` is not the active, open,
- * Zcash wallet. Reads `WalletSummary.zcashWatch` — the mirror of
+ * The active wallet's public watch-address list (§6.2), or null when
+ * `walletId` is not the active, open, Zcash wallet. Reads `WalletSummary.zcashWatch`, the mirror of
  * `WalletEntry.zcashWatch` liveWallet.ts keeps public on the entry,
  * the same "Monero only" mirroring pattern WalletSummary already uses for
- * `restoreHeight` / `moneroNodeSet` (liveWallet.ts) — rather than a live host
+ * `restoreHeight` / `moneroNodeSet` (liveWallet.ts), rather than a live host
  * object, because reading a balance never needs a key here.
  */
 function activeZcashWatch(walletId: string): readonly string[] | null {

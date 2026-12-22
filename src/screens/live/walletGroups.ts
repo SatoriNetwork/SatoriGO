@@ -52,10 +52,10 @@ export function isUtxoSeedAccount(w: GroupableWallet | null | undefined): boolea
 
 const isSeedAccount = (w: GroupableWallet) => isEvmSeedAccount(w) || isUtxoSeedAccount(w);
 
-/** Group key for a seed account. Entries stored before this feature carry
- *  no `seedGroup` (it is backfilled at their next unlock), so they are keyed by
- *  their own id: a group of one, which is exactly what they are as far as this
- *  device can prove. */
+/** Group key for a seed account. One with no `seedGroup` (a UTXO entry before
+ *  its words have a second account, an old EVM entry before its next unlock) is
+ *  keyed by its own id: a group of one, which is exactly what it is as far as
+ *  this device can prove. */
 function groupKeyOf(w: GroupableWallet): string {
   if (!w.seedGroup) return `id:${w.id}`;
   return isEvmSeedAccount(w) ? w.seedGroup : `${w.network}:${w.seedGroup}`;
@@ -123,7 +123,7 @@ export function groupWallets<T extends GroupableWallet>(wallets: T[]): WalletGro
   // Original position of each entry, for the stable tiebreak below.
   const order = new Map<T, number>();
 
-  // A UTXO wallet alone on its chain stays a plain row.
+  // A UTXO wallet that is its words' only account on its chain stays a plain row.
   const utxoAccounts = new Map<string, number>();
   for (const w of wallets) {
     if (isUtxoSeedAccount(w)) utxoAccounts.set(groupKeyOf(w), (utxoAccounts.get(groupKeyOf(w)) ?? 0) + 1);
@@ -173,8 +173,7 @@ export function flattenGroups<T extends GroupableWallet>(nodes: WalletGroupNode<
 
 /** Accounts of the SAME seed as `wallet`, excluding `wallet` itself. Empty for a
  *  private-key wallet, and a seed with only this one account (on its chain, for
- *  UTXO).
- *  Drives the delete copy: removing an account that has siblings leaves the
+ *  UTXO). Drives the delete copy: removing an account that has siblings leaves the
  *  seed on this device, removing the last one does not. */
 export function siblingAccounts<T extends GroupableWallet>(
   wallets: T[],

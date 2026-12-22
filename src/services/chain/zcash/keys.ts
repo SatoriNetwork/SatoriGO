@@ -16,8 +16,9 @@
 //
 // SAFETY: coin type 133 is spoken for by this module. Never reuse it anywhere
 // else in the wallet. Private keys are Uint8Array copies owned by the returned
-// ZcashKeys; zeroZcashKeys() fills them with 0 when the owner drops them, and
-// every intermediate BIP32 node is wiped before this module returns.
+// ZcashKeys, which also keeps the account node for the scan; zeroZcashKeys()
+// wipes both when the owner drops them. Every other intermediate BIP32 node is
+// wiped before this module returns.
 
 import { HDKey } from '@scure/bip32';
 import { hash160, mnemonicToSeed, validateMnemonic, type AddressCounts } from '../keys';
@@ -27,7 +28,7 @@ export type { ZcashNetwork } from './address';
 
 export const ZCASH_COIN_TYPE = 133;
 /** The fewest addresses watched on each chain, external /0 and internal /1:
- *  BIP-44's gap of 20, past librustzcash's 10 and 5. A scan raises them (scan.ts). */
+ *  BIP-44's gap of 20, past librustzcash's 10 and 5. A scan may watch more (scan.ts). */
 export const ZCASH_WATCH_EXTERNAL = 20;
 export const ZCASH_WATCH_INTERNAL = 20;
 /** One account per phrase in v1. */
@@ -171,7 +172,7 @@ export function cloneZcashKeys(keys: ZcashKeys): ZcashKeys {
   return { primary: watch[0], watch };
 }
 
-/** Fills every private key with 0. Idempotent. */
+/** Fills every private key with 0, the account node's too. Idempotent. */
 export function zeroZcashKeys(keys: ZcashKeys): void {
   for (const k of keys.watch) k.privateKey.fill(0);
   keys.primary.privateKey.fill(0);

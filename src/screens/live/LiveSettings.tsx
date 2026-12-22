@@ -296,9 +296,8 @@ function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nati
   });
 }
 
-/** What a finished address scan found, in words. Wrapped and Taproot addresses
- *  and further accounts add nothing to this wallet's balance, so each says where
- *  its coins show instead. */
+/** Wrapped and Taproot addresses and further accounts add nothing to this
+ *  wallet's balance, so each line says where its coins show instead. */
 export function scanFinds({ found, watched, accountsAdded }: { found: number; watched: number; accountsAdded: number }): string {
   const lines = [
     found > 0 &&
@@ -433,9 +432,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       live = false;
     };
   }, []);
-  // Turning it on asks for the password once, here, and keeps it behind
-  // the biometric at once: the next lock screen asks for it, with no extra
-  // unlock by password in between.
+  // Turning it on asks for the password once, here, and keeps it behind the
+  // biometric at once, so no unlock by password is needed in between.
   const [biometricPw, setBiometricPw] = useState<string | null>(null);
   const [biometricErr, setBiometricErr] = useState<string | null>(null);
   const [biometricBusy, setBiometricBusy] = useState(false);
@@ -766,8 +764,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const [removeId, setRemoveId] = useState<string | null>(null);
   const removeTarget = wallets.find((w) => w.id === removeId) ?? null;
   const removingLast = wallets.length <= 1;
-  // Removing the last wallet forgets Phone data too (liveStore's removeWallet), so its confirm is
-  // told before it opens whether this phone has any set up.
+  // Removing the last wallet forgets Phone data too (liveStore's removeWallet), so its confirm must
+  // know before it opens whether any is set up.
   const [phoneSetUp, setPhoneSetUp] = useState(false);
   const askRemove = async (id: string) => {
     if (removingLast && nativePhoneData) {
@@ -782,7 +780,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   // The wallets list uses the SAME grouping as the Home switcher, so a seed and
   // its accounts read identically wherever they are listed.
   const walletNodes = groupWallets(wallets);
-  // The words shown here open more than the wallet on screen.
+  // The recovery phrase opens more than the wallet on screen.
   const hasAccounts = isEvmSeedAccount(activeWallet) || siblingAccounts(wallets, activeWallet).length > 0;
 
   const startRename = (id: string, currentName: string) => {
@@ -1483,7 +1481,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             <>
               <div className="stack" data-testid="live-addresses-list">
                 {addresses.map((a) => {
-                  // Every chain numbers from 0, so the kind is part of the row's name.
+                  // Each kind numbers from 0, so it is part of the row's name.
                   const kind = [a.legacy ? 'legacy' : '', a.change ? 'change' : ''].filter(Boolean);
                   const title = `${[...kind, 'address'].join(' ')} #${a.index}`;
                   return (

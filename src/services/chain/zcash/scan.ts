@@ -9,8 +9,8 @@ import { ZCASH_HISTORY_FLOOR, ZCASH_TXS_SPAN, type ZcashRpc } from './rpc';
 /** History calls in flight for one address. */
 const SPANS_AT_ONCE = 4;
 
-/** Whether `address` has any transaction up to `tip`. Newest blocks first, so a
- *  used address answers early; an unused one costs every span. */
+/** Newest blocks first, so a used address answers early; an unused one costs
+ *  every span. */
 async function hasHistory(rpc: ZcashRpc, address: string, tip: number): Promise<boolean> {
   const spans: [number, number][] = [];
   for (let end = tip; end >= ZCASH_HISTORY_FLOOR; end -= ZCASH_TXS_SPAN + 1) {
@@ -29,9 +29,9 @@ async function hasHistory(rpc: ZcashRpc, address: string, tip: number): Promise<
 }
 
 /**
- * The highest used index of one chain, -1 when none is. `max` is the ceiling:
- * no address at or past it is looked at. `failed` means a call did not answer,
- * and `used` is then only as far as the walk got.
+ * The highest used index of one chain, -1 when none is; no address at or past
+ * `max` is looked at. `failed` means a call did not answer, and `used` is then
+ * a lower bound.
  */
 export async function zcashHighestUsed(
   rpc: ZcashRpc,

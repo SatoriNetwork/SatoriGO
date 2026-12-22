@@ -5,7 +5,7 @@
 // and CHECKS each one: the wallet GO made must show the same first address as Magic's key does, worked
 // out here again from the key with code of its own (not the wallet's deriveAddress), or the copy GO
 // just made is removed and the key is reported as not moved. Nothing of Magic's is deleted, and a
-// key that did not move is never dropped: its words stay in Magic's files.
+// key that did not move is never dropped: it stays in Magic's files.
 
 import { mnemonicToSeedSync, validateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
@@ -63,7 +63,7 @@ function evmAddress(publicKey65: Uint8Array): string {
   return out;
 }
 
-/** The address m/44'/175'/0'/{change}/{index} of these words in Magic (BIP39 seed, no passphrase). Throws on words that are not a phrase. */
+/** The address Magic shows for these words (BIP39, no passphrase). Throws on words that are not a phrase. */
 export function evrmoreAddressOfWords(words: string, change: 0 | 1 = 0, index = 0): string {
   const phrase = squash(words);
   if (!validateMnemonic(phrase, wordlist)) throw new Error('not a recovery phrase');
@@ -72,7 +72,7 @@ export function evrmoreAddressOfWords(words: string, change: 0 | 1 = 0, index = 
   return hash160Address(key.publicKey);
 }
 
-/** The address of a WIF in Magic: version byte 0x80 (0xEF accepted as Magic does), compressed by its flag. Throws on anything else. */
+/** The address Magic shows for a WIF; version byte 0xEF is accepted as Magic does. Throws on anything else. */
 export function evrmoreAddressOfWif(wif: string): string {
   const payload = b58c.decode(wif.trim());
   const compressed = payload.length === 34 && payload[33] === 0x01;
@@ -80,14 +80,12 @@ export function evrmoreAddressOfWif(wif: string): string {
   return hash160Address(secp256k1.getPublicKey(payload.slice(1, 33), compressed));
 }
 
-/** The Base address of Daily's 0x key. */
 export function evmAddressOfKey(hex: string): string {
   const body = hex.trim().replace(/^0x/i, '');
   if (!/^[0-9a-fA-F]{64}$/.test(body)) throw new Error('not a key');
   return evmAddress(secp256k1.getPublicKey(body, false));
 }
 
-/** The Base address of Daily's words, m/44'/60'/0'/0/0. */
 export function evmAddressOfWords(words: string): string {
   const phrase = squash(words);
   if (!validateMnemonic(phrase, wordlist)) throw new Error('not a recovery phrase');
@@ -113,7 +111,7 @@ function addressOf(kind: MagicItemKind, secret: string): string | null {
   }
 }
 
-/** A JSON array of non-empty strings, or null when the text is not one. */
+/** null marks a list that is there and cannot be read; an absent one is empty. */
 function stringList(text: string | undefined): string[] | null {
   if (text === undefined) return [];
   try {
@@ -135,7 +133,7 @@ function nameMap(text: string | undefined): Record<string, string> {
   }
 }
 
-/** What Magic held (`values`, by its storage key names) and what each key becomes. */
+/** `values` is Magic's storage, by its own key names. */
 export function planMagicImport(values: Record<string, string>, unreadable: string[] = []): MagicPlan {
   const bad = [...unreadable];
   const names = nameMap(values.walletNames);
@@ -177,10 +175,8 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
   return { items, unreadable: bad };
 }
 
-/** What each wallet came to: made and checked, found made already by an earlier run, or not moved. */
 export type MagicResult = 'moved' | 'already' | 'not-moved';
 
-/** The part of the wallet service this needs. */
 export type MagicTarget = Pick<LiveWalletService, 'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet'>;
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -188,7 +184,6 @@ const familyOf = (kind: MagicItemKind) => (isEvm(kind) ? 'evm' : 'utxo');
 const holds = (w: WalletSummary, item: MagicItem) => item.address !== null && w.family === familyOf(item.kind) && sameAddress(w.address, item.address);
 
 async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> {
-  // Not moved: a key that could not be read, or one whose address is not the one Magic recorded.
   if (item.address === null || (item.recorded && !sameAddress(item.recorded, item.address))) return 'not-moved';
   const before = await svc.listWallets();
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
@@ -201,9 +196,8 @@ async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> 
     const made = (await svc.listWallets()).filter((w) => !known.has(w.id));
     if (made.length === 1 && holds(made[0], item)) return 'moved';
   } catch {
-    // It could not be saved.
+    // The same as a wrong address: whatever was made is removed below.
   }
-  // What was made showed another address, or nothing was: take it away again.
   try {
     for (const w of await svc.listWallets()) if (!known.has(w.id)) await svc.removeWallet(w.id);
   } catch {
@@ -212,7 +206,6 @@ async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> 
   return 'not-moved';
 }
 
-/** Moves each item in turn, telling [onResult] as each is done, then makes the first wallet moved the active one. */
 export async function runMagicImport(svc: MagicTarget, items: MagicItem[], onResult: (key: string, result: MagicResult) => void = () => undefined): Promise<Record<string, MagicResult>> {
   const results: Record<string, MagicResult> = {};
   for (const item of items) {

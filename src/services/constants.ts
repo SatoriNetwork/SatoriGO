@@ -7,8 +7,7 @@ export const MAX_LOGO_BYTES = 512 * 1024;
 
 export function getAppVersion(): string {
   // The native app has no extension manifest: its version is package.json's,
-  // baked in at build time (vite.config.ts), as it is for `npm run dev` and its
-  // `?native` preview, which have no manifest either.
+  // baked in at build time (vite.config.ts).
   if (__NATIVE__) return __APP_VERSION__;
   try {
     if (typeof chrome !== 'undefined' && chrome.runtime?.getManifest) {
@@ -17,5 +16,6 @@ export function getAppVersion(): string {
   } catch {
     // not running as an extension
   }
+  // `npm run dev` and its `?native` preview have no manifest either.
   return __APP_VERSION__;
 }

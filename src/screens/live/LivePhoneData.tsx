@@ -3,12 +3,11 @@
 // collected, pairs with the neuron's code, asks for the permissions, switches it on and off and
 // says how it goes.
 //
-// A permission said no to: `denied` means Android will not ask again (the app's Refusals.kt),
-// and only then is the person sent to Android's Settings, with the taps named; otherwise the button
-// asks. Either way, what was stopped goes on once the permission is there and the app is on screen,
-// with no further tap. The camera's
-// part is the whole app's (cameraRefusal.tsx). What each refusal leaves working follows from the
-// service's code: without precise location nothing is sent; without "all the time" the service
+// The location said no to: `denied` means Android will not ask again (the app's Refusals.kt), and
+// only then is the person sent to Android's Settings for it, with the taps named; otherwise the
+// button asks. Either way, what was stopped goes on once the permission is there and the app is on
+// screen, with no further tap. The camera's part is the whole app's (cameraRefusal.tsx). What each
+// refusal leaves working follows from the service's code: without precise location nothing is sent; without "all the time" the service
 // started here goes on after the app is left, and does not start again by itself after a restart or
 // an update; without notifications it runs, unannounced.
 
@@ -49,7 +48,6 @@ const PROBLEMS: Record<Exclude<PhoneDataProblem, 'no-location-service'>, string>
 
 const REFRESH_MS = 5000;
 
-/** "12:03", with its day when that is not today. */
 function when(at: number): string {
   const d = new Date(at);
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -88,7 +86,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     }
   }, [phone]);
 
-  // The native side tells the page nothing, so it is asked: while open, and on coming back.
+  // The service sends the page no events, so it is asked: while open, and on coming back.
   useEffect(() => {
     void refresh();
     const again = () => void refresh();
@@ -153,8 +151,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     if (turningOn.current) await allTheTime(await phone.permissions());
   };
 
-  /** Turning it on, in order, skipping what is done or was refused before: location, notifications,
-   *  the code, "all the time". Nothing stands between our words and the location prompt (Google Play). */
+  /** Turning it on. Nothing may stand between our words and the location prompt (Google Play). */
   const allow = async () => {
     let p = await phone.permissions();
     if (p.location !== 'granted') p = await phone.request('location');
@@ -206,7 +203,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     void run(async () => {
       if (!on) return setStatus(await phone.stop());
       turningOn.current = true;
-      // Before a permission prompt stands what is collected (Google Play requires it).
+      // What is collected is said before the location is asked for (Google Play requires it).
       if (status?.paired && (await phone.permissions()).location === 'granted') await allow();
       else setStep('consent');
     });
@@ -227,7 +224,6 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
   );
 
   const noAsking = perms?.location === 'denied';
-  /** The one button for the location while it is missing. */
   const locationButton = () =>
     noAsking ? action('Open settings', openSettings, 'primary') : action('Allow location', () => setStep('consent'), 'primary');
 
