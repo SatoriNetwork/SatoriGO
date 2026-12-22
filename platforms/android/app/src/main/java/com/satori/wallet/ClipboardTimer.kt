@@ -48,9 +48,10 @@ class ClipboardTimer(
         if (held == null || held == mine) clipboard.clear()
     }
 
-    /** The page asks for the clipboard to be blanked now (the user left a screen that showed a secret). */
-    fun clearNow() {
-        copied = null
-        clipboard.clear()
-    }
+    /**
+     * The page asks for its copy to be taken back now (the user left a screen that showed a secret).
+     * The page does not hear when the timer has done that, so it asks all the same: by the same rule
+     * as the timer, what was copied since is kept.
+     */
+    fun clearNow() = takeBack()
 }

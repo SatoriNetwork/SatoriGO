@@ -120,12 +120,30 @@ class ClipboardTimerTest {
     }
 
     @Test
-    fun clearingNowBlanksItWhateverItHolds() {
+    fun clearingNowTakesTheCopyBackBeforeItsTime() {
         clipboard.held = "key"
         timer.copied("key", 30.0)
         timer.clearNow()
         assertNull(clipboard.held)
         advance(30_000)
         assertEquals(1, clipboard.clears)
+    }
+
+    @Test
+    fun clearingNowLeavesWhatWasCopiedSince() {
+        timer.copied("twelve words", 30.0)
+        clipboard.held = "something copied in another app"
+        timer.clearNow()
+        assertEquals("something copied in another app", clipboard.held)
+    }
+
+    @Test
+    fun clearingNowAfterTheTimerHasIsNothingToDo() {
+        clipboard.held = "twelve words"
+        timer.copied("twelve words", 30.0)
+        advance(30_000)
+        clipboard.held = "an address"
+        timer.clearNow()
+        assertEquals("an address", clipboard.held)
     }
 }
