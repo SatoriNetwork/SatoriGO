@@ -124,6 +124,37 @@ const storedEntry = async () => {
   return store!.wallets[0];
 };
 
+// The wider scan is many more reads than the account's own chains: what those
+// hold is shown when they end, not when everything has.
+describe("the account's own addresses, while the wider scan goes on", () => {
+  it.each([
+    ['receive', [BTC.native1], { addressCount: 2 }],
+    ['change', [BTC.nativeChange0], { changeCount: 1 }],
+  ])('a used %s address is stored, and said so, before anywhere else is asked', async (_, used, counts) => {
+    const chain = chainClient();
+    chain.use(...used);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const told: { beyond: boolean; entry: Promise<unknown> }[] = [];
+
+    await svc.discoverUsedAddresses({
+      onOwnAddresses: () => told.push({ beyond: chain.reads.includes(shOf(BTC.legacy0)), entry: storedEntry() }),
+    });
+
+    expect(told.map((t) => t.beyond)).toEqual([false]);
+    expect(await told[0].entry).toMatchObject(counts);
+  });
+
+  it('nothing is said when they are as they were', async () => {
+    const chain = chainClient();
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    let told = 0;
+
+    await svc.discoverUsedAddresses({ onOwnAddresses: () => told++ });
+
+    expect(told).toBe(0);
+  });
+});
+
 describe('legacy (BIP-44) addresses of Bitcoin and Litecoin', () => {
   it.each([
     ['bitcoin-mainnet', BTC],

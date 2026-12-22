@@ -3535,6 +3535,13 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         onProgress: ({ scanned }) => {
           tell((s) => ({ ...s, scanned }));
         },
+        // The account's own addresses are in: read them now, the scan goes on.
+        onOwnAddresses: () => {
+          if (addressScanRun !== run) return;
+          void get()
+            .loadAddresses()
+            .then(() => get().refresh());
+        },
       });
       const found =
         Math.max(0, res.addressCountAfter - res.addressCountBefore) +

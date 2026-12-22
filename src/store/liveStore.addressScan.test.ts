@@ -281,6 +281,30 @@ describe('liveStore.scanForUsedAddresses', () => {
     expect(state().addressScan.scanned).toBe(21);
   });
 
+  it("reads the balance again as soon as the account's own addresses are in, the scan still running", async () => {
+    const gate = deferred<ReturnType<typeof scanResult>>();
+    let ownIn = () => {};
+    hoisted.listAddresses.mockResolvedValue(addressList(3));
+    hoisted.discoverUsedAddresses.mockImplementation((opts: { onOwnAddresses: () => void }) => {
+      ownIn = opts.onOwnAddresses;
+      return gate.promise;
+    });
+
+    const run = state().scanForUsedAddresses();
+    ownIn();
+
+    await vi.waitFor(() => expect(hoisted.provider.getAllAssetBalances).toHaveBeenCalled());
+    expect(state().addresses).toHaveLength(3);
+    expect(state().addressScan.scanning).toBe(true);
+    // A scan the screen no longer waits for reloads nothing.
+    state().lock();
+    hoisted.listAddresses.mockClear();
+    ownIn();
+    expect(hoisted.listAddresses).not.toHaveBeenCalled();
+    gate.resolve(scanResult({}));
+    await run;
+  });
+
   it('surfaces a PARTIAL result so the UI can say the answer is a lower bound', async () => {
     hoisted.discoverUsedAddresses.mockResolvedValue(
       scanResult({ scanned: 42, highestUsedIndex: -1, failedReads: 3, complete: false }),

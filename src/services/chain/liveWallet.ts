@@ -487,6 +487,9 @@ interface AccountWalk {
 export interface DiscoverAddressesOptions {
   /** Called after each index is examined, so a UI can show live progress. */
   onProgress?: (progress: { scanned: number; highestUsedIndex: number }) => void;
+  /** Called when the scanned account's own receive and change addresses grew and
+   *  are stored, while the scan goes on looking elsewhere. */
+  onOwnAddresses?: () => void;
   /** Also look for further accounts of these words and create a wallet for
    *  each one with history. Default true. */
   accounts?: boolean;
@@ -5372,76 +5375,10 @@ export class LiveWalletService implements WalletEngine {
 
     const added = this.addedScanTypes();
 
-    // Every chain of one account. `probe` is a further account, asked only
-    // whether it was ever used: a change chain is read only behind a receive
-    // chain with history. That is the rule for the added types everywhere.
-    const walkAccount = async (account: number, probe: boolean): Promise<AccountWalk> => {
-      const native = await scanChain(account, 0);
-      if (!probe) receiveHighest = native.highestUsedIndex;
-      // THE CHANGE CHAIN (m/…/1/i). This wallet never sends change there, but a
-      // seed that was used in a Core-style desktop wallet has: every payment
-      // made from that wallet left its change on the next internal address, so
-      // most of an imported balance can sit on this chain. Skipped when the
-      // receive scan lost its connection, because that scan's answer is already
-      // a lower bound and a second run of dead round-trips adds nothing.
-      const wantsChange = probe
-        ? native.highestUsedIndex >= 0 && !stopped
-        : native.endedOnGapLimit || native.highestUsedIndex >= 0;
-      const changeScan = wantsChange ? await scanChain(account, 1) : null;
-      let complete = native.endedOnGapLimit && (changeScan?.endedOnGapLimit ?? probe);
-      let used = native.highestUsedIndex >= 0 || (changeScan?.highestUsedIndex ?? -1) >= 0;
-      const found = new Map<ScanType, AddressCounts>();
-      for (const type of added) {
-        if (stopped) {
-          complete = false;
-          break;
-        }
-        const first = await scanChain(account, 0, type);
-        const second = first.highestUsedIndex >= 0 && !stopped ? await scanChain(account, 1, type) : none;
-        found.set(type, { receive: first.highestUsedIndex + 1, change: second.highestUsedIndex + 1 });
-        used ||= first.highestUsedIndex >= 0;
-        complete &&= first.endedOnGapLimit && (first.highestUsedIndex < 0 || second.endedOnGapLimit);
-      }
-      return {
-        account,
-        native: { receive: native.highestUsedIndex + 1, change: (changeScan?.highestUsedIndex ?? -1) + 1 },
-        found,
-        used,
-        complete,
-      };
-    };
-
-    const own = await walkAccount(ownAccount, false);
-    let complete = own.complete;
-
-    // The other accounts of these words. Below the highest one held, a missing
-    // one was removed (or skipped): a scan the person asked for asks it, Account
-    // 1 included. Past it, BIP-44: the next one only behind one with history.
-    const others: (AccountWalk & { address: string })[] = [];
-    if (lookForAccounts) {
-      const { wallets } = await this.loadStore();
-      const held = new Set(this.utxoSiblings(wallets, entry, seedGroup).map((w) => w.account ?? 0));
-      const highest = Math.max(...held);
-      for (let account = opts?.byItself ? highest + 1 : 0; account < MAX_ACCOUNTS; account++) {
-        if (held.has(account)) continue;
-        if (account > highest && !own.used) break;
-        if (stopped || sessionMoved()) {
-          stopped = true;
-          complete = false;
-          break;
-        }
-        const { address } = this.deriveKey(0, 0, false, account);
-        const walk = await walkAccount(account, true);
-        complete &&= walk.complete;
-        if (walk.used) others.push({ ...walk, address });
-        else if (account > highest) break;
-      }
-    }
-
     // Raise an entry's counts to what a walk saw; true when one grew. Never
     // lowers: the cap is put on what was seen, not on what is stored, so a
     // corrupt stored count above it is left alone.
-    const raise = (target: WalletEntry, walk: AccountWalk): boolean => {
+    const raise = (target: WalletEntry, walk: Pick<AccountWalk, 'native' | 'found'>): boolean => {
       let wrote = false;
       const addresses = Math.max(1, target.addressCount ?? 1);
       const capped = Math.min(walk.native.receive, MAX_RECEIVE_ADDRESSES);
@@ -5474,6 +5411,85 @@ export class LiveWalletService implements WalletEngine {
       }
       return wrote;
     };
+
+    const storeOwn = async (native: AddressCounts) => {
+      let grew = false;
+      await this.updateStore((fresh) => {
+        const target = fresh.wallets.find((w) => w.id === scannedWalletId);
+        grew = !!target && raise(target, { native, found: new Map() });
+        return grew ? (true as const) : NO_WRITE;
+      });
+      if (grew) opts?.onOwnAddresses?.();
+    };
+
+    // Every chain of one account. `probe` is a further account, asked only
+    // whether it was ever used: a change chain is read only behind a receive
+    // chain with history. That is the rule for the added types everywhere.
+    const walkAccount = async (account: number, probe: boolean): Promise<AccountWalk> => {
+      const native = await scanChain(account, 0);
+      if (!probe) receiveHighest = native.highestUsedIndex;
+      // THE CHANGE CHAIN (m/…/1/i). This wallet never sends change there, but a
+      // seed that was used in a Core-style desktop wallet has: every payment
+      // made from that wallet left its change on the next internal address, so
+      // most of an imported balance can sit on this chain. Skipped when the
+      // receive scan lost its connection, because that scan's answer is already
+      // a lower bound and a second run of dead round-trips adds nothing.
+      const wantsChange = probe
+        ? native.highestUsedIndex >= 0 && !stopped
+        : native.endedOnGapLimit || native.highestUsedIndex >= 0;
+      const changeScan = wantsChange ? await scanChain(account, 1) : null;
+      const nativeCounts = { receive: native.highestUsedIndex + 1, change: (changeScan?.highestUsedIndex ?? -1) + 1 };
+      // What follows is many more reads: the balance does not wait behind them.
+      if (!probe) await storeOwn(nativeCounts);
+      let complete = native.endedOnGapLimit && (changeScan?.endedOnGapLimit ?? probe);
+      let used = native.highestUsedIndex >= 0 || (changeScan?.highestUsedIndex ?? -1) >= 0;
+      const found = new Map<ScanType, AddressCounts>();
+      for (const type of added) {
+        if (stopped) {
+          complete = false;
+          break;
+        }
+        const first = await scanChain(account, 0, type);
+        const second = first.highestUsedIndex >= 0 && !stopped ? await scanChain(account, 1, type) : none;
+        found.set(type, { receive: first.highestUsedIndex + 1, change: second.highestUsedIndex + 1 });
+        used ||= first.highestUsedIndex >= 0;
+        complete &&= first.endedOnGapLimit && (first.highestUsedIndex < 0 || second.endedOnGapLimit);
+      }
+      return {
+        account,
+        native: nativeCounts,
+        found,
+        used,
+        complete,
+      };
+    };
+
+    const own = await walkAccount(ownAccount, false);
+    let complete = own.complete;
+
+    // The other accounts of these words. Below the highest one held, a missing
+    // one was removed (or skipped): a scan the person asked for asks it, Account
+    // 1 included. Past it, BIP-44: the next one only behind one with history.
+    const others: (AccountWalk & { address: string })[] = [];
+    if (lookForAccounts) {
+      const { wallets } = await this.loadStore();
+      const held = new Set(this.utxoSiblings(wallets, entry, seedGroup).map((w) => w.account ?? 0));
+      const highest = Math.max(...held);
+      for (let account = opts?.byItself ? highest + 1 : 0; account < MAX_ACCOUNTS; account++) {
+        if (held.has(account)) continue;
+        if (account > highest && !own.used) break;
+        if (stopped || sessionMoved()) {
+          stopped = true;
+          complete = false;
+          break;
+        }
+        const { address } = this.deriveKey(0, 0, false, account);
+        const walk = await walkAccount(account, true);
+        complete &&= walk.complete;
+        if (walk.used) others.push({ ...walk, address });
+        else if (account > highest) break;
+      }
+    }
 
     // Decided from the store the write is based on: the scan is many round-trips
     // long, and an addReceiveAddress() that landed meanwhile must not be undone.
