@@ -209,4 +209,21 @@ describe('Ravencoin marker family (rvn)', () => {
     // Wrong family -> fail closed.
     expect(decodeAssetScript(REAL_RVN_TRANSFER, 'evr')).toBeNull();
   });
+
+  // Both are outputs of creating an asset, which the wallet then has to spend:
+  // verifyUtxo compares their decode with the amount the server reports.
+  it('reads an owner token as the 1 the chain counts it as', () => {
+    const owner = '76a91400112233445566778899aabbccddeeff0011223388acc00d6576726f084d5941535345542175';
+    expect(decodeAssetScript(owner)?.transfer).toEqual({ kind: 'owner', name: 'MYASSET!', amount: 100_000_000n });
+  });
+
+  it('reads an asset output long enough for a two-byte push', () => {
+    const long =
+      '76a91400112233445566778899aabbccddeeff0011223388acc04c50657672711e4142434445464748494a4b4c4d4e4f505152535455565758595a2e313233000052acdfb2241d0801015420aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0175';
+    expect(decodeAssetScript(long)?.transfer).toEqual({
+      kind: 'issue',
+      name: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ.123',
+      amount: 2_100_000_000_000_000_000n,
+    });
+  });
 });

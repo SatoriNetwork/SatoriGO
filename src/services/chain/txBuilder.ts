@@ -1070,6 +1070,16 @@ function finalize(tx: Tx, _allInputs: SignableUtxo[], feeSats: bigint): BuiltTx 
   };
 }
 
+/**
+ * Sign a transaction whose outputs the caller has built itself (creating or
+ * reissuing an asset, assetIssue.ts). Every input is one of the wallet's own.
+ */
+export function signOwnOutputs(inputs: SignableUtxo[], outputs: TxOut[], feeSats: bigint): BuiltTx {
+  const tx: Tx = { version: TX_VERSION, inputs: toInputs(inputs), outputs, locktime: LOCKTIME };
+  signAllInputs(tx, inputs);
+  return finalize(tx, inputs, feeSats);
+}
+
 // ---------------------------------------------------------------------------
 // Build + sign: plain EVR transfer
 // ---------------------------------------------------------------------------

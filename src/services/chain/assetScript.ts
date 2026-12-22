@@ -246,8 +246,10 @@ export function decodeAssetScript(
   }
 
   // Push length: the size of the asset blob (up to, not including, OP_DROP).
-  const pushlen = bytes[26];
-  const blobStart = 27;
+  // A blob over 75 bytes (a long name with IPFS text) is pushed as 0x4c, length.
+  const long = bytes[26] === 0x4c;
+  const pushlen = long ? bytes[27] : bytes[26];
+  const blobStart = long ? 28 : 27;
   const blobEnd = blobStart + pushlen;
   // Blob + trailing OP_DROP must be present.
   if (blobEnd >= bytes.length || bytes[blobEnd] !== OP_DROP) {
@@ -275,8 +277,8 @@ export function decodeAssetScript(
   cursor += nameLen;
 
   if (kind === 'owner') {
-    // Owner token: name only, no amount field.
-    return { p2pkhHash160, transfer: { kind, name, amount: 0n }, markerPrefix };
+    // Owner token: name only, no amount field. The chain counts it as exactly 1.
+    return { p2pkhHash160, transfer: { kind, name, amount: 100_000_000n }, markerPrefix };
   }
 
   // amount: 8 little-endian bytes.
