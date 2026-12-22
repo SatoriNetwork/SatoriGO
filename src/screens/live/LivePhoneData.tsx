@@ -38,7 +38,7 @@ const UNREADABLE = 'Could not read the phone data on this phone.';
 const PROBLEMS: Record<Exclude<PhoneDataProblem, 'no-location-service'>, string> = {
   'scan-again': "The code on this phone no longer works. Scan your neuron's code again.",
   'no-permission': 'Nothing is sent: Satori is not allowed your precise location.',
-  'location-off': "Nothing is sent: the phone's location is turned off. Swipe down from the top of the screen and turn Location on.",
+  'location-off': "No new points are taken: the phone's location is turned off. Swipe down from the top of the screen and turn Location on.",
   'not-started':
     'Nothing is sent: Android stopped Satori from running in the background. Tap Try again. If it comes back, open settings and set Battery to Unrestricted.',
   'no-network': 'No answer. Check the internet connection. Points wait on this phone and send by themselves.',

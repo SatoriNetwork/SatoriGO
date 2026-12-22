@@ -427,7 +427,7 @@ describe('while on', () => {
   const lines: [PhoneDataProblem, string][] = [
     ['scan-again', 'no longer works'],
     ['no-permission', 'not allowed your precise location'],
-    ['location-off', 'location is turned off'],
+    ['location-off', "No new points are taken: the phone's location is turned off"],
     ['not-started', 'Android stopped Satori'],
     ['no-network', 'No answer'],
     ['server-busy', 'could not take the last point'],
