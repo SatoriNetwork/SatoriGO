@@ -481,6 +481,13 @@ describe('the proposals of my keys', () => {
     expect(await proposalsFor([ME])).toEqual(mine);
   });
 
+  it("keeps one that names no members, though no key of mine is on it: the relay files it by its wallet's address", async () => {
+    // Magic before 16 June 2026 wrote them so.
+    const old = { ...without(STORED, 'participantPubkeys'), proposerPubkey: OTHER, signatures: [{ [OTHER]: '3044aa01' }] };
+    relay(JSON.stringify([old]));
+    expect(await proposalsFor([ME])).toEqual([{ ...old, participantPubkeys: [], rejectorPubkeys: [] }]);
+  });
+
   it('asks nothing with no keys', async () => {
     const calls = relay('[]');
     expect(await proposalsFor([])).toEqual([]);

@@ -248,13 +248,13 @@ function readProposal(value: unknown, signer = SIGNER): RelayProposal | null {
   };
 }
 
-/** A batch question about these keys. A record that cannot be read, or names none of them, is left
- *  out alone. */
+/** A batch question about these keys. A record that cannot be read, or is not `mine`, is left out
+ *  alone. */
 async function recordsNaming<T>(
   path: string,
   pubkeys: string[],
   read: (value: unknown) => T | null,
-  named: (record: T) => string[],
+  mine: (record: T, asked: Set<string>) => boolean,
 ): Promise<T[]> {
   if (pubkeys.length === 0) return [];
   const asked = new Set(pubkeys.map((key) => key.toLowerCase()));
@@ -262,7 +262,7 @@ async function recordsNaming<T>(
   if (!Array.isArray(answer)) throw new RelayError('answer', 'not a list');
   return (answer as unknown[])
     .map(read)
-    .filter((record): record is T => record !== null && named(record).some((key) => asked.has(key)));
+    .filter((record): record is T => record !== null && mine(record, asked));
 }
 
 export async function publishGroup(group: RelayGroup): Promise<void> {
@@ -272,7 +272,9 @@ export async function publishGroup(group: RelayGroup): Promise<void> {
 }
 
 export function groupsFor(pubkeys: string[]): Promise<RelayGroup[]> {
-  return recordsNaming('/multisig/addresses/batch', pubkeys, readGroup, (group) => group.participantPubkeys);
+  return recordsNaming('/multisig/addresses/batch', pubkeys, readGroup, (group, asked) =>
+    group.participantPubkeys.some((key) => asked.has(key)),
+  );
 }
 
 /** The merged record a change to a proposal is answered with. */
@@ -291,12 +293,16 @@ export async function publishProposal(proposal: ProposalToPublish): Promise<Rela
   return changedProposal('/multisig/transaction', record, record.id);
 }
 
+/** One that names no members is kept whoever is on it: an older Magic wrote them so, and the relay
+ *  files a proposal by its wallet's address. Whose it is, its reader tells by that address. */
 export function proposalsFor(pubkeys: string[]): Promise<RelayProposal[]> {
   return recordsNaming(
     '/multisig/transactions/batch',
     pubkeys,
     (value) => readProposal(value),
-    (p) => [...p.participantPubkeys, p.proposerPubkey, ...p.rejectorPubkeys, ...p.signatures.flatMap(Object.keys)],
+    (p, asked) =>
+      p.participantPubkeys.length === 0 ||
+      [...p.participantPubkeys, p.proposerPubkey, ...p.rejectorPubkeys, ...p.signatures.flatMap(Object.keys)].some((key) => asked.has(key)),
   );
 }
 
