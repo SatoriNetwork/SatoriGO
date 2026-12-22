@@ -216,6 +216,8 @@ export function fakeSafe(): FakeSafe {
       }
       case 'eth_getTransactionReceipt':
         return receipt(String(params[0]));
+      case 'eth_getTransactionByHash':
+        return null;
       default:
         throw new Error(`unexpected ${method}`);
     }

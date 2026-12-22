@@ -34,6 +34,7 @@ vi.mock('../services/chain/liveWallet', async () => {
 
 import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
+import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { useSafeList } from './safeList';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, O1, O2, O3, K1, SAFE, STRANGER_KEY, PAYEE, type FakeSafe } from '../test/fakeSafe';
@@ -42,6 +43,8 @@ import { privateKeyToEvmKey } from '../services/chain/evm';
 const ETH = 10n ** 18n;
 const SECOND = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
 const THIRD = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+/** O2 with the capital of one letter changed. */
+const TYPO = O2.replace(/[a-fA-F]/, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
 const state = () => useSafeList.getState();
 let fake: FakeSafe;
 
@@ -56,6 +59,7 @@ beforeEach(() => {
   fake = fakeSafe();
   vi.stubGlobal('fetch', fake.fetch);
   resetEvmProvidersForTests();
+  resetUnansweredEvmSendsForTests();
   as(K1);
 });
 
@@ -304,6 +308,7 @@ describe('making one', () => {
   it.each([
     ['no owner', [], 1, /Add at least one owner/],
     ['a wrong address', ['0x12'], 1, /not an address/],
+    ['an owner with a typo in its capitals, which it names', [O1, TYPO], 2, new RegExp(`${TYPO}\\. Take it off`)],
     ['one owner twice', [O1, O1.toLowerCase()], 1, /twice/],
     ['more signatures than owners', [O1], 2, /must sign/],
   ])('prices nothing for %s', async (_what, list, threshold, words) => {
@@ -414,11 +419,31 @@ describe('making one', () => {
     expect(state().making).toEqual([]);
   });
 
-  it('follows one whose sending got no answer, and says it may be on its way', async () => {
+  it('follows one whose sending got no answer, and says in its own words that it may be on its way', async () => {
     fake.silent = 'lost';
     const got = await state().make(await quoted(), '');
-    expect(got).toEqual({ ok: true, note: expect.stringMatching(/may have been sent/) });
+    expect(got).toEqual({ ok: true, note: expect.stringMatching(/not known yet whether it went.*looked for here/) });
+    // The send path's words for this are for a screen with its button still there.
+    expect(got).not.toMatchObject({ note: expect.stringMatching(/Press again/) });
     expect(await kept()).toHaveLength(1);
+  });
+
+  it('follows the one transaction when the same one is asked for again after its answer was lost', async () => {
+    fake.silent = 'lost';
+    const quote = await quoted();
+    await state().make(quote, 'Family');
+    fake.silent = null;
+    // Nothing is signed this time: the node is handed the same bytes, and has them.
+    expect(await state().make(quote, 'Family')).toEqual({ ok: true, note: null });
+    expect(new Set(fake.broadcast).size).toBe(1);
+    expect(await kept()).toHaveLength(1);
+    const { txid } = (await kept())![0];
+    expect(txid).toMatch(/^0x[0-9a-f]{64}$/);
+    // Once it is made, it is the only one that was ever followed.
+    fake.receipt = 'success';
+    await vi.waitFor(() => expect(state().rows).toHaveLength(1), { timeout: 8_000 });
+    await vi.waitFor(() => expect(state().making).toMatchObject([{ kind: 'made', txid }]));
+    expect(state().making).toHaveLength(1);
   });
 
   it('stops looking after five minutes, says so, and looks again on a refresh', async () => {

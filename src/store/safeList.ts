@@ -221,6 +221,8 @@ async function engine(chainKey: string) {
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours first.';
 const UNREAD = 'It could not be read from the network. Check your connection and try again.';
 const NOT_HERE = 'Shared wallets are not on this network.';
+const UNANSWERED =
+  'The network did not answer when it was sent, so it is not known yet whether it went. It is looked for here. If it never arrives, nothing was made and no fee was paid.';
 const PROBLEMS = {
   owner: 'One of the owners is not an address that can own it.',
   duplicate: 'An owner is on the list twice.',
@@ -497,7 +499,10 @@ export const useSafeList = create<SafeListState>((set, get) => {
       if (!owners.length) return { ok: false, message: 'Add at least one owner.' };
       try {
         const { evm, rpc, provider } = await engine(chainKey);
-        if (owners.some((o) => !evm.isEvmAddress(o))) return { ok: false, message: 'One of the owners is not an address.' };
+        const bad = owners.find((o) => !evm.isEvmAddress(o));
+        if (bad !== undefined) {
+          return { ok: false, message: `This owner is not an address, or has a typo in its capital letters: ${bad}. Take it off and copy it again.` };
+        }
         const list = owners.map((o) => evm.normalizeEvmAddress(o));
         const problem = evm.newSafeProblem(list, threshold);
         if (problem) return { ok: false, message: PROBLEMS[problem] };
@@ -535,7 +540,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
       let kept: Promise<unknown> = Promise.resolve();
       try {
         const { evm, provider } = await engine(quote.chainKey);
-        await broadcastEvmPlan({
+        const sent = await broadcastEvmPlan({
           provider,
           plan: quote.plan,
           nonces: liveEvmNonces(evm),
@@ -549,13 +554,19 @@ export const useSafeList = create<SafeListState>((set, get) => {
           // The person pressed the button on a priced call: that is the arming act.
           allowBroadcast: true,
         });
+        // Nothing was signed now: it is the very transaction of an earlier press whose answer was lost, and it went.
+        if (!record.txid) {
+          record.txid = sent.txid;
+          kept = changeRows<Pending>(PENDING_KEY, (rows) => (rows.some((r) => r.txid === sent.txid) ? rows : [...rows, { ...record }]));
+        }
       } catch (err) {
         await kept;
         // Signed and not plainly refused: it may be on its way, so it is followed.
         const refused = err instanceof EvmSendError && err.code === 'broadcast-failed';
         if (record.txid && !refused) {
           follow(record, mine);
-          return { ok: true, note: messageOf(err) };
+          // The send path's own words for this speak of pressing its button again, which is not on the list.
+          return { ok: true, note: err instanceof EvmSendError && err.code === 'maybe-sent' ? UNANSWERED : messageOf(err) };
         }
         if (record.txid) await changeRows<Pending>(PENDING_KEY, (rows) => rows.filter((r) => r.txid !== record.txid));
         return { ok: false, message: messageOf(err) };
