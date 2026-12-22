@@ -51,7 +51,7 @@ const SCENES: Record<string, () => Scene> = {
   'no-notifications': () => ({ answers: { notifications: 'denied' } }),
   'while-in-use': () => ({ answers: { background: 'denied' } }),
   // Paired.
-  off: () => ({ ...running(), status: { ...running().status, on: false } }),
+  off: () => running({ on: false }),
   first: () => running({ lastSent: null }),
   on: () => running(),
   yesterday: () => running({ lastSent: minutesAgo(26 * 60), waiting: 3 }),

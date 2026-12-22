@@ -181,20 +181,24 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocked, perms]);
 
-  // Android's Back, offered as Escape (phoneGestures.ts): from a step of ours to the switch.
+  /** From a step of ours to the switch: the code screen's "Not now", and Android's Back. */
+  const leaveStep = useCallback(() => {
+    setError(null);
+    setCamera(null);
+    setStep('home');
+  }, [setCamera]);
+
+  // Android's Back, offered as Escape (phoneGestures.ts).
   useEffect(() => {
     if (step === 'home') return;
     const back = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
-      setError(null);
-      // Leaving the code screen is "Not now"; our words lead back to what was behind them.
-      if (step === 'code') setCamera(null);
-      setStep('home');
+      leaveStep();
     };
     document.addEventListener('keydown', back);
     return () => document.removeEventListener('keydown', back);
-  }, [step, setCamera]);
+  }, [step, leaveStep]);
 
   const onSwitch = (on: boolean) => {
     setBlocked(false);
@@ -269,11 +273,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
         ) : (
           action('Scan the code', () => void run(pair), 'primary')
         )}
-        {action('Not now', () => {
-          setCamera(null);
-          setError(null);
-          setStep('home');
-        })}
+        {action('Not now', leaveStep)}
       </div>
     );
   }
