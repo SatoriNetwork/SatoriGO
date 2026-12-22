@@ -1,0 +1,54 @@
+// The words a person reads. An asset's name comes from strangers, so one is shown
+// only when the wallet itself would vouch for it, and always through the
+// wallet's sanitiser. No amount while balances are hidden.
+
+import { formatAmount } from '../chain/amounts';
+import { SATORI_ASSET } from '../chain/network';
+import { displaySymbol, displayTokenName, MAX_DISPLAY_ASSET_NAME_LENGTH } from '../displaySymbol';
+import type { News } from './rule';
+import type { WatchAccount, WatchToken } from './watch';
+
+export interface Alert {
+  id: string;
+  walletId: string;
+  title: string;
+  text: string;
+}
+
+export interface ChainWords {
+  chainName: string;
+  coin: string;
+  /** EVM: the chain's own default tokens. */
+  tokens?: readonly WatchToken[];
+}
+
+const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
+
+/** What to call the asset, or null for one the person never chose. */
+function symbolOf(account: WatchAccount, asset: string, words: ChainWords): string | null {
+  if (asset === '') return words.coin;
+  if (account.kind === 'evm') {
+    const token = [...(words.tokens ?? []), ...(account.tokens ?? [])].find((t) => same(t.address, asset));
+    return token ? token.symbol : null;
+  }
+  const chosen = (words.coin === 'EVR' && asset === SATORI_ASSET.name) || account.named?.some((n) => same(n, asset));
+  return chosen ? asset : null;
+}
+
+export function alertsFor(account: WatchAccount, news: readonly News[], words: ChainWords, hideBalances: boolean): Alert[] {
+  const where = `In ${displayTokenName(account.walletName)} on ${words.chainName}`;
+  const alerts: Alert[] = [];
+  for (const n of news) {
+    const symbol = symbolOf(account, n.asset, words);
+    if (account.hidden?.some((h) => same(h, symbol ?? n.asset))) continue;
+    const title =
+      symbol === null
+        ? 'New asset received'
+        : hideBalances
+          ? 'Money received'
+          : `Received ${formatAmount(n.base, n.decimals)} ${displaySymbol(symbol, MAX_DISPLAY_ASSET_NAME_LENGTH)}`;
+    const text = symbol === null ? `${where}. Open the app to see it.` : where;
+    alerts.push({ id: `${account.key}|${n.ref}`, walletId: account.walletId, title, text });
+  }
+  return alerts;
+}

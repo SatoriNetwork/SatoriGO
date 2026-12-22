@@ -266,7 +266,7 @@ async function labelSatoriClaims(evm: EvmMods, chain: EvmChainInfo, rows: LiveTr
  * when this build has no source for that chain. Shared by the newest-page read
  * and the older-page read so the two can never end up on different sources.
  */
-function indexerFor(evm: EvmMods, chain: EvmChainInfo): EtherscanIndexer | null {
+export function indexerFor(evm: EvmMods, chain: EvmChainInfo): EtherscanIndexer | null {
   const existing = indexers.get(chain.key);
   if (existing) return existing;
   // With a provider key, Alchemy's Transfers API is the history source on every

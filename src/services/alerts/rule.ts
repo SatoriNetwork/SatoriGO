@@ -81,7 +81,7 @@ export type AccountState =
 
 /** Blocks under the last look that an unseen payment is still new: a server can
  *  answer a few blocks behind the one asked before. */
-const MARGIN = 20;
+export const MARGIN = 20;
 /** Payments remembered beyond what the server lists now. */
 const SEEN_CAP = 2000;
 /** A node answering from this far back or less is behind, and is not believed. */

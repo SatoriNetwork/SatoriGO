@@ -1,0 +1,78 @@
+// EVM chains: the balances in one batch, as the wallet reads them; only when one
+// moved is the chain's history source asked, which names each payment. A rise it
+// never names (a transfer made inside a contract) is told as a difference.
+
+import { decodeUint256, encodeBalanceOf } from '../../chain/evm/erc20';
+import type { EtherscanIndexer } from '../../chain/evm/indexer/etherscan';
+import { fromQuantity, type EvmRpcClient } from '../../chain/evm/rpc';
+import { needsHistory, type AccountState, type Balance, type BalancesReading, type Incoming } from '../rule';
+import type { WatchAccount, WatchToken } from '../watch';
+import type { Read } from './types';
+
+export interface EvmSource {
+  chain: { displayName: string; nativeTicker: string; nativeDecimals: number; defaultTokens?: readonly Partial<WatchToken>[] };
+  rpc: Pick<EvmRpcClient, 'batch'>;
+  indexer: Pick<EtherscanIndexer, 'listTransactions' | 'listTokenTransfers'> | null;
+}
+
+/** Runs a rise waits to be named before it is told as a difference. */
+const PATIENCE = 3;
+/** Blocks under the last look the history is asked from. */
+const HISTORY_BACK = 2000;
+
+export async function readEvm(account: WatchAccount, state: AccountState | undefined, source: EvmSource): Promise<Read> {
+  const { chain, rpc, indexer } = source;
+  const me = account.addresses[0].toLowerCase();
+  const tokens = new Map<string, WatchToken>();
+  // A default token with no decimals on record cannot be written as an amount.
+  const defaults = (chain.defaultTokens ?? []).filter((t): t is WatchToken => !!t.address && !!t.symbol && t.decimals !== undefined);
+  for (const t of [...defaults, ...(account.tokens ?? [])]) {
+    if (/^0x[0-9a-fA-F]{40}$/.test(t.address)) tokens.set(t.address.toLowerCase(), t);
+  }
+  const list = [...tokens.values()];
+  const answers = await rpc.batch([
+    { method: 'eth_blockNumber' },
+    { method: 'eth_getBalance', params: [account.addresses[0], 'latest'] },
+    ...list.map((t) => ({ method: 'eth_call', params: [{ to: t.address, data: encodeBalanceOf(account.addresses[0]) }, 'latest'] })),
+  ]);
+  const [head, native] = answers;
+  if (!head?.ok || !native?.ok) throw new Error('the node did not answer');
+  const block = Number(fromQuantity(head.result));
+  if (!Number.isSafeInteger(block) || block <= 0) throw new Error('the node gave no height');
+
+  const balances: Balance[] = [{ asset: '', base: fromQuantity(native.result), decimals: chain.nativeDecimals }];
+  list.forEach((t, i) => {
+    const answer = answers[i + 2];
+    if (!answer?.ok) return;
+    try {
+      balances.push({ asset: t.address.toLowerCase(), base: decodeUint256(answer.result as string), decimals: t.decimals });
+    } catch {
+      // No answer for this token: what was known of it stays.
+    }
+  });
+
+  const reading: BalancesReading = { kind: 'balances', block, balances, patience: indexer ? PATIENCE : 0 };
+  if (indexer && state?.kind === 'balances' && needsHistory(state, reading)) {
+    try {
+      const since = { sinceBlock: BigInt(Math.max(state.floor, state.block - HISTORY_BACK)) };
+      const txs = await indexer.listTransactions(account.addresses[0], since);
+      const moves = await indexer.listTokenTransfers(account.addresses[0], since);
+      const rows = new Map<string, Incoming>();
+      const add = (id: string, asset: string, base: bigint, height: bigint) => {
+        const key = `${id}:${asset}`;
+        rows.set(key, { id, asset, base: (rows.get(key)?.base ?? 0n) + base, height: Number(height) });
+      };
+      const toMe = (row: { from: string; to: string | null }) => row.to?.toLowerCase() === me && row.from.toLowerCase() !== me;
+      for (const t of txs) if (toMe(t) && !t.isError && t.value > 0n) add(t.hash, '', t.value, t.blockNumber);
+      for (const m of moves) {
+        const asset = m.contractAddress.toLowerCase();
+        if (toMe(m) && tokens.has(asset) && m.value > 0n) add(m.hash, asset, m.value, m.blockNumber);
+      }
+      reading.incoming = [...rows.values()];
+    } catch {
+      // The history source is down: the rise is still told, as a difference.
+    }
+  }
+  const words = { chainName: chain.displayName, coin: chain.nativeTicker, tokens: defaults };
+  return { reading, words };
+}

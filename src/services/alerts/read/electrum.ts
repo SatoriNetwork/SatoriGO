@@ -1,0 +1,169 @@
+// Electrum chains: the history of each address as the open app asks for it, then
+// for each new transaction its bytes, so that amounts are exact base units.
+// What a transaction gave is what it pays the account less what it spends of the
+// account's own coins, so change and moves between own addresses come to nothing.
+
+import { hexToBytes, bytesToHex } from '@noble/hashes/utils';
+import { decodeAssetScript } from '../../chain/assetScript';
+import { assetMarkerPrefixOf, networkFor, supportsAssets, type ChainId } from '../../chain/chainParams';
+import { electrumGetHistory, electrumGetRawTx } from '../../chain/electrumClient';
+import { AddressHistoryRefusedError, ElectrumWalletDataProvider } from '../../chain/electrumProvider';
+import type { ElectrumClient, ElectrumHistoryItem, ElectrumUtxo } from '../../chain/electrumTypes';
+import { addressToElectrumScripthash, p2pkhScript, scriptToElectrumScripthash } from '../../chain/keys';
+import { ELECTRUM_METHODS } from '../../chain/network';
+import { txid as txidOf } from '../../chain/txBuilder';
+import { parseTx, type ParsedTx, type TxOutput } from '../../chain/verifyUtxo';
+import { unknownTxids, type AccountState, type Gain, type PaymentsReading, type ReadTx } from '../rule';
+import type { WatchAccount } from '../watch';
+import type { Read, ReadContext } from './types';
+
+const TXID = /^[0-9a-f]{64}$/;
+const AT_ONCE = 6;
+
+/** The outputs a transaction spends, from its witness-free bytes. */
+export function spentBy(strippedHex: string): { txid: string; vout: number }[] {
+  const b = hexToBytes(strippedHex);
+  let o = 4;
+  const uint = (n: number) => {
+    let v = 0;
+    for (let i = 0; i < n; i++) v += b[o++] * 256 ** i;
+    return v;
+  };
+  const varint = () => {
+    const first = uint(1);
+    return first < 0xfd ? first : uint(first === 0xfd ? 2 : first === 0xfe ? 4 : 8);
+  };
+  const out = [];
+  for (let i = varint(); i > 0; i--) {
+    const txid = bytesToHex(b.slice(o, o + 32).reverse());
+    o += 32;
+    out.push({ txid, vout: uint(4) });
+    const script = varint();
+    o += script + 4;
+  }
+  return out;
+}
+
+class Unreadable extends Error {}
+
+export async function readElectrum(
+  account: WatchAccount,
+  state: AccountState | undefined,
+  client: ElectrumClient,
+  ctx: ReadContext,
+): Promise<Read> {
+  const net = networkFor(account.chain as ChainId);
+  const provider = new ElectrumWalletDataProvider(client, { network: net });
+  await client.connect();
+  const header = await client.request<{ height?: number }>(ELECTRUM_METHODS.headersSubscribe);
+  const tip = header?.height;
+  if (!Number.isSafeInteger(tip) || (tip as number) <= 0) throw new Error('the server gave no height');
+
+  const txs = new Map<string, ReadTx>();
+  const read: string[] = [];
+  const add = (under: string, history: ElectrumHistoryItem[]) => {
+    if (!Array.isArray(history)) throw new Error('the server gave no list');
+    for (const h of history) {
+      if (!TXID.test(h?.tx_hash) || !Number.isSafeInteger(h.height)) throw new Error('the server gave a malformed list');
+      const tx = txs.get(h.tx_hash) ?? { id: h.tx_hash, height: Math.max(0, h.height), addresses: [] };
+      tx.addresses.push(under);
+      txs.set(h.tx_hash, tx);
+    }
+    read.push(under);
+  };
+  let refused = false;
+  for (const address of account.addresses) {
+    try {
+      add(address, await provider.getAddressHistory(address));
+    } catch (err) {
+      // Too much history for this server: the other addresses are still read.
+      if (!(err instanceof AddressHistoryRefusedError)) throw err;
+      refused = true;
+    }
+  }
+  for (const hash of account.rewardScripthashes ?? []) add(hash, await electrumGetHistory(client, hash));
+  if (read.length === 0) throw new Error('the server refused every address');
+
+  const mine = new Set([...account.addresses.map((a) => addressToElectrumScripthash(a)), ...(account.rewardScripthashes ?? [])]);
+  const hashOf = (scriptHex: string) => scriptToElectrumScripthash(hexToBytes(scriptHex));
+  const prefix = supportsAssets(net) ? assetMarkerPrefixOf(net) : null;
+  const paysMe = (out: TxOutput): Gain | null => {
+    if (mine.has(hashOf(out.scriptHex))) return { asset: '', base: out.nValue, decimals: net.decimals };
+    const decoded = prefix ? decodeAssetScript(out.scriptHex, prefix) : null;
+    if (!decoded || !mine.has(scriptToElectrumScripthash(p2pkhScript(decoded.p2pkhHash160)))) return null;
+    const { kind, name, amount } = decoded.transfer;
+    // An owner token carries no amount and is one whole unit. Assets are 1e8.
+    return { asset: name, base: kind === 'owner' ? 100_000_000n : amount, decimals: 8 };
+  };
+
+  const parsed = new Map<string, Promise<ParsedTx>>();
+  const bytesOf = (id: string) => {
+    let p = parsed.get(id);
+    if (!p) {
+      p = electrumGetRawTx(client, id).then((raw) => {
+        let tx: ParsedTx;
+        try {
+          tx = parseTx(raw);
+        } catch {
+          throw new Unreadable();
+        }
+        if (txidOf(tx.strippedHex) !== id) throw new Error('the server gave another transaction');
+        return tx;
+      });
+      parsed.set(id, p);
+    }
+    return p;
+  };
+
+  /** For a transaction of a kind this wallet cannot parse: the coins of it that
+   *  are still unspent on the account. */
+  const unspentOf = async (id: string): Promise<Gain[]> => {
+    const sums = new Map<string, bigint>();
+    for (const hash of mine) {
+      const coins = await client.request<ElectrumUtxo[]>(ELECTRUM_METHODS.listUnspent, prefix ? [hash, true] : [hash]);
+      for (const c of coins) {
+        const asset = typeof c.asset === 'string' && c.asset.toUpperCase() !== net.ticker ? c.asset : '';
+        if (c.tx_hash === id) sums.set(asset, (sums.get(asset) ?? 0n) + BigInt(c.value));
+      }
+    }
+    return [...sums].map(([asset, base]) => ({ asset, base, decimals: asset ? 8 : net.decimals }));
+  };
+
+  const gainsOf = async (id: string): Promise<Gain[]> => {
+    let tx: ParsedTx;
+    try {
+      tx = await bytesOf(id);
+    } catch (err) {
+      if (err instanceof Unreadable) return unspentOf(id);
+      throw err;
+    }
+    const sums = new Map<string, Gain>();
+    const count = (g: Gain | null, sign: 1n | -1n) => {
+      if (g) sums.set(g.asset, { ...g, base: (sums.get(g.asset)?.base ?? 0n) + sign * g.base });
+    };
+    for (const out of tx.outputs) count(paysMe(out), 1n);
+    // A coin of the account was made by a transaction in its own history. With
+    // an address refused that history has holes, and every input is looked at.
+    for (const spent of spentBy(tx.strippedHex)) {
+      if (/^0+$/.test(spent.txid) || !(refused || txs.has(spent.txid))) continue;
+      const out = (await bytesOf(spent.txid)).outputs[spent.vout];
+      if (out) count(paysMe(out), -1n);
+    }
+    return [...sums.values()].filter((g) => g.base > 0n);
+  };
+
+  const reading: PaymentsReading = { kind: 'payments', tip: tip as number, addresses: read, txs: [...txs.values()] };
+  const wanted = unknownTxids(state, reading);
+  const next = async () => {
+    for (let id = wanted.shift(); id !== undefined; id = wanted.shift()) {
+      if (Date.now() > ctx.deadline || ctx.signal.aborted) return;
+      try {
+        txs.get(id)!.gains = await gainsOf(id);
+      } catch {
+        // Left without: it stays new and is read on a later run.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, next));
+  return { reading, words: { chainName: net.displayName, coin: net.ticker } };
+}

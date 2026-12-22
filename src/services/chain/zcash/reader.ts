@@ -158,7 +158,7 @@ function throwIfAborted(signal?: AbortSignal): void {
 }
 
 /** The public key a standard P2PKH scriptSig reveals (<sig> <pubkey>), or null. */
-function scriptSigPubkey(scriptSig: Uint8Array): Uint8Array | null {
+export function scriptSigPubkey(scriptSig: Uint8Array): Uint8Array | null {
   let p = 0;
   const pushes: Uint8Array[] = [];
   while (p < scriptSig.length && pushes.length < 3) {
@@ -175,7 +175,7 @@ function scriptSigPubkey(scriptSig: Uint8Array): Uint8Array | null {
 }
 
 /** The P2PKH script a public key pays to, as hex. */
-function p2pkhScriptHexOfPubkey(pub: Uint8Array): string {
+export function p2pkhScriptHexOfPubkey(pub: Uint8Array): string {
   return `76a914${bytesToHex(hash160(pub))}88ac`;
 }
 

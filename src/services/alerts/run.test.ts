@@ -1,0 +1,373 @@
+// runCheck against stand-in servers: real raw transactions, the answers the
+// readers ask for, and nothing from the network.
+import { describe, expect, it } from 'vitest';
+import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
+import { buildTransferAssetScript } from '../chain/assetScript';
+import { EVRMORE_MAINNET } from '../chain/chainParams';
+import type { ElectrumClient } from '../chain/electrumTypes';
+import { addressToElectrumScripthash, addressToScript, privateKeyToDerived } from '../chain/keys';
+import { encodeNebAddress } from '../chain/neb/address';
+import { txid } from '../chain/txBuilder';
+import { scriptToZcashAddress } from '../chain/zcash/address';
+import { spentBy } from './read/electrum';
+import { runCheck, type CheckState, type Servers } from './run';
+import type { Watch, WatchAccount } from './watch';
+import type { Alert } from './words';
+
+const addressOf = (n: number) => privateKeyToDerived(new Uint8Array(32).fill(n), EVRMORE_MAINNET).address;
+const MAIN = addressOf(1);
+const SECOND = addressOf(2);
+const PAYER = addressOf(9);
+
+const le = (v: bigint, bytes: number) => Array.from({ length: bytes }, (_, i) => Number((v >> BigInt(8 * i)) & 0xffn));
+const hex = (b: number[]) => bytesToHex(Uint8Array.from(b));
+type Out = { to: string; value: bigint } | { to: string; asset: string; value: bigint };
+/** A real serialized transaction and its id. */
+function makeTx(from: { txid: string; vout: number }[], outs: Out[], salt = 0) {
+  const inputs = from.map((f) => bytesToHex(hexToBytes(f.txid).reverse()) + hex(le(BigInt(f.vout), 4)) + '00ffffffff').join('');
+  const outputs = outs
+    .map((o) => {
+      const script = 'asset' in o ? buildTransferAssetScript(o.to, o.asset, o.value) : addressToScript(o.to);
+      return hex(le('asset' in o ? 0n : o.value, 8)) + hex([script.length]) + bytesToHex(script);
+    })
+    .join('');
+  const raw = '01000000' + hex([from.length]) + inputs + hex([outs.length]) + outputs + hex(le(BigInt(salt), 4));
+  return { raw, id: txid(raw), outs, from };
+}
+type Tx = ReturnType<typeof makeTx>;
+
+/** An Electrum server holding `chain`: each with its height (0 = unconfirmed). */
+class Server {
+  tip = 1000;
+  down = false;
+  refuses = new Set<string>();
+  broken: Record<string, unknown> = {};
+  chain: { tx: Tx; height: number }[] = [];
+  all = new Map<string, Tx>();
+  add(tx: Tx, height = 0) {
+    this.chain.push({ tx, height });
+    this.all.set(tx.id, tx);
+    return tx;
+  }
+  private touches(tx: Tx, hash: string): boolean {
+    if (tx.outs.some((o) => addressToElectrumScripthash(o.to) === hash)) return true;
+    return tx.from.some((f) => {
+      const prev = this.all.get(f.txid)?.outs[f.vout];
+      return prev !== undefined && addressToElectrumScripthash(prev.to) === hash;
+    });
+  }
+  client(): ElectrumClient {
+    const request = async (method: string, params: unknown[] = []) => {
+      if (method in this.broken) return this.broken[method];
+      if (method === 'blockchain.headers.subscribe') return { height: this.tip };
+      if (method === 'blockchain.scripthash.get_history') {
+        if (this.refuses.has(params[0] as string)) throw new Error('Electrum error: history too large');
+        return this.chain.filter((e) => this.touches(e.tx, params[0] as string)).map((e) => ({ tx_hash: e.tx.id, height: e.height }));
+      }
+      if (method === 'blockchain.transaction.get') return this.all.get(params[0] as string)?.raw;
+      throw new Error(`unexpected ${method}`);
+    };
+    return {
+      connect: async () => {
+        if (this.down) throw new Error('down');
+      },
+      isConnected: () => true,
+      endpoint: () => 'wss://fake',
+      close: () => {},
+      request,
+    } as unknown as ElectrumClient;
+  }
+}
+
+const account = (extra: Partial<WatchAccount> = {}): WatchAccount => ({
+  key: 'w1:mainnet',
+  walletId: 'w1',
+  walletName: 'Savings',
+  kind: 'utxo',
+  chain: 'mainnet',
+  addresses: [MAIN, SECOND],
+  ...extra,
+});
+const watchOf = (accounts: WatchAccount[], hideBalances = false): Watch => ({ v: 1, hideBalances, accounts });
+const none = () => {
+  throw new Error('not in this test');
+};
+const servers = (electrum: (a: WatchAccount) => ElectrumClient, extra: Partial<Servers> = {}): Servers => ({
+  electrum,
+  zcash: none,
+  neb: none,
+  tao: none,
+  evm: async () => none(),
+  ...extra,
+});
+
+/** A phone: keeps the state as strings, as the shell does. */
+function phone(watch: Watch, from: Servers) {
+  const kept: Record<string, string> = {};
+  return async (opts: { accountMs?: number } = {}) => {
+    const told: Alert[] = [];
+    const reported: string[] = [];
+    const state = Object.fromEntries(Object.entries(kept).map(([k, v]) => [k, JSON.parse(v)])) as CheckState;
+    await runCheck(watch, state, async (key, alerts, next) => {
+      told.push(...alerts);
+      reported.push(key);
+      kept[key] = JSON.stringify(next);
+    }, { servers: from, ...opts });
+    return { told, reported, titles: told.map((a) => a.title) };
+  };
+}
+
+/** A payment from a stranger, whose own coin the server also has. */
+const coin = (server: Server, to: string, value: bigint, height = 0, salt = 0) => {
+  const theirs = makeTx([{ txid: 'ab'.repeat(32), vout: 0 }], [{ to: PAYER, value }], 1000 + salt);
+  server.all.set(theirs.id, theirs);
+  return server.add(makeTx([{ txid: theirs.id, vout: 0 }], [{ to, value }], salt), height);
+};
+
+describe('runCheck: Electrum chains', () => {
+  it('reads the inputs of a transaction', () => {
+    const from = [{ txid: '12'.repeat(32), vout: 3 }, { txid: '34'.repeat(32), vout: 70000 }];
+    expect(spentBy(makeTx(from, [{ to: MAIN, value: 1n }]).raw)).toEqual(from);
+  });
+
+  it('tells money received, exactly, and never what was there before', async () => {
+    const s = new Server();
+    coin(s, MAIN, 5_00000000n, 900, 1);
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    expect((await run()).told).toEqual([]);
+    const tx = coin(s, SECOND, 123_456_789_87654321n, 0, 2);
+    const second = await run();
+    expect(second.told).toEqual([
+      { id: `w1:mainnet|${tx.id}:`, walletId: 'w1', title: 'Received 123456789.87654321 EVR', text: 'In Savings on Evrmore' },
+    ]);
+    s.chain.at(-1)!.height = 1001;
+    s.tip = 1001;
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('says nothing of own change or of a move between own addresses', async () => {
+    const s = new Server();
+    const funds = coin(s, MAIN, 10_00000000n, 900, 1);
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    const send = s.add(makeTx([{ txid: funds.id, vout: 0 }], [{ to: PAYER, value: 3_00000000n }, { to: MAIN, value: 6_99000000n }]));
+    expect((await run()).told).toEqual([]);
+    s.add(makeTx([{ txid: send.id, vout: 1 }], [{ to: SECOND, value: 6_98000000n }]));
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('tells money received in the same quarter hour as an own send', async () => {
+    const s = new Server();
+    const funds = coin(s, MAIN, 10_00000000n, 900, 1);
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    s.add(makeTx([{ txid: funds.id, vout: 0 }], [{ to: PAYER, value: 3_00000000n }, { to: MAIN, value: 6_99000000n }]));
+    coin(s, MAIN, 2_00000000n, 0, 2);
+    expect((await run()).titles).toEqual(['Received 2 EVR']);
+  });
+
+  it('leaves the amount out while balances are hidden', async () => {
+    const s = new Server();
+    const run = phone(watchOf([account()], true), servers(() => s.client()));
+    await run();
+    coin(s, MAIN, 7_00000000n);
+    const { told } = await run();
+    expect(told.map((a) => [a.title, a.text])).toEqual([['Money received', 'In Savings on Evrmore']]);
+    expect(JSON.stringify(told)).not.toContain('7 ');
+  });
+
+  it("names only an asset the person chose: a stranger's words stay off the phone", async () => {
+    const s = new Server();
+    const run = phone(watchOf([account({ named: ['MINE'], hidden: ['GONE'] })]), servers(() => s.client()));
+    await run();
+    const give = (asset: string, salt: number) =>
+      s.add(makeTx([{ txid: 'cd'.repeat(32), vout: salt }], [{ to: MAIN, asset, value: 2_00000000n }]));
+    give('MINE', 1);
+    give('SATORI', 2);
+    give('VISIT.SCAM.COM', 3);
+    give('GONE', 4);
+    const { told } = await run();
+    expect(told.map((a) => a.title).sort()).toEqual(['New asset received', 'Received 2 MINE', 'Received 2 SATORI']);
+    expect(told.map((a) => a.title + a.text).join()).not.toContain('SCAM');
+  });
+
+  it('a chain that is down or answers nonsense is not reported, loses nothing, and holds up no other', async () => {
+    const good = new Server();
+    const bad = new Server();
+    const other = account({ key: 'w2:ravencoin-mainnet', walletId: 'w2', chain: 'ravencoin-mainnet', addresses: [MAIN] });
+    const run = phone(watchOf([other, account()]), servers((a) => (a.chain === 'mainnet' ? good : bad).client()));
+    expect((await run()).reported.sort()).toEqual(['w1:mainnet', 'w2:ravencoin-mainnet']);
+    coin(good, MAIN, 1n, 0, 1);
+    coin(bad, MAIN, 1n, 0, 2);
+    bad.down = true;
+    expect((await run()).reported).toEqual(['w1:mainnet']);
+    bad.down = false;
+    for (const broken of [
+      { 'blockchain.headers.subscribe': {} },
+      { 'blockchain.scripthash.get_history': 'nonsense' },
+      { 'blockchain.scripthash.get_history': [{ tx_hash: 'x', height: 'y' }] },
+    ]) {
+      bad.broken = broken;
+      expect((await run()).reported).toEqual(['w1:mainnet']);
+    }
+    bad.broken = {};
+    expect((await run()).titles).toEqual(['Received 0.00000001 RVN']);
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('gives up on a slow server without waiting for it', async () => {
+    const good = new Server();
+    const never = { connect: () => new Promise(() => {}), close: () => {} } as unknown as ElectrumClient;
+    const other = account({ key: 'w2:ravencoin-mainnet', chain: 'ravencoin-mainnet' });
+    const run = phone(watchOf([other, account()]), servers((a) => (a.chain === 'mainnet' ? good.client() : never)));
+    expect((await run({ accountMs: 200 })).reported).toEqual(['w1:mainnet']);
+  });
+
+  it('a transaction that cannot be fetched is asked again, and the rest are told', async () => {
+    const s = new Server();
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    const late = coin(s, MAIN, 1_00000000n, 1001, 1);
+    coin(s, MAIN, 2_00000000n, 1001, 2);
+    s.all.delete(late.id);
+    expect((await run()).titles).toEqual(['Received 2 EVR']);
+    s.all.set(late.id, late);
+    s.tip = 9000;
+    expect((await run()).titles).toEqual(['Received 1 EVR']);
+  });
+
+  it('a server that hands back other bytes than asked is not believed', async () => {
+    const s = new Server();
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    const tx = coin(s, MAIN, 1_00000000n, 0, 1);
+    s.all.set(tx.id, { ...tx, raw: makeTx([{ txid: 'ee'.repeat(32), vout: 0 }], [{ to: MAIN, value: 99_00000000n }]).raw });
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('with one address refused by the server, a send from it is still not money received', async () => {
+    const s = new Server();
+    const funds = coin(s, SECOND, 10_00000000n, 900, 1);
+    s.refuses.add(addressToElectrumScripthash(SECOND));
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    s.add(makeTx([{ txid: funds.id, vout: 0 }], [{ to: PAYER, value: 3_00000000n }, { to: MAIN, value: 6_99000000n }]));
+    coin(s, MAIN, 4_00000000n, 0, 2);
+    expect((await run()).titles).toEqual(['Received 4 EVR']);
+  });
+});
+
+describe('runCheck: the other chains', () => {
+  const EVM = '0x' + 'a'.repeat(40);
+  const USDT = '0x' + 'b'.repeat(40);
+  const word = (v: bigint) => `0x${v.toString(16).padStart(64, '0')}`;
+
+  function evmNode() {
+    const node = { block: 100n, native: 0n, usdt: 0n, down: false, listed: [] as unknown[], moves: [] as unknown[], asked: 0 };
+    const source: Servers['evm'] = async () => ({
+      chain: { displayName: 'Base', nativeTicker: 'ETH', nativeDecimals: 18, defaultTokens: [{ address: USDT, symbol: 'USDT', decimals: 6 }] },
+      rpc: {
+        batch: async (calls) => {
+          if (node.down) throw new Error('down');
+          return calls.map((c) => ({
+            ok: true as const,
+            result: c.method === 'eth_blockNumber' ? `0x${node.block.toString(16)}` : c.method === 'eth_getBalance' ? `0x${node.native.toString(16)}` : word(node.usdt),
+          }));
+        },
+      },
+      indexer: {
+        listTransactions: async () => (node.asked++, node.listed as never),
+        listTokenTransfers: async () => node.moves as never,
+      },
+    });
+    return { node, source };
+  }
+
+  it('EVM: each listed payment once, with its token and amount; the list asked only when a balance moved', async () => {
+    const { node, source } = evmNode();
+    const watch = watchOf([account({ key: 'e:base', kind: 'evm', chain: 'base', addresses: [EVM] })]);
+    const run = phone(watch, servers(() => none(), { evm: source }));
+    await run();
+    await run();
+    expect(node.asked).toBe(0);
+    node.block = 110n;
+    node.native = 1_000000000000000001n;
+    node.usdt = 2_500000n;
+    node.listed = [{ hash: '0x1', from: PAYER, to: EVM, value: node.native, blockNumber: 105n, isError: false }];
+    node.moves = [
+      { hash: '0x2', from: PAYER, to: EVM, value: 2_500000n, blockNumber: 105n, contractAddress: USDT },
+      { hash: '0x3', from: PAYER, to: EVM, value: 5n, blockNumber: 105n, contractAddress: '0x' + 'c'.repeat(40) },
+    ];
+    expect((await run()).titles).toEqual(['Received 1.000000000000000001 ETH', 'Received 2.5 USDT']);
+    node.block = 111n;
+    expect((await run()).told).toEqual([]);
+  });
+
+  const tAddress = scriptToZcashAddress(hexToBytes('76a914' + '11'.repeat(20) + '88ac'))!;
+
+  it('Zcash: tells a mined payment once', async () => {
+    const script = concatBytes(hexToBytes('76a914' + '11'.repeat(20) + '88ac'));
+    const value = 3_00000000n;
+    // A version 4 transaction: one foreign input, one output to the watch address.
+    const raw =
+      '0400008085202f89' + '01' + '22'.repeat(32) + '00000000' + '00' + 'ffffffff' + '01' + hex(le(value, 8)) + '19' + bytesToHex(script) +
+      '00000000' + '00000000' + '0000000000000000' + '000000';
+    let mined: { hex: string; height: number }[] = [];
+    let height = 3_000_000;
+    const zcash = () =>
+      ({
+        info: async () => ({ height }),
+        txs: async (_a: string, start: number, end: number) => ({
+          txs: mined.filter((t) => t.height >= start && t.height <= end),
+          truncated: false,
+          resumeFrom: null,
+        }),
+      }) as never;
+    const watch = watchOf([account({ key: 'z:zec', kind: 'zcash', chain: 'zec:mainnet', addresses: [tAddress] })]);
+    const run = phone(watch, servers(() => none(), { zcash }));
+    await run();
+    mined = [{ hex: raw, height: 3_000_003 }];
+    height = 3_000_004;
+    expect((await run()).titles).toEqual(['Received 3 ZEC']);
+    height = 3_000_005;
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('NEB: tells what came in and not the own send', async () => {
+    const address = encodeNebAddress(new Uint8Array(32).fill(5));
+    const entry = (n: string, received: bigint, sent: bigint) => ({ txid: n.repeat(64), height: null, time: 0, coinbase: false, received, sent, fee: null });
+    let pending: unknown[] = [];
+    const neb = () => ({ history: async () => ({ tip: { height: 50 }, pending, entries: [], next: null }) }) as never;
+    const watch = watchOf([account({ key: 'n:neb', kind: 'neb', chain: 'neb:mainnet', addresses: [address] })]);
+    const run = phone(watch, servers(() => none(), { neb }));
+    await run();
+    pending = [entry('a', 250_000_000n, 0n), entry('b', 100n, 500n)];
+    expect((await run()).titles).toEqual(['Received 2.5 NEB']);
+  });
+
+  it('Bittensor: tells the rise', async () => {
+    let free = 5_000000000n;
+    let number = 10;
+    const address = '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
+    const watch = watchOf([account({ key: 't:tao', kind: 'tao', chain: 'tao:mainnet', addresses: [address] })]);
+    const run = phone(watch, servers(() => none(), { tao: fakeTao(() => ({ head: number, free })) }));
+    await run();
+    free = 6_500000000n;
+    number = 20;
+    expect((await run()).titles).toEqual(['Received 1.5 TAO']);
+  });
+});
+
+/** The three calls readTaoAccount makes. */
+function fakeTao(now: () => { head: number; free: bigint }): Servers['tao'] {
+  return () =>
+    ({
+      call: async (method: string) => {
+        const { head, free } = now();
+        if (method === 'chain_getFinalizedHead') return '0x' + '01'.repeat(32);
+        if (method === 'chain_getHeader') return { number: `0x${head.toString(16)}` };
+        // System.Account: four u32 counters, three u64 amounts, one u128 of flags.
+        return `0x${'00000000'.repeat(4)}${hex(le(free, 8))}${hex(le(0n, 8))}${hex(le(0n, 8))}${hex(le(0n, 16))}`;
+      },
+    }) as never;
+}
