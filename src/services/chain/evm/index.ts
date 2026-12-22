@@ -28,3 +28,5 @@ export * from './typedData';
 export * from './dappCall';
 export * from './uniswapV3';
 export * from './safe';
+export * from './safeShare';
+export * from './safeService';
