@@ -4,9 +4,9 @@
     <!-- The app is dark, always: the page paints its own #0d0d0d, and the window under it
          must match, so nothing white shows before the first paint or behind the keyboard. -->
     <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
-        <item name="colorPrimary">@color/colorPrimary</item>
-        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
-        <item name="colorAccent">@color/colorAccent</item>
+        <item name="colorPrimary">@color/satori_canvas</item>
+        <item name="colorPrimaryDark">@color/satori_canvas</item>
+        <item name="colorAccent">@color/satori_accent</item>
         <item name="android:windowBackground">@color/satori_canvas</item>
     </style>
 

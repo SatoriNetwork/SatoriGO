@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page's dark canvas (#0d0d0d): icon background, launch screen, window, system bars. -->
+    <color name="satori_canvas">#0d0d0d</color>
+    <!-- The page's accent (global.css): text selection and Android's own controls. -->
+    <color name="satori_accent">#5a5aff</color>
+</resources>

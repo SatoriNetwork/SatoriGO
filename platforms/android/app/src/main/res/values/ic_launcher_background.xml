@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The app's dark canvas (the page's #0d0d0d): icon background, launch screen, window. -->
-    <color name="satori_canvas">#0d0d0d</color>
     <color name="ic_launcher_background">@color/satori_canvas</color>
 </resources>
