@@ -4,12 +4,15 @@ import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
 import {
+  finalTransaction,
   groupRecord,
+  joinSignatures,
   makeGroup,
   proposeSpend,
   readGroupRecord,
   reviewProposal,
   signProposal,
+  spentCoins,
   type Group,
   type ProposalRecord,
   type SpendRequest,
@@ -18,7 +21,7 @@ import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork 
 import { hash160, pubkeyToP2pkhAddress } from './keys';
 import { p2shAssetScript, p2shOutputScript, readP2shUtxos, txFromHex, type P2shUtxo } from './p2sh';
 import type { ElectrumClient } from './electrumTypes';
-import { serializeSignedTx, txid, unsignedTx, type TxOut } from './txBuilder';
+import { legacySighash, serializeSignedTx, signDigest, txid, unsignedTx, type TxOut } from './txBuilder';
 // What Magic's own Dart code (multisig_service.dart, wallet_utils) gives for
 // keys made for this test: each group, the payment it built, the signatures and
 // the final transaction. The previous transactions are made up, and hash to the
@@ -517,5 +520,123 @@ describe('signing what was reviewed (rule 4)', () => {
     signProposal(before, record, mine);
     expect(before.signers).toEqual([]);
     expect(before.record.signatures).toEqual([{}]);
+  });
+});
+
+describe('who has signed (rule 5)', () => {
+  const funded = fund(trio, [[6n * EVR], [6n * EVR]]);
+  const record = proposeSpend(request({ coins: funded.coins, amount: 8n * EVR }));
+  const keyAt = (i: number) =>
+    [0, 1, 2].map(key).find((k) => bytesToHex(secp256k1.getPublicKey(k, true)) === trio.pubkeys[i])!;
+  const tx = txFromHex(record.partialTxHex);
+  /** `privateKey`'s signature over input i. */
+  const sig = (i: number, privateKey: Uint8Array, hashType = 1) =>
+    bytesToHex(signDigest(legacySighash(tx, i, trio.script, 1), privateKey, hashType));
+  const review = (signatures: unknown) => reviewProposal(trio, { ...record, signatures }, funded.previous, EVRMORE_TESTNET);
+  const [a, b, c] = trio.pubkeys;
+  const by = (i: number, pubkey = trio.pubkeys[i]) => [{ [pubkey]: sig(0, keyAt(i)) }, { [pubkey]: sig(1, keyAt(i)) }];
+  const both = (x: Record<string, string>[], y: Record<string, string>[]) => x.map((of, i) => ({ ...of, ...y[i] }));
+
+  it('counts a signature that verifies, on every input, once for each member', () => {
+    expect(tx.inputs).toHaveLength(2);
+    expect(review(by(0))).toMatchObject({ signers: [a], enough: false });
+    expect(review(both(by(2), by(0)))).toMatchObject({ signers: [a, c], enough: true });
+    // The same member again, under the key written another way.
+    expect(review(both(by(0), by(0, a.toUpperCase())))).toMatchObject({ signers: [a], enough: false });
+    // Only one input.
+    const half = review(both(by(0), [{ [b]: sig(0, keyAt(1)) }, {}]));
+    expect(half).toMatchObject({ signers: [a], enough: false });
+    expect(() => finalTransaction(half)).toThrow('not-enough-signatures');
+  });
+
+  it('counts no junk and no stranger, and drops them', () => {
+    const stranger = pub(9);
+    const junk: [string, unknown][] = [
+      ['rubbish', [{ [b]: '30' }, { [b]: 'zz' }]],
+      ['nothing', [{ [b]: '' }, { [b]: 7 }]],
+      ["a's own signature under b's name", [{ [b]: sig(0, keyAt(0)) }, { [b]: sig(1, keyAt(0)) }]],
+      ["the other input's", [{ [b]: sig(1, keyAt(1)) }, { [b]: sig(0, keyAt(1)) }]],
+      ['another hash type', [{ [b]: sig(0, keyAt(1), 2) }, { [b]: sig(1, keyAt(1), 2) }]],
+      ['a stranger', [{ [stranger]: sig(0, key(9)) }, { [stranger]: sig(1, key(9)) }]],
+      ['a stranger under a name of the group', [{ [b]: sig(0, key(9)) }, { [b]: sig(1, key(9)) }]],
+      ['not a list', { [b]: sig(0, keyAt(1)) }],
+      ['not maps', [null, 'abc']],
+      ['none', undefined],
+    ];
+    for (const [name, signatures] of junk) {
+      const got = review(signatures);
+      expect(got.signers, name).toEqual([]);
+      expect(got.enough, name).toBe(false);
+      expect(got.record.signatures, name).toEqual([{}, {}]);
+    }
+    const one = review(both(by(0), junk[2][1] as Record<string, string>[]));
+    expect(one).toMatchObject({ signers: [a], enough: false });
+    expect(one.record.signatures).toEqual(by(0));
+  });
+
+  it('does not let junk already there keep a real signature out', () => {
+    const bad = review([{ [b]: '30' }, { [b]: '30' }]);
+    const signed = signProposal(bad, { ...record, signatures: [{ [b]: '30' }, {}] }, keyAt(1));
+    expect(signed.signers).toEqual([b]);
+  });
+
+  it('brings together two who signed at once, and nothing of another payment', () => {
+    const start = review([{}, {}]);
+    const first = signProposal(start, record, keyAt(0));
+    const second = signProposal(start, record, keyAt(1));
+    const joined = joinSignatures(first, second.record);
+    expect(joined).toMatchObject({ signers: [a, b], enough: true });
+    expect(finalTransaction(joined)).toEqual(finalTransaction(signProposal(first, second.record, keyAt(1))));
+    const other = proposeSpend(request({ coins: funded.coins, amount: 7n * EVR }));
+    expect(() => joinSignatures(first, other)).toThrow('proposal-changed');
+    expect(() => joinSignatures(first, { ...other, id: record.id })).toThrow('proposal-changed');
+    expect(joinSignatures(first, { ...record, signatures: [{ [b]: '30' }] }).signers).toEqual([a]);
+  });
+
+  it("finishes into Magic's final transaction, with no more signatures than it takes", () => {
+    for (const p of payments) {
+      const sent = { ...proposeSpend(p.spend), signatures: p.magic.signatures };
+      const got = reviewProposal(p.group, sent, p.previous, p.net);
+      expect(got.enough, p.name).toBe(true);
+      const final = finalTransaction(got);
+      expect(final.rawHex, p.name).toBe(p.magic.finalHex);
+      expect(final.txid).toBe(txid(p.magic.finalHex!));
+    }
+    const all = review(both(both(by(2), by(1)), by(0)));
+    expect(all.signers).toEqual([a, b, c]);
+    expect(finalTransaction(all)).toEqual(finalTransaction(review(both(by(1), by(0)))));
+    expect(() => finalTransaction(review(by(0)))).toThrow('not-enough-signatures');
+  });
+});
+
+describe('when a payment is dead (rule 6)', () => {
+  const funded = fund(trio, [[6n * EVR], [6n * EVR]]);
+  const record = proposeSpend(request({ coins: funded.coins, amount: 8n * EVR }));
+  // What the relay or another member says about it changes nothing.
+  const said = { ...record, rejectorPubkeys: trio.pubkeys, status: 'dead', spent: true };
+  const review = reviewProposal(trio, said, funded.previous, EVRMORE_TESTNET);
+  /** A server that lists these coins, or fails at `failing`. */
+  const chain = (unspent: readonly P2shUtxo[], failing?: string) =>
+    ({
+      isConnected: () => true,
+      request: async (method: string, params: unknown[]) => {
+        if (failing && method.endsWith(failing)) throw new Error('timeout');
+        if (method === 'blockchain.scripthash.listunspent') {
+          return unspent.map((c) => ({ tx_hash: c.txid, tx_pos: c.vout, height: 1, value: 0 }));
+        }
+        return funded.previous.get(params[0] as string);
+      },
+    }) as unknown as ElectrumClient;
+
+  it('is dead only when the chain no longer lists a coin it spends', async () => {
+    expect(await spentCoins(chain(funded.coins), review)).toEqual([]);
+    expect(await spentCoins(chain([funded.coins[1]]), review)).toEqual([funded.coins[0]]);
+    expect(await spentCoins(chain([]), review)).toEqual(review.inputs);
+  });
+
+  it('is not said to be dead by a read that failed', async () => {
+    for (const method of ['listunspent', 'transaction.get']) {
+      await expect(spentCoins(chain(funded.coins, method), review)).rejects.toThrow('timeout');
+    }
   });
 });

@@ -10,6 +10,7 @@ import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
 import { buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
 import { feePolicyFor, type ChainNetwork } from './chainParams';
+import type { ElectrumClient } from './electrumTypes';
 import { assertFeeSane, clampFeeRate } from './feePolicy';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
 import {
@@ -18,6 +19,7 @@ import {
   p2shOutputScript,
   p2shScriptSig,
   readP2shOutput,
+  readP2shUtxos,
   SIGNATURE_PLACEHOLDER,
   signedBytes,
   signP2shInput,
@@ -534,4 +536,40 @@ export function signProposal(reviewed: Review, fresh: unknown, privateKey: Uint8
   const all = goodSignatures(tx, group, [reviewed.record.signatures, signatures]);
   all.forEach((of, i) => (of[member] = bytesToHex(signP2shInput(tx, i, group.script, privateKey))));
   return withSignatures(reviewed, all);
+}
+
+/** Adds another copy's signatures to the review: the same bytes, or it throws
+ *  `proposal-changed`. Two members who signed at once are brought together. */
+export function joinSignatures(reviewed: Review, other: unknown): Review {
+  const { signatures } = sameProposal(reviewed, other);
+  const tx = txFromHex(reviewed.record.partialTxHex);
+  return withSignatures(reviewed, goodSignatures(tx, reviewed.group, [reviewed.record.signatures, signatures]));
+}
+
+/** The signed transaction, ready to send. Throws `not-enough-signatures`. */
+export function finalTransaction(reviewed: Review): { rawHex: string; txid: string } {
+  const { group, record } = reviewed;
+  if (!reviewed.enough) throw new Error('not-enough-signatures');
+  const tx = txFromHex(record.partialTxHex);
+  tx.inputs.forEach((input, i) => {
+    // In the order the script names the keys, as CHECKMULTISIG reads them.
+    const signatures = group.pubkeys
+      .map((key) => record.signatures[i][key])
+      .filter(Boolean)
+      .slice(0, group.threshold);
+    input.scriptSig = p2shScriptSig([EMPTY, ...signatures.map(hexToBytes)], group.script);
+  });
+  const { rawHex, txid } = serializeSignedTx(tx);
+  return { rawHex, txid };
+}
+
+/**
+ * The coins of a reviewed payment that are no longer on the group's address:
+ * with any, it can never be sent. Only a read of the chain says so. A read that
+ * fails throws, which says nothing about the payment.
+ */
+export async function spentCoins(client: ElectrumClient, reviewed: Review): Promise<P2shUtxo[]> {
+  const unspent = await readP2shUtxos(client, reviewed.group.script, reviewed.net);
+  const there = new Set(unspent.map((c) => `${c.txid}:${c.vout}`));
+  return reviewed.inputs.filter((c) => !there.has(`${c.txid}:${c.vout}`));
 }
