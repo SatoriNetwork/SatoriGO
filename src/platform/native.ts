@@ -162,11 +162,8 @@ export const nativeCamera: NativeCamera = {
   openSettings: () => Permissions.openSettings(),
 };
 
-const cameraOff = (more: { camera?: CameraRefusal; where?: string } = {}) =>
-  Object.assign(new Error(`Camera access is off for ${appName()}.${more.where ?? ''}`), {
-    cameraDenied: true,
-    camera: more.camera,
-  });
+const cameraOff = (more: { camera?: CameraRefusal; where?: string }) =>
+  Object.assign(new Error(`Camera access is off for ${appName()}.${more.where ?? ''}`), { camera: more.camera });
 
 /** Asked here, not left to the scanner: refused there, Android's scanner shows words of its own that send the person to
  *  Settings whether or not Android would ask again. */
@@ -197,7 +194,7 @@ export const nativeScanQr: NativeScanQr = async (
     if (code.endsWith('0006')) return null; // closed by the user
     // The iPhone's own refusal: on Android the camera was allowed before the scanner opened.
     if (code.endsWith('0007')) throw cameraOff({ where: ` Turn it on in Settings, ${appName()}, Camera.` });
-    throw Object.assign(new Error('The scanner could not read a code. Try again, or paste the address.'), { cameraDenied: false });
+    throw new Error('The scanner could not read a code. Try again, or paste the address.');
   }
 };
 

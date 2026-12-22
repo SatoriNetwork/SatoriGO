@@ -20,7 +20,7 @@ vi.mock('#platform-native', () => ({
 const scan = vi.mocked(nativeScanQr);
 const camera = vi.mocked(nativeCamera);
 const refused = (left: 'ask' | 'settings') =>
-  Object.assign(new Error('Camera access is off for Satori.'), { camera: left, cameraDenied: true });
+  Object.assign(new Error('Camera access is off for Satori.'), { camera: left });
 
 const onError = vi.fn();
 function Recipient() {

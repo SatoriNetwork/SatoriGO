@@ -51,7 +51,7 @@ export interface NativeClipboard {
 }
 
 /** The camera QR scanner; `instructions` is what it says over the picture. Answers the code's text, or null when the user closed
- *  the scanner. Rejects with `cameraDenied` true when camera access is off.
+ *  the scanner; rejects when it cannot scan.
  *
  *  Android asks for the camera first, and a rejection for it says in `camera` what is left to do: `ask`, Android still
  *  shows its prompt; `settings`, only its Settings allow it now. `readBehind`: the screen holds nothing of the wallet,

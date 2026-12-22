@@ -55,7 +55,7 @@ const refusal = async (scan: Promise<unknown>) =>
     () => {
       throw new Error('scanned');
     },
-    (err: Error & { camera?: string; cameraDenied?: boolean }) => err,
+    (err: Error & { camera?: string }) => err,
   );
 
 beforeEach(() => {
@@ -96,7 +96,6 @@ describe('a scan on Android', () => {
     const { nativeScanQr } = await phone('android');
     const err = await refusal(nativeScanQr());
     expect(err.camera).toBe(left);
-    expect(err.cameraDenied).toBe(true);
     expect(calls).toEqual(['ask']);
   });
 
@@ -122,7 +121,6 @@ describe('a scan on the iPhone', () => {
     const { nativeScanQr } = await phone('ios');
     const err = await refusal(nativeScanQr());
     expect(err.message).toMatch(/^Camera access is off for .+\. Turn it on in Settings, .+, Camera\.$/);
-    expect(err.cameraDenied).toBe(true);
     expect(err.camera).toBeUndefined();
   });
 
