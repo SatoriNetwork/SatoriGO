@@ -42,7 +42,8 @@ class Server {
   tip = 1000;
   down = false;
   refuses = new Set<string>();
-  busy = new Set<string>();
+  /** Addresses whose list fails for now, and with what. */
+  fails = new Map<string, string>();
   /** Histories asked, the most out at once, and how many times they set out. */
   asked = 0;
   private out = 0;
@@ -75,7 +76,8 @@ class Server {
         await new Promise((r) => setTimeout(r, this.historyMs));
         this.out--;
         if (this.refuses.has(params[0] as string)) throw new Error('Electrum error: history too large');
-        if (this.busy.has(params[0] as string)) throw new Error('Electrum error: server busy - request timed out');
+        const failure = this.fails.get(params[0] as string);
+        if (failure) throw new Error(failure);
         return this.chain.filter((e) => this.touches(e.tx, params[0] as string)).map((e) => ({ tx_hash: e.tx.id, height: e.height }));
       }
       if (method === 'blockchain.transaction.get') return this.all.get(params[0] as string)?.raw;
@@ -321,15 +323,19 @@ describe('runCheck: a wallet with many addresses', () => {
     expect(s.asked).toBeLessThanOrEqual(80);
   });
 
-  it('a payment to an address the server was too busy for is told on a later run', async () => {
+  it.each([
+    ['the server was too busy for', 'Electrum error: server busy - request timed out'],
+    ['the server hangs up on, its list being too big', 'WebSocket closed with request pending'],
+  ])('an address %s holds up no other, and its payment is told on a later run', async (_, failure) => {
     const s = new Server();
     const run = phone(watchOf([account()]), servers(() => s.client()));
     await run();
-    coin(s, SECOND, 5n, 1001);
+    coin(s, MAIN, 3n, 1001, 1);
+    coin(s, SECOND, 5n, 1001, 2);
     s.tip = 1100;
-    s.busy.add(addressToElectrumScripthash(SECOND));
-    expect((await run()).told).toEqual([]);
-    s.busy.clear();
+    s.fails.set(addressToElectrumScripthash(SECOND), failure);
+    expect((await run()).titles).toEqual(['Received 0.00000003 EVR']);
+    s.fails.clear();
     expect((await run()).titles).toEqual(['Received 0.00000005 EVR']);
   });
 });

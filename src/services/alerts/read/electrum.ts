@@ -91,11 +91,10 @@ export async function readElectrum(
     try {
       return await provider.getAddressHistory(address);
     } catch (err) {
-      // Refused: the other addresses are still read. Only too much history is
-      // for good; a busy server answers later.
-      if (!(err instanceof AddressHistoryRefusedError)) throw err;
+      // Not read: the other addresses still are. Only too much history is for
+      // good; a busy server, or one that hung up on this list, may answer later.
       refused = true;
-      unread ||= !err.tooLarge;
+      unread ||= !(err instanceof AddressHistoryRefusedError && err.tooLarge);
       return null;
     }
   });
@@ -103,7 +102,7 @@ export async function readElectrum(
   const rewards = account.rewardScripthashes ?? [];
   const rewarded = await together(rewards, ctx, (hash) => electrumGetHistory(client, hash));
   rewarded.forEach((history, i) => add(rewards[i], history));
-  if (read.length === 0) throw new Error('the server refused every address');
+  if (read.length === 0) throw new Error('the server gave no address');
 
   const mine = new Set([...account.addresses.map((a) => addressToElectrumScripthash(a)), ...(account.rewardScripthashes ?? [])]);
   const hashOf = (scriptHex: string) => scriptToElectrumScripthash(hexToBytes(scriptHex));
