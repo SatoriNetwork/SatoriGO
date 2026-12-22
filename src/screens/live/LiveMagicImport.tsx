@@ -68,6 +68,8 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   const target = () => service ?? liveService();
   /** What the person was told at an earlier open. */
   const note = useRef<MagicNote | null>(null);
+  /** The app's copy of what else Magic held is made (the keys do not wait for it). */
+  const copied = useRef(true);
 
   /** The one way out that keeps something: over for good, or what the person has now been told. */
   const settle = async (over: boolean, told: string, moved: string[] = []) => {
@@ -82,7 +84,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
     if (view.kind === 'found') {
       const { items, unreadable, results } = view;
       const moved = items.filter((i) => results[i.key] !== 'not-moved').map((i) => i.key);
-      void settle(magicIsOver(items, results, unreadable), magicTold(items, results, unreadable), moved);
+      void settle(magicIsOver(items, results, unreadable, copied.current), magicTold(items, results, unreadable), moved);
     } else void settle(false, view.kind);
   };
   /** An end with no wallet to list: shown once, not at each open. */
@@ -94,8 +96,9 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
       if (answer.status === 'none' || answer.status === 'done') return onDone();
       note.current = await readMagicNote();
       if (answer.status !== 'found') return end(answer.status);
+      copied.current = answer.copied !== false;
       const { items, unreadable } = planMagicImport(answer.values, answer.unreadable);
-      if (items.length === 0) return unreadable.length > 0 ? end('lost') : await settle(true, '');
+      if (items.length === 0) return unreadable.length > 0 ? end('lost') : await settle(copied.current, '');
       if ((await target().hasAppPassword()) && !target().appUnlocked() && (!note.current || (await magicWaits(target(), items, note.current))))
         return setView({ kind: 'password', items, unreadable });
       await run(items, unreadable);
@@ -118,7 +121,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
       );
       const told = magicTold(items, results, unreadable);
       if (before?.told === told) {
-        if (magicIsOver(items, results, unreadable)) await keys.finish().catch(() => undefined);
+        if (magicIsOver(items, results, unreadable, copied.current)) await keys.finish().catch(() => undefined);
         return onDone();
       }
       setView({ kind: 'found', items, unreadable, results, finished: true });

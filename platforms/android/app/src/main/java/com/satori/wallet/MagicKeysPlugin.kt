@@ -23,7 +23,7 @@ class MagicKeysPlugin : Plugin() {
         )
     }
 
-    /** `{status: none | done | found | lost | failed, values?, unreadable?}`. */
+    /** `{status: none | done | found | lost | failed, values?, unreadable?, copied?}`. */
     @PluginMethod
     fun read(call: PluginCall) {
         val answer = try {
@@ -35,7 +35,7 @@ class MagicKeysPlugin : Plugin() {
         if (answer.status == "found") {
             val values = JSObject()
             answer.values.forEach { (name, value) -> values.put(name, value) }
-            result.put("values", values).put("unreadable", JSArray(answer.unreadable))
+            result.put("values", values).put("unreadable", JSArray(answer.unreadable)).put("copied", answer.copied)
         }
         call.resolve(result)
     }

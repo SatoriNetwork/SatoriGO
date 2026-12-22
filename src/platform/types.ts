@@ -71,11 +71,13 @@ export interface NativeCamera {
 /** Magic's keys on this phone, read once (platforms/android/.../MagicKeysPlugin.kt): the Android app is an
  *  update of Magic, so Magic's files and lock key are in its own storage. `values` are Magic's secure-storage
  *  entries by Magic's key names; `unreadable` names the ones that were there and could not be opened.
+ *  `copied: false`: the app's own copy of Magic's channels and multisigs is not all made yet (tried again
+ *  at the next read), so the move is not over.
  *  `none`: no Magic data; `done`: already moved; `lost`: its lock key is not on this phone; `failed`: could not
  *  be read right now (ask again). Nothing here ever changes Magic's files. */
 export type MagicKeysAnswer =
   | { status: 'none' | 'done' | 'lost' | 'failed' }
-  | { status: 'found'; values: Record<string, string>; unreadable: string[] };
+  | { status: 'found'; values: Record<string, string>; unreadable: string[]; copied?: boolean };
 
 export interface NativeMagicKeys {
   read(): Promise<MagicKeysAnswer>;

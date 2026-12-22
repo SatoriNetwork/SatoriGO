@@ -188,8 +188,8 @@ export type MagicResult = 'moved' | 'already' | 'not-moved';
 const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already';
 
 /** Is it over, for good? Only when everything Magic held is in: nothing short of that is ever final. */
-export const magicIsOver = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[]) =>
-  unreadable.length === 0 && items.every((item) => isIn(results[item.key]));
+export const magicIsOver = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[], copied = true) =>
+  copied && unreadable.length === 0 && items.every((item) => isIn(results[item.key]));
 
 /** What one look found, to compare with what was told before. */
 export const magicTold = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[]) =>

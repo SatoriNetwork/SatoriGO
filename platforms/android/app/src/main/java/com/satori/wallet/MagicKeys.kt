@@ -3,8 +3,14 @@ package com.satori.wallet
 import java.io.File
 import javax.crypto.SecretKey
 
-/** What [MagicKeys.read] tells the page: [status] is none, done, found, lost or failed. */
-class MagicAnswer(val status: String, val values: Map<String, String> = emptyMap(), val unreadable: List<String> = emptyList())
+/** What [MagicKeys.read] tells the page: [status] is none, done, found, lost or failed. [copied] is false
+ *  while the copies of Magic's channels and multisigs are not all made. */
+class MagicAnswer(
+    val status: String,
+    val values: Map<String, String> = emptyMap(),
+    val unreadable: List<String> = emptyList(),
+    val copied: Boolean = true,
+)
 
 /**
  * Magic's keys, for the page to move into the wallet once. Magic was the app on this id before the
@@ -14,7 +20,8 @@ class MagicAnswer(val status: String, val values: Map<String, String> = emptyMap
  *
  * Channels, multisigs and their half-signed transactions hold coins and have no place in the wallet
  * yet, so they are copied, sealed with the vault's key, into a folder of their own ([copies]); a copy
- * that exists is never replaced. The page asks for the keys in [read] and says it is finished with
+ * that exists is never replaced. The keys do not wait for that copy: one that cannot be made is tried
+ * again at the next [read]. The page asks for the keys in [read] and says it is finished with
  * [finish], which leaves a marker so the question is not asked again (no Keystore access after it).
  */
 class MagicKeys(
@@ -25,12 +32,9 @@ class MagicKeys(
 ) {
     fun read(): MagicAnswer {
         if (copies.has(DONE)) return MagicAnswer("done")
-        try {
-            copyPlainData()
-        } catch (e: Exception) {
-            return MagicAnswer("failed")
-        }
-        return MagicSecrets(File(dataDir, "shared_prefs"), unwrap).read()
+        val copied = runCatching { copyPlainData() }.isSuccess
+        val keys = MagicSecrets(File(dataDir, "shared_prefs"), unwrap).read()
+        return MagicAnswer(keys.status, keys.values, keys.unreadable, copied)
     }
 
     /** The page has shown what it moved and the person went on: do not offer it again. */

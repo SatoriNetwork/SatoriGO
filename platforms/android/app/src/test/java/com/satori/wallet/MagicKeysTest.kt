@@ -92,23 +92,32 @@ class MagicKeysTest {
     }
 
     @Test
-    fun aCopyThatCannotBeMadeIsFailedAndGivesNoKeys() {
+    fun aCopyThatCannotBeMadeDoesNotHoldTheKeysBack() {
         fixture.write(secrets)
         writeDataStore(mapOf("channels:evrmore" to "[]"))
         // The folder's place is taken by a file: nothing can be written there.
         copyFolder.parentFile!!.mkdirs()
         copyFolder.writeText("in the way")
         val answer = keys().read()
-        assertEquals("failed", answer.status)
-        assertEquals(emptyMap<String, String>(), answer.values)
+        assertEquals("found", answer.status)
+        assertEquals(secrets, answer.values)
+        assertFalse(answer.copied)
+        // Tried again at the next read, and only then said to be made.
+        copyFolder.delete()
+        assertTrue(keys().read().copied)
+        assertEquals("[]", opened("channels:evrmore"))
     }
 
+    /** Channels and multisigs are only a copy: the keys come over whatever happens to it. */
     @Test
-    fun aPreferencesFileThatCannotBeReadIsFailed() {
+    fun aPreferencesFileThatCannotBeReadDoesNotHoldTheKeysBack() {
         fixture.write(secrets)
         File(magicDir, "files/datastore").mkdirs()
         File(magicDir, "files/datastore/FlutterSharedPreferences.preferences_pb").writeBytes(byteArrayOf(0x0a, 0x7f, 1))
-        assertEquals("failed", keys().read().status)
+        val answer = keys().read()
+        assertEquals("found", answer.status)
+        assertEquals(secrets, answer.values)
+        assertFalse(answer.copied)
     }
 
     @Test
