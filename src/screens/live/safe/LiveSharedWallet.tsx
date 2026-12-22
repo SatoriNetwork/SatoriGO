@@ -4,14 +4,13 @@
 // build flag).
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, Info, RefreshCw, ScanLine } from 'lucide-react';
+import { ChevronRight, RefreshCw, ScanLine } from 'lucide-react';
 import { nativeScanQr } from '#platform-native';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
 import { QRCodeView } from '../../../components/QRCodeView';
 import { RecipientRiskBanners } from '../../../components/RecipientRiskBanners';
-import { SendFinalNotice } from '../../../components/SendFinalNotice';
-import { PasswordField, TextField } from '../../../components/TextField';
+import { TextField } from '../../../components/TextField';
 import { UntrustedTokenBadge } from '../../../components/UntrustedTokenBadge';
 import { formatAmount, parseAmount } from '../../../services/chain/amounts';
 import { displaySymbol } from '../../../services/displaySymbol';
@@ -32,11 +31,11 @@ import {
 } from '../../../store/safePayments';
 import type { SafeTxMeaning } from '../../../services/chain/evm/safe';
 import { CameraRefused, cameraRefusal, useCameraRefusal } from '../CameraRefused';
-import { LiveNav } from '../LiveNav';
 import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { shortAccountAddress } from '../walletGroups';
+import { Banner, Confirm, Frame, Row } from './parts';
 
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const ZERO_RE = /^0x0{40}$/i;
@@ -187,50 +186,6 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
 // Small parts
 // ---------------------------------------------------------------------------
 
-function Banner({ tone, testId, children }: { tone: 'info' | 'warning' | 'danger'; testId?: string; children: ReactNode }) {
-  return (
-    <div className={`banner ${tone}`} data-testid={testId} style={{ alignItems: 'flex-start', marginBottom: 10 }}>
-      {tone === 'info' ? <Info size={14} style={{ flexShrink: 0, marginTop: 2 }} /> : <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />}
-      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{children}</span>
-    </div>
-  );
-}
-
-function Row({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
-  return (
-    <div className="sum-row">
-      <span className="sum-key">{label}</span>
-      <span className={mono ? 'sum-val mono' : 'sum-val'} style={{ overflowWrap: 'anywhere', ...(mono ? { fontSize: 11 } : {}) }}>
-        {children}
-      </span>
-    </div>
-  );
-}
-
-function Frame({ title, onBack, right, children, rootRef, footer }: {
-  title: string;
-  onBack(): void;
-  right?: ReactNode;
-  children: ReactNode;
-  rootRef?: React.RefObject<HTMLDivElement>;
-  footer?: ReactNode;
-}) {
-  return (
-    <div className="app-frame screen-enter" ref={rootRef}>
-      <div className="sub-header">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back" data-testid="live-safe-back">
-          <ChevronLeft size={20} />
-        </button>
-        <h2 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</h2>
-        {right ?? <span />}
-      </div>
-      {footer}
-      <div className="app-content">{children}</div>
-      <LiveNav />
-    </div>
-  );
-}
-
 /** The payments sent from here, or one of them, and how each went. */
 function SentList({ only }: { only?: string }) {
   const words = useWords();
@@ -247,97 +202,6 @@ function SentList({ only }: { only?: string }) {
           </Banner>
         );
       })}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The confirm step, for a signature as for a send
-// ---------------------------------------------------------------------------
-
-function Confirm({ label, rejecting, blocked, onBack, onConfirm }: {
-  label: string;
-  rejecting?: boolean;
-  blocked?: boolean;
-  onBack(): void;
-  onConfirm(): Promise<void>;
-}) {
-  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
-  const verifyPassword = useLiveStore((s) => s.verifyPassword);
-  const wallet = useLiveStore((s) => s.wallets.find((w) => w.id === s.activeWalletId));
-  const needsPassword = requirePasswordToSend && !(wallet?.passwordless || wallet?.noSendPassword);
-  const [armed, setArmed] = useState(false);
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [working, setWorking] = useState(false);
-  const final = rejecting ? 'A rejection that is sent cannot be undone.' : 'This moves real money and cannot be undone.';
-  // A second tap while the password is being checked must not sign or send twice.
-  const started = useRef(false);
-
-  const go = async () => {
-    if (started.current) return;
-    started.current = true;
-    setError('');
-    try {
-      if (needsPassword && !(await verifyPassword(password))) {
-        setError('Incorrect password');
-        return;
-      }
-      setWorking(true);
-      await onConfirm();
-    } finally {
-      started.current = false;
-      setWorking(false);
-    }
-  };
-
-  return (
-    <>
-      <div className="card" style={{ marginBottom: 14 }}>
-        {requirePasswordToSend ? (
-          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', fontSize: 12, lineHeight: 1.5 }}>
-            <input type="checkbox" checked={armed} onChange={(e) => setArmed(e.target.checked)} data-testid="live-safe-arm" />
-            <span>I understand. {final}</span>
-          </label>
-        ) : (
-          <SendFinalNotice>{final}</SendFinalNotice>
-        )}
-      </div>
-      {needsPassword && (
-        <div style={{ marginBottom: 14 }}>
-          <PasswordField
-            label="Wallet password"
-            showLabel="Show password"
-            hideLabel="Hide password"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              setError('');
-            }}
-            placeholder="Enter your password to confirm"
-            testId="live-safe-password"
-            enterClicks="live-safe-confirm"
-          />
-          {error && (
-            <span role="alert" data-testid="live-safe-password-error" style={{ fontSize: 11.5, color: 'var(--danger)', display: 'block', marginTop: 4 }}>
-              {error}
-            </span>
-          )}
-        </div>
-      )}
-      <div style={{ display: 'flex', gap: 9 }}>
-        <Button variant="secondary" onClick={onBack}>Back</Button>
-        <Button
-          block
-          variant="danger"
-          disabled={blocked || (requirePasswordToSend && !armed)}
-          loading={working}
-          onClick={() => void go()}
-          data-testid="live-safe-confirm"
-        >
-          {label}
-        </Button>
-      </div>
     </>
   );
 }
