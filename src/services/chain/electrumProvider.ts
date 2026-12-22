@@ -11,7 +11,7 @@
 // no edits here.
 
 import type { WalletDataProvider } from '../provider';
-import { ConnectionDroppedError, NetworkOfflineError } from '../provider';
+import { NetworkOfflineError } from '../provider';
 import type {
   Asset,
   AssetBalance,
@@ -29,7 +29,6 @@ import type {
   ElectrumUtxo,
 } from './electrumTypes';
 import { addressToElectrumScripthash, p2pkScript, scriptToElectrumScripthash } from './keys';
-import { ELECTRUM_DROPPED } from './electrumClient';
 // TYPE ONLY, and it must stay that way: the EVM engine sits behind the build
 // flag, so a VALUE import here would pull it into a package built without --evm
 // (vite.config.ts fails such a build). A type annotation is erased by tsc and
@@ -903,7 +902,6 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       // "offline" is what made a permanently unreadable address look identical
       // to a network blip, so it gets its own error — see the class comment.
       const message = err instanceof Error ? err.message : String(err);
-      if (message === ELECTRUM_DROPPED) throw new ConnectionDroppedError();
       if (message.startsWith(ELECTRUM_ERROR_PREFIX)) {
         const serverMessage = message.slice(ELECTRUM_ERROR_PREFIX.length).trim();
         throw new AddressHistoryRefusedError(serverMessage, HISTORY_TOO_LARGE_RE.test(serverMessage));

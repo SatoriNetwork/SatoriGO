@@ -49,8 +49,8 @@ const CLIENT_NAME = 'Satori-GO-Wallet';
  *  instead of a copied literal that can drift out of sync. */
 export const ELECTRUM_CLOSED = 'electrum-closed';
 export const ELECTRUM_NOT_CONNECTED = 'electrum-not-connected';
-/** The rejection of every request that was out when the server closed the socket. */
-export const ELECTRUM_DROPPED = 'WebSocket closed with request pending';
+/** A request whose connection the server closed, once nothing more is tried. */
+const DROPPED = 'WebSocket closed with request pending';
 
 const PROTOCOL_MIN = '1.4';
 const PROTOCOL_MAX = '1.6';
@@ -111,6 +111,9 @@ export interface ElectrumClientOptions {
   idleReleaseMs?: number;
   /** Source of the backoff jitter in [0, 1). Default Math.random; tests pin it. */
   random?: () => number;
+  /** Ask again what was out when the server closed the connection (see
+   *  askAlone). False on the connections that do that asking. Default true. */
+  askAgain?: boolean;
 }
 
 interface PendingRequest {
@@ -118,6 +121,7 @@ interface PendingRequest {
   reject: (reason: Error) => void;
   timer: ReturnType<typeof setTimeout> | undefined;
   method: string;
+  params: unknown[];
 }
 
 interface JsonRpcRequest {
@@ -149,6 +153,20 @@ export class WssElectrumClient implements ElectrumClient {
    *  re-resolves against the new chain's pool. */
   private poolChainId: string | undefined;
 
+  private readonly options: ElectrumClientOptions;
+  private readonly askAgain: boolean;
+  /** The server the socket was last opened to. */
+  private server: ElectrumEndpoint | null = null;
+  /** Requests that were out when the server closed a connection and have not
+   *  been answered since. Any of them may be what closed it, so none goes on
+   *  the shared socket again: each is asked alone. */
+  private readonly suspects = new Set<string>();
+  /** The lone asks, one after another, and how many have not ended. */
+  private lone: Promise<unknown> = Promise.resolve();
+  private loneLeft = 0;
+  /** The connections the lone asks are made on, by the servers they may use. */
+  private readonly sides = new Map<string, WssElectrumClient>();
+
   private ws: WebSocket | null = null;
   /** When the server was last heard from (the socket opened or a message
    *  arrived). A socket can stay OPEN to the page after the far end is gone,
@@ -173,9 +191,9 @@ export class WssElectrumClient implements ElectrumClient {
   private readonly idleReleaseMs: number;
   private readonly random: () => number;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  /** True after the idle timer (or releaseWhenIdle) closed the socket. Only in
-   *  this state does request() reconnect by itself: the socket went away
-   *  because nobody was using it, not because anything failed or was closed. */
+  /** True after the idle timer (or releaseWhenIdle), or the server, closed the
+   *  socket. Only in this state does request() reconnect by itself: not after
+   *  close(), nor after a server that fell silent. */
   private released = false;
   /** Consecutive connect attempts in which every server failed. */
   private connectFailures = 0;
@@ -196,6 +214,8 @@ export class WssElectrumClient implements ElectrumClient {
       throw new Error('No WebSocket implementation available (pass opts.WebSocketImpl).');
     }
     this.WebSocketImpl = impl;
+    this.options = opts;
+    this.askAgain = opts.askAgain ?? true;
   }
 
   /** Connect if needed. Idempotent and concurrency-safe: an already-open client
@@ -220,15 +240,19 @@ export class WssElectrumClient implements ElectrumClient {
     }
   }
 
+  /** The servers this client may use: the explicit list (unit tests) as it
+   *  is, else the chain's pool as configured now. */
+  private pool(): ElectrumEndpoint[] {
+    return this.explicitServers ?? getElectrumServerPool(this.poolChainId);
+  }
+
   /** Try each configured server in order until one connects + handshakes. */
   private async doConnect(): Promise<void> {
     const gen = this.generation;
     this.closed = false;
     const errors: string[] = [];
-    // Resolve the pool lazily so servers the user configures AFTER startup are
-    // honoured on the next connect. An explicit list (unit tests) is used as-is.
-    const servers = this.explicitServers ?? getElectrumServerPool(this.poolChainId);
-    for (const server of servers) {
+    // Resolved now, so servers the user configures AFTER startup are honoured.
+    for (const server of this.pool()) {
       const url = electrumWssUrl(server);
       try {
         await this.connectTo(url, server.protocols);
@@ -236,6 +260,7 @@ export class WssElectrumClient implements ElectrumClient {
         // attempt's socket down; this.ws may by now be a newer attempt's.
         if (gen !== this.generation) throw new Error(ELECTRUM_CLOSED);
         this.url = url;
+        this.server = server;
         this.released = false;
         this.connectFailures = 0;
         this.retryAt = 0;
@@ -278,6 +303,7 @@ export class WssElectrumClient implements ElectrumClient {
         return;
       }
       this.ws = ws;
+      let opened = false;
 
       const connectTimer = setTimeout(() => {
         if (settled) return;
@@ -314,8 +340,8 @@ export class WssElectrumClient implements ElectrumClient {
           reject(new Error('WebSocket closed during connect'));
           return;
         }
-        // Closed after a successful handshake: fail any in-flight requests.
-        this.onSocketClosed();
+        // The server closed a connection that was in use.
+        if (opened) this.onSocketClosed();
       };
 
       ws.onopen = () => {
@@ -326,6 +352,7 @@ export class WssElectrumClient implements ElectrumClient {
           .then(() => {
             if (settled) return;
             settled = true;
+            opened = true;
             clearTimeout(connectTimer);
             resolve();
           })
@@ -359,6 +386,9 @@ export class WssElectrumClient implements ElectrumClient {
 
   /** JSON-RPC call. Correlates the reply by id; rejects on error/timeout/close. */
   request<T = unknown>(method: string, params: unknown[] = []): Promise<T> {
+    if (!this.closed && this.suspects.size > 0 && this.suspects.has(askKey(method, params))) {
+      return this.askAlone<T>(method, params);
+    }
     // The socket was closed for being idle, not for failing: reconnect on
     // demand so a caller that reads without connecting first (the send path's
     // fee, UTXO and broadcast calls) is not broken by the idle release. Any
@@ -416,6 +446,7 @@ export class WssElectrumClient implements ElectrumClient {
         },
         timer,
         method,
+        params,
       });
 
       try {
@@ -504,10 +535,66 @@ export class WssElectrumClient implements ElectrumClient {
   }
 
   private onSocketClosed(): void {
-    // Reject anything still in flight; the caller decides whether to reconnect.
-    if (this.pending.size > 0) {
-      this.rejectAllPending(new Error(ELECTRUM_DROPPED));
+    const lost = Array.from(this.pending.values());
+    this.pending.clear();
+    this.clearIdleTimer();
+    this.teardownSocket();
+    this.url = null;
+    this.released = true;
+    for (const p of lost) {
+      clearTimeout(p.timer);
+      // What sends money out is never sent twice by this.
+      if (!this.askAgain || p.method === ELECTRUM_METHODS.txBroadcast) p.reject(new Error(DROPPED));
+      else this.askAlone(p.method, p.params).then(p.resolve, p.reject);
     }
+  }
+
+  /** Ask with nothing else out, on a connection of its own, so that what closes
+   *  it takes no other request with it and the shared one goes on. A transaction
+   *  that closes it alone (a reply too big for that server) is asked of the
+   *  chain's other servers; they learn one transaction's id and none of the
+   *  wallet's addresses, so an address's own read is never asked of them. */
+  private askAlone<T>(method: string, params: unknown[]): Promise<T> {
+    const generation = this.generation;
+    const server = this.server!;
+    const key = askKey(method, params);
+    this.suspects.add(key);
+    this.loneLeft += 1;
+    const turn = this.lone.then(async () => {
+      if (generation !== this.generation) throw new Error(ELECTRUM_CLOSED);
+      try {
+        const value = await this.askOn<T>([server], method, params);
+        this.suspects.delete(key);
+        return value;
+      } catch (err) {
+        if ((err as Error).message !== DROPPED || method !== ELECTRUM_METHODS.txGet) throw err;
+        const url = electrumWssUrl(server);
+        const others = this.pool().filter((s) => electrumWssUrl(s) !== url);
+        if (others.length === 0) throw err;
+        return this.askOn<T>(others, method, params);
+      }
+    });
+    this.lone = turn
+      .catch(() => {})
+      .then(() => {
+        this.loneLeft -= 1;
+        if (this.loneLeft === 0) this.sides.forEach((side) => side.releaseWhenIdle());
+      });
+    return turn;
+  }
+
+  private async askOn<T>(servers: ElectrumEndpoint[], method: string, params: unknown[]): Promise<T> {
+    const key = servers.map(electrumWssUrl).join(' ');
+    let side = this.sides.get(key);
+    if (!side) {
+      // Kept, so that a server refusing connections is backed off from.
+      side = new WssElectrumClient(servers, { ...this.options, askAgain: false });
+      this.sides.set(key, side);
+    }
+    await side.connect().catch(() => {
+      throw new Error(ELECTRUM_NOT_CONNECTED);
+    });
+    return side.request<T>(method, params);
   }
 
   private rejectAllPending(err: Error): void {
@@ -544,6 +631,9 @@ export class WssElectrumClient implements ElectrumClient {
     this.abortAttempt = null;
     this.clearIdleTimer();
     this.released = false;
+    this.suspects.clear();
+    this.sides.forEach((side) => side.close());
+    this.sides.clear();
     // A close is a deliberate reset (chain switch, server-pool edit): the next
     // connect may run at once. The failure count stays, so a refusal right
     // after continues the backoff schedule instead of restarting it.
@@ -582,6 +672,8 @@ export class WssElectrumClient implements ElectrumClient {
     this.poolChainId = chainId;
   }
 }
+
+const askKey = (method: string, params: unknown[]): string => JSON.stringify([method, ...params]);
 
 function electrumErrorText(error: NonNullable<JsonRpcResponse['error']>): string {
   if (typeof error === 'string') return error;

@@ -10,8 +10,9 @@ import { ElectrumWalletDataProvider } from './electrumProvider';
 import { buildEvrElectrumPool, ELECTRUM_METHODS, type ElectrumEndpoint } from './network';
 
 // Connection lifecycle of the wss client: reconnect backoff after refused
-// attempts, idle release with reconnect on demand, one socket per client, and
-// close() ending an attempt that is still running.
+// attempts, idle release with reconnect on demand, one socket per client,
+// close() ending an attempt that is still running, and what happens to the
+// requests that are out when the server closes the connection.
 
 type OnFn = ((ev: unknown) => void) | null;
 
@@ -54,6 +55,18 @@ class MockWebSocket {
   reply(result: unknown): void {
     const { id } = this.lastSent();
     this.onmessage?.({ data: JSON.stringify({ jsonrpc: '2.0', id, result }) });
+  }
+  /** The server closes an open connection (the gateway does, on a reply too big for it). */
+  drop(): void {
+    this.readyState = MockWebSocket.CLOSED;
+    this.onclose?.({});
+  }
+  /** What was asked on this socket after the handshake: [method, first param]. */
+  asked(): string[] {
+    return this.sent.slice(1).map((raw) => {
+      const { method, params } = JSON.parse(raw);
+      return `${method.replace('blockchain.', '')} ${params[0]}`;
+    });
   }
   lastSent(): { id: number; method: string; params: unknown[] } {
     return JSON.parse(this.sent[this.sent.length - 1].trim());
@@ -388,5 +401,178 @@ describe('the chain in use is never released', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(ws.readyState).toBe(MockWebSocket.CLOSED);
     client.close();
+  });
+});
+
+describe('requests out when the server closes the connection', () => {
+  const tx = (client: WssElectrumClient, id: string) => client.request(ELECTRUM_METHODS.txGet, [id]);
+  /** The request's end, caught at once so that a failure is never unhandled. */
+  const end = (p: Promise<unknown>) => p.then((value) => value, (err: Error) => err);
+  const openSockets = () => MockWebSocket.instances.filter((w) => w.readyState === MockWebSocket.OPEN);
+
+  it('each is asked again of the same server, alone, on a connection of its own, and answered', async () => {
+    const { client, ws } = await connected(TWO);
+    const a = tx(client, 'A');
+    const b = tx(client, 'B');
+    ws.drop();
+    await tick();
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(last().url).toBe('wss://a.example:50004');
+    const alone = await acceptNewest();
+    expect(alone.asked()).toEqual(['transaction.get A']);
+    alone.reply('raw A');
+    await expect(a).resolves.toBe('raw A');
+    await tick();
+    expect(alone.asked()).toEqual(['transaction.get A', 'transaction.get B']);
+    alone.reply('raw B');
+    await expect(b).resolves.toBe('raw B');
+    await tick();
+    expect(openSockets()).toHaveLength(0);
+    expect(MockWebSocket.instances).toHaveLength(2);
+
+    // Answered, so nothing is held against them: together on the shared one again.
+    const more = [end(tx(client, 'A')), end(tx(client, 'B'))];
+    await tick();
+    const shared = await acceptNewest();
+    await tick();
+    expect(shared.asked()).toEqual(['transaction.get A', 'transaction.get B']);
+    client.close();
+    await Promise.all(more);
+  });
+
+  it('the shared connection goes on meanwhile: the next request opens it again', async () => {
+    const { client, ws } = await connected();
+    const a = tx(client, 'A');
+    ws.drop();
+    await tick();
+    const alone = await acceptNewest();
+    const next = client.request(ELECTRUM_METHODS.getBalance, ['sh']);
+    await tick();
+    expect(MockWebSocket.instances).toHaveLength(3);
+    const shared = await acceptNewest();
+    expect(shared.asked()).toEqual(['scripthash.get_balance sh']);
+    shared.reply('balance');
+    await expect(next).resolves.toBe('balance');
+    alone.reply('raw A');
+    await expect(a).resolves.toBe('raw A');
+    client.close();
+  });
+
+  it('only the one that closes it alone is asked of the other servers; the next one stays', async () => {
+    const { client, ws } = await connected(TWO);
+    const a = tx(client, 'A');
+    const b = tx(client, 'B');
+    ws.drop();
+    await tick();
+    (await acceptNewest()).drop();
+    await tick();
+    expect(last().url).toBe('wss://b.example:50004');
+    const other = await acceptNewest();
+    expect(other.asked()).toEqual(['transaction.get A']);
+    other.reply('raw A');
+    await expect(a).resolves.toBe('raw A');
+    await tick();
+    expect(last().url).toBe('wss://a.example:50004');
+    const alone = await acceptNewest();
+    expect(alone.asked()).toEqual(['transaction.get B']);
+    alone.reply('raw B');
+    await expect(b).resolves.toBe('raw B');
+    await tick();
+    expect(openSockets()).toHaveLength(0);
+    client.close();
+  });
+
+  it('with no other server it fails, after two asks, and the rest are answered', async () => {
+    const { client, ws } = await connected();
+    const a = end(tx(client, 'A'));
+    const b = tx(client, 'B');
+    ws.drop();
+    await tick();
+    (await acceptNewest()).drop();
+    await tick();
+    expect(await a).toBeInstanceOf(Error);
+    const alone = await acceptNewest();
+    expect(alone.asked()).toEqual(['transaction.get B']);
+    alone.reply('raw B');
+    await expect(b).resolves.toBe('raw B');
+    expect(MockWebSocket.instances).toHaveLength(3);
+    client.close();
+  });
+
+  it('what closed a connection alone is never put on the shared one again', async () => {
+    const { client, ws } = await connected();
+    const first = end(tx(client, 'A'));
+    ws.drop();
+    await tick();
+    (await acceptNewest()).drop();
+    await first;
+    const other = client.request(ELECTRUM_METHODS.getBalance, ['sh']);
+    await tick();
+    const shared = await acceptNewest();
+    shared.reply('balance');
+    await other;
+
+    const again = end(tx(client, 'A'));
+    await tick();
+    expect(shared.asked()).toEqual(['scripthash.get_balance sh']);
+    const alone = await acceptNewest();
+    expect(alone.asked()).toEqual(['transaction.get A']);
+    alone.drop();
+    expect(await again).toBeInstanceOf(Error);
+    expect(shared.readyState).toBe(MockWebSocket.OPEN);
+    client.close();
+  });
+
+  it("a read of an address's own is never asked of another server", async () => {
+    const { client, ws } = await connected(TWO);
+    const a = end(client.request(ELECTRUM_METHODS.getHistory, ['sh']));
+    ws.drop();
+    await tick();
+    (await acceptNewest()).drop();
+    await tick();
+    expect(await a).toBeInstanceOf(Error);
+    expect(MockWebSocket.instances.map((w) => w.url)).not.toContain('wss://b.example:50004');
+    client.close();
+  });
+
+  it('a broadcast is not sent again', async () => {
+    const { client, ws } = await connected(TWO);
+    const sent = end(client.request(ELECTRUM_METHODS.txBroadcast, ['rawtx']));
+    const a = tx(client, 'A');
+    ws.drop();
+    expect(await sent).toBeInstanceOf(Error);
+    await tick();
+    const alone = await acceptNewest();
+    alone.reply('raw A');
+    await a;
+    const everything = MockWebSocket.instances.flatMap((w) => w.asked());
+    expect(everything.filter((line) => line.startsWith('transaction.broadcast'))).toHaveLength(1);
+    client.close();
+  });
+
+  it('a server that is down is given up after one attempt for all that were out', async () => {
+    const { client, ws } = await connected(TWO);
+    const out = [end(tx(client, 'A')), end(tx(client, 'B')), end(client.request(ELECTRUM_METHODS.getHistory, ['sh']))];
+    ws.drop();
+    await tick();
+    last().refuse();
+    await tick();
+    for (const ended of await Promise.all(out)) expect(ended).toBeInstanceOf(Error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(MockWebSocket.instances).toHaveLength(2);
+    client.close();
+  });
+
+  it('close() fails what waits to be asked again, and opens nothing more', async () => {
+    const { client, ws } = await connected(TWO);
+    const out = [end(tx(client, 'A')), end(tx(client, 'B'))];
+    ws.drop();
+    await tick();
+    await acceptNewest();
+    client.close();
+    for (const ended of await Promise.all(out)) expect(ended).toBeInstanceOf(Error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(openSockets()).toHaveLength(0);
   });
 });

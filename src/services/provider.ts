@@ -30,7 +30,3 @@ export class NetworkOfflineError extends Error {
     this.name = 'NetworkOfflineError';
   }
 }
-
-/** The server closed the connection with this read out, perhaps for another
- *  read's sake. Asking again opens a new one. */
-export class ConnectionDroppedError extends NetworkOfflineError {}
