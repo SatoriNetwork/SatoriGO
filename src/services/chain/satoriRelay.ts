@@ -76,7 +76,8 @@ export interface RelayCommitment {
 }
 
 export interface PublishedCommitment extends RelayCommitment {
-  /** By coin ticker or asset name, in sats: what Magic shows its receiver. */
+  /** In sats, by asset name, the chain's own coin as 'EVR' on Ravencoin too, as Magic writes it:
+   *  what its receiver is shown. */
   offeredAmounts: Record<string, bigint>;
   remainderSats: bigint;
   fee: bigint;
@@ -101,7 +102,7 @@ function readCommitment(value: unknown): RelayCommitment | null {
 
 export async function publishCommitment({ offeredAmounts, remainderSats, fee, ...record }: PublishedCommitment): Promise<void> {
   const offered = Object.entries(offeredAmounts).map(([name, sats]) => [name, Number(sats)] as const);
-  const asset = offered.find(([name]) => name !== 'EVR' && name !== 'RVN');
+  const asset = offered.find(([name]) => name !== 'EVR');
   await acknowledged('POST', '/channel/commitment', {
     ...record,
     offeredAmounts: Object.fromEntries(offered),
