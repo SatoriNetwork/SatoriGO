@@ -1,0 +1,404 @@
+// The list of shared wallets and making one (store/safeList.ts) over the real engine, with a stand-in for the node and
+// for Safe's service behind fetch. The keys are made for this test.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, family: 'evm' }));
+
+vi.mock('../services/chain/engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/chain/engine')>();
+  return { ...actual, loadEvmModules: async () => await import('../services/chain/evm') };
+});
+
+vi.mock('../services/chain/liveWallet', async () => {
+  const evm = await import('../services/chain/evm');
+  class BroadcastGatedError extends Error {}
+  class LiveWalletService {
+    allowBroadcast = false;
+    network() {
+      return 'mainnet';
+    }
+    isUnlocked() {
+      return true;
+    }
+    activeWalletFamily() {
+      return signer.family;
+    }
+    signEvmTransaction(request: Parameters<typeof evm.signTx>[0]) {
+      return evm.signTx(request, signer.key!);
+    }
+    lock() {}
+  }
+  return { LiveWalletService, BroadcastGatedError };
+});
+
+import { useLiveStore } from './liveStore';
+import { resetEvmProvidersForTests } from './evmBalances';
+import { useSafeList } from './safeList';
+import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
+import { fakeSafe, O1, O2, O3, K1, SAFE, STRANGER_KEY, PAYEE, type FakeSafe } from '../test/fakeSafe';
+import { privateKeyToEvmKey } from '../services/chain/evm';
+
+const ETH = 10n ** 18n;
+const SECOND = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
+const THIRD = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+const state = () => useSafeList.getState();
+let fake: FakeSafe;
+
+function as(key: Uint8Array) {
+  signer.key = key;
+  signer.family = 'evm';
+  useLiveStore.setState({ address: privateKeyToEvmKey(key).address, activeWalletId: 'w1' });
+}
+
+beforeEach(() => {
+  setStorageForTests(new MemoryStorageAdapter());
+  fake = fakeSafe();
+  vi.stubGlobal('fetch', fake.fetch);
+  resetEvmProvidersForTests();
+  as(K1);
+});
+
+afterEach(() => {
+  state().close();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const addresses = () => state().rows.map((r) => r.address);
+const owners = () => fake.service.filter((r) => r.url.includes('/owners/'));
+
+/** Read an address and put it on the list, as the add screen does. */
+async function add(address: string, name = '') {
+  const found = await state().check(address);
+  if (!found.ok) throw new Error(found.message);
+  await state().add(found.found, name);
+}
+
+async function reopen() {
+  state().close();
+  await state().open('base');
+}
+
+describe('the list', () => {
+  it('shows what the service names and the chain says is mine, asking the service once', async () => {
+    fake.others[SECOND.toLowerCase()] = { owners: [O2, O3] };
+    // Named by the service: one the chain says is not mine, and one with nothing there.
+    fake.owned = [SAFE, SECOND, THIRD];
+    await state().open('base');
+    expect(state().rows).toEqual([
+      { address: SAFE, name: null, owner: true, threshold: 2, owners: 3, checked: true, warnings: [] },
+    ]);
+    expect(state()).toMatchObject({ loading: false, note: null, unchecked: 0, problem: null });
+    expect(owners()).toHaveLength(1);
+    expect(owners()[0].url).toContain(`/tx-service/base/api/v2/owners/${O1}/safes/`);
+  });
+
+  it('never asks the service again by itself, and once more on a refresh', async () => {
+    vi.useFakeTimers();
+    fake.owned = [SAFE];
+    await state().open('base');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(owners()).toHaveLength(1);
+    await state().refresh();
+    expect(owners()).toHaveLength(2);
+    expect(addresses()).toEqual([SAFE]);
+  });
+
+  it.each([
+    [429, /no more requests/],
+    [503, /did not answer/],
+  ])('shows what this phone knows when the service answers %i, and says why', async (status, words) => {
+    fake.owned = [SAFE];
+    await state().open('base');
+    fake.down = status;
+    await reopen();
+    expect(addresses()).toEqual([SAFE]);
+    expect(state().note).toMatch(words);
+  });
+
+  it('keeps what it knew when the network cannot be read, as unchecked, and counts what it cannot check', async () => {
+    fake.owned = [SAFE];
+    await state().open('base');
+    fake.owned = [SAFE, SECOND];
+    fake.nodeDown = true;
+    await reopen();
+    expect(state().rows).toEqual([
+      { address: SAFE, name: null, owner: true, threshold: 2, owners: 3, checked: false, warnings: [] },
+    ]);
+    expect(state().unchecked).toBe(1);
+  });
+
+  it('drops one it found once the chain says this account is no owner of it', async () => {
+    fake.owned = [SAFE];
+    await state().open('base');
+    fake.owners = [O2, O3];
+    await reopen();
+    expect(state().rows).toEqual([]);
+    fake.nodeDown = true;
+    await reopen();
+    expect(state().rows).toEqual([]);
+  });
+
+  it('shows another account only what it owns, and what was added by hand as watched', async () => {
+    fake.others[SECOND.toLowerCase()] = { owners: [O1], threshold: 1 };
+    fake.owned = [SAFE];
+    await state().open('base');
+    await add(SECOND, 'Family');
+    expect(addresses()).toEqual([SAFE, SECOND]);
+    as(STRANGER_KEY);
+    fake.owned = [];
+    await reopen();
+    expect(state().rows).toEqual([
+      { address: SECOND, name: 'Family', owner: false, threshold: 1, owners: 1, checked: true, warnings: [] },
+    ]);
+  });
+
+  it('keeps one for the account that owns it when the service names it to another', async () => {
+    fake.owned = [SAFE];
+    await state().open('base');
+    as(STRANGER_KEY);
+    await reopen();
+    expect(state().rows).toEqual([]);
+    as(K1);
+    fake.down = 503;
+    await reopen();
+    expect(addresses()).toEqual([SAFE]);
+  });
+
+  it('says what can spend without the owners, what can refuse them, and what it cannot sign for', async () => {
+    fake.owned = [SAFE];
+    fake.modules = [PAYEE];
+    fake.guard = PAYEE;
+    fake.handler = PAYEE;
+    fake.singleton = PAYEE;
+    await state().open('base');
+    expect(state().rows[0].warnings).toEqual(['too-old', 'module', 'guard', 'handler']);
+  });
+
+  it('says when there are no shared wallets on the network', async () => {
+    await state().open('epix');
+    expect(state().problem).toMatch(/not on this network/);
+    expect(fake.service).toEqual([]);
+  });
+});
+
+describe('adding by address', () => {
+  beforeEach(async () => {
+    await state().open('base');
+  });
+
+  it.each([
+    ['not an address', '0x12', /not an address/],
+    ['a wrong checksum', SAFE.replace('e', 'E'), /not an address/],
+    ['nothing there', THIRD, /nothing at this address on Base/],
+    ['another network’s prefix', `eth:${SAFE}`, /another network/],
+  ])('refuses %s', async (_what, text, words) => {
+    expect(await state().check(text)).toEqual({ ok: false, message: expect.stringMatching(words) });
+  });
+
+  it('refuses a contract that is not a shared wallet', async () => {
+    fake.others[SECOND.toLowerCase()] = { code: '0x6001600101' };
+    expect(await state().check(SECOND)).toEqual({ ok: false, message: expect.stringMatching(/not a shared wallet/) });
+  });
+
+  it('says so when the network cannot be read', async () => {
+    fake.nodeDown = true;
+    expect(await state().check(SAFE)).toEqual({ ok: false, message: expect.stringMatching(/could not be read/) });
+  });
+
+  it('takes the address as Safe’s own app copies it, and says what is there before it is added', async () => {
+    fake.modules = [PAYEE];
+    expect(await state().check(` base:${SAFE.toLowerCase()} `)).toEqual({
+      ok: true,
+      found: { chainKey: 'base', address: SAFE, owner: true, ownerList: [O1, O2, O3], threshold: 2, warnings: ['module'], listed: false },
+    });
+    expect(state().rows).toEqual([]);
+  });
+
+  it('keeps the name on the phone, and lets it be changed', async () => {
+    await add(SAFE, '  Family  ');
+    await reopen();
+    expect(state().rows[0].name).toBe('Family');
+    await state().rename(SAFE, 'Home');
+    await reopen();
+    expect(state().rows[0].name).toBe('Home');
+    expect((await state().check(SAFE))).toMatchObject({ found: { listed: true } });
+  });
+
+  it('remembers that one was taken off when this account is dropped as owner and put back', async () => {
+    fake.owned = [SAFE];
+    await reopen();
+    await state().remove(SAFE);
+    fake.owners = [O2, O3];
+    await reopen();
+    fake.owners = [O1, O2, O3];
+    await reopen();
+    expect(state().rows).toEqual([]);
+  });
+
+  it('takes one off the list for good, though the service still names it, until it is added again', async () => {
+    fake.owned = [SAFE];
+    await reopen();
+    await state().remove(SAFE);
+    expect(state().rows).toEqual([]);
+    await reopen();
+    expect(state().rows).toEqual([]);
+    await add(SAFE);
+    expect(addresses()).toEqual([SAFE]);
+  });
+});
+
+describe('making one', () => {
+  beforeEach(async () => {
+    await state().open('base');
+  });
+
+  async function quoted(list = [O1, O2], threshold = 2) {
+    const got = await state().quote(list, threshold);
+    if (!got.ok) throw new Error(got.message);
+    return got.quote;
+  }
+  const kept = () => getStorage().get<Array<{ txid: string }>>('safeNew');
+
+  it('prices it from the chain before anything is sent', async () => {
+    const quote = await quoted();
+    expect(quote).toMatchObject({ chainKey: 'base', account: O1, owners: [O1, O2], threshold: 2 });
+    expect(quote.plan.quote.maxTotal).toBeGreaterThan(0n);
+    expect(quote.plan.shortfall).toBeNull();
+    expect(fake.broadcast).toEqual([]);
+  });
+
+  it.each([
+    ['no owner', [], 1, /Add at least one owner/],
+    ['a wrong address', ['0x12'], 1, /not an address/],
+    ['one owner twice', [O1, O1.toLowerCase()], 1, /twice/],
+    ['more signatures than owners', [O1], 2, /must sign/],
+  ])('prices nothing for %s', async (_what, list, threshold, words) => {
+    expect(await state().quote(list, threshold)).toEqual({ ok: false, message: expect.stringMatching(words) });
+  });
+
+  it('says when the fee cannot be paid, and does not send', async () => {
+    fake.balance = ETH;
+    const quote = await quoted();
+    const got = await state().make({ ...quote, plan: { ...quote.plan, shortfall: 'Not enough ETH.' } }, '');
+    expect(got).toEqual({ ok: false, message: 'Not enough ETH.' });
+    expect(fake.broadcast).toEqual([]);
+    expect((await kept()) ?? []).toEqual([]);
+  });
+
+  it('refuses to send once the account is another', async () => {
+    const quote = await quoted();
+    as(STRANGER_KEY);
+    expect(await state().make(quote, '')).toMatchObject({ ok: false });
+    expect(fake.broadcast).toEqual([]);
+  });
+
+  it('keeps what was asked and the transaction before the node answers, and finds it after the app was closed', async () => {
+    fake.silent = 'hang';
+    const quote = await quoted();
+    void state().make(quote, 'Family');
+    await vi.waitFor(async () => expect(await kept()).toHaveLength(1));
+    expect(await kept()).toMatchObject([{ chainKey: 'base', address: quote.address, owners: [O1, O2], threshold: 2, name: 'Family' }]);
+    expect((await kept())![0].txid).toMatch(/^0x[0-9a-f]{64}$/);
+    // Closed, and opened again once it is mined.
+    fake.silent = null;
+    fake.receipt = 'success';
+    await reopen();
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
+    expect(state().making[0]).toMatchObject({ address: quote.address, name: 'Family', network: 'Base' });
+    await vi.waitFor(() => expect(state().rows).toMatchObject([{ address: quote.address, name: 'Family', owner: true, threshold: 2 }]));
+  });
+
+  it('keeps the name and keeps it on the list when the service names it too', async () => {
+    fake.silent = 'hang';
+    const quote = await quoted([O2, O3], 2);
+    void state().make(quote, 'Family');
+    await vi.waitFor(async () => expect(await kept()).toHaveLength(1));
+    fake.silent = null;
+    fake.receipt = 'success';
+    fake.owned = [quote.address];
+    await reopen();
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
+    await vi.waitFor(() => expect(state().rows).toMatchObject([{ address: quote.address, name: 'Family', owner: false }]));
+    expect(state().rows).toHaveLength(1);
+  });
+
+  it('is pending until the chain has made it, and made only when read back as asked', async () => {
+    const got = await state().make(await quoted(), '');
+    expect(got).toEqual({ ok: true, note: null });
+    await vi.waitFor(() => expect(state().making).toMatchObject([{ kind: 'pending', late: false }]));
+    expect(state().rows).toEqual([]);
+    fake.receipt = 'success';
+    await vi.waitFor(() => expect(state().making[0].kind).toBe('made'), { timeout: 8_000 });
+    await vi.waitFor(() => expect(state().rows).toHaveLength(1));
+  });
+
+  it('says a different one was made, and does not list it', async () => {
+    fake.receipt = 'success';
+    fake.madeAs = { threshold: 1 };
+    await state().make(await quoted(), '');
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('wrong'));
+    expect(state().rows).toEqual([]);
+  });
+
+  it('says it was not made when the transaction failed', async () => {
+    fake.receipt = 'reverted';
+    await state().make(await quoted(), '');
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('failed'));
+    await reopen();
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('failed'));
+    await state().dismiss(state().making[0].txid);
+    expect(state().making).toEqual([]);
+    await reopen();
+    expect(state().making).toEqual([]);
+  });
+
+  it('goes on saying one was made after its owners change', async () => {
+    fake.receipt = 'success';
+    const quote = await quoted();
+    await state().make(quote, '');
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
+    fake.others[quote.address.toLowerCase()].threshold = 1;
+    await reopen();
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
+  });
+
+  it('does not put back one that was taken off the list after it was made', async () => {
+    fake.receipt = 'success';
+    await state().make(await quoted(), '');
+    await vi.waitFor(() => expect(state().rows).toHaveLength(1));
+    await state().remove(state().rows[0].address);
+    await reopen();
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
+    expect(state().rows).toEqual([]);
+  });
+
+  it('forgets one the node refused, and says why', async () => {
+    fake.refuse = 'insufficient funds for gas';
+    const got = await state().make(await quoted(), '');
+    expect(got).toEqual({ ok: false, message: expect.stringMatching(/rejected.*insufficient funds/) });
+    expect((await kept()) ?? []).toEqual([]);
+    expect(state().making).toEqual([]);
+  });
+
+  it('follows one whose sending got no answer, and says it may be on its way', async () => {
+    fake.silent = 'lost';
+    const got = await state().make(await quoted(), '');
+    expect(got).toEqual({ ok: true, note: expect.stringMatching(/may have been sent/) });
+    expect(await kept()).toHaveLength(1);
+  });
+
+  it('stops looking after five minutes, says so, and looks again on a refresh', async () => {
+    vi.useFakeTimers();
+    await state().make(await quoted(), '');
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: true }]);
+    fake.receipt = 'success';
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state().making[0].kind).toBe('pending');
+    await state().refresh();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state().making[0].kind).toBe('made');
+  });
+});

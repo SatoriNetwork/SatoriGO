@@ -1,10 +1,11 @@
-// A node that knows one 2 of 3 Safe on Base, and a stand-in for Safe's service, both behind one fetch. The keys are
-// made here; the proxy's code and the event topics are those read on a local fork (evm/safeChain.test.ts).
+// A node that knows a 2 of 3 Safe on Base (and others a test puts beside it, or makes), and a stand-in for Safe's
+// service, both behind one fetch. The keys are made here; the proxy's code and the event topics are those read on a local fork (evm/safeChain.test.ts).
 
 import { sha256 } from '@noble/hashes/sha256';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
-import { privateKeyToEvmKey } from '../services/chain/evm/keys';
+import { privateKeyToEvmKey, toChecksumAddress } from '../services/chain/evm/keys';
+import { decodeSignedTx } from '../services/chain/evm/tx';
 import { selector } from '../services/chain/evm/erc20';
 import { SAFE_NEW, ZERO_ADDRESS, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
 
@@ -27,6 +28,7 @@ const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c9
 const HANDLER_SLOT = '0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5';
 const SUCCESS = '0x442e715f626346e8c54381002da614f62bee8d27386535b2521ec8540898556e';
 const FAILURE = '0x23428b18acfb3ea64b08dc0c1d296ea9c09702c09083ca5272e64d115b687d23';
+const CREATION = `0x${bytesToHex(keccak_256(utf8ToBytes('ProxyCreation(address,address)')))}`;
 
 const word = (n: bigint | number) => BigInt(n).toString(16).padStart(64, '0');
 const addr = (a: string) => word(BigInt(a));
@@ -36,8 +38,24 @@ const quantity = (n: bigint | number) => `0x${BigInt(n).toString(16)}`;
 
 export type FakeReceipt = 'success' | 'failure' | 'beaten' | 'reverted' | 'silent';
 
+/** A Safe beside the one at SAFE: what differs from a 2 of 3 of the three owners. */
+export type OtherSafe = Partial<Pick<FakeSafe, 'code' | 'owners' | 'threshold' | 'modules' | 'guard' | 'handler' | 'singleton'>>;
+
 export interface FakeSafe {
   fetch: typeof fetch;
+  singleton: string;
+  /** By lower-case address. */
+  others: Record<string, OtherSafe>;
+  /** The Safes the service says an owner has, whoever asks. */
+  owned: string[];
+  /** The node answers nothing at all. */
+  nodeDown: boolean;
+  /** The node's words when it refuses a transaction, or null when it takes it. */
+  refuse: string | null;
+  /** A sent transaction gets no answer: 'lost' fails the request, 'hang' never ends. */
+  silent: 'lost' | 'hang' | null;
+  /** What differs in a new Safe from what was asked. */
+  madeAs: OtherSafe;
   code: string;
   owners: string[];
   threshold: number;
@@ -85,14 +103,42 @@ function rowOf(tx: SafeTx, hash: string, signatures: string[]) {
 export function fakeSafe(): FakeSafe {
   let lastHash = '';
   let sent: { txid: string; hash: string; how: FakeReceipt } | null = null;
+  let making: { txid: string; address: string; owners: string[]; threshold: number } | null = null;
+
+  const at = (address: string): (OtherSafe & { code: string }) | null => {
+    if (address.toLowerCase() === SAFE.toLowerCase()) return fake;
+    const other = fake.others[address.toLowerCase()];
+    return other ? { ...plain(), ...other } : null;
+  };
+  const plain = () => ({
+    code: PROXY_CODE,
+    owners: [O1, O2, O3],
+    threshold: 2,
+    modules: [] as string[],
+    guard: ZERO_ADDRESS,
+    handler: SAFE_NEW.fallbackHandler,
+    singleton: SAFE_NEW.singletonL2,
+  });
+  const madeAddress = (data: string) => toChecksumAddress(`0x${bytesToHex(keccak_256(utf8ToBytes(data))).slice(-40)}`);
+  /** The owners and threshold in a createProxyWithNonce call's set-up. */
+  const askedFor = (data: string) => {
+    const setup = data.slice(10 + 4 * 64 + 8);
+    const read = (i: number) => setup.slice(i * 64, (i + 1) * 64);
+    const start = Number(BigInt(`0x${read(0)}`) / 32n);
+    const count = Number(BigInt(`0x${read(start)}`));
+    const owners = Array.from({ length: count }, (_, i) => toChecksumAddress(`0x${read(start + 1 + i).slice(24)}`));
+    return { owners, threshold: Number(BigInt(`0x${read(1)}`)) };
+  };
 
   const call = (data: string, to: string): string => {
     const is = (signature: string) => data.startsWith(selector(signature));
+    const safe = at(to) ?? fake;
+    if (is('createProxyWithNonce(address,bytes,uint256)')) return `0x${addr(madeAddress(data))}`;
     if (is('VERSION()')) return text('1.5.0');
-    if (is('getOwners()')) return `0x${word(32)}${list(fake.owners)}`;
-    if (is('getThreshold()')) return `0x${word(fake.threshold)}`;
+    if (is('getOwners()')) return `0x${word(32)}${list(safe.owners!)}`;
+    if (is('getThreshold()')) return `0x${word(safe.threshold!)}`;
     if (is('nonce()')) return `0x${word(fake.nonce)}`;
-    if (is('getModulesPaginated(address,uint256)')) return `0x${word(64)}${word(1)}${list(fake.modules)}`;
+    if (is('getModulesPaginated(address,uint256)')) return `0x${word(64)}${word(1)}${list(safe.modules!)}`;
     if (is('approvedHashes(address,bytes32)')) {
       const owner = `0x${data.slice(34, 74)}`;
       return `0x${word(fake.approved.some((a) => a.toLowerCase() === owner) ? 1 : 0)}`;
@@ -106,7 +152,15 @@ export function fakeSafe(): FakeSafe {
     return `0x${word(1000)}`;
   };
 
-  const receipt = () => {
+  const receipt = (txid: string) => {
+    if (making && making.txid === txid) {
+      if (!fake.receipt) return null;
+      if (fake.receipt !== 'success') return { status: '0x0', logs: [], transactionHash: txid };
+      const { address, owners, threshold } = making;
+      fake.others[address.toLowerCase()] ??= { owners, threshold, ...fake.madeAs };
+      const log = { address: SAFE_NEW.factory, topics: [CREATION, `0x${addr(address)}`], data: '0x' };
+      return { status: '0x1', logs: [log], transactionHash: txid };
+    }
     if (!sent) return null;
     const log = (topic: string) => ({ address: SAFE, topics: [topic, sent!.hash], data: `0x${word(0)}` });
     const status = sent.how === 'beaten' || sent.how === 'reverted' ? '0x0' : '0x1';
@@ -119,12 +173,14 @@ export function fakeSafe(): FakeSafe {
       case 'eth_chainId':
         return '0x2105';
       case 'eth_getCode':
-        return String(params[0]).toLowerCase() === SAFE.toLowerCase() ? fake.code : '0x';
+        return at(String(params[0]))?.code ?? '0x';
       case 'eth_getStorageAt': {
         const slot = params[1] as string;
-        if (slot === GUARD_SLOT) return `0x${addr(fake.guard)}`;
-        if (slot === HANDLER_SLOT) return `0x${addr(fake.handler)}`;
-        return `0x${addr(SAFE_NEW.singletonL2)}`;
+        const safe = at(String(params[0]));
+        if (!safe) return `0x${word(0)}`;
+        if (slot === GUARD_SLOT) return `0x${addr(safe.guard!)}`;
+        if (slot === HANDLER_SLOT) return `0x${addr(safe.handler!)}`;
+        return `0x${addr(safe.singleton!)}`;
       }
       case 'eth_getBalance':
         return quantity(String(params[0]).toLowerCase() === SAFE.toLowerCase() ? fake.balance : 10n ** 17n);
@@ -148,14 +204,18 @@ export function fakeSafe(): FakeSafe {
       case 'eth_sendRawTransaction': {
         const txid = `0x${bytesToHex(keccak_256(hexToBytes(String(params[0]).slice(2))))}`;
         fake.broadcast.push(params[0] as string);
-        if (fake.receipt) {
+        const { tx } = decodeSignedTx(hexToBytes(String(params[0]).slice(2)));
+        if (tx.to.toLowerCase() === SAFE_NEW.factory.toLowerCase()) {
+          const data = `0x${bytesToHex(tx.data)}`;
+          making = { txid, address: madeAddress(data), ...askedFor(data) };
+        } else if (fake.receipt) {
           sent = { txid, hash: lastHash, how: fake.receipt };
           if (fake.receipt !== 'reverted') fake.nonce += 1n;
         }
         return txid;
       }
       case 'eth_getTransactionReceipt':
-        return receipt();
+        return receipt(String(params[0]));
       default:
         throw new Error(`unexpected ${method}`);
     }
@@ -165,6 +225,10 @@ export function fakeSafe(): FakeSafe {
     const method = init?.method ?? 'GET';
     fake.service.push({ method, url: url.pathname });
     if (fake.down) return new Response('{}', { status: fake.down });
+    if (method === 'GET' && url.pathname.includes('/owners/')) {
+      const results = fake.owned.map((address) => ({ address }));
+      return new Response(JSON.stringify({ count: results.length, next: null, results }), { status: 200 });
+    }
     if (method === 'GET') {
       return new Response(JSON.stringify({ count: fake.rows.length, next: null, results: fake.rows }), { status: 200 });
     }
@@ -206,6 +270,13 @@ export function fakeSafe(): FakeSafe {
     guard: ZERO_ADDRESS,
     handler: SAFE_NEW.fallbackHandler,
     approved: [],
+    singleton: SAFE_NEW.singletonL2,
+    others: {},
+    owned: [],
+    nodeDown: false,
+    refuse: null,
+    silent: null,
+    madeAs: {},
     balance: 10n ** 18n,
     tokenBalance: 5_000_000n,
     exec: true,
@@ -225,6 +296,17 @@ export function fakeSafe(): FakeSafe {
       if (url.host === 'api.safe.global') return service(url, init);
       type Req = { id: number; method: string; params?: unknown[] };
       const body = JSON.parse(String(init?.body)) as Req | Req[];
+      if (fake.nodeDown) throw new TypeError('fetch failed');
+      const sending = !Array.isArray(body) && body.method === 'eth_sendRawTransaction';
+      if (sending && fake.refuse) {
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: fake.refuse } }), { status: 200 });
+      }
+      if (sending && fake.silent) {
+        // The node has it all the same.
+        node(body.method, body.params ?? []);
+        if (fake.silent === 'hang') return new Promise<Response>(() => {});
+        throw new TypeError('fetch failed');
+      }
       const answer = (r: Req) => ({ jsonrpc: '2.0', id: r.id, result: node(r.method, r.params ?? []) });
       return new Response(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)), { status: 200 });
     }) as typeof fetch,
