@@ -1197,6 +1197,9 @@ export class LiveWalletService implements WalletEngine {
    *  a short array via the constructor to keep the suite fast. */
   private readonly broadcastPollDelaysMs: number[];
 
+  /** The last updateStore of this page, settled or not. */
+  private writes: Promise<unknown> = Promise.resolve();
+
   /** The UTXO account of the active entry (WalletEntry.account). */
   private activeAccount = 0;
 
@@ -1286,6 +1289,10 @@ export class LiveWalletService implements WalletEngine {
    *   - returning NO_WRITE abandons the write with the store untouched.
    *   - throwing abandons the write and propagates.
    *
+   * THIS PAGE'S WRITES GO ONE AT A TIME (`writes`). writeStore checks the
+   * revision and then writes, so a second write of ours in between would pass
+   * the same check and drop the first. A `mutate` must not call updateStore.
+   *
    * WHEN THE RETRIES RUN OUT it throws StoreWriteFailedError, and nothing was
    * written. That is a real answer, not an internal detail: it means another
    * page kept writing and this action did not happen, which is neither the
@@ -1296,7 +1303,15 @@ export class LiveWalletService implements WalletEngine {
    * this.saveStore(store)`, which writes the WHOLE object from a snapshot taken
    * before the slow part and so erases whatever another page did in that window.
    */
-  private async updateStore<T>(
+  private updateStore<T>(
+    mutate: (store: LiveWalletsStore) => T | typeof NO_WRITE | Promise<T | typeof NO_WRITE>,
+  ): Promise<T | typeof NO_WRITE> {
+    const turn = this.writes.then(() => this.writeInTurn(mutate));
+    this.writes = turn.catch(() => undefined);
+    return turn;
+  }
+
+  private async writeInTurn<T>(
     mutate: (store: LiveWalletsStore) => T | typeof NO_WRITE | Promise<T | typeof NO_WRITE>,
   ): Promise<T | typeof NO_WRITE> {
     for (let attempt = 1; ; attempt++) {
@@ -1326,7 +1341,7 @@ export class LiveWalletService implements WalletEngine {
    *
    * This is a compare-and-swap over a key-value store that has no CAS of its
    * own, so the comparison and the write are two calls, not one. What remains is
-   * the few microseconds between them, against the hundreds of milliseconds of
+   * another page writing between them, against the hundreds of milliseconds of
    * scrypt that the old shape left open; and every path that could lose a seed
    * in that sliver still refuses rather than guesses (the migration re-checks the
    * v1 record it decrypted, changeAppPassword re-checks the record it derived
