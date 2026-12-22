@@ -102,6 +102,15 @@ class ClipboardTimerTest {
     }
 
     @Test
+    fun theTimersOwnRunTakesItBackWhateverTheClockReads() {
+        clipboard.held = "twelve words"
+        timer.copied("twelve words", 30.0)
+        time += 29_000 // the phone's clock set back a second while the timer waited
+        queued.removeAt(0).second()
+        assertNull(clipboard.held)
+    }
+
+    @Test
     fun clearingNowBlanksItWhateverItHolds() {
         clipboard.held = "key"
         timer.copied("key", 30.0)

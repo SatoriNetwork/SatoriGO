@@ -23,18 +23,26 @@ class ClipboardTimer(
 
     private var copied: String? = null
     private var deadline = 0L
+    private var turn = 0
 
     /** The wallet has just put `text` on the clipboard; clear it after `seconds` (0: keep it). */
     fun copied(text: String, seconds: Double) {
         copied = if (seconds > 0) text else null
         if (seconds <= 0) return
         deadline = now() + (seconds * 1000).toLong()
-        schedule((seconds * 1000).toLong()) { runIfDue() }
+        val mine = ++turn
+        // Its delay is this run's proof that the time is up: a clock set back, or a millisecond
+        // behind, would say not yet, and nothing would ask again.
+        schedule((seconds * 1000).toLong()) { if (mine == turn) takeBack() }
     }
 
+    /** For a timer that was held back: takes the copy back if its time is up. */
     fun runIfDue() {
+        if (now() >= deadline) takeBack()
+    }
+
+    private fun takeBack() {
         val mine = copied ?: return
-        if (now() < deadline) return
         copied = null
         val held = clipboard.text()
         if (held == null || held == mine) clipboard.clear()
