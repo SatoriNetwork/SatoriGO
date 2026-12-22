@@ -1,6 +1,7 @@
 package com.satori.wallet.phonedata
 
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
@@ -24,9 +25,20 @@ class HttpPost : Post {
         headers.forEach(connection::setRequestProperty)
         connection.outputStream.use { it.write(body) }
         val status = connection.responseCode
-        // Read to the end, so the connection serves the next point.
-        (if (status >= 400) connection.errorStream else connection.inputStream)?.use { it.readBytes() }
+        // Read to the end, so the connection serves the next point. An answer longer than any
+        // neuron's server gives is dropped with its connection.
+        (if (status >= 400) connection.errorStream else connection.inputStream)?.use {
+            if (!drained(it)) connection.disconnect()
+        }
         return status
+    }
+
+    /** Reads [stream] to its end, keeping nothing; false if it is longer than a server's answer. */
+    private fun drained(stream: InputStream): Boolean {
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (total <= Tuning.MAX_ANSWER_BYTES) total += stream.read(buffer).also { if (it < 0) return true }
+        return false
     }
 }
 

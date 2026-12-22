@@ -3,6 +3,7 @@ package com.satori.wallet.phonedata
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
@@ -54,6 +55,33 @@ class HttpPostTest {
         answer("307 Temporary Redirect", "Location: http://elsewhere.invalid/owntracks")
         assertEquals(307, post())
         assertEquals(1, requests.size)
+    }
+
+    // A server that never stops answering would otherwise fill the app's memory.
+    @Test(timeout = 30_000)
+    fun anAnswerFarLongerThanAServersIsNotReadToItsEnd() {
+        val offered = 64 * 1024 * 1024
+        var written = 0
+        val answering = thread(isDaemon = true) {
+            server.accept().use { socket ->
+                val input = socket.getInputStream()
+                val head = StringBuilder()
+                while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
+                input.readNBytes(2) // the body: closing with it unread would reset the connection
+                val out = socket.getOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                runCatching {
+                    out.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".toByteArray())
+                    while (written < offered) {
+                        out.write(chunk)
+                        written += chunk.size
+                    }
+                }
+            }
+        }
+        assertEquals(200, post())
+        answering.join()
+        assertTrue("read all $written bytes", written < offered)
     }
 
     @Test

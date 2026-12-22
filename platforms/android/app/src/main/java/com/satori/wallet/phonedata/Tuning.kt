@@ -31,6 +31,9 @@ object Tuning {
     /** Connecting, and then waiting for the answer. */
     const val HTTP_TIMEOUT_MS = 15_000
 
+    /** As much of an answer to a post as is read. */
+    const val MAX_ANSWER_BYTES = 64 * 1024
+
     /** The CPU is kept awake at most this long for one post. */
     const val SEND_AWAKE_MS = 60_000L
 }
