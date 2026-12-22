@@ -1,0 +1,709 @@
+// One shared wallet (Safe) as its screen shows it, and what a person does with it: sign a payment, send one, take one
+// in as text. The chain says what the wallet is (evm/safeChain.ts); Safe's service and a pasted text only bring
+// payments and signatures (evm/safeService.ts, evm/safeShare.ts).
+//
+// Safe's service is asked when the screen opens and when the person asks again, never on a timer. What this phone
+// signed or took in is kept here until its number is used, so a service that is down loses nothing.
+//
+// Everything EVM is reached through loadEvmModules() (the build flag). The type-only imports are erased at compile time.
+
+import { create } from 'zustand';
+import { loadEvmModules } from '../services/chain/engine';
+import { evmCodeIsContract } from '../services/recipientRisk';
+import { getStorage } from '../services/storage';
+import type { SafeTx, SafeTxMeaning } from '../services/chain/evm/safe';
+import type { SafeState } from '../services/chain/evm/safeChain';
+import type { SafeWaiting } from '../services/chain/evm/safeService';
+import type { EvmRpcBatchResult } from '../services/chain/evm/rpc';
+import { evmProviderFor } from './evmBalances';
+import { planEvmCall, type EvmCallPlan } from './evmCall';
+import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmChains';
+import { broadcastEvmPlan } from './evmSend';
+import {
+  activeFamily,
+  followEvmBroadcast,
+  liveEvmNonces,
+  liveService,
+  useLiveStore,
+  walletEvmTokens,
+} from './liveStore';
+
+/** Between two looks for a sent payment's receipt, and how long they go on. */
+const FOLLOW_EVERY_MS = 3_000;
+const FOLLOW_FOR_MS = 5 * 60_000;
+
+export interface SafeRef {
+  chainKey: string;
+  address: string;
+}
+
+/** A token as this wallet knows it. A null symbol is a token it does not know: its address is shown, never a name. */
+export interface SafeToken {
+  address: string;
+  symbol: string | null;
+  /** Null when the token does not say. */
+  decimals: number | null;
+}
+
+export interface SafeHolding {
+  /** Null is the chain's coin. */
+  token: SafeToken | null;
+  amount: bigint;
+}
+
+export interface SafePayment {
+  hash: string;
+  tx: SafeTx;
+  meaning: SafeTxMeaning;
+  /** Signatures from anywhere, unproved: what sending and passing on start from. */
+  candidates: string[];
+  /** The owners the Safe would count now. */
+  signed: string[];
+  /** Signatures that are no owner's this phone could check. */
+  unread: number;
+  onService: boolean;
+  hashDiffers: boolean;
+  sentTxid?: string;
+  /** The line of text (or QR) that passes it on, with the signatures this phone checked. */
+  share: string;
+}
+
+export type SafeSentKind = 'pending' | 'done' | 'payment-failed' | 'reverted' | 'number-used' | 'unclear';
+
+/** A payment sent from here, and how the chain says it went. */
+export interface SafeSent {
+  hash: string;
+  tx: SafeTx;
+  meaning: SafeTxMeaning;
+  txid: string;
+  explorerUrl: string;
+  kind: SafeSentKind;
+  /** Still pending after FOLLOW_FOR_MS. */
+  late: boolean;
+}
+
+/** What a confirm step was drawn from. Signing and sending refuse when the Safe or the account is no longer this. */
+export interface SafeDraft {
+  tx: SafeTx;
+  hash: string;
+  account: string;
+  seen: string;
+}
+
+export interface SafeSendQuote extends SafeDraft {
+  plan: EvmCallPlan;
+  /** The sender is an owner who has not signed: sending is their signature. */
+  signsToo: boolean;
+}
+
+export type SafeDone =
+  | {
+      ok: true;
+      hash: string;
+      /** Why Safe's service does not have it, when it does not. */
+      note: string | null;
+    }
+  | { ok: false; message: string; changed?: boolean };
+
+export type SafeQuoted = { ok: true; quote: SafeSendQuote } | { ok: false; message: string };
+
+interface SafeView {
+  ref: SafeRef | null;
+  chain: EvmChainInfo | null;
+  loading: boolean;
+  safe: SafeState | null;
+  /** Why the shared wallet could not be read. */
+  problem: string | null;
+  holdings: SafeHolding[];
+  /** False when a balance did not answer. */
+  holdingsComplete: boolean;
+  /** By lower-case address. */
+  tokens: Record<string, SafeToken>;
+  payments: SafePayment[];
+  /** Why the list from Safe's service is not here. */
+  serviceNote: string | null;
+  leftOut: number;
+  more: boolean;
+  sent: SafeSent[];
+}
+
+interface SafePaymentsState extends SafeView {
+  open(ref: SafeRef): Promise<void>;
+  /** A payment out of the Safe, numbered after those waiting. Null before the Safe is read. */
+  payment(token: string | null, to: string, amount: bigint): SafeTx | null;
+  /** The transaction that only uses up number `nonce`. */
+  rejection(nonce: bigint): SafeTx | null;
+  /** What a confirm step for `tx` holds. Null with no Safe read or no account to sign. */
+  draft(tx: SafeTx): SafeDraft | null;
+  refresh(): Promise<void>;
+  close(): void;
+  take(text: string): Promise<SafeDone>;
+  sign(draft: SafeDraft): Promise<SafeDone>;
+  putOnList(hash: string): Promise<SafeDone>;
+  quoteSend(hash: string): Promise<SafeQuoted>;
+  send(quote: SafeSendQuote): Promise<SafeDone>;
+  isContract(address: string): Promise<boolean>;
+}
+
+const EMPTY: SafeView = {
+  ref: null,
+  chain: null,
+  loading: false,
+  safe: null,
+  problem: null,
+  holdings: [],
+  holdingsComplete: true,
+  tokens: {},
+  payments: [],
+  serviceNote: null,
+  leftOut: 0,
+  more: false,
+  sent: [],
+};
+
+// ---------------------------------------------------------------------------
+// What the screen builds a confirm step from
+// ---------------------------------------------------------------------------
+
+/** The account that would sign and send: the open EVM account, or null. */
+export function safeSigner(): string | null {
+  return activeFamily() === 'evm' ? useLiveStore.getState().address || null : null;
+}
+
+export const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export const isSafeOwner = (safe: SafeState | null, address: string | null): boolean =>
+  !!safe && !!address && safe.owners.some((o) => sameAddress(o, address));
+
+/** Everything about a Safe that a signer relies on, as one string. */
+function seenOf(safe: SafeState): string {
+  return JSON.stringify([
+    safe.version,
+    safe.singleton,
+    [...safe.owners].sort(),
+    safe.threshold,
+    safe.nonce.toString(),
+    [...safe.modules].sort(),
+    safe.guard,
+    safe.foreignHandler,
+  ]);
+}
+
+/** The number a new payment gets: after every waiting one an owner has signed, so it takes nobody's place. */
+export function nextSafeNonce(safe: SafeState, payments: readonly SafePayment[]): bigint {
+  return payments.reduce((n, p) => (p.signed.length && p.tx.nonce >= n ? p.tx.nonce + 1n : n), safe.nonce);
+}
+
+// ---------------------------------------------------------------------------
+// What this phone keeps
+// ---------------------------------------------------------------------------
+
+interface Kept {
+  /** The payment and its signatures as evm/safeShare.ts writes them: read back through the same strict reader. */
+  share: string;
+  sentTxid?: string;
+}
+
+interface KeptPayment {
+  tx: SafeTx;
+  hash: string;
+  signatures: string[];
+  sentTxid?: string;
+}
+
+const keptKey = (ref: SafeRef) => `safePayments:${ref.chainKey}:${ref.address.toLowerCase()}`;
+
+type Evm = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
+
+async function readKept(evm: Evm, ref: SafeRef): Promise<KeptPayment[]> {
+  const rows = await getStorage().get<Kept[]>(keptKey(ref));
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row) => {
+    const read = typeof row?.share === 'string' ? evm.readSafeShare(row.share, { chainKey: ref.chainKey, safe: ref.address }) : null;
+    if (!read?.ok) return [];
+    const sentTxid = typeof row.sentTxid === 'string' ? row.sentTxid : undefined;
+    return [{ tx: read.tx, hash: read.hash, signatures: read.signatures, sentTxid }];
+  });
+}
+
+// One write after another: each reads what the one before wrote.
+let writing: Promise<unknown> = Promise.resolve();
+
+function changeKept(evm: Evm, ref: SafeRef, change: (kept: KeptPayment[]) => KeptPayment[]): Promise<KeptPayment[]> {
+  const done = writing.then(async () => {
+    const next = change(await readKept(evm, ref));
+    const rows: Kept[] = next.map((p) => ({
+      share: evm.writeSafeShare(ref.chainKey, ref.address, p.tx, p.signatures),
+      sentTxid: p.sentTxid,
+    }));
+    if (rows.length) await getStorage().set(keptKey(ref), rows);
+    else await getStorage().remove(keptKey(ref));
+    return next;
+  });
+  writing = done.catch(() => undefined);
+  return done;
+}
+
+/** `kept` with these signatures on the payment `hash`, added if it is not there. */
+function withSignatures(kept: KeptPayment[], tx: SafeTx, hash: string, signatures: readonly string[]): KeptPayment[] {
+  const at = kept.findIndex((p) => p.hash === hash);
+  const before = at < 0 ? [] : kept[at].signatures;
+  const all = [...new Set([...before, ...signatures].map((s) => s.toLowerCase()))];
+  const row = { ...(at < 0 ? { tx, hash } : kept[at]), signatures: all };
+  return at < 0 ? [...kept, row] : kept.map((p, i) => (i === at ? row : p));
+}
+
+// ---------------------------------------------------------------------------
+// The store
+// ---------------------------------------------------------------------------
+
+/** The engine, once loaded, for what is built at a tap. */
+let loaded: Evm | null = null;
+
+/** Bumped by open() and close(): an answer for a screen that has gone changes nothing. */
+let turn = 0;
+/** The service's list as last read, so what is taken in or signed can be shown without asking it again. */
+let listed: SafeWaiting[] = [];
+const following = new Set<string>();
+
+async function engine(ref: SafeRef) {
+  const evm = await loadEvmModules();
+  const provider = await evmProviderFor(ref.chainKey);
+  if (!evm || !provider || provider.chain.key !== ref.chainKey) throw new Error('This build of Satori GO cannot reach that network.');
+  loaded = evm;
+  return { evm, provider, rpc: provider.rpc };
+}
+
+const NOT_SAFE = {
+  'no-contract': 'There is no shared wallet at this address on this network.',
+  'not-a-safe': 'What is at this address is not a shared wallet this app knows.',
+};
+const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
+const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
+const CHANGED = 'Something changed since this was drawn. Check it again.';
+
+export const useSafePayments = create<SafePaymentsState>((set, get) => {
+  /** The waiting payments: the service's and this phone's, each once, without those whose number is used. */
+  async function gather(evm: Evm, ref: SafeRef, safe: SafeState, mine: number) {
+    const { rpc } = await engine(ref);
+    const kept = await changeKept(evm, ref, (rows) => rows.filter((p) => p.tx.nonce >= safe.nonce));
+    // A number this screen has seen used stays used, though a node that lags may not say so yet.
+    const free = get().sent.reduce((n, s) => ((s.kind === 'done' || s.kind === 'payment-failed') && s.tx.nonce >= n ? s.tx.nonce + 1n : n), safe.nonce);
+    const all = new Map<string, Omit<SafePayment, 'signed' | 'unread' | 'meaning' | 'share'>>();
+    for (const w of listed) {
+      if (w.tx.nonce < free) continue;
+      all.set(w.hash, { hash: w.hash, tx: w.tx, candidates: w.signatures, onService: true, hashDiffers: w.hashDiffers });
+    }
+    for (const k of kept) {
+      if (k.tx.nonce < free) continue;
+      const theirs = all.get(k.hash);
+      all.set(k.hash, {
+        hash: k.hash,
+        tx: k.tx,
+        candidates: [...new Set([...(theirs?.candidates ?? []), ...k.signatures])],
+        onService: !!theirs,
+        hashDiffers: !!theirs?.hashDiffers,
+        sentTxid: k.sentTxid,
+      });
+    }
+    const payments: SafePayment[] = [];
+    for (const p of all.values()) {
+      const signed = (await evm.safeSignatures(rpc, safe, p.tx, p.candidates)).map((s) => s.owner);
+      const unread = p.candidates.filter((c) => {
+        const by = evm.recoverSafeSigner(p.hash, c);
+        if (by && safe.owners.some((o) => sameAddress(o, by))) return false;
+        // An approval written as a signature, counted when the chain has it.
+        return !(c.endsWith('01') && signed.some((o) => sameAddress(o, `0x${c.slice(26, 66)}`)));
+      }).length;
+      const proved = evm.verifiedSignatures(p.hash, p.candidates, safe.owners).map((s) => s.signature);
+      const share = evm.writeSafeShare(ref.chainKey, safe.address, p.tx, proved);
+      payments.push({ ...p, signed, unread, share, meaning: evm.describeSafeTx(safe.address, p.tx) });
+    }
+    const cancels = (p: SafePayment) => Number(p.meaning.kind === 'cancel');
+    payments.sort((a, b) => (a.tx.nonce === b.tx.nonce ? cancels(a) - cancels(b) : a.tx.nonce < b.tx.nonce ? -1 : 1));
+    if (turn === mine) set({ payments });
+    return payments;
+  }
+
+  /** What the Safe holds: its coin, the tokens this wallet lists, and those a waiting payment names. */
+  async function holdings(ref: SafeRef, safe: SafeState, chain: EvmChainInfo, mine: number) {
+    const { evm, rpc } = await engine(ref);
+    const walletId = useLiveStore.getState().activeWalletId;
+    const listedTokens = walletId ? await walletEvmTokens(walletId, ref.chainKey) : [];
+    const tokens: Record<string, SafeToken> = {};
+    for (const t of [...chain.defaultTokens, ...listedTokens]) {
+      tokens[t.address.toLowerCase()] ??= { address: t.address, symbol: t.symbol ?? null, decimals: t.decimals ?? null };
+    }
+    for (const p of get().payments) {
+      const named = p.meaning.kind === 'token' || (p.meaning.kind === 'unsupported' && p.meaning.why === 'approve') ? p.meaning.token : null;
+      if (named) tokens[named.toLowerCase()] ??= { address: named, symbol: null, decimals: null };
+    }
+    const list = Object.values(tokens);
+    const calls = [
+      { method: 'eth_getBalance', params: [safe.address, 'latest'] as unknown[] },
+      ...list.map((t) => ({ method: 'eth_call', params: [{ to: t.address, data: evm.encodeBalanceOf(safe.address) }, 'latest'] })),
+      ...list.filter((t) => t.decimals === null).map((t) => ({ method: 'eth_call', params: [{ to: t.address, data: evm.encodeDecimals() }, 'latest'] })),
+    ];
+    const answers: EvmRpcBatchResult[] = [];
+    for (let i = 0; i < calls.length; i += 10) answers.push(...(await rpc.batch(calls.slice(i, i + 10))));
+    const read = <T,>(i: number, decode: (result: string) => T): T | null => {
+      const a = answers[i];
+      try {
+        return a?.ok ? decode(a.result as string) : null;
+      } catch {
+        return null;
+      }
+    };
+    let next = 1 + list.length;
+    for (const t of list) if (t.decimals === null) t.decimals = read(next++, evm.decodeUint8);
+    const coin = read(0, (r) => BigInt(r));
+    let complete = coin !== null;
+    const held: SafeHolding[] = coin === null ? [] : [{ token: null, amount: coin }];
+    list.forEach((token, i) => {
+      const amount = read(i + 1, evm.decodeUint256);
+      if (amount === null) complete = false;
+      else if (amount > 0n) held.push({ token, amount });
+    });
+    if (turn === mine) set({ tokens, holdings: held, holdingsComplete: complete });
+  }
+
+  /** The Safe read again from the chain and everything that rests on it; null when it could not be read. */
+  async function fromChain(ref: SafeRef, mine: number): Promise<SafeState | null> {
+    try {
+      const { evm, rpc } = await engine(ref);
+      const read = await evm.readSafe(rpc, ref.address);
+      if (turn !== mine) return null;
+      if (typeof read === 'string') {
+        set({ safe: null, problem: NOT_SAFE[read] });
+        return null;
+      }
+      set({ safe: read, problem: null });
+      const before = await readKept(evm, ref);
+      await gather(evm, ref, read, mine);
+      await holdings(ref, read, get().chain!, mine);
+      // What was sent from here is followed, across a restart too, until the chain has said how it went.
+      for (const p of before) if (p.sentTxid) follow(ref, p.hash, p.tx, p.sentTxid, mine);
+      return read;
+    } catch {
+      if (turn === mine) set({ problem: UNREAD });
+      return null;
+    }
+  }
+
+  function follow(ref: SafeRef, hash: string, tx: SafeTx, txid: string, mine: number) {
+    if (following.has(txid)) return;
+    following.add(txid);
+    const started = Date.now();
+    const look = async () => {
+      if (turn !== mine) return;
+      const chain = get().chain!;
+      let kind: SafeSentKind = 'pending';
+      try {
+        const { evm, rpc } = await engine(ref);
+        const outcome = await evm.safeExecOutcome(rpc, txid, ref.address, tx);
+        kind = outcome.kind === 'reverted' && outcome.numberUsed ? 'number-used' : outcome.kind;
+      } catch {
+        // An unreachable node is no reason to stop looking.
+      }
+      if (turn !== mine) return;
+      const late = kind === 'pending' && Date.now() - started >= FOLLOW_FOR_MS;
+      const evm = await loadEvmModules();
+      const row: SafeSent = {
+        hash,
+        tx,
+        meaning: evm!.describeSafeTx(ref.address, tx),
+        txid,
+        explorerUrl: evmExplorerTxUrl(chain, txid),
+        kind,
+        late,
+      };
+      set((s) => ({ sent: [...s.sent.filter((x) => x.txid !== txid), row] }));
+      if (kind === 'pending') {
+        if (!late) setTimeout(() => void look(), FOLLOW_EVERY_MS);
+        return;
+      }
+      // The sending is over, however it went: it may be sent again only if its number is still free.
+      await changeKept(evm!, ref, (rows) => rows.map((p) => (p.sentTxid === txid ? { ...p, sentTxid: undefined } : p)));
+      await fromChain(ref, mine);
+    };
+    void look();
+  }
+
+  async function load(ref: SafeRef, mine: number) {
+    set({ loading: true });
+    const chain = get().chain ?? (await loadEvmChainInfos()).find((c) => c.key === ref.chainKey) ?? null;
+    if (turn !== mine) return;
+    if (!chain) {
+      set({ loading: false, problem: 'Shared wallets are not on this network.' });
+      return;
+    }
+    set({ chain });
+    const evm = await loadEvmModules();
+    const answer = evm ? await evm.waitingOnSafe(ref.chainKey, ref.address) : null;
+    if (turn !== mine) return;
+    if (answer?.ok) {
+      listed = answer.waiting;
+      set({ serviceNote: null, leftOut: answer.leftOut, more: answer.more });
+    } else {
+      set({ serviceNote: answer?.message ?? null });
+    }
+    await fromChain(ref, mine);
+    if (turn === mine) set({ loading: false });
+  }
+
+  /** The Safe as the chain has it now, held to what a step was drawn from. */
+  async function asDrawn(ref: SafeRef, draft: SafeDraft, mine: number): Promise<{ safe: SafeState } | SafeDone & { ok: false }> {
+    const account = safeSigner();
+    if (!account) return { ok: false, message: NO_ACCOUNT };
+    if (!sameAddress(account, draft.account)) return { ok: false, message: CHANGED, changed: true };
+    const { evm, rpc } = await engine(ref);
+    const safe = await evm.readSafe(rpc, ref.address);
+    if (typeof safe === 'string') return { ok: false, message: NOT_SAFE[safe] };
+    if (seenOf(safe) !== draft.seen || evm.safeTxHash(rpc.chain.chainId, safe.address, draft.tx) !== draft.hash) {
+      await fromChain(ref, mine);
+      return { ok: false, message: CHANGED, changed: true };
+    }
+    return { safe };
+  }
+
+  const failed = (err: unknown): { ok: false; message: string } => ({
+    ok: false,
+    message: err instanceof Error && err.message ? err.message : String(err),
+  });
+
+  /** Put a signed payment on Safe's list. Null when it is there, or why not. */
+  async function post(evm: Evm, ref: SafeRef, tx: SafeTx, signatures: readonly string[], onService: boolean): Promise<string | null> {
+    const add = async (from: number) => {
+      for (const signature of signatures.slice(from)) {
+        const got = await evm.addSafeSignature(ref.chainKey, ref.address, tx, signature);
+        if (!got.ok && got.why !== 'already') return got;
+      }
+      return null;
+    };
+    const propose = async () => {
+      const got = await evm.proposeSafeTx(ref.chainKey, ref.address, tx, signatures[0]);
+      if (got.ok) return add(1);
+      return got.why === 'already' ? add(0) : got;
+    };
+    let problem = onService ? await add(0) : await propose();
+    if (problem?.why === 'missing') problem = await propose();
+    return problem?.message ?? null;
+  }
+
+  /** After posting: the service's list once more, so the payment shows as on it. */
+  async function relist(evm: Evm, ref: SafeRef, mine: number) {
+    const answer = await evm.waitingOnSafe(ref.chainKey, ref.address);
+    if (turn !== mine || !answer.ok) return;
+    listed = answer.waiting;
+    set({ serviceNote: null, leftOut: answer.leftOut, more: answer.more });
+  }
+
+  return {
+    ...EMPTY,
+
+    payment(token, to, amount) {
+      const { safe, payments } = get();
+      if (!safe || !loaded) return null;
+      const nonce = nextSafeNonce(safe, payments);
+      return token ? loaded.safeTokenPayment(token, to, amount, nonce) : loaded.safePayment(to, amount, nonce);
+    },
+
+    rejection(nonce) {
+      const { safe } = get();
+      return safe && loaded ? loaded.safeRejection(safe.address, nonce) : null;
+    },
+
+    draft(tx) {
+      const { safe, chain } = get();
+      const account = safeSigner();
+      if (!safe || !chain || !loaded || !account) return null;
+      return { tx, hash: loaded.safeTxHash(chain.chainId, safe.address, tx), account, seen: seenOf(safe) };
+    },
+
+    async open(ref) {
+      const mine = ++turn;
+      listed = [];
+      following.clear();
+      set({ ...EMPTY, ref });
+      await load(ref, mine);
+    },
+
+    async refresh() {
+      const { ref, loading } = get();
+      if (ref && !loading) await load(ref, turn);
+    },
+
+    close() {
+      turn++;
+      listed = [];
+      following.clear();
+      set(EMPTY);
+    },
+
+    async take(text) {
+      const { ref, safe } = get();
+      if (!ref || !safe) return { ok: false, message: 'Wait for the shared wallet to be read first.' };
+      try {
+        const { evm } = await engine(ref);
+        const read = evm.readSafeShare(text.trim(), { chainKey: ref.chainKey, safe: ref.address });
+        if (!read.ok) return { ok: false, message: read.message };
+        if (read.tx.nonce < safe.nonce) {
+          return { ok: false, message: `Payment number ${read.tx.nonce} is already used, so this one can no longer happen.` };
+        }
+        await changeKept(evm, ref, (rows) => withSignatures(rows, read.tx, read.hash, read.signatures));
+        await gather(evm, ref, safe, turn);
+        await holdings(ref, safe, get().chain!, turn);
+        return { ok: true, hash: read.hash, note: null };
+      } catch (err) {
+        return failed(err);
+      }
+    },
+
+    async sign(draft) {
+      const { ref } = get();
+      if (!ref) return { ok: false, message: CHANGED };
+      const mine = turn;
+      try {
+        const drawn = await asDrawn(ref, draft, mine);
+        if (!('safe' in drawn)) return drawn;
+        const { safe } = drawn;
+        const { evm, rpc } = await engine(ref);
+        if (!safe.version) return { ok: false, message: 'This app does not sign for this kind of shared wallet.' };
+        if (!isSafeOwner(safe, draft.account)) return { ok: false, message: 'This account is not an owner.' };
+        if (evm.describeSafeTx(safe.address, draft.tx).kind === 'unsupported') return { ok: false, message: 'This cannot be signed here.' };
+        if (draft.tx.nonce < safe.nonce) return { ok: false, message: CHANGED, changed: true };
+        const signed = liveService().signTypedDataEvm(evm.safeTxTypedData(rpc.chain.chainId, safe.address, draft.tx));
+        const by = evm.recoverSafeSigner(draft.hash, signed.signature);
+        if (!by || !sameAddress(by, draft.account)) return { ok: false, message: CHANGED, changed: true };
+        // Kept first: whatever the service does, this signature is not lost.
+        const kept = await changeKept(evm, ref, (rows) => withSignatures(rows, draft.tx, draft.hash, [signed.signature]));
+        const onService = get().payments.some((p) => p.hash === draft.hash && p.onService);
+        const signatures = onService ? [signed.signature] : kept.find((p) => p.hash === draft.hash)!.signatures;
+        // The one just made goes first: it is an owner's, which the service asks of whoever proposes.
+        const note = await post(evm, ref, draft.tx, [...new Set([signed.signature.toLowerCase(), ...signatures])], onService);
+        if (note === null) await relist(evm, ref, mine);
+        await gather(evm, ref, safe, mine);
+        return { ok: true, hash: draft.hash, note };
+      } catch (err) {
+        return failed(err);
+      }
+    },
+
+    async putOnList(hash) {
+      const { ref, safe, payments } = get();
+      const payment = payments.find((p) => p.hash === hash);
+      if (!ref || !safe || !payment) return { ok: false, message: CHANGED };
+      try {
+        const { evm } = await engine(ref);
+        const signatures = evm.verifiedSignatures(hash, payment.candidates, safe.owners).map((s) => s.signature);
+        if (!signatures.length) return { ok: false, message: 'No owner has signed it yet.' };
+        const note = await post(evm, ref, payment.tx, signatures, payment.onService);
+        if (note !== null) return { ok: false, message: note };
+        await relist(evm, ref, turn);
+        await gather(evm, ref, safe, turn);
+        return { ok: true, hash, note: null };
+      } catch (err) {
+        return failed(err);
+      }
+    },
+
+    async quoteSend(hash) {
+      const { ref, chain, payments } = get();
+      const payment = payments.find((p) => p.hash === hash);
+      const account = safeSigner();
+      if (!ref || !chain || !payment) return { ok: false, message: CHANGED };
+      if (!account) return { ok: false, message: NO_ACCOUNT };
+      try {
+        const { evm, rpc, provider } = await engine(ref);
+        const ready = await evm.prepareSafeExec(rpc, ref.address, payment.tx, payment.candidates, account);
+        if ('why' in ready) return { ok: false, message: whyNotSent(ready, payment.tx) };
+        const balance = BigInt(await rpc.call<string>('eth_getBalance', [account, 'latest']));
+        const plan = await planEvmCall({
+          provider,
+          chain,
+          from: account,
+          nativeBalanceBase: balance,
+          input: { to: ready.to, data: ready.data, value: ready.value, description: 'Send a shared wallet payment' },
+        });
+        const refused = await evm.trySafeExec(rpc, account, ready, plan.unsigned.gasLimit);
+        if (refused) return { ok: false, message: refusalWords(refused) };
+        const signsToo = isSafeOwner(ready.safe, account) && !payment.signed.some((o) => sameAddress(o, account));
+        return { ok: true, quote: { tx: payment.tx, hash, account, seen: seenOf(ready.safe), plan, signsToo } };
+      } catch (err) {
+        return failed(err);
+      }
+    },
+
+    async send(quote) {
+      const { ref, chain, payments } = get();
+      const payment = payments.find((p) => p.hash === quote.hash);
+      if (!ref || !chain || !payment) return { ok: false, message: CHANGED, changed: true };
+      const mine = turn;
+      try {
+        const drawn = await asDrawn(ref, quote, mine);
+        if (!('safe' in drawn)) return drawn;
+        const { evm, rpc, provider } = await engine(ref);
+        if (quote.plan.capRefusal) return { ok: false, message: quote.plan.capRefusal };
+        const ready = await evm.prepareSafeExec(rpc, ref.address, quote.tx, payment.candidates, quote.account);
+        if ('why' in ready) return { ok: false, message: whyNotSent(ready, quote.tx) };
+        // The signatures that go may have changed (an owner signed meanwhile): the fee was quoted for these bytes.
+        if (evm.toHexData(ready.data) !== evm.toHexData(quote.plan.data)) return { ok: false, message: CHANGED, changed: true };
+        const refused = await evm.trySafeExec(rpc, quote.account, ready, quote.plan.unsigned.gasLimit);
+        if (refused) return { ok: false, message: refusalWords(refused) };
+        const { txid } = await broadcastEvmPlan({
+          provider,
+          plan: quote.plan,
+          nonces: liveEvmNonces(evm),
+          sign: (request) => liveService().signEvmTransaction(request),
+          // The person pressed Send on a priced and tried payment: that is the arming act.
+          allowBroadcast: true,
+        });
+        await changeKept(evm, ref, (rows) =>
+          withSignatures(rows, quote.tx, quote.hash, []).map((p) => (p.hash === quote.hash ? { ...p, sentTxid: txid } : p)),
+        );
+        await gather(evm, ref, drawn.safe, mine);
+        followEvmBroadcast(ref.chainKey, txid);
+        follow(ref, quote.hash, quote.tx, txid, mine);
+        return { ok: true, hash: quote.hash, note: null };
+      } catch (err) {
+        return failed(err);
+      }
+    },
+
+    async isContract(address) {
+      const { ref } = get();
+      if (!ref) return false;
+      try {
+        const { rpc } = await engine(ref);
+        return evmCodeIsContract(await rpc.call<string>('eth_getCode', [address, 'latest']));
+      } catch {
+        return false;
+      }
+    },
+  };
+});
+
+function whyNotSent(problem: { why: string; have?: number; need?: number }, tx: SafeTx): string {
+  switch (problem.why) {
+    case 'number-used':
+      return `Payment number ${tx.nonce} is already used, so this one can no longer happen.`;
+    case 'earlier-first':
+      return `The payment before number ${tx.nonce} has to be sent or rejected first.`;
+    case 'too-few':
+      return `${problem.have} of ${problem.need} owners have signed. More have to sign before it can be sent.`;
+    case 'not-enough':
+      return 'The shared wallet does not hold enough for this payment.';
+    case 'not-signable':
+      return 'This app does not send for this kind of shared wallet.';
+    case 'unsupported':
+      return 'This cannot be sent from here.';
+    default:
+      return UNREAD;
+  }
+}
+
+function refusalWords(refused: { why: string; code?: string | null }): string {
+  return refused.why === 'payment-fails'
+    ? 'The payment itself would fail, so nothing was sent.'
+    : `The shared wallet would not accept this, so nothing was sent${refused.code ? ` (${refused.code})` : ''}.`;
+}

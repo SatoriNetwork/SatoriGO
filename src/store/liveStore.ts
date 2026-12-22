@@ -883,6 +883,15 @@ const evmHistoryAskedAt = new Map<string, number>();
 const evmTrackedKey = (walletId: string, chainKey: string) => `evmTokens:${walletId}:${chainKey}`;
 const evmDiscoveredKey = (walletId: string, chainKey: string) => `evmDiscovered:${walletId}:${chainKey}`;
 
+/** The tokens a wallet lists on a chain besides the defaults: those the user added, and the found ones it vouches for. */
+export async function walletEvmTokens(walletId: string, chainKey: string): Promise<EvmTrackedToken[]> {
+  const [tracked, found] = await Promise.all([
+    readEvmTokens(evmTrackedKey(walletId, chainKey)),
+    readEvmTokens(evmDiscoveredKey(walletId, chainKey)),
+  ]);
+  return [...tracked, ...found.filter((t) => t.trusted === true)];
+}
+
 /** Read a persisted token list; malformed entries are dropped. */
 async function readEvmTokens(key: string): Promise<EvmTrackedToken[]> {
   try {
@@ -2850,6 +2859,10 @@ export function activeEvmChain(state: Pick<LiveState, 'evm'>): EvmChainInfo | nu
 /** One nonce tracker for the session (keyed by chain and account inside),
  *  created lazily through the flag-guarded modules on the first EVM send. */
 let evmNonces: EvmNonceTracker | null = null;
+/** That tracker, for a send made outside this store (a shared wallet's payment). */
+export function liveEvmNonces(evm: { EvmNonceTracker: new () => EvmNonceTracker }): EvmNonceTracker {
+  return (evmNonces ??= new evm.EvmNonceTracker());
+}
 
 /** eth_getCode answers, keyed `${chainKey}:${lowercased address}`. The send
  *  form asks on every recipient it sees, so without this a corrected typo
