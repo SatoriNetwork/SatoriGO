@@ -371,6 +371,25 @@ describe('liveStore.refresh - a refused address history is surfaced', () => {
     expect(s.olderHistory.canLoadOlder).toBeNull();
   });
 
+  it('keeps the warning when the next sync fails offline: that one proves nothing', async () => {
+    readyWallet();
+    hoisted.provider.getAddressHistory.mockResolvedValue([{ tx_hash: 't1', height: 100 }]);
+    hoisted.provider.classifyTxHash.mockRejectedValue(new Error('request timeout'));
+    await useLiveStore.getState().refresh();
+    await vi.waitFor(() => expect(useLiveStore.getState().historyIssue).not.toBeNull());
+    const { olderHistory, historyIssue } = useLiveStore.getState();
+
+    hoisted.provider.getAllAssetBalances.mockRejectedValue(new Error('network offline (fake)'));
+    hoisted.provider.getAddressHistory.mockRejectedValue(new Error('network offline (fake)'));
+    await useLiveStore.getState().refresh({ silent: true });
+    // The history read's own end: it writes olderHistory anew.
+    await vi.waitFor(() => expect(useLiveStore.getState().olderHistory).not.toBe(olderHistory));
+
+    const s = useLiveStore.getState();
+    expect(s.offline).toBe(true);
+    expect(s.historyIssue).toEqual(historyIssue);
+  });
+
   it('clears the warning once the address reads normally again', async () => {
     readyWallet();
     hoisted.provider.getAddressHistory.mockRejectedValue(

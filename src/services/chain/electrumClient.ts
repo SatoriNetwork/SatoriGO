@@ -306,7 +306,6 @@ export class WssElectrumClient implements ElectrumClient {
         return;
       }
       this.ws = ws;
-      let opened = false;
 
       const connectTimer = setTimeout(() => {
         if (settled) return;
@@ -343,8 +342,9 @@ export class WssElectrumClient implements ElectrumClient {
           reject(new Error('WebSocket closed during connect'));
           return;
         }
-        // The server closed a connection that was in use.
-        if (opened) this.onSocketClosed();
+        // The server closed a connection that was in use: a failed attempt's
+        // socket is torn down, handlers and all, before its close arrives.
+        this.onSocketClosed();
       };
 
       ws.onopen = () => {
@@ -355,7 +355,6 @@ export class WssElectrumClient implements ElectrumClient {
           .then(() => {
             if (settled) return;
             settled = true;
-            opened = true;
             clearTimeout(connectTimer);
             resolve();
           })

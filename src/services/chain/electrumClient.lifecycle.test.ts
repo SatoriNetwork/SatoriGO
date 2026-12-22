@@ -585,6 +585,53 @@ describe('requests out when the server closes the connection', () => {
     client.close();
   });
 
+  it("nor is an address's read that closed one alone", async () => {
+    const { client, ws } = await connected(TWO);
+    const history = () => end(client.request(ELECTRUM_METHODS.getHistory, ['sh']));
+    const first = history();
+    ws.drop();
+    await tick();
+    (await acceptNewest()).drop();
+    await first;
+    client.close();
+
+    const back = client.connect();
+    await tick();
+    const shared = await acceptNewest();
+    await back;
+    const again = history();
+    await tick();
+    const side = await acceptNewest();
+    expect(shared.asked()).toEqual([]);
+    expect(side.asked()).toEqual(['scripthash.get_history sh']);
+    client.close();
+    await again;
+  });
+
+  it('once it is answered alone nothing is held against it, after close() either', async () => {
+    const { client, ws } = await connected();
+    const first = end(tx(client, 'A'));
+    ws.drop();
+    await tick();
+    (await acceptNewest()).drop();
+    await first;
+    const second = tx(client, 'A');
+    await tick();
+    (await acceptNewest()).reply('raw A');
+    await expect(second).resolves.toBe('raw A');
+    client.close();
+
+    const back = client.connect();
+    await tick();
+    const shared = await acceptNewest();
+    await back;
+    const third = end(tx(client, 'A'));
+    await tick();
+    expect(shared.asked()).toEqual(['transaction.get A']);
+    client.close();
+    await third;
+  });
+
   it('what was only out with it is asked on the shared one again after close()', async () => {
     const { client, ws } = await connected();
     const first = [end(tx(client, 'A')), end(tx(client, 'B'))];
