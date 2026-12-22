@@ -117,18 +117,20 @@ const servers = (electrum: (a: WatchAccount) => ElectrumClient, extra: Partial<S
   ...extra,
 });
 
-/** A phone: keeps the state as strings, as the shell does. */
-function phone(watch: Watch, from: Servers) {
+/** A phone: keeps the state as strings, as the shell does, and beside it what
+ *  the open app wrote of each account it showed (`shown`), which no run changes. */
+function phone(watch: Watch, from: Servers, shown: Record<string, string> = {}) {
   const kept: Record<string, string> = {};
+  const read = (strings: Record<string, string>) => Object.fromEntries(Object.entries(strings).map(([k, v]) => [k, JSON.parse(v)]));
   return async (opts: { accountMs?: number } = {}) => {
     const told: Alert[] = [];
     const reported: string[] = [];
-    const state = Object.fromEntries(Object.entries(kept).map(([k, v]) => [k, JSON.parse(v)])) as CheckState;
+    const state = read(kept) as CheckState;
     await runCheck(watch, state, async (key, alerts, next) => {
       told.push(...alerts);
       reported.push(key);
       kept[key] = JSON.stringify(next);
-    }, { servers: from, ...opts });
+    }, { servers: from, shown: read(shown), ...opts });
     return { told, reported, titles: told.map((a) => a.title) };
   };
 }
@@ -315,6 +317,67 @@ describe('runCheck: Electrum chains', () => {
     s.add(makeTx([{ txid: funds.id, vout: 0 }], [{ to: PAYER, value: 3_00000000n }, { to: MAIN, value: 6_99000000n }]));
     coin(s, MAIN, 4_00000000n, 0, 2);
     expect((await run()).titles).toEqual(['Received 4 EVR']);
+  });
+});
+
+describe('runCheck: what the open app showed', () => {
+  const THIRD = addressOf(3);
+  const spending = account({ key: 'w2:mainnet', walletId: 'w2', walletName: 'Spending', addresses: [THIRD] });
+
+  it('tells nothing of money the open app showed, and still tells what came to a wallet it did not show', async () => {
+    const s = new Server();
+    const shown: Record<string, string> = {};
+    const run = phone(watchOf([account(), spending]), servers(() => s.client()), shown);
+    await run();
+    const looked = coin(s, MAIN, 2_00000000n, 0, 1);
+    coin(s, THIRD, 4_00000000n, 0, 2);
+    // Both are in what the app fetched; only the first wallet was on the screen.
+    shown['w1:mainnet'] = JSON.stringify({ txids: [looked.id] });
+    expect((await run()).told.map((a) => [a.walletId, a.title])).toEqual([['w2', 'Received 4 EVR']]);
+    for (const e of s.chain) e.height ||= 1001;
+    s.tip = 1001;
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('a run and the open app at the same moment: nothing is told twice and nothing is swallowed', async () => {
+    const s = new Server();
+    const shown: Record<string, string> = {};
+    const run = phone(watchOf([account()]), servers(() => s.client()), shown);
+    await run();
+    s.historyMs = 40;
+    const during = async (write: () => void) => {
+      const flying = run();
+      await new Promise((r) => setTimeout(r, 10));
+      write();
+      return flying;
+    };
+
+    // The run already has its input when the person looks: it tells the payment,
+    // and keeps its state after the app wrote what it showed.
+    const first = coin(s, MAIN, 1_00000000n, 0, 1);
+    const one = await during(() => (shown['w1:mainnet'] = JSON.stringify({ txids: [first.id] })));
+    expect(one.titles).toEqual(['Received 1 EVR']);
+    coin(s, SECOND, 2_00000000n, 0, 2);
+    expect((await run()).titles).toEqual(['Received 2 EVR']);
+
+    // The app shows a payment the run in flight was not given by its server.
+    const unseenByRun = makeTx([{ txid: 'ef'.repeat(32), vout: 0 }], [{ to: MAIN, value: 3_00000000n }], 3);
+    const two = await during(() => (shown['w1:mainnet'] = JSON.stringify({ txids: [first.id, unseenByRun.id] })));
+    expect(two.told).toEqual([]);
+    s.add(unseenByRun);
+    coin(s, SECOND, 4_00000000n, 0, 4);
+    expect((await run()).titles).toEqual(['Received 4 EVR']);
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('a shown that cannot be read stops no account from being read', async () => {
+    const s = new Server();
+    const shown: Record<string, string> = {};
+    const run = phone(watchOf([account()]), servers(() => s.client()), shown);
+    await run();
+    coin(s, MAIN, 2_00000000n, 0, 1);
+    shown['w1:mainnet'] = JSON.stringify({ txids: 7, block: 'x', balances: [{ asset: '', base: 'much' }] });
+    expect((await run()).titles).toEqual(['Received 2 EVR']);
   });
 });
 
@@ -590,6 +653,26 @@ describe('runCheck: the other chains', () => {
     free = 6_500000000n;
     number = 20;
     expect((await run()).titles).toEqual(['Received 1.5 TAO']);
+  });
+
+  it('Bittensor: a balance the open app showed is not told, and handed to later runs again it brings no told rise back', async () => {
+    let free = 5_000000000n;
+    let number = 10;
+    const address = '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
+    const watch = watchOf([account({ key: 't:tao', kind: 'tao', chain: 'tao:mainnet', addresses: [address] })]);
+    const shown: Record<string, string> = {};
+    const run = phone(watch, servers(() => none(), { tao: fakeTao(() => ({ head: number, free })) }), shown);
+    await run();
+    [free, number] = [6_500000000n, 20];
+    shown['t:tao'] = JSON.stringify({ block: 20, balances: [{ asset: '', base: '6500000000' }] });
+    expect((await run()).told).toEqual([]);
+    // Money the app did not show: told once, by its own amount.
+    [free, number] = [7_000000000n, 30];
+    expect((await run()).titles).toEqual(['Received 0.5 TAO']);
+    number = 40;
+    expect((await run()).told).toEqual([]);
+    [free, number] = [7_250000000n, 50];
+    expect((await run()).titles).toEqual(['Received 0.25 TAO']);
   });
 });
 

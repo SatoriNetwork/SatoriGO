@@ -188,7 +188,7 @@ function advancePayments(state: AccountState | undefined, reading: PaymentsReadi
   };
 }
 
-const fresh = (b: Balance, floor: number): AssetState => ({ bal: b.base.toString(), told: '0', waits: 0, floor });
+const fresh = (b: { base: bigint | string }, floor: number): AssetState => ({ bal: b.base.toString(), told: '0', waits: 0, floor });
 
 function advanceBalances(state: AccountState | undefined, reading: BalancesReading): { state: AccountState; news: News[] } {
   const { block, balances, patience } = reading;
@@ -251,18 +251,34 @@ export function advance(state: AccountState | undefined, reading: Reading): { st
   return reading.kind === 'payments' ? advancePayments(state, reading) : advanceBalances(state, reading);
 }
 
-/** What the open app has shown the person: it is noted and never told. With no
- *  state yet there is nothing to note, as the first look tells nothing. */
-export function markSeen(
-  state: AccountState | undefined,
-  shown: { txids?: string[]; balances?: Balance[]; block?: number },
-): AccountState | undefined {
-  if (!state) return undefined;
-  const txids = shown.txids ?? [];
-  if (state.kind === 'payments') return { ...state, seen: remember(state.seen, [...state.seen, ...txids.map(short)]) };
+/** What the open app has shown the person of one account, as the shell keeps it. */
+export interface Shown {
+  /** The payments that were on the screen. */
+  txids?: string[];
+  /** The balances that were on the screen, in base units, and the block they
+   *  were read at. */
+  block?: number;
+  balances?: { asset: string; base: string }[];
+}
+
+/** What the open app has shown the person: it is noted and never told. Every run
+ *  is handed the same one until the app writes another, so applied again, or
+ *  after a look newer than it, it changes nothing. What of it cannot be read is
+ *  left out. With no state yet there is nothing to note, as the first look tells
+ *  nothing. */
+export function markSeen(state: AccountState | undefined, shown: Shown | undefined): AccountState | undefined {
+  if (!state || !shown || typeof shown !== 'object') return state;
+  if (state.kind === 'payments') {
+    const txids = Array.isArray(shown.txids) ? shown.txids.filter((t) => typeof t === 'string') : [];
+    return { ...state, seen: remember(state.seen, [...state.seen, ...txids.map(short)]) };
+  }
+  // Balances older than the last look would bring back a rise told since; with
+  // no block they cannot be placed.
+  const { block, balances } = shown;
+  if (typeof block !== 'number' || !Number.isSafeInteger(block) || block < state.block || !Array.isArray(balances)) return state;
   const assets = { ...state.assets };
-  const block = shown.block ?? state.block;
-  for (const b of shown.balances ?? []) assets[b.asset] = fresh(b, shown.block ?? assets[b.asset]?.floor ?? state.floor);
-  const rows = txids.flatMap((id) => Object.keys(assets).map((asset) => rowKey({ id, asset })));
-  return { ...state, block: Math.max(state.block, block), assets, seen: remember(state.seen, [...state.seen, ...rows]) };
+  for (const b of balances) {
+    if (typeof b?.asset === 'string' && typeof b.base === 'string' && /^\d+$/.test(b.base)) assets[b.asset] = fresh(b, block);
+  }
+  return { ...state, block, assets };
 }

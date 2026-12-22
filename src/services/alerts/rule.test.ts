@@ -190,6 +190,16 @@ function runBal(...readings: BalancesReading[]) {
   });
 }
 
+/** Readings one after another from a state, giving what each told. */
+function runFrom(from: AccountState, ...readings: BalancesReading[]) {
+  let state = from;
+  return readings.map((r) => {
+    const out = advance(state, r);
+    state = kept(out.state);
+    return out.news;
+  });
+}
+
 describe('balances', () => {
   it('tells nothing on the first look', () => {
     expect(runBal(bal(100, 5n, [row(1, 5n, 99)]))[0]).toEqual([]);
@@ -300,8 +310,65 @@ describe('balances', () => {
 
   it('marks balances and payments the open app showed, without telling', () => {
     const state = advance(undefined, bal(100, 5n)).state;
-    const seen = markSeen(state, { block: 105, balances: bal(105, 50n).balances, txids: ['0x1'] })!;
+    const seen = markSeen(state, { block: 105, balances: [{ asset: '', base: '50' }] })!;
     expect(advance(seen, bal(106, 50n)).news).toEqual([]);
     expect(advance(seen, bal(106, 49n, [row(1, 45n, 104)])).news).toEqual([]);
+  });
+});
+
+describe('what the open app showed, handed to every run until the app writes another', () => {
+  const shownAt = (block: number, base: string) => ({ block, balances: [{ asset: '', base }] });
+
+  it('payments: applied twice, or again after a newer look, it changes nothing', () => {
+    const shown = { txids: [id(2)] };
+    const once = markSeen(advance(undefined, read(1000, [tx(1, 990)])).state, shown)!;
+    expect(markSeen(kept(once), shown)).toEqual(once);
+    const later = advance(once, read(1001, [tx(1, 990), tx(2, 1001), tx(3, 1001)]));
+    expect(refs(later.news)).toEqual([`${id(3)}:`]);
+    expect(markSeen(kept(later.state), shown)).toEqual(later.state);
+  });
+
+  it('balances: applied twice it changes nothing', () => {
+    const once = markSeen(advance(undefined, bal(100, 5n)).state, shownAt(105, '50'))!;
+    expect(markSeen(kept(once), shownAt(105, '50'))).toEqual(once);
+    expect(advance(once, bal(106, 50n)).news).toEqual([]);
+  });
+
+  it('balances: applied after a newer look it changes nothing, so a rise told since is not told again', () => {
+    const shown = shownAt(105, '50');
+    const seen = markSeen(advance(undefined, bal(100, 5n)).state, shown)!;
+    const rise = advance(advance(seen, bal(110, 50n)).state, bal(120, 80n, undefined, 0));
+    expect(rise.news.map((n) => n.base)).toEqual([30n]);
+    const again = markSeen(kept(rise.state), shown)!;
+    expect(again).toEqual(rise.state);
+    expect(advance(again, bal(130, 80n, undefined, 0)).news).toEqual([]);
+  });
+
+  it('balances: seen at the very block of the last look, a rise still waiting to be named is not told', () => {
+    const waiting = advance(advance(undefined, bal(100, 5n)).state, bal(105, 50n, []));
+    expect(waiting.news).toEqual([]);
+    const seen = markSeen(kept(waiting.state), shownAt(105, '50'))!;
+    expect(runFrom(seen, bal(106, 50n, []), bal(107, 50n, []), bal(108, 50n, []))).toEqual([[], [], []]);
+    // Not seen, it is told once the list has had its time.
+    expect(runFrom(waiting.state, bal(106, 50n, []), bal(107, 50n, [])).flat().map((n) => n.base)).toEqual([45n]);
+  });
+
+  it('balances with no block they were read at, or that are no numbers, are left out: in doubt it is told', () => {
+    const state = advance(undefined, bal(100, 5n)).state;
+    expect(markSeen(state, { balances: [{ asset: '', base: '50' }] })).toEqual(state);
+    const junkBases = ['fifty', '', '-50', '5e1'].map((base) => shownAt(105, base));
+    for (const junk of [...junkBases, null, 7, 'x', { txids: 'abc', balances: 7, block: 'high' }, { block: 105, balances: [null, 7, { asset: 3, base: '50' }] }]) {
+      expect(advance(markSeen(state, junk as never), bal(106, 50n, undefined, 0)).news.map((n) => n.base)).toEqual([45n]);
+    }
+    const paid = advance(undefined, read(1000, [])).state;
+    for (const junk of [null, 7, { txids: 'abc' }, { txids: [null, 7, {}] }]) {
+      expect(refs(advance(markSeen(paid, junk as never), read(1001, [tx(1, 0)])).news)).toEqual([`${id(1)}:`]);
+    }
+  });
+
+  it('with nothing kept of the account yet there is nothing to note', () => {
+    expect(markSeen(undefined, shownAt(105, '50'))).toBeUndefined();
+    const state = advance(undefined, bal(100, 5n)).state;
+    expect(markSeen(state, undefined)).toBe(state);
   });
 });

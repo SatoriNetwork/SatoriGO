@@ -24,7 +24,7 @@ import { readNeb } from './read/neb';
 import { readTao } from './read/tao';
 import type { Read, ReadContext } from './read/types';
 import { readZcash } from './read/zcash';
-import { advance, type AccountState } from './rule';
+import { advance, markSeen, type AccountState, type Shown } from './rule';
 import type { Watch, WatchAccount } from './watch';
 import { alertsFor, type Alert } from './words';
 
@@ -105,14 +105,15 @@ export async function runCheck(
   watch: Watch,
   state: CheckState,
   report: Report,
-  opts: { servers?: Servers; accountMs?: number; runMs?: number } = {},
+  opts: { shown?: Record<string, Shown>; servers?: Servers; accountMs?: number; runMs?: number } = {},
 ): Promise<void> {
   const servers = opts.servers ?? liveServers;
   const end = Date.now() + (opts.runMs ?? RUN_MS);
 
   /** Reads one account and reports it. False when its server gave no first answer. */
   const check = async (account: WatchAccount, budget: number): Promise<boolean> => {
-    const before = state[account.key];
+    // What the open app showed of the account is seen before anything is worked out.
+    const before = markSeen(state[account.key], opts.shown?.[account.key]);
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let answered = false;

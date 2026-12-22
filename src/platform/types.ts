@@ -182,6 +182,10 @@ export interface NativeAlerts {
   status(): Promise<AlertsStatus>;
   /** What the check is to look at, as JSON, and its accounts' keys. */
   watch(json: string, keys: string[]): Promise<void>;
+  /** The watch as the shell last kept it, or null. */
+  watching(): Promise<string | null>;
+  /** What the open app has shown the person of one account, as JSON. */
+  shown(key: string, json: string): Promise<void>;
   /** The wallet of a notice just tapped, told once. */
   opened(): Promise<string | null>;
 }
