@@ -8,7 +8,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
-import { buildTransferAssetScriptFromHash160 } from './assetScript';
+import { buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
 import { feePolicyFor, type ChainNetwork } from './chainParams';
 import { assertFeeSane, clampFeeRate } from './feePolicy';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
@@ -17,8 +17,12 @@ import {
   p2shAssetScript,
   p2shOutputScript,
   p2shScriptSig,
+  readP2shOutput,
   SIGNATURE_PLACEHOLDER,
   signedBytes,
+  signP2shInput,
+  txFromHex,
+  verifyP2shSignature,
   type P2shUtxo,
 } from './p2sh';
 import { DUST_THRESHOLD_SATS, serializeSignedTx, unsignedTx, type Tx, type TxOut } from './txBuilder';
@@ -332,4 +336,202 @@ export function proposeSpend(request: SpendRequest): ProposalRecord {
     rejectorPubkeys: [],
     participantPubkeys: [...group.pubkeys],
   };
+}
+
+/** A record's transaction, its input scripts emptied, and those bytes: what is
+ *  reviewed and what is signed. Throws `unreadable` for bytes that are not the
+ *  one way this transaction is written. */
+function readBody(hex: unknown): { tx: Tx; unsignedHex: string } {
+  let sent: Tx;
+  try {
+    sent = txFromHex(hex as string);
+    if (serializeSignedTx(sent).rawHex !== hex) throw new Error('unreadable');
+  } catch {
+    throw new Error('unreadable');
+  }
+  const tx = { ...sent, inputs: sent.inputs.map((input) => ({ ...input, scriptSig: EMPTY })) };
+  return { tx, unsignedHex: serializeSignedTx(tx).rawHex };
+}
+
+export interface ProposalOutput {
+  address: string;
+  /** Coin sats, or the asset's amount when `assetName` is set. */
+  valueSats: bigint;
+  assetName?: string;
+  /** Back to the group. */
+  change: boolean;
+}
+
+/** Where an output script pays and what of an asset it moves. Only the forms
+ *  read here can be signed: an address, or an address and an asset transfer,
+ *  every byte of it accounted for. */
+function readOutput(out: TxOut, group: Group, net: ChainNetwork): ProposalOutput {
+  const script = out.scriptPubKey;
+  const ordinary = script[0] === 0x76;
+  const lock = script.slice(0, ordinary ? 25 : 23);
+  const hash = lock.length >= 23 ? lock.slice(ordinary ? 3 : 2, ordinary ? 23 : 22) : EMPTY;
+  const expected = ordinary
+    ? hash.length === 20 && p2pkhScript(hash)
+    : hash.length === 20 && concatBytes(Uint8Array.of(0xa9, 0x14), hash, Uint8Array.of(0x87));
+  if (!expected || bytesToHex(expected) !== bytesToHex(lock)) throw new Error('unreadable');
+  const address = addressOf(ordinary ? net.pubKeyHash : net.scriptHash, hash);
+  const change = address === group.address;
+  if (script.length === lock.length) return { address, valueSats: out.valueSats, change };
+
+  let name: string;
+  let amount: bigint;
+  try {
+    const asset = decodeAssetScript(concatBytes(p2pkhScript(hash), script.slice(lock.length)));
+    if (asset?.transfer.kind !== 'transfer') throw new Error('unreadable');
+    ({ name, amount } = asset.transfer);
+    if (bytesToHex(assetScriptFor(lock, name, amount)) !== bytesToHex(script)) throw new Error('unreadable');
+  } catch {
+    throw new Error('unreadable');
+  }
+  if (out.valueSats !== 0n) throw new Error('unreadable');
+  return { address, valueSats: amount, assetName: name, change };
+}
+
+/** The signatures of `sources` that are a member's over that input, the first
+ *  good one of each member. Anything else is dropped. */
+function goodSignatures(tx: Tx, group: Group, sources: unknown[]): Record<string, string>[] {
+  return tx.inputs.map((_, i) => {
+    const good: Record<string, string> = {};
+    for (const source of sources) {
+      const given: unknown = Array.isArray(source) ? source[i] : null;
+      for (const [name, hex] of Object.entries(given ?? {})) {
+        const member = name.toLowerCase();
+        if (!group.pubkeys.includes(member) || good[member] || typeof hex !== 'string') continue;
+        if (!/^([0-9a-fA-F]{2})+$/.test(hex)) continue;
+        if (verifyP2shSignature(tx, i, group.script, hexToBytes(hex), hexToBytes(member))) {
+          good[member] = hex.toLowerCase();
+        }
+      }
+    }
+    return good;
+  });
+}
+
+export interface Review {
+  group: Group;
+  net: ChainNetwork;
+  /** The record to keep and pass on: the reviewed bytes, and only the
+   *  signatures that verify. */
+  record: ProposalRecord;
+  inputs: P2shUtxo[];
+  outputs: ProposalOutput[];
+  feeSats: bigint;
+  /** The members who have signed every input, in the keys' order. */
+  signers: string[];
+  enough: boolean;
+}
+
+function withSignatures(review: Omit<Review, 'signers' | 'enough'>, signatures: Record<string, string>[]): Review {
+  const signers = review.group.pubkeys.filter((key) => signatures.every((of) => of[key]));
+  return {
+    ...review,
+    record: { ...review.record, signatures },
+    signers,
+    enough: signers.length >= review.group.threshold,
+  };
+}
+
+/**
+ * Reads a proposed payment of `group`: all a person is shown comes from the
+ * transaction itself, and what each input holds from `previous`, the raw
+ * transactions it spends, by txid. Throws for anything that cannot be read or
+ * does not add up; nothing that throws can be signed.
+ */
+export function reviewProposal(
+  group: Group,
+  record: unknown,
+  previous: ReadonlyMap<string, string>,
+  net: ChainNetwork,
+): Review {
+  const chain = relayChain(net);
+  const given = (record ?? {}) as Partial<ProposalRecord>;
+  if (given.p2shAddress !== group.address || given.blockchain !== chain) throw new Error('wrong-group');
+  const { tx, unsignedHex } = readBody(given.partialTxHex);
+  if (given.id !== bodyId(unsignedHex)) throw new Error('id-mismatch');
+  // As proposeSpend and Magic build it. Magic signs with these whatever the
+  // bytes say, so its signature would be over another transaction.
+  if (tx.version !== 2 || tx.locktime !== 0 || tx.inputs.some((i) => i.sequence !== 0xffffffff)) {
+    throw new Error('unreadable');
+  }
+  if (!tx.inputs.length || !tx.outputs.length) throw new Error('unreadable');
+  if (new Set(tx.inputs.map((i) => `${i.txid}:${i.vout}`)).size !== tx.inputs.length) throw new Error('unreadable');
+
+  const inputs = tx.inputs.map((input) => {
+    const raw = previous.get(input.txid);
+    if (!raw) throw new Error('input-verify-failed');
+    return readP2shOutput(raw, input.txid, input.vout, group.script, net);
+  });
+  const outputs = tx.outputs.map((out) => readOutput(out, group, net));
+
+  // What goes in of each asset comes out; what is left of the coin is the fee.
+  const left = new Map<string | undefined, bigint>([[undefined, 0n]]);
+  for (const c of inputs) left.set(c.assetName, (left.get(c.assetName) ?? 0n) + c.valueSats);
+  for (const o of outputs) left.set(o.assetName, (left.get(o.assetName) ?? 0n) - o.valueSats);
+  const feeSats = left.get(undefined)!;
+  left.delete(undefined);
+  if (feeSats < 0n || [...left.values()].some((v) => v !== 0n)) throw new Error('unbalanced');
+  const policy = feePolicyFor(net);
+  assertFeeSane(feeSats, policy);
+  if (feeSats > BigInt(fullBytes(tx, group)) * policy.ceilingSatPerByte) throw new Error('fee-too-high');
+
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  return withSignatures(
+    {
+      group,
+      net,
+      record: {
+        id: given.id,
+        p2shAddress: group.address,
+        blockchain: chain,
+        partialTxHex: unsignedHex,
+        proposerPubkey: text(given.proposerPubkey),
+        description: typeof given.description === 'string' ? given.description : null,
+        signatures: [],
+        threshold: group.threshold,
+        createdAt: text(given.createdAt),
+        rejectorPubkeys: Array.isArray(given.rejectorPubkeys)
+          ? given.rejectorPubkeys.filter((k) => typeof k === 'string')
+          : [],
+        participantPubkeys: [...group.pubkeys],
+      },
+      inputs,
+      outputs,
+      feeSats,
+    },
+    goodSignatures(tx, group, [given.signatures]),
+  );
+}
+
+/** Another copy of the reviewed payment: the same bytes, or it throws. */
+function sameProposal(reviewed: Review, record: unknown): Partial<ProposalRecord> {
+  const given = (record ?? {}) as Partial<ProposalRecord>;
+  let unsignedHex: string | null = null;
+  try {
+    ({ unsignedHex } = readBody(given.partialTxHex));
+  } catch {
+    // Not a transaction: not the one reviewed either.
+  }
+  if (unsignedHex !== reviewed.record.partialTxHex) throw new Error('proposal-changed');
+  return given;
+}
+
+/**
+ * Signs what was reviewed. `fresh` is the record as it stands now: if its bytes
+ * are not the reviewed ones, nothing is signed (`proposal-changed`). Returns the
+ * review with this signature and those of `fresh`; its record is what to send.
+ */
+export function signProposal(reviewed: Review, fresh: unknown, privateKey: Uint8Array): Review {
+  const { signatures } = sameProposal(reviewed, fresh);
+  const { group } = reviewed;
+  const member = bytesToHex(secp256k1.getPublicKey(privateKey, true));
+  if (!group.pubkeys.includes(member)) throw new Error('not-a-member');
+  const tx = txFromHex(reviewed.record.partialTxHex);
+  const all = goodSignatures(tx, group, [reviewed.record.signatures, signatures]);
+  all.forEach((of, i) => (of[member] = bytesToHex(signP2shInput(tx, i, group.script, privateKey))));
+  return withSignatures(reviewed, all);
 }

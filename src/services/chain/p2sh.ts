@@ -92,29 +92,45 @@ export async function readP2shUtxos(
     holdsAssets(net) ? [scripthash, true] : [scripthash],
   );
 
-  const lockHex = bytesToHex(lock);
-  const txs = new Map<string, ReturnType<typeof parseTx>>();
+  const raws = new Map<string, string>();
   const found: P2shUtxo[] = [];
   for (const { tx_hash, tx_pos } of rows) {
-    let prev = txs.get(tx_hash);
-    if (!prev) {
-      prev = parseTx(await electrumGetRawTx(client, tx_hash));
-      if (txid(prev.strippedHex) !== tx_hash) throw new Error('input-verify-failed');
-      txs.set(tx_hash, prev);
+    let raw = raws.get(tx_hash);
+    if (!raw) {
+      raw = await electrumGetRawTx(client, tx_hash);
+      raws.set(tx_hash, raw);
     }
-    const out = prev.outputs[tx_pos];
-    if (out?.scriptHex === lockHex) {
-      found.push({ txid: tx_hash, vout: tx_pos, valueSats: out.nValue });
-      continue;
-    }
-    if (!holdsAssets(net) || !out?.scriptHex.startsWith(lockHex)) throw new Error('input-verify-failed');
-    const asP2pkh = concatBytes(p2pkhScript(lock.slice(2, 22)), hexToBytes(out.scriptHex).slice(lock.length));
-    const asset = decodeAssetScript(asP2pkh);
-    if (!asset) throw new Error('input-verify-failed');
-    const { name, amount } = asset.transfer;
-    found.push({ txid: tx_hash, vout: tx_pos, valueSats: amount, assetName: name });
+    found.push(readP2shOutput(raw, tx_hash, tx_pos, redeemScript, net));
   }
   return found;
+}
+
+/**
+ * What output `vout` of the transaction `rawHex` holds on the address of
+ * `redeemScript`. The bytes must hash to `id`, and the output must pay that
+ * address. Throws `input-verify-failed` otherwise.
+ */
+export function readP2shOutput(
+  rawHex: string,
+  id: string,
+  vout: number,
+  redeemScript: Uint8Array,
+  net: ChainNetwork,
+): P2shUtxo {
+  const prev = parseTx(rawHex);
+  if (txid(prev.strippedHex) !== id) throw new Error('input-verify-failed');
+  const lock = p2shOutputScript(redeemScript);
+  const lockHex = bytesToHex(lock);
+  const out = prev.outputs[vout];
+  if (out?.scriptHex === lockHex) return { txid: id, vout, valueSats: out.nValue };
+  if (!holdsAssets(net) || !out?.scriptHex.startsWith(lockHex) || out.nValue !== 0n) {
+    throw new Error('input-verify-failed');
+  }
+  const asP2pkh = concatBytes(p2pkhScript(lock.slice(2, 22)), hexToBytes(out.scriptHex).slice(lock.length));
+  const asset = decodeAssetScript(asP2pkh);
+  if (!asset) throw new Error('input-verify-failed');
+  const { name, amount } = asset.transfer;
+  return { txid: id, vout, valueSats: amount, assetName: name };
 }
 
 /** A transaction someone else sent as hex (a proposal, a commitment). */

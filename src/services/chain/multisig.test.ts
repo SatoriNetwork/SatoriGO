@@ -3,7 +3,17 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
-import { groupRecord, makeGroup, proposeSpend, readGroupRecord, type Group, type SpendRequest } from './multisig';
+import {
+  groupRecord,
+  makeGroup,
+  proposeSpend,
+  readGroupRecord,
+  reviewProposal,
+  signProposal,
+  type Group,
+  type ProposalRecord,
+  type SpendRequest,
+} from './multisig';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork } from './chainParams';
 import { hash160, pubkeyToP2pkhAddress } from './keys';
 import { p2shAssetScript, p2shOutputScript, readP2shUtxos, txFromHex, type P2shUtxo } from './p2sh';
@@ -324,5 +334,188 @@ describe('a payment, built as Magic builds it', () => {
           : previous.get(params[0] as string),
     } as unknown as ElectrumClient;
     expect(await readP2shUtxos(lying, trio.script, EVRMORE_TESTNET)).toEqual(coins);
+  });
+});
+
+/** A record around any transaction at all, its id the right one for it. */
+function recordOf(partialTxHex: string, group = trio, signatures?: Record<string, string>[]): ProposalRecord {
+  const tx = txFromHex(partialTxHex);
+  return {
+    id: bytesToHex(sha256(sha256(hexToBytes(partialTxHex)))),
+    p2shAddress: group.address,
+    blockchain: 'evrmore_testnet',
+    partialTxHex,
+    proposerPubkey: group.pubkeys[0],
+    description: null,
+    signatures: signatures ?? tx.inputs.map(() => ({})),
+    threshold: group.threshold,
+    createdAt: NOW.toISOString(),
+    rejectorPubkeys: [],
+    participantPubkeys: group.pubkeys,
+  };
+}
+
+/** A transaction spending all of `coins`, with whatever outputs are given. */
+const spending = (coins: readonly P2shUtxo[], outputs: TxOut[]) => serializeSignedTx(unsignedTx(coins, outputs)).rawHex;
+const lockOf = (h: string) => concatBytes(Uint8Array.of(0x76, 0xa9, 0x14), hash160(hexToBytes(h)), Uint8Array.of(0x88, 0xac));
+const pay = (valueSats: bigint, to = pub(40)): TxOut => ({ valueSats, scriptPubKey: lockOf(to) });
+const back = (valueSats: bigint): TxOut => ({ valueSats, scriptPubKey: p2shOutputScript(trio.script) });
+const assetBack = (name: string, value: bigint): TxOut => ({
+  valueSats: 0n,
+  scriptPubKey: p2shAssetScript(trio.script, name, value, EVRMORE_TESTNET),
+});
+
+describe('what a person is shown (rules 2 and 3)', () => {
+  it('is read from the transaction: to whom, how much, the change and the fee', () => {
+    const { coins, previous } = fund(trio, [[10n * EVR], [5n * EVR, 'SATORI']]);
+    const record = proposeSpend(request({ coins, asset: 'SATORI', amount: 2n * EVR }));
+    // Whatever else the record says about amounts is not looked at.
+    const lying = { ...record, threshold: 1, amount: 1, fee: 1, to: 'someone', participantPubkeys: [] };
+    const review = reviewProposal(trio, lying, previous, EVRMORE_TESTNET);
+    expect(review.outputs).toEqual([
+      { address: elsewhere, valueSats: 2n * EVR, assetName: 'SATORI', change: false },
+      { address: trio.address, valueSats: 10n * EVR - review.feeSats, change: true },
+      { address: trio.address, valueSats: 3n * EVR, assetName: 'SATORI', change: true },
+    ]);
+    expect(review.inputs).toEqual([coins[1], coins[0]]);
+    expect(review.feeSats).toBeGreaterThan(0n);
+    expect(review.record.threshold).toBe(2);
+    expect(review.record.participantPubkeys).toEqual(trio.pubkeys);
+  });
+
+  it("needs each input's own transaction, the one its id names", () => {
+    const { coins, previous } = fund(trio, [[10n * EVR]]);
+    const record = proposeSpend(request({ coins }));
+    const [id] = previous.keys();
+    // The same coin, said to hold less: the difference would go unseen to the fee.
+    const smaller = [...fund(trio, [[2n * EVR]]).previous.values()][0];
+    for (const given of [new Map<string, string>(), new Map([[id, smaller]])]) {
+      expect(() => reviewProposal(trio, record, given, EVRMORE_TESTNET)).toThrow('input-verify-failed');
+    }
+  });
+
+  it("spends only the group's own coins, each once", () => {
+    const ours = fund(trio, [[10n * EVR]]);
+    const theirs = fund(makeGroup(2, pubs(3, 10), EVRMORE_TESTNET), [[10n * EVR]]);
+    const previous = new Map([...ours.previous, ...theirs.previous]);
+    const foreign = recordOf(spending(theirs.coins, [pay(EVR)]));
+    expect(() => reviewProposal(trio, foreign, previous, EVRMORE_TESTNET)).toThrow('input-verify-failed');
+    const twice = recordOf(spending([ours.coins[0], ours.coins[0]], [pay(20n * EVR - 10_000_000n)]));
+    expect(() => reviewProposal(trio, twice, previous, EVRMORE_TESTNET)).toThrow('unreadable');
+    // An output that is not there.
+    const none = recordOf(spending([{ ...ours.coins[0], vout: 7 }], [pay(EVR)]));
+    expect(() => reviewProposal(trio, none, previous, EVRMORE_TESTNET)).toThrow('input-verify-failed');
+  });
+
+  it('cannot sign what it cannot read', () => {
+    const { coins, previous } = fund(trio, [[10n * EVR], [5n * EVR, 'SATORI']]);
+    const rest = back(9_990_000_00n);
+    const asset = assetBack('SATORI', 5n * EVR);
+    const ok = [rest, asset];
+    expect(reviewProposal(trio, recordOf(spending(coins, ok)), previous, EVRMORE_TESTNET).feeSats).toBe(1_000_000n);
+
+    const with_ = (scriptPubKey: Uint8Array, valueSats = 0n) => recordOf(spending(coins, [...ok, { valueSats, scriptPubKey }]));
+    const lock = lockOf(pub(40));
+    const transfer = asset.scriptPubKey;
+    const strange: [string, ProposalRecord][] = [
+      ['a note (OP_RETURN)', with_(Uint8Array.of(0x6a, 1, 1))],
+      ['a bare key', with_(concatBytes(Uint8Array.of(33), hexToBytes(pub(40)), Uint8Array.of(0xac)), 1000n)],
+      ['a witness program', with_(concatBytes(Uint8Array.of(0, 20), new Uint8Array(20)), 1000n)],
+      ['bytes after an address', with_(concatBytes(lock, Uint8Array.of(0x75)), 1000n)],
+      ['bytes after an asset', with_(concatBytes(transfer, Uint8Array.of(0)))],
+      ['an address cut short', with_(lock.slice(0, 24), 1000n)],
+      ['nothing', with_(new Uint8Array(0), 1000n)],
+    ];
+    // A new asset, its owner token and more of one are not transfers.
+    for (const marker of ['q', 'o', 'r']) {
+      const other = transfer.slice();
+      other[other.indexOf(0x74, 23)] = marker.charCodeAt(0);
+      strange.push([`an asset marked ${marker}`, with_(other)]);
+    }
+    // Coin carried on an asset output.
+    strange.push(['coin on an asset output', recordOf(spending(coins, [rest, { ...asset, valueSats: 1000n }]))]);
+    for (const [name, record] of strange) {
+      expect(() => reviewProposal(trio, record, previous, EVRMORE_TESTNET), name).toThrow('unreadable');
+    }
+  });
+
+  it('cannot sign another kind of transaction, or other bytes than a plain reading', () => {
+    const { coins, previous } = fund(trio, [[10n * EVR]]);
+    const plain = unsignedTx(coins, [back(9_990_000_00n)]);
+    const hex = serializeSignedTx(plain).rawHex;
+    const bad = [
+      serializeSignedTx({ ...plain, version: 1 }).rawHex,
+      serializeSignedTx({ ...plain, locktime: 500_000 }).rawHex,
+      serializeSignedTx({ ...plain, inputs: [{ ...plain.inputs[0], sequence: 0 }] }).rawHex,
+      // The number of inputs written the long way.
+      `${hex.slice(0, 8)}fd0100${hex.slice(10)}`,
+      `${hex}00`,
+    ];
+    for (const other of bad) {
+      const record = { ...recordOf(hex), partialTxHex: other, id: bytesToHex(sha256(sha256(hexToBytes(other)))) };
+      expect(() => reviewProposal(trio, record, previous, EVRMORE_TESTNET), other).toThrow('unreadable');
+    }
+    for (const partialTxHex of ['', 'zz', hex.toUpperCase(), 7, undefined]) {
+      expect(() => reviewProposal(trio, { ...recordOf(hex), partialTxHex }, previous, EVRMORE_TESTNET)).toThrow('unreadable');
+    }
+  });
+
+  it('refuses a payment that does not add up, or pays a fee no payment needs', () => {
+    const { coins, previous } = fund(trio, [[10n * EVR], [5n * EVR, 'SATORI']]);
+    const refused = (outputs: TxOut[], why: string) =>
+      expect(() => reviewProposal(trio, recordOf(spending(coins, outputs)), previous, EVRMORE_TESTNET)).toThrow(why);
+    const asset = assetBack('SATORI', 5n * EVR);
+    refused([back(10n * EVR + 1n), asset], 'unbalanced');
+    refused([back(9_990_000_00n)], 'unbalanced');
+    refused([back(9_990_000_00n), assetBack('SATORI', 4n * EVR)], 'unbalanced');
+    refused([back(9_990_000_00n), assetBack('SATORI', 6n * EVR)], 'unbalanced');
+    refused([back(9_990_000_00n), asset, assetBack('OTHER', 1n)], 'unbalanced');
+    // 0.1 EVR: far over the ceiling rate for a few hundred bytes, though under
+    // the most a transaction may ever pay.
+    refused([back(9_900_000_00n), asset], 'fee-too-high');
+    // Over that most.
+    refused([back(8n * EVR), asset], 'fee-too-high');
+  });
+
+  it("is of this group and this chain, under the id of its own bytes", () => {
+    const { coins, previous } = fund(trio, [[10n * EVR]]);
+    const record = proposeSpend(request({ coins }));
+    const review = (over: object) => () => reviewProposal(trio, { ...record, ...over }, previous, EVRMORE_TESTNET);
+    expect(review({ p2shAddress: makeGroup(2, pubs(3, 10), EVRMORE_TESTNET).address })).toThrow('wrong-group');
+    expect(review({ blockchain: 'evrmore_mainnet' })).toThrow('wrong-group');
+    expect(review({ id: '00'.repeat(32) })).toThrow('id-mismatch');
+    expect(() => reviewProposal(trio, null, previous, EVRMORE_TESTNET)).toThrow('wrong-group');
+  });
+});
+
+describe('signing what was reviewed (rule 4)', () => {
+  const funded = fund(trio, [[10n * EVR]]);
+  const record = proposeSpend(request({ coins: funded.coins }));
+  const reviewed = () => reviewProposal(trio, record, funded.previous, EVRMORE_TESTNET);
+  const mine = [0, 1, 2].map(key).find((k) => bytesToHex(secp256k1.getPublicKey(k, true)) === trio.pubkeys[0])!;
+
+  it("signs as Magic does, and the review says who has", () => {
+    for (const p of payments) {
+      let review = reviewProposal(p.group, proposeSpend(p.spend), p.previous, p.net);
+      for (const signer of p.signers) review = signProposal(review, review.record, signer.privateKey);
+      expect(review.record.signatures, p.name).toEqual(p.magic.signatures);
+      expect(review.enough, p.name).toBe(true);
+    }
+  });
+
+  it('signs nothing once the record holds other bytes, under the old id or a new one', () => {
+    const other = proposeSpend(request({ coins: funded.coins, to: pubkeyToP2pkhAddress(hexToBytes(pub(41)), EVRMORE_TESTNET) }));
+    for (const fresh of [other, { ...other, id: record.id }, { ...record, partialTxHex: 'ab' }, {}, null]) {
+      expect(() => signProposal(reviewed(), fresh, mine)).toThrow('proposal-changed');
+    }
+    expect(signProposal(reviewed(), record, mine).signers).toEqual([trio.pubkeys[0]]);
+  });
+
+  it("signs for a member only, and leaves the review it was given alone", () => {
+    const before = reviewed();
+    expect(() => signProposal(before, record, key(9))).toThrow('not-a-member');
+    signProposal(before, record, mine);
+    expect(before.signers).toEqual([]);
+    expect(before.record.signatures).toEqual([{}]);
   });
 });
