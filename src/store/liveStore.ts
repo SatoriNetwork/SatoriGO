@@ -8,6 +8,7 @@ import {
   LiveWalletService,
   BroadcastGatedError,
   MAX_RECEIVE_ADDRESSES,
+  MAX_ACCOUNTS,
   SESSION_KEY_UNAVAILABLE,
   type BackupPreview,
   type FeeEstimate,
@@ -195,6 +196,8 @@ import { nativePhoneData, pageFreezesInBackground } from '#platform-native';
 
 // Module-level singleton — one service, one connection.
 const svc = new LiveWalletService();
+/** addEvmAccount's and addUtxoAccount's one shared refusal. */
+const UNLOCK_BEFORE_ADDING = 'Unlock this wallet before adding an account.';
 
 /** The page's one wallet service, for the dApp approval hosted in this page:
  *  once the user has unlocked the wallet here, a site's sign or send request
@@ -4341,7 +4344,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const msg = err instanceof Error ? err.message : String(err);
       const error =
         msg === 'locked'
-          ? 'Unlock this wallet before adding an account.'
+          ? UNLOCK_BEFORE_ADDING
           : msg === 'not-evm-seed'
             ? 'Accounts can only be added to a wallet made from a recovery phrase on an EVM chain.'
             : msg;
@@ -4359,13 +4362,13 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const msg = err instanceof Error ? err.message : String(err);
       const error =
         msg === 'locked'
-          ? 'Unlock this wallet before adding an account.'
+          ? UNLOCK_BEFORE_ADDING
           : msg === 'account-unused'
             ? 'Your last account has not been used yet. Receive something on it first, so a later scan finds every account.'
             : msg === 'account-check-failed'
               ? 'Could not check your last account. Try again when the connection is back.'
               : msg === 'account-limit-reached'
-                ? 'A recovery phrase holds at most 20 accounts.'
+                ? `A recovery phrase holds at most ${MAX_ACCOUNTS} accounts.`
                 : msg;
       set({ error });
       return { ok: false as const, error };
