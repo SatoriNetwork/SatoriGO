@@ -85,6 +85,8 @@ export interface SafeSent {
 /** What a confirm step was drawn from. Signing and sending refuse when the Safe or the account is no longer this. */
 export interface SafeDraft {
   tx: SafeTx;
+  /** What `tx` does, worked out from its own fields. */
+  meaning: SafeTxMeaning;
   hash: string;
   account: string;
   seen: string;
@@ -517,7 +519,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       const { safe, chain } = get();
       const account = safeSigner();
       if (!safe || !chain || !loaded || !account) return null;
-      return { tx, hash: loaded.safeTxHash(chain.chainId, safe.address, tx), account, seen: seenOf(safe) };
+      const hash = loaded.safeTxHash(chain.chainId, safe.address, tx);
+      return { tx, meaning: loaded.describeSafeTx(safe.address, tx), hash, account, seen: seenOf(safe) };
     },
 
     async open(ref) {
@@ -628,7 +631,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const refused = await evm.trySafeExec(rpc, account, ready, plan.unsigned.gasLimit);
         if (refused) return { ok: false, message: refusalWords(refused) };
         const signsToo = isSafeOwner(ready.safe, account) && !payment.signed.some((o) => sameAddress(o, account));
-        return { ok: true, quote: { tx: payment.tx, hash, account, seen: seenOf(ready.safe), plan, signsToo } };
+        const meaning = evm.describeSafeTx(ready.safe.address, payment.tx);
+        return { ok: true, quote: { tx: payment.tx, meaning, hash, account, seen: seenOf(ready.safe), plan, signsToo } };
       } catch (err) {
         return failed(err);
       }
