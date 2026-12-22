@@ -44,7 +44,7 @@ import { useSafeList } from '../../../store/safeList';
 import { useSafePayments } from '../../../store/safePayments';
 import { resetEvmProvidersForTests } from '../../../store/evmBalances';
 import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
-import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
+import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { fakeSafe, K1, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, type FakeSafe } from '../../../test/fakeSafe';
 
@@ -380,7 +380,8 @@ describe('a new shared wallet, on the list', () => {
     tap('live-safe-confirm');
     await waitFor(() => byId('live-safes-making'));
   }
-  const predicted = () => useSafeList.getState().making[0].address;
+  /** Where the factory said it would be: kept on the phone, and never to be on the screen before it is there. */
+  const predicted = async () => (await getStorage().get<Array<{ address: string }>>('safeNew'))![0].address;
 
   it('says it is being made, shows no address to pay into yet, and does not list it', async () => {
     await open();
@@ -388,7 +389,7 @@ describe('a new shared wallet, on the list', () => {
     const banner = byId('live-safes-making');
     expect(banner).toHaveTextContent(/Family is being made on Base/);
     expect(banner).toHaveTextContent(/Do not pay into it yet/);
-    expect(banner).not.toHaveTextContent(predicted());
+    expect(banner).not.toHaveTextContent(await predicted());
     expect(within(banner).getByRole('link', { name: 'Open in explorer' })).toHaveAttribute('href', expect.stringContaining(useSafeList.getState().making[0].txid));
     gone('live-safes-row');
     expect(fake.broadcast).toHaveLength(1);
@@ -397,7 +398,7 @@ describe('a new shared wallet, on the list', () => {
   it('finds it again after the app was closed, and shows its address only once it is made, for this network alone', async () => {
     await open();
     await make();
-    const address = predicted();
+    const address = await predicted();
     await again();
     await waitFor(() => expect(byId('live-safes-making')).toHaveTextContent(/Family is being made on Base/));
     expect(document.body).not.toHaveTextContent(address);
@@ -422,7 +423,7 @@ describe('a new shared wallet, on the list', () => {
     await make();
     await waitFor(() => expect(byId('live-safes-making')).toHaveTextContent(/not the one you asked for/));
     expect(byId('live-safes-making')).toHaveTextContent(/Do not pay into it/);
-    expect(byId('live-safes-making')).not.toHaveTextContent(predicted());
+    expect(byId('live-safes-making')).not.toHaveTextContent(await predicted());
     gone('live-safes-row');
     tap('live-safes-making-dismiss');
     await waitFor(() => gone('live-safes-making'));
@@ -433,7 +434,7 @@ describe('a new shared wallet, on the list', () => {
     await open();
     await make();
     await waitFor(() => expect(byId('live-safes-making')).toHaveTextContent(/was not made/));
-    expect(byId('live-safes-making')).not.toHaveTextContent(predicted());
+    expect(byId('live-safes-making')).not.toHaveTextContent(await predicted());
     gone('live-safes-row');
   });
 

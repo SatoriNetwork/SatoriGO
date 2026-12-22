@@ -194,7 +194,7 @@ function MakingBanner({ making: m }: { making: Making }) {
   );
   const line = { display: 'block', marginTop: 6 } as const;
 
-  if (m.kind === 'made') {
+  if (m.kind === 'made' && m.address) {
     return (
       <Banner tone="info" testId="live-safes-making">
         {what} is made, on {m.network}. You can pay into it at:

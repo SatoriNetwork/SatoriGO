@@ -78,7 +78,8 @@ export interface Making {
   network: string;
   txid: string;
   explorerUrl: string;
-  address: string;
+  /** Where it is, as the chain made it and it was read back. Null until then: nothing is to be paid into before. */
+  address: string | null;
   name: string | null;
   kind: MakingKind;
   /** Still pending after FOLLOW_FOR_MS. */
@@ -150,6 +151,7 @@ interface Kept {
 interface Pending {
   chainKey: string;
   txid: string;
+  /** Where the factory said it would be; once `done` is 'made', where it was read back. */
   address: string;
   owners: string[];
   threshold: number;
@@ -221,6 +223,7 @@ async function engine(chainKey: string) {
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours first.';
 const UNREAD = 'It could not be read from the network. Check your connection and try again.';
 const NOT_HERE = 'Shared wallets are not on this network.';
+const UNKEPT = 'The list could not be read whole: this phone could not keep or read what it holds. Refresh to try again.';
 const UNANSWERED =
   'The network did not answer when it was sent, so it is not known yet whether it went. It is looked for here. If it never arrives, nothing was made and no fee was paid.';
 const PROBLEMS = {
@@ -258,13 +261,23 @@ export const useSafeList = create<SafeListState>((set, get) => {
     set({ rows });
   }
 
+  /** Whatever fails, loading ends and the person is told. */
   async function load(chainKey: string, mine: number) {
     set({ loading: true, problem: null });
+    try {
+      await gather(chainKey, mine);
+    } catch {
+      if (turn === mine) set({ problem: UNKEPT });
+    }
+    if (turn === mine) set({ loading: false });
+  }
+
+  async function gather(chainKey: string, mine: number) {
     const chain = (await loadEvmChainInfos()).find((c) => c.key === chainKey) ?? null;
     const evm = await loadEvmModules();
     if (turn !== mine) return;
     if (!chain || !evm || !evm.SAFE_CHAINS[chainKey]) {
-      set({ loading: false, problem: NOT_HERE });
+      set({ problem: NOT_HERE });
       return;
     }
     set({ chain });
@@ -306,6 +319,8 @@ export const useSafeList = create<SafeListState>((set, get) => {
     await Promise.all(Array.from({ length: READ_AT_ONCE }, next));
     if (turn !== mine) return;
 
+    // Only what answered now: one the network was silent for is drawn as it was kept, and not as checked.
+    for (const asked of wanted.keys()) reads.delete(asked);
     for (const safe of found) reads.set(safe.address.toLowerCase(), safe);
     await changeRows<Kept>(listKey(chainKey), (rows) =>
       found.reduce((list, safe) => {
@@ -318,17 +333,18 @@ export const useSafeList = create<SafeListState>((set, get) => {
       }, rows),
     );
     await draw(mine);
-    if (turn === mine) set({ loading: false, unchecked });
+    if (turn === mine) set({ unchecked });
   }
 
-  function show(p: Pending, mine: number, kind: MakingKind, late: boolean, chain: EvmChainInfo) {
+  /** `madeAt` is the address read back from the chain, of one that is made. */
+  function show(p: Pending, mine: number, kind: MakingKind, late: boolean, chain: EvmChainInfo, madeAt: string | null = null) {
     if (turn !== mine) return;
     const row: Making = {
       chainKey: p.chainKey,
       network: chain.displayName,
       txid: p.txid,
       explorerUrl: evmExplorerTxUrl(chain, p.txid),
-      address: p.address,
+      address: madeAt,
       name: p.name ?? null,
       kind,
       late,
@@ -346,7 +362,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
       const chain = (await loadEvmChainInfos()).find((c) => c.key === p.chainKey);
       if (!chain) return;
       if (p.done) {
-        show(p, mine, p.done, false, chain);
+        show(p, mine, p.done, false, chain, p.done === 'made' ? p.address : null);
         return;
       }
       let outcome: { kind: MakingKind; safe?: SafeState } = { kind: 'pending' };
@@ -378,8 +394,11 @@ export const useSafeList = create<SafeListState>((set, get) => {
           await draw(mine);
         }
       }
-      await changeRows<Pending>(PENDING_KEY, (rows) => rows.map((r) => (r.txid === p.txid ? { ...r, done: kind } : r)));
-      show(p, mine, kind, false, chain);
+      const madeAt = kind === 'made' && safe ? safe.address : null;
+      await changeRows<Pending>(PENDING_KEY, (rows) =>
+        rows.map((r) => (r.txid === p.txid ? { ...r, done: kind, ...(madeAt ? { address: madeAt } : {}) } : r)),
+      );
+      show(p, mine, kind, false, chain, madeAt);
     };
     void look();
   }

@@ -212,6 +212,35 @@ describe('the list', () => {
     expect(state().rows[0].warnings).toEqual(['too-old', 'module', 'guard', 'handler']);
   });
 
+  it('stops loading and says so when this phone cannot keep what it read, and can be asked again', async () => {
+    class Full extends MemoryStorageAdapter {
+      async set(): Promise<void> {
+        throw new Error('quota');
+      }
+    }
+    setStorageForTests(new Full());
+    fake.owned = [SAFE];
+    await state().open('base');
+    expect(state()).toMatchObject({ loading: false, problem: expect.stringMatching(/could not keep/) });
+    setStorageForTests(new MemoryStorageAdapter());
+    await state().refresh();
+    expect(state()).toMatchObject({ loading: false, problem: null });
+    expect(addresses()).toEqual([SAFE]);
+  });
+
+  it('does not call one checked that the network did not answer for on a refresh', async () => {
+    fake.owned = [SAFE];
+    fake.modules = [PAYEE];
+    await state().open('base');
+    expect(state().rows).toMatchObject([{ address: SAFE, checked: true, warnings: ['module'] }]);
+    fake.nodeDown = true;
+    await state().refresh();
+    expect(state().rows).toMatchObject([{ address: SAFE, checked: false, warnings: [] }]);
+    fake.nodeDown = false;
+    await state().refresh();
+    expect(state().rows).toMatchObject([{ address: SAFE, checked: true, warnings: ['module'] }]);
+  });
+
   it('says when there are no shared wallets on the network', async () => {
     await state().open('epix');
     expect(state().problem).toMatch(/not on this network/);
@@ -364,11 +393,25 @@ describe('making one', () => {
   it('is pending until the chain has made it, and made only when read back as asked', async () => {
     const got = await state().make(await quoted(), '');
     expect(got).toEqual({ ok: true, note: null });
-    await vi.waitFor(() => expect(state().making).toMatchObject([{ kind: 'pending', late: false }]));
+    // No address to pay into before it is there.
+    await vi.waitFor(() => expect(state().making).toMatchObject([{ kind: 'pending', late: false, address: null }]));
     expect(state().rows).toEqual([]);
     fake.receipt = 'success';
     await vi.waitFor(() => expect(state().making[0].kind).toBe('made'), { timeout: 8_000 });
     await vi.waitFor(() => expect(state().rows).toHaveLength(1));
+  });
+
+  it('says the address the chain made it at and read back, never the one worked out beforehand', async () => {
+    fake.receipt = 'success';
+    const quote = await quoted();
+    // The factory's answer beforehand was wrong.
+    await state().make({ ...quote, address: THIRD }, 'Family');
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'), { timeout: 8_000 });
+    expect(state().making[0].address).toBe(quote.address);
+    expect(addresses()).toEqual([quote.address]);
+    await reopen();
+    await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
+    expect(state().making[0].address).toBe(quote.address);
   });
 
   it('says a different one was made, and does not list it', async () => {
@@ -376,6 +419,7 @@ describe('making one', () => {
     fake.madeAs = { threshold: 1 };
     await state().make(await quoted(), '');
     await vi.waitFor(() => expect(state().making[0]?.kind).toBe('wrong'));
+    expect(state().making[0].address).toBeNull();
     expect(state().rows).toEqual([]);
   });
 
@@ -383,6 +427,7 @@ describe('making one', () => {
     fake.receipt = 'reverted';
     await state().make(await quoted(), '');
     await vi.waitFor(() => expect(state().making[0]?.kind).toBe('failed'));
+    expect(state().making[0].address).toBeNull();
     await reopen();
     await vi.waitFor(() => expect(state().making[0]?.kind).toBe('failed'));
     await state().dismiss(state().making[0].txid);
