@@ -17,15 +17,20 @@ import { serializeSignedTx, unsignedTx } from '../services/chain/txBuilder';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { fakeChain, fakeRelay, type FakeChain, type FakeRelay } from '../test/fakeChannelWorld';
 import {
+  claim,
   fund,
   hideChannel,
   loadChannels,
   pay,
   publishAgain,
+  quoteClaim,
   quoteFund,
   quoteOpen,
   quotePay,
+  quoteTakeBack,
+  takeBack,
   type ChannelView,
+  type ClaimDraft,
   type FundDraft,
   type Paid,
   type PayDraft,
@@ -621,5 +626,260 @@ describe('an asset in a channel', () => {
     expect((await view(receiver, address)).paid).toEqual(money(0n));
     chain.divisions.WHOLE = 0;
     expect((await view(receiver, address)).paid).toEqual(money(0n, { WHOLE: 2n * COIN }));
+  });
+});
+
+/** How long a lock of so many days runs: whole units of 512 seconds. */
+const lockOfDays = (days: number) => Math.ceil((days * DAY) / 512) * 512;
+/** Moves the chain's clock: its median time is a few seconds past `time` after this. */
+function clockTo(time: number) {
+  chain.mine(1, time - chain.clock);
+  chain.mine(10, 1);
+}
+const sumOf = (coins: { value: bigint }[]) => coins.reduce((sum, coin) => sum + coin.value, 0n);
+async function claimDrawn(address: string): Promise<ClaimDraft> {
+  as(receiver);
+  const quoted = await quoteClaim(address);
+  if (!quoted.ok) throw new Error(quoted.message);
+  return quoted.draft;
+}
+
+describe('claiming', () => {
+  it('brings the receiver the best payment kept, and leaves the rest in the channel', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await paid(address, 2n * COIN);
+    await channelsOf(receiver);
+    const draft = await claimDrawn(address);
+    expect(draft).toMatchObject({ paid: money(3n * COIN), needsCoin: 0n });
+    expect(chain.sent).toHaveLength(1);
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(sumOf(chain.unspent(lockOf(receiver)))).toBe(3n * COIN);
+    expect(await view(receiver, address)).toMatchObject({ paid: money(0n), holds: money(7n * COIN - draft.fee) });
+    // What was claimed is no longer on offer: the payer's next payment starts again from nothing.
+    expect((await payment(address, COIN)).total).toEqual(money(COIN));
+  });
+
+  it("rule 4: the relay's copy goes only once the claim is accepted", async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    const draft = await claimDrawn(address);
+    expect(relay.deleted).toEqual([]);
+    chain.refuse = 'mandatory-script-verify-flag-failed';
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: false });
+    expect(relay.deleted).toEqual([]);
+    expect(relay.records.has(address)).toBe(true);
+
+    chain.refuse = null;
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: true });
+    expect(relay.deleted).toEqual([address]);
+  });
+
+  it('a payment made since, on other money, is not deleted with it', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    const draft = await claimDrawn(address);
+    const later = unsignedTx([{ txid: 'ab'.repeat(32), vout: 0 }], [{ valueSats: COIN, scriptPubKey: hexToBytes(lockOf(receiver)) }]);
+    relay.records.set(address, { ...relay.records.get(address)!, partialTxHex: serializeSignedTx(later).rawHex });
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: true, note: null });
+    expect(relay.deleted).toEqual([]);
+  });
+
+  it('the relay not answering afterwards does not undo the claim, and it is said', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    const draft = await claimDrawn(address);
+    relay.down = true;
+    receiver.allowBroadcast = true;
+    const done = await claim(draft);
+    expect(done).toMatchObject({ ok: true, txid: draft.txid });
+    expect(done.ok && done.note).toMatch(/claim is done/);
+  });
+
+  it('says there is nothing to claim when there is not, and only the receiver claims', async () => {
+    const address = await opened();
+    expect(await quoteClaim(address)).toMatchObject({ ok: false, message: expect.stringMatching(/paid from/) });
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    receiver.allowBroadcast = true;
+    await claim(await claimDrawn(address));
+    as(receiver);
+    expect(await quoteClaim(address)).toMatchObject({ ok: false, message: expect.stringMatching(/no payment/) });
+  });
+
+  it('rule 8: not unless armed, and not from another wallet', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    const draft = await claimDrawn(address);
+    expect(await claim(draft)).toMatchObject({ ok: false });
+    as(payer);
+    payer.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: false, changed: true });
+    expect(payer.allowBroadcast).toBe(false);
+    expect(chain.sent).toHaveLength(1);
+    expect(relay.deleted).toEqual([]);
+  });
+});
+
+describe('rule 7: the day the payer can take the money back', () => {
+  it("comes from the oldest coin's own confirmation, by the chain's clock", async () => {
+    const address = await opened();
+    const confirmedAt = chain.height;
+    const from = chain.medianTime(confirmedAt - 1) + lockOfDays(30);
+    expect((await view(payer, address)).takeBackFrom).toBe(from);
+
+    // More money ten days later does not move the day.
+    clockTo(chain.clock + 10 * DAY);
+    const more = await quoteFund(address, money(5n * COIN));
+    if (!more.ok) throw new Error(more.message);
+    payer.allowBroadcast = true;
+    await fund(more.draft);
+    chain.mine();
+    expect(await view(payer, address)).toMatchObject({ takeBackFrom: from, holds: money(15n * COIN) });
+    // The receiver is given the same day.
+    await paid(address, COIN);
+    expect((await view(receiver, address)).takeBackFrom).toBe(from);
+  });
+
+  it('the payer is not offered it before, whatever the phone thinks the time is', async () => {
+    const address = await opened();
+    const from = (await view(payer, address)).takeBackFrom!;
+    clockTo(from - 60);
+    const phone = vi.spyOn(Date, 'now').mockReturnValue((from + 365 * DAY) * 1000);
+    expect((await view(payer, address)).canTakeBack).toBe(false);
+    expect(await quoteTakeBack(address)).toMatchObject({ ok: false, from, message: expect.stringMatching(/lock has not ended/) });
+    phone.mockRestore();
+
+    clockTo(from);
+    expect((await view(payer, address)).canTakeBack).toBe(true);
+    const quoted = await quoteTakeBack(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    expect(quoted.draft.back).toEqual(money(10n * COIN));
+    const before = sumOf(chain.unspent(lockOf(payer)));
+    payer.allowBroadcast = true;
+    expect(await takeBack(quoted.draft)).toMatchObject({ ok: true, txid: quoted.draft.txid });
+    expect(sumOf(chain.unspent(lockOf(payer)))).toBe(before + 10n * COIN - quoted.draft.fee);
+    expect(await view(payer, address)).toMatchObject({ holds: money(0n), canTakeBack: false });
+  });
+
+  it('only the money whose own lock has ended goes back', async () => {
+    const address = await opened();
+    const from = (await view(payer, address)).takeBackFrom!;
+    clockTo(from - 5 * DAY);
+    const more = await quoteFund(address, money(5n * COIN));
+    if (!more.ok) throw new Error(more.message);
+    payer.allowBroadcast = true;
+    await fund(more.draft);
+    chain.mine();
+    clockTo(from);
+    const quoted = await quoteTakeBack(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    expect(quoted.draft.back).toEqual(money(10n * COIN));
+    payer.allowBroadcast = true;
+    await takeBack(quoted.draft);
+    const left = await view(payer, address);
+    expect(left).toMatchObject({ holds: money(5n * COIN), canTakeBack: false });
+    expect(left.takeBackFrom).toBeGreaterThan(from + 20 * DAY);
+  });
+
+  it('the receiver is told in good time: from a quarter of the lock before', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    const from = (await view(receiver, address)).takeBackFrom!;
+    expect((await view(receiver, address)).claimSoon).toBe(false);
+    clockTo(from - 8 * DAY);
+    expect((await view(receiver, address)).claimSoon).toBe(false);
+    clockTo(from - 7 * DAY);
+    expect(await view(receiver, address)).toMatchObject({ claimSoon: true, takeBackFrom: from, paid: money(COIN) });
+    // It is the receiver who is told, and only with something to claim.
+    expect((await view(payer, address)).claimSoon).toBe(false);
+    receiver.allowBroadcast = true;
+    await claim(await claimDrawn(address));
+    expect((await view(receiver, address)).claimSoon).toBe(false);
+  });
+
+  it('or from three days before when the lock is short: at once for a lock of a day', async () => {
+    const address = await opened(1);
+    await paid(address, COIN);
+    expect(await view(receiver, address)).toMatchObject({ claimSoon: true, lock: { seconds: lockOfDays(1) } });
+    const week = await opened(8);
+    await paid(week, COIN);
+    const from = (await view(receiver, week)).takeBackFrom!;
+    expect((await view(receiver, week)).claimSoon).toBe(false);
+    clockTo(from - 3 * DAY + 60);
+    expect((await view(receiver, week)).claimSoon).toBe(true);
+  });
+
+  it('rule 8: the take-back is not sent unless armed, nor from another wallet', async () => {
+    const address = await opened();
+    clockTo((await view(payer, address)).takeBackFrom!);
+    as(payer);
+    const quoted = await quoteTakeBack(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    expect(await takeBack(quoted.draft)).toMatchObject({ ok: false });
+    as(receiver);
+    receiver.allowBroadcast = true;
+    expect(await takeBack(quoted.draft)).toMatchObject({ ok: false, changed: true });
+    expect(chain.sent).toHaveLength(1);
+    await channelsOf(receiver);
+    expect(await quoteTakeBack(address)).toMatchObject({ ok: false });
+  });
+});
+
+describe('a channel that holds an asset and no coin', () => {
+  const whole = (who: LiveWalletService, amount: bigint) =>
+    bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(who.deriveKey(0).address).hash, 'WHOLE', amount));
+
+  it("is claimed with the receiver's own coin for the fee, and taken back with the payer's", async () => {
+    chain.divisions.WHOLE = 0;
+    chain.give(whole(payer, 10n * COIN), 0n);
+    const address = await opened(30, money(0n, { WHOLE: 6n * COIN }));
+    await paid(address, 0n, { WHOLE: 2n * COIN });
+    const theirs = await view(receiver, address);
+    expect(theirs.paid).toEqual(money(0n, { WHOLE: 2n * COIN }));
+    expect(theirs.needsCoin).toBeGreaterThan(0n);
+
+    expect(await quoteClaim(address)).toMatchObject({ ok: false, message: expect.stringMatching(/coin of its own/) });
+    chain.give(lockOf(receiver), COIN);
+    // A coin the server calls smaller than it is would leave the rest to the miners: it is not spent.
+    const honest = chain.client.request;
+    chain.client.request = (async (method: string, params?: unknown[]) => {
+      const answer = await honest(method, params);
+      const plain = method === 'blockchain.scripthash.listunspent' && params?.length === 1;
+      return plain ? (answer as { value: number }[]).map((row) => ({ ...row, value: row.value / 2 })) : answer;
+    }) as typeof honest;
+    expect(await quoteClaim(address)).toMatchObject({ ok: false, message: expect.stringMatching(/does not match/) });
+    chain.client.request = honest;
+    const draft = await claimDrawn(address);
+    expect(draft.paid).toEqual(money(0n, { WHOLE: 2n * COIN }));
+    expect(draft.needsCoin).toBe(draft.fee);
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: true });
+    const got = chain.unspent(lockOf(receiver));
+    expect(got.map((coin) => coin.scriptHex)).toContain(whole(receiver, 2n * COIN));
+    expect(sumOf(got)).toBe(COIN - draft.fee);
+
+    // What the claim left in the channel is a coin of its own, and its lock starts with it.
+    expect((await view(payer, address)).takeBackFrom).toBeNull();
+    chain.mine();
+    const left = await view(payer, address);
+    expect(left.holds).toEqual(money(0n, { WHOLE: 4n * COIN }));
+    expect(left.takeBackFrom).toBe(chain.medianTime(chain.height - 1) + lockOfDays(30));
+    clockTo(left.takeBackFrom!);
+    as(payer);
+    const quoted = await quoteTakeBack(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    expect(quoted.draft.back).toEqual(money(0n, { WHOLE: 4n * COIN }));
+    payer.allowBroadcast = true;
+    expect(await takeBack(quoted.draft)).toMatchObject({ ok: true });
+    expect(chain.unspent(lockOf(payer)).map((coin) => coin.scriptHex)).toContain(whole(payer, 4n * COIN));
   });
 });

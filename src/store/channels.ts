@@ -14,7 +14,9 @@ import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScri
 import {
   assetStep,
   bestCommitment,
+  buildClaim,
   buildFunding,
+  buildReclaim,
   channelScript,
   claimDeadline,
   keepCommitments,
@@ -36,12 +38,13 @@ import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToElectrumScripthash, addressToHash160, type DerivedKey } from '../services/chain/keys';
 import { BroadcastGatedError, type LiveWalletService } from '../services/chain/liveWallet';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shAddress, readP2shUtxos } from '../services/chain/p2sh';
+import { p2shAddress, readP2shUtxos, txFromHex } from '../services/chain/p2sh';
 import {
   RelayError,
   commitmentOf,
   commitmentsFor,
   publishCommitment,
+  removeCommitment,
   type RelayCommitment,
 } from '../services/chain/satoriRelay';
 import { DUST_THRESHOLD_SATS, type SignableUtxo } from '../services/chain/txBuilder';
@@ -143,6 +146,12 @@ const NOT_ARMED = 'Confirm it first.';
 const OTHER_WALLET = 'This was drawn for another wallet or network. Draw it again.';
 const NO_CHANNEL = 'This wallet has no such channel.';
 const NOT_PAYER = 'Only the one who pays into this channel can do that.';
+const NOT_RECEIVER = 'Only the one who is paid from this channel can do that.';
+const NOTHING_TO_CLAIM = 'There is no payment to claim on this channel.';
+const NOT_YET = 'The lock has not ended yet.';
+const EMPTY = 'There is no money in this channel.';
+const NOT_SENT = 'It could not be sent. Try again.';
+const RELAY_NOT_CLEARED = 'The claim is done. The relay could not be told, so it may still list the payment for a while.';
 const CHAIN_UNREAD = 'The network did not answer. Try again.';
 const CHAIN_STALE = 'The network did not answer just now. This is what the phone last saw.';
 const NOT_KEPT = 'The phone could not save it, so nothing was sent.';
@@ -175,7 +184,7 @@ function say(error: unknown, otherwise: string): Failed {
   // A send whose answer was lost, or one held up by it: its own words, never "nothing left this phone".
   if (error instanceof CoinSendHeldError) return no(error.message);
   const text = error instanceof Error ? error.message : String(error);
-  if (/non-BIP68-final/i.test(text)) return no('The lock has not ended yet.');
+  if (/non-BIP68-final/i.test(text)) return no(NOT_YET);
   if (/rejected by network rules/i.test(text)) return no('The network did not take it. Look at the channel again.', true);
   return no(WORDS[text] ?? otherwise);
 }
@@ -749,35 +758,46 @@ export async function quoteFund(address: string, pay: Amounts): Promise<Quoted<F
   return quoteFunding(me, at.known.channel.script, pay);
 }
 
-/** Sends a reviewed funding. The channel is on the phone before the money leaves for it. */
-export async function fund(draft: FundDraft): Promise<Done> {
+/**
+ * Sends a draft's transaction as a send is sent: only when armed, only from the wallet and chain it
+ * was drawn on, and disarmed after every try. `first` runs before anything leaves and can stop it.
+ */
+async function sendDrawn(
+  draft: Reviewed & { rawHex: string; txid: string },
+  first: (me: Me) => Promise<Failed | null> = async () => null,
+): Promise<Done> {
   const svc = liveService();
   if (!svc.allowBroadcast) return no(NOT_ARMED);
   try {
     const me = await who();
     if (!me) return no(NOT_OPEN);
-    if (!drawnHere(me, draft) || known(me, draft)?.role !== 'payer') return no(OTHER_WALLET, true);
+    if (!drawnHere(me, draft)) return no(OTHER_WALLET, true);
+    const stopped = await first(me);
+    if (stopped) return stopped;
     try {
-      await changeRows(me.rows, (rows) => {
-        if (rows.some((row) => row.script === draft.script)) return;
-        rows.push({ script: draft.script, from: 'here', hidden: false, createdAt: new Date().toISOString(), commitments: [], coins: [] });
-      });
-    } catch {
-      return no(NOT_KEPT);
+      return { ok: true, txid: await svc.broadcast(draft.rawHex, draft.txid), note: null };
+    } catch (e) {
+      return say(e, NOT_SENT);
     }
-    return await sent(svc, draft);
   } finally {
     svc.allowBroadcast = false;
   }
 }
 
-/** Broadcasts a draft's transaction as a send is: armed, and disarmed after. */
-async function sent(svc: LiveWalletService, draft: { rawHex: string; txid: string }): Promise<Done> {
-  try {
-    return { ok: true, txid: await svc.broadcast(draft.rawHex, draft.txid), note: null };
-  } catch (e) {
-    return say(e, 'It could not be sent. Nothing left this phone. Try again.');
-  }
+/** Sends a reviewed funding. The channel is on the phone before the money leaves for it. */
+export function fund(draft: FundDraft): Promise<Done> {
+  return sendDrawn(draft, async (me) => {
+    if (known(me, draft)?.role !== 'payer') return no(OTHER_WALLET, true);
+    try {
+      await changeRows(me.rows, (rows) => {
+        if (rows.some((row) => row.script === draft.script)) return;
+        rows.push({ script: draft.script, from: 'here', hidden: false, createdAt: new Date().toISOString(), commitments: [], coins: [] });
+      });
+      return null;
+    } catch {
+      return no(NOT_KEPT);
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -944,4 +964,134 @@ export async function publishAgain(address: string): Promise<{ ok: true } | Fail
   if (!me) return no(NOT_OPEN);
   const { published, note } = await publishKept(me, address);
   return published ? { ok: true } : no(note ?? RELAY_SILENT);
+}
+
+// ---------------------------------------------------------------------------
+// Claiming and taking back
+// ---------------------------------------------------------------------------
+
+/** Plain coins of this wallet, largest first, enough to bring `need` and the cost of spending
+ *  them, each checked against its own transaction. */
+async function ownPlain(me: Me, need: bigint): Promise<SignableUtxo[]> {
+  const chosen: SignableUtxo[] = [];
+  let have = 0n;
+  for (const coin of [...(await me.ownCoins())].sort(largestFirst)) {
+    // An input of the wallet's own costs about 163000 sats to spend.
+    if (have >= need + 200_000n * BigInt(chosen.length)) break;
+    chosen.push(coin);
+    have += coin.valueSats;
+  }
+  await checked(me, chosen, 'evr');
+  return chosen;
+}
+
+export interface ClaimDraft extends Reviewed {
+  address: string;
+  /** What the claim brings this wallet, the fee taken off. */
+  paid: Amounts;
+  /** Coin of this wallet's own that the claim costs, where the payment left none for the fee. */
+  needsCoin: bigint;
+  fee: bigint;
+  /** The signed claim: what is reviewed is what is sent. */
+  rawHex: string;
+  txid: string;
+}
+
+/** The claim of the best payment kept on a channel this wallet is paid from. */
+export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
+  const me = await who();
+  if (!me) return no(NOT_OPEN);
+  try {
+    const now = await refreshed(me, address);
+    if (!now) return no(NO_CHANNEL);
+    if (now.known.role !== 'receiver') return no(NOT_RECEIVER);
+    const payment = best(now.known, now.row, now.coins);
+    if (!payment) return no(NOTHING_TO_CLAIM);
+    const own = payment.read.needsCoin > 0n ? await ownPlain(me, payment.read.needsCoin) : [];
+    const { rawHex, txid, fee, read } = buildClaim(now.known.channel, {
+      commitment: payment.commitment,
+      coins: now.coins,
+      address,
+      receiverKey: me.mine.privateKey,
+      own,
+    });
+    const paid = { coin: read.paid.coin > 0n ? read.paid.coin : 0n, assets: read.paid.assets };
+    return { ok: true, draft: { ...reviewed(me), address, paid, needsCoin: read.needsCoin, fee, rawHex, txid } };
+  } catch (e) {
+    return say(e, CHAIN_UNREAD);
+  }
+}
+
+/** Sends a reviewed claim. The relay's copy of the payment goes only once the claim is accepted,
+ *  and only when what it holds spends a coin the claim spent: a payment made since is left. */
+export async function claim(draft: ClaimDraft): Promise<Done> {
+  const done = await sendDrawn(draft);
+  if (!done.ok) return done;
+  try {
+    const theirs = await commitmentOf(draft.address);
+    const spent = new Set(txFromHex(draft.rawHex).inputs.map(outpoint));
+    let same = false;
+    try {
+      same = !!theirs && txFromHex(theirs.partialTxHex).inputs.some((input) => spent.has(outpoint(input)));
+    } catch {
+      // Not a transaction: not the payment claimed.
+    }
+    if (same) await removeCommitment(draft.address);
+    return done;
+  } catch {
+    return { ...done, note: RELAY_NOT_CLEARED };
+  }
+}
+
+export interface TakeBackDraft extends Reviewed {
+  address: string;
+  /** What leaves the channel for this wallet, before the fee. */
+  back: Amounts;
+  fee: bigint;
+  /** The signed take-back: what is reviewed is what is sent. */
+  rawHex: string;
+  txid: string;
+}
+
+export type TakeBackQuoted =
+  | { ok: true; draft: TakeBackDraft }
+  | (Failed & {
+      /** When the first of it can be taken back, as ChannelView.takeBackFrom gives it. */
+      from?: number;
+    });
+
+/** The payer takes back what the lock has let go of, by the chain's clock; nothing before. The
+ *  node judges it again when it is sent. */
+export async function quoteTakeBack(address: string): Promise<TakeBackQuoted> {
+  const me = await who();
+  if (!me) return no(NOT_OPEN);
+  try {
+    const clock = chainClock(me.client);
+    const now = await refreshed(me, address, clock);
+    if (!now) return no(NO_CHANNEL);
+    if (now.known.role !== 'payer') return no(NOT_PAYER);
+    const ready = maturedCoins(now.known.channel, now.coins, nowFor(now.known, await clock.tip()));
+    if (ready.length === 0) {
+      const from = claimDeadline(now.known.channel, now.coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
+      return { ...no(now.coins.length === 0 ? EMPTY : NOT_YET), ...(from === null ? {} : { from }) };
+    }
+    const reclaim = { coins: ready, senderKey: me.mine.privateKey };
+    let built;
+    try {
+      built = buildReclaim(now.known.channel, reclaim);
+    } catch (e) {
+      if (!(e instanceof Error) || e.message !== 'need-coin') throw e;
+      // The channel holds no coin for the fee: the wallet's own pays it.
+      built = buildReclaim(now.known.channel, { ...reclaim, own: await ownPlain(me, 2_000_000n) });
+    }
+    const { rawHex, txid, fee } = built;
+    return { ok: true, draft: { ...reviewed(me), address, back: holds(ready), fee, rawHex, txid } };
+  } catch (e) {
+    return say(e, CHAIN_UNREAD);
+  }
+}
+
+/** Sends a reviewed take-back. */
+export function takeBack(draft: TakeBackDraft): Promise<Done> {
+  return sendDrawn(draft);
 }

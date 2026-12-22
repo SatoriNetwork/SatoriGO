@@ -69,6 +69,10 @@ export function fakeChain() {
     get clock() {
       return times[times.length - 1];
     },
+    /** A block's median time: that of the eleven blocks ending with it. */
+    medianTime(height: number) {
+      return times.slice(Math.max(0, height - 10), height + 1).sort((a, b) => a - b)[Math.floor(Math.min(height + 1, 11) / 2)];
+    },
     /** `blocks` more, each `seconds` after the one before; what waits goes into the first. */
     mine(blocks = 1, seconds = 60) {
       for (let i = 0; i < blocks; i++) {
