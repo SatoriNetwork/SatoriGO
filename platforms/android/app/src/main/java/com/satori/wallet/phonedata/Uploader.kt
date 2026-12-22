@@ -26,19 +26,17 @@ class HttpPost : Post {
         connection.outputStream.use { it.write(body) }
         val status = connection.responseCode
         // Read to the end, so the connection serves the next point. An answer longer than any
-        // neuron's server gives is dropped with its connection.
-        (if (status >= 400) connection.errorStream else connection.inputStream)?.use {
-            if (!drained(it)) connection.disconnect()
-        }
+        // neuron's server gives is closed unread: the phone's HTTP then drops its connection, and
+        // keeps nothing of the rest.
+        (if (status >= 400) connection.errorStream else connection.inputStream)?.use(::drain)
         return status
     }
 
-    /** Reads [stream] to its end, keeping nothing; false if it is longer than a server's answer. */
-    private fun drained(stream: InputStream): Boolean {
+    /** Reads [stream] to its end, or as far as a server's longest answer, keeping nothing. */
+    private fun drain(stream: InputStream) {
         val buffer = ByteArray(8 * 1024)
         var total = 0
-        while (total <= Tuning.MAX_ANSWER_BYTES) total += stream.read(buffer).also { if (it < 0) return true }
-        return false
+        while (total <= Tuning.MAX_ANSWER_BYTES) total += stream.read(buffer).also { if (it < 0) return }
     }
 }
 
