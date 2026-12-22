@@ -5399,7 +5399,6 @@ export class LiveWalletService implements WalletEngine {
           break;
         }
         const { address } = this.deriveKey(0, 0, false, account);
-        if (this.utxoShows(wallets, entry, address)) continue;
         const walk = await walkAccount(account, true);
         complete &&= walk.complete;
         if (walk.used) others.push({ ...walk, address });
