@@ -27,3 +27,4 @@ export * from './satoriRewards';
 export * from './typedData';
 export * from './dappCall';
 export * from './uniswapV3';
+export * from './safe';
