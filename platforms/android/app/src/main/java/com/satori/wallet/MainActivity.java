@@ -43,6 +43,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PermissionsPlugin.class);
         registerPlugin(PhoneDataPlugin.class);
         registerPlugin(AlertsPlugin.class);
+        registerPlugin(PhoneHttpPlugin.class);
         super.onCreate(savedInstanceState);
         // Light icons from the first frame: the app is dark, whatever the phone's theme is (the
         // same is told to Capacitor in capacitor.config.ts, which styles the bars again after start).

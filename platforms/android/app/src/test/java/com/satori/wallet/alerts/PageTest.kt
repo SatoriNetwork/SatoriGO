@@ -9,6 +9,7 @@ import org.junit.Test
 import java.io.FileNotFoundException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.Base64
 import kotlin.concurrent.thread
 
 /** The check's own page: what it may load, and its one way out by the phone's own HTTP. */
@@ -73,20 +74,22 @@ class PageTest {
     private fun ask(url: String = this.url, method: String = "GET", data: String? = null, scheme: String = "http", cap: Int = 100) =
         JSONObject(
             pageHttp(
-                JSONObject().put("url", url).put("method", method).put("data", data)
+                JSONObject().put("url", url).put("method", method).put("body", data?.let { Base64.getEncoder().encodeToString(it.toByteArray()) })
                     .put("headers", JSONObject().put("x-satori-client", "token"))
-                    .put("connectTimeout", 5_000).put("readTimeout", 5_000).toString(),
+                    .put("timeoutMs", 5_000).toString(),
                 scheme, cap,
             ),
         )
+
+    private fun JSONObject.data() = String(Base64.getDecoder().decode(getString("body")))
 
     @Test
     fun theAnswerComesBackWithItsStatusAndHeaders() {
         answer("200 OK", """{"evr":1}""", "Content-Type: application/json")
         val got = ask()
         assertEquals(200, got.getInt("status"))
-        assertEquals("""{"evr":1}""", got.getString("data"))
-        assertEquals("application/json", got.getJSONObject("headers").getString("Content-Type"))
+        assertEquals("""{"evr":1}""", got.data())
+        assertEquals("application/json", got.getJSONObject("headers").getString("content-type"))
         assertTrue("x-satori-client: token" in requests[0])
     }
 
@@ -95,7 +98,7 @@ class PageTest {
         answer("429 Too Many", "slow")
         val got = ask(method = "POST", data = """{"id":1}""")
         assertEquals(429, got.getInt("status"))
-        assertEquals("slow", got.getString("data"))
+        assertEquals("slow", got.data())
         assertTrue(requests[0].startsWith("POST /prices"))
         assertTrue(requests[0].endsWith("""{"id":1}"""))
     }
@@ -121,6 +124,6 @@ class PageTest {
         answer("200 OK", "x".repeat(101))
         assertTrue(ask().has("error"))
         answer("200 OK", "x".repeat(100))
-        assertEquals(100, ask().getString("data").length)
+        assertEquals(100, ask().data().length)
     }
 }

@@ -26,6 +26,10 @@ const savePlugin = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/FileSavePlugin.kt', import.meta.url),
   'utf8',
 );
+const httpPlugin = readFileSync(
+  new URL('../../platforms/android/app/src/main/java/com/satori/wallet/PhoneHttpPlugin.kt', import.meta.url),
+  'utf8',
+);
 const locationService = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/phonedata/LocationService.kt', import.meta.url),
   'utf8',
@@ -134,6 +138,20 @@ describe('Cookies on Android', () => {
     vi.stubEnv('SATORI_TARGET', 'android');
     const { default: config } = await import('../../capacitor.config');
     expect(config.plugins?.CapacitorCookies?.disabled).toBe(true);
+  });
+});
+
+describe("The app's own requests on Android", () => {
+  it('leave by a plugin of its own, started with the app', () => {
+    expect(activity).toContain('registerPlugin(PhoneHttpPlugin.class);');
+  });
+
+  // Capacitor runs every plugin's calls on one thread: answered there, a slow server would hold
+  // up the vault's.
+  it('are each made on a thread of their own, off the one all plugins share', () => {
+    expect(httpPlugin).toMatch(/private val requests = Executors\.newCachedThreadPool\(\)/);
+    expect(httpPlugin).toMatch(/fun request\(call: PluginCall\) \{\s*try \{\s*requests\.execute \{ answer\(call\) \}/);
+    expect(httpPlugin.match(/PhoneHttp\.request\(/g)).toHaveLength(1);
   });
 });
 

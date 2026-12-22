@@ -1,17 +1,14 @@
 // The page's requests to the gateway and the relay, made by the phone: neither answers a web
 // origin (../platform/nativeFetch.ts). The answer comes back by the request's number.
 
-import type { NativeHttp } from '../platform/nativeFetch';
+import type { PhoneAnswer, PhoneHttp } from '../platform/nativeFetch';
 import type { AlertsBridge } from './bridge';
 
-interface Answer {
+interface Answer extends PhoneAnswer {
   error?: string;
-  status: number;
-  headers: Record<string, string>;
-  data: string;
 }
 
-export function bridgeHttp(bridge: AlertsBridge, page: Pick<Window, '__alertsHttp'>): NativeHttp {
+export function bridgeHttp(bridge: AlertsBridge, page: Pick<Window, '__alertsHttp'>): PhoneHttp {
   const waiting = new Map<number, (answer: Answer) => void>();
   let last = 0;
   page.__alertsHttp = (id, answer) => {
@@ -21,10 +18,10 @@ export function bridgeHttp(bridge: AlertsBridge, page: Pick<Window, '__alertsHtt
   return (request) =>
     new Promise((resolve, reject) => {
       const id = ++last;
-      waiting.set(id, ({ error, status, headers, data }) => {
+      waiting.set(id, ({ error, status, headers, body }) => {
         // As `fetch` says that there was no answer.
         if (error !== undefined) reject(new TypeError(error));
-        else resolve({ status, headers, data });
+        else resolve({ status, headers, body });
       });
       bridge.http(id, JSON.stringify(request));
     });

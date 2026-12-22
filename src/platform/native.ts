@@ -12,7 +12,7 @@ import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { appName } from './shell';
-import { gatewayFetch } from './nativeFetch';
+import { gatewayFetch, type PhoneAnswer, type PhoneRequest } from './nativeFetch';
 import type {
   AlertsStatus,
   BiometricStore,
@@ -93,16 +93,16 @@ export const nativeGetJson: NativeGetJson = async (url, timeoutMs) => {
   return { status: res.status, data: res.data as unknown };
 };
 
+/** platforms/android/.../PhoneHttpPlugin.kt: a request by the phone's own HTTP, its body and the answer's as base64. Android only. */
+const PhoneHttp = /* @__PURE__ */ registerPlugin<{ request(options: PhoneRequest): Promise<PhoneAnswer> }>('PhoneHttp');
+
 /** Android reaches the gateway through the phone's own HTTP stack (nativeFetch.ts: the gateway
  *  does not list Android's web view origin). Not iOS, whose origin the gateway lists. Called once,
  *  before any request, with the gateway's URL. */
 export function installGatewayFetch(gatewayUrl: string): void {
   if (!isAndroid || !gatewayUrl) return;
   const webFetch = window.fetch.bind(window);
-  window.fetch = gatewayFetch(gatewayUrl, webFetch, async (req) => {
-    const res = await CapacitorHttp.request({ ...req, responseType: 'text' });
-    return { status: res.status, headers: res.headers, data: res.data as unknown };
-  });
+  window.fetch = gatewayFetch(gatewayUrl, webFetch, (request) => PhoneHttp.request(request));
 }
 
 /** The Face ID (iPhone) or fingerprint and face (Android) items: the user's password, readable only after the phone's biometric. */

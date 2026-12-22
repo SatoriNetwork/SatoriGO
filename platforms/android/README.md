@@ -5,7 +5,7 @@ only what a web view cannot do, behind `src/platform/native.ts`: `SecureVaultPlu
 sealed with a key in the Android Keystore), `FileSavePlugin` (backup and CSV through the system's
 save dialog), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
 in once), `MagicRecordsPlugin` (its channels and multisigs, read back), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
-location, below), `MainActivity`. Kotlin tests run on the JVM.
+location, below), `PhoneHttpPlugin` (the app's own requests, below), `MainActivity`. Kotlin tests run on the JVM.
 
 ## Ids
 
@@ -52,7 +52,9 @@ listed there). The dev server forgets the wallet on a reload, so change the stat
 ## What differs from iOS
 
 - The gateway (network.satorigo.app) lists the iPhone app's origin, not Android's
-  (`https://localhost`), so the app reaches it through the phone's own HTTP (`src/platform/nativeFetch.ts`).
+  (`https://localhost`), so the app reaches it through the phone's own HTTP (`src/platform/nativeFetch.ts`,
+  `PhoneHttpPlugin`): a body goes out and an answer comes back as the bytes they are, on a thread
+  of its own, and a redirect is not followed.
   The Monero engine's worker still goes through the web view and is refused until the gateway
   lists `https://localhost`.
 - The token swap (Base, Ethereum, BNB Chain, Avalanche) is in the Android app, the same code as the

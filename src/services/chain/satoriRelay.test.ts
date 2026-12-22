@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { gatewayFetch, type NativeHttp, type NativeHttpRequest } from '../../platform/nativeFetch';
+import { gatewayFetch, type PhoneHttp, type PhoneRequest } from '../../platform/nativeFetch';
 import {
   SATORI_RELAY_URL,
   commitmentOf,
@@ -170,12 +170,13 @@ describe("one channel's commitment", () => {
 });
 
 describe("through the phone's own HTTP, since the relay lists no web origin", () => {
-  it('carries the post and reads back an answer the phone had already parsed', async () => {
-    const seen: NativeHttpRequest[] = [];
-    const answers: unknown[] = [{ ok: true }, [RECORD], null];
-    const http: NativeHttp = async (request) => {
+  it('carries the post and reads back the answer as the relay wrote it', async () => {
+    const seen: PhoneRequest[] = [];
+    const answers = ['{"ok":true}', JSON.stringify([RECORD]), ''];
+    const http: PhoneHttp = async (request) => {
       seen.push(request);
-      return { status: 200, headers: { 'content-type': 'application/json' }, data: answers.shift() };
+      const body = Buffer.from(answers.shift() ?? '').toString('base64');
+      return { status: 200, headers: { 'content-type': 'application/json' }, body };
     };
     const page = vi.fn();
     vi.stubGlobal('fetch', gatewayFetch(SATORI_RELAY_URL, page as unknown as typeof fetch, http));
@@ -184,7 +185,7 @@ describe("through the phone's own HTTP, since the relay lists no web origin", ()
     expect(await commitmentOf(ADDRESS)).toBeNull();
     expect(page).not.toHaveBeenCalled();
     expect(seen[0]).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } });
-    expect(JSON.parse(seen[0].data ?? '')).toMatchObject({ p2shAddress: ADDRESS });
+    expect(JSON.parse(Buffer.from(seen[0].body ?? '', 'base64').toString())).toMatchObject({ p2shAddress: ADDRESS });
   });
 });
 

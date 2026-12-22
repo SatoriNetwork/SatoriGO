@@ -56,7 +56,7 @@ describe('A run', () => {
 });
 
 describe('A request the phone makes', () => {
-  const request = (url: string) => ({ url, method: 'GET', headers: {}, connectTimeout: 1, readTimeout: 1 });
+  const request = (url: string) => ({ url, method: 'GET', headers: {}, timeoutMs: 1 });
 
   it('is answered by its number, in whatever order the answers come', async () => {
     const bridge = shell({});
@@ -66,10 +66,10 @@ describe('A request the phone makes', () => {
     const second = http(request('https://two.example/'));
     const [a, b] = bridge.http.mock.calls.map(([id]) => id);
     expect(JSON.parse(bridge.http.mock.calls[0][1])).toEqual(request('https://one.example/'));
-    page.__alertsHttp!(b, '{"status":404,"headers":{},"data":"no"}');
-    page.__alertsHttp!(a, '{"status":200,"headers":{"a":"b"},"data":"yes"}');
-    expect(await first).toEqual({ status: 200, headers: { a: 'b' }, data: 'yes' });
-    expect(await second).toEqual({ status: 404, headers: {}, data: 'no' });
+    page.__alertsHttp!(b, '{"status":404,"headers":{},"body":"bm8="}');
+    page.__alertsHttp!(a, '{"status":200,"headers":{"a":"b"},"body":"eWVz"}');
+    expect(await first).toEqual({ status: 200, headers: { a: 'b' }, body: 'eWVz' });
+    expect(await second).toEqual({ status: 404, headers: {}, body: 'bm8=' });
   });
 
   it('fails as a fetch does where there was no answer', async () => {
