@@ -138,7 +138,7 @@ import type { MoneroKeys } from './monero/keys';
 // needed here; reads and sends live in the store modules.
 import {
   zcashKeysFromSeed,
-  zcashWatchAddresses,
+  zcashWatchFields,
   zcashAddressAt,
   growZcashKeys,
   cloneZcashKeys,
@@ -327,11 +327,12 @@ export interface WalletEntry {
    *  import never does (summaryOf). */
   moneroKeySource?: MoneroKeySource;
   /** Zcash only (the Zcash engine design notes §6.2, §9): the transparent
-   *  watch addresses, the external chain from /0/0 and then the internal one.
-   *  PUBLIC data, cached on the entry so the read side can refresh a balance
-   *  without the keys. Written by addZcashAccount, grown at unlock and by a
-   *  scan. */
+   *  watch addresses, /0/0 first. PUBLIC data, cached on the entry so the read
+   *  side can refresh a balance without the keys. Written by addZcashAccount,
+   *  grown at unlock and by a scan. These are the fifteen release 1.9.0 reads
+   *  (zcashWatchFields); `zcashWatchMore` is every other one watched. */
   zcashWatch?: string[];
+  zcashWatchMore?: string[];
   /** Zcash only: how many of each chain are watched, past the floor (zcash/keys).
    *  Absent = the floor. */
   zcashCounts?: AddressCounts;
@@ -697,7 +698,8 @@ export interface WalletSummary {
    *  its seed group) or 'words' (imported from 25 Monero words: no phrase, no
    *  derivation path, no seed group). Always present on a Monero summary. */
   moneroKeySource?: MoneroKeySource;
-  /** Zcash only: the public watch addresses (WalletEntry.zcashWatch),
+  /** Zcash only: every public watch address (WalletEntry.zcashWatch and
+   *  zcashWatchMore),
    *  mirrored so the read side (zcashBalances.ts) can refresh without a store
    *  read or a key. A copy; never the entry's own array. */
   zcashWatch?: string[];
@@ -1079,6 +1081,17 @@ async function recordsOfOneSecret(
     members.push(member);
   }
   return members;
+}
+
+/** Writes what the open keys watch onto a Zcash entry; true when that changed
+ *  it. The list only ever grows, and one written whole is split (zcashWatchFields). */
+function keepZcashWatch(target: WalletEntry, fields: ReturnType<typeof zcashWatchFields>): boolean {
+  const length = (e: Pick<WalletEntry, 'zcashWatch' | 'zcashWatchMore'>) =>
+    (e.zcashWatch?.length ?? 0) + (e.zcashWatchMore?.length ?? 0);
+  if (length(target) >= length(fields) && target.zcashWatch?.length === fields.zcashWatch.length) return false;
+  target.zcashWatch = [...fields.zcashWatch];
+  target.zcashWatchMore = [...fields.zcashWatchMore];
+  return true;
 }
 
 export class LiveWalletService implements WalletEngine {
@@ -3052,7 +3065,7 @@ export class LiveWalletService implements WalletEngine {
     let address: string;
     // A Zcash sibling's watch set, when the entry lacks it (a record restored
     // from a backup written by hand, or one this unlock is the first to see).
-    let zcashWatch: string[] | undefined;
+    let zcashWatch: ReturnType<typeof zcashWatchFields> | undefined;
     if (monero) {
       // The vault holds the BIP39 phrase (a sibling) or the 25 words (an
       // import); either way the Monero keys are what this wallet unlocks to,
@@ -3080,7 +3093,7 @@ export class LiveWalletService implements WalletEngine {
       this.setActiveZcashKeys(keys);
       address = keys.primary.address;
       // An entry from before the floor was raised grows here.
-      if ((entry.zcashWatch?.length ?? 0) < keys.watch.length) zcashWatch = zcashWatchAddresses(keys);
+      zcashWatch = zcashWatchFields(keys);
     } else if ((entry.family ?? 'utxo') === 'substrate') {
       // A Bittensor sibling: the mini secret comes from the phrase's ENTROPY
       // (never the seed), so the words are decoded here and dropped.
@@ -3126,10 +3139,7 @@ export class LiveWalletService implements WalletEngine {
     }
     // An EVM seed entry stored before accounts existed learns its group here.
     if (this.ensureSeedGroup(entry)) dirty = true;
-    if (zcashWatch) {
-      entry.zcashWatch = zcashWatch;
-      dirty = true;
-    }
+    if (zcashWatch && keepZcashWatch(entry, zcashWatch)) dirty = true;
     if (dirty) {
       // BY WALLET ID onto the store the write is based on, for the same reason
       // the migration below does it: `store` was read before ~300 ms of scrypt,
@@ -3159,10 +3169,7 @@ export class LiveWalletService implements WalletEngine {
             target.seedGroup = patch.seedGroup;
             touched = true;
           }
-          if (patch.zcashWatch && (target.zcashWatch?.length ?? 0) < patch.zcashWatch.length) {
-            target.zcashWatch = [...patch.zcashWatch];
-            touched = true;
-          }
+          if (patch.zcashWatch && keepZcashWatch(target, patch.zcashWatch)) touched = true;
           // Another page may have backfilled the same fields already: writing
           // then would burn a revision (and a write) for nothing.
           return touched ? true : NO_WRITE;
@@ -4067,7 +4074,7 @@ export class LiveWalletService implements WalletEngine {
     }
     try {
       const address = keys.primary.address;
-      const zcashWatch = zcashWatchAddresses(keys);
+      const watch = zcashWatchFields(keys);
       const created = await this.updateStore((fresh) => {
         const src = fresh.wallets.find((w) => w.id === sourceWalletId);
         if (!src) throw new Error('unknown-wallet');
@@ -4089,7 +4096,7 @@ export class LiveWalletService implements WalletEngine {
           passwordless: src.passwordless ?? false,
           ...(src.noSendPassword ? { noSendPassword: true } : {}),
           family: 'zcash',
-          zcashWatch,
+          ...watch,
           seedGroup,
           ...(src.origin !== undefined ? { origin: src.origin } : {}),
           // Words made here have no history elsewhere to look for.
@@ -4608,7 +4615,7 @@ export class LiveWalletService implements WalletEngine {
         ? { moneroKeySource: w.moneroKeySource ?? (w.seedGroup ? 'phrase' : 'words') }
         : {}),
       // Zcash-only public field, a copy so no caller can edit the entry's own.
-      ...(w.zcashWatch !== undefined ? { zcashWatch: [...w.zcashWatch] } : {}),
+      ...(w.zcashWatch !== undefined ? { zcashWatch: [...w.zcashWatch, ...(w.zcashWatchMore ?? [])] } : {}),
       // Present only on entries that recorded it, for the exact-key-set reason
       // above (a pre-field entry keeps the summary it always had).
       ...(w.origin !== undefined ? { origin: w.origin } : {}),
@@ -5560,13 +5567,12 @@ export class LiveWalletService implements WalletEngine {
     const open = this.zcashKeys === keys;
     if (open) {
       growZcashKeys(keys, after);
-      const zcashWatch = zcashWatchAddresses(keys);
+      const watch = zcashWatchFields(keys);
       await this.updateStore((fresh) => {
         const target = fresh.wallets.find((w) => w.id === entry.id);
         if (!target) return NO_WRITE;
         let wrote = false;
-        if ((target.zcashWatch?.length ?? 0) < zcashWatch.length) {
-          target.zcashWatch = zcashWatch;
+        if (keepZcashWatch(target, watch)) {
           target.zcashCounts = after;
           wrote = true;
         }

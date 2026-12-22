@@ -45,6 +45,7 @@ interface StoredWallet {
   vault: { iv: string; ciphertext: string; salt?: string };
   seedGroup?: string;
   zcashWatch?: string[];
+  zcashWatchMore?: string[];
   passwordless?: boolean;
 }
 
@@ -52,6 +53,9 @@ async function rawWallets(): Promise<StoredWallet[]> {
   const store = await getStorage().get<{ wallets: StoredWallet[] }>('liveWallets');
   return store?.wallets ?? [];
 }
+
+/** Every address an entry has watched: the fifteen release 1.9.0 reads, then the rest. */
+const watchedOn = (w: StoredWallet) => [...(w.zcashWatch ?? []), ...(w.zcashWatchMore ?? [])];
 
 describe('LiveWalletService: Zcash', () => {
   let svc: LiveWalletService;
@@ -102,7 +106,7 @@ describe('LiveWalletService: Zcash', () => {
     expect(sibling.vault).toEqual(source.vault);
     expect(sibling.family).toBe('zcash');
     expect(sibling.network).toBe(ZCASH_NETWORK);
-    expect(sibling.zcashWatch).toEqual(summary.zcashWatch);
+    expect(watchedOn(sibling)).toEqual(summary.zcashWatch);
     expect(sibling.seedGroup).toBeTruthy();
     expect(source.seedGroup).toBe(sibling.seedGroup);
 
@@ -153,7 +157,7 @@ describe('LiveWalletService: Zcash', () => {
     expect(svc.getAddress(0)).toBe(ZEC_ADDRESS);
     expect(svc.zcashKeysOfActive().watch).toHaveLength(40);
     const after = (await rawWallets()).find((w) => w.id === summary.id)!;
-    expect(after.zcashWatch).toHaveLength(40);
+    expect(watchedOn(after)).toHaveLength(40);
     expect(after.zcashWatch?.[0]).toBe(ZEC_ADDRESS);
   });
 
@@ -230,7 +234,8 @@ describe('LiveWalletService: Zcash', () => {
     const grown = [...Array.from({ length: 26 }, (_, i) => at(0, i)), ...Array.from({ length: 22 }, (_, i) => at(1, i))];
     expect(grown.slice(0, 20)).toEqual(session.slice(0, 20));
     expect(svc.zcashKeysOfActive().watch.map((k) => k.address)).toEqual(grown);
-    expect((await rawWallets()).find((w) => w.id === summary.id)!.zcashWatch).toEqual(grown);
+    const kept = watchedOn((await rawWallets()).find((w) => w.id === summary.id)!);
+    expect([...kept].sort()).toEqual([...grown].sort());
     svc.lock();
     await svc.unlock(PW);
     expect(svc.zcashKeysOfActive().watch.map((k) => k.address)).toEqual(grown);
@@ -244,15 +249,19 @@ describe('LiveWalletService: Zcash', () => {
     expect(svc.zcashKeysOfActive().watch).toHaveLength(500 + 22);
   });
 
-  it('an entry with the fifteen watch addresses of before grows at its unlock', async () => {
+  it('an entry with the fifteen watch addresses of 1.9.0 grows at its unlock', async () => {
     const summary = await svc.addZcashAccount(svc.activeWalletId()!);
     const full = summary.zcashWatch!;
     const store = await getStorage().get<{ wallets: StoredWallet[] }>('liveWallets');
-    for (const w of store!.wallets) if (w.id === summary.id) w.zcashWatch = [...full.slice(0, 10), ...full.slice(20, 25)];
+    for (const w of store!.wallets) {
+      if (w.id !== summary.id) continue;
+      w.zcashWatch = full.slice(0, 15);
+      delete w.zcashWatchMore;
+    }
     await getStorage().set('liveWallets', store);
     svc.lock();
     await svc.unlock(PW);
-    expect((await rawWallets()).find((w) => w.id === summary.id)!.zcashWatch).toEqual(full);
+    expect(watchedOn((await rawWallets()).find((w) => w.id === summary.id)!)).toEqual(full);
   });
 
   it('a Zcash scan that stopped at the last address it may look at is not complete, on either chain', async () => {

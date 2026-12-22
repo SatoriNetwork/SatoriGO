@@ -31,6 +31,9 @@ export const ZCASH_COIN_TYPE = 133;
  *  BIP-44's gap of 20, past librustzcash's 10 and 5. A scan may watch more (scan.ts). */
 export const ZCASH_WATCH_EXTERNAL = 20;
 export const ZCASH_WATCH_INTERNAL = 20;
+/** The first of each chain: all that release 1.9.0 holds keys for. */
+const RELEASE_1_9_EXTERNAL = 10;
+const RELEASE_1_9_INTERNAL = 5;
 /** One account per phrase in v1. */
 export const ZCASH_ACCOUNT = 0;
 
@@ -159,6 +162,18 @@ export async function zcashKeysFromBip39(
 /** The watched addresses, /0/0 first. Public data, safe to store on the entry. */
 export function zcashWatchAddresses(keys: ZcashKeys): string[] {
   return keys.watch.map((k) => k.address);
+}
+
+/** The watched addresses as a wallet entry holds them. `zcashWatch` is the
+ *  fifteen of release 1.9.0, in its order, so the entry still reads there: 1.9.0
+ *  shows no balance on a list past twenty, and refuses every send once a coin
+ *  sits on an address it has no key for. The rest go in `zcashWatchMore`. */
+export function zcashWatchFields(keys: ZcashKeys): { zcashWatch: string[]; zcashWatchMore: string[] } {
+  const old = (k: ZcashKey) => k.index < (k.change === 0 ? RELEASE_1_9_EXTERNAL : RELEASE_1_9_INTERNAL);
+  return {
+    zcashWatch: keys.watch.filter(old).map((k) => k.address),
+    zcashWatchMore: keys.watch.filter((k) => !old(k)).map((k) => k.address),
+  };
 }
 
 /** A copy that shares no secret buffers with `keys` (zero both independently). */
