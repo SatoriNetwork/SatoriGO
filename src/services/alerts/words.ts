@@ -38,17 +38,22 @@ function symbolOf(account: WatchAccount, asset: string, words: ChainWords): stri
 export function alertsFor(account: WatchAccount, news: readonly News[], words: ChainWords, hideBalances: boolean): Alert[] {
   const where = `In ${displayTokenName(account.walletName)} on ${words.chainName}`;
   const alerts: Alert[] = [];
+  // Assets the person never chose: one notice for all of them, however many came.
+  const strange: string[] = [];
   for (const n of news) {
     const symbol = symbolOf(account, n.asset, words);
     if (account.hidden?.some((h) => same(h, symbol ?? n.asset))) continue;
-    const title =
-      symbol === null
-        ? 'New asset received'
-        : hideBalances
-          ? 'Money received'
-          : `Received ${formatAmount(n.base, n.decimals)} ${displaySymbol(symbol, MAX_DISPLAY_ASSET_NAME_LENGTH)}`;
-    const text = symbol === null ? `${where}. Open the app to see it.` : where;
-    alerts.push({ id: `${account.key}|${n.ref}`, walletId: account.walletId, title, text });
+    if (symbol === null) {
+      strange.push(n.ref);
+      continue;
+    }
+    const title = hideBalances ? 'Money received' : `Received ${formatAmount(n.base, n.decimals)} ${displaySymbol(symbol, MAX_DISPLAY_ASSET_NAME_LENGTH)}`;
+    alerts.push({ id: `${account.key}|${n.ref}`, walletId: account.walletId, title, text: where });
+  }
+  if (strange.length) {
+    // Named by the first of them, so that the same run come again is the same notice.
+    const id = `${account.key}|new|${strange.sort()[0]}`;
+    alerts.push({ id, walletId: account.walletId, title: 'New asset received', text: `${where}. Open the app to see it.` });
   }
   return alerts;
 }

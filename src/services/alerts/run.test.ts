@@ -207,6 +207,26 @@ describe('runCheck: Electrum chains', () => {
     expect(told.map((a) => a.title + a.text).join()).not.toContain('SCAM');
   });
 
+  it("tells one 'New asset received' for an account in a run, however many strangers' assets came, and the same one if the run comes again", async () => {
+    const s = new Server();
+    const from = servers(() => s.client());
+    const watch = watchOf([account({ named: ['MINE'] })]);
+    const state: CheckState = {};
+    await runCheck(watch, state, async (key, _, next) => void (state[key] = next), { servers: from });
+    // 200 assets nobody asked for, in 40 transactions, and one the person chose.
+    for (let i = 0; i < 40; i++) {
+      const outs = Array.from({ length: 5 }, (_, j) => ({ to: MAIN, asset: `FREE${i}X${j}`, value: 1_00000000n }));
+      s.add(makeTx([{ txid: 'cd'.repeat(32), vout: i }], outs));
+    }
+    s.add(makeTx([{ txid: 'ce'.repeat(32), vout: 0 }], [{ to: MAIN, asset: 'MINE', value: 2_00000000n }]));
+    // The run comes twice with the state as it was: the phone was cut off before keeping it.
+    const twice: Alert[][] = [];
+    for (let i = 0; i < 2; i++) await runCheck(watch, state, async (_, alerts) => void twice.push(alerts), { servers: from });
+    expect(twice[0].map((a) => a.title).sort()).toEqual(['New asset received', 'Received 2 MINE']);
+    expect(twice[1]).toEqual(twice[0]);
+    expect(twice[0].map((a) => a.id).every((id) => id.startsWith('w1:mainnet|'))).toBe(true);
+  });
+
   it('a chain that is down or answers nonsense is not reported, loses nothing, and holds up no other', async () => {
     const good = new Server();
     const bad = new Server();
