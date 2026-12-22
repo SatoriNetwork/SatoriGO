@@ -96,13 +96,14 @@ vi.mock('../services/chain/liveWallet', () => {
 });
 
 // No gateway is built into tests; the scan only hands it on, at its own pace.
-const gatewayInfo = vi.hoisted(() => async () => ({ height: 1 }));
+const gateway = vi.hoisted(() => ({ info: async () => ({ height: 1 }), txs: vi.fn() }));
 vi.mock('./zcashBalances', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  zcashRpcClient: () => ({ info: gatewayInfo, txs: async () => ({ txs: [] }) }),
+  zcashRpcClient: () => ({ info: gateway.info, txs: (...args: unknown[]) => gateway.txs(...args) }),
 }));
 
 import { useLiveStore } from './liveStore';
+import { ZcashRpcError } from '../services/chain/zcash/rpc';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import type { NetworkStatus } from '../types/domain';
 
@@ -189,6 +190,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   useLiveStore.setState({
     address: '',
     addresses: [],
@@ -244,11 +246,18 @@ describe('liveStore.scanForUsedAddresses', () => {
     expect(hoisted.provider.getAllAssetBalances).not.toHaveBeenCalled();
   });
 
-  it('gives a Zcash scan the gateway it asks', async () => {
+  it('gives a Zcash scan the gateway it asks, at the pace that gateway lets through', async () => {
     hoisted.family.mockReturnValue('zcash');
     hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({}));
     await state().scanForUsedAddresses();
-    expect(hoisted.discoverUsedAddresses.mock.calls[0][0].zcash.info).toBe(gatewayInfo);
+    const handed = hoisted.discoverUsedAddresses.mock.calls[0][0].zcash;
+    expect(handed.info).toBe(gateway.info);
+    // "Asked too often" is waited out, not passed on to the scan.
+    vi.useFakeTimers();
+    gateway.txs.mockRejectedValueOnce(new ZcashRpcError('http', 'busy', 429)).mockResolvedValue({ txs: [] });
+    const answered = expect(handed.txs('t1', 1, 2)).resolves.toEqual({ txs: [] });
+    await vi.runAllTimersAsync();
+    await answered;
   });
 
   it('exposes live progress while the scan runs', async () => {

@@ -80,6 +80,11 @@ describe('zcashHighestUsed', () => {
     expect(second.calls.some((c) => c.op === 'txs' && found.map(addressAt).includes(c.address!))).toBe(false);
   });
 
+  it('finds a coin that came to an address it was told is empty', async () => {
+    const known = new Set([0, 1, 2, 3, 4, 5]);
+    expect((await zcashHighestUsed(gateway({ coins: [5] }).rpc, addressAt, { gap: 20, max: 500, known })).used).toBe(5);
+  });
+
   it('stops reading once it is told to, with a lower bound', async () => {
     const { rpc, calls } = gateway();
     let asked = 0;

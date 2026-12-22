@@ -316,6 +316,44 @@ describe('LiveWalletService: Zcash', () => {
     // Once it has finished, what it kept to go on from is gone.
     expect(JSON.stringify(await getStorage().get('liveWallets'))).not.toContain('widerScanEmpty');
   });
+
+  it('a used wallet cut in its change chain goes on there, each chain past its own empty addresses', async () => {
+    await svc.addZcashAccount(svc.activeWalletId()!);
+    // /0/0 holds a coin, so /0/1../0/20 are read, then the change chain. Locked
+    // while the fifth change address, /1/15, is being read.
+    let read = 0;
+    const cut = gateway([ZEC_ADDRESS], () => {
+      if (++read === (20 + 4) * 17 + 1) svc.lock();
+    });
+    expect((await svc.discoverUsedAddresses({ zcash: cut.rpc })).complete).toBe(false);
+    expect(cut.calls.filter((c) => c === 'txs')).toHaveLength((20 + 5) * 17);
+
+    await svc.unlock(PW);
+    const rest = gateway([ZEC_ADDRESS]);
+    expect((await svc.discoverUsedAddresses({ zcash: rest.rpc })).complete).toBe(true);
+    expect(rest.calls.filter((c) => c === 'txs')).toHaveLength(15 * 17); // /1/0../1/14 alone
+  });
+
+  it('two windows scanning at once: the one that ends last leaves no list behind', async () => {
+    await svc.addZcashAccount(svc.activeWalletId()!);
+    // The popup beside the side panel: a second page, its own service on the same storage.
+    const other = new LiveWalletService(offlineClient);
+    await other.unlock(PW);
+    let asked!: () => void;
+    let answer!: () => void;
+    const reading = new Promise<void>((done) => (asked = done));
+    const held = new Promise<void>((done) => (answer = done));
+    const slow = gateway([]).rpc;
+    const late = other.discoverUsedAddresses({
+      zcash: { ...slow, txs: async (...args) => (asked(), await held, slow.txs(...args)) },
+    });
+    await reading;
+    await svc.discoverUsedAddresses({ zcash: gateway([]).rpc });
+    expect(await svc.needsWiderScan()).toBe(false);
+    answer();
+    expect((await late).complete).toBe(true);
+    expect(JSON.stringify(await getStorage().get('liveWallets'))).not.toContain('widerScanEmpty');
+  });
 });
 
 describe('LiveWalletService: Bittensor (family substrate)', () => {
