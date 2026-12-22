@@ -178,7 +178,7 @@ export function fakeSafe(): FakeSafe {
       const row = fake.rows.find((r) => r.safeTxHash === hash);
       if (!row) return new Response('{}', { status: 404 });
       (row.confirmations as unknown[]).push(...confirmations);
-      return new Response(JSON.stringify({ safeTxHash: hash }), { status: 201 });
+      return new Response(JSON.stringify(confirmations.map((c) => ({ safeTxHash: hash, signature: c.signature }))), { status: 201 });
     }
     const tx: SafeTx = {
       to: got.to,
