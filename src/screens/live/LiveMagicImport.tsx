@@ -107,8 +107,9 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   const run = async (items: MagicItem[], unreadable: string[]) => {
     const before = note.current;
     try {
-      // A later open works behind the spinner, or the password form, until it has something new.
-      if (!before) setView({ kind: 'found', items, unreadable, results: {}, finished: false });
+      // A later open works behind the spinner until it has something new. No button stays to press:
+      // a second run beside this one would take away what it had just made.
+      setView(before ? { kind: 'reading' } : { kind: 'found', items, unreadable, results: {}, finished: false });
       const results = await runMagicImport(
         target(),
         items,

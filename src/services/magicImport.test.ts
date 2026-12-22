@@ -146,6 +146,10 @@ function fakeService(opts: { wrongAddressFor?: string; throwFor?: string } = {})
     unlockApp: vi.fn(async () => true),
     unlock: vi.fn(async () => true),
     getAddress: vi.fn(() => wallets.find((w) => w.active)!.address),
+    adoptWallet: vi.fn((id: string) => {
+      wallets.forEach((w) => (w.active = w.id === id));
+    }),
+    lock: vi.fn(),
   };
   return { svc: svc as typeof svc & MagicTarget, wallets };
 }
@@ -332,6 +336,36 @@ describe('moving them into the real wallet service', () => {
       expect(later.getAddress()).toBe(wallet.address);
     }
   }, 300_000);
+
+  it("leaves the person's own Base wallet on the network they chose", async () => {
+    const svc = new LiveWalletService(offline());
+    await svc.import(LEGAL, '', 'mainnet', 'Mine', '', { family: 'evm', evmChainKey: 'ethereum' });
+    const mine = (await svc.listWallets())[0].address;
+    const { items } = planMagicImport({ 'daily.evmMnemonic': ABANDON });
+    const results = await runMagicImport(svc, items, undefined, { in: [], told: 'before' });
+    expect(results['daily-words']).toBe('moved');
+    expect((await svc.listWallets()).map((w) => [w.name, w.evmChainKey, w.active])).toEqual([
+      ['Mine', 'ethereum', true],
+      ['Satori Daily', expect.any(String), false],
+    ]);
+    // Nothing of another wallet is left open under this one's name.
+    expect(svc.isUnlocked()).toBe(false);
+    expect(await svc.unlock('')).toBe(true);
+    expect(svc.getAddress()).toBe(mine);
+  }, 120_000);
+
+  it('still says what got in when the wallet to show cannot be switched to', async () => {
+    const { svc } = fakeService();
+    const items = planMagicImport(held).items;
+    let full = false;
+    const plain = svc.switchWallet.getMockImplementation()!;
+    svc.switchWallet.mockImplementation(async (id) => {
+      if (full) throw new Error('no space left');
+      await plain(id);
+    });
+    const results = await runMagicImport(svc, items, (key) => (full = key === items[items.length - 1].key));
+    expect(items.map((i) => results[i.key])).toEqual(items.map(() => 'moved'));
+  });
 
   it('puts what it makes under the app password, so none of it opens without it', async () => {
     const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;

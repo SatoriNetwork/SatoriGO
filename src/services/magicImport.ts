@@ -220,7 +220,7 @@ export async function writeMagicNote(note: MagicNote): Promise<void> {
 
 export type MagicTarget = Pick<
   LiveWalletService,
-  'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet' | 'hasAppPassword' | 'appUnlocked' | 'unlockApp' | 'unlock' | 'getAddress'
+  'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet' | 'hasAppPassword' | 'appUnlocked' | 'unlockApp' | 'unlock' | 'getAddress' | 'adoptWallet' | 'lock'
 >;
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -241,11 +241,18 @@ export async function magicWaits(svc: MagicTarget, items: MagicItem[], note: Mag
   return items.some((item) => !note.in.includes(item.key) && usable(item) && !wallets.some((w) => holds(w, item) && hasOwnPassword(w)));
 }
 
+/** Puts this page on a wallet without writing anything. Locked first: switchWallet keeps a secret in
+ *  memory for another account of the same words, and only a locked page cannot be taken for one. */
+function lookAt(svc: MagicTarget, id: string): void {
+  svc.lock();
+  svc.adoptWallet(id);
+}
+
 /** Is this wallet, as it is on the disk, the key? unlock reads the stored secret back and opens it (under
  *  the app password it moves the wallet there first), and the key it gave must give Magic's address. */
 async function checked(svc: MagicTarget, id: string, item: MagicItem): Promise<boolean> {
   const read = async () => (await svc.listWallets()).find((w) => w.id === id)!;
-  await svc.switchWallet(id);
+  lookAt(svc, id);
   if (hasOwnPassword(await read())) return true;
   if (!(await svc.unlock(''))) return false;
   if ((await svc.hasAppPassword()) && !(await read()).appProtected) return false;
@@ -294,6 +301,11 @@ export async function runMagicImport(
   const first = items.find((item) => isIn(results[item.key]));
   // The first look opens the first of Magic's; a later one hands back the wallet the person was on.
   const open = (!note && first && wallets.find((w) => holds(w, first))) || wallets.find((w) => w.id === inUse);
-  if (open && !open.active) await svc.switchWallet(open.id);
+  // switchWallet would carry the network of the wallet looked at before over to this one: be on it first.
+  // A full disk refuses the write; what got in is still in, and is what to say.
+  if (open) {
+    lookAt(svc, open.id);
+    await svc.switchWallet(open.id).catch(() => undefined);
+  }
   return results;
 }

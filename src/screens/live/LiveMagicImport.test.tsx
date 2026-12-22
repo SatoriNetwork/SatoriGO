@@ -54,6 +54,10 @@ function walletService(failing: string[] = []) {
     unlockApp: vi.fn(async (password: string) => password === 'the app password'),
     unlock: vi.fn(async () => true),
     getAddress: vi.fn(() => wallets.find((w) => w.active)!.address),
+    adoptWallet: vi.fn((id: string) => {
+      wallets.forEach((w) => (w.active = w.id === id));
+    }),
+    lock: vi.fn(),
   };
   return { wallets, service: service as typeof service & MagicTarget };
 }
@@ -266,6 +270,23 @@ describe('over only when everything Magic held is in', () => {
     wallets.length = 0;
     expect((await open(keys, service)).seen).toBe('nothing');
     expect(wallets).toEqual([]);
+  });
+
+  it('leaves no form to press while a later open moves behind the password', async () => {
+    const { service } = walletService([LEGAL]);
+    const keys = both();
+    await (await open(keys, service)).leave('Continue');
+    service.hasAppPassword.mockResolvedValue(true);
+    service.appUnlocked.mockReturnValue(false);
+    expect((await open(keys, service)).seen).toBe('password');
+    service.import.mockClear();
+    service.import.mockImplementation(() => new Promise<void>(() => undefined));
+    fireEvent.change(screen.getByTestId('live-magic-password'), { target: { value: 'the app password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await waitFor(() => expect(service.import).toHaveBeenCalledTimes(1));
+    // A second press would start a second run, which takes away what the first one made.
+    expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();
+    expect(screen.queryByText('Skip for now')).toBeNull();
   });
 
   it('is not final while something Magic held could not be read', async () => {
