@@ -1084,11 +1084,11 @@ async function recordsOfOneSecret(
 }
 
 /** Writes what the open keys watch onto a Zcash entry; true when that changed
- *  it. The list only ever grows, and one written whole is split (zcashWatchFields). */
+ *  it. The list only ever grows. */
 function keepZcashWatch(target: WalletEntry, fields: ReturnType<typeof zcashWatchFields>): boolean {
   const length = (e: Pick<WalletEntry, 'zcashWatch' | 'zcashWatchMore'>) =>
     (e.zcashWatch?.length ?? 0) + (e.zcashWatchMore?.length ?? 0);
-  if (length(target) >= length(fields) && target.zcashWatch?.length === fields.zcashWatch.length) return false;
+  if (length(target) >= length(fields)) return false;
   target.zcashWatch = [...fields.zcashWatch];
   target.zcashWatchMore = [...fields.zcashWatchMore];
   return true;
