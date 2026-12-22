@@ -234,6 +234,26 @@ describe('refusals', () => {
     expect(fake.asked).toEqual(['location', 'notifications']);
   });
 
+  it.each([
+    ['"No"', () => tap('No')],
+    ["Android's Back", () => act(async () => void fireEvent.keyDown(document.body, { key: 'Escape' }))],
+  ])('%s to its words ends a turning on stopped at the location: allowed later, nothing starts', async (_name, no) => {
+    const fake = await show({
+      status: PAIRED,
+      perms: { notifications: 'granted', background: 'granted' },
+      answers: { location: 'prompt-with-rationale' },
+    });
+    await flip();
+    await tap('Yes, send my location');
+    await tap('Allow location');
+    await no();
+
+    Object.assign(fake.granted, { location: 'granted' });
+    await comeBack();
+    expect(fake.phone.start).not.toHaveBeenCalled();
+    expect(isOn()).toBe(false);
+  });
+
   // What the phone answers for one "Don't allow" (a prompt only closed answers `prompt`): Android
   // asks again after either, so nobody is sent to its Settings.
   it('asks again, after its words, where Android still would', async () => {

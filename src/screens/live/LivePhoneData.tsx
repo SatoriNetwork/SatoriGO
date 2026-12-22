@@ -184,10 +184,12 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocked, perms]);
 
-  /** From a step of ours to the switch: the code screen's "Not now", and Android's Back. */
+  /** From a step of ours to the switch: the words' "No", the code screen's "Not now", and Android's Back.
+   *  Nothing that was stopped goes on by itself after one. */
   const leaveStep = useCallback(() => {
     setError(null);
     setCamera(null);
+    setBlocked(false);
     setStep('home');
   }, [setCamera]);
 
@@ -252,7 +254,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
           {!status.paired && <p className="text-dim">Next you scan your neuron&apos;s code. {WHERE}</p>}
         </div>
         {action('Yes, send my location', () => void run(allow), 'primary')}
-        {action('No', () => setStep('home'))}
+        {action('No', leaveStep)}
         {alert}
       </div>
     );
