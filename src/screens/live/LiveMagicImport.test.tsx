@@ -13,9 +13,9 @@ import { evrmoreAddressOfWords, type MagicTarget } from '../../services/magicImp
 import type { MagicKeysAnswer } from '../../platform/types';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 
-const SWEEP = 'nose female guide federal access neutral visa interest minimum reunion dynamic bird';
+const LETTER = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const LEGAL = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
-const ADDRESSES: Record<string, string> = { [SWEEP]: evrmoreAddressOfWords(SWEEP), [LEGAL]: evrmoreAddressOfWords(LEGAL) };
+const ADDRESSES: Record<string, string> = { [LETTER]: evrmoreAddressOfWords(LETTER), [LEGAL]: evrmoreAddressOfWords(LEGAL) };
 
 const found = (phrases: string[], extra: Partial<Extract<MagicKeysAnswer, { status: 'found' }>> = {}): MagicKeysAnswer => ({
   status: 'found',
@@ -76,7 +76,7 @@ describe('LiveMagicImport', () => {
   });
 
   it('lists what Magic held, moves it once, and Continue says it is over', async () => {
-    const keys = keysAnswering(found([SWEEP, LEGAL]));
+    const keys = keysAnswering(found([LETTER, LEGAL]));
     const { service } = walletService();
     const make = service.import.getMockImplementation()!;
     let release: () => void = () => undefined;
@@ -92,7 +92,7 @@ describe('LiveMagicImport', () => {
     release();
     await screen.findByText("All 2 checked. Magic's copies stay on your phone.");
     expect(text()).toContain('We found 2 wallets from Magic');
-    for (const part of ['Wallet 1', 'Wallet 2', ADDRESSES[SWEEP], ADDRESSES[LEGAL]]) expect(text()).toContain(part);
+    for (const part of ['Wallet 1', 'Wallet 2', ADDRESSES[LETTER], ADDRESSES[LEGAL]]) expect(text()).toContain(part);
     expect(text()).not.toContain('winner');
     expect(keys.read).toHaveBeenCalledTimes(1);
     expect(service.import).toHaveBeenCalledTimes(2);
@@ -104,22 +104,22 @@ describe('LiveMagicImport', () => {
 
   it('says it in the singular, and finds again what an earlier run made', async () => {
     const { service, wallets } = walletService();
-    wallets.push({ id: 'old', family: 'utxo', address: ADDRESSES[SWEEP], active: true } as WalletSummary);
-    show(keysAnswering(found([SWEEP])), service);
+    wallets.push({ id: 'old', family: 'utxo', address: ADDRESSES[LETTER], active: true } as WalletSummary);
+    show(keysAnswering(found([LETTER])), service);
     await screen.findByText("Checked. Magic's copy stays on your phone.");
     expect(text()).toContain('We found 1 wallet from Magic');
     expect(service.import).not.toHaveBeenCalled();
   });
 
   it('shows the one not moved, and that more could not be read', async () => {
-    show(keysAnswering(found([SWEEP, LEGAL], { unreadable: ['wifs'] })), walletService([LEGAL]).service);
+    show(keysAnswering(found([LETTER, LEGAL], { unreadable: ['wifs'] })), walletService([LEGAL]).service);
     await screen.findByText('1 of 2 checked.');
     expect(text()).toContain('Not moved. Your words are safe, enter them by hand.');
     expect(screen.getByTestId('live-magic-import-more').textContent).toContain('could not be read');
   });
 
   it('goes on even when the marker cannot be written', async () => {
-    const keys = keysAnswering(found([SWEEP]));
+    const keys = keysAnswering(found([LETTER]));
     keys.finish.mockRejectedValue(new Error('disk full'));
     const { onDone } = show(keys);
     fireEvent.click(await screen.findByText('Continue'));
@@ -151,7 +151,7 @@ describe('LiveMagicImport', () => {
   });
 
   it('offers to try again when the plugin says failed, and then moves them', async () => {
-    const keys = keysAnswering({ status: 'failed' }, found([SWEEP]));
+    const keys = keysAnswering({ status: 'failed' }, found([LETTER]));
     show(keys);
     fireEvent.click(await screen.findByText('Try again'));
     await screen.findByText("Checked. Magic's copy stays on your phone.");
@@ -161,7 +161,7 @@ describe('LiveMagicImport', () => {
   it('asks again when the wallet service cannot be read', async () => {
     const { service } = walletService();
     service.listWallets.mockRejectedValue(new Error('storage'));
-    show(keysAnswering(found([SWEEP])), service);
+    show(keysAnswering(found([LETTER])), service);
     await screen.findByTestId('live-magic-import-failed');
   });
 
@@ -176,7 +176,7 @@ describe('LiveMagicImport', () => {
   it('asks for the app password first when one is set, and makes nothing before it', async () => {
     const { service } = walletService();
     service.hasAppPassword.mockResolvedValue(true);
-    const keys = keysAnswering(found([SWEEP]));
+    const keys = keysAnswering(found([LETTER]));
     show(keys, service);
     await screen.findByTestId('live-magic-import-password');
     expect(text()).toContain('We found 1 wallet from Magic');
@@ -194,7 +194,7 @@ describe('LiveMagicImport', () => {
   it('Skip at the app password makes nothing and does not mark it over', async () => {
     const { service } = walletService();
     service.hasAppPassword.mockResolvedValue(true);
-    const keys = keysAnswering(found([SWEEP]));
+    const keys = keysAnswering(found([LETTER]));
     const { onDone } = show(keys, service);
     await screen.findByTestId('live-magic-import-password');
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));

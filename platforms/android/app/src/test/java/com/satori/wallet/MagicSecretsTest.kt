@@ -25,7 +25,7 @@ class MagicSecretsTest {
     private val longNames = """{"$words":"Wallet 1 ${"é".repeat(40)}"}"""
     private val secrets = mapOf(
         "mnemonics" to """["$words"]""",
-        "wifs" to """["L1aW4aubDFB7yfras2S1mN3bqg9nwySY8nkoLmJebSLD5BWv3ENZ"]""",
+        "wifs" to """["L1vFqGDwX5wNQAgg93RXXD7Z7HnZ3G9kj67c9psnSA3eP4dzVFzC"]""",
         "walletNames" to longNames,
         "daily.evmPrivateKey" to "0x" + "ab".repeat(32),
     )
