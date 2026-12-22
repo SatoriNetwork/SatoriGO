@@ -585,6 +585,19 @@ describe('further accounts (BIP-44) of the same words', () => {
     expect((await svc.addUtxoAccount()).account).toBe(2);
   });
 
+  it('"Add account" asks the 20 addresses of a type together, one type after another', async () => {
+    const chain = chainClient();
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    let outWithTheFirst = 0;
+    chain.atRead(1, async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+      outWithTheFirst = chain.reads.length;
+    });
+    await expect(svc.addUtxoAccount()).rejects.toThrow('account-unused');
+    expect(outWithTheFirst).toBe(20);
+    expect(chain.reads).toHaveLength(80);
+  });
+
   // The second tap is made from inside a history read of what it lands on.
   it('adds an account once, though "Add account" lands in the middle of a scan or of another tap', async () => {
     const chain = chainClient();

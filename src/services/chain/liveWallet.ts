@@ -5045,12 +5045,12 @@ export class LiveWalletService implements WalletEngine {
   }
 
   /** Whether a later scan would call `account` used, and so look past it:
-   *  history on a receive chain of any type within the gap. */
+   *  history on a receive chain of any type within the gap. A type's addresses
+   *  are asked together, as the scan asks them. */
   private async accountUsed(account: number): Promise<boolean> {
     for (const type of ['native' as const, ...this.addedScanTypes()]) {
-      for (let index = 0; index < GAP_LIMIT; index++) {
-        if (await this.hasHistory(account, 0, index, type)) return true;
-      }
+      const reads = Array.from({ length: GAP_LIMIT }, (_, index) => this.hasHistory(account, 0, index, type));
+      if ((await Promise.all(reads)).some(Boolean)) return true;
     }
     return false;
   }
