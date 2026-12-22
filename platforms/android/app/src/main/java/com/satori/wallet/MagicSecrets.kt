@@ -5,7 +5,6 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
-import java.security.KeyStoreException
 import java.security.PrivateKey
 import java.util.Base64
 import javax.crypto.Cipher
@@ -25,12 +24,13 @@ import org.w3c.dom.Element
  * value, named [ENTRY_PREFIX] plus Magic's key; its text is Base64 (with line breaks) of a 16-byte iv
  * and the AES/CBC/PKCS7 ciphertext. The AES key is in `FlutterSecureKeyStorage.xml`, Base64 of the key
  * wrapped with RSA/ECB/PKCS1Padding by a Keystore key. [unwrap] turns the wrapped bytes into the AES key
- * (the Keystore's RSA key on the phone, [MagicKeystore]; a plain RSA key in tests) and throws a
- * [GeneralSecurityException] when that key is missing.
+ * (the Keystore's RSA key on the phone, [MagicKeystore]; a plain RSA key in tests) and throws
+ * [NoLockKey] when that key is not there.
  *
- * [read] answers `none` (Magic left nothing to read here), `found`, `lost` (Magic's data is here and
- * cannot be opened: its lock key is not on this phone, as after a restore, which brings the files and
- * not the key) or `failed` (something that may not be so next time: nothing is decided from it).
+ * [read] answers `none` (Magic left nothing to read here), `found`, `lost` or `failed`. `lost` is said
+ * only of two things: the lock key is not on this phone (as after a restore, which brings the files and
+ * not the key), or the AES key it opened opens none of the secrets. Anything else that stops the reading
+ * is `failed`: a key store that did not answer may well do so next time.
  */
 class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray) -> SecretKey) {
     fun read(): MagicAnswer {
@@ -44,20 +44,12 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
         // A cipher other than the defaults would need a different reading: say it cannot be read, never guess.
         if (stored[ALGORITHM_KEY].let { it != null && it != DEFAULT_KEY_ALGORITHM } ||
             stored[ALGORITHM_STORAGE].let { it != null && it != DEFAULT_STORAGE_ALGORITHM }
-        ) return MagicAnswer("lost")
+        ) return MagicAnswer("failed")
 
-        val wrapped = try {
-            entriesOf(File(prefsFolder, KEY_FILE))?.get(AES_KEY_ENTRY)
-        } catch (e: Exception) {
-            return MagicAnswer("failed")
-        } ?: return MagicAnswer("lost")
         val aes = try {
+            val wrapped = entriesOf(File(prefsFolder, KEY_FILE))?.get(AES_KEY_ENTRY) ?: return MagicAnswer("failed")
             unwrap(Base64.getMimeDecoder().decode(wrapped))
-        } catch (e: KeyStoreException) {
-            return MagicAnswer("failed")
-        } catch (e: GeneralSecurityException) {
-            return MagicAnswer("lost")
-        } catch (e: IllegalArgumentException) {
+        } catch (e: NoLockKey) {
             return MagicAnswer("lost")
         } catch (e: Exception) {
             return MagicAnswer("failed")
@@ -136,11 +128,19 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
     }
 }
 
+/** The key Magic locked its data with is not on this phone: there is no entry under its alias. */
+class NoLockKey : GeneralSecurityException("the key Magic locked its data with is not on this phone")
+
 /** Magic's lock key on the phone: the Keystore's RSA key under the alias the plugin made for this app id. */
 object MagicKeystore {
-    fun unwrapper(applicationId: String): (ByteArray) -> SecretKey = { wrapped ->
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val key = store.getKey("$applicationId.FlutterSecureStoragePluginKey", null) as? PrivateKey ?: throw GeneralSecurityException("the key Magic locked its data with is not on this phone")
+    fun unwrapper(
+        applicationId: String,
+        keystore: () -> KeyStore = { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } },
+    ): (ByteArray) -> SecretKey = { wrapped ->
+        val store = keystore()
+        val alias = "$applicationId.FlutterSecureStoragePluginKey"
+        if (!store.containsAlias(alias)) throw NoLockKey()
+        val key = store.getKey(alias, null) as? PrivateKey ?: throw GeneralSecurityException("the key store did not give the key")
         // The same call as the plugin's (RSACipher18Implementation.unwrap).
         val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding", "AndroidKeyStoreBCWorkaround")
         cipher.init(Cipher.UNWRAP_MODE, key)

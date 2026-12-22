@@ -1,7 +1,6 @@
 package com.satori.wallet
 
 import java.io.File
-import java.security.GeneralSecurityException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
@@ -76,7 +75,7 @@ class MagicKeysTest {
         writeDataStore(mapOf("channels:evrmore" to "[]"))
         val before = MagicFixture.snapshot(magicDir)
         keys().read()
-        keys { throw GeneralSecurityException("gone") }.read()
+        keys { throw NoLockKey() }.read()
         keys().finish()
         assertEquals(before, MagicFixture.snapshot(magicDir))
     }
@@ -85,11 +84,11 @@ class MagicKeysTest {
     fun lostStillKeepsTheCopyAndWritesNoMarker() {
         fixture.write(secrets)
         writeDataStore(mapOf("multisigs:evrmore" to """[{"id":"m1"}]"""))
-        val answer = keys { throw GeneralSecurityException("gone") }.read()
+        val answer = keys { throw NoLockKey() }.read()
         assertEquals("lost", answer.status)
         assertEquals(emptyMap<String, String>(), answer.values)
         assertEquals("""[{"id":"m1"}]""", opened("multisigs:evrmore"))
-        assertEquals("lost", keys { throw GeneralSecurityException("gone") }.read().status)
+        assertEquals("lost", keys { throw NoLockKey() }.read().status)
     }
 
     @Test

@@ -2,7 +2,6 @@ package com.satori.wallet
 
 import java.io.File
 import java.io.IOException
-import java.security.GeneralSecurityException
 import java.security.KeyStoreException
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -53,7 +52,7 @@ class MagicSecretsTest {
     @Test
     fun anotherCipherIsSaidToBeUnreadableNotGuessed() {
         fixture.write(secrets, mapOf("FlutterSecureSAlgorithmStorage" to "AES_GCM_NoPadding"))
-        assertEquals("lost", read().status)
+        assertEquals("failed", read().status)
     }
 
     @Test
@@ -68,17 +67,17 @@ class MagicSecretsTest {
     }
 
     @Test
-    fun aMissingLockKeyFileIsLost() {
+    fun aMissingWrappedKeyIsFailed() {
         fixture.write(secrets)
         File(prefs, MagicSecrets.KEY_FILE).delete()
-        assertEquals("lost", read().status)
+        assertEquals("failed", read().status)
     }
 
     @Test
-    fun aKeyThatCannotUnwrapIsLost() {
+    fun aKeyThatCannotUnwrapIsFailed() {
         fixture.write(secrets)
         val other = MagicFixture(File(tmp.root, "other")).rsa
-        assertEquals("lost", read { MagicFixture.unwrapWith(other, it) }.status)
+        assertEquals("failed", read { MagicFixture.unwrapWith(other, it) }.status)
     }
 
     @Test
@@ -152,17 +151,11 @@ class MagicSecretsTest {
     }
 
     @Test
-    fun aKeystoreWithoutMagicsKeyOrAnUnwrapThatFailsIsLost() {
-        fixture.write(secrets)
-        assertEquals("lost", read { throw GeneralSecurityException("bad padding") }.status)
-    }
-
-    @Test
     fun readingChangesNothingOfMagicsFilesWhateverTheAnswer() {
         fixture.write(secrets)
         val before = MagicFixture.snapshot(tmp.root)
         read()
-        read { throw GeneralSecurityException("gone") }
+        read { throw NoLockKey() }
         read { throw KeyStoreException("x") }
         assertEquals(before, MagicFixture.snapshot(tmp.root))
     }
