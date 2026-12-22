@@ -12,7 +12,6 @@ import { liveService, useLiveStore } from '../../store/liveStore';
 import { formatListAmount } from '../../services/chain/amounts';
 import { RETRY_DELAYS_MS } from './ImmatureRewardsNote';
 
-/** The sentence itself, kept pure so it can be tested without a wallet. */
 function watchedCoinsText(sats: bigint, ticker: string, scale: number, hide: boolean): string {
   const amount = hide ? '••••' : formatListAmount(sats, scale);
   return (

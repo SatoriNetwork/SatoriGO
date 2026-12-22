@@ -22,6 +22,8 @@ def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def playServicesLocationVersion = rootProject.ext.playServicesLocationVersion
 def orgJsonVersion = rootProject.ext.orgJsonVersion
+def androidxDatastoreVersion = rootProject.ext.androidxDatastoreVersion
+def kotlinxCoroutinesVersion = rootProject.ext.kotlinxCoroutinesVersion
 
 android {
     namespace = "com.satori.wallet"
@@ -39,7 +41,7 @@ android {
     defaultConfig {
         // The id of the Play listing Magic has; the test build adds ".test".
         applicationId "com.satori.wallet"
-        minSdk 26
+        minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
         versionCode versionCodeProperty ?: minutesSinceEpoch
         versionName appVersionName
