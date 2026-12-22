@@ -11,6 +11,7 @@ import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
 import com.getcapacitor.BridgeActivity;
+import com.satori.wallet.alerts.AlertsPlugin;
 import com.satori.wallet.phonedata.PhoneDataPlugin;
 
 public class MainActivity extends BridgeActivity {
@@ -41,6 +42,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MagicRecordsPlugin.class);
         registerPlugin(PermissionsPlugin.class);
         registerPlugin(PhoneDataPlugin.class);
+        registerPlugin(AlertsPlugin.class);
         super.onCreate(savedInstanceState);
         // Light icons from the first frame: the app is dark, whatever the phone's theme is (the
         // same is told to Capacitor in capacitor.config.ts, which styles the bars again after start).

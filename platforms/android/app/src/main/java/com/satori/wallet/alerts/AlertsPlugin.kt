@@ -1,0 +1,74 @@
+package com.satori.wallet.alerts
+
+import android.content.Intent
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import org.json.JSONObject
+
+/** `WalletAlerts` in src/platform/native.ts: the open app's side of the alerts. */
+@CapacitorPlugin(name = "WalletAlerts")
+class AlertsPlugin : Plugin() {
+    /** The wallet of the notice tapped, until the page asks. */
+    private var tapped: String? = null
+
+    private val alerts by lazy { AlertsPhone.alerts(context) }
+
+    override fun load() {
+        take(activity.intent)
+        alerts.appStarted()
+    }
+
+    override fun handleOnNewIntent(intent: Intent) = take(intent)
+
+    /** `{on}`. */
+    @PluginMethod
+    fun set(call: PluginCall) {
+        try {
+            alerts.set(call.getBoolean("on") == true)
+            status(call)
+        } catch (e: Exception) {
+            call.reject(e.message)
+        }
+    }
+
+    @PluginMethod
+    fun status(call: PluginCall) {
+        val status = alerts.status()
+        call.resolve(
+            JSObject()
+                .put("on", status.on)
+                .put("allowed", status.allowed)
+                .put("lastRun", status.lastRun ?: JSONObject.NULL)
+                .put("answered", status.answered),
+        )
+    }
+
+    /** `{json, keys}`: the watch list and its accounts. */
+    @PluginMethod
+    fun watch(call: PluginCall) {
+        try {
+            val json = requireNotNull(call.getString("json")) { "no watch list" }
+            val keys = requireNotNull(call.getArray("keys")) { "no keys" }
+            alerts.watch(json, List(keys.length()) { keys.getString(it) })
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject(e.message)
+        }
+    }
+
+    /** `{walletId}`: the wallet of a notice just tapped, told once. */
+    @PluginMethod
+    fun opened(call: PluginCall) {
+        call.resolve(JSObject().put("walletId", tapped ?: JSONObject.NULL))
+        tapped = null
+    }
+
+    private fun take(intent: Intent?) {
+        val data = intent?.data ?: return
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        tappedWallet(data.scheme, data.schemeSpecificPart, fromHistory)?.let { tapped = it }
+    }
+}

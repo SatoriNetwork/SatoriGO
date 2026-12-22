@@ -6,4 +6,6 @@
     <string name="phone_data_scan_again">Satori cannot send your location: scan your neuron\'s code again</string>
     <string name="phone_data_location_off">Satori cannot read your location: the phone\'s location is turned off</string>
     <string name="phone_data_turn_off">Turn off</string>
+    <string name="alerts_channel">Money received</string>
+    <string name="alerts_hidden">New alert</string>
 </resources>

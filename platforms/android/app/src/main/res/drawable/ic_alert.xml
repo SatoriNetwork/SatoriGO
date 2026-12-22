@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notice of money received, in the status bar: an arrow into a tray. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11,3h2v9.2l3.3,-3.3l1.4,1.4L12,16l-5.7,-5.7l1.4,-1.4l3.3,3.3zM4,15h2v4h12v-4h2v6H4z" />
+</vector>

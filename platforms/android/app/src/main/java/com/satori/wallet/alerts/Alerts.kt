@@ -1,0 +1,138 @@
+package com.satori.wallet.alerts
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Where the alerts keep what they keep: SharedPreferences "alerts" on a phone. */
+interface Box {
+    fun get(key: String): String?
+    fun keys(): Set<String>
+
+    /** Writes [changes] at once, a null removing its key. False if the phone did not keep them. */
+    fun put(changes: Map<String, String?>): Boolean
+}
+
+/** One notice, in the check's words. [id] is the same for the same payment every time. */
+data class Alert(val id: String, val walletId: String, val title: String, val text: String)
+
+/** The phone's notices. */
+interface Notices {
+    /** False when a notice posted now would not be shown. */
+    fun allowed(): Boolean
+    fun post(alert: Alert)
+}
+
+/** Android's jobs that run the check. */
+interface Jobs {
+    /** The run every quarter hour, left as it is when it is already set. */
+    fun every()
+
+    /** One run as soon as there is a network. */
+    fun now()
+
+    fun cancel()
+}
+
+data class Status(val on: Boolean, val allowed: Boolean, val lastRun: Long?, val answered: Boolean)
+
+/**
+ * Everything the alerts keep and every change to it. One instance in the app's process:
+ * the plugin, the job and the page's bridge are on different threads.
+ *
+ * What the check is to look at and what it has told are its own text, kept and handed
+ * back unread.
+ */
+class Alerts(
+    private val box: Box,
+    private val notices: Notices,
+    private val jobs: Jobs,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    /** The switch. */
+    val on: Boolean
+        @Synchronized get() = box.get(ON) != null
+
+    /** On: a run now, so that money that comes before the next quarter hour is not taken for money already there. */
+    @Synchronized
+    fun set(on: Boolean) {
+        if (on) {
+            keep(mapOf(ON to "1"))
+            jobs.every()
+            jobs.now()
+        } else {
+            jobs.cancel()
+            keep(box.keys().associateWith { null })
+        }
+    }
+
+    /**
+     * What the open app says to watch: [json] for the check, [keys] its accounts. An account
+     * gone loses its state; one not watched before is looked at at once, as on switching on.
+     */
+    @Synchronized
+    fun watch(json: String, keys: List<String>) {
+        val before = box.get(KEYS)?.let { JSONArray(it) }?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
+        val gone = box.keys().filter { it.startsWith(STATE) && it.removePrefix(STATE) !in keys }
+        keep(mapOf(WATCH to json, KEYS to JSONArray(keys).toString()) + gone.associateWith { null })
+        if (on && !before.containsAll(keys)) jobs.now()
+    }
+
+    /** The app is open: a force stop cancels its jobs, and this is where they are set again. */
+    @Synchronized
+    fun appStarted() {
+        if (on) jobs.every()
+    }
+
+    /** What the page is given, `{watch, state}`, or null when there is nothing to run. */
+    @Synchronized
+    fun input(): String? {
+        if (!on || !notices.allowed()) return null
+        val watch = box.get(WATCH) ?: return null
+        val states = box.keys().filter { it.startsWith(STATE) }
+            .joinToString(",") { JSONObject.quote(it.removePrefix(STATE)) + ":" + box.get(it) }
+        return """{"watch":$watch,"state":{$states}}"""
+    }
+
+    /**
+     * One account read: its notices are posted, then its state is kept. Throws with the state
+     * as it was where a notice cannot be posted, so that it is told on a later run.
+     */
+    @Synchronized
+    fun report(key: String, alerts: String, state: String) {
+        check(on) { "off" }
+        check(notices.allowed()) { "notices are off" }
+        val list = JSONArray(alerts)
+        for (i in 0 until list.length()) notices.post(alert(list.getJSONObject(i)))
+        keep(mapOf(STATE + key to state))
+    }
+
+    /** A run ended. [answered]: a server answered for at least one account. */
+    @Synchronized
+    fun ran(answered: Boolean) {
+        if (on) keep(mapOf(RAN to now().toString(), ANSWERED to if (answered) "1" else null))
+    }
+
+    @Synchronized
+    fun status() = Status(on, notices.allowed(), box.get(RAN)?.toLongOrNull(), box.get(ANSWERED) != null)
+
+    private fun alert(json: JSONObject) =
+        Alert(json.getString("id"), json.getString("walletId"), json.getString("title"), json.getString("text"))
+
+    private fun keep(changes: Map<String, String?>) = check(box.put(changes)) { "not kept" }
+
+    private companion object {
+        const val ON = "on"
+        const val WATCH = "watch"
+        const val KEYS = "keys"
+        const val STATE = "state:"
+        const val RAN = "ran"
+        const val ANSWERED = "answered"
+    }
+}
+
+/** The scheme of a notice's tap: `satori-alert:<wallet id>`. */
+const val TAP_SCHEME = "satori-alert"
+
+/** The wallet a notice was tapped for. None when Android starts the app again from Recents with the old tap. */
+fun tappedWallet(scheme: String?, walletId: String?, fromHistory: Boolean): String? =
+    walletId?.takeIf { scheme == TAP_SCHEME && !fromHistory }

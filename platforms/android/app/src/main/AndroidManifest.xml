@@ -34,6 +34,12 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Alerts: the check for money received, every quarter hour while their switch is on. -->
+        <service
+            android:name=".alerts.AlertsJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".phonedata.RestartReceiver"
             android:exported="false">
