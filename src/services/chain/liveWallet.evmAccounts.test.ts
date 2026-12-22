@@ -21,6 +21,7 @@ vi.mock('./engine', async (importOriginal) => {
 import { EVM_ACCOUNT_SCAN_MAX, LiveWalletService, type WalletEntry } from './liveWallet';
 import { MemoryStorageAdapter, setStorageForTests, getStorage } from '../storage';
 import { mnemonicToSeed } from './keys';
+import { createVault } from './vault';
 import type { ElectrumClient } from './electrumTypes';
 import { deriveEvmKey, recoverTxPublicKey, type EvmTxRequest } from './evm';
 import * as secp256k1 from '@noble/secp256k1';
@@ -241,17 +242,28 @@ describe('LiveWalletService: EVM accounts on one seed', () => {
     expect(after[1].vault).toEqual(after[0].vault);
   }, 60_000);
 
-  it('4d. one phrase imported twice with no password: setting the app password leaves neither unprotected', async () => {
+  /** No password on either entry, then an app password set: two copies of the phrase, or two accounts of one. */
+  const twoUnprotected = async (of: 'copies' | 'accounts') => {
     const svc = new LiveWalletService(offlineClient);
     await svc.import(VECTOR_MNEMONIC, '', 'mainnet', 'one', '', { family: 'evm' });
-    await svc.import(VECTOR_MNEMONIC, '', 'mainnet', 'two', '', { family: 'evm' });
-
+    if (of === 'copies') await svc.import(VECTOR_MNEMONIC, '', 'mainnet', 'two', '', { family: 'evm' });
+    else await svc.addEvmAccount();
     await svc.setAppPassword('one password for the app');
-    const { kept } = await svc.migratePasswordlessWallets();
+    return { svc, ids: (await storedWallets()).map((w) => w.id) };
+  };
 
-    expect(kept).toEqual([]);
+  it('4d. one phrase imported twice with no password: both move and are named, a copy with its own password neither', async () => {
+    const { svc, ids } = await twoUnprotected('copies');
+    await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'own password', '', { family: 'evm' });
+    // Sealed for the app at birth, so this one is put back on its own password.
+    const store = (await getStorage().get<{ wallets: WalletEntry[] }>('liveWallets'))!;
+    store.wallets[2].vault = await createVault(VECTOR_MNEMONIC, PW);
+    await getStorage().set('liveWallets', store);
+
+    expect(await svc.migratePasswordlessWallets()).toEqual({ migrated: ids, kept: [] });
+
     const after = await storedWallets();
-    expect(after.map((w) => w.vault.version)).toEqual([2, 2]);
+    expect(after.map((w) => w.vault.version)).toEqual([2, 2, 1]);
     expect(after[1].vault).toEqual(after[0].vault);
   }, 60_000);
 
@@ -269,6 +281,18 @@ describe('LiveWalletService: EVM accounts on one seed', () => {
     await svc.switchWallet(two);
     expect(await svc.unlock('other-pw')).toBe(true);
     expect((await storedWallets()).map((w) => w.vault.version)).toEqual([2, 2]);
+  }, 60_000);
+
+  it('4f. two accounts of one seed with no password: one move takes both, and both are named', async () => {
+    const { svc, ids } = await twoUnprotected('accounts');
+    expect(ids).toHaveLength(2);
+    expect(await svc.migratePasswordlessWallets()).toEqual({ migrated: ids, kept: [] });
+  }, 60_000);
+
+  it('4g. a write that fails once: the wallet moves with the next one, and is named as moved, not as kept', async () => {
+    const { svc, ids } = await twoUnprotected('accounts');
+    vi.spyOn(getStorage(), 'set').mockRejectedValueOnce(new Error('disk full'));
+    expect(await svc.migratePasswordlessWallets()).toEqual({ migrated: ids, kept: [] });
   }, 60_000);
 
   it('5. discoverEvmAccounts creates every index up to the highest used one, once', async () => {

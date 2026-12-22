@@ -2762,7 +2762,7 @@ export class LiveWalletService implements WalletEngine {
    * the secret has already been decrypted with the wallet's OWN password.
    *
    * Never batched, never scheduled, never triggered by anything but a successful
-   * unlock. Returns true only when the v2 record is on disk.
+   * unlock.
    *
    * WRITE FORWARD, VERIFY, THEN REPLACE (§4 rule 3), all of it inside ONE
    * updateStore() so every decision is made from the store the write lands on:
@@ -2802,9 +2802,9 @@ export class LiveWalletService implements WalletEngine {
     entry: WalletEntry,
     secret: string,
     password: string,
-  ): Promise<boolean> {
-    if (!this.masterKey) return false;
-    if (isVaultRecordV2(entry.vault)) return false;
+  ): Promise<void> {
+    if (!this.masterKey) return;
+    if (isVaultRecordV2(entry.vault)) return;
     const decrypted = entry.vault as VaultRecord;
 
     const plaintext = new TextEncoder().encode(secret);
@@ -2855,7 +2855,7 @@ export class LiveWalletService implements WalletEngine {
           noSendPassword: m.noSendPassword,
         }));
       });
-      if (migrated === NO_WRITE) return false;
+      if (migrated === NO_WRITE) return;
       // Keep the CALLER's copy in step with what is now on disk, so nothing
       // downstream can write a v1 record back over this.
       for (const m of migrated) {
@@ -2865,9 +2865,8 @@ export class LiveWalletService implements WalletEngine {
         mirror.passwordless = m.passwordless;
         mirror.noSendPassword = m.noSendPassword;
       }
-      return true;
     } catch {
-      return false;
+      // Left on v1.
     } finally {
       plaintext.fill(0);
     }
@@ -2985,39 +2984,43 @@ export class LiveWalletService implements WalletEngine {
    *
    * RE-READS BETWEEN WALLETS, because each migration writes: a snapshot taken
    * once would go stale, and a seed group migrates together, so one call can
-   * move several of these wallets at once. Every failure is the design's
+   * move several of these wallets at once. So BOTH ANSWERS ARE READ OFF THE
+   * STORE at the end: `migrated` is every wallet that opened with no password and
+   * is on the app key now, whichever of them a move was asked for, and `kept`
+   * every one asked for that is not. Every failure is the design's
    * fail-safe, "leave it v1": the wallet is still listed, still opens with no
    * password exactly as it did a moment ago, and the transitional prompt will
    * offer to move it the next time it is opened.
    */
   async migratePasswordlessWallets(): Promise<{ migrated: string[]; kept: string[] }> {
-    const migrated: string[] = [];
-    const kept: string[] = [];
-    if (!this.masterKey) return { migrated, kept };
+    if (!this.masterKey) return { migrated: [], kept: [] };
+    const opened = new Set<string>(); // seen opening with no password
+    const asked = new Set<string>(); // a move was asked for
     for (;;) {
       const store = await this.loadStore();
-      const seen = new Set([...migrated, ...kept]);
-      const next = store.wallets.find(
-        (w) => w.passwordless === true && !isVaultRecordV2(w.vault) && !seen.has(w.id),
-      );
-      if (!next) return { migrated, kept };
-      let secret: string | null = null;
+      const open = store.wallets.filter((w) => w.passwordless === true && !isVaultRecordV2(w.vault));
+      for (const w of open) opened.add(w.id);
+      const next = open.find((w) => !asked.has(w.id));
+      if (!next) {
+        const onAppKey = new Set(store.wallets.filter((w) => isVaultRecordV2(w.vault)).map((w) => w.id));
+        return {
+          migrated: [...opened].filter((id) => onAppKey.has(id)),
+          kept: [...asked].filter((id) => !onAppKey.has(id)),
+        };
+      }
+      asked.add(next.id);
+      let secret: string;
       try {
-        // Narrowed by the isVaultRecordV2 test in the predicate above, which the
-        // compiler cannot carry out of find().
+        // Narrowed by the isVaultRecordV2 test in the filter above, which the
+        // compiler cannot carry out of it.
         secret = await unlockVaultString(next.vault as VaultRecord, NO_PASSWORD);
       } catch {
-        secret = null;
-      }
-      if (secret === null) {
         // Its vault is not openable with the empty passphrase after all, so the
         // flag is lying about it. Nothing here can read that seed, and nothing
         // here rewrites it.
-        kept.push(next.id);
         continue;
       }
-      const ok = await this.migrateEntryToAppKey(store, next, secret, NO_PASSWORD);
-      (ok ? migrated : kept).push(next.id);
+      await this.migrateEntryToAppKey(store, next, secret, NO_PASSWORD);
     }
   }
 
