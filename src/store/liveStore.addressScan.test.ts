@@ -415,8 +415,10 @@ describe('liveStore — when the scan runs by itself', () => {
     await vi.waitFor(() => expect(state().addressScan.result?.found).toBe(2));
     expect(state().addressScan.result).toMatchObject({ watched: 1, accountsAdded: 3 });
     expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1);
-    // The one-time scan is the one that looks for further accounts.
-    expect(hoisted.discoverUsedAddresses.mock.calls[0][0]).toMatchObject({ accounts: true });
+    // The one-time scan is the one that looks for further accounts. Running by
+    // itself, it goes on from what a cut one was answered, and no removed
+    // account comes back.
+    expect(hoisted.discoverUsedAddresses.mock.calls[0][0]).toMatchObject({ accounts: true, byItself: true });
     // The accounts it made are read into the switcher.
     await vi.waitFor(() => expect(state().wallets).toHaveLength(2));
   });
