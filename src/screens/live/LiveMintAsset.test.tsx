@@ -47,6 +47,8 @@ const NAV = { tab: 'assets' as const, section: 'home' as const, openTab: () => {
 
 let storeMod: typeof import('../../store/liveStore');
 let LiveMintAsset: typeof import('./LiveMintAsset')['LiveMintAsset'];
+let LiveChainTools: typeof import('./LiveChainTools')['LiveChainTools'];
+let activeChainTools: typeof import('./chainTools')['activeChainTools'];
 const state = () => storeMod.useLiveStore.getState();
 const svc = () => storeMod.liveService();
 
@@ -70,9 +72,11 @@ beforeAll(async () => {
   (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
   storeMod = await import('../../store/liveStore');
   LiveMintAsset = (await import('./LiveMintAsset')).LiveMintAsset;
+  LiveChainTools = (await import('./LiveChainTools')).LiveChainTools;
+  activeChainTools = (await import('./chainTools')).activeChainTools;
 });
 
-async function wallet(chain: 'mainnet' | 'testnet' | 'ravencoin-mainnet' = 'mainnet') {
+async function wallet(chain: 'mainnet' | 'testnet' | 'ravencoin-mainnet' | 'bitcoin-mainnet' = 'mainnet') {
   setStorageForTests(new MemoryStorageAdapter());
   await state().resetLiveWallet();
   await state().init();
@@ -492,5 +496,32 @@ describe('on another chain', () => {
       </NavProvider>,
     );
     expect(screen.getByTestId('live-mint-new')).toBeTruthy();
+  });
+});
+
+describe('the way to it', () => {
+  it('is a row on the tools page of Evrmore, which opens it and gets it back', async () => {
+    render(
+      <NavProvider value={NAV}>
+        <LiveChainTools onBack={onBack} />
+      </NavProvider>,
+    );
+    const row = screen.getByTestId('live-chain-tool-mint');
+    expect(row.textContent).toBe('Create an assetA token of your own, under a name you choose');
+    fireEvent.click(row);
+    expect(screen.getByTestId('live-mint-menu')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Back'));
+    expect(screen.getByTestId('live-chain-tool-mint')).toBeTruthy();
+  });
+
+  it('is offered on Evrmore and its test network, and on no other chain or kind of wallet', async () => {
+    const offered = () => activeChainTools().some((tool) => tool.id === 'mint');
+    for (const [chain, there] of [['mainnet', true], ['testnet', true], ['ravencoin-mainnet', false], ['bitcoin-mainnet', false]] as const) {
+      await wallet(chain);
+      expect(offered(), chain).toBe(there);
+    }
+    await wallet('mainnet');
+    vi.spyOn(svc(), 'activeWalletFamily').mockReturnValue('evm');
+    expect(offered()).toBe(false);
   });
 });
