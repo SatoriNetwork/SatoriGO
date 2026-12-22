@@ -1120,20 +1120,18 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
 
     for (const vin of tx.vin) {
       if (!vin.txid || vin.vout === undefined) continue; // coinbase
-      try {
-        // Prevout outputs are immutable — always read through the memo.
-        const prevTx = await this.fetchVerboseTx(vin.txid);
-        const prevVout = prevTx.vout[vin.vout];
-        if (!prevVout) continue;
-        if (!voutPaysTo(prevVout.scriptPubKey, address)) continue;
-        const asset = this.hasAssets ? prevVout.scriptPubKey.asset : undefined;
-        if (asset) {
-          spentByAsset.set(asset.name, (spentByAsset.get(asset.name) ?? 0) + asset.amount);
-        } else {
-          spentEvr += prevVout.value;
-        }
-      } catch {
-        // Tolerate a missing prevout lookup.
+      // Prevout outputs are immutable, so always read through the memo. One that
+      // cannot be read fails the classify: an amount counted without it would
+      // be wrong, and the cache would keep it as known.
+      const prevTx = await this.fetchVerboseTx(vin.txid);
+      const prevVout = prevTx.vout[vin.vout];
+      if (!prevVout) continue;
+      if (!voutPaysTo(prevVout.scriptPubKey, address)) continue;
+      const asset = this.hasAssets ? prevVout.scriptPubKey.asset : undefined;
+      if (asset) {
+        spentByAsset.set(asset.name, (spentByAsset.get(asset.name) ?? 0) + asset.amount);
+      } else {
+        spentEvr += prevVout.value;
       }
     }
 

@@ -867,6 +867,23 @@ describe('ElectrumWalletDataProvider', () => {
       expect(tx.status).toBe('confirmed');
     });
 
+    it('fails, rather than count without it, when an earlier transaction cannot be read', async () => {
+      const TXID = 'd5e70004' + '0'.repeat(56);
+      const spendTx = makeVerboseTx(TXID, {
+        time: 1_700_010_000,
+        vin: [{ txid: 'e5e70005' + '0'.repeat(56), vout: 0 }],
+        vout: [{ value: 1, address: OUR_ADDRESS }],
+      });
+      const client = makeFakeClient((_method, params) => {
+        if (params?.[0] === TXID) return spendTx;
+        throw new Error('WebSocket closed with request pending');
+      });
+      await client.connect();
+      const provider = new ElectrumWalletDataProvider(client);
+
+      await expect(provider.classifyTxHash(OUR_ADDRESS, TXID, 100)).rejects.toThrow();
+    });
+
     it('reports EVR when only EVR moved, and skips a tx that does not touch us', async () => {
       const EVR_TXID = 'd5e70004' + '0'.repeat(56);
       const UNRELATED_TXID = 'e5e70005' + '0'.repeat(56);

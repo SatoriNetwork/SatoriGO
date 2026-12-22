@@ -1944,7 +1944,9 @@ export function describeHistoryIssue(failure: HistoryFetchFailure): HistoryIssue
     message:
       failure.reason === 'too-large'
         ? 'Activity is incomplete: this address has too much history for the server. Try another server in Settings.'
-        : 'Activity is incomplete: the server refused to return this address history.',
+        : failure.reason === 'partial'
+          ? 'Activity is incomplete: some payments could not be read from the server.'
+          : 'Activity is incomplete: the server refused to return this address history.',
     serverMessage: failure.message,
   };
 }
@@ -5453,16 +5455,15 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       set({ syncProgress: total > 0 ? { done, total } : null });
     };
 
-    // Per-address history outcomes. A REFUSAL (the server answered and declined
-    // the address) is remembered so it can be shown; anything unreachable is
-    // ordinary offline and only suppresses the "all clear" below.
-    const historyOutcome: { refusal: HistoryIssue | null; anyFailure: boolean } = {
-      refusal: null,
-      anyFailure: false,
+    // Per-address history outcomes: the first failure of any kind, and the
+    // first that has words of its own (a refusal, or payments left unread).
+    const historyOutcome: { issue: HistoryIssue | null; failure: HistoryFetchFailure | null } = {
+      issue: null,
+      failure: null,
     };
     const noteHistoryFailure = (failure: HistoryFetchFailure) => {
-      historyOutcome.anyFailure = true;
-      historyOutcome.refusal = historyOutcome.refusal ?? describeHistoryIssue(failure);
+      historyOutcome.failure ??= failure;
+      historyOutcome.issue ??= describeHistoryIssue(failure);
     };
 
     void (async () => {
@@ -5487,6 +5488,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         // Discard stale results if the active wallet changed while we classified.
         if (get().address !== address) return;
         const nextTxs = mergeTransactions(lists);
+        // Rows may be missing. A wallet that is offline says so already; an
+        // online one is told that Activity is incomplete.
+        const { failure } = historyOutcome;
+        const issue =
+          historyOutcome.issue ??
+          (failure && !get().offline ? describeHistoryIssue({ ...failure, reason: 'partial' }) : null);
         set({
           // Just-sent rows the server has not reported yet stay on top; the badge
           // still counts only what the network told us (see the cache path above).
@@ -5497,18 +5504,14 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           // NOTHING OLDER EXISTS on this family. Electrum's
           // blockchain.scripthash.get_history answers with the address's WHOLE
           // history in one call (a server that will not is the
-          // AddressHistoryRefusedError above, not a page boundary), and this
-          // run classified all of it. So Activity here is complete and the UI
-          // says so, rather than offering a "Load older" that has nowhere to go.
-          olderHistory: { canLoadOlder: false, cursor: null, loading: false, error: null },
-          // Clear the warning ONLY when every address answered. A run where some
-          // address was merely unreachable proves nothing about the refusal, so
-          // the existing warning stands rather than flickering off and back on.
-          ...(historyOutcome.refusal
-            ? { historyIssue: historyOutcome.refusal }
-            : historyOutcome.anyFailure
-              ? {}
-              : { historyIssue: null }),
+          // AddressHistoryRefusedError above, not a page boundary). So when this
+          // run also read all of it, Activity is complete and the UI says so,
+          // rather than offering a "Load older" that has nowhere to go; after
+          // any failure the question stays open (null) and nothing is claimed.
+          olderHistory: { canLoadOlder: failure ? null : false, cursor: null, loading: false, error: null },
+          // Clear the warning ONLY when everything was read. A run that failed
+          // while offline proves nothing, so the existing warning stands.
+          ...(issue ? { historyIssue: issue } : failure ? {} : { historyIssue: null }),
         });
         clearInitial();
       } catch {

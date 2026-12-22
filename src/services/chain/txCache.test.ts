@@ -213,10 +213,12 @@ describe('txCache', () => {
       if (txHash === 'tBad') throw new Error('classify boom');
       return null;
     };
-    const second = await refreshTransactionCache(TEST_CHAIN, ADDR, provider);
+    const failures: HistoryFetchFailure[] = [];
+    const second = await refreshTransactionCache(TEST_CHAIN, ADDR, provider, undefined, (f) => failures.push(f));
 
-    // t1 survives; the failed tBad is simply omitted (retried next refresh).
+    // t1 survives; the failed tBad is left out, said, and retried next refresh.
     expect(second.map((t) => t.txid)).toEqual(['t1']);
+    expect(failures).toEqual([{ address: ADDR, reason: 'partial', message: 'classify boom' }]);
   });
 
   it('classifies the delta NEWEST-first (mempool, then height descending)', async () => {

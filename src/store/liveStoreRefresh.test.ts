@@ -335,14 +335,40 @@ describe('liveStore.refresh - a refused address history is surfaced', () => {
     expect(s.historyIssue?.serverMessage).toMatch(/history too large/i);
   });
 
-  it('leaves historyIssue null when the server is merely UNREACHABLE (that is just offline)', async () => {
+  // What the sync could not read is said, and Activity is not called whole.
+  it.each([
+    ["an address's history could not be read", () => {
+      hoisted.provider.getAddressHistory.mockRejectedValue(new Error('request timeout'));
+    }],
+    ['one payment could not be read', () => {
+      hoisted.provider.getAddressHistory.mockResolvedValue([{ tx_hash: 't1', height: 100 }]);
+      hoisted.provider.classifyTxHash.mockRejectedValue(new Error('request timeout'));
+    }],
+  ])('says Activity is incomplete when %s', async (_, fail) => {
     readyWallet();
+    fail();
+
+    await useLiveStore.getState().refresh();
+    await vi.waitFor(() => expect(useLiveStore.getState().lastSyncAt).not.toBeNull());
+
+    const s = useLiveStore.getState();
+    expect(s.offline).toBe(false);
+    expect(s.historyIssue?.message).toMatch(/^Activity is incomplete: some payments could not be read/);
+    expect(s.olderHistory.canLoadOlder).toBeNull();
+  });
+
+  it('a wallet that is offline says that alone, and does not call Activity whole', async () => {
+    readyWallet();
+    hoisted.provider.getAllAssetBalances.mockRejectedValue(new Error('network offline (fake)'));
     hoisted.provider.getAddressHistory.mockRejectedValue(new Error('network offline (fake)'));
 
     await useLiveStore.getState().refresh();
     await vi.waitFor(() => expect(useLiveStore.getState().lastSyncAt).not.toBeNull());
 
-    expect(useLiveStore.getState().historyIssue).toBeNull();
+    const s = useLiveStore.getState();
+    expect(s.offline).toBe(true);
+    expect(s.historyIssue).toBeNull();
+    expect(s.olderHistory.canLoadOlder).toBeNull();
   });
 
   it('clears the warning once the address reads normally again', async () => {
@@ -361,6 +387,7 @@ describe('liveStore.refresh - a refused address history is surfaced', () => {
       const s = useLiveStore.getState();
       expect(s.txs.map((t) => t.txid)).toEqual(['t1']);
       expect(s.historyIssue).toBeNull();
+      expect(s.olderHistory.canLoadOlder).toBe(false);
     });
   });
 });

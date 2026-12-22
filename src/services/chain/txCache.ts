@@ -90,6 +90,7 @@ export function lastCacheWriteError(): Error | null {
  *   'refused'     — the server ANSWERED and declined this address.
  *   'too-large'   — the specific refusal every big address hits: the server
  *                   caps how much history it will return.
+ *   'partial'     - the history was read, but not every payment in it.
  *
  * The distinction is the whole point: a refusal is PERMANENT for that address on
  * that server (retrying forever changes nothing), while 'unreachable' clears
@@ -97,7 +98,7 @@ export function lastCacheWriteError(): Error | null {
  * what left a user staring at a frozen Activity list on an online wallet with no
  * error, no banner and nothing to act on.
  */
-export type HistoryFailureReason = 'unreachable' | 'refused' | 'too-large';
+export type HistoryFailureReason = 'unreachable' | 'refused' | 'too-large' | 'partial';
 
 /** One failed history fetch, reported to the caller (and remembered below). */
 export interface HistoryFetchFailure {
@@ -376,7 +377,8 @@ export async function getCachedTransactions(
  * `total` is the number of txs to classify this run; it is also called once with
  * (0, total) before the first batch when there is anything to do (total > 0).
  *
- * `onHistoryError` (optional) is invoked when step 1 fails, with WHY it failed.
+ * `onHistoryError` (optional) is invoked when step 1 fails, with WHY it failed,
+ * and once with 'partial' when a payment in step 3 could not be read.
  * The cache is still returned intact either way, but the caller can now tell a
  * server that REFUSED this address ("history too large") from one it could not
  * reach — see HistoryFailureReason. Without it the two are the same silent
@@ -472,6 +474,7 @@ export async function refreshTransactionCache(
   // a per-tx failure (rejected settle) is swallowed so it retries next refresh
   // without losing the rest. Checkpoint every CHECKPOINT_EVERY classified txs.
   let sinceCheckpoint = 0;
+  let unread: unknown;
   for (let i = 0; i < total; i += CLASSIFY_BATCH_SIZE) {
     const batch = toClassify.slice(i, i + CLASSIFY_BATCH_SIZE);
     const results = await Promise.allSettled(
@@ -492,6 +495,7 @@ export async function refreshTransactionCache(
         knownHeights[item.tx_hash] = item.height;
       }
       // rejected: keep any existing cached version of this tx; retry next refresh.
+      else unread ??= res.reason;
     });
 
     const done = Math.min(i + batch.length, total);
@@ -514,6 +518,11 @@ export async function refreshTransactionCache(
   }
 
   const merged = Array.from(byTxid.values()).sort(compareLiveTx);
+
+  if (unread !== undefined) {
+    const message = unread instanceof Error ? unread.message : String(unread);
+    onHistoryError?.({ address, reason: 'partial', message });
+  }
 
   // Final write (after pruning). Always persist so the pruned + fully-classified
   // view is the resume point for the next refresh.
