@@ -31,6 +31,7 @@ import { LiveReceiveTao } from './LiveReceiveTao';
 import { LiveSendNeb } from './LiveSendNeb';
 import { LiveReceiveNeb } from './LiveReceiveNeb';
 import { NavProvider, type HomeTab, type NavSection } from './LiveNav';
+import { useAlertTap } from './useAlertTap';
 
 // THE MONERO SCREENS ARE LAZY, AND ONLY BEHIND THE FLAG. LiveSendMonero (via
 // store/moneroSend.ts) and LiveReceiveMonero import VALUES from
@@ -127,6 +128,11 @@ export function LiveApp() {
   useEffect(() => {
     void init();
   }, [init]);
+
+  useAlertTap(() => {
+    setTab('assets');
+    setSubView({ name: 'home' });
+  });
 
   // Auto-refresh while the wallet is ready: a quiet 20s interval, plus a kick on
   // tab focus / visibility-change→visible. Everything is torn down when we leave
