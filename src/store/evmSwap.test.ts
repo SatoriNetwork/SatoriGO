@@ -30,6 +30,7 @@ import {
   SWAP_FEE_BPS,
   SWAP_FEE_RECIPIENT,
   type SwapToken,
+  SwapUnreachableError,
 } from './evmSwap';
 import {
   EvmWalletDataProvider,
@@ -122,7 +123,8 @@ interface Req { id: number; method: string; params: unknown[] }
 function fakeBase(
   opts: {
     pools?: FakePool[];
-    allowance?: bigint;
+    /** null = the token does not answer for it. */
+    allowance?: bigint | null;
     balance?: bigint;
     estimateReverts?: string;
     satoriLockRound?: bigint;
@@ -214,7 +216,7 @@ function fakeBase(
         if (opts.permit && to === D.swapRouter02.toLowerCase() && sel === UNISWAP_V3_SELECTORS.multicall) {
           return opts.permitRefused ? err('execution reverted: EIP2612: invalid signature') : ok('0x');
         }
-        if (sel === ERC20_SELECTORS.allowance) return ok('0x' + word(opts.allowance ?? 0n));
+        if (sel === ERC20_SELECTORS.allowance) return opts.allowance === null ? err('execution reverted') : ok('0x' + word(opts.allowance ?? 0n));
         if (sel === ERC20_SELECTORS.balanceOf) return ok('0x' + word(opts.balance ?? 10n ** 30n));
         if (sel === '0x481d7b10' && opts.satoriLockRound !== undefined) return ok('0x' + word(opts.satoriLockRound));
         return err('execution reverted');
@@ -258,6 +260,13 @@ describe('quoteSwap: routing', () => {
     expect(quote.impactBps).toBe(0);
     expect(quote.needsApproval).toBe(true);
     expect(quote.chainKey).toBe('base');
+  });
+
+  it('2a. an allowance that could not be read is not taken for none, or for enough: no quote, and it says so', async () => {
+    const { provider } = fakeBase({ allowance: null });
+    const failure = await quoteSwap({ provider, chain: BASE, from: FROM, tokenIn: USDC, tokenOut: SATORI, amountIn: 1_000_000n }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(SwapUnreachableError);
+    expect((failure as Error).message).toBe(`${USDC.symbol} could not be read right now. Try again.`);
   });
 
   it('2. needs no approval once the router is allowed the amount', async () => {

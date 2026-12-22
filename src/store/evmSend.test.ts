@@ -27,6 +27,7 @@ import type { LiveAssetBalance } from '../services/chain/electrumProvider';
 const FROM = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
 const FROM_KEY = hexToBytes('1ab42cc412b618bdea3a599e3c9bae199ebf030895b039e9db1e30dafb12b727');
 const TO = '0x3535353535353535353535353535353535353535';
+const OTHER_TO = '0x4545454545454545454545454545454545454545';
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const ORACLE = '0x420000000000000000000000000000000000000f';
 
@@ -492,6 +493,147 @@ describe('broadcastEvmPlan', () => {
       const elsewhere = await broadcastEvmPlan({ provider, plan: { ...other(plan), from: TO }, nonces, sign, allowBroadcast: true });
       expect(elsewhere.txid).not.toBe(decodeSignedTx(node.taken[0]).hash);
       expect(node.taken).toHaveLength(2);
+    });
+
+    it('10l. another recipient, the same amount: not that same payment, and never said to have gone', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const elsewhere = await buildEvmSendPlan({ provider, chain: BASE, from: FROM, assets: ASSETS, input: { to: OTHER_TO, amountText: '0.001', assetId: 'ETH' } });
+      // Alike in everything but who is paid.
+      expect({ ...elsewhere.unsigned, to: plan.unsigned.to }).toEqual(plan.unsigned);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      node.lost = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      await expect(broadcastEvmPlan({ provider, plan: elsewhere, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(WAS_SENT);
+      // Only the first ever left, and nothing was signed for the other recipient.
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(node.taken).toHaveLength(1);
+      expect(decodeSignedTx(node.taken[0]).tx.to.toLowerCase()).toBe(TO.toLowerCase());
+    });
+
+    it('10m. a token to another recipient, the same contract and value 0 with other data: not that same payment', async () => {
+      const { provider, node } = fakeBase();
+      const token = (to: string) => buildEvmSendPlan({ provider, chain: BASE, from: FROM, assets: ASSETS, input: { to, amountText: '1', assetId: USDC } });
+      const plan = await token(TO);
+      const elsewhere = await token(OTHER_TO);
+      // Alike in everything but the data: the contract is who the transaction is to, for both.
+      expect(elsewhere.unsigned).toMatchObject({ to: USDC, value: 0n });
+      expect({ ...elsewhere.unsigned, data: plan.unsigned.data }).toEqual(plan.unsigned);
+      expect(elsewhere.unsigned.data).not.toEqual(plan.unsigned.data);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      node.lost = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      await expect(broadcastEvmPlan({ provider, plan: elsewhere, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(WAS_SENT);
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(node.taken).toHaveLength(1);
+    });
+
+    it('10n. the node refuses the bytes and cannot say whether it knows their hash: not known, never "not sent"', async () => {
+      const { node } = fakeBase();
+      const lookups = { fail: false };
+      const fetchImpl = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const res = await node.fetch(url, init);
+        if (!lookups.fail) return res;
+        const body = JSON.parse(String(init?.body)) as Req | Req[];
+        const reqs = Array.isArray(body) ? body : [body];
+        const got = (await res.json()) as { id: number } | Array<{ id: number }>;
+        const answers = (Array.isArray(got) ? got : [got]).map((a) =>
+          /^eth_getTransaction(Receipt|ByHash)$/.test(reqs.find((r) => r.id === a.id)?.method ?? '')
+            ? { jsonrpc: '2.0', id: a.id, error: { code: -32000, message: 'header not found' } }
+            : a,
+        );
+        return new Response(JSON.stringify(Array.isArray(body) ? answers : answers[0]), { status: 200 });
+      };
+      const provider = new EvmWalletDataProvider(createEvmRpcClient(evmChainByKey('base')!, { fetchImpl }));
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      node.lost = 'before';
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      node.refuseNext = 'max fee per gas less than block base fee';
+      lookups.fail = true;
+      // A refusal alone settles nothing: "no trace of its hash" has to be an answer.
+      await expect(broadcastEvmPlan({ provider, plan: other(plan), nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(HELD);
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(node.taken).toHaveLength(0);
+      expect(nonces.outstanding(8453, FROM)).toEqual([7n]);
+    });
+
+    it('10o. a server that fails its chain check was never handed the bytes: the refusal of the next one is a plain refusal', async () => {
+      const { fetchImpl: inner } = fakeBase();
+      const world = { secondLoses: false, refuseNext: null as string | null, handedToFirst: 0 };
+      const fetchImpl = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const body = JSON.parse(String(init?.body)) as Req | Req[];
+        const reqs = Array.isArray(body) ? body : [body];
+        const hands = reqs.some((r) => r.method === 'eth_sendRawTransaction');
+        if (String(url).includes('one.test')) {
+          // Down, as a gateway can be: it does not even say its chain.
+          if (hands) world.handedToFirst++;
+          throw new TypeError('Failed to fetch');
+        }
+        if (hands && world.secondLoses) throw new TypeError('Failed to fetch');
+        const one = async (req: Req): Promise<unknown> => {
+          if (req.method === 'eth_sendRawTransaction' && world.refuseNext !== null) {
+            const message = world.refuseNext;
+            world.refuseNext = null;
+            return { jsonrpc: '2.0', id: req.id, error: { code: -32000, message } };
+          }
+          if (req.method === 'eth_getTransactionByHash') return { jsonrpc: '2.0', id: req.id, result: null };
+          return (await inner(url, { ...init, body: JSON.stringify(req) })).json();
+        };
+        const out = Array.isArray(body) ? await Promise.all(reqs.map(one)) : await one(body);
+        return new Response(JSON.stringify(out), { status: 200 });
+      };
+      const rpc = createEvmRpcClient(evmChainByKey('base')!, { fetchImpl, endpoints: ['https://one.test', 'https://two.test'] });
+      const provider = new EvmWalletDataProvider(rpc);
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      // The hand-over reaches nobody: the second server is lost to it, the first is down.
+      world.secondLoses = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      world.secondLoses = false;
+      // Asked what became of it: the first is still down, the second refuses the bytes and knows no such hash.
+      world.refuseNext = 'transaction underpriced';
+      const fresh = await broadcastEvmPlan({ provider, plan: other(plan), nonces, sign, allowBroadcast: true });
+      // Not sent, so the new one goes, on the same nonce. Read as "not known", every refusal would hold
+      // the account for as long as the first server is down.
+      expect(fresh.nonce).toBe(7n);
+      expect(decodeSignedTx(fresh.rawHex).tx.value).toBe(plan.unsigned.value + 1n);
+      expect(world.handedToFirst).toBe(0);
+    });
+
+    it('10p. a send held on Base does not hold the same address on another chain', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      node.lost = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      // Ethereum, with a node of its own.
+      const { fetchImpl: inner } = fakeBase();
+      const handed: string[] = [];
+      const fetchImpl = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const body = JSON.parse(String(init?.body)) as Req | Req[];
+        const one = async (req: Req): Promise<unknown> => {
+          if (req.method === 'eth_chainId') return { jsonrpc: '2.0', id: req.id, result: '0x1' };
+          if (req.method === 'eth_sendRawTransaction') handed.push(String(req.params[0]));
+          return (await inner(url, { ...init, body: JSON.stringify(req) })).json();
+        };
+        const out = Array.isArray(body) ? await Promise.all(body.map(one)) : await one(body);
+        return new Response(JSON.stringify(out), { status: 200 });
+      };
+      const ethereum = new EvmWalletDataProvider(createEvmRpcClient(evmChainByKey('ethereum')!, { fetchImpl, endpoints: ['https://ethereum.test'] }));
+      const there = { ...plan, chainKey: 'ethereum', chainId: 1, unsigned: { ...plan.unsigned, chainId: 1 } };
+      const sent = await broadcastEvmPlan({ provider: ethereum, plan: there, nonces, sign, allowBroadcast: true });
+      expect(decodeSignedTx(sent.rawHex).tx.chainId).toBe(1);
+      // Its node was handed its own transaction, and never Base's.
+      expect(handed).toEqual([sent.rawHex]);
+      expect(node.taken).toHaveLength(1);
     });
   });
 
