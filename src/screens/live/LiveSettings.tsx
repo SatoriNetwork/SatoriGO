@@ -290,9 +290,9 @@ export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: strin
 function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nativeTicker: string): void {
   if (typeof document === 'undefined') return; // guard for jsdom / non-DOM env
   const csv = buildTransactionsCsv(txs, nativeTicker);
-  // A download in the extension, the share sheet in the apps (saveFile.ts).
+  // A download in the extension, the phone's own way of saving in the apps (saveFile.ts).
   saveTextFile(csvFileNameFor(chainName), csv, 'text/csv;charset=utf-8').catch(() => {
-    // ignore: saving unavailable here (no object URLs, or no share sheet)
+    // ignore: saving unavailable here (no object URLs), or the phone could not write it
   });
 }
 

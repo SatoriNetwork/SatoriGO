@@ -39,9 +39,9 @@ export interface BiometricStore {
   removeAll(): Promise<void>;
 }
 
-/** Hands a text file to the phone's share sheet (FileSharePlugin.swift, FileSharePlugin.kt).
- *  Answers true when the user saved or sent it, false when they closed the sheet (Android
- *  cannot tell, and answers true once the sheet is shown). */
+/** Puts a text file where the user chooses: the iPhone's share sheet (FileSharePlugin.swift),
+ *  Android's save dialog (FileSavePlugin.kt). Answers true when the file was saved (the iPhone: or
+ *  sent), false when the user closed the sheet or dialog; rejects when it could not be written. */
 export type NativeShareFile = (fileName: string, text: string) => Promise<boolean>;
 
 /** The phone's clipboard (ClipboardPlugin.swift, WalletClipboardPlugin.kt). A copy with

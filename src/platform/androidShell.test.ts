@@ -22,6 +22,10 @@ const clipboardPlugin = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/WalletClipboardPlugin.kt', import.meta.url),
   'utf8',
 );
+const savePlugin = readFileSync(
+  new URL('../../platforms/android/app/src/main/java/com/satori/wallet/FileSavePlugin.kt', import.meta.url),
+  'utf8',
+);
 const locationService = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/phonedata/LocationService.kt', import.meta.url),
   'utf8',
@@ -59,6 +63,14 @@ describe('A copied secret on Android', () => {
   it('is looked for on the way back once the window has focus, not at resume', () => {
     expect(clipboardPlugin).toMatch(/addOnWindowFocusChangeListener \{ (\w+) -> if \(\1\) timer\.runIfDue\(\) \}/);
     expect(clipboardPlugin).not.toContain('handleOnResume');
+  });
+});
+
+describe('A file saved from Android', () => {
+  // Capacitor writes a waiting call's arguments into the state Android keeps while the save dialog is
+  // up: the backup's text must be off the call by then.
+  it('is off the call before the save dialog opens', () => {
+    expect(savePlugin).toMatch(/call\.data\.remove\("text"\)[\s\S]*startActivityForResult\(/);
   });
 });
 

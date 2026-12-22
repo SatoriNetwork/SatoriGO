@@ -360,7 +360,7 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
       handedOff = false;
     }
     if (!handedOff) {
-      // Only the iOS share sheet can end this way: closed without saving.
+      // Closed without saving, or it could not be written.
       setError('The backup file was not saved. Make it again and choose where to keep it.');
       return;
     }
@@ -371,9 +371,11 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
     return (
       <div style={{ marginTop: 11 }} data-testid="live-rec-backup-saved">
         <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.55 }}>
-          Saved as <strong>{saved}</strong>. Keep it somewhere other than this {__NATIVE__ ? 'phone' : 'computer'}, and
-          remember the password you just chose: without it the file cannot be opened by anyone,
-          including us.
+          Saved as <strong>{saved}</strong>
+          {/* A phone lets the name be changed as the file is saved. */}
+          {__NATIVE__ && ', or the name you gave it'}. Keep it somewhere other than this{' '}
+          {__NATIVE__ ? 'phone' : 'computer'}, and remember the password you just chose: without it the file cannot be
+          opened by anyone, including us.
         </p>
         <Button block size="sm" style={{ marginTop: 9 }} onClick={onDone} data-testid="live-rec-backup-done">
           Done

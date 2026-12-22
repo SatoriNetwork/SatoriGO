@@ -2,8 +2,8 @@
 
 The same wallet UI as the extension and the iPhone app, in a Capacitor shell. Native code is
 only what a web view cannot do, behind `src/platform/native.ts`: `SecureVaultPlugin` (the vault,
-sealed with a key in the Android Keystore), `FileSharePlugin` (backup and CSV through the share
-sheet), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
+sealed with a key in the Android Keystore), `FileSavePlugin` (backup and CSV through the system's
+save dialog), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
 in once), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
 location, below), `MainActivity`. Kotlin tests run on the JVM.
 

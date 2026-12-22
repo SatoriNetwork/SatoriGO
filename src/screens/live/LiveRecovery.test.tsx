@@ -69,6 +69,7 @@ import { RecoverySettings, AppRecoverPanel } from './LiveRecovery';
 import { useLiveStore } from '../../store/liveStore';
 import type { BackupPreview } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import * as saveFile from '../../services/saveFile';
 
 const state = () => useLiveStore.getState();
 
@@ -273,6 +274,24 @@ describe('recovery settings: saving a backup', () => {
     const saved = screen.getByTestId('live-rec-backup-saved').textContent ?? '';
     expect(saved).toMatch(/satori-go-backup-2026-08-26\.json/);
     expect(saved).toMatch(/including us/i);
+  });
+
+  // The apps' two other answers (saveFile.ts): the sheet or the dialog closed, and a write that failed.
+  it.each([
+    ['closed without saving', () => Promise.resolve(false)],
+    ['not written', () => Promise.reject(new Error('disk full'))],
+  ])('never says saved for a file %s', async (_, answer) => {
+    const save = vi.spyOn(saveFile, 'saveTextFile').mockImplementation(answer);
+    seed();
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-backup-open'));
+    fireEvent.change(screen.getByTestId('live-rec-backup-pw'), { target: { value: 'a good file password' } });
+    fireEvent.change(screen.getByTestId('live-rec-backup-pw2'), { target: { value: 'a good file password' } });
+    fireEvent.click(screen.getByTestId('live-rec-backup-save'));
+
+    await waitFor(() => expect(screen.getByText(/backup file was not saved/i)).toBeTruthy());
+    expect(save).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('live-rec-backup-saved')).toBeNull();
   });
 });
 

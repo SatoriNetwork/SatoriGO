@@ -116,7 +116,7 @@ export const nativeBiometric: BiometricStore = {
   removeAll: () => SecureVault.removeAllBiometric(),
 };
 
-/** FileSharePlugin (.swift, .kt): a web view cannot download. */
+/** FileSharePlugin.swift, FileSavePlugin.kt: a web view cannot download. */
 const FileShare = registerPlugin<{ share(options: { fileName: string; text: string }): Promise<{ completed: boolean }> }>('FileShare');
 
 export const nativeShareFile: NativeShareFile = async (fileName, text) => (await FileShare.share({ fileName, text })).completed;

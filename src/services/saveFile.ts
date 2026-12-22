@@ -1,12 +1,13 @@
 // Saving a text file the wallet made (the encrypted backup, the transactions
 // CSV). The extension downloads it; the apps, whose web views cannot
-// download, open the phone's share sheet.
+// download, hand it to the phone: the iPhone's share sheet, Android's save
+// dialog.
 
 import { nativeShareFile } from '#platform-native';
 
-/** Answers true when the file was saved or handed off, false when the user
- *  closed the iPhone's share sheet without doing either (Android cannot tell). Throws when it could not be
- *  offered at all. */
+/** Answers true when the file was saved (the iPhone: or sent), false when the user
+ *  closed the share sheet or save dialog instead. Throws when it could not be
+ *  written or offered. */
 export async function saveTextFile(fileName: string, text: string, type: string): Promise<boolean> {
   if (__NATIVE__) return nativeShareFile(fileName, text);
   const url = URL.createObjectURL(new Blob([text], { type }));

@@ -35,7 +35,7 @@ public class MainActivity extends BridgeActivity {
         // The plugins that are this app's own (the others are found by `cap sync`). They are
         // registered before the bridge starts.
         registerPlugin(SecureVaultPlugin.class);
-        registerPlugin(FileSharePlugin.class);
+        registerPlugin(FileSavePlugin.class);
         registerPlugin(WalletClipboardPlugin.class);
         registerPlugin(MagicKeysPlugin.class);
         registerPlugin(PermissionsPlugin.class);
