@@ -6,7 +6,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { privateKeyToEvmKey } from './keys';
+import { hexToBytes } from '@noble/hashes/utils';
+import { personalSignBytes, privateKeyToEvmKey } from './keys';
 import { safeTokenPayment, safeTxHash, signSafeTx, verifiedSignatures, ZERO_ADDRESS, type SafeTx } from './safe';
 import { addSafeSignature, proposeSafeTx, safesOwnedBy, waitingOnSafe, type SafeServiceOptions } from './safeService';
 
@@ -294,6 +295,26 @@ describe('what waits on a Safe', () => {
     ]);
     expect(got.waiting[0].signatures).toEqual([real]);
     expect(got.leftOut).toBe(0);
+  });
+
+  it('keeps a signature made the eth_sign way, as hardware wallets sign', async () => {
+    const hash = safeTxHash(8453, SAFE, COIN);
+    // The same owner's key over the hash with the message prefix, v raised by 4 as the Safe reads it.
+    const plain = personalSignBytes(hexToBytes(hash.slice(2)), KEYS[0]);
+    const signature = `${plain.slice(0, 130)}${(Number.parseInt(plain.slice(130), 16) + 4).toString(16)}`;
+    says(200, page([row(COIN, 0, { confirmations: [{ signature }] })]));
+    const [got] = (await ok(waiting())).waiting;
+    expect(got).toMatchObject({ signatures: [signature], unread: 0 });
+    expect(verifiedSignatures(hash, got.signatures, OWNERS).map((s) => s.owner)).toEqual([OWNERS[0]]);
+  });
+
+  it('flags a payment listed twice when either row names another hash', async () => {
+    const wrong = row(PAYMENT, 1, { safeTxHash: `0x${'11'.repeat(32)}` });
+    const right = row(PAYMENT, 2);
+    for (const rows of [[wrong, right], [right, wrong]]) {
+      says(200, page(rows));
+      expect((await ok(waiting())).waiting.map((w) => w.hashDiffers)).toEqual([true]);
+    }
   });
 
   it('makes one payment of two rows that sign the same', async () => {
