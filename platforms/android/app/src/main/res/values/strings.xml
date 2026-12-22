@@ -1,9 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">Satori</string>
-    <string name="title_activity_main">Satori</string>
-    <string name="package_name">com.satori.wallet</string>
-    <string name="custom_url_scheme">com.satori.wallet</string>
     <string name="phone_data_channel">Phone data</string>
     <string name="phone_data_notice">Phone data is on: your location goes to your neuron</string>
     <string name="phone_data_scan_again">Satori cannot send your location: scan your neuron\'s code again</string>
