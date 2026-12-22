@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveMagicImport } from './LiveMagicImport';
 import { evrmoreAddressOfWords, type MagicTarget } from '../../services/magicImport';
+import { encodeWif } from '../../services/chain/keys';
+import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
 import type { MagicKeysAnswer } from '../../platform/types';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
@@ -120,7 +122,7 @@ describe('LiveMagicImport', () => {
   it('shows the one not moved, and that more could not be read', async () => {
     show(keysAnswering(found([LETTER, LEGAL], { unreadable: ['wifs'] })), walletService([LEGAL]).service);
     await screen.findByText('1 of 2 checked.');
-    expect(text()).toContain('Not moved. Your words are safe, enter them by hand.');
+    expect(text()).toContain('Not moved.');
     expect(screen.getByTestId('live-magic-import-more').textContent).toContain('could not be read');
   });
 
@@ -147,9 +149,8 @@ describe('LiveMagicImport', () => {
     const { service } = walletService();
     const { onDone } = show(keys, service);
     await screen.findByTestId('live-magic-import-lost');
-    expect(text()).toContain('lock key');
-    expect(text()).toContain('no wallet was created');
-    expect(text()).toContain('written-down words');
+    expect(text()).toContain('no wallet was made');
+    expect(text()).toContain('wrote down');
     expect(service.import).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Continue'));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
@@ -310,5 +311,69 @@ describe('over only when everything Magic held is in', () => {
     await (await open(unreadable, service)).leave('Continue');
     service.hasAppPassword.mockResolvedValue(true);
     expect((await open(unreadable, service)).seen).toBe('nothing');
+  });
+});
+
+/** The stand-in makes nothing of a single key, so this one is not moved. */
+const WIF = encodeWif(new Uint8Array(32).fill(7), EVRMORE_MAINNET, true);
+const withAKey = () => keysAnswering(found([], { values: { wifs: JSON.stringify([WIF]) } }));
+
+describe('what each end says', () => {
+  /** What happened is on the screen; this is the rest: nothing is gone, what not to do, and the way on. */
+  const kept = () => {
+    expect(text()).toContain("Nothing of Magic's was deleted.");
+    expect(text()).toContain('Do not uninstall this app or clear its data');
+    expect(text()).toMatch(/tries again|looks again|asked again/);
+  };
+
+  it('a key that was not moved, with not a word about words on it', async () => {
+    show(withAKey());
+    await screen.findByText('0 of 1 checked.');
+    const card = screen.getByTestId('live-magic-wallet-wif-0').textContent;
+    expect(card).toContain('Not moved.');
+    expect(card).not.toMatch(/words/i);
+    kept();
+  });
+
+  it('something Magic held that could not be read', async () => {
+    show(keysAnswering(found([LETTER], { unreadable: ['wifs'] })));
+    await screen.findByTestId('live-magic-import-summary');
+    expect(text()).toContain('could not be read');
+    kept();
+  });
+
+  it('keys that cannot be opened, giving no reason it does not know', async () => {
+    show(keysAnswering({ status: 'lost' }));
+    await screen.findByTestId('live-magic-import-lost');
+    expect(text()).toContain('cannot be opened');
+    expect(text()).not.toMatch(/lock key|backup/i);
+    kept();
+  });
+
+  it('keys that could not be read just now', async () => {
+    show(keysAnswering({ status: 'failed' }));
+    await screen.findByTestId('live-magic-import-failed');
+    kept();
+  });
+
+  it('the app password, which may be skipped; a later open says why it asks', async () => {
+    const { service } = walletService();
+    service.hasAppPassword.mockResolvedValue(true);
+    await open(withAKey(), service);
+    kept();
+    expect(text()).not.toContain('still waiting');
+    cleanup();
+    // Told once that it was not moved; the next open asks in order to try again.
+    service.hasAppPassword.mockResolvedValue(false);
+    await (await open(withAKey(), service)).leave('Continue');
+    service.hasAppPassword.mockResolvedValue(true);
+    expect((await open(withAKey(), service)).seen).toBe('password');
+    expect(text()).toContain('still waiting');
+  });
+
+  it('nothing of the sort once everything is in', async () => {
+    show(keysAnswering(found([LETTER])));
+    await screen.findByTestId('live-magic-import-summary');
+    expect(text()).not.toContain('uninstall');
   });
 });

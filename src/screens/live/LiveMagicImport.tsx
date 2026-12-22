@@ -40,6 +40,9 @@ type View =
   | { kind: 'lost' }
   | { kind: 'failed' };
 
+/** Said wherever something of Magic's is not in: it is all still there, and uninstalling is what would lose it. */
+const KEPT = "Nothing of Magic's was deleted. Do not uninstall this app or clear its data: that would delete what Magic kept.";
+
 const wallets = (n: number) => `${n} ${n === 1 ? 'wallet' : 'wallets'}`;
 
 function summary(items: MagicItem[], results: Record<string, MagicResult>): string {
@@ -189,7 +192,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                     )}
                     {result === 'not-moved' ? (
                       <div className="banner warning" style={{ marginTop: 6 }}>
-                        Not moved. Your words are safe, enter them by hand.
+                        Not moved. It is still on your phone.
                       </div>
                     ) : (
                       <div className="text-dim">{result ? 'Checked' : 'Checking…'}</div>
@@ -199,12 +202,18 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
               })}
               {view.unreadable.length > 0 && (
                 <p className="text-dim" data-testid="live-magic-import-more">
-                  Magic held more that could not be read. If a wallet is missing here, enter its written-down words by hand.
+                  Magic held more that could not be read, so it is not listed here.
                 </p>
               )}
               {view.finished && (
                 <>
                   <p data-testid="live-magic-import-summary">{summary(view.items, view.results)}</p>
+                  {!magicIsOver(view.items, view.results, view.unreadable) && (
+                    <p className="text-dim">
+                      {KEPT} The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can
+                      also add it yourself in the wallet.
+                    </p>
+                  )}
                   <Button block style={{ marginTop: 10 }} disabled={busy} onClick={leave}>
                     Continue
                   </Button>
@@ -227,6 +236,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
               }}
             >
               <p className="text-dim" style={{ marginBottom: 12 }}>
+                {note.current && 'A wallet from Magic is still waiting to be moved in. '}
                 Your app password protects your wallets. Enter it and these are moved in under it.
               </p>
               <PasswordField
@@ -247,18 +257,16 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 Skip for now
               </Button>
               <p className="text-faint" style={{ fontSize: 11, marginTop: 8 }}>
-                If you skip, you are asked again the next time the app opens.
+                If you skip, you are asked again the next time the app opens. {KEPT}
               </p>
             </form>
           )}
 
           {view.kind === 'lost' && (
             <>
-              <p className="text-dim">
-                Magic locked its keys with a lock key that stays on the phone. It is not on this phone (restoring a phone from
-                a backup does not bring it), so no wallet was created.
-              </p>
-              <p>Your written-down words are the way back: enter them when you set up your wallet.</p>
+              <p className="text-dim">Magic&apos;s keys are on this phone but cannot be opened, so no wallet was made from them.</p>
+              <p className="text-dim">{KEPT} The app looks again each time it opens.</p>
+              <p>If you wrote down your words or keys, that is the way back: add them yourself in the wallet.</p>
               <Button block style={{ marginTop: 14 }} disabled={busy} onClick={leave}>
                 Continue
               </Button>
@@ -267,7 +275,9 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
 
           {view.kind === 'failed' && (
             <>
-              <p className="text-dim">Magic&apos;s keys are still on your phone. If you skip, you are asked again the next time the app opens.</p>
+              <p className="text-dim">
+                {KEPT} Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.
+              </p>
               <Button
                 block
                 style={{ marginTop: 14 }}
