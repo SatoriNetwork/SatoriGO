@@ -102,6 +102,15 @@ class ClipboardTimerTest {
     }
 
     @Test
+    fun backBeforeItsTimeIsUpTheCopyIsStillThere() {
+        clipboard.held = "twelve words"
+        timer.copied("twelve words", 30.0)
+        time += 29_999
+        timer.runIfDue() // the app is in front again, about to be read from
+        assertEquals("twelve words", clipboard.held)
+    }
+
+    @Test
     fun theTimersOwnRunTakesItBackWhateverTheClockReads() {
         clipboard.held = "twelve words"
         timer.copied("twelve words", 30.0)
