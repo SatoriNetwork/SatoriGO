@@ -83,6 +83,18 @@ export interface NativeMagicKeys {
   finish(): Promise<void>;
 }
 
+/** What Magic kept of channels, multisigs and their waiting transactions, from the copies the first start sealed
+ *  (platforms/android/.../MagicRecordsPlugin.kt): `values` is the JSON Magic wrote, by Magic's name for each list
+ *  (`channels:<chain>`); `unreadable` names the lists whose copy would not open. */
+export interface MagicCopies {
+  values: Record<string, string>;
+  unreadable: string[];
+}
+
+export interface NativeMagicRecords {
+  read(): Promise<MagicCopies>;
+}
+
 /** Why the location is not reaching the neuron (platforms/android/.../phonedata/PhoneData.kt). */
 export type PhoneDataProblem =
   /** The code kept here is no longer taken: scan the neuron's code again. */

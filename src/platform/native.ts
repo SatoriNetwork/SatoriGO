@@ -24,6 +24,7 @@ import type {
   NativeLaunch,
   NativeMagicKeys,
   MagicKeysAnswer,
+  NativeMagicRecords,
   NativePhoneData,
   PermissionAnswer,
   PhoneDataPermissions,
@@ -217,6 +218,10 @@ export const nativeLaunch: NativeLaunch = {
 /** platforms/android/.../MagicKeysPlugin.kt: Magic's keys, for the Android app, which is an update of Magic. Nowhere else. */
 const MagicKeys = /* @__PURE__ */ registerPlugin<{ read(): Promise<MagicKeysAnswer>; finish(): Promise<void> }>('MagicKeys');
 export const nativeMagicKeys: NativeMagicKeys | null = isAndroid ? { read: () => MagicKeys.read(), finish: () => MagicKeys.finish() } : null;
+
+/** platforms/android/.../MagicRecordsPlugin.kt: what Magic kept of channels and multisigs. Android only. */
+const MagicRecords = /* @__PURE__ */ registerPlugin<NativeMagicRecords>('MagicRecords');
+export const nativeMagicRecords: NativeMagicRecords | null = isAndroid ? { read: () => MagicRecords.read() } : null;
 
 /** platforms/android/.../phonedata/PhoneDataPlugin.kt: the location, sent to the person's neuron. Android only. */
 const PhoneData = /* @__PURE__ */ registerPlugin<{

@@ -4,7 +4,7 @@ The same wallet UI as the extension and the iPhone app, in a Capacitor shell. Na
 only what a web view cannot do, behind `src/platform/native.ts`: `SecureVaultPlugin` (the vault,
 sealed with a key in the Android Keystore), `FileSavePlugin` (backup and CSV through the system's
 save dialog), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
-in once), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
+in once), `MagicRecordsPlugin` (its channels and multisigs, read back), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
 location, below), `MainActivity`. Kotlin tests run on the JVM.
 
 ## Ids
@@ -63,6 +63,9 @@ listed there). The dev server forgets the wallet on a reload, so change the stat
   an update of Magic, so Magic's files and lock key are its own. They are read and never written;
   channels and multisigs are kept sealed in `filesDir/magic-copy`, where a `.done` marker says the
   moving is over. The test build installs beside Magic and finds nothing (`none`).
+- Magic's channels, multisigs and waiting transactions (`MagicRecords`, `src/services/magicRecords.ts`)
+  are read back from those copies, before and after the move, and nothing of them is changed. A copy
+  that will not open, and a record with a field of the wrong shape, is named to the page.
 - Fingerprint or face unlock (`SecureVaultPlugin`, `BiometricVault`, `BiometricKey`). The password
   is sealed with an AES key that an RSA key in the Keystore wraps; the RSA key opens only with a
   prompt (BiometricPrompt, class 3 biometrics) and is destroyed when a finger or face is enrolled,
