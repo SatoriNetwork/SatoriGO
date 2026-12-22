@@ -115,7 +115,7 @@ import {
 } from './txBuilder';
 import { buildTransferAssetScriptFromHash160 } from './assetScript';
 import { ELECTRUM_METHODS, SATORI_ASSET } from './network';
-import type { WalletDataProvider } from '../provider';
+import { ConnectionDroppedError, type WalletDataProvider } from '../provider';
 import {
   EVM_NETWORK,
   MONERO_NETWORK,
@@ -5328,9 +5328,15 @@ export class LiveWalletService implements WalletEngine {
       const chain = `${account}/${type}/${change}`;
       // true = has history, false = provably empty, null = could not be read.
       const ask = async (index: number): Promise<boolean | null> => {
+        const read = () => this.hasHistory(account, change, index, type);
         let used: boolean;
         try {
-          used = await this.hasHistory(account, change, index, type);
+          // A server that closes the connection loses every read that was out:
+          // each is asked once more, which opens a new one.
+          used = await read().catch((err: unknown) => {
+            if (err instanceof ConnectionDroppedError && !sessionMoved()) return read();
+            throw err;
+          });
         } catch {
           return null;
         }

@@ -49,6 +49,8 @@ const CLIENT_NAME = 'Satori-GO-Wallet';
  *  instead of a copied literal that can drift out of sync. */
 export const ELECTRUM_CLOSED = 'electrum-closed';
 export const ELECTRUM_NOT_CONNECTED = 'electrum-not-connected';
+/** The rejection of every request that was out when the server closed the socket. */
+export const ELECTRUM_DROPPED = 'WebSocket closed with request pending';
 
 const PROTOCOL_MIN = '1.4';
 const PROTOCOL_MAX = '1.6';
@@ -504,7 +506,7 @@ export class WssElectrumClient implements ElectrumClient {
   private onSocketClosed(): void {
     // Reject anything still in flight; the caller decides whether to reconnect.
     if (this.pending.size > 0) {
-      this.rejectAllPending(new Error('WebSocket closed with request pending'));
+      this.rejectAllPending(new Error(ELECTRUM_DROPPED));
     }
   }
 

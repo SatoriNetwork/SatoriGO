@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { bytesToHex } from '@noble/hashes/utils';
 import { LiveWalletService, type LiveNetworkId } from './liveWallet';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../storage';
+import { ELECTRUM_DROPPED } from './electrumClient';
 import { ELECTRUM_METHODS } from './network';
 import {
   addressToHash160,
@@ -355,6 +356,24 @@ describe('the one scan an unlock runs on a wallet from before', () => {
 
     await svc.discoverUsedAddresses({ byItself: true });
     expect(await storedEntry()).toMatchObject({ legacy: { receive: 1, change: 0 }, widerScanned: true });
+  });
+
+  // A server that closes the connection takes every read out with it.
+  it.each([
+    ['closed once: asked again, and answered', [ELECTRUM_DROPPED], 2, 0],
+    ['closed again: counts as failed', [ELECTRUM_DROPPED, ELECTRUM_DROPPED], 2, 1],
+    ['timed out: not asked again', ['request timeout after 15000ms'], 1, 1],
+  ])('a read lost as the connection %s', async (_, errors, asks, failedReads) => {
+    const chain = chainClient();
+    chain.use(BTC.legacy0);
+    chain.fail(BTC.legacy0, ...errors.map((message) => new Error(message)));
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+
+    const res = await svc.discoverUsedAddresses({ byItself: true });
+
+    expect(chain.reads.filter((sh) => sh === shOf(BTC.legacy0))).toHaveLength(asks);
+    expect(res).toMatchObject({ failedReads, complete: failedReads === 0 });
+    expect(await svc.needsWiderScan()).toBe(failedReads > 0);
   });
 
   it('a scan the person asks for reads every address again, one noted empty among them', async () => {
