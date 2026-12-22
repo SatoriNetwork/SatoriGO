@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import * as secp256k1 from '@noble/secp256k1';
 import { concatBytes, hexToBytes, bytesToHex } from '@noble/hashes/utils';
 import {
-  MAX_REDEEM_SCRIPT_BYTES,
   SIGHASH_ALL,
   SIGHASH_SINGLE_ANYONECANPAY as PAYER,
   SIGNATURE_PLACEHOLDER,
@@ -16,7 +15,7 @@ import {
   txFromHex,
   verifyP2shSignature,
 } from './p2sh';
-import { derEncodeSignature, legacySighash, serializeSignedTx, unsignedTx, type TxOut } from './txBuilder';
+import { derEncodeSignature, legacySighash, pushData, serializeSignedTx, unsignedTx, type TxOut } from './txBuilder';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chainParams';
 import type { ElectrumClient } from './electrumTypes';
 import { p2pkhScript, scriptToElectrumScripthash } from './keys';
@@ -97,11 +96,19 @@ describe("what Magic's code gives for the same inputs", () => {
 
 describe('what is refused', () => {
   it('a script too long ever to be spent', () => {
-    const over = new Uint8Array(MAX_REDEEM_SCRIPT_BYTES + 1).fill(0x61);
-    expect(() => p2shOutputScript(over)).toThrow('script-too-large');
-    expect(() => p2shAddress(over, EVRMORE_MAINNET)).toThrow('script-too-large');
-    expect(() => p2shAssetScript(over, 'SATORI', 1n, EVRMORE_MAINNET)).toThrow('script-too-large');
-    expect(() => p2shOutputScript(over.slice(1))).not.toThrow();
+    // 2 of 16, which Magic allows: OP_2, sixteen pushed keys, OP_16, OP_CHECKMULTISIG.
+    const sixteen = concatBytes(
+      Uint8Array.of(0x52),
+      ...Array.from({ length: 16 }, (_, i) => pushData(secp256k1.getPublicKey(new Uint8Array(32).fill(i + 1), true))),
+      Uint8Array.of(0x60, 0xae),
+    );
+    expect(sixteen).toHaveLength(547);
+    for (const over of [sixteen, new Uint8Array(521).fill(0x61)]) {
+      expect(() => p2shOutputScript(over)).toThrow('script-too-large');
+      expect(() => p2shAddress(over, EVRMORE_MAINNET)).toThrow('script-too-large');
+      expect(() => p2shAssetScript(over, 'SATORI', 1n, EVRMORE_MAINNET)).toThrow('script-too-large');
+    }
+    expect(() => p2shOutputScript(new Uint8Array(520).fill(0x61))).not.toThrow();
   });
 
   it('an asset at a script address on Ravencoin, where it would be lost', () => {
