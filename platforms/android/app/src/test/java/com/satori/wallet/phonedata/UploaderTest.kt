@@ -153,6 +153,15 @@ class UploaderTest {
     }
 
     @Test
+    fun noAnswerForANeuronSinceReplacedIsNotSaidOfTheNewOne() {
+        take(1)
+        answers.add(null)
+        during = { data.pair(pairingText(username = KEY_B)) }
+        assertNull(uploader.send())
+        assertNull(data.status(able).problem)
+    }
+
+    @Test
     fun aBusyServerAndNoNetworkKeepThePointAndWaitLonger() {
         for ((status, problem) in listOf(429 to PhoneData.SERVER_BUSY, 503 to PhoneData.SERVER_BUSY, 500 to PhoneData.SERVER_BUSY, null to PhoneData.NO_NETWORK)) {
             uploader.retryNow()

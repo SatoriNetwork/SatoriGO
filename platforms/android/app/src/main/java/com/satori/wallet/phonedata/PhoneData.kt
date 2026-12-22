@@ -129,28 +129,32 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
      * it is Ingest's one stream too many, and also what a proxy or a block in front of it says.
      */
     @Synchronized
-    fun answered(sent: Outgoing, status: Int?, now: Long): Next = when (status) {
-        200 -> {
-            queue.remove(sent.id)
-            // Not when another neuron was paired while this was on its way.
-            if (neuron()?.username == sent.neuron.username) files.write(LAST_SENT, now.toString().toByteArray())
-            files.remove(UNDELIVERED)
-            Next.GO_ON
-        }
-        400, 413 -> {
-            queue.remove(sent.id)
-            Next.GO_ON
-        }
-        // Of a code since replaced, a refusal says nothing about the new one.
-        401 -> if (neuron()?.password != sent.neuron.password) Next.GO_ON else Next.STOP.also { flag(REFUSED, true) }
-        else -> {
-            val why = when (status) {
-                null -> NO_NETWORK
-                403 -> SERVER_REFUSED
-                else -> SERVER_BUSY
+    fun answered(sent: Outgoing, status: Int?, now: Long): Next {
+        // Another neuron was paired, or this one forgotten, while the point was on its way: the point
+        // went with it, and the answer says nothing about what there is now.
+        if (neuron()?.username != sent.neuron.username) return Next.GO_ON
+        return when (status) {
+            200 -> {
+                queue.remove(sent.id)
+                files.write(LAST_SENT, now.toString().toByteArray())
+                files.remove(UNDELIVERED)
+                Next.GO_ON
             }
-            files.write(UNDELIVERED, why.toByteArray())
-            Next.WAIT
+            400, 413 -> {
+                queue.remove(sent.id)
+                Next.GO_ON
+            }
+            // Of a code since replaced, a refusal says nothing about the new one.
+            401 -> if (neuron()?.password != sent.neuron.password) Next.GO_ON else Next.STOP.also { flag(REFUSED, true) }
+            else -> {
+                val why = when (status) {
+                    null -> NO_NETWORK
+                    403 -> SERVER_REFUSED
+                    else -> SERVER_BUSY
+                }
+                files.write(UNDELIVERED, why.toByteArray())
+                Next.WAIT
+            }
         }
     }
 
