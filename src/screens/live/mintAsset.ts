@@ -5,7 +5,7 @@
 import { activeChainTarget, activeFamily, liveService } from '../../store/liveStore';
 import { networkFor, type ChainId } from '../../services/chain/chainParams';
 import type { IssuePlan, IssueRequest } from '../../services/chain/assetIssuePlan';
-import { isCleanBroadcastRejection } from '../../services/chain/unansweredSend';
+import { CoinSendHeldError, isCleanBroadcastRejection, UnansweredCoinSendError } from '../../services/chain/unansweredSend';
 
 /** The chains this screen is for. */
 export const MINT_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet'];
@@ -74,7 +74,9 @@ function outcomeOfError(err: unknown): IssueOutcome {
 
 /**
  * Send what was reviewed. `broadcast` is the store's (arm, then broadcast).
- * Throws only when the name could not be checked: nothing was sent then.
+ * Throws only when nothing was sent and it can be tried again: the name could
+ * not be checked, or an earlier send of the wallet's, whose answer was lost,
+ * holds this one up (a CoinSendHeldError: its message is the words to show).
  */
 export async function sendReviewed(
   reviewed: Reviewed,
@@ -90,6 +92,8 @@ export async function sendReviewed(
     liveService().forgetAssetMeta(name);
     return { kind: 'made', txid };
   } catch (err) {
+    // Of the held kind, only the one for these very bytes means they may be out.
+    if (err instanceof CoinSendHeldError && !(err instanceof UnansweredCoinSendError)) throw err;
     return outcomeOfError(err);
   } finally {
     send.arm(false);

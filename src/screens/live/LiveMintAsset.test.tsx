@@ -17,7 +17,7 @@ vi.mock('../../services/prices', () => ({
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { ASSET_SATS } from '../../services/chain/assetIssue';
 import { NotEnoughCoinError, type IssuePlan, type IssueRequest } from '../../services/chain/assetIssuePlan';
-import { UnansweredCoinSendError } from '../../services/chain/unansweredSend';
+import { CoinSendHeldError, lastSendUnknownText, UnansweredCoinSendError } from '../../services/chain/unansweredSend';
 import type { BuiltTx } from '../../services/chain/txBuilder';
 import { NavProvider } from './LiveNav';
 
@@ -335,6 +335,18 @@ describe('the send', () => {
     confirmAndSend();
     expect((await screen.findByTestId('live-mint-send-error')).textContent).toContain('nothing was sent');
     expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('held up by an earlier send whose answer was lost, says so in the wallet\'s words and can be tried again', async () => {
+    // The wallet hands nothing new over until it knows what became of that one.
+    broadcast.mockRejectedValueOnce(new CoinSendHeldError(lastSendUnknownText('Evrmore')));
+    await openReview();
+    confirmAndSend();
+    expect((await screen.findByTestId('live-mint-send-error')).textContent).toBe(lastSendUnknownText('Evrmore'));
+    expect(screen.queryByTestId('live-mint-result-unknown')).toBeNull();
+    fireEvent.click(sendButton());
+    await screen.findByTestId('live-mint-result-made');
+    expect(broadcast).toHaveBeenCalledTimes(2);
   });
 
   it('sends nothing on a second tap', async () => {

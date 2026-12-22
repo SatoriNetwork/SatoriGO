@@ -12,6 +12,7 @@ import { liveService, useLiveStore } from '../../store/liveStore';
 import { formatAmount, parseAmount } from '../../services/chain/amounts';
 import { amountProblem, assetNameProblem, EVRMORE_ISSUE, ipfsBytes } from '../../services/chain/assetIssue';
 import { NotEnoughCoinError, type IssueRequest } from '../../services/chain/assetIssuePlan';
+import { CoinSendHeldError } from '../../services/chain/unansweredSend';
 import { LiveNav } from './LiveNav';
 import type { ChainToolProps } from './chainTools';
 import { buildForReview, mintChain, sendReviewed, type IssueOutcome, type Reviewed } from './mintAsset';
@@ -197,9 +198,13 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
     try {
       setOutcome(await sendReviewed(reviewed, { arm, broadcast }));
       setStep('result');
-    } catch {
-      // Only the name check throws, and it comes before anything is sent.
-      setSendError('The name could not be checked just now, so nothing was sent. Try again in a moment.');
+    } catch (err) {
+      // Nothing was sent: an earlier send holds this one up (the wallet's own words), or the name check failed.
+      setSendError(
+        err instanceof CoinSendHeldError
+          ? err.message
+          : 'The name could not be checked just now, so nothing was sent. Try again in a moment.',
+      );
       sendStarted.current = false;
     } finally {
       setSending(false);
