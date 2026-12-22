@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronDown, Copy, Eye, EyeOff, ExternalLink, Gift, GripVertical, Landmark, Lock, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Wifi, WifiOff, X, ListFilter } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronDown, Copy, Eye, EyeOff, ExternalLink, Gift, GripVertical, Landmark, Lock, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Wifi, WifiOff, X, ListFilter, Wrench } from 'lucide-react';
 import { AccountAvatar } from '../../components/AccountAvatar';
 import { ActivityPager } from '../../components/ActivityPager';
 import { taoExplorerAccountUrl } from '../../store/taoChain';
@@ -23,6 +23,7 @@ import { LiveAddAsset } from './LiveAddAsset';
 import { LiveNetwork } from './LiveNetwork';
 import { LiveNav, useNav } from './LiveNav';
 import { ChainSwitcher } from './ChainSwitcher';
+import { activeChainTools } from './chainTools';
 import { isDetachedWindow, openDetachedWindow } from '../../services/detachWindow';
 import {
   groupWallets,
@@ -126,6 +127,8 @@ interface LiveHomeProps {
   /** Opens the in-wallet swap. Offered only on a chain with a pinned Uniswap
    *  deployment, which this screen reads off the chain row itself. */
   onSwap?(): void;
+  /** The way to the chain's own tools, shown only where there are some. */
+  onTools?(): void;
 }
 
 function shortenAddr(addr: string): string {
@@ -759,7 +762,7 @@ function BalanceRow({
   );
 }
 
-export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake, onRewards, onSwap }: LiveHomeProps) {
+export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake, onRewards, onSwap, onTools }: LiveHomeProps) {
   const address = useLiveStore((s) => s.address);
   const assets = useLiveStore((s) => s.assets);
   const pinnedAssets = useLiveStore((s) => s.pinnedAssets);
@@ -2944,6 +2947,17 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                   >
                     <ListFilter size={14} style={{ color: hideZeroBalances ? 'var(--accent-text)' : undefined }} />
                   </button>
+                  {onTools && activeChainTools().length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={onTools}
+                      data-testid="live-chain-tools-open"
+                      style={{ padding: tightList ? '2px 8px' : '4px 8px' }}
+                    >
+                      <Wrench size={13} /> Tools
+                    </button>
+                  )}
                   {/* Add token: an asset NAME on a Ravencoin-family chain (verified via
                       Electrum get_meta), a token CONTRACT ADDRESS on an EVM chain
                       (symbol and decimals read from the chain). LiveAddAsset and

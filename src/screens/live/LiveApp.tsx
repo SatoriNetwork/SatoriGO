@@ -21,6 +21,7 @@ import { LiveStaking } from './LiveStaking';
 import { LiveRewards } from './LiveRewards';
 import { LiveSwap } from './LiveSwap';
 import { LiveStakeEvm } from './LiveStakeEvm';
+import { LiveChainTools } from './LiveChainTools';
 // The Zcash and Bittensor screens are STATIC imports: neither engine has a
 // build flag (their design notes §13), so nothing about them is code-split.
 import { LiveSendZcash } from './LiveSendZcash';
@@ -80,6 +81,7 @@ type LiveSubView =
   | { name: 'staking'; from?: 'home' }
   | { name: 'rewards'; from?: 'staking' | 'home' }
   | { name: 'swap' }
+  | { name: 'tools' }
   | { name: 'tx'; txid: string }
   // "Import Monero wallet" (25 words plus a restore height), reached from
   // Settings > Wallets on a ready wallet; the first-run entry lives in
@@ -336,6 +338,7 @@ export function LiveApp() {
       onStake={() => setSubView({ name: 'staking', from: 'home' })}
       onRewards={() => setSubView({ name: 'rewards', from: 'home' })}
       onSwap={() => setSubView({ name: 'swap' })}
+      onTools={() => setSubView({ name: 'tools' })}
     />
   );
 
@@ -447,6 +450,10 @@ export function LiveApp() {
     // The screen itself says so on a chain with no swap, so a stale route
     // (the chain switched under it) cannot dead-end.
     return wrap(<LiveSwap onBack={() => setSubView({ name: 'home' })} onDone={() => setSubView({ name: 'home' })} />);
+  }
+
+  if (subView.name === 'tools') {
+    return wrap(<LiveChainTools onBack={() => setSubView({ name: 'home' })} />);
   }
 
   if (subView.name === 'rewards') {
