@@ -1,6 +1,9 @@
 // Magic's keys, moved into the wallet once (the Android app is an update of Magic: its keys are in
 // this app's own storage, read by platforms/android/.../MagicKeysPlugin.kt).
 //
+// It is over only when everything Magic held is in (magicIsOver); until then each open looks again, and
+// the MagicNote says what the person was already told.
+//
 // planMagicImport says what Magic held and what each key becomes; runMagicImport makes the wallets
 // and CHECKS each one: the wallet GO made must show the same first address as Magic's key does, worked
 // out here again from the key with code of its own (not the wallet's deriveAddress), or the copy GO
@@ -17,6 +20,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
 import type { LiveWalletService, WalletSummary } from './chain/liveWallet';
+import { getStorage } from './storage';
 
 /** What Magic's keys are, by where Magic kept them. */
 type MagicItemKind = 'words' | 'wif' | 'daily-words' | 'daily-key';
@@ -180,6 +184,39 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
 
 export type MagicResult = 'moved' | 'already' | 'not-moved';
 
+const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already';
+
+/** Is it over, for good? Only when everything Magic held is in: nothing short of that is ever final. */
+export const magicIsOver = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[]) =>
+  unreadable.length === 0 && items.every((item) => isIn(results[item.key]));
+
+/** What one look found, to compare with what was told before. */
+export const magicTold = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[]) =>
+  JSON.stringify([items.map((item) => [item.key, isIn(results[item.key])]), [...unreadable].sort()]);
+
+/** Kept beside the wallets while it is not over. `told`: what the person was last shown and went on from.
+ *  `in`: the keys that got in, never made again (a wallet since removed stays removed). */
+export interface MagicNote {
+  in: string[];
+  told: string;
+}
+
+const NOTE_KEY = 'magicImport';
+
+export async function readMagicNote(): Promise<MagicNote | null> {
+  try {
+    const note = await getStorage().get<MagicNote>(NOTE_KEY);
+    return note && Array.isArray(note.in) && typeof note.told === 'string' ? note : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A note that cannot be written only means the same screen once more. */
+export async function writeMagicNote(note: MagicNote): Promise<void> {
+  await getStorage().set(NOTE_KEY, note).catch(() => undefined);
+}
+
 export type MagicTarget = Pick<
   LiveWalletService,
   'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet' | 'hasAppPassword' | 'appUnlocked' | 'unlockApp' | 'unlock'
@@ -187,9 +224,17 @@ export type MagicTarget = Pick<
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const holds = (w: WalletSummary, item: MagicItem) => item.address !== null && w.family === familyOf(item.kind) && sameAddress(w.address, item.address);
+/** A wallet can be made of it: it gives an address, and Magic's own record of it agrees. */
+const usable = (item: MagicItem) => item.address !== null && (!item.recorded || sameAddress(item.recorded, item.address));
+
+/** Is there a key a run could still move? What a later open asks the app password for. */
+export async function magicWaits(svc: MagicTarget, items: MagicItem[], note: MagicNote): Promise<boolean> {
+  const wallets = await svc.listWallets();
+  return items.some((item) => !note.in.includes(item.key) && usable(item) && !wallets.some((w) => holds(w, item) && !w.passwordless));
+}
 
 async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> {
-  if (item.address === null || (item.recorded && !sameAddress(item.recorded, item.address))) return 'not-moved';
+  if (!usable(item)) return 'not-moved';
   const before = await svc.listWallets();
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
   if (before.some((w) => holds(w, item))) return 'already';
@@ -222,18 +267,24 @@ async function protect(svc: MagicTarget, items: MagicItem[]): Promise<void> {
   }
 }
 
-export async function runMagicImport(svc: MagicTarget, items: MagicItem[], onResult: (key: string, result: MagicResult) => void = () => undefined): Promise<Record<string, MagicResult>> {
+/** `note` is there from the second look on: what got in is left as it is, and so is the wallet in use. */
+export async function runMagicImport(
+  svc: MagicTarget,
+  items: MagicItem[],
+  onResult: (key: string, result: MagicResult) => void = () => undefined,
+  note: MagicNote | null = null,
+): Promise<Record<string, MagicResult>> {
   const results: Record<string, MagicResult> = {};
+  const inUse = note ? (await svc.listWallets()).find((w) => w.active)?.id : undefined;
   for (const item of items) {
-    results[item.key] = await moveOne(svc, item);
+    results[item.key] = note?.in.includes(item.key) ? 'already' : await moveOne(svc, item);
     onResult(item.key, results[item.key]);
   }
   await protect(svc, items);
-  const first = items.find((item) => results[item.key] !== 'not-moved');
-  if (first) {
-    const wallets = await svc.listWallets();
-    const wallet = wallets.find((w) => holds(w, first));
-    if (wallet && !wallet.active) await svc.switchWallet(wallet.id);
-  }
+  const wallets = await svc.listWallets();
+  const first = items.find((item) => isIn(results[item.key]));
+  // The first look opens the first of Magic's; a later one hands back the wallet the person was on.
+  const open = note ? wallets.find((w) => w.id === inUse) : first && wallets.find((w) => holds(w, first));
+  if (open && !open.active) await svc.switchWallet(open.id);
   return results;
 }

@@ -1,9 +1,10 @@
 // MAGIC'S KEYS, MOVED IN (services/magicImport.ts). The Android app is an update of Magic, so on its
 // first open this screen stands before the wallet: it lists what Magic held, makes each wallet and
 // checks its address. With nothing to move it is only the boot spinner. Magic's files are never
-// changed, so every way off this screen leaves the keys where they were: Continue records that the
-// moving is over (keys.finish), "Skip for now" records nothing and the next open asks again. When an
-// app password is set by then (after a Skip), it is asked for first, so the moved wallets are under it.
+// changed, so every way off this screen leaves the keys where they were. keys.finish, "never offer it
+// again", is written only when everything Magic held is in. Short of that, each open looks again and
+// shows this screen only when there is something new to tell. When an app password is set by then, it
+// is asked for first, so the moved wallets are under it.
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -13,7 +14,19 @@ import { PasswordField } from '../../components/TextField';
 import { appName } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import type { NativeMagicKeys } from '../../platform/types';
-import { planMagicImport, runMagicImport, type MagicItem, type MagicResult, type MagicTarget } from '../../services/magicImport';
+import {
+  magicIsOver,
+  magicTold,
+  magicWaits,
+  planMagicImport,
+  readMagicNote,
+  runMagicImport,
+  writeMagicNote,
+  type MagicItem,
+  type MagicNote,
+  type MagicResult,
+  type MagicTarget,
+} from '../../services/magicImport';
 import { liveService } from '../../store/liveStore';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock } from './useBiometricUnlock';
@@ -22,8 +35,8 @@ const APP_SLOT = passwordSlot('app');
 
 type View =
   | { kind: 'reading' }
-  | { kind: 'password'; items: MagicItem[]; more: boolean }
-  | { kind: 'found'; items: MagicItem[]; more: boolean; results: Record<string, MagicResult>; finished: boolean }
+  | { kind: 'password'; items: MagicItem[]; unreadable: string[] }
+  | { kind: 'found'; items: MagicItem[]; unreadable: string[]; results: Record<string, MagicResult>; finished: boolean }
   | { kind: 'lost' }
   | { kind: 'failed' };
 
@@ -50,38 +63,63 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   const [password, setPassword] = useState('');
   const [wrong, setWrong] = useState(false);
   const target = () => service ?? liveService();
+  /** What the person was told at an earlier open. */
+  const note = useRef<MagicNote | null>(null);
 
-  /** Over for good: never offered again. A marker that cannot be written only means being asked again. */
-  const finish = async () => {
+  /** The one way out that keeps something: over for good, or what the person has now been told. */
+  const settle = async (over: boolean, told: string, moved: string[] = []) => {
     setBusy(true);
-    await keys.finish().catch(() => undefined);
+    const remember = () => writeMagicNote({ in: [...new Set([...(note.current?.in ?? []), ...moved])], told });
+    // A marker that cannot be written only means looking again. The note alone holds nobody up.
+    if (over) await keys.finish().catch(remember);
+    else void remember();
     onDone();
   };
+  const leave = () => {
+    if (view.kind === 'found') {
+      const { items, unreadable, results } = view;
+      const moved = items.filter((i) => results[i.key] !== 'not-moved').map((i) => i.key);
+      void settle(magicIsOver(items, results, unreadable), magicTold(items, results, unreadable), moved);
+    } else void settle(false, view.kind);
+  };
+  /** An end with no wallet to list: shown once, not at each open. */
+  const end = (kind: 'lost' | 'failed') => (note.current?.told === kind ? onDone() : setView({ kind }));
 
   const move = async () => {
     try {
       const answer = await keys.read();
       if (answer.status === 'none' || answer.status === 'done') return onDone();
-      if (answer.status !== 'found') return setView({ kind: answer.status });
+      note.current = await readMagicNote();
+      if (answer.status !== 'found') return end(answer.status);
       const { items, unreadable } = planMagicImport(answer.values, answer.unreadable);
-      const more = unreadable.length > 0;
-      if (items.length === 0) return more ? setView({ kind: 'lost' }) : await finish();
-      if ((await target().hasAppPassword()) && !target().appUnlocked()) return setView({ kind: 'password', items, more });
-      await run(items, more);
+      if (items.length === 0) return unreadable.length > 0 ? end('lost') : await settle(true, '');
+      if ((await target().hasAppPassword()) && !target().appUnlocked() && (!note.current || (await magicWaits(target(), items, note.current))))
+        return setView({ kind: 'password', items, unreadable });
+      await run(items, unreadable);
     } catch {
-      setView({ kind: 'failed' });
+      end('failed');
     }
   };
 
-  const run = async (items: MagicItem[], more: boolean) => {
+  const run = async (items: MagicItem[], unreadable: string[]) => {
+    const before = note.current;
     try {
-      setView({ kind: 'found', items, more, results: {}, finished: false });
-      await runMagicImport(target(), items, (key, result) =>
-        setView((v) => (v.kind === 'found' ? { ...v, results: { ...v.results, [key]: result } } : v)),
+      // A later open works behind the spinner, or the password form, until it has something new.
+      if (!before) setView({ kind: 'found', items, unreadable, results: {}, finished: false });
+      const results = await runMagicImport(
+        target(),
+        items,
+        (key, result) => setView((v) => (v.kind === 'found' ? { ...v, results: { ...v.results, [key]: result } } : v)),
+        before,
       );
-      setView((v) => (v.kind === 'found' ? { ...v, finished: true } : v));
+      const told = magicTold(items, results, unreadable);
+      if (before?.told === told) {
+        if (magicIsOver(items, results, unreadable)) await keys.finish().catch(() => undefined);
+        return onDone();
+      }
+      setView({ kind: 'found', items, unreadable, results, finished: true });
     } catch {
-      setView({ kind: 'failed' });
+      end('failed');
     }
   };
 
@@ -96,7 +134,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
       return false;
     }
     setWrong(!ok);
-    if (ok) void run(view.items, view.more);
+    if (ok) void run(view.items, view.unreadable);
     return ok;
   };
   const biometric = useBiometricUnlock(view.kind === 'password' ? APP_SLOT : null, open);
@@ -159,7 +197,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                   </div>
                 );
               })}
-              {view.more && (
+              {view.unreadable.length > 0 && (
                 <p className="text-dim" data-testid="live-magic-import-more">
                   Magic held more that could not be read. If a wallet is missing here, enter its written-down words by hand.
                 </p>
@@ -167,7 +205,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
               {view.finished && (
                 <>
                   <p data-testid="live-magic-import-summary">{summary(view.items, view.results)}</p>
-                  <Button block style={{ marginTop: 10 }} disabled={busy} onClick={() => void finish()}>
+                  <Button block style={{ marginTop: 10 }} disabled={busy} onClick={leave}>
                     Continue
                   </Button>
                 </>
@@ -221,7 +259,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 a backup does not bring it), so no wallet was created.
               </p>
               <p>Your written-down words are the way back: enter them when you set up your wallet.</p>
-              <Button block style={{ marginTop: 14 }} disabled={busy} onClick={() => void finish()}>
+              <Button block style={{ marginTop: 14 }} disabled={busy} onClick={leave}>
                 Continue
               </Button>
             </>
@@ -240,7 +278,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
               >
                 Try again
               </Button>
-              <Button block variant="secondary" style={{ marginTop: 8 }} onClick={onDone}>
+              <Button block variant="secondary" style={{ marginTop: 8 }} disabled={busy} onClick={leave}>
                 Skip for now
               </Button>
             </>

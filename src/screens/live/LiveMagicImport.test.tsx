@@ -6,12 +6,13 @@
  */
 
 import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveMagicImport } from './LiveMagicImport';
 import { evrmoreAddressOfWords, type MagicTarget } from '../../services/magicImport';
 import type { MagicKeysAnswer } from '../../platform/types';
 import type { WalletSummary } from '../../services/chain/liveWallet';
+import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
 const LETTER = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const LEGAL = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
@@ -37,12 +38,15 @@ function walletService(failing: string[] = []) {
   const service = {
     import: vi.fn(async (words: string) => {
       if (failing.includes(words)) throw new Error('no room');
-      wallets.push({ id: `w${wallets.length}`, family: 'utxo', address: ADDRESSES[words], active: false } as WalletSummary);
+      wallets.forEach((w) => (w.active = false));
+      wallets.push({ id: `w${wallets.length}`, kind: 'seed', family: 'utxo', address: ADDRESSES[words], active: true } as WalletSummary);
     }),
     importPrivateKey: vi.fn(async () => undefined),
     listWallets: vi.fn(async () => [...wallets]),
     removeWallet: vi.fn(async () => undefined),
-    switchWallet: vi.fn(async () => undefined),
+    switchWallet: vi.fn(async (id: string) => {
+      wallets.forEach((w) => (w.active = w.id === id));
+    }),
     hasAppPassword: vi.fn(async () => false),
     appUnlocked: vi.fn(() => false),
     unlockApp: vi.fn(async (password: string) => password === 'the app password'),
@@ -64,6 +68,7 @@ function show(keys: ReturnType<typeof keysAnswering>, service = walletService().
 
 const text = () => document.body.textContent ?? '';
 
+beforeEach(() => setStorageForTests(new MemoryStorageAdapter()));
 afterEach(cleanup);
 
 describe('LiveMagicImport', () => {
@@ -147,7 +152,7 @@ describe('LiveMagicImport', () => {
     expect(service.import).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Continue'));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-    expect(keys.finish).toHaveBeenCalledTimes(1);
+    expect(keys.finish).not.toHaveBeenCalled();
   });
 
   it('offers to try again when the plugin says failed, and then moves them', async () => {
@@ -201,5 +206,108 @@ describe('LiveMagicImport', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(service.import).not.toHaveBeenCalled();
     expect(keys.finish).not.toHaveBeenCalled();
+  });
+});
+
+/** One open of the app: the screen shown until it is left, by itself or by its button. */
+async function open(keys: ReturnType<typeof keysAnswering>, service: ReturnType<typeof walletService>['service']) {
+  cleanup();
+  const { onDone } = show(keys, service);
+  const shown = () => screen.queryByTestId(/^live-magic-import-(found|lost|failed|password)$/);
+  await waitFor(() => expect(onDone.mock.calls.length > 0 || screen.queryByText('Continue') || screen.queryByText('Skip for now')).toBeTruthy());
+  const seen = shown()?.getAttribute('data-testid')?.replace('live-magic-import-', '') ?? 'nothing';
+  const leave = async (button: string) => {
+    fireEvent.click(screen.getByText(button));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+  };
+  return { seen, leave };
+}
+
+describe('over only when everything Magic held is in', () => {
+  const both = () => keysAnswering(found([LETTER, LEGAL]));
+
+  it('a wallet not moved is not final, and the next open moves it and says so', async () => {
+    const failing = [LEGAL];
+    const { service, wallets } = walletService(failing);
+    const keys = both();
+    let at = await open(keys, service);
+    expect(at.seen).toBe('found');
+    await at.leave('Continue');
+    expect(keys.finish).not.toHaveBeenCalled();
+    failing.length = 0; // room on the disk again
+    at = await open(keys, service);
+    expect(at.seen).toBe('found');
+    expect(text()).toContain('All 2 checked.');
+    expect(wallets.map((w) => w.address)).toEqual([ADDRESSES[LETTER], ADDRESSES[LEGAL]]);
+    await at.leave('Continue');
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing at a later open where nothing changed, and leaves the wallet in use as it was', async () => {
+    const { service, wallets } = walletService([LEGAL]);
+    wallets.push({ id: 'mine', kind: 'seed', family: 'utxo', address: 'Emine', active: true } as WalletSummary);
+    const keys = both();
+    await (await open(keys, service)).leave('Continue');
+    await service.switchWallet('mine');
+    service.import.mockClear();
+    expect((await open(keys, service)).seen).toBe('nothing');
+    // It did look again, and nothing came of it.
+    expect(service.import).toHaveBeenCalledTimes(1);
+    expect(wallets.find((w) => w.active)?.id).toBe('mine');
+    expect(keys.finish).not.toHaveBeenCalled();
+  });
+
+  it('does not bring back a wallet the person removed', async () => {
+    const { service, wallets } = walletService([LEGAL]);
+    const keys = both();
+    await (await open(keys, service)).leave('Continue');
+    wallets.length = 0;
+    expect((await open(keys, service)).seen).toBe('nothing');
+    expect(wallets).toEqual([]);
+  });
+
+  it('is not final while something Magic held could not be read', async () => {
+    const keys = keysAnswering(found([LETTER], { unreadable: ['wifs'] }));
+    const { service } = walletService();
+    await (await open(keys, service)).leave('Continue');
+    expect((await open(keys, service)).seen).toBe('nothing');
+    expect(keys.finish).not.toHaveBeenCalled();
+  });
+
+  it('one unlucky open does not settle "lost": the keys come over when they open', async () => {
+    const keys = keysAnswering({ status: 'lost' }, { status: 'lost' }, found([LETTER]));
+    const { service } = walletService();
+    let at = await open(keys, service);
+    expect(at.seen).toBe('lost');
+    await at.leave('Continue');
+    expect((await open(keys, service)).seen).toBe('nothing');
+    at = await open(keys, service);
+    expect(at.seen).toBe('found');
+    await at.leave('Continue');
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it('after Skip on "could not be read", looks again at each open and speaks up once it reads them', async () => {
+    const keys = keysAnswering({ status: 'failed' }, { status: 'failed' }, found([LETTER]));
+    const { service } = walletService();
+    await (await open(keys, service)).leave('Skip for now');
+    expect((await open(keys, service)).seen).toBe('nothing');
+    expect((await open(keys, service)).seen).toBe('found');
+  });
+
+  it('with an app password, asks at a later open only while a key is still waiting', async () => {
+    const { service } = walletService([LEGAL]);
+    const keys = both();
+    await (await open(keys, service)).leave('Continue');
+    // The app has its password now, not yet typed at this open.
+    service.hasAppPassword.mockResolvedValue(true);
+    expect((await open(keys, service)).seen).toBe('password');
+
+    const unreadable = keysAnswering(found([LETTER], { unreadable: ['wifs'] }));
+    setStorageForTests(new MemoryStorageAdapter());
+    service.hasAppPassword.mockResolvedValue(false);
+    await (await open(unreadable, service)).leave('Continue');
+    service.hasAppPassword.mockResolvedValue(true);
+    expect((await open(unreadable, service)).seen).toBe('nothing');
   });
 });
