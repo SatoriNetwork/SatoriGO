@@ -136,3 +136,12 @@ describe('Cookies on Android', () => {
     expect(config.plugins?.CapacitorCookies?.disabled).toBe(true);
   });
 });
+
+// Whatever answers that address is run by every build, and ends up inside the app.
+describe('The Gradle an Android build downloads', () => {
+  it('is held to the checksum Gradle publishes for it', () => {
+    const wrapper = readFileSync(new URL('../../platforms/android/gradle/wrapper/gradle-wrapper.properties', import.meta.url), 'utf8');
+    expect(wrapper).toContain('gradle-9.8.2-bin.zip');
+    expect(wrapper).toMatch(/^distributionSha256Sum=21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607$/m);
+  });
+});
