@@ -459,6 +459,23 @@ describe('further accounts (BIP-44) of the same words', () => {
     ]);
   });
 
+  it('a scan looks past an account it already holds, though that one has nothing yet', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+    const first = svc.activeWalletId()!;
+    await svc.addUtxoAccount(); // account 2, still empty
+    chain.use(await accountAddress(2)); // coins behind it, from a wallet that skips numbers
+    await svc.switchWallet(first);
+
+    expect((await svc.discoverUsedAddresses()).accountsAdded).toBe(1);
+    expect(await accounts(svc)).toEqual([
+      ['Wallet 1', 0],
+      ['Account 2', 1],
+      ['Account 3', 2],
+    ]);
+  });
+
   it('a later scan finds every account "Add account" made and used, up to its 20', async () => {
     const chain = chainClient();
     chain.use(BTC.native0);
