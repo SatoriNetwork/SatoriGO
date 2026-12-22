@@ -1,6 +1,8 @@
 // EVM chains: the balances in one batch, as the wallet reads them; only when one
 // moved is the chain's history source asked, which names each payment. A rise it
-// never names (a transfer made inside a contract) is told as a difference.
+// never names (a transfer made inside a contract) is told as a difference. What
+// a transaction the person sent themselves brings back (a swap, a claim) is not
+// money received.
 
 import { decodeUint256, encodeBalanceOf } from '../../chain/evm/erc20';
 import type { EtherscanIndexer } from '../../chain/evm/indexer/etherscan';
@@ -57,10 +59,14 @@ export async function readEvm(account: WatchAccount, state: AccountState | undef
       const since = { sinceBlock: BigInt(Math.max(state.floor, state.block - HISTORY_BACK)) };
       const txs = await indexer.listTransactions(account.addresses[0], since);
       const moves = await indexer.listTokenTransfers(account.addresses[0], since);
+      const sent = txs.filter((t) => t.from.toLowerCase() === me);
+      const own = new Set(sent.map((t) => t.hash.toLowerCase()));
       const rows = new Map<string, Incoming>();
       const add = (id: string, asset: string, base: bigint, height: bigint) => {
         const key = `${id}:${asset}`;
-        rows.set(key, { id, asset, base: (rows.get(key)?.base ?? 0n) + base, height: Number(height) });
+        const row: Incoming = { id, asset, base: (rows.get(key)?.base ?? 0n) + base, height: Number(height) };
+        if (own.has(id.toLowerCase())) row.own = true;
+        rows.set(key, row);
       };
       const toMe = (row: { from: string; to: string | null }) => row.to?.toLowerCase() === me && row.from.toLowerCase() !== me;
       for (const t of txs) if (toMe(t) && !t.isError && t.value > 0n) add(t.hash, '', t.value, t.blockNumber);
@@ -69,6 +75,7 @@ export async function readEvm(account: WatchAccount, state: AccountState | undef
         if (toMe(m) && tokens.has(asset) && m.value > 0n) add(m.hash, asset, m.value, m.blockNumber);
       }
       reading.incoming = [...rows.values()];
+      reading.calls = sent.filter((t) => !t.isError && t.value === 0n).map((t) => ({ id: t.hash, height: Number(t.blockNumber) }));
     } catch {
       // The history source is down: the rise is still told, as a difference.
     }

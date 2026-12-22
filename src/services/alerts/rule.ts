@@ -46,6 +46,9 @@ export interface Incoming {
   asset: string;
   base: bigint;
   height: number;
+  /** It came back in a transaction the person sent themselves (a swap, a
+   *  claim): counted, never told. */
+  own?: boolean;
 }
 
 export interface BalancesReading {
@@ -55,6 +58,10 @@ export interface BalancesReading {
   balances: Balance[];
   /** Payments to the account, where a list was asked for and answered. */
   incoming?: Incoming[];
+  /** The transactions the person sent that carried no coin. One of them may
+   *  bring coin back inside a contract (a claim, a token swapped for coin),
+   *  which no list names. */
+  calls?: { id: string; height: number }[];
   /** How many runs a rise waits for the list to name it. 0 where nothing lists. */
   patience: number;
 }
@@ -193,8 +200,16 @@ function advanceBalances(state: AccountState | undefined, reading: BalancesReadi
     listed.push(key);
     if (seen.has(key) || row.base <= 0n || row.height <= (state.assets[row.asset]?.floor ?? state.floor)) continue;
     seen.add(key);
-    news.push({ ref: rowKey(row), asset: row.asset, base: row.base, decimals: asset.decimals });
+    if (!row.own) news.push({ ref: rowKey(row), asset: row.asset, base: row.base, decimals: asset.decimals });
     told[row.asset] = (told[row.asset] ?? 0n) + row.base;
+  }
+  // An own call not seen before: the coin it brought back is no money received.
+  let called = false;
+  for (const call of reading.calls ?? []) {
+    if (call.height > block) continue;
+    const key = `${call.id.toLowerCase()}:call`;
+    listed.push(key);
+    called ||= !seen.has(key) && call.height > (state.assets['']?.floor ?? state.floor);
   }
 
   const assets = { ...state.assets };
@@ -207,8 +222,9 @@ function advanceBalances(state: AccountState | undefined, reading: BalancesReadi
     const sinceBal = BigInt(a.told) + (told[b.asset] ?? 0n);
     const unnamed = b.base - BigInt(a.bal) - sinceBal;
     const moved = { ...fresh(b, a.floor), was: a.bal === b.base.toString() ? a.was : a.bal };
-    if (unnamed <= 0n || b.base.toString() === a.was) {
-      // Named, spent, or back to what it was before a short answer: nothing to add.
+    if (unnamed <= 0n || b.base.toString() === a.was || (called && b.asset === '')) {
+      // Named, spent, back to what it was before a short answer, or the
+      // person's own doing: nothing to add.
       assets[b.asset] = moved;
     } else if (a.waits + 1 >= patience) {
       news.push({ ref: `${b.asset}:from:${a.bal}`, asset: b.asset, base: unnamed, decimals: b.decimals });

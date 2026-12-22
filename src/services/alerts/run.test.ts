@@ -391,6 +391,43 @@ describe('runCheck: the other chains', () => {
     expect((await run()).told).toEqual([]);
   });
 
+  it('EVM: what the person sent themselves is not money received: a swap either way, with a stranger paying beside it', async () => {
+    const { node, source } = evmNode();
+    const ROUTER = '0x' + 'd'.repeat(40);
+    const watch = watchOf([account({ key: 'e:base', kind: 'evm', chain: 'base', addresses: [EVM] })]);
+    const run = phone(watch, servers(() => none(), { evm: source }));
+    node.native = 5_000000000000000000n;
+    await run();
+    // Coin swapped for a token: the token comes back in the transaction the person sent.
+    node.block = 110n;
+    node.native = 3_999000000000000000n;
+    node.usdt = 2_500000n;
+    node.listed = [{ hash: '0xA1', from: EVM, to: ROUTER, value: 1_000000000000000000n, blockNumber: 105n, isError: false }];
+    node.moves = [{ hash: '0xa1', from: ROUTER, to: EVM, value: 2_500000n, blockNumber: 105n, contractAddress: USDT }];
+    for (let i = 0; i < 4; i++) expect((await run()).told).toEqual([]);
+    // A stranger pays the same token: told.
+    node.block = 120n;
+    node.usdt = 3_500000n;
+    node.moves = [...node.moves, { hash: '0xa2', from: PAYER, to: EVM, value: 1_000000n, blockNumber: 115n, contractAddress: USDT }];
+    expect((await run()).titles).toEqual(['Received 1 USDT']);
+    // The token swapped back for coin, which arrives inside the contract: no list names it.
+    node.block = 130n;
+    node.usdt = 0n;
+    node.native += 900000000000000000n;
+    node.listed = [...node.listed, { hash: '0xa3', from: EVM, to: ROUTER, value: 0n, blockNumber: 125n, isError: false }];
+    node.moves = [...node.moves, { hash: '0xa3', from: EVM, to: ROUTER, value: 3_500000n, blockNumber: 125n, contractAddress: USDT }];
+    for (let i = 0; i < 4; i++) expect((await run()).told).toEqual([]);
+    // Coin a stranger sends afterwards is told, listed or not.
+    node.block = 140n;
+    node.native += 7n;
+    node.listed = [...node.listed, { hash: '0xa4', from: PAYER, to: EVM, value: 7n, blockNumber: 135n, isError: false }];
+    expect((await run()).titles).toEqual(['Received 0.000000000000000007 ETH']);
+    node.block = 150n;
+    node.native += 9n;
+    const later = [await run(), await run(), await run(), await run()].map((r) => r.titles);
+    expect(later).toEqual([[], [], ['Received 0.000000000000000009 ETH'], []]);
+  });
+
   const tAddress = scriptToZcashAddress(hexToBytes('76a914' + '11'.repeat(20) + '88ac'))!;
 
   it('Zcash: tells a mined payment once', async () => {

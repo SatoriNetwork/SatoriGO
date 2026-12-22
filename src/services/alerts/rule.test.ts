@@ -223,6 +223,40 @@ describe('balances', () => {
     expect(out.map((n) => n.length)).toEqual([0, 0, 1, 0, 0]);
   });
 
+  it("what the person's own transaction brought back is counted and never told; a stranger's payment beside it is", () => {
+    const rows = [{ ...row(1, 30n, 101), own: true }, row(2, 5n, 101)];
+    const out = runBal(bal(100, 100n), bal(102, 135n, rows), bal(103, 135n, rows), bal(104, 135n), bal(105, 135n), bal(106, 135n));
+    expect(out.map((n) => n.map((x) => x.base))).toEqual([[], [5n], [], [], [], []]);
+  });
+
+  it("coin that came back inside the person's own call is never told as a difference, and that call hides no later rise", () => {
+    const called = (block: number, native: bigint, incoming: BalancesReading['incoming'] = []): BalancesReading => ({
+      ...bal(block, native, incoming),
+      calls: [{ id: '0xC', height: 101 }],
+    });
+    const out = runBal(
+      bal(100, 100n),
+      called(102, 130n),
+      called(103, 130n),
+      called(104, 130n),
+      called(105, 130n),
+      called(106, 150n),
+      called(107, 150n),
+      called(108, 150n),
+    );
+    expect(out.map((n) => n.map((x) => x.base))).toEqual([[], [], [], [], [], [], [], [20n]]);
+    // A stranger's listed payment in the same run is told all the same.
+    expect(runBal(bal(100, 100n), called(102, 140n, [row(1, 10n, 101)]))[1].map((n) => n.base)).toEqual([10n]);
+  });
+
+  it('an own call from before the first look, or past the block read, hides nothing', () => {
+    for (const height of [90, 200]) {
+      const reading = (block: number): BalancesReading => ({ ...bal(block, 130n, []), calls: [{ id: '0xc', height }] });
+      const out = runBal(bal(100, 100n), reading(101), reading(102), reading(103));
+      expect(out.map((n) => n.length)).toEqual([0, 0, 0, 1]);
+    }
+  });
+
   it('ignores an answer from a node that is behind', () => {
     const out = runBal(bal(100, 100n, undefined, 0), bal(90, 10n, undefined, 0), bal(101, 100n, undefined, 0));
     expect(out.map((n) => n.length)).toEqual([0, 0, 0]);
