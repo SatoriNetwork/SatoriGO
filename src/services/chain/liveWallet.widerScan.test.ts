@@ -83,8 +83,9 @@ function chainClient() {
         return (used.has(key) ? [{ tx_hash: 'a'.repeat(64), height: 1 }] : []) as never;
       }
       if (method === ELECTRUM_METHODS.getBalance) {
-        const confirmed = (coins.get(key) ?? []).reduce((n, c) => n + c.value, 0);
-        return { confirmed, unconfirmed: 0 } as never;
+        const sum = (mined: boolean) =>
+          (coins.get(key) ?? []).reduce((n, c) => (c.height > 0 === mined ? n + c.value : n), 0);
+        return { confirmed: sum(true), unconfirmed: sum(false) } as never;
       }
       if (method === ELECTRUM_METHODS.listUnspent) return (coins.get(key) ?? []) as never;
       if (method === ELECTRUM_METHODS.txGet) return raws.get(key) as never;
@@ -102,9 +103,9 @@ function chainClient() {
     use(...addresses: string[]) {
       for (const a of addresses) used.add(shOf(a));
     },
-    fund(address: string, value: number, seedTxid: string) {
+    fund(address: string, value: number, seedTxid: string, height = 1) {
       const script = bytesToHex(scriptOf(address));
-      const coin = { tx_hash: seedTxid.repeat(64), tx_pos: 0, height: 1, value };
+      const coin = { tx_hash: seedTxid.repeat(64), tx_pos: 0, height, value };
       coins.set(shOf(address), coherentUtxos([coin], raws, script));
       used.add(shOf(address));
       return coins.get(shOf(address))![0];
@@ -206,7 +207,7 @@ describe('wrapped (BIP-49) and taproot (BIP-86) addresses of Bitcoin: watched on
     chain.fund(BTC.native0, 70_000, '1');
     chain.fund(WATCHED.wrapped1, 30_000, '3');
     chain.use(WATCHED.taproot0);
-    chain.fund(WATCHED.taprootChange0, 5_000, '4');
+    chain.fund(WATCHED.taprootChange0, 5_000, '4', 0); // not in a block yet
     const svc = await imported(chain.client, 'bitcoin-mainnet');
     expect(await svc.getWatchedSats()).toBeNull();
 
@@ -355,6 +356,21 @@ describe('further accounts (BIP-44) of the same words', () => {
     const later = new LiveWalletService(chainClient().client);
     later.adoptWallet(list[1].id);
     expect(await later.unlock('pw')).toBe(true);
+    expect(later.getAddress(0)).toBe(ACCOUNT1.native0);
+  });
+
+  it('an account of a wallet with no password says so, and opens with none', async () => {
+    const chain = chainClient();
+    chain.use(BTC.native0);
+    const svc = new LiveWalletService(chain.client);
+    await svc.import(WORDS, '', 'bitcoin-mainnet');
+    const { id } = await svc.addUtxoAccount();
+
+    // The app reads this mark to unlock without asking, and to ask for an app password.
+    expect((await svc.listWallets()).map((w) => w.passwordless)).toEqual([true, true]);
+    const later = new LiveWalletService(chain.client);
+    later.adoptWallet(id);
+    expect(await later.unlock('')).toBe(true);
     expect(later.getAddress(0)).toBe(ACCOUNT1.native0);
   });
 
