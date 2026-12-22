@@ -407,6 +407,7 @@ describe('sending', () => {
     tap('live-safe-send');
     await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
     fake.silent = 'lost';
+    fake.diesOnceSent = true;
     confirm();
     await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/may or may not have gone out/));
     expect(byId('live-safe-payment')).toHaveTextContent(/cannot be sent again until the network says/);
@@ -415,6 +416,22 @@ describe('sending', () => {
     tap('live-safe-back');
     expect(byId('live-safe-waiting')).toHaveTextContent('May have been sent');
   });
+
+  it('says it was not sent once the network refuses it and has no trace of it, and offers it again', async () => {
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    fake.silent = 'never';
+    fake.diesOnceSent = true;
+    confirm();
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/may or may not have gone out/));
+    fake.nodeDown = false;
+    fake.refuse = 'nonce too low';
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/It was not sent: the network has no trace of it. Nothing was paid, and you can send it again/), { timeout: 8_000 });
+    expect(byId('live-safe-sent')).not.toHaveTextContent(/may or may not/);
+    expect(byId('live-safe-send')).toBeInTheDocument();
+  }, 12_000);
 
   it.each([
     ['failure', /payment failed inside the shared wallet.*Nobody was paid/],

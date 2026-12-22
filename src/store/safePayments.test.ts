@@ -41,7 +41,7 @@ import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { nextSafeNonce, useSafePayments, type SafeDraft } from './safePayments';
-import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
+import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, O1, O2, O3, K1, K2, K3, SAFE, STRANGER_KEY, USDC, PAYEE, type FakeSafe } from '../test/fakeSafe';
 import { safePayment, safeRejection, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
 import { writeSafeShare } from '../services/chain/evm/safeShare';
@@ -334,19 +334,18 @@ describe('sending', () => {
     return got.quote;
   }
 
-  /** The node stops answering as soon as it has been given a transaction. */
-  function nodeDiesOnceSent() {
-    const real = fake.fetch;
-    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
-      const answer = await real(input, init);
-      if (String(init?.body).includes('eth_sendRawTransaction')) fake.nodeDown = true;
-      return answer;
-    }) as typeof fetch);
-    resetEvmProvidersForTests();
+  /** The app closed and opened again: what was only in memory is gone. */
+  async function restart() {
+    state().close();
+    resetUnansweredEvmSendsForTests();
+    fake.nodeDown = false;
+    await state().open(ref);
   }
 
+  const kept = () => getStorage().get<unknown[]>(`safePayments:base:${SAFE.toLowerCase()}`);
+
   it('says sent, never failed, when the node stops answering right after it left, and follows it', async () => {
-    nodeDiesOnceSent();
+    fake.diesOnceSent = true;
     fake.receipt = 'success';
     const quote = await quoted();
     vi.useFakeTimers();
@@ -361,17 +360,129 @@ describe('sending', () => {
   });
 
   it('keeps a sending the node never answered as maybe sent, and follows it, across a restart too', async () => {
+    fake.diesOnceSent = true;
     const quote = await quoted();
     fake.silent = 'lost';
     vi.useFakeTimers();
     expect(await state().send(quote)).toMatchObject({ ok: true });
     expect(state().payments[0].sentTxid).toBeTruthy();
     expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
-    state().close();
-    await state().open(ref);
+    await restart();
     expect(state().payments[0].sentTxid).toBeTruthy();
     await vi.advanceTimersByTimeAsync(4_000);
     expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
+  });
+
+  it('stops looking after five minutes, says it is late, and looks again on a refresh', async () => {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await state().send(quote);
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state().sent).toMatchObject([{ kind: 'pending', late: true }]);
+    expect(state().payments[0].sentTxid).toBeTruthy();
+    fake.mine('success');
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state().sent).toMatchObject([{ kind: 'pending', late: true }]);
+    await state().refresh();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().sent).toMatchObject([{ kind: 'done' }]);
+    expect(state().payments).toEqual([]);
+  });
+
+  it('asks the node what became of a sending it never answered, and is sure once the node has it, for good', async () => {
+    fake.diesOnceSent = true;
+    const quote = await quoted();
+    fake.silent = 'lost';
+    vi.useFakeTimers();
+    await state().send(quote);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
+    fake.nodeDown = false;
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: false }]);
+    expect(fake.broadcast).toHaveLength(1);
+    await restart();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: false }]);
+  });
+
+  it('hands the node the same transaction again when it never got it, signing nothing new', async () => {
+    fake.diesOnceSent = true;
+    const quote = await quoted();
+    fake.silent = 'never';
+    fake.receipt = 'success';
+    vi.useFakeTimers();
+    expect(await state().send(quote)).toMatchObject({ ok: true });
+    expect(fake.broadcast).toEqual([]);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
+    fake.nodeDown = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fake.broadcast).toHaveLength(1);
+    expect(signer.signedTx).toBe(1);
+    expect(state().sent).toMatchObject([{ kind: 'done' }]);
+    expect(state().payments).toEqual([]);
+  });
+
+  it('says not sent when the node refuses it and has no trace of it, and sent again it is the same transaction, under the same account nonce', async () => {
+    fake.diesOnceSent = true;
+    const quote = await quoted();
+    fake.silent = 'never';
+    vi.useFakeTimers();
+    await state().send(quote);
+    fake.nodeDown = false;
+    fake.refuse = 'replacement transaction underpriced';
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(state().sent).toMatchObject([{ kind: 'not-sent' }]);
+    expect(state().payments).toMatchObject([{ hash: quote.hash, sentTxid: undefined }]);
+    expect(fake.broadcast).toEqual([]);
+    const first = state().sent[0].txid;
+
+    fake.refuse = null;
+    fake.silent = null;
+    fake.receipt = 'success';
+    const again = await state().quoteSend(quote.hash);
+    if (!again.ok) throw new Error(again.message);
+    expect(await state().send(again.quote)).toMatchObject({ ok: true });
+    await vi.advanceTimersByTimeAsync(4_000);
+    // What the first sending said of it is gone: one payment, one word on how it went.
+    expect(state().sent).toMatchObject([{ kind: 'done', txid: first }]);
+    expect(fake.broadcast).toHaveLength(1);
+  });
+
+  it('after a restart, ends a sending the node has no trace of five minutes after it was sent as not sent, and offers it again', async () => {
+    fake.diesOnceSent = true;
+    const quote = await quoted();
+    fake.silent = 'never';
+    vi.useFakeTimers();
+    await state().send(quote);
+    fake.silent = null;
+    await restart();
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true, late: false }]);
+    expect(state().payments[0].sentTxid).toBeTruthy();
+    // Counted from when it was sent, not from when this screen began to look.
+    state().close();
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    await restart();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().sent).toMatchObject([{ kind: 'not-sent' }]);
+    expect(state().payments).toMatchObject([{ hash: quote.hash, sentTxid: undefined }]);
+    expect(await state().quoteSend(quote.hash)).toMatchObject({ ok: true });
+    expect(fake.broadcast).toEqual([]);
+  });
+
+  it('follows a sending to its end across restarts though its number was used meanwhile, then keeps it no longer', async () => {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await state().send(quote);
+    fake.nonce = 1n;
+    await restart();
+    expect(state().payments).toEqual([]);
+    await restart();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().sent).toMatchObject([{ hash: quote.hash, kind: 'pending' }]);
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state().sent).toMatchObject([{ hash: quote.hash, kind: 'number-used' }]);
+    expect((await kept()) ?? []).toEqual([]);
   });
 
   it('counts the sending owner as a signature, tries the payment, and says paid only when the wallet says so', async () => {

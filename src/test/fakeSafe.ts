@@ -52,8 +52,13 @@ export interface FakeSafe {
   nodeDown: boolean;
   /** The node's words when it refuses a transaction, or null when it takes it. */
   refuse: string | null;
-  /** A sent transaction gets no answer: 'lost' fails the request, 'hang' never ends. */
-  silent: 'lost' | 'hang' | null;
+  /** A sent transaction gets no answer: 'lost' fails the request, 'hang' never ends. With 'never' the request fails
+   *  and the node never got it. */
+  silent: 'lost' | 'hang' | 'never' | null;
+  /** The node stops answering once a transaction was sent to it, whether it answered that or not. */
+  diesOnceSent: boolean;
+  /** A token's balance does not answer. */
+  balanceFails: boolean;
   /** What differs in a new Safe from what was asked. */
   madeAs: OtherSafe;
   code: string;
@@ -80,7 +85,12 @@ export interface FakeSafe {
   broadcast: string[];
   /** Put a payment on the service's list, signed by these keys. */
   wait(tx: SafeTx, keys: Uint8Array[], extra?: { extra?: string[]; safeTxHash?: string }): void;
+  /** The payment last sent gets its receipt now. */
+  mine(how: FakeReceipt): void;
 }
+
+/** What the node says no to, in its own words: an error for that one request, in a batch too. */
+class Refusal extends Error {}
 
 function rowOf(tx: SafeTx, hash: string, signatures: string[]) {
   return {
@@ -103,6 +113,9 @@ function rowOf(tx: SafeTx, hash: string, signatures: string[]) {
 export function fakeSafe(): FakeSafe {
   let lastHash = '';
   let sent: { txid: string; hash: string; how: FakeReceipt } | null = null;
+  let last: { txid: string; hash: string } | null = null;
+  /** The transactions the node has, by hash. */
+  const has = new Set<string>();
   let making: { txid: string; address: string; owners: string[]; threshold: number } | null = null;
 
   const at = (address: string): (OtherSafe & { code: string }) | null => {
@@ -143,6 +156,7 @@ export function fakeSafe(): FakeSafe {
       const owner = `0x${data.slice(34, 74)}`;
       return `0x${word(fake.approved.some((a) => a.toLowerCase() === owner) ? 1 : 0)}`;
     }
+    if (is('balanceOf(address)') && fake.balanceFails) throw new Refusal('execution reverted');
     if (is('balanceOf(address)')) return `0x${word(to.toLowerCase() === USDC.toLowerCase() ? fake.tokenBalance : 0n)}`;
     if (is('decimals()')) return `0x${word(6)}`;
     if (is('execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)')) {
@@ -204,20 +218,21 @@ export function fakeSafe(): FakeSafe {
       case 'eth_sendRawTransaction': {
         const txid = `0x${bytesToHex(keccak_256(hexToBytes(String(params[0]).slice(2))))}`;
         fake.broadcast.push(params[0] as string);
+        has.add(txid);
         const { tx } = decodeSignedTx(hexToBytes(String(params[0]).slice(2)));
         if (tx.to.toLowerCase() === SAFE_NEW.factory.toLowerCase()) {
           const data = `0x${bytesToHex(tx.data)}`;
           making = { txid, address: madeAddress(data), ...askedFor(data) };
-        } else if (fake.receipt) {
-          sent = { txid, hash: lastHash, how: fake.receipt };
-          if (fake.receipt !== 'reverted') fake.nonce += 1n;
+        } else {
+          last = { txid, hash: lastHash };
+          if (fake.receipt) fake.mine(fake.receipt);
         }
         return txid;
       }
       case 'eth_getTransactionReceipt':
         return receipt(String(params[0]));
       case 'eth_getTransactionByHash':
-        return null;
+        return has.has(String(params[0])) ? { hash: params[0] } : null;
       default:
         throw new Error(`unexpected ${method}`);
     }
@@ -278,6 +293,8 @@ export function fakeSafe(): FakeSafe {
     nodeDown: false,
     refuse: null,
     silent: null,
+    diesOnceSent: false,
+    balanceFails: false,
     madeAs: {},
     balance: 10n ** 18n,
     tokenBalance: 5_000_000n,
@@ -293,6 +310,11 @@ export function fakeSafe(): FakeSafe {
       const signatures = [...keys.map((k) => signSafeTx(CHAIN, SAFE, tx, k)), ...(extra.extra ?? [])];
       fake.rows.push(rowOf(tx, extra.safeTxHash ?? lastHash, signatures));
     },
+    mine(how) {
+      if (!last) return;
+      sent = { ...last, how };
+      if (how !== 'reverted') fake.nonce += 1n;
+    },
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.host === 'api.safe.global') return service(url, init);
@@ -300,16 +322,35 @@ export function fakeSafe(): FakeSafe {
       const body = JSON.parse(String(init?.body)) as Req | Req[];
       if (fake.nodeDown) throw new TypeError('fetch failed');
       const sending = !Array.isArray(body) && body.method === 'eth_sendRawTransaction';
+      if (sending && fake.diesOnceSent) {
+        fake.diesOnceSent = false;
+        // Once this request has had its answer, or none.
+        queueMicrotask(() => (fake.nodeDown = true));
+      }
       if (sending && fake.refuse) {
         return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: fake.refuse } }), { status: 200 });
       }
       if (sending && fake.silent) {
-        // The node has it all the same.
-        node(body.method, body.params ?? []);
+        // The node has it all the same, but for 'never'.
+        if (fake.silent !== 'never') node(body.method, body.params ?? []);
         if (fake.silent === 'hang') return new Promise<Response>(() => {});
         throw new TypeError('fetch failed');
       }
-      const answer = (r: Req) => ({ jsonrpc: '2.0', id: r.id, result: node(r.method, r.params ?? []) });
+      /** A transaction handed over in a batch, as a node takes one: not when it refuses, nor a second time. */
+      const handed = (r: Req) => {
+        if (!Array.isArray(body) || r.method !== 'eth_sendRawTransaction') return;
+        if (fake.refuse) throw new Refusal(fake.refuse);
+        if (has.has(`0x${bytesToHex(keccak_256(hexToBytes(String(r.params?.[0]).slice(2))))}`)) throw new Refusal('already known');
+      };
+      const answer = (r: Req) => {
+        try {
+          handed(r);
+          return { jsonrpc: '2.0', id: r.id, result: node(r.method, r.params ?? []) };
+        } catch (err) {
+          if (!(err instanceof Refusal)) throw err;
+          return { jsonrpc: '2.0', id: r.id, error: { code: -32000, message: err.message } };
+        }
+      };
       return new Response(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)), { status: 200 });
     }) as typeof fetch,
   };

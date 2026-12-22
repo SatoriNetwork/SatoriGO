@@ -426,3 +426,24 @@ export async function safeExecOutcome(
   }
   return { kind: 'unclear' };
 }
+
+/** What a node says of a sent execTransaction it has no receipt for, asked in
+ *  one request so that one node answers it all. 'number-used': the Safe's
+ *  number went to another transaction. 'no-trace': the number is free and the
+ *  node does not know the hash at all. Null: it has a receipt after all, holds
+ *  the transaction, or did not say. */
+export async function safeExecLost(
+  rpc: EvmRpcClient,
+  txid: string,
+  safe: string,
+  tx: SafeTx,
+): Promise<'number-used' | 'no-trace' | null> {
+  const [receipt, known, nonce] = await rpc.batch([
+    { method: 'eth_getTransactionReceipt', params: [txid] },
+    { method: 'eth_getTransactionByHash', params: [txid] },
+    ethCall(safe, abiCall('nonce()')),
+  ]);
+  if (!receipt.ok || !known.ok || !nonce.ok || receipt.result) return null;
+  if (decodeUint256(nonce.result as string) > tx.nonce) return 'number-used';
+  return known.result ? null : 'no-trace';
+}

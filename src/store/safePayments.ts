@@ -18,7 +18,7 @@ import type { EvmRpcBatchResult } from '../services/chain/evm/rpc';
 import { evmProviderFor } from './evmBalances';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
 import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmChains';
-import { broadcastEvmPlan, EvmUnansweredSendError } from './evmSend';
+import { broadcastEvmPlan, EvmUnansweredSendError, settleUnansweredEvmSend } from './evmSend';
 import {
   activeFamily,
   followEvmBroadcast,
@@ -28,7 +28,7 @@ import {
   walletEvmTokens,
 } from './liveStore';
 
-/** Between two looks for a sent payment's receipt, and how long they go on. */
+/** Between two looks for a sent payment's receipt, and how long after it was sent they go on. */
 const FOLLOW_EVERY_MS = 3_000;
 const FOLLOW_FOR_MS = 5 * 60_000;
 
@@ -68,7 +68,8 @@ export interface SafePayment {
   share: string;
 }
 
-export type SafeSentKind = 'pending' | 'done' | 'payment-failed' | 'reverted' | 'number-used' | 'unclear';
+/** 'not-sent': it never reached the network, so it paid nothing and may be sent again. */
+export type SafeSentKind = 'pending' | 'not-sent' | 'done' | 'payment-failed' | 'reverted' | 'number-used' | 'unclear';
 
 /** A payment sent from here, and how the chain says it went. */
 export interface SafeSent {
@@ -78,7 +79,7 @@ export interface SafeSent {
   txid: string;
   explorerUrl: string;
   kind: SafeSentKind;
-  /** Still pending after FOLLOW_FOR_MS. */
+  /** Still pending FOLLOW_FOR_MS after it was sent: looked at again only on a refresh. */
   late: boolean;
   /** The node never answered the sending: it may have left, or not. */
   unsure: boolean;
@@ -211,6 +212,10 @@ interface Sending {
   txid: string;
   /** The node never answered it. */
   unsure: boolean;
+  /** The account it was sent from. */
+  from: string;
+  /** When, in ms. */
+  at: number;
 }
 
 interface Kept {
@@ -228,7 +233,8 @@ interface KeptPayment {
 
 function sendingOf(row: Kept): Sending | undefined {
   const s = row.sending;
-  return s && typeof s.txid === 'string' && typeof s.unsure === 'boolean' ? { txid: s.txid, unsure: s.unsure } : undefined;
+  const whole = s && typeof s.txid === 'string' && typeof s.unsure === 'boolean' && typeof s.from === 'string' && typeof s.at === 'number';
+  return whole ? { txid: s.txid, unsure: s.unsure, from: s.from, at: s.at } : undefined;
 }
 
 const keptKey = (ref: SafeRef) => `safePayments:${ref.chainKey}:${ref.address.toLowerCase()}`;
@@ -305,7 +311,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
   /** The waiting payments: the service's and this phone's, each once, without those whose number is used. */
   async function gather(evm: Evm, ref: SafeRef, safe: SafeState, mine: number) {
     const { rpc } = await engine(ref);
-    const kept = await changeKept(evm, ref, (rows) => rows.filter((p) => p.tx.nonce >= safe.nonce));
+    // One sent from here is kept, though its number is used, until its end is told.
+    const kept = await changeKept(evm, ref, (rows) => rows.filter((p) => p.tx.nonce >= safe.nonce || p.sending));
     // A number this screen has seen used stays used, though a node that lags may not say so yet.
     const free = get().sent.reduce((n, s) => ((s.kind === 'done' || s.kind === 'payment-failed') && s.tx.nonce >= n ? s.tx.nonce + 1n : n), safe.nonce);
     const all = new Map<string, Omit<SafePayment, 'signed' | 'meaning' | 'share'>>();
@@ -409,38 +416,58 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
   /** Look for how a sending ended until the chain says, and tell it in `sent`. */
   function follow(ref: SafeRef, payment: { hash: string; tx: SafeTx }, sending: Sending, mine: number) {
     const { hash, tx } = payment;
-    const { txid, unsure } = sending;
+    const { txid, from, at } = sending;
+    let { unsure } = sending;
     if (following.has(txid) || !loaded) return;
     following.add(txid);
     const evm = loaded;
-    const started = Date.now();
+    const overdue = () => Date.now() - at >= FOLLOW_FOR_MS;
     const tell = (kind: SafeSentKind, late: boolean) => {
       const explorerUrl = evmExplorerTxUrl(get().chain!, txid);
       const row: SafeSent = { hash, tx, meaning: evm.describeSafeTx(ref.address, tx), txid, explorerUrl, kind, late, unsure };
-      set((s) => ({ sent: [...s.sent.filter((x) => x.txid !== txid), row] }));
+      // A payment sent again: what its earlier sending said goes.
+      set((s) => ({ sent: [...s.sent.filter((x) => x.hash !== hash), row] }));
     };
+    const keep = (next: Sending | undefined) =>
+      changeKept(evm, ref, (rows) => rows.map((p) => (p.sending?.txid === txid ? { ...p, sending: next } : p)));
     const look = async () => {
       if (turn !== mine) return;
       let kind: SafeSentKind = 'pending';
       try {
-        const { rpc } = await engine(ref);
-        const outcome = await evm.safeExecOutcome(rpc, txid, ref.address, tx);
-        kind = outcome.kind === 'reverted' && outcome.numberUsed ? 'number-used' : outcome.kind;
+        const { rpc, provider } = await engine(ref);
+        // Its answer was lost: the wallet's own rule (evmSend.ts) says what became of it, before a receipt is looked for.
+        const fate = unsure ? await settleUnansweredEvmSend(provider, from, txid) : null;
+        if (fate === 'not-sent') kind = 'not-sent';
+        else if (fate !== 'unknown') {
+          if (fate === 'sent') {
+            unsure = false;
+            await keep({ ...sending, unsure });
+          }
+          const outcome = await evm.safeExecOutcome(rpc, txid, ref.address, tx);
+          kind = outcome.kind === 'reverted' && outcome.numberUsed ? 'number-used' : outcome.kind;
+          const lost = kind === 'pending' && overdue() ? await evm.safeExecLost(rpc, txid, ref.address, tx) : null;
+          // No trace of it at the node this long after: it may be sent again, since the Safe pays a number once and the account's own nonce is the same one.
+          if (lost) kind = lost === 'no-trace' ? 'not-sent' : lost;
+        }
       } catch {
         // An unreachable node is no reason to stop looking.
       }
       if (turn !== mine) return;
-      const late = kind === 'pending' && Date.now() - started >= FOLLOW_FOR_MS;
+      const late = kind === 'pending' && overdue();
       tell(kind, late);
       if (kind === 'pending') {
-        if (!late) setTimeout(() => void look(), FOLLOW_EVERY_MS);
+        // Late: no more looks by itself, and a refresh follows it again.
+        if (late) following.delete(txid);
+        else setTimeout(() => void look(), FOLLOW_EVERY_MS);
         return;
       }
       // The sending is over, however it went: it may be sent again only if its number is still free.
-      await changeKept(evm, ref, (rows) => rows.map((p) => (p.sending?.txid === txid ? { ...p, sending: undefined } : p)));
+      await keep(undefined);
+      // Sent again, the same transaction has the same hash.
+      following.delete(txid);
       await fromChain(ref, mine);
     };
-    tell('pending', false);
+    tell('pending', overdue());
     void look();
   }
 
@@ -669,7 +696,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         if (evm.toHexData(ready.data) !== evm.toHexData(quote.plan.data)) return { ok: false, message: CHANGED, changed: true };
         const refused = await evm.trySafeExec(rpc, quote.account, ready, quote.plan.unsigned.gasLimit);
         if (refused) return { ok: false, message: refusalWords(refused) };
-        const sending = await broadcastEvmPlan({
+        const left = await broadcastEvmPlan({
           provider,
           plan: quote.plan,
           nonces: liveEvmNonces(evm),
@@ -677,13 +704,14 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
           // The person pressed Send on a priced and tried payment: that is the arming act.
           allowBroadcast: true,
         }).then(
-          ({ txid }): Sending => ({ txid, unsure: false }),
-          (err: unknown): Sending => {
+          ({ txid }) => ({ txid, unsure: false }),
+          (err: unknown) => {
             // It left and nothing came back: followed as sent, and never offered again until the chain says.
             if (!(err instanceof EvmUnansweredSendError)) throw err;
             return { txid: err.txid, unsure: true };
           },
         );
+        const sending: Sending = { ...left, from: quote.account, at: Date.now() };
         // It has left. Nothing from here on may turn that into a failure.
         if (turn === mine) {
           set((s) => ({ payments: s.payments.map((p) => (p.hash === quote.hash ? { ...p, sentTxid: sending.txid } : p)) }));

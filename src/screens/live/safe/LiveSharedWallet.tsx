@@ -156,6 +156,8 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
           ? 'Sent, but not confirmed yet. Look it up in the explorer before doing anything else.'
           : 'Sent. Waiting for the network to confirm it.',
       };
+    case 'not-sent':
+      return { tone: 'warning', text: 'It was not sent: the network has no trace of it. Nothing was paid, and you can send it again.' };
     case 'done':
       return {
         tone: 'info',
