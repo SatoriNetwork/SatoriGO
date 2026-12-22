@@ -748,6 +748,12 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
     }
   }
 
+  /** Drop what is remembered of an asset that was just made or changed, so the
+   *  next read asks the chain again. */
+  forgetAssetMeta(name: string): void {
+    this.metaCache.delete(normalizeAssetName(name));
+  }
+
   // -------------------------------------------------------------------------
   // getAssetBalance — single-asset balance in whole units.
 

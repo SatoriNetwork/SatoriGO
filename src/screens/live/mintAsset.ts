@@ -1,0 +1,87 @@
+// Creating an asset: what the screen does around the plan (assetIssuePlan.ts).
+// The review is tied to the wallet and chain it was built on, the name is asked
+// again just before the send, and what came of the send is one of three things.
+
+import { activeChainTarget, activeFamily, liveService } from '../../store/liveStore';
+import { networkFor, type ChainId } from '../../services/chain/chainParams';
+import type { IssuePlan, IssueRequest } from '../../services/chain/assetIssuePlan';
+
+/** The chains this screen is for. */
+export const MINT_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet'];
+
+/** The chain on screen when an asset can be made on it here, else null. */
+export function mintChain(): ChainId | null {
+  if (activeFamily() !== 'utxo') return null;
+  const { chainId } = networkFor(activeChainTarget() as ChainId);
+  return MINT_CHAINS.includes(chainId) ? chainId : null;
+}
+
+interface Where {
+  walletId: string | null;
+  chainId: ChainId | null;
+}
+
+function where(): Where {
+  return { walletId: liveService().activeWalletId(), chainId: mintChain() };
+}
+
+function stillThere(at: Where): boolean {
+  const now = where();
+  return at.chainId !== null && now.chainId === at.chainId && now.walletId === at.walletId && liveService().isUnlocked();
+}
+
+/** A plan, and the wallet and chain it was built on. */
+export interface Reviewed extends Where {
+  plan: IssuePlan;
+}
+
+export async function buildForReview(request: IssueRequest): Promise<Reviewed> {
+  const at = where();
+  if (at.chainId === null) throw new Error('assets-not-supported');
+  const plan = await liveService().buildIssue(request);
+  if (!stillThere(at)) throw new Error('wallet-changed');
+  return { ...at, plan };
+}
+
+export type IssueOutcome =
+  | { kind: 'made'; txid: string }
+  /** Nothing was sent, or the network refused it whole: nothing was destroyed. */
+  | { kind: 'not-made'; why: 'name-taken' | 'wallet-changed' | 'refused'; words?: string }
+  /** It may have gone through. Never tried a second time. */
+  | { kind: 'unknown' };
+
+const REFUSED = /rejected by network rules/i;
+const NAME_TAKEN = /already in the mempool|has already been used/i;
+/** The network already has this very transaction: it was not refused. */
+const ALREADY_THERE = /txn-already-known|txn-already-in-mempool|already in block chain/i;
+
+function outcomeOfError(err: unknown): IssueOutcome {
+  const message = err instanceof Error ? err.message : String(err);
+  if (!REFUSED.test(message) || ALREADY_THERE.test(message)) return { kind: 'unknown' };
+  const words = message.replace(/^[\s\S]*?rejected by network rules\.?/i, '').trim();
+  return { kind: 'not-made', why: NAME_TAKEN.test(words) ? 'name-taken' : 'refused', words };
+}
+
+/**
+ * Send what was reviewed. `broadcast` is the store's (arm, then broadcast).
+ * Throws only when the name could not be checked: nothing was sent then.
+ */
+export async function sendReviewed(
+  reviewed: Reviewed,
+  send: { arm(on: boolean): void; broadcast(rawHex: string): Promise<string> },
+): Promise<IssueOutcome> {
+  const name = reviewed.plan.issue.name;
+  if (!stillThere(reviewed)) return { kind: 'not-made', why: 'wallet-changed' };
+  if ((await liveService().assetOnChain(name)) !== null) return { kind: 'not-made', why: 'name-taken' };
+  if (!stillThere(reviewed)) return { kind: 'not-made', why: 'wallet-changed' };
+  send.arm(true);
+  try {
+    const txid = await send.broadcast(reviewed.plan.built.rawHex);
+    liveService().forgetAssetMeta(name);
+    return { kind: 'made', txid };
+  } catch (err) {
+    return outcomeOfError(err);
+  } finally {
+    send.arm(false);
+  }
+}

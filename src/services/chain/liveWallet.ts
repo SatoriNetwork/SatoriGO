@@ -56,6 +56,7 @@ import {
 import { signMessageWithKey } from './message';
 import { StoreWriteFailedError, isStoreWriteFailed } from './storeWrite';
 import { verifyInputAmounts, parseTx } from './verifyUtxo';
+import { assetOnChain, planIssue, type AssetOnChain, type IssuePlan, type IssueRequest } from './assetIssuePlan';
 import {
   createVault,
   createVaultV2,
@@ -6070,6 +6071,24 @@ export class LiveWalletService implements WalletEngine {
 
     assertFeeSane(built.feeSats, feePolicyFor(this.net));
     return { built, toAddress, amountSats, feeSats: built.feeSats, assetName: name, assetDecimals: meta.decimals };
+  }
+
+  /** Creating an asset (assetIssuePlan.ts): the asset of that exact name today,
+   *  null when the name is free; and the signed transaction for the review.
+   *  Neither broadcasts. */
+  async assetOnChain(name: string): Promise<AssetOnChain | null> {
+    return assetOnChain(this.client, name);
+  }
+
+  /** After one was made or changed: its decimals and the rest are read afresh. */
+  forgetAssetMeta(name: string): void {
+    this.provider.forgetAssetMeta(name);
+  }
+
+  async buildIssue(request: IssueRequest): Promise<IssuePlan> {
+    const keys = await this.allKeys();
+    const coins = await this.gatherEvrUtxos(keys);
+    return planIssue({ client: this.client, net: this.net, keys, coins, feeRateSatPerByte: await this.feeRate() }, request);
   }
 
   /** Verify a password against the stored vault WITHOUT changing session state.

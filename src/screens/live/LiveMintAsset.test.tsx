@@ -1,0 +1,441 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Creating an asset destroys coin for good, so each rule of the screen has a
+ * test here: what is said as a name is typed, what the review says, what a send
+ * needs to go out, and what is told of it afterwards.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { render, screen, cleanup, fireEvent, waitFor, configure } from '@testing-library/react';
+
+vi.mock('../../services/prices', () => ({
+  fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
+  parseCoinexTicker: () => undefined,
+}));
+
+import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { ASSET_SATS } from '../../services/chain/assetIssue';
+import { NotEnoughCoinError, type IssuePlan, type IssueRequest } from '../../services/chain/assetIssuePlan';
+import type { BuiltTx } from '../../services/chain/txBuilder';
+import { NavProvider } from './LiveNav';
+
+// The password check is slow by design: give it, and what follows it, time.
+configure({ asyncUtilTimeout: 8000 });
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
+class NoNetWebSocket {
+  static readonly OPEN = 1;
+  constructor() {
+    throw new Error('no network in unit tests');
+  }
+}
+
+const VECTOR_MNEMONIC =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const PW = 'correct horse battery staple';
+const TXID = 'ab'.repeat(32);
+const RAW = 'beef';
+const FEE = 412_000n;
+const IPFS = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG';
+const NAV = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
+
+let storeMod: typeof import('../../store/liveStore');
+let LiveMintAsset: typeof import('./LiveMintAsset')['LiveMintAsset'];
+const state = () => storeMod.useLiveStore.getState();
+const svc = () => storeMod.liveService();
+
+let onChain: MockInstance<(name: string) => Promise<unknown>>;
+let buildIssue: MockInstance<(request: IssueRequest) => Promise<IssuePlan>>;
+let broadcast: MockInstance<(rawHex: string) => Promise<string>>;
+let armedAtSend: boolean[];
+const onBack = vi.fn();
+
+function planFor(request: IssueRequest): IssuePlan {
+  return {
+    built: { rawHex: RAW, txid: TXID, feeSats: FEE } as BuiltTx,
+    issue: { type: 'new', name: request.name, amountSats: request.amountSats, units: request.units, reissuable: request.reissuable },
+    burnSats: 500n * ASSET_SATS,
+    feeSats: FEE,
+    to: 'own',
+  };
+}
+
+beforeAll(async () => {
+  (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
+  storeMod = await import('../../store/liveStore');
+  LiveMintAsset = (await import('./LiveMintAsset')).LiveMintAsset;
+});
+
+async function wallet(chain: 'mainnet' | 'testnet' | 'ravencoin-mainnet' = 'mainnet') {
+  setStorageForTests(new MemoryStorageAdapter());
+  await state().resetLiveWallet();
+  await state().init();
+  await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', chain);
+  // The stricter of the two ways to confirm: the tick and the password.
+  state().setRequirePasswordToSend(true);
+}
+
+beforeEach(async () => {
+  await wallet();
+  armedAtSend = [];
+  onBack.mockClear();
+  onChain = vi.spyOn(svc(), 'assetOnChain').mockResolvedValue(null);
+  buildIssue = vi.spyOn(svc(), 'buildIssue').mockImplementation(async (request) => planFor(request));
+  broadcast = vi.spyOn(svc(), 'broadcast').mockImplementation(async () => {
+    armedAtSend.push(svc().allowBroadcast);
+    return TXID;
+  });
+  vi.spyOn(svc(), 'forgetAssetMeta');
+  vi.spyOn(state(), 'refresh').mockResolvedValue(undefined as never);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  state().stopAutoRefresh();
+  cleanup();
+});
+
+const type = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
+const reviewButton = () => screen.getByTestId('live-mint-review-open') as HTMLButtonElement;
+const sendButton = () => screen.getByTestId('live-mint-send') as HTMLButtonElement;
+
+function openForm() {
+  render(
+    <NavProvider value={NAV}>
+      <LiveMintAsset onBack={onBack} />
+    </NavProvider>,
+  );
+  fireEvent.click(screen.getByTestId('live-mint-new'));
+}
+
+/** The form filled with a free name, up to an open review. */
+async function openReview(fields: { name?: string; amount?: string } = {}) {
+  openForm();
+  type('live-mint-name', fields.name ?? 'NEWTHING');
+  type('live-mint-amount', fields.amount ?? '1000');
+  await screen.findByText('This name is free');
+  fireEvent.click(reviewButton());
+  await screen.findByTestId('live-mint-review');
+}
+
+/** Tick, password, and the last tap. `before` runs between the two. */
+function confirmAndSend(password = PW, before: () => void = () => {}) {
+  fireEvent.click(screen.getByTestId('live-mint-tick'));
+  type('live-mint-password', password);
+  before();
+  fireEvent.click(sendButton());
+}
+
+describe('as a name is typed', () => {
+  it('says what is wrong with a name the chain does not allow, without asking the network', async () => {
+    openForm();
+    type('live-mint-amount', '10');
+    for (const [typed, words] of [
+      ['AB', 'A name has 3 to 30 characters'],
+      ['MY ASSET', 'Use only capital letters, numbers, dots and underscores'],
+      ['.DOT', 'A dot or underscore cannot start or end a name'],
+      ['EVR', 'That name is reserved'],
+    ]) {
+      type('live-mint-name', typed);
+      expect(screen.getByRole('alert').textContent).toBe(words);
+      expect(reviewButton().disabled).toBe(true);
+    }
+    await new Promise((r) => setTimeout(r, 600));
+    expect(onChain).not.toHaveBeenCalled();
+  });
+
+  it('asks the network whether the name is free, in capitals', async () => {
+    openForm();
+    type('live-mint-amount', '10');
+    type('live-mint-name', 'newthing');
+    expect((screen.getByTestId('live-mint-name') as HTMLInputElement).value).toBe('NEWTHING');
+    expect(reviewButton().disabled).toBe(true);
+    await screen.findByText('This name is free');
+    expect(onChain).toHaveBeenCalledWith('NEWTHING');
+    expect(reviewButton().disabled).toBe(false);
+  });
+
+  it('says a taken name is taken, and does not go on to the review', async () => {
+    onChain.mockResolvedValue({ units: 0, reissuable: true, hasIpfs: false });
+    openForm();
+    type('live-mint-amount', '10');
+    type('live-mint-name', 'TAKEN');
+    await screen.findByText('This name is already taken');
+    expect(reviewButton().disabled).toBe(true);
+    fireEvent.submit(reviewButton().closest('form')!);
+    expect(buildIssue).not.toHaveBeenCalled();
+  });
+
+  it('does not go on while the network has not said the name is free', async () => {
+    onChain.mockRejectedValue(new Error('offline'));
+    openForm();
+    type('live-mint-amount', '10');
+    type('live-mint-name', 'NEWTHING');
+    await screen.findByText('The name could not be checked. Check your connection.');
+    expect(reviewButton().disabled).toBe(true);
+  });
+
+  it('says what is wrong with an amount', async () => {
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    await screen.findByText('This name is free');
+    type('live-mint-amount', '0');
+    expect(screen.getByRole('alert').textContent).toBe('The amount must be more than 0');
+    type('live-mint-amount', '21000000001');
+    expect(screen.getByRole('alert').textContent).toBe('The most there can be is 21,000,000,000');
+    expect(reviewButton().disabled).toBe(true);
+  });
+});
+
+describe('an IPFS text', () => {
+  it('that cannot be read is refused: nothing is built without it', async () => {
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '10');
+    await screen.findByText('This name is free');
+    type('live-mint-ipfs', 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi');
+    expect(screen.getByRole('alert').textContent).toContain('This is not an IPFS hash');
+    expect(reviewButton().disabled).toBe(true);
+    fireEvent.submit(reviewButton().closest('form')!);
+    expect(buildIssue).not.toHaveBeenCalled();
+  });
+
+  it('that can be read goes into the plan as typed, and is shown in the review', async () => {
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '10');
+    type('live-mint-ipfs', IPFS);
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('live-mint-review');
+    expect(buildIssue.mock.calls[0][0].ipfsText).toBe(IPFS);
+    expect(screen.getByTestId('live-mint-review-ipfs').textContent).toContain(IPFS);
+  });
+});
+
+describe('the review', () => {
+  it('says what is made, how many, whether it can change, what is destroyed and the fee', async () => {
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '1000.5');
+    fireEvent.click(screen.getByTestId('live-mint-units-more'));
+    fireEvent.click(screen.getByTestId('live-mint-units-more'));
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('live-mint-review');
+
+    expect(buildIssue).toHaveBeenCalledWith({
+      type: 'new', name: 'NEWTHING', amountSats: 100_050_000_000n, units: 2, reissuable: true, ipfsText: '',
+    });
+    expect(screen.getByTestId('live-mint-review-name').textContent).toBe('You are makingNEWTHING');
+    expect(screen.getByTestId('live-mint-review-amount').textContent).toBe('How many1,000.5');
+    expect(screen.getByTestId('live-mint-review-units').textContent).toBe('Decimal places2');
+    expect(screen.getByTestId('live-mint-review-change').textContent).toBe('Can be changed laterYes: you can make more');
+    expect(screen.getByTestId('live-mint-review-burn').textContent).toBe('Destroyed for good500 EVR');
+    expect(screen.getByTestId('live-mint-review-fee').textContent).toBe('Network fee0.00412 EVR');
+    expect(screen.getByTestId('live-mint-review').textContent).toContain('destroys 500 EVR for good');
+  });
+
+  it('says an asset that cannot be changed is fixed for good', async () => {
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '7');
+    fireEvent.click(screen.getByTestId('live-mint-reissuable'));
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('live-mint-review');
+    expect(buildIssue.mock.calls[0][0].reissuable).toBe(false);
+    expect(screen.getByTestId('live-mint-review-change').textContent).toBe('Can be changed laterNo: fixed for good');
+  });
+
+  it('says how much EVR is missing when there is not enough, and opens no review', async () => {
+    buildIssue.mockRejectedValue(new NotEnoughCoinError(500n * ASSET_SATS, FEE, 120n * ASSET_SATS));
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '10');
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    const said = (await screen.findByTestId('live-mint-form-error')).textContent;
+    expect(said).toContain('You have 120 EVR, so 380.00412 EVR is missing');
+    expect(said).toContain('500 EVR that is destroyed and a network fee of 0.00412 EVR');
+    expect(screen.queryByTestId('live-mint-review')).toBeNull();
+  });
+});
+
+describe('the send', () => {
+  it('needs the tick and the password', async () => {
+    await openReview();
+    expect(sendButton().disabled).toBe(true);
+    confirmAndSend('not the password');
+    await screen.findByText('Incorrect password');
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('goes out once, armed, and says the asset was made and cannot be sent until the next block', async () => {
+    await openReview();
+    confirmAndSend();
+    await screen.findByTestId('live-mint-result-made');
+    expect(broadcast.mock.calls.map((c) => c[0])).toEqual([RAW]);
+    expect(armedAtSend).toEqual([true]);
+    expect(svc().allowBroadcast).toBe(false);
+    expect(svc().forgetAssetMeta).toHaveBeenCalledWith('NEWTHING');
+    expect(screen.getByText('NEWTHING was made')).toBeTruthy();
+    expect(screen.getByTestId('live-mint-wait-note').textContent).toContain('cannot be sent until the next block');
+    expect(screen.getByText(TXID)).toBeTruthy();
+  });
+
+  it('asks for the name again just before it, and sends nothing when the name was taken meanwhile', async () => {
+    await openReview();
+    onChain.mockClear();
+    onChain.mockResolvedValue({ units: 0, reissuable: true, hasIpfs: false });
+    confirmAndSend();
+    await screen.findByTestId('live-mint-result-not-made');
+    expect(onChain).toHaveBeenCalledWith('NEWTHING');
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(screen.getByTestId('live-mint-nothing-burned').textContent).toBe('Nothing was destroyed and no fee was paid.');
+  });
+
+  it('sends nothing when the name cannot be asked for again', async () => {
+    await openReview();
+    onChain.mockRejectedValue(new Error('offline'));
+    confirmAndSend();
+    expect((await screen.findByTestId('live-mint-send-error')).textContent).toContain('nothing was sent');
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing on a second tap', async () => {
+    let finish: (txid: string) => void = () => {};
+    broadcast.mockImplementation(() => new Promise<string>((resolve) => (finish = resolve)));
+    await openReview();
+    confirmAndSend();
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(broadcast).toHaveBeenCalledTimes(1));
+    fireEvent.click(sendButton());
+    finish(TXID);
+    await screen.findByTestId('live-mint-result-made');
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('is waited for: the review cannot be left while it is out', async () => {
+    let finish: (txid: string) => void = () => {};
+    broadcast.mockImplementation(() => new Promise<string>((resolve) => (finish = resolve)));
+    await openReview();
+    confirmAndSend();
+    await screen.findByTestId('live-mint-sending');
+    fireEvent.click(screen.getByLabelText('Back'));
+    fireEvent.click(screen.getByText('Back'));
+    expect(screen.getByTestId('live-mint-review')).toBeTruthy();
+    finish(TXID);
+    await screen.findByTestId('live-mint-result-made');
+  });
+
+  it.each([
+    ['another wallet', () => vi.spyOn(svc(), 'activeWalletId').mockReturnValue('another')],
+    ['another chain', () => vi.spyOn(svc(), 'network').mockReturnValue('ravencoin-mainnet')],
+    ['a locked wallet', () => vi.spyOn(svc(), 'isUnlocked').mockReturnValue(false)],
+  ])('sends nothing with %s on screen since the review', async (_, change) => {
+    await openReview();
+    confirmAndSend(PW, change);
+    await screen.findByTestId('live-mint-result-not-made');
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(screen.getByTestId('live-mint-nothing-burned')).toBeTruthy();
+  });
+
+  it('opens no review when the wallet changed while it was being built', async () => {
+    buildIssue.mockImplementation(async (request) => {
+      vi.spyOn(svc(), 'activeWalletId').mockReturnValue('another');
+      return planFor(request);
+    });
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '10');
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    expect((await screen.findByTestId('live-mint-form-error')).textContent).toContain('The wallet or network changed');
+    expect(screen.queryByTestId('live-mint-review')).toBeNull();
+  });
+});
+
+describe('what is told after the send', () => {
+  it.each([
+    ['Asset with this name is already in the mempool', 'Someone else took this name first'],
+    ["asset_name 'NEWTHING' has already been used", 'Someone else took this name first'],
+    ['bad-txns-inputs-missingorspent', 'The network refused it'],
+  ])('not made and nothing destroyed, when the network refuses it (%s)', async (words, said) => {
+    broadcast.mockRejectedValue(new Error(`The transaction was rejected by network rules.\n\n${words}`));
+    await openReview();
+    confirmAndSend();
+    const result = await screen.findByTestId('live-mint-result-not-made');
+    expect(screen.getByTestId('live-mint-nothing-burned').textContent).toBe('Nothing was destroyed and no fee was paid.');
+    expect(result.textContent).toContain(said);
+  });
+
+  it.each([
+    ['no answer', 'broadcast-unconfirmed'],
+    ['an error of another kind', 'socket closed'],
+    ['a transaction the network already has', 'The transaction was rejected by network rules.\n\ntxn-already-in-mempool'],
+  ])('not known yet after %s, with no way to try again', async (_, message) => {
+    broadcast.mockRejectedValue(new Error(message));
+    await openReview();
+    confirmAndSend();
+    const result = await screen.findByTestId('live-mint-result-unknown');
+    expect(result.textContent).toContain('may or may not have been made');
+    expect(result.textContent).toContain('Do not make it again now');
+    expect(screen.queryByTestId('live-mint-nothing-burned')).toBeNull();
+    // The one button leaves the screen.
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('data-testid') ?? b.getAttribute('aria-label'))).toEqual([
+      'Back',
+      'live-mint-done',
+    ]);
+    fireEvent.click(screen.getByTestId('live-mint-done'));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a refused name be changed, and shows it as taken', async () => {
+    broadcast.mockRejectedValue(new Error('The transaction was rejected by network rules.\n\nAsset with this name is already in the mempool'));
+    await openReview();
+    confirmAndSend();
+    await screen.findByTestId('live-mint-result-not-made');
+    fireEvent.click(screen.getByTestId('live-mint-change'));
+    expect((screen.getByTestId('live-mint-name') as HTMLInputElement).value).toBe('NEWTHING');
+    expect(screen.getByText('This name is already taken')).toBeTruthy();
+    expect(reviewButton().disabled).toBe(true);
+
+    // Another name, reviewed afresh, can be sent.
+    broadcast.mockClear();
+    broadcast.mockResolvedValue(TXID);
+    type('live-mint-name', 'OTHERNAME');
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('live-mint-review');
+    confirmAndSend();
+    await screen.findByTestId('live-mint-result-made');
+    expect(screen.getByText('OTHERNAME was made')).toBeTruthy();
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('on another chain', () => {
+  it('offers nothing', async () => {
+    await wallet('ravencoin-mainnet');
+    render(
+      <NavProvider value={NAV}>
+        <LiveMintAsset onBack={onBack} />
+      </NavProvider>,
+    );
+    expect(screen.getByTestId('live-mint-unavailable').textContent).toBe('Assets can be created on Evrmore only.');
+    expect(screen.queryByTestId('live-mint-new')).toBeNull();
+  });
+
+  it('is there on the Evrmore test network', async () => {
+    await wallet('testnet');
+    render(
+      <NavProvider value={NAV}>
+        <LiveMintAsset onBack={onBack} />
+      </NavProvider>,
+    );
+    expect(screen.getByTestId('live-mint-new')).toBeTruthy();
+  });
+});
