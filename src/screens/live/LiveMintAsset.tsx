@@ -223,7 +223,9 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
                   {outcome.why === 'refused' && 'The network refused it.'}
                 </p>
                 {outcome.why === 'refused' && outcome.words && (
-                  <p className="mono" style={{ fontSize: 10.5, wordBreak: 'break-word' }}>{outcome.words}</p>
+                  <p className="mono" style={{ fontSize: 10.5, wordBreak: 'break-word' }} data-testid="live-mint-refused-words">
+                    {outcome.words}
+                  </p>
                 )}
               </>
             )}

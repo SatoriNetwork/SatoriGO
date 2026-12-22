@@ -17,6 +17,7 @@ vi.mock('../../services/prices', () => ({
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { ASSET_SATS } from '../../services/chain/assetIssue';
 import { NotEnoughCoinError, type IssuePlan, type IssueRequest } from '../../services/chain/assetIssuePlan';
+import { UnansweredCoinSendError } from '../../services/chain/unansweredSend';
 import type { BuiltTx } from '../../services/chain/txBuilder';
 import { NavProvider } from './LiveNav';
 
@@ -38,6 +39,10 @@ const TXID = 'ab'.repeat(32);
 const RAW = 'beef';
 const FEE = 412_000n;
 const IPFS = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG';
+/** A refusal as the wallet's server words it and the wallet's client hands it on:
+ *  the node's reason, then the whole transaction in brackets. */
+const refusal = (reason: string) =>
+  new Error(`Electrum error: the transaction was rejected by network rules.\n\n${reason}\n[${RAW}] (code 1)`);
 const NAV = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
 
 let storeMod: typeof import('../../store/liveStore');
@@ -363,7 +368,7 @@ describe('what is told after the send', () => {
     ["asset_name 'NEWTHING' has already been used", 'Someone else took this name first'],
     ['bad-txns-inputs-missingorspent', 'The network refused it'],
   ])('not made and nothing destroyed, when the network refuses it (%s)', async (words, said) => {
-    broadcast.mockRejectedValue(new Error(`The transaction was rejected by network rules.\n\n${words}`));
+    broadcast.mockRejectedValue(refusal(words));
     await openReview();
     confirmAndSend();
     const result = await screen.findByTestId('live-mint-result-not-made');
@@ -371,12 +376,22 @@ describe('what is told after the send', () => {
     expect(result.textContent).toContain(said);
   });
 
+  it('shows the reason the network gave for a refusal, and nothing of the transaction', async () => {
+    broadcast.mockRejectedValue(refusal('18: txn-mempool-conflict'));
+    await openReview();
+    confirmAndSend();
+    const result = await screen.findByTestId('live-mint-result-not-made');
+    expect(screen.getByTestId('live-mint-refused-words').textContent).toBe('18: txn-mempool-conflict');
+    expect(result.textContent).not.toContain(RAW);
+    expect(result.textContent).not.toContain('code 1');
+  });
+
   it.each([
-    ['no answer', 'broadcast-unconfirmed'],
-    ['an error of another kind', 'socket closed'],
-    ['a transaction the network already has', 'The transaction was rejected by network rules.\n\ntxn-already-in-mempool'],
-  ])('not known yet after %s, with no way to try again', async (_, message) => {
-    broadcast.mockRejectedValue(new Error(message));
+    ['no answer', new UnansweredCoinSendError('Evrmore', TXID)],
+    ['an error of another kind', new Error('socket closed')],
+    ['a transaction the network already has', refusal('txn-already-in-mempool')],
+  ])('not known yet after %s, with no way to try again', async (_, error) => {
+    broadcast.mockRejectedValue(error);
     await openReview();
     confirmAndSend();
     const result = await screen.findByTestId('live-mint-result-unknown');
@@ -394,7 +409,7 @@ describe('what is told after the send', () => {
   });
 
   it('lets a refused name be changed, and shows it as taken', async () => {
-    broadcast.mockRejectedValue(new Error('The transaction was rejected by network rules.\n\nAsset with this name is already in the mempool'));
+    broadcast.mockRejectedValue(refusal('Asset with this name is already in the mempool'));
     await openReview();
     confirmAndSend();
     await screen.findByTestId('live-mint-result-not-made');
