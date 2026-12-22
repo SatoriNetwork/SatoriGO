@@ -255,6 +255,22 @@ describe('LiveWalletService: EVM accounts on one seed', () => {
     expect(after[1].vault).toEqual(after[0].vault);
   }, 60_000);
 
+  it('4e. one phrase imported twice: a copy already on the app password does not hold back the other', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'one', '', { family: 'evm' });
+    const one = svc.activeWalletId()!;
+    await svc.import(VECTOR_MNEMONIC, 'other-pw', 'mainnet', 'two', '', { family: 'evm' });
+    const two = svc.activeWalletId()!;
+    await svc.setAppPassword('one password for the app');
+    await svc.switchWallet(one);
+    expect(await svc.unlock(PW)).toBe(true);
+    expect((await storedWallets()).map((w) => w.vault.version)).toEqual([2, 1]);
+
+    await svc.switchWallet(two);
+    expect(await svc.unlock('other-pw')).toBe(true);
+    expect((await storedWallets()).map((w) => w.vault.version)).toEqual([2, 2]);
+  }, 60_000);
+
   it('5. discoverEvmAccounts creates every index up to the highest used one, once', async () => {
     const svc = new LiveWalletService(offlineClient);
     await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'EVM', '', { family: 'evm' });
