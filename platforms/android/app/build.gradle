@@ -76,7 +76,8 @@ gradle.taskGraph.whenReady { graph ->
     if (tasks.any { it.contains('Qa') && it.startsWith('package') } && !testKeyDir) {
         throw new GradleException('SATORI_TEST_KEY_DIR is not set: set it to the folder holding satori-test.jks and satori-test.password')
     }
-    if (tasks.any { it.contains('Release') && it.startsWith('assemble') } && versionCodeProperty == null) {
+    // What makes the file: the APK, and the bundle Play takes.
+    if ([':app:packageRelease', ':app:packageReleaseBundle'].any { graph.hasTask(it) } && versionCodeProperty == null) {
         throw new GradleException('A release build needs -PversionCode=N above the highest Play has.')
     }
 }
