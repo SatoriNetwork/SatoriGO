@@ -1044,6 +1044,43 @@ export function summarizeImmatureRewards(
   return { totalSats, count, nextBlocks, nextSats, allBlocks, blockSeconds };
 }
 
+/**
+ * ONE SEED, ONE RECORD (§4 rule 4): every account of one seed holds a COPY of one
+ * vault record. These are the entries that move when `entry`'s is rewritten, and
+ * one new record goes to all of them: changePassword and the app-key migration.
+ *
+ * The group names a PHRASE, and one phrase can be imported twice. So a v2 record
+ * is left as it is, and so is one `password` does not open: another copy. One it
+ * does open must hold `secret`, `entry`'s own, byte for byte, or a member could be
+ * handed another wallet's secret: null then, and the caller writes NOTHING.
+ */
+async function recordsOfOneSecret(
+  wallets: WalletEntry[],
+  entry: WalletEntry,
+  password: string,
+  secret: Uint8Array,
+): Promise<WalletEntry[] | null> {
+  const own = entry.vault as VaultRecord;
+  const named = entry.seedGroup ? wallets.filter((w) => w.seedGroup === entry.seedGroup) : [entry];
+  const members: WalletEntry[] = [];
+  for (const member of named) {
+    const v = member.vault;
+    if (isVaultRecordV2(v)) continue;
+    // Identical bytes need no proof: under one password they are one plaintext.
+    if (v.iv !== own.iv || v.ciphertext !== own.ciphertext) {
+      const theirs = await unlockVault(v, password).catch(() => null);
+      if (!theirs) continue;
+      try {
+        if (!bytesEqual(theirs, secret)) return null;
+      } finally {
+        theirs.fill(0);
+      }
+    }
+    members.push(member);
+  }
+  return members;
+}
+
 export class LiveWalletService implements WalletEngine {
   /** This engine is the UTXO family; the EVM engine sits beside it (engine.ts). */
   readonly family = 'utxo' as const;
@@ -2733,7 +2770,7 @@ export class LiveWalletService implements WalletEngine {
    *      under the master key);
    *   2. decrypt that record BACK with the master key;
    *   3. compare it to the plaintext byte for byte, and abort if it differs;
-   *   4. assign to every member of the seed group;
+   *   4. assign to every entry recordsOfOneSecret() answers;
    *   5. write, and the write itself refuses if the store moved (see
    *      writeStore); the v1 record is discarded only as part of it.
    *
@@ -2741,8 +2778,8 @@ export class LiveWalletService implements WalletEngine {
    * the wallet is already unlocked and stays unlocked, and it will simply be
    * asked for its own password again next time.
    *
-   * THE THREE GUARDS, all found by an adversarial review, all in the mutator so
-   * a retry re-asks every one of them:
+   * TWO GUARDS, both found by an adversarial review, both in the mutator so
+   * a retry re-asks them:
    *
    * - THE KEY MUST BELONG TO THE RECORD. `this.masterKey` is a cached claim
    *   (see the field's comment). Wrapping under a superseded key while the same
@@ -2759,12 +2796,6 @@ export class LiveWalletService implements WalletEngine {
    *   in the side panel), migrating now would discard the record carrying that
    *   brand-new password and answer a password the user has just replaced. The
    *   state this decided from is gone, so the answer is the same fail-safe.
-   *
-   * - THE GROUP MUST BE ONE SECRET. §4 rule 4: every EVM account of one seed
-   *   holds a COPY of one vault record, so migrating one and not the others
-   *   leaves a group half-readable, and handing this record to a member whose
-   *   ciphertext differs would hand it another wallet's secret. A member this
-   *   password does not open is another copy of the phrase, and is left alone.
    */
   private async migrateEntryToAppKey(
     store: LiveWalletsStore,
@@ -2794,21 +2825,9 @@ export class LiveWalletService implements WalletEngine {
         const v1 = target.vault as VaultRecord;
         if (v1.iv !== decrypted.iv || v1.ciphertext !== decrypted.ciphertext) return NO_WRITE;
 
-        const group = target.seedGroup;
-        const named = group ? fresh.wallets.filter((w) => w.seedGroup === group) : [target];
-        const members: WalletEntry[] = [];
-        for (const m of named) {
-          if (isVaultRecordV2(m.vault)) continue;
-          if (m.vault.ciphertext !== v1.ciphertext || m.vault.iv !== v1.iv) {
-            // One this password does not open is another import of the phrase,
-            // and keeps its own. One it does open refuses the whole move.
-            const other = await unlockVault(m.vault, target.passwordless ? NO_PASSWORD : password).catch(() => null);
-            if (!other) continue;
-            other.fill(0);
-            return NO_WRITE;
-          }
-          members.push(m);
-        }
+        const opensWith = target.passwordless ? NO_PASSWORD : password;
+        const members = await recordsOfOneSecret(fresh.wallets, target, opensWith, plaintext);
+        if (!members) return NO_WRITE;
 
         // 1 + 2 + 3, and the guard on the key, against the store this write
         // will be based on (sealUnderProvenKey): another page changed the app
@@ -3211,48 +3230,13 @@ export class LiveWalletService implements WalletEngine {
         if (!entry) return NO_WRITE;
         if (isVaultRecordV2(entry.vault)) return NO_WRITE;
         const oldPw = entry.passwordless ? NO_PASSWORD : oldPassword;
-        // ONE SEED, ONE CIPHERTEXT. Every account of one seed holds a COPY of the
-        // same vault record. That is not decoration: the migration path identifies a
-        // group by its members' `iv` + `ciphertext` being IDENTICAL, and a REVEAL or
-        // an unlock on any account decrypts the same bytes.
-        //
-        // This used to call changeVaultPassword() once PER MEMBER, and each call
-        // draws a fresh salt and a fresh IV, so the group came out byte-divergent
-        // holding the same words. It still opened, so nothing complained, but the
-        // group could never migrate again: the member check saw different bytes and
-        // refused, forever, while the transitional prompt kept promising the wallet
-        // would move. So exactly ONE new record is computed and assigned to all of
-        // them, which restores the invariant instead of testing around it.
-        // The group names a PHRASE, and one phrase can be imported twice under two
-        // passwords. This copy's records are the ones this password opens. A v2
-        // one, or one it does not open, is left as it is.
-        const group = entry.seedGroup;
-        const named = group ? store.wallets.filter((w) => w.seedGroup === group) : [entry];
-        const members: WalletEntry[] = [];
-        const canonical = entry.vault as VaultRecord;
-        const secret = await unlockVault(canonical, oldPw); // throws on a wrong password
+        const secret = await unlockVault(entry.vault as VaultRecord, oldPw); // throws on a wrong password
+        let members: WalletEntry[] | null;
         let rebuilt: VaultRecord;
         try {
-          // A group an OLDER build already split still holds the same words in
-          // every member, so this heals it. But "the same words" has to be PROVEN
-          // before one record is handed to a member that does not match byte for
-          // byte, or a divergent member could be silently given another wallet's
-          // secret. Members that already match need no proof: identical bytes
-          // under one password are the same plaintext by construction.
-          for (const member of named) {
-            const v = member.vault;
-            if (isVaultRecordV2(v)) continue;
-            if (v.iv !== canonical.iv || v.ciphertext !== canonical.ciphertext) {
-              const mine = await unlockVault(v, oldPw).catch(() => null);
-              if (!mine) continue;
-              try {
-                if (!bytesEqual(mine, secret)) return NO_WRITE;
-              } finally {
-                mine.fill(0);
-              }
-            }
-            members.push(member);
-          }
+          members = await recordsOfOneSecret(store.wallets, entry, oldPw, secret);
+          if (!members) return NO_WRITE;
+          // ONE new record: one per member would draw a fresh salt and IV each.
           rebuilt = await createVault(secret, newPw);
         } finally {
           secret.fill(0);

@@ -228,6 +228,33 @@ describe('LiveWalletService: EVM accounts on one seed', () => {
     expect(await svc.changePassword('other-pw', 'other-new')).toBe(true);
   }, 60_000);
 
+  it('4c. one phrase imported twice under one password: both copies move to the app password, under one record', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'one', '', { family: 'evm' });
+    await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'two', '', { family: 'evm' });
+
+    await svc.setAppPassword('one password for the app');
+    expect(await svc.unlock(PW)).toBe(true);
+
+    const after = await storedWallets();
+    expect(after.map((w) => w.vault.version)).toEqual([2, 2]);
+    expect(after[1].vault).toEqual(after[0].vault);
+  }, 60_000);
+
+  it('4d. one phrase imported twice with no password: setting the app password leaves neither unprotected', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    await svc.import(VECTOR_MNEMONIC, '', 'mainnet', 'one', '', { family: 'evm' });
+    await svc.import(VECTOR_MNEMONIC, '', 'mainnet', 'two', '', { family: 'evm' });
+
+    await svc.setAppPassword('one password for the app');
+    const { kept } = await svc.migratePasswordlessWallets();
+
+    expect(kept).toEqual([]);
+    const after = await storedWallets();
+    expect(after.map((w) => w.vault.version)).toEqual([2, 2]);
+    expect(after[1].vault).toEqual(after[0].vault);
+  }, 60_000);
+
   it('5. discoverEvmAccounts creates every index up to the highest used one, once', async () => {
     const svc = new LiveWalletService(offlineClient);
     await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'EVM', '', { family: 'evm' });

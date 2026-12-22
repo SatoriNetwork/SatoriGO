@@ -597,9 +597,6 @@ describe('seed groups: a password change keeps the group byte-identical', () => 
     await svc.setAppPassword(APP_PW);
     expect(await svc.unlock(OTHER_PW)).toBe(true);
 
-    // The migration identifies a group by its members' iv + ciphertext being
-    // identical. A split group failed that check forever while the transitional
-    // prompt kept promising the wallet would move to the app password.
     const after = await readStore();
     expect(after.wallets.map((w) => w.vault.version)).toEqual([2, 2]);
     expect(after.wallets[0].vault).toEqual(after.wallets[1].vault);
