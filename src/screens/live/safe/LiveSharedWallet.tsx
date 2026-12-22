@@ -35,7 +35,7 @@ import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { shortAccountAddress } from '../walletGroups';
-import { Banner, Confirm, Frame, Row } from './parts';
+import { Banner, Confirm, Frame, Row, useNameOf } from './parts';
 
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const ZERO_RE = /^0x0{40}$/i;
@@ -60,16 +60,6 @@ type View =
 // ---------------------------------------------------------------------------
 // Words
 // ---------------------------------------------------------------------------
-
-/** What an address is called in this wallet, or null. */
-function useNameOf() {
-  const wallets = useLiveStore((s) => s.wallets);
-  const contacts = useLiveStore((s) => s.addressBook);
-  return (address: string): string | null =>
-    wallets.find((w) => w.address && sameAddress(w.address, address))?.name ??
-    contacts.find((c) => sameAddress(c.address, address))?.label ??
-    null;
-}
 
 function useWords() {
   const chain = useSafePayments((s) => s.chain);

@@ -1,5 +1,5 @@
-// The parts every shared wallet screen is drawn with: the frame, a banner, a row of a summary, and the confirm step
-// with the tick and the password a send asks for.
+// The parts every shared wallet screen is drawn with: the frame, a banner, a row of a summary, what an address is
+// called here, and the confirm step with the tick and the password a send asks for.
 
 import { useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, ChevronLeft, Info } from 'lucide-react';
@@ -7,7 +7,18 @@ import { Button } from '../../../components/Button';
 import { SendFinalNotice } from '../../../components/SendFinalNotice';
 import { PasswordField } from '../../../components/TextField';
 import { useLiveStore } from '../../../store/liveStore';
+import { sameAddress } from '../../../store/safePayments';
 import { LiveNav } from '../LiveNav';
+
+/** What an address is called in this wallet, or null. */
+export function useNameOf() {
+  const wallets = useLiveStore((s) => s.wallets);
+  const contacts = useLiveStore((s) => s.addressBook);
+  return (address: string): string | null =>
+    wallets.find((w) => w.address && sameAddress(w.address, address))?.name ??
+    contacts.find((c) => sameAddress(c.address, address))?.label ??
+    null;
+}
 
 export function Banner({ tone, testId, children }: { tone: 'info' | 'warning' | 'danger'; testId?: string; children: ReactNode }) {
   return (
