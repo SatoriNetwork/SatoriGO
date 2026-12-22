@@ -15,6 +15,8 @@ vi.mock('../services/chain/engine', async (importOriginal) => {
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { MULTICALL3, UNISWAP_V3, UNISWAP_V3_SELECTORS, decodeErc20Calldata, decodeSignedTx, midPriceOut, permitDomainSeparator } from '../services/chain/evm';
 import { answerAggregate3 } from '../services/chain/evm/testing/multicall3';
+import { resetUnansweredEvmSendsForTests } from './evmSend';
+import { lossyNode, type LossyNode } from '../test/lossyNode';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetEvmIndexersForTests } from './evmHistory';
 import type { SwapToken } from './evmSwap';
@@ -49,7 +51,8 @@ interface Req { id: number; method: string; params: unknown[] }
 
 /** How many signed permits the fake chain has been shown. */
 let permitsShown = 0;
-let world: { offline?: boolean; answerLost?: boolean; allowance: bigint; pricesReadable: boolean; receipt: null | '0x1' | '0x0'; permit: boolean; permitRefused: boolean; estimateReverts: boolean };
+let node: LossyNode;
+let world: { allowance: bigint; pricesReadable: boolean; receipt: null | '0x1' | '0x0'; permit: boolean; permitRefused: boolean; estimateReverts: boolean };
 let sentRaw: string[];
 
 function answer(req: Req): Record<string, unknown> {
@@ -138,12 +141,8 @@ function answer(req: Req): Record<string, unknown> {
 
 const fakeFetch = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
   if (init?.method !== 'POST') return new Response('{}', { status: 503 });
-  if (world.offline) throw new TypeError('Failed to fetch');
   const body = JSON.parse(String(init.body)) as Req | Req[];
-  const out = Array.isArray(body) ? body.map(answer) : answer(body);
-  // The node took the transaction; the connection died before it could say so.
-  if (world.answerLost && !Array.isArray(body) && body.method === 'eth_sendRawTransaction') throw new TypeError('Failed to fetch');
-  return new Response(JSON.stringify(out), { status: 200 });
+  return new Response(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)), { status: 200 });
 };
 
 type LiveStoreModule = typeof import('./liveStore');
@@ -164,7 +163,9 @@ beforeEach(async () => {
   setStorageForTests(new MemoryStorageAdapter());
   resetEvmProvidersForTests();
   resetEvmIndexersForTests();
-  vi.stubGlobal('fetch', fakeFetch);
+  node = lossyNode(fakeFetch);
+  resetUnansweredEvmSendsForTests();
+  vi.stubGlobal('fetch', node.fetch);
   await state().resetLiveWallet();
   await state().init();
   for (let i = 0; i < 50 && state().evm.chains.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
@@ -308,32 +309,69 @@ describe('in-wallet swap on Base', () => {
     await state().quoteSwap(USDC, SATORI, 2_000_000n);
     await state().planSwap(50);
     state().arm(true);
-    world.offline = true;
+    node.offline = true;
     await expect(state().confirmSwap()).rejects.toThrow('Base is unreachable right now. Nothing was sent.');
     expect(sentRaw).toHaveLength(0);
     expect(state().swapStatus).toBeNull();
   });
 
-  it('the node took the swap and its answer was lost: followed as maybe sent, and never offered again', async () => {
-    world.answerLost = true;
+  it('a swap whose answer was lost: Home follows it, another swap meanwhile is refused, and it is one transaction', async () => {
+    node.lost = true;
     const out = await sendSwap();
     expect(out).toMatchObject({ kind: 'swap', unsure: true });
     expect(state().swapStatus).toMatchObject({ txid: out.txid, state: 'pending', unsure: true });
     expect(swap().plan).toBeNull();
+    // Pressed again: a second swap, while the first is not known.
+    await state().quoteSwap(USDC, SATORI, 3_000_000n);
+    await state().planSwap(50);
     state().arm(true);
-    await expect(state().confirmSwap()).rejects.toThrow('Nothing to confirm.');
-    expect(sentRaw).toHaveLength(1);
+    await expect(state().confirmSwap()).rejects.toThrow(/not known yet whether your last transaction on Base was sent\. Nothing else can be sent/);
+    expect(node.taken).toHaveLength(1);
+    // The network is back: the bar asks by itself, learns it was sent, then how it ended.
+    node.lost = false;
+    for (let i = 0; i < 300 && state().swapStatus?.unsure; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(state().swapStatus).toMatchObject({ txid: out.txid, state: 'pending', unsure: false });
     world.receipt = '0x1';
     expect(await settled()).toBe('confirmed');
+    expect(node.taken).toHaveLength(1);
   }, 30_000);
 
-  it('an approval whose answer was lost is reported unsure, not as not sent', async () => {
+  it('a lost swap that another press found sent, and the chain then reverted, is told as failed with its fee paid', async () => {
+    node.lost = true;
+    const out = await sendSwap();
+    node.lost = false;
+    await state().quoteSwap(USDC, SATORI, 3_000_000n);
+    await state().planSwap(50);
+    state().arm(true);
+    await expect(state().confirmSwap()).rejects.toThrow('Your last transaction on Base was sent. Check Activity before you send another.');
+    world.receipt = '0x0';
+    expect(await settled()).toBe('failed');
+    expect(state().swapStatus).toMatchObject({ txid: out.txid, state: 'failed', unsure: false });
+    expect(node.taken).toHaveLength(1);
+  }, 30_000);
+
+  it('a swap that never reached the node and is then refused by it is told as not sent', async () => {
+    node.lost = 'before';
+    await sendSwap();
+    expect(node.taken).toHaveLength(0);
+    node.lost = false;
+    node.refuseNext = 'max fee per gas less than block base fee';
+    for (let i = 0; i < 300 && state().swapStatus?.state === 'pending'; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(state().swapStatus).toMatchObject({ state: 'failed', unsure: true });
+    expect(node.taken).toHaveLength(0);
+  }, 30_000);
+
+  it('an approval whose answer was lost stays under review; pressed again, it is one transaction', async () => {
     await state().quoteSwap(USDC, SATORI, 2_000_000n);
     await state().planSwap(50);
     state().arm(true);
-    world.answerLost = true;
-    await expect(state().confirmSwap()).resolves.toMatchObject({ kind: 'approve', unsure: true });
-    expect(swap().plan).toBeNull();
+    node.lost = true;
+    await expect(state().confirmSwap()).rejects.toThrow(/not known yet whether this was sent\. Press again to check\. It cannot be sent twice\./);
+    expect(swap().plan?.kind).toBe('approve');
+    node.lost = false;
+    state().arm(true);
+    await expect(state().confirmSwap()).resolves.toMatchObject({ kind: 'approve' });
+    expect(node.taken).toHaveLength(1);
   });
 
   it('a swap the chain reverted is reported as failed, never as done', async () => {
@@ -426,10 +464,10 @@ describe('in-wallet swap on Base', () => {
   });
 
   it('a quote the network did not answer can be asked again; one with no route cannot', async () => {
-    world.offline = true;
+    node.offline = true;
     await state().quoteSwap(USDC, SATORI, 2_000_000n);
     expect(swap()).toMatchObject({ quote: null, unreachable: true, error: 'Base is unreachable right now. Try again.' });
-    world.offline = false;
+    node.offline = false;
     await state().quoteSwap(USDC, SATORI, 2_000_000n);
     expect(swap().quote).not.toBeNull();
     expect(swap().unreachable).toBeFalsy();

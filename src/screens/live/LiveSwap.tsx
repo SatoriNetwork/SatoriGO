@@ -130,7 +130,6 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
   const [waitingApproval, setWaitingApproval] = useState(false);
   const [waitingSince, setWaitingSince] = useState(0);
   const [waitTimedOut, setWaitTimedOut] = useState(false);
-  const [approvalUnsure, setApprovalUnsure] = useState(false);
   // Ticks while a plan is under review, so an old one is noticed without a click.
   const [now, setNow] = useState(() => Date.now());
   const [showMore, setShowMore] = useState(false);
@@ -373,10 +372,8 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
         arm(true);
         const result = await confirmSwap(ackImpact);
         resetReview();
-        if (result.kind === 'approve') {
-          setApprovalUnsure(result.unsure === true);
-          startWaiting();
-        } else (onDone ?? onBack)();
+        if (result.kind === 'approve') startWaiting();
+        else (onDone ?? onBack)();
       } catch (err) {
         setConfirmError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -859,9 +856,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
         {waitingApproval && !waitTimedOut && (
           <div className="banner info" style={{ marginTop: 12 }} data-testid="live-swap-waiting-approval">
             <Info size={14} />
-            {approvalUnsure
-              ? `${chain.displayName} did not answer, so the approval may not have gone out. Waiting to see if it arrives. Do not approve again yet.`
-              : `Approval sent. Waiting for ${chain.displayName} to confirm it, then you can review the swap.`}
+            Approval sent. Waiting for {chain.displayName} to confirm it, then you can review the swap.
           </div>
         )}
         {waitingApproval && waitTimedOut && (

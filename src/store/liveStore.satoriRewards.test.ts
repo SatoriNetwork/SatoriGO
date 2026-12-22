@@ -20,6 +20,8 @@ import {
 } from '../services/chain/evm';
 import { mnemonicToSeed } from '../services/chain/keys';
 import { satoriRowIsOfficial } from './satoriRewards';
+import { resetUnansweredEvmSendsForTests } from './evmSend';
+import { lossyNode, type LossyNode } from '../test/lossyNode';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetEvmIndexersForTests } from './evmHistory';
 
@@ -52,6 +54,7 @@ let world: {
   merkleAddress: string;
 };
 let sentRaw: string[];
+let node: LossyNode;
 /** The same seed's Evrmore key on Base: its own balances and entitlements. */
 let evr: { eth: bigint; satori: bigint; lifetime: bigint | null; minted: bigint; airdrop: bigint };
 let EVR_ADDRESS = '';
@@ -166,7 +169,9 @@ beforeEach(async () => {
   setStorageForTests(new MemoryStorageAdapter());
   resetEvmProvidersForTests();
   resetEvmIndexersForTests();
-  vi.stubGlobal('fetch', fakeFetch);
+  node = lossyNode(fakeFetch);
+  resetUnansweredEvmSendsForTests();
+  vi.stubGlobal('fetch', node.fetch);
   await state().resetLiveWallet();
   await state().init();
   for (let i = 0; i < 50 && state().evm.chains.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
@@ -189,6 +194,19 @@ describe('Satori reward claims on Base', () => {
     expect(snap.airdrop?.claimableBase).toBe(7n * ONE);
     expect(snap.prediction).toEqual({ claimableBase: 0n, complete: true });
     expect(snap.issue).toBe(null);
+  });
+
+  it('a claim whose answer was lost, pressed again, is one transaction', async () => {
+    await state().planSatoriClaim('rewards');
+    state().arm(true);
+    node.lost = true;
+    await expect(state().confirmSatoriClaim()).rejects.toThrow(/not known yet whether this was sent\. Press again to check\. It cannot be sent twice\./);
+    node.lost = false;
+    state().arm(true);
+    const { txid } = await state().confirmSatoriClaim();
+    expect(node.taken).toHaveLength(1);
+    expect(txid).toBe(`0x${bytesToHex(keccak_256(hexToBytes(node.taken[0].slice(2))))}`);
+    expect(rewards().plan).toBeNull();
   });
 
   it('claims the Merkle delta: the signed bytes carry the lifetime and the proof, to the pinned contract', async () => {

@@ -110,6 +110,7 @@ import {
   withEvmFeeLevel,
   EvmSendError,
   EvmUnansweredSendError,
+  settleUnansweredEvmSend,
   type EvmSendInput,
   type EvmSendPlan,
 } from './evmSend';
@@ -7211,8 +7212,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         sign: (request) => svc.signEvmTransaction(request),
         allowBroadcast: svc.allowBroadcast,
       }).catch((err: unknown) => {
-        // It left and nothing came back: follow it as sent, and never offer it again.
-        if (!(err instanceof EvmUnansweredSendError)) throw err;
+        // A swap's review cannot wait for the node (its price goes old): it leaves for Home, where the
+        // bar asks until the node says. An approval stays under review, like every other send.
+        if (!(err instanceof EvmUnansweredSendError) || plan.kind === 'approve') throw err;
         unsure = true;
         return { txid: err.txid };
       });
@@ -8020,10 +8022,18 @@ function followSwap(chainKey: string, txid: string): void {
     let outcome: SwapStatus['state'] | null = null;
     try {
       const provider = await evmProviderFor(chainKey);
-      if (provider) {
+      const status = useLiveStore.getState().swapStatus;
+      // Its answer was lost: ask the node what became of it (evmSend.ts) before looking for a receipt.
+      const fate = provider && status?.unsure ? await settleUnansweredEvmSend(provider, status.from, txid) : null;
+      if (fate === 'not-sent') outcome = 'failed';
+      else if (provider && fate !== 'unknown') {
         const [answer] = await provider.rpc.batch([{ method: 'eth_getTransactionReceipt', params: [txid] }]);
         const receipt = answer && answer.ok && answer.result && typeof answer.result === 'object' ? (answer.result as { status?: unknown }) : null;
         if (receipt) outcome = receipt.status === '0x0' ? 'failed' : 'confirmed';
+        // The node's word, or a receipt, says it was sent.
+        if (status?.unsure && (receipt || fate === 'sent')) {
+          useLiveStore.setState((s) => (s.swapStatus?.txid === txid ? { swapStatus: { ...s.swapStatus, unsure: false } } : {}));
+        }
       }
     } catch {
       // An unreachable node is not a reason to stop watching.

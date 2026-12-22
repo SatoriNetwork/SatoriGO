@@ -36,7 +36,9 @@ export function SwapStatusBar() {
       ? { title: 'Swap may have been sent', detail: `No answer from ${status.chainName} yet. Do not swap again for now.` }
       : { title: `Swapping ${pay} for ${receiveSymbol}`, detail: `Waiting for ${status.chainName} to confirm` },
     confirmed: { title: 'Swap complete', detail: `${pay} for about ${receive}` },
-    failed: { title: 'Swap failed', detail: 'Nothing was swapped. The network fee was still paid.' },
+    failed: status.unsure
+      ? { title: 'Swap was not sent', detail: 'Nothing was swapped and no fee was paid.' }
+      : { title: 'Swap failed', detail: 'Nothing was swapped. The network fee was still paid.' },
     late: status.unsure
       ? { title: 'Swap may not have gone out', detail: 'Check your balances and Activity before you swap again.' }
       : { title: 'Swap still pending', detail: `${status.chainName} has not confirmed it yet. It may still go through.` },

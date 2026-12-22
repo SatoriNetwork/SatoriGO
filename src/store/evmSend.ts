@@ -21,7 +21,7 @@ import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
 import type { EvmFeeLevel, EvmFeeQuote } from '../services/chain/evm/fees';
 import type { SatoriLock } from '../services/chain/evm/satoriRewards';
 import type { EvmTxRequest, SignedEvmTx } from '../services/chain/evm/tx';
-import type { EvmNonceTracker } from '../services/chain/evm/nonce';
+import type { EvmNonceReservation, EvmNonceTracker } from '../services/chain/evm/nonce';
 import type { EvmChainInfo } from './evmChains';
 import type { LiveAssetBalance } from '../services/chain/electrumProvider';
 
@@ -302,15 +302,93 @@ function capRefusalFor(evm: EvmMods, chainKey: string, quote: EvmFeeQuote): stri
   }
 }
 
-/** The signed transaction left and no answer came back. It may be on its way, so nothing may call it
- *  unsent, or send another on its own. `txid` is its hash, by which the chain will know it. */
+// --- a send whose answer was lost ---------------------------------------------
+// A phone loses its network at the very moment a transaction is handed to the node: the bytes may be
+// on their way or not, and nothing says which. Signing another then would pay twice, under the next
+// nonce. So the signed bytes are kept, and until the node says what became of them NOTHING else is
+// signed for that account on that chain. broadcastEvmPlan is the one place a key meets a node, so the
+// rule lives here and every caller has it.
+
+/** The signed transaction left and no answer came back: not known yet whether it was sent. Pressing
+ *  again asks, and cannot send it twice. `txid` is its hash, by which the chain will know it. */
 export class EvmUnansweredSendError extends EvmSendError {
   readonly txid: string;
   constructor(chainName: string, txid: string) {
-    super('maybe-sent', `${chainName} did not answer, so this may have been sent. Check your balance and Activity before you try again.`);
+    super('maybe-sent', `${chainName} did not answer, so it is not known yet whether this was sent. Press again to check. It cannot be sent twice.`);
     this.name = 'EvmUnansweredSendError';
     this.txid = txid;
   }
+}
+
+/** Held in memory only, never stored, and dropped the moment its fate is known. */
+interface UnansweredEvmSend {
+  txid: string;
+  rawHex: string;
+  nonce: bigint;
+  unsigned: Omit<EvmTxRequest, 'nonce'>;
+  /** Its nonce stays taken meanwhile. */
+  reservation: EvmNonceReservation;
+}
+
+/** At most one for an account on a chain. */
+const unansweredSends = new Map<string, UnansweredEvmSend>();
+const accountOn = (chainId: number, from: string) => `${chainId}:${from.toLowerCase()}`;
+
+export function resetUnansweredEvmSendsForTests(): void {
+  unansweredSends.clear();
+}
+
+export type EvmSendFate = 'sent' | 'not-sent' | 'unknown';
+
+/**
+ * What became of the account's unanswered send (of `txid`, when one is named), or null when it has none.
+ *
+ * The node is handed the SAME signed bytes again, which cannot pay twice (one transaction, one hash),
+ * and asked for that hash, all in one request so that one node answers it all:
+ *   sent      it took the bytes, holds them already, or has mined them;
+ *   not sent  it refused them and has no trace of that hash;
+ *   unknown   it did not answer.
+ * A fate that is known is final here: the bytes are dropped and the nonce is counted or freed. After
+ * "not sent" the next transaction takes that same nonce, so even a node that answered wrongly cannot
+ * make the two of them both count.
+ */
+export async function settleUnansweredEvmSend(provider: EvmWalletDataProvider, from: string, txid?: string): Promise<EvmSendFate | null> {
+  const key = accountOn(provider.rpc.chain.chainId, from);
+  const held = unansweredSends.get(key);
+  if (!held || (txid !== undefined && held.txid.toLowerCase() !== txid.toLowerCase())) return null;
+  let fate: EvmSendFate = 'unknown';
+  try {
+    const [handed, receipt, known] = await provider.rpc.batch([
+      { method: 'eth_sendRawTransaction', params: [held.rawHex] },
+      { method: 'eth_getTransactionReceipt', params: [held.txid] },
+      { method: 'eth_getTransactionByHash', params: [held.txid] },
+    ]);
+    if (handed.ok || (receipt.ok && receipt.result) || (known.ok && known.result) || (!handed.ok && /already known/i.test(handed.error.message))) {
+      fate = 'sent';
+    } else if (receipt.ok && known.ok) {
+      fate = 'not-sent';
+    }
+  } catch {
+    // No answer: not known yet.
+  }
+  if (fate === 'unknown') return fate;
+  if (unansweredSends.get(key) === held) unansweredSends.delete(key);
+  if (fate === 'sent') held.reservation.sent();
+  else held.reservation.release();
+  return fate;
+}
+
+/** The same transaction but for its nonce: signed with the same nonce it is the same bytes. */
+function sameTransaction(evm: EvmMods, a: Omit<EvmTxRequest, 'nonce'>, b: Omit<EvmTxRequest, 'nonce'>): boolean {
+  const fee = (f: EvmTxRequest['fee']) => JSON.stringify(f, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
+  return (
+    a.chainId === b.chainId &&
+    a.to.toLowerCase() === b.to.toLowerCase() &&
+    a.value === b.value &&
+    a.gasLimit === b.gasLimit &&
+    evm.toHexData(a.data) === evm.toHexData(b.data) &&
+    fee(a.fee) === fee(b.fee)
+  );
 }
 
 /**
@@ -350,6 +428,28 @@ export async function broadcastEvmPlan(args: {
   if (!allowBroadcast) {
     throw new EvmSendError('gated', 'Broadcast is disabled. Live sending must be explicitly armed (mainnet safety gate).');
   }
+  // An earlier send of this account that no node has answered for: its fate first, and nothing is
+  // signed until it is known (see settleUnansweredEvmSend).
+  const earlier = unansweredSends.get(accountOn(plan.chainId, plan.from));
+  if (earlier) {
+    const chainName = provider.chain.displayName;
+    const same = sameTransaction(evm, earlier.unsigned, plan.unsigned);
+    const fate = await settleUnansweredEvmSend(provider, plan.from, earlier.txid);
+    if (fate === 'unknown') {
+      if (same) throw new EvmUnansweredSendError(chainName, earlier.txid);
+      throw new EvmSendError(
+        'gated',
+        `It is not known yet whether your last transaction on ${chainName} was sent. Nothing else can be sent from this account until it is. Try again in a moment.`,
+      );
+    }
+    if (fate === 'sent') {
+      // This press IS that transaction: it went, once.
+      if (same) return { txid: earlier.txid, nonce: earlier.nonce, rawHex: earlier.rawHex };
+      // Told first: the person may be sending this one because they took the other for lost.
+      throw new EvmSendError('gated', `Your last transaction on ${chainName} was sent. Check Activity before you send another.`);
+    }
+    // Not sent, or settled by someone else meanwhile: this one goes as any other.
+  }
   if (plan.shortfall) throw new EvmSendError('insufficient', plan.shortfall);
   // Re-check the caps at the moment of signing, never trust the plan's verdict
   // alone: the plan is data that crossed the UI.
@@ -363,6 +463,7 @@ export async function broadcastEvmPlan(args: {
     throw err;
   });
   let accepted = false;
+  let unanswered = false;
   try {
     const request: EvmTxRequest = { ...plan.unsigned, nonce: reservation.nonce };
     evm.validateEvmTxRequest(request);
@@ -385,7 +486,17 @@ export async function broadcastEvmPlan(args: {
       if (err instanceof evm.EvmRpcError) {
         throw new EvmSendError('broadcast-failed', `${provider.chain.displayName} rejected the transaction: ${err.message}`);
       }
-      if (err instanceof evm.EvmRpcUnavailableError) throw new EvmUnansweredSendError(provider.chain.displayName, signed.hash);
+      if (err instanceof evm.EvmRpcUnavailableError) {
+        unansweredSends.set(accountOn(plan.chainId, plan.from), {
+          txid: signed.hash,
+          rawHex: signed.rawHex,
+          nonce: reservation.nonce,
+          unsigned: plan.unsigned,
+          reservation,
+        });
+        unanswered = true; // its nonce is not freed: it is that transaction's until its fate is known
+        throw new EvmUnansweredSendError(provider.chain.displayName, signed.hash);
+      }
       throw err;
     }
     if (typeof txid !== 'string' || txid.toLowerCase() !== signed.hash.toLowerCase()) {
@@ -398,6 +509,6 @@ export async function broadcastEvmPlan(args: {
     reservation.sent();
     return { txid, nonce: reservation.nonce, rawHex: signed.rawHex };
   } finally {
-    if (!accepted) reservation.release();
+    if (!accepted && !unanswered) reservation.release();
   }
 }

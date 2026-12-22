@@ -117,5 +117,9 @@ describe('SwapStatusBar', () => {
     show({ ...STATUS, unsure: true, state: 'late' });
     expect(bar().textContent).toContain('Swap may not have gone out');
     expect(bar().textContent).toContain('Check your balances and Activity before you swap again.');
+    cleanup();
+    show({ ...STATUS, unsure: true, state: 'failed' });
+    expect(bar().textContent).toContain('Swap was not sent');
+    expect(bar().textContent).toContain('Nothing was swapped and no fee was paid.');
   });
 });

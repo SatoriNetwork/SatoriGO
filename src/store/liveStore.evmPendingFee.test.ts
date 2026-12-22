@@ -20,6 +20,8 @@ vi.mock('../services/chain/engine', async (importOriginal) => {
 });
 
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
+import { resetUnansweredEvmSendsForTests } from './evmSend';
+import { lossyNode, type LossyNode } from '../test/lossyNode';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetEvmIndexersForTests } from './evmHistory';
 
@@ -114,6 +116,7 @@ function fakeNode() {
 }
 
 type LiveStoreModule = typeof import('./liveStore');
+let node: LossyNode;
 let mod: LiveStoreModule;
 const state = () => mod.useLiveStore.getState();
 
@@ -126,7 +129,9 @@ beforeEach(async () => {
   setStorageForTests(new MemoryStorageAdapter());
   resetEvmProvidersForTests();
   resetEvmIndexersForTests();
-  vi.stubGlobal('fetch', fakeNode().fetchImpl);
+  node = lossyNode(fakeNode().fetchImpl);
+  resetUnansweredEvmSendsForTests();
+  vi.stubGlobal('fetch', node.fetch);
   await state().resetLiveWallet();
   await state().init();
   for (let i = 0; i < 50 && state().evm.chains.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
@@ -217,5 +222,35 @@ describe('the pending row a just-broadcast EVM transaction shows', () => {
     expect(claimRow!.staking).toEqual({ kind: 'claim', validator: VALOPER });
     expect(claimRow!.staking!.amountBase).toBeUndefined();
     expect(claimRow!.feeEvr).toBe(Number(claim!.quote.estimatedTotal) / 1e18);
+  });
+});
+
+describe('a send whose answer was lost, pressed again', () => {
+  const NOT_KNOWN = /did not answer, so it is not known yet whether this was sent\. Press again to check\. It cannot be sent twice\./;
+
+  it('a plain send is one transaction, and shows as sent', async () => {
+    await importOn('evm:base');
+    expect(await state().quoteEvmSend({ to: TO, amountText: '0.5', assetId: 'ETH' })).not.toBe(null);
+    state().arm(true);
+    node.lost = true;
+    await expect(state().confirmEvmSend()).rejects.toThrow(NOT_KNOWN);
+    node.lost = false;
+    state().arm(true);
+    const { txid } = await state().confirmEvmSend();
+    expect(node.taken).toHaveLength(1);
+    expect(rowFor(txid)?.status).toBe('pending');
+  });
+
+  it('a stake is one transaction, and shows as sent', async () => {
+    await importOn('evm:epix');
+    expect(await state().planEvmStake({ action: 'delegate', valoper: VALOPER, amountText: '10' })).not.toBe(null);
+    state().arm(true);
+    node.lost = true;
+    await expect(state().confirmEvmStake()).rejects.toThrow(NOT_KNOWN);
+    node.lost = false;
+    state().arm(true);
+    const { txid } = await state().confirmEvmStake();
+    expect(node.taken).toHaveLength(1);
+    expect(rowFor(txid)?.staking).toMatchObject({ kind: 'stake' });
   });
 });

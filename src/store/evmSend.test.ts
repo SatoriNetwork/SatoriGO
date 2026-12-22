@@ -18,7 +18,8 @@ vi.mock('../services/chain/engine', async (importOriginal) => {
   };
 });
 
-import { broadcastEvmPlan, buildEvmSendPlan, satoriLockText, withEvmFeeLevel, resolveEvmSendAsset } from './evmSend';
+import { broadcastEvmPlan, buildEvmSendPlan, resetUnansweredEvmSendsForTests, satoriLockText, withEvmFeeLevel, resolveEvmSendAsset } from './evmSend';
+import { lossyNode } from '../test/lossyNode';
 import { EvmWalletDataProvider, createEvmRpcClient, evmChainByKey, signTx, decodeSignedTx, EvmNonceTracker, encodeTransfer, toHexData } from '../services/chain/evm';
 import type { EvmChainInfo } from './evmChains';
 import type { LiveAssetBalance } from '../services/chain/electrumProvider';
@@ -59,7 +60,7 @@ interface Req { id: number; method: string; params: unknown[] }
 
 /** A scripted Base node: chain id, fee market, gas estimate, L1 oracle, nonce
  *  and broadcast, all by METHOD; every request is recorded. */
-function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sendRejects?: boolean; gasPriceWei?: bigint; satoriLockRound?: bigint; offline?: () => boolean; answerLost?: boolean } = {}) {
+function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sendRejects?: boolean; gasPriceWei?: bigint; satoriLockRound?: bigint } = {}) {
   const seen: Req[] = [];
   const baseFee = '0x4c4b40'; // 5,000,000 wei
   const answer = (req: Req): Record<string, unknown> => {
@@ -86,6 +87,8 @@ function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sen
       }
       case 'eth_getTransactionCount':
         return ok('0x' + (opts.pending ? opts.pending() : 7n).toString(16));
+      case 'eth_getTransactionReceipt':
+        return ok(null);
       case 'eth_sendRawTransaction': {
         if (opts.sendRejects) return err('nonce too low', -32000);
         const raw = hexToBytes((req.params[0] as string).slice(2));
@@ -97,20 +100,19 @@ function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sen
   };
   const fetchImpl = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const body = JSON.parse(String(init?.body)) as Req | Req[];
-    if (opts.offline?.()) throw new TypeError('Failed to fetch');
     const out = Array.isArray(body) ? body.map(answer) : answer(body);
-    // The node took the transaction; the connection died before it could say so.
-    if (opts.answerLost && !Array.isArray(body) && body.method === 'eth_sendRawTransaction') throw new TypeError('Failed to fetch');
     return new Response(JSON.stringify(out), { status: 200 });
   };
-  const provider = new EvmWalletDataProvider(createEvmRpcClient(evmChainByKey('base')!, { fetchImpl }));
-  return { provider, seen };
+  const node = lossyNode(fetchImpl);
+  const provider = new EvmWalletDataProvider(createEvmRpcClient(evmChainByKey('base')!, { fetchImpl: node.fetch }));
+  return { provider, seen, node };
 }
 
 const sign = (request: Parameters<typeof signTx>[0]) => signTx(request, FROM_KEY);
 
 beforeEach(() => {
   hoisted.evmEnabled = true;
+  resetUnansweredEvmSendsForTests();
 });
 
 describe('buildEvmSendPlan', () => {
@@ -298,31 +300,123 @@ describe('broadcastEvmPlan', () => {
     expect(next.nonce).toBe(7n);
   });
 
-  it('10a. no network before the send: says nothing was sent', async () => {
-    let offline = false;
-    const { provider, seen } = fakeBase({ offline: () => offline });
+  it('10a. no network before the send: says nothing was sent, and nothing is held', async () => {
+    const { provider, seen, node } = fakeBase();
     const plan = await planFor(provider);
-    offline = true;
-    await expect(broadcastEvmPlan({ provider, plan, nonces: new EvmNonceTracker(), sign, allowBroadcast: true })).rejects.toMatchObject({
+    const nonces = new EvmNonceTracker();
+    node.offline = true;
+    await expect(broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true })).rejects.toMatchObject({
       code: 'broadcast-failed',
       message: 'Base is unreachable right now. Nothing was sent.',
     });
     expect(seen.some((r) => r.method === 'eth_sendRawTransaction')).toBe(false);
+    node.offline = false;
+    expect((await broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true })).nonce).toBe(7n);
   });
 
-  it('10b. the answer to the send is lost: it may have gone out, so it is never called not sent, and carries its hash', async () => {
-    const { provider, seen } = fakeBase({ answerLost: true });
-    const plan = await planFor(provider);
-    const nonces = new EvmNonceTracker();
-    const failure = await broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true }).catch((e: unknown) => e);
-    const raw = seen.find((r) => r.method === 'eth_sendRawTransaction')!.params[0] as string;
-    expect(failure).toMatchObject({
-      code: 'maybe-sent',
-      txid: decodeSignedTx(raw).hash,
-      message: 'Base did not answer, so this may have been sent. Check your balance and Activity before you try again.',
+  describe('a send whose answer was lost', () => {
+    const NOT_KNOWN = 'Base did not answer, so it is not known yet whether this was sent. Press again to check. It cannot be sent twice.';
+    const HELD = 'It is not known yet whether your last transaction on Base was sent. Nothing else can be sent from this account until it is. Try again in a moment.';
+    const WAS_SENT = 'Your last transaction on Base was sent. Check Activity before you send another.';
+    const signing = () => vi.fn(sign);
+    const other = (plan: Awaited<ReturnType<typeof planFor>>) => ({ ...plan, unsigned: { ...plan.unsigned, value: plan.unsigned.value + 1n } });
+
+    it('10b. is not called unsent: not known yet, with its hash', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      node.lost = true;
+      const failure = await broadcastEvmPlan({ provider, plan, nonces: new EvmNonceTracker(), sign, allowBroadcast: true }).catch((e: unknown) => e);
+      expect(failure).toMatchObject({ code: 'maybe-sent', txid: decodeSignedTx(node.taken[0]).hash, message: NOT_KNOWN });
     });
-    // The node's own count says whether the nonce was used; nothing is held here.
-    expect(nonces.outstanding(8453, FROM)).toEqual([]);
+
+    it('10c. pressed again with no network still: refused, and nothing more is signed', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      node.lost = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      node.offline = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      await expect(broadcastEvmPlan({ provider, plan: other(plan), nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(HELD);
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(node.taken).toHaveLength(1);
+    });
+
+    it('10d. pressed again once the node answers: it is the one transaction, and the next send takes the next nonce', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      node.lost = true;
+      const failure = (await broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true }).catch((e: unknown) => e)) as { txid: string };
+      node.lost = false;
+      const again = await broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true });
+      expect(again).toMatchObject({ txid: failure.txid, nonce: 7n, rawHex: node.taken[0] });
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(node.taken).toHaveLength(1);
+      // Its fate is known now: another send goes, after it.
+      expect((await broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).nonce).toBe(8n);
+      expect(node.taken).toHaveLength(2);
+    });
+
+    it('10e. the bytes never reached the node: pressed again, the same bytes go, once', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      node.lost = 'before';
+      const failure = (await broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true }).catch((e: unknown) => e)) as { txid: string; message: string };
+      expect(failure.message).toBe(NOT_KNOWN);
+      expect(node.taken).toHaveLength(0);
+      node.lost = false;
+      const again = await broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true });
+      expect(again).toMatchObject({ txid: failure.txid, nonce: 7n });
+      expect(node.taken).toEqual([again.rawHex]);
+      expect(signed).toHaveBeenCalledTimes(1);
+    });
+
+    it('10f. another transaction is told the first was sent, once, before anything of its own is signed', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      const signed = signing();
+      node.lost = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      await expect(broadcastEvmPlan({ provider, plan: other(plan), nonces, sign: signed, allowBroadcast: true })).rejects.toThrow(WAS_SENT);
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(node.taken).toHaveLength(1);
+      // Told, the person may send the other one: it goes after the first.
+      expect((await broadcastEvmPlan({ provider, plan: other(plan), nonces, sign: signed, allowBroadcast: true })).nonce).toBe(8n);
+    });
+
+    it('10g. bytes the node refuses and has no trace of were not sent: the press sends anew, on the same nonce', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      node.lost = 'before';
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      node.refuseNext = 'max fee per gas less than block base fee';
+      const fresh = await broadcastEvmPlan({ provider, plan: other(plan), nonces, sign, allowBroadcast: true });
+      // The same nonce: whatever a node may have said, only one of the two could ever be mined.
+      expect(fresh.nonce).toBe(7n);
+      expect(node.taken).toEqual([fresh.rawHex]);
+    });
+
+    it('10h. holds up only its own account', async () => {
+      const { provider, node } = fakeBase();
+      const plan = await planFor(provider);
+      const nonces = new EvmNonceTracker();
+      node.lost = true;
+      await expect(broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
+      node.lost = false;
+      const elsewhere = await broadcastEvmPlan({ provider, plan: { ...other(plan), from: TO }, nonces, sign, allowBroadcast: true });
+      expect(elsewhere.txid).not.toBe(decodeSignedTx(node.taken[0]).hash);
+      expect(node.taken).toHaveLength(2);
+    });
   });
 
   it('11. a shortfall plan is refused before any node call; a poisoned fee is refused by the caps at signing time', async () => {

@@ -343,17 +343,14 @@ describe('LiveSwap', () => {
     expect((screen.getByTestId('live-swap-review-btn') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('approval with no answer: does not claim it was sent, and says not to approve again', async () => {
-    spies.confirmSwap.mockImplementation(async () => {
-      storeMod.useLiveStore.setState({ swap: { ...state().swap, plan: null } });
-      return { txid: '0xdef', explorerUrl: 'x', chainKey: 'base', kind: 'approve', unsure: true };
-    });
+  it('an approval the node did not answer stays under review with the reason, to be pressed again', async () => {
+    const words = 'Base did not answer, so it is not known yet whether this was sent. Press again to check. It cannot be sent twice.';
+    spies.confirmSwap.mockRejectedValueOnce(new Error(words));
     setup({ quote: { ...QUOTE, needsApproval: true }, plan: APPROVE_PLAN });
     fireEvent.click(screen.getByTestId('live-swap-confirm'));
-    await waitFor(() => expect(screen.getByTestId('live-swap-waiting-approval')).toBeTruthy());
-    expect(screen.getByTestId('live-swap-waiting-approval').textContent).toBe(
-      'Base did not answer, so the approval may not have gone out. Waiting to see if it arrives. Do not approve again yet.',
-    );
+    await waitFor(() => expect(screen.getByTestId('live-swap-confirm-error').textContent).toBe(words));
+    expect((screen.getByTestId('live-swap-confirm') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId('live-swap-waiting-approval')).toBeNull();
   });
 
   it('a token list out of reach is said in words', async () => {
