@@ -1,6 +1,6 @@
 // runCheck against stand-in servers: real raw transactions, the answers the
 // readers ask for, and nothing from the network.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { buildTransferAssetScript } from '../chain/assetScript';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
@@ -357,6 +357,45 @@ describe('runCheck: a wallet with many addresses', () => {
     expect((await run()).titles).toEqual(['Received 0.00000003 EVR']);
     s.fails.clear();
     expect((await run()).titles).toEqual(['Received 0.00000005 EVR']);
+  });
+});
+
+describe('runCheck: a run has an end', () => {
+  afterEach(() => vi.useRealTimers());
+  const wallet = (n: number, chain = 'mainnet') => account({ key: `w${n}:${chain}`, walletId: `w${n}`, chain, addresses: [addressOf(n)] });
+
+  it('ends in time for the phone, and the next run begins with what this one did not reach', async () => {
+    vi.useFakeTimers();
+    const s = new Server();
+    s.historyMs = 80_000;
+    const run = phone(watchOf([1, 2, 3, 4].map((n) => wallet(n))), servers(() => s.client()));
+    const reported: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const start = Date.now();
+      let took = Infinity;
+      const going = run().then((r) => ((took = Date.now() - start), r));
+      await vi.runAllTimersAsync();
+      reported.push((await going).reported.map((key) => key[1]).join(''));
+      expect(took).toBeLessThanOrEqual(270_000);
+    }
+    expect(reported).toEqual(['123', '412', '341']);
+  });
+
+  it('a server that never answers is waited for once, not once for each of its accounts', async () => {
+    const good = new Server();
+    let connects = 0;
+    const never = { connect: () => (connects++, new Promise(() => {})), close: () => {} } as unknown as ElectrumClient;
+    const silent = [1, 2, 3, 4].map((n) => wallet(n, 'ravencoin-mainnet'));
+    const run = phone(watchOf([...silent, account()]), servers((a) => (a.chain === 'mainnet' ? good.client() : never)));
+    expect((await run({ accountMs: 200 })).reported).toEqual(['w1:mainnet']);
+    expect(connects).toBe(1);
+  });
+
+  it('an account that fails after its server answered does not stop the others of its chain', async () => {
+    const s = new Server();
+    s.fails.set(addressToElectrumScripthash(addressOf(1)), 'Electrum error: server busy - request timed out');
+    const run = phone(watchOf([wallet(1), wallet(2)]), servers(() => s.client()));
+    expect((await run()).reported).toEqual(['w2:mainnet']);
   });
 });
 

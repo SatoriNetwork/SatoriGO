@@ -68,8 +68,7 @@ export async function readElectrum(
 ): Promise<Read> {
   const net = networkFor(account.chain as ChainId);
   const provider = new ElectrumWalletDataProvider(client, { network: net });
-  await client.connect();
-  const header = await client.request<{ height?: number }>(ELECTRUM_METHODS.headersSubscribe);
+  const header = await ctx.first(client.connect().then(() => client.request<{ height?: number }>(ELECTRUM_METHODS.headersSubscribe)));
   const tip = header?.height;
   if (!Number.isSafeInteger(tip) || (tip as number) <= 0) throw new Error('the server gave no height');
 

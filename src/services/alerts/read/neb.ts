@@ -22,7 +22,7 @@ function readTx(entry: NebHistoryEntry, address: string, pending: boolean): Read
 export async function readNeb(account: WatchAccount, state: AccountState | undefined, rpc: NebRpc, ctx: ReadContext): Promise<Read> {
   const address = account.addresses[0];
   const lock = bytesToHex(decodeNebAddress(address).lockData);
-  let page = await rpc.history(lock, { limit: 100 });
+  let page = await ctx.first(rpc.history(lock, { limit: 100 }));
   const tip = page.tip.height;
   if (!(tip > 0)) throw new Error('the server gave no height');
   const txs = [...page.pending.map((e) => readTx(e, address, true)), ...page.entries.map((e) => readTx(e, address, false))];

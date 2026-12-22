@@ -1,7 +1,8 @@
 // One run of the check: every account of the watch list is read, what is new is
 // worked out, and each account is reported as soon as it is read. Chains are read
 // side by side, so that one that is down or slow holds up no other. An account
-// that could not be read is not reported: its state stays as it was.
+// that could not be read is not reported: its state stays as it was. A run has an
+// end: what it did not reach is where the next one begins.
 //
 // A multisig payment waiting for a signature and a channel payment that came in
 // are each one more kind of account here, with its own reader and words.
@@ -27,10 +28,13 @@ import { advance, type AccountState } from './rule';
 import type { Watch, WatchAccount } from './watch';
 import { alertsFor, type Alert } from './words';
 
-/** What was already told or seen, one entry per account key. */
-export type CheckState = Record<string, AccountState>;
+/** An account's state as it is kept: with when it was last read. */
+export type Kept = AccountState & { at?: number };
 
-export type Report = (accountKey: string, alerts: Alert[], accountState: AccountState) => Promise<void>;
+/** What was already told or seen, one entry per account key. */
+export type CheckState = Record<string, Kept>;
+
+export type Report = (accountKey: string, alerts: Alert[], accountState: Kept) => Promise<void>;
 
 /** The servers, as the open app reaches them. */
 export interface Servers {
@@ -85,7 +89,7 @@ async function read(account: WatchAccount, state: AccountState | undefined, serv
     case 'tao':
       return readTao(account, servers.tao(), ctx);
     case 'evm':
-      return readEvm(account, state, await servers.evm(account.chain));
+      return readEvm(account, state, await servers.evm(account.chain), ctx);
   }
 }
 
@@ -93,42 +97,63 @@ async function read(account: WatchAccount, state: AccountState | undefined, serv
 const ACCOUNT_MS = 90_000;
 /** Of that, what is kept to finish after the last detail asked for. */
 const WIND_UP_MS = 25_000;
+/** How long a whole run may take. The shell closes the page five minutes after
+ *  it began, and the page has to open first. */
+const RUN_MS = 270_000;
 
 export async function runCheck(
   watch: Watch,
   state: CheckState,
   report: Report,
-  opts: { servers?: Servers; accountMs?: number } = {},
+  opts: { servers?: Servers; accountMs?: number; runMs?: number } = {},
 ): Promise<void> {
   const servers = opts.servers ?? liveServers;
-  const budget = opts.accountMs ?? ACCOUNT_MS;
+  const end = Date.now() + (opts.runMs ?? RUN_MS);
 
-  const check = async (account: WatchAccount) => {
+  /** Reads one account and reports it. False when its server gave no first answer. */
+  const check = async (account: WatchAccount, budget: number): Promise<boolean> => {
     const before = state[account.key];
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let answered = false;
+    const first = async <T>(asked: Promise<T>) => {
+      const answer = await asked;
+      answered = true;
+      return answer;
+    };
     try {
       const answer = await Promise.race([
-        read(account, before, servers, { deadline: Date.now() + budget - Math.min(WIND_UP_MS, budget / 3), signal: stop.signal }),
+        read(account, before, servers, { deadline: Date.now() + budget - Math.min(WIND_UP_MS, budget / 3), signal: stop.signal, first }),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('too slow')), budget);
         }),
       ]);
       const next = advance(before, answer.reading);
-      await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), next.state);
+      await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), { ...next.state, at: Date.now() });
     } catch {
       // Not reported: its state stays, and the next run reads it again.
     } finally {
       clearTimeout(timer);
       stop.abort();
     }
+    return answered;
   };
 
+  // The account read longest ago first, one never read before all: where a run
+  // ends before a chain's last account, the next run begins with it.
+  const age = (a: WatchAccount) => (state[a.key] ? (state[a.key].at ?? 0) : -1);
   const chains = new Map<string, WatchAccount[]>();
-  for (const a of watch.accounts) chains.set(`${a.kind}:${a.chain}`, [...(chains.get(`${a.kind}:${a.chain}`) ?? []), a]);
+  for (const a of [...watch.accounts].sort((a, b) => age(a) - age(b))) {
+    chains.set(`${a.kind}:${a.chain}`, [...(chains.get(`${a.kind}:${a.chain}`) ?? []), a]);
+  }
   await Promise.all(
     [...chains.values()].map(async (accounts) => {
-      for (const account of accounts) await check(account);
+      for (const account of accounts) {
+        const left = end - Date.now();
+        if (left <= 0) return;
+        // A server that gave one account no answer is not waited for again this run.
+        if (!(await check(account, Math.min(opts.accountMs ?? ACCOUNT_MS, left)))) return;
+      }
     }),
   );
 }

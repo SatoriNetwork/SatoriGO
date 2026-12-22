@@ -9,7 +9,7 @@ import type { EtherscanIndexer } from '../../chain/evm/indexer/etherscan';
 import { fromQuantity, type EvmRpcClient } from '../../chain/evm/rpc';
 import { needsHistory, type AccountState, type Balance, type BalancesReading, type Incoming } from '../rule';
 import type { WatchAccount, WatchToken } from '../watch';
-import type { Read } from './types';
+import type { Read, ReadContext } from './types';
 
 export interface EvmSource {
   chain: { displayName: string; nativeTicker: string; nativeDecimals: number; defaultTokens?: readonly Partial<WatchToken>[] };
@@ -22,7 +22,7 @@ const PATIENCE = 3;
 /** Blocks under the last look the history is asked from. */
 const HISTORY_BACK = 2000;
 
-export async function readEvm(account: WatchAccount, state: AccountState | undefined, source: EvmSource): Promise<Read> {
+export async function readEvm(account: WatchAccount, state: AccountState | undefined, source: EvmSource, ctx: ReadContext): Promise<Read> {
   const { chain, rpc, indexer } = source;
   const me = account.addresses[0].toLowerCase();
   const tokens = new Map<string, WatchToken>();
@@ -32,11 +32,13 @@ export async function readEvm(account: WatchAccount, state: AccountState | undef
     if (/^0x[0-9a-fA-F]{40}$/.test(t.address)) tokens.set(t.address.toLowerCase(), t);
   }
   const list = [...tokens.values()];
-  const answers = await rpc.batch([
-    { method: 'eth_blockNumber' },
-    { method: 'eth_getBalance', params: [account.addresses[0], 'latest'] },
-    ...list.map((t) => ({ method: 'eth_call', params: [{ to: t.address, data: encodeBalanceOf(account.addresses[0]) }, 'latest'] })),
-  ]);
+  const answers = await ctx.first(
+    rpc.batch([
+      { method: 'eth_blockNumber' },
+      { method: 'eth_getBalance', params: [account.addresses[0], 'latest'] },
+      ...list.map((t) => ({ method: 'eth_call', params: [{ to: t.address, data: encodeBalanceOf(account.addresses[0]) }, 'latest'] })),
+    ]),
+  );
   const [head, native] = answers;
   if (!head?.ok || !native?.ok) throw new Error('the node did not answer');
   const block = Number(fromQuantity(head.result));

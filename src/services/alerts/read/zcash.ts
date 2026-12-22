@@ -17,7 +17,7 @@ const displayTxid = (internal: Uint8Array) => bytesToHex(Uint8Array.from(interna
 
 export async function readZcash(account: WatchAccount, state: AccountState | undefined, rpc: ZcashRpc, ctx: ReadContext): Promise<Read> {
   const paced = pacedZcashRpc(rpc);
-  const tip = (await rpc.info(ctx.signal)).height;
+  const tip = (await ctx.first(rpc.info(ctx.signal))).height;
   if (!(tip > ZCASH_HISTORY_FLOOR)) throw new Error('the server gave no height');
   const mine = new Set(account.addresses.map((a) => bytesToHex(decodeZcashAddress(a).script)));
   const last = state?.kind === 'payments' ? Math.min(state.tip, tip) : tip;
