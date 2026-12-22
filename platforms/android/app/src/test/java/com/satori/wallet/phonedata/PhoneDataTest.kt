@@ -12,7 +12,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import javax.crypto.KeyGenerator
 
-private val able = Abilities(locationService = true, preciseLocation = true, locationOn = true)
+private val able = Abilities(locationService = true, preciseLocation = true, locationOn = true, allTheTime = true)
 
 class PhoneDataTest {
     @get:Rule
@@ -161,7 +161,7 @@ class PhoneDataTest {
         assertNull(data.status(able).problem)
         assertEquals(PhoneData.LOCATION_OFF, data.status(able.copy(locationOn = false)).problem)
         assertEquals(PhoneData.NO_PERMISSION, data.status(able.copy(preciseLocation = false, locationOn = false)).problem)
-        val none = data.status(Abilities(false, false, false))
+        val none = data.status(Abilities(false, false, false, false))
         assertEquals(PhoneData.NO_LOCATION_SERVICE, none.problem)
         assertFalse(none.locationService)
         data.started(false)
@@ -169,6 +169,43 @@ class PhoneDataTest {
         data.started(true)
         assertNull(data.status(able).problem)
         data.on = false
-        assertNull("off is not wrong", data.status(Abilities(true, false, false)).problem)
+        assertNull("off is not wrong", data.status(Abilities(true, false, false, false)).problem)
+    }
+
+    @Test
+    fun withoutPreciseLocationNothingRunsWhoeverAsks() {
+        // Android starts the service again after killing it for the permission taken back, and it
+        // would be given an approximate location while the screen says nothing is sent.
+        val data = paired()
+        val approximate = able.copy(preciseLocation = false)
+        assertFalse(data.mayRun(approximate, outOfSight = true))
+        assertFalse(data.mayRun(approximate, outOfSight = false))
+        assertEquals(PhoneData.NO_PERMISSION, data.status(approximate).problem)
+        assertTrue("the switch stays as the person set it", data.on)
+        // Given back, the next ask runs it.
+        assertTrue(data.mayRun(able, outOfSight = false))
+    }
+
+    @Test
+    fun itRunsOnlySwitchedOnPairedAndWithGooglesLocationService() {
+        val data = phone()
+        data.on = true
+        assertFalse("not paired", data.mayRun(able, outOfSight = false))
+        data.pair(pairingText())
+        assertTrue(data.mayRun(able, outOfSight = false))
+        assertFalse(data.mayRun(able.copy(locationService = false), outOfSight = false))
+        assertTrue("location off: it waits for it to come back", data.mayRun(able.copy(locationOn = false), outOfSight = false))
+        data.on = false
+        assertFalse(data.mayRun(able, outOfSight = false))
+    }
+
+    @Test
+    fun outOfSightItNeedsLocationAllTheTime() {
+        val data = paired()
+        val whileInUse = able.copy(allTheTime = false)
+        assertTrue("on screen it may", data.mayRun(whileInUse, outOfSight = false))
+        assertNull(data.status(whileInUse).problem)
+        assertFalse(data.mayRun(whileInUse, outOfSight = true))
+        assertEquals(PhoneData.NOT_STARTED_PROBLEM, data.status(whileInUse).problem)
     }
 }

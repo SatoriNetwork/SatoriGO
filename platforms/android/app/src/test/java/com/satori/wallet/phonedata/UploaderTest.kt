@@ -12,7 +12,7 @@ import java.io.IOException
 import java.util.Base64
 import javax.crypto.KeyGenerator
 
-private val able = Abilities(locationService = true, preciseLocation = true, locationOn = true)
+private val able = Abilities(locationService = true, preciseLocation = true, locationOn = true, allTheTime = true)
 
 class UploaderTest {
     @get:Rule

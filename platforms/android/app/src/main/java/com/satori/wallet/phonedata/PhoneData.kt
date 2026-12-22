@@ -11,6 +11,8 @@ data class Abilities(
     val locationService: Boolean,
     val preciseLocation: Boolean,
     val locationOn: Boolean,
+    /** Location "all the time". */
+    val allTheTime: Boolean,
 )
 
 /** What the app says about the phone data. [problem] is null when nothing is wrong. */
@@ -146,6 +148,22 @@ class PhoneData(folder: File, private val crypto: VaultCrypto, private val model
 
     /** The neuron's code was refused: it must be scanned again. */
     val refused: Boolean @Synchronized get() = files.has(REFUSED)
+
+    /**
+     * Whether the location may be sent now. Every way into the service asks this: the app's own
+     * start, and Android's, which starts it again after a kill (as for a permission taken back)
+     * and would give it an approximate location where the precise one is gone.
+     *
+     * @param outOfSight the app is not on screen, where Android gives no location without
+     *   "all the time": that is noted, for [status]
+     */
+    @Synchronized
+    fun mayRun(can: Abilities, outOfSight: Boolean): Boolean {
+        if (!on || neuron() == null || !can.locationService || !can.preciseLocation) return false
+        if (!outOfSight || can.allTheTime) return true
+        started(false)
+        return false
+    }
 
     /** Android refused to run the service, or it ran again. */
     @Synchronized

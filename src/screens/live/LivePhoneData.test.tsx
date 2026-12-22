@@ -463,6 +463,13 @@ describe('while on', () => {
     expect(fake.phone.openSettings).toHaveBeenCalled();
   });
 
+  it.each(['prompt', 'denied'] as const)('says when sending starts again without precise location (%s)', async (location) => {
+    await show({ status: { ...RUNNING, problem: 'no-permission' }, perms: { ...ALL, location } });
+    expect(screen.getByTestId('phone-data-problem').textContent).toContain(
+      'Once it is allowed, sending starts again when you open Satori.',
+    );
+  });
+
   it('tries again when Android would not run it', async () => {
     const fake = await show({ status: { ...RUNNING, problem: 'not-started' }, perms: ALL });
     await tap('Try again');

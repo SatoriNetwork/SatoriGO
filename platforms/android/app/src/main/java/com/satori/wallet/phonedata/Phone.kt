@@ -32,10 +32,11 @@ object Phone {
             .isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS,
         preciseLocation = granted(context, Manifest.permission.ACCESS_FINE_LOCATION),
         locationOn = LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java)),
+        allTheTime = allTheTime(context),
     )
 
     /** Location "all the time", which Android 10 and later ask for apart. */
-    fun allTheTime(context: Context) =
+    private fun allTheTime(context: Context) =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
 
     private fun granted(context: Context, permission: String) =

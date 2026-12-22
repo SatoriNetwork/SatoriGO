@@ -113,8 +113,9 @@ class LocationService : Service() {
             data.started(false)
             return end()
         }
-        val neuron = data.neuron()
-        if (!data.on || neuron == null) return end()
+        // Android's own start, after a kill, comes with no intent and finds the app out of sight.
+        if (!data.mayRun(Phone.abilities(this), outOfSight = intent == null)) return end()
+        val neuron = data.neuron() ?: return end()
         if (tracked == null && !track()) {
             data.started(false)
             return end()
@@ -282,18 +283,14 @@ class LocationService : Service() {
         private const val NOTICE_ID = 1
 
         /**
-         * Starts the service when the switch is on and the phone lets it run; what stands in the
-         * way is in [PhoneData.status].
+         * Starts the service when it may run ([PhoneData.mayRun]); what stands in the way is in
+         * [PhoneData.status].
          *
          * @param outOfSight the app is not on screen (a restart of the phone, an update)
          */
         fun start(context: Context, outOfSight: Boolean = false) {
             val data = Phone.data(context)
-            if (!data.on || data.neuron() == null) return
-            val can = Phone.abilities(context)
-            if (!can.locationService || !can.preciseLocation) return
-            // Without "all the time" a service started out of sight is given no location.
-            if (outOfSight && !Phone.allTheTime(context)) return data.started(false)
+            if (!data.mayRun(Phone.abilities(context), outOfSight)) return
             try {
                 ContextCompat.startForegroundService(context, Intent(context, LocationService::class.java))
             } catch (e: Exception) {

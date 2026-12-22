@@ -5,7 +5,8 @@
 //
 // A permission said no to: `denied` means Android will not ask again (the app's Refusals.kt),
 // and only then is the person sent to Android's Settings, with the taps named; otherwise the button
-// asks. Either way, what was stopped goes on by itself once the permission is there. The camera's
+// asks. Either way, what was stopped goes on once the permission is there and the app is on screen,
+// with no further tap. The camera's
 // part is the whole app's (cameraRefusal.tsx). What each refusal leaves working follows from the
 // service's code: without precise location nothing is sent; without "all the time" the service
 // started here goes on after the app is left, and does not start again by itself after a restart or
@@ -29,6 +30,8 @@ const SWITCH = 'Send my location to my neuron';
 const WHERE = 'On your neuron, open Pub/Sub and tap Show my code.';
 /** The taps in the page openSettings opens. */
 const LOCATION_TAPS = 'In settings, tap Permissions, then Location: allow it, with Use precise location on.';
+/** Android tells a stopped service nothing of a permission given: opening the app starts it. */
+const RESUMES = 'Once it is allowed, sending starts again when you open Satori.';
 const UNREADABLE = 'Could not read the phone data on this phone.';
 
 /** `no-location-service` takes the switch's place instead. */
@@ -331,7 +334,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: { phone: NativePho
         <>
           <div className="banner warning" style={{ marginTop: 10 }} data-testid="phone-data-problem">
             {PROBLEMS[problem]}
-            {problem === 'no-permission' && noAsking && ` ${LOCATION_TAPS}`}
+            {problem === 'no-permission' && `${noAsking ? ` ${LOCATION_TAPS}` : ''} ${RESUMES}`}
           </div>
           {problem === 'scan-again' &&
             action(
