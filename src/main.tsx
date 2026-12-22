@@ -2,7 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/fonts.css'; // bundled Inter + Sora (latin + latin-ext only), see the file
 import { App } from './App';
-import { installGatewayFetch, nativeAppEvents, nativeLaunch } from '#platform-native';
+import { installGatewayFetch, nativeLaunch } from '#platform-native';
 import { useLiveStore } from './store/liveStore';
 import { installBackButton, installReturnClosesKeyboard, installSwipeBack } from './services/phoneGestures';
 import { GATEWAY_URL } from './services/gateway';
@@ -50,11 +50,9 @@ if (__NATIVE__ || nativePreview !== null) {
 if (__NATIVE__) {
   installReturnClosesKeyboard(document);
   installSwipeBack(document);
-  // Android only (each does nothing on iOS): Back, the app coming back on screen (iOS says
-  // so itself, from Swift), and the way to the gateway, which Android's origin cannot take
-  // as a browser (platform/nativeFetch.ts).
-  installBackButton(document, nativeAppEvents);
-  nativeAppEvents.onResume(() => window.dispatchEvent(new Event('satori-resume')));
+  // Android only (nothing on iOS asks or needs it): Back, and the way to the gateway, which
+  // Android's origin cannot take as a browser (platform/nativeFetch.ts).
+  installBackButton(document, window);
   installGatewayFetch(GATEWAY_URL);
 }
 

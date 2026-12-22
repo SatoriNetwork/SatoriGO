@@ -144,8 +144,8 @@ export function LiveApp() {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') kick();
     };
     const onFocus = () => kick();
-    // The app: iOS says it is active again (CapacitorView.swift), which does
-    // not depend on the web view's own visibility state. Start the network
+    // The app: the phone's own code says it is active again (CapacitorView.swift,
+    // MainActivity.java), which does not depend on the web view's own visibility state. Start the network
     // afresh after the sleep, then read.
     const onResume = () => {
       lastKick = Date.now();
@@ -198,7 +198,7 @@ export function LiveApp() {
     const touch = () => {
       lastActivity = Date.now();
     };
-    // In the app iOS also says when it is active again (satori-resume), which
+    // In the app the phone also says when it is active again (satori-resume), which
     // does not depend on the web view's own visibility state.
     const onResume = () => {
       if (Date.now() - lastActivity >= idleMs) {

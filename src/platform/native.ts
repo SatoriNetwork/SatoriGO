@@ -9,7 +9,6 @@
 // decides nothing. What to store where is storage.ts's job.
 
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
-import { App } from '@capacitor/app';
 import { Preferences } from '@capacitor/preferences';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { appName } from './shell';
@@ -17,7 +16,6 @@ import { gatewayFetch } from './nativeFetch';
 import type {
   BiometricStore,
   BiometryKind,
-  NativeAppEvents,
   NativeClipboard,
   NativeGetJson,
   NativeHaptic,
@@ -99,20 +97,6 @@ export function installGatewayFetch(gatewayUrl: string): void {
     return { status: res.status, headers: res.headers, data: res.data as unknown };
   });
 }
-
-/** Android's Back and the app coming back on screen (@capacitor/app). The iOS app has neither
- *  event here, and its plugin is not in that project, so it is not called there. */
-export const nativeAppEvents: NativeAppEvents = {
-  onBack: (handler) => {
-    if (isAndroid) void App.addListener('backButton', handler);
-  },
-  onResume: (handler) => {
-    if (isAndroid) void App.addListener('resume', handler);
-  },
-  minimize: () => {
-    if (isAndroid) void App.minimizeApp().catch(() => undefined);
-  },
-};
 
 /** The Face ID (iPhone) or fingerprint and face (Android) items: the user's password, readable only after the phone's biometric. */
 export const nativeBiometric: BiometricStore = {

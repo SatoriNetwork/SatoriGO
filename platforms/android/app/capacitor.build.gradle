@@ -8,7 +8,6 @@ android {
 }
 
 dependencies {
-    implementation project(':capacitor-app')
     implementation project(':capacitor-barcode-scanner')
     implementation project(':capacitor-haptics')
     implementation project(':capacitor-keyboard')

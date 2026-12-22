@@ -54,16 +54,6 @@ export interface NativeClipboard {
  *  the scanner. Rejects with `cameraDenied` true when camera access is off. */
 export type NativeScanQr = (instructions?: string) => Promise<string | null>;
 
-/** What the phone says that the page cannot see for itself, on Android: its Back button or gesture, and
- *  the app coming back on screen. On iOS the first does not exist and the second arrives from the
- *  Swift side, so there these do nothing. */
-export interface NativeAppEvents {
-  onBack(handler: () => void): void;
-  onResume(handler: () => void): void;
-  /** Sends the app to the background, as Back does on the last screen of any Android app. */
-  minimize(): void;
-}
-
 /** Magic's keys on this phone, read once (platforms/android/.../MagicKeysPlugin.kt): the Android app is an
  *  update of Magic, so Magic's files and lock key are in its own storage. `values` are Magic's secure-storage
  *  entries by Magic's key names; `unreadable` names the ones that were there and could not be opened.

@@ -1,7 +1,8 @@
 /**
  * The Android shell's own settings that no screen test can see: the app is dark whatever the
- * phone's theme is, so the system bars' icons must always be the light ones; and nothing of the
- * wallet shows while another thing is in front of it.
+ * phone's theme is, so the system bars' icons must always be the light ones; nothing of the wallet
+ * shows while another thing is in front of it; and Back and the return to the app reach the page
+ * straight from the activity, never through a plugin listener, which a page start wipes.
  */
 
 import { readFileSync } from 'node:fs';
@@ -22,7 +23,24 @@ describe('Recents on Android', () => {
   // pause it: all the app is told is that it is no longer the top one.
   it('covers the wallet as soon as the app is no longer the one in front', () => {
     expect(activity).toMatch(/void onTopResumedActivityChanged\(boolean \w+\)/);
-    expect(activity).toMatch(/cover\.setVisibility\(isTop \? View\.GONE : View\.VISIBLE\)/);
+    expect(activity).toMatch(/cover\.setVisibility\(View\.VISIBLE\)/);
+  });
+
+  // The web view's first frame on the way back is the one it drew last: the open wallet, though
+  // the page is about to lock it.
+  it('takes the cover off only once the page has heard of the return and drawn it', () => {
+    expect(activity.match(/cover\.setVisibility\(View\.GONE\)/g)).toHaveLength(3); // at the start, with no web view, and drawn
+    expect(activity).toMatch(
+      /evaluateJavascript\("window\.dispatchEvent\(new Event\('satori-resume'\)\)",[\s\S]*?postVisualStateCallback\([\s\S]*?cover\.setVisibility\(View\.GONE\)/,
+    );
+  });
+});
+
+describe('Back on Android', () => {
+  it('asks the page, and leaves the app on any answer but that it took it', () => {
+    expect(activity).toMatch(/new OnBackPressedCallback\(true\)/);
+    expect(activity).toContain("!window.dispatchEvent(new Event('satori-back',{cancelable:true}))");
+    expect(activity).toMatch(/if \(!"true"\.equals\(\w+\)\) moveTaskToBack\(true\);/);
   });
 });
 

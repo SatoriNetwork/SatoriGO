@@ -67,8 +67,13 @@ listed there). The dev server forgets the wallet on a reload, so change the stat
   (`setRecentsScreenshotEnabled(false)` from Android 13; before it the window is secure,
   `FLAG_SECURE`, while the app is paused). Opened over the app, Recents draws its live window
   without pausing it, so `MainActivity` also lays a plain cover over it whenever it is not the top
-  app (`onTopResumedActivityChanged`, Android 10 up), which a system permission prompt is too.
-  Screenshots of the open wallet are allowed, as on the iPhone.
+  app (`onTopResumedActivityChanged`, Android 10 up; `onPause` before), which a system permission
+  prompt is too. Screenshots of the open wallet are allowed, as on the iPhone.
+- Back and the return to the app reach the page straight from `MainActivity` (`satori-back`,
+  `satori-resume`), not through a plugin listener, which Capacitor wipes at every page start. A Back
+  the page does not take (no Back control on the screen, page still loading) sends the app to the
+  background. On the way back the cover stays until the page has drawn, so a wallet due to lock is
+  not seen first.
 - The launch animation is drawn natively on the iPhone (`LaunchView.swift`) and is not ported: the
   Android 12 splash screen shows the mark still, then the app. `Launch` is not registered here, so
   the web side's calls to it fail quietly.

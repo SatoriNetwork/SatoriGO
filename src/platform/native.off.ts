@@ -10,7 +10,6 @@
 
 import type {
   BiometricStore,
-  NativeAppEvents,
   NativeClipboard,
   NativeGetJson,
   NativeHaptic,
@@ -49,7 +48,6 @@ export const nativeScanQr: NativeScanQr = async () => absent();
 export const nativeHaptic: NativeHaptic = () => absent();
 /** Outside the app there is no launch animation to wait for. */
 export const nativeLaunch: NativeLaunch = { ready: () => undefined, settled: async () => undefined };
-export const nativeAppEvents: NativeAppEvents = { onBack: () => undefined, onResume: () => undefined, minimize: () => undefined };
 /** Magic is an Android app: there are no keys of its to move here. */
 export const nativeMagicKeys: NativeMagicKeys | null = null;
 /** The location is sent by the Android app's own service. */

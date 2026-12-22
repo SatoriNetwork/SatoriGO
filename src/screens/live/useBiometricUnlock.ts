@@ -60,7 +60,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
       if (!k || askedFor.current === slot) return;
       // Ask once the app is really on screen. A web view can still say
       // "hidden" just after the phone wakes, so the app's own resume signal
-      // (CapacitorView.swift) counts too, and a hidden screen waits for one.
+      // (CapacitorView.swift, MainActivity.java) counts too, and a hidden screen waits for one.
       const ask = () => {
         if (!live || askedFor.current === slot) return;
         askedFor.current = slot;

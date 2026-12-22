@@ -6,15 +6,19 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
 import com.getcapacitor.BridgeActivity;
 import com.satori.wallet.phonedata.PhoneDataPlugin;
 
 public class MainActivity extends BridgeActivity {
 
-    // Over the whole app, and shown while it is not the one in front.
+    // Over the whole app, shown while it is not the one in front and, on the way back, until the
+    // page has drawn what coming back changed.
     private View cover;
+    private boolean inFront;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,25 +44,74 @@ public class MainActivity extends BridgeActivity {
         cover.setBackgroundColor(getColor(R.color.satori_canvas));
         cover.setVisibility(View.GONE);
         addContentView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Back (the button, or the swipe in from either edge) is asked of the page each time
+        // (phoneGestures.ts). Any answer but that it pressed a Back of its own, the page still
+        // loading included, sends the app to the background.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView page = page();
+                if (page == null) {
+                    moveTaskToBack(true);
+                    return;
+                }
+                page.evaluateJavascript("!window.dispatchEvent(new Event('satori-back',{cancelable:true}))", took -> {
+                    if (!"true".equals(took)) moveTaskToBack(true);
+                });
+            }
+        });
     }
 
-    // Recents opened over the app (and the other half of a split screen, and a system prompt, as on
-    // the iPhone) does not pause it, so onPause is too late or never: this is what Android 10 and
-    // newer say instead. The fingerprint prompt is no other activity and leaves the wallet as it is.
+    // No page on a phone with no web view to draw it (BridgeActivity then has no bridge).
+    private WebView page() {
+        return getBridge() == null ? null : getBridge().getWebView();
+    }
+
+    private void leave() {
+        inFront = false;
+        cover.setVisibility(View.VISIBLE);
+    }
+
+    // The app is the one in front again: the page is told, as the iPhone's tells its own
+    // (CapacitorView.swift), and the cover comes off only once the page has drawn what that changed.
+    // The web view's first frame is otherwise the one it drew last: an open wallet due to be locked.
+    private void comeBack() {
+        inFront = true;
+        WebView page = page();
+        if (page == null) {
+            cover.setVisibility(View.GONE);
+            return;
+        }
+        page.evaluateJavascript("window.dispatchEvent(new Event('satori-resume'))", told ->
+            page.postVisualStateCallback(0, new WebView.VisualStateCallback() {
+                @Override
+                public void onComplete(long requestId) {
+                    if (inFront) cover.setVisibility(View.GONE);
+                }
+            }));
+    }
+
+    // Android 10 and newer say which app is the one in front. Recents opened over the app (and the
+    // other half of a split screen, and a system prompt, as on the iPhone) does not pause it, so
+    // onPause and onResume are too late or never. The fingerprint prompt is no other activity and
+    // leaves the wallet as it is.
     @Override
     public void onTopResumedActivityChanged(boolean isTop) {
         super.onTopResumedActivityChanged(isTop);
-        cover.setVisibility(isTop ? View.GONE : View.VISIBLE);
+        if (isTop) comeBack();
+        else leave();
     }
 
-    // Before Android 13 the only way to keep the app out of Recents is to mark its window secure while
-    // the app is not in front, so the system has nothing to photograph (it also blanks a screenshot
-    // then). The window is secure only in that time, never while the wallet is in use.
+    // Before Android 10, pausing and resuming are all there is to go by. Before Android 13 the only
+    // way to keep the app out of Recents is to mark its window secure while the app is not in front,
+    // so the system has nothing to photograph (it also blanks a screenshot then). The window is
+    // secure only in that time, never while the wallet is in use.
     @Override
     public void onPause() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) leave();
         super.onPause();
     }
 
@@ -68,5 +121,6 @@ public class MainActivity extends BridgeActivity {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) comeBack();
     }
 }

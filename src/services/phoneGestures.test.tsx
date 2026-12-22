@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
+import { ConfirmModal, Modal } from '../components/Modal';
 import { PasswordField } from '../components/TextField';
 import { findBackButton, installBackButton, installReturnClosesKeyboard } from './phoneGestures';
 
@@ -109,7 +110,8 @@ describe('findBackButton (swipe back)', () => {
   });
 });
 
-describe('installBackButton (Android Back)', () => {
+describe('installBackButton (Android Back, asked for by MainActivity)', () => {
+  beforeAll(() => installBackButton(document, window));
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -118,28 +120,50 @@ describe('installBackButton (Android Back)', () => {
   /** jsdom lays nothing out, so every element would count as hidden. */
   const onScreen = () => vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
 
-  function install() {
-    let press: () => void = () => undefined;
-    const minimize = vi.fn();
-    installBackButton(document, { onBack: (h) => (press = h), minimize });
-    return { press: () => press(), minimize };
-  }
+  /** What MainActivity evaluates: true when the page took the Back. */
+  const back = () => !window.dispatchEvent(new Event('satori-back', { cancelable: true }));
 
-  it("presses the screen's own Back control", () => {
+  it("presses the screen's own Back control and answers that it did", () => {
     onScreen();
     const clicked = vi.fn();
     render(<button type="button" aria-label="Back" onClick={clicked}>‹</button>);
-    const { press, minimize } = install();
-    press();
+    expect(back()).toBe(true);
     expect(clicked).toHaveBeenCalledTimes(1);
-    expect(minimize).not.toHaveBeenCalled();
   });
 
-  it('puts the app in the background on a screen with no Back', () => {
+  it('answers that it did not on a screen with no Back, and Android leaves the app', () => {
     onScreen();
     render(<button type="button">Send</button>);
-    const { press, minimize } = install();
-    press();
-    expect(minimize).toHaveBeenCalledTimes(1);
+    expect(back()).toBe(false);
+  });
+
+  it('with a modal open, never presses the Back behind it', () => {
+    onScreen();
+    const behind = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={behind}>‹</button>
+        <ConfirmModal title="Remove?" description="Sure?" confirmLabel="Remove" cancelLabel="Cancel" onConfirm={vi.fn()} onCancel={vi.fn()} />
+      </>,
+    );
+    expect(back()).toBe(false);
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  it('with a modal that has its own Back, presses that one', () => {
+    onScreen();
+    const behind = vi.fn();
+    const inside = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={behind}>‹</button>
+        <Modal title="Step 2" onClose={vi.fn()}>
+          <button type="button" onClick={inside}>Back</button>
+        </Modal>
+      </>,
+    );
+    expect(back()).toBe(true);
+    expect(inside).toHaveBeenCalledTimes(1);
+    expect(behind).not.toHaveBeenCalled();
   });
 });

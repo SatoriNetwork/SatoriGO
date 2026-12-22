@@ -16,7 +16,6 @@
 // 3. On Android, its Back button or gesture does the same press, and on a screen
 //    with no Back control sends the app to the background (installBackButton).
 
-import type { NativeAppEvents } from '../platform/types';
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'password', 'search', 'email', 'number', 'url', 'tel']);
 
 function isTextField(el: EventTarget | null): el is HTMLInputElement | HTMLTextAreaElement {
@@ -61,13 +60,16 @@ export function findBackButton(doc: Document, shown: (el: Element) => boolean = 
   return [...scope.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Back' && usable(b)) ?? null;
 }
 
-/** Android's Back (the button, or the swipe in from either edge): press the Back control the screen
- *  shows, else send the app to the background as every Android app does on its last screen. */
-export function installBackButton(doc: Document, events: Pick<NativeAppEvents, 'onBack' | 'minimize'>): void {
-  events.onBack(() => {
+/** Android's Back (the button, or the swipe in from either edge). MainActivity asks the page with a
+ *  `satori-back` event, and no plugin listener, which a page start would wipe: the page presses the
+ *  Back control the screen shows and says so by preventing the event. Unanswered (no Back here, or
+ *  the page still loading), Android sends the app to the background, as on any app's last screen. */
+export function installBackButton(doc: Document, page: Window): void {
+  page.addEventListener('satori-back', (e) => {
     const back = findBackButton(doc);
-    if (back) back.click();
-    else events.minimize();
+    if (!back) return;
+    e.preventDefault();
+    back.click();
   });
 }
 
