@@ -68,8 +68,9 @@ export interface SafePayment {
   share: string;
 }
 
-/** 'not-sent': it never reached the network, so it paid nothing and may be sent again. */
-export type SafeSentKind = 'pending' | 'not-sent' | 'done' | 'payment-failed' | 'reverted' | 'number-used' | 'unclear';
+/** 'not-sent': the node would not take it and has no trace of it. 'no-trace': it has none FOLLOW_FOR_MS after it was
+ *  sent, which is not to say it never will. Both have paid nothing and may be sent again. */
+export type SafeSentKind = 'pending' | 'not-sent' | 'no-trace' | 'done' | 'payment-failed' | 'reverted' | 'number-used' | 'unclear';
 
 /** A payment sent from here, and how the chain says it went. */
 export interface SafeSent {
@@ -446,8 +447,9 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
           const outcome = await evm.safeExecOutcome(rpc, txid, ref.address, tx);
           kind = outcome.kind === 'reverted' && outcome.numberUsed ? 'number-used' : outcome.kind;
           const lost = kind === 'pending' && overdue() ? await evm.safeExecLost(rpc, txid, ref.address, tx) : null;
-          // No trace of it at the node this long after: it may be sent again, since the Safe pays a number once and the account's own nonce is the same one.
-          if (lost) kind = lost === 'no-trace' ? 'not-sent' : lost;
+          // No trace of it at the node this long after. It may land yet, and may be sent again all the same: the
+          // Safe's number is what keeps it from paying twice.
+          if (lost) kind = lost;
         }
       } catch {
         // An unreachable node is no reason to stop looking.

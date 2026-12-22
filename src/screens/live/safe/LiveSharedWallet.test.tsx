@@ -5,7 +5,7 @@
  * (test/fakeSafe.ts): what a person sees and taps.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTyped: 0, signedTx: 0 }));
 
@@ -48,7 +48,7 @@ import { useLiveStore } from '../../../store/liveStore';
 import { useSafePayments } from '../../../store/safePayments';
 import { resetEvmProvidersForTests } from '../../../store/evmBalances';
 import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
-import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
+import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { safePayment, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
@@ -396,6 +396,7 @@ describe('sending', () => {
     expect(byId('live-safe-review')).toHaveTextContent(/Sending is also your signature/);
     confirm();
     await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(`Paid: 0.1 ETH to ${PAYEE.slice(0, 6)}`));
+    expect(within(byId('live-safe-sent')).getByRole('link', { name: 'Open in explorer' })).toHaveAttribute('href', expect.stringContaining(useSafePayments.getState().sent[0].txid));
     expect(signer.signedTx).toBe(1);
     expect(screen.getByRole('heading', { name: 'Payment number 0' })).toBeInTheDocument();
     gone('live-safe-payment');
@@ -417,7 +418,9 @@ describe('sending', () => {
     expect(byId('live-safe-waiting')).toHaveTextContent('May have been sent');
   });
 
-  it('says it was not sent once the network refuses it and has no trace of it, and offers it again', async () => {
+  const SAFE_AGAIN = /Nothing has been paid\. It is safe to send again: the shared wallet pays a payment only once\./;
+
+  it('says only that the network did not take it and has no trace of it, with no link to an explorer, and offers it again', async () => {
     fake.wait(pay(), [K2]);
     await openPayment();
     tap('live-safe-send');
@@ -428,10 +431,25 @@ describe('sending', () => {
     await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/may or may not have gone out/));
     fake.nodeDown = false;
     fake.refuse = 'nonce too low';
-    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/It was not sent: the network has no trace of it. Nothing was paid, and you can send it again/), { timeout: 8_000 });
-    expect(byId('live-safe-sent')).not.toHaveTextContent(/may or may not/);
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/The network did not take this and has no trace of it\./), { timeout: 8_000 });
+    expect(byId('live-safe-sent')).toHaveTextContent(SAFE_AGAIN);
+    expect(byId('live-safe-sent')).not.toHaveTextContent(/may or may not|not sent|five minutes/);
+    expect(within(byId('live-safe-sent')).queryByRole('link')).not.toBeInTheDocument();
     expect(byId('live-safe-send')).toBeInTheDocument();
   }, 12_000);
+
+  it('says of a sending with no trace five minutes on only that, never that it was not sent, with no link to an explorer', async () => {
+    const share = writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]);
+    const sending = { txid: `0x${'5e'.repeat(32)}`, unsure: false, from: O1, at: Date.now() - 6 * 60_000 };
+    await getStorage().set(`safePayments:base:${SAFE.toLowerCase()}`, [{ share, sending }]);
+    await open();
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/More than five minutes after this was sent, the network has no trace of it\./));
+    expect(byId('live-safe-sent')).toHaveTextContent(SAFE_AGAIN);
+    expect(byId('live-safe-sent')).not.toHaveTextContent(/not sent|did not take/);
+    expect(within(byId('live-safe-sent')).queryByRole('link')).not.toBeInTheDocument();
+    fireEvent.click(byId('live-safe-waiting'));
+    expect(byId('live-safe-send')).toBeInTheDocument();
+  });
 
   it.each([
     ['failure', /payment failed inside the shared wallet.*Nobody was paid/],

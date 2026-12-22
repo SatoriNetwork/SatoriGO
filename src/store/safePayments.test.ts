@@ -448,7 +448,7 @@ describe('sending', () => {
     expect(fake.broadcast).toHaveLength(1);
   });
 
-  it('after a restart, ends a sending the node has no trace of five minutes after it was sent as not sent, and offers it again', async () => {
+  it('after a restart, ends a sending the node has no trace of five minutes after it was sent, and offers it again', async () => {
     fake.diesOnceSent = true;
     const quote = await quoted();
     fake.silent = 'never';
@@ -464,7 +464,7 @@ describe('sending', () => {
     vi.setSystemTime(Date.now() + 2 * 60_000);
     await restart();
     await vi.advanceTimersByTimeAsync(100);
-    expect(state().sent).toMatchObject([{ kind: 'not-sent' }]);
+    expect(state().sent).toMatchObject([{ kind: 'no-trace' }]);
     expect(state().payments).toMatchObject([{ hash: quote.hash, sentTxid: undefined }]);
     expect(await state().quoteSend(quote.hash)).toMatchObject({ ok: true });
     expect(fake.broadcast).toEqual([]);

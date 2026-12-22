@@ -141,6 +141,8 @@ function describe(meaning: SafeTxMeaning, nonce: bigint, words: ReturnType<typeo
   }
 }
 
+const SEND_AGAIN = 'Nothing has been paid. It is safe to send again: the shared wallet pays a payment only once.';
+
 /** "Paid 0.1 ETH to Bob (0x...)" and the other ways a sending ends. */
 function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | 'danger'; text: string } {
   const n = sent.tx.nonce;
@@ -159,7 +161,9 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
           : 'Sent. Waiting for the network to confirm it.',
       };
     case 'not-sent':
-      return { tone: 'warning', text: 'It was not sent: the network has no trace of it. Nothing was paid, and you can send it again.' };
+      return { tone: 'warning', text: `The network did not take this and has no trace of it. ${SEND_AGAIN}` };
+    case 'no-trace':
+      return { tone: 'warning', text: `More than five minutes after this was sent, the network has no trace of it. ${SEND_AGAIN}` };
     case 'done':
       return {
         tone: 'info',
@@ -197,8 +201,14 @@ function SentList({ only }: { only?: string }) {
         const said = sentWords(s, `${what.title.replace(/^Send /, '')}${what.to ? ` to ${words.short(what.to)}` : ''}`);
         return (
           <Banner key={s.txid} tone={said.tone} testId="live-safe-sent">
-            {said.text}{' '}
-            <a href={s.explorerUrl} target="_blank" rel="noreferrer">Open in explorer</a>
+            {said.text}
+            {/* An explorer finds nothing of one the network has no trace of. */}
+            {s.kind !== 'not-sent' && s.kind !== 'no-trace' && (
+              <>
+                {' '}
+                <a href={s.explorerUrl} target="_blank" rel="noreferrer">Open in explorer</a>
+              </>
+            )}
           </Banner>
         );
       })}
