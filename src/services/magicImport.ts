@@ -180,7 +180,10 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
 
 export type MagicResult = 'moved' | 'already' | 'not-moved';
 
-export type MagicTarget = Pick<LiveWalletService, 'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet'>;
+export type MagicTarget = Pick<
+  LiveWalletService,
+  'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet' | 'hasAppPassword' | 'appUnlocked' | 'unlockApp' | 'unlock'
+>;
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const holds = (w: WalletSummary, item: MagicItem) => item.address !== null && w.family === familyOf(item.kind) && sameAddress(w.address, item.address);
@@ -208,12 +211,24 @@ async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> 
   return 'not-moved';
 }
 
+/** A wallet is made with no password of its own. One set up before the move means the app password is
+ *  to protect it, and the wallet service moves a wallet under it by opening it (the app is unlocked). */
+async function protect(svc: MagicTarget, items: MagicItem[]): Promise<void> {
+  if (!svc.appUnlocked()) return;
+  for (const wallet of await svc.listWallets()) {
+    if (!wallet.passwordless || !items.some((item) => holds(wallet, item))) continue;
+    await svc.switchWallet(wallet.id);
+    await svc.unlock('');
+  }
+}
+
 export async function runMagicImport(svc: MagicTarget, items: MagicItem[], onResult: (key: string, result: MagicResult) => void = () => undefined): Promise<Record<string, MagicResult>> {
   const results: Record<string, MagicResult> = {};
   for (const item of items) {
     results[item.key] = await moveOne(svc, item);
     onResult(item.key, results[item.key]);
   }
+  await protect(svc, items);
   const first = items.find((item) => results[item.key] !== 'not-moved');
   if (first) {
     const wallets = await svc.listWallets();

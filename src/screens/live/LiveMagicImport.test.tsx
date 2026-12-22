@@ -43,6 +43,10 @@ function walletService(failing: string[] = []) {
     listWallets: vi.fn(async () => [...wallets]),
     removeWallet: vi.fn(async () => undefined),
     switchWallet: vi.fn(async () => undefined),
+    hasAppPassword: vi.fn(async () => false),
+    appUnlocked: vi.fn(() => false),
+    unlockApp: vi.fn(async (password: string) => password === 'the app password'),
+    unlock: vi.fn(async () => true),
   };
   return { wallets, service: service as typeof service & MagicTarget };
 }
@@ -166,6 +170,36 @@ describe('LiveMagicImport', () => {
     const { onDone } = show(keys);
     fireEvent.click(await screen.findByText('Skip for now'));
     expect(onDone).toHaveBeenCalledTimes(1);
+    expect(keys.finish).not.toHaveBeenCalled();
+  });
+
+  it('asks for the app password first when one is set, and makes nothing before it', async () => {
+    const { service } = walletService();
+    service.hasAppPassword.mockResolvedValue(true);
+    const keys = keysAnswering(found([SWEEP]));
+    show(keys, service);
+    await screen.findByTestId('live-magic-import-password');
+    expect(text()).toContain('We found 1 wallet from Magic');
+    expect(service.import).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('live-magic-password'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await screen.findByText('Incorrect password. Try again.');
+    expect(service.import).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('live-magic-password'), { target: { value: 'the app password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await screen.findByTestId('live-magic-import-summary');
+    expect(service.import).toHaveBeenCalledTimes(1);
+  });
+
+  it('Skip at the app password makes nothing and does not mark it over', async () => {
+    const { service } = walletService();
+    service.hasAppPassword.mockResolvedValue(true);
+    const keys = keysAnswering(found([SWEEP]));
+    const { onDone } = show(keys, service);
+    await screen.findByTestId('live-magic-import-password');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(service.import).not.toHaveBeenCalled();
     expect(keys.finish).not.toHaveBeenCalled();
   });
 });

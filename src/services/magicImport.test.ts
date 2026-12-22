@@ -139,6 +139,10 @@ function fakeService(opts: { wrongAddressFor?: string; throwFor?: string } = {})
     switchWallet: vi.fn(async (id: string) => {
       wallets.forEach((w) => (w.active = w.id === id));
     }),
+    hasAppPassword: vi.fn(async () => false),
+    appUnlocked: vi.fn(() => false),
+    unlockApp: vi.fn(async () => true),
+    unlock: vi.fn(async () => true),
   };
   return { svc: svc as typeof svc & MagicTarget, wallets };
 }
@@ -218,4 +222,33 @@ describe('moving them into the real wallet service', () => {
       ['evm', ABANDON_EVM],
     ]);
   });
+
+  it('puts what it makes under the app password, so none of it opens without it', async () => {
+    const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
+    const first = new LiveWalletService(client);
+    await first.import(LEGAL, 'its own password', 'mainnet', 'Mine');
+    expect(await first.setAppPassword('the app password')).toBe(true);
+    // The next launch: the app password is set and not yet typed.
+    const svc = new LiveWalletService(client);
+    expect(await svc.unlockApp('the app password')).toBe(true);
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([SWEEP]), wifs: JSON.stringify([WIF]), 'daily.evmMnemonic': ABANDON });
+    const results = await runMagicImport(svc, items);
+    expect(items.map((i) => results[i.key])).toEqual(['moved', 'moved', 'moved']);
+    const wallets = await svc.listWallets();
+    expect(wallets.map((w) => [w.name, w.passwordless, w.appProtected === true])).toEqual([
+      ['Mine', false, false],
+      ['Wallet 1', false, true],
+      ['Keypair 1', false, true],
+      ['Satori Daily', false, true],
+    ]);
+    expect(wallets.find((w) => w.active)?.name).toBe('Wallet 1');
+    const locked = new LiveWalletService(client);
+    for (const made of wallets.slice(1)) {
+      await locked.switchWallet(made.id);
+      expect(await locked.unlock('')).toBe(false);
+    }
+    expect(await locked.unlockApp('the app password')).toBe(true);
+    expect(await locked.unlock('')).toBe(true);
+    // Scrypt over and over, on a machine that may be busy.
+  }, 120_000);
 });
