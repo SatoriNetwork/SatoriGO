@@ -20,7 +20,7 @@ export interface NativeHttpRequest {
 }
 
 /** What the phone answered. JSON arrives already parsed (Capacitor's HTTP plugin does it), and is put back. */
-export interface NativeHttpResponse {
+interface NativeHttpResponse {
   status: number;
   headers: Record<string, string>;
   data: unknown;

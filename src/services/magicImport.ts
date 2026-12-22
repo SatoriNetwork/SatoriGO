@@ -19,7 +19,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import type { LiveWalletService, WalletSummary } from './chain/liveWallet';
 
 /** What Magic's keys are, by where Magic kept them. */
-export type MagicItemKind = 'words' | 'wif' | 'daily-words' | 'daily-key';
+type MagicItemKind = 'words' | 'wif' | 'daily-words' | 'daily-key';
 
 export interface MagicItem {
   /** Stable within a plan, for the screen's list. */
@@ -34,7 +34,7 @@ export interface MagicItem {
   recorded?: string;
 }
 
-export interface MagicPlan {
+interface MagicPlan {
   items: MagicItem[];
   /** Names of Magic's storage keys that were there and could not be read (the plugin's and the ones that were not JSON). */
   unreadable: string[];

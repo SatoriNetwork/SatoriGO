@@ -6,12 +6,9 @@
 build/
 local.properties
 
-# Android Studio's and the run's own.
+# Android Studio's own.
 .idea/
 *.iml
-captures/
-*.hprof
-*.log
 
 # What `cap sync` writes (npm run android:sync).
 capacitor-cordova-android-plugins

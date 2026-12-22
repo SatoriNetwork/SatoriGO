@@ -66,9 +66,6 @@ android {
             signingConfig signingConfigs.satoriTest
         }
     }
-    testOptions {
-        unitTests.returnDefaultValues = true
-    }
 }
 
 gradle.taskGraph.whenReady { graph ->

@@ -13,7 +13,7 @@ import { formatListAmount } from '../../services/chain/amounts';
 import { RETRY_DELAYS_MS } from './ImmatureRewardsNote';
 
 /** The sentence itself, kept pure so it can be tested without a wallet. */
-export function watchedCoinsText(sats: bigint, ticker: string, scale: number, hide: boolean): string {
+function watchedCoinsText(sats: bigint, ticker: string, scale: number, hide: boolean): string {
   const amount = hide ? '••••' : formatListAmount(sats, scale);
   return (
     `${amount} ${ticker} is on wrapped or Taproot addresses of these words, which this wallet cannot spend. ` +
