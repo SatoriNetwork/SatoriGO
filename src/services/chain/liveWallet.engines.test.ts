@@ -296,6 +296,26 @@ describe('LiveWalletService: Zcash', () => {
     await svc.unlock(PW);
     expect(await svc.needsWiderScan()).toBe(true);
   });
+
+  it('a Zcash scan cut by a lock stops reading, and goes on where it was at the next unlock', async () => {
+    await svc.addZcashAccount(svc.activeWalletId()!);
+    // Locked while the eighth address is being read.
+    let read = 0;
+    const cut = gateway([], () => {
+      if (++read === 7 * 17 + 1) svc.lock();
+    });
+    expect((await svc.discoverUsedAddresses({ zcash: cut.rpc })).complete).toBe(false);
+    expect(cut.calls.filter((c) => c === 'txs')).toHaveLength(8 * 17);
+
+    await svc.unlock(PW);
+    expect(await svc.needsWiderScan()).toBe(true);
+    const rest = gateway([]);
+    expect((await svc.discoverUsedAddresses({ zcash: rest.rpc })).complete).toBe(true);
+    expect(rest.calls.filter((c) => c === 'txs')).toHaveLength((20 - 8) * 17);
+    expect(await svc.needsWiderScan()).toBe(false);
+    // Once it has finished, what it kept to go on from is gone.
+    expect(JSON.stringify(await getStorage().get('liveWallets'))).not.toContain('widerScanEmpty');
+  });
 });
 
 describe('LiveWalletService: Bittensor (family substrate)', () => {

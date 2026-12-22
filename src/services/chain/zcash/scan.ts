@@ -4,10 +4,45 @@
 // a time, so a coin is looked for first (one call for 20 addresses) and history
 // only for the addresses above the highest one that holds a coin.
 
-import { ZCASH_HISTORY_FLOOR, ZCASH_TXS_SPAN, type ZcashRpc } from './rpc';
+import { ZCASH_HISTORY_FLOOR, ZCASH_TXS_SPAN, ZcashRpcError, type ZcashRpc } from './rpc';
 
 /** History calls in flight for one address. */
 const SPANS_AT_ONCE = 4;
+
+/** One history read every this often. The gateway lets about ten a second
+ *  through after a short burst and answers 429 past that, and the open wallet's
+ *  own reads come out of the same allowance. */
+const HISTORY_EVERY_MS = 125;
+/** How long a 429 is waited out (the gateway says one second), and how often. */
+const BUSY_WAIT_MS = 2000;
+const BUSY_TRIES = 5;
+
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** The gateway as a scan of hundreds of history reads asks it: at a pace it
+ *  lets through, waiting out the answer that says it was asked too often. */
+export function pacedZcashRpc(rpc: ZcashRpc): ZcashRpc {
+  let free = 0;
+  const turn = async () => {
+    const at = Math.max(Date.now(), free);
+    free = at + HISTORY_EVERY_MS;
+    if (at > Date.now()) await sleep(at - Date.now());
+  };
+  return {
+    ...rpc,
+    txs: async (...args) => {
+      for (let tries = 1; ; tries++) {
+        await turn();
+        try {
+          return await rpc.txs(...args);
+        } catch (err) {
+          if (!(err instanceof ZcashRpcError && err.status === 429) || tries >= BUSY_TRIES) throw err;
+          await sleep(BUSY_WAIT_MS);
+        }
+      }
+    },
+  };
+}
 
 /** Newest blocks first, so a used address answers early; an unused one costs
  *  every span. */
@@ -32,12 +67,21 @@ async function hasHistory(rpc: ZcashRpc, address: string, tip: number): Promise<
  * The highest used index of one chain, -1 when none is; no address at or past
  * `max` is looked at. `endedOnGapLimit` is true only when `gap` empty addresses
  * were seen above it; a walk that stopped at `max` first has a lower bound.
- * `failed` means a call did not answer, and `used` is then a lower bound too.
+ * `failed` means a call did not answer, or `stopped` ended the walk, and `used`
+ * is then a lower bound too. The history of an address in `known` to be empty is
+ * not asked again, and `onEmpty` is told each one that was read and is.
  */
 export async function zcashHighestUsed(
   rpc: ZcashRpc,
   addressAt: (index: number) => string,
-  opts: { gap: number; max: number; onAddress?: () => void },
+  opts: {
+    gap: number;
+    max: number;
+    onAddress?: () => void;
+    known?: ReadonlySet<number>;
+    onEmpty?: (index: number) => Promise<unknown>;
+    stopped?: () => boolean;
+  },
 ): Promise<{ used: number; failed: boolean; endedOnGapLimit: boolean }> {
   let used = -1;
   let seen = 0;
@@ -49,11 +93,18 @@ export async function zcashHighestUsed(
       const batch = Array.from({ length: end - seen }, (_, i) => addressAt(seen + i));
       const funded = new Set((await rpc.utxos(batch)).utxos.map((u) => u.address));
       for (let i = batch.length - 1; i >= 0; i--) {
+        if (opts.stopped?.()) return { used, failed: true, endedOnGapLimit: false };
         opts.onAddress?.();
-        if (funded.has(batch[i]) || (await hasHistory(rpc, batch[i], tip))) {
+        if (funded.has(batch[i])) {
           used = seen + i;
           break;
         }
+        if (opts.known?.has(seen + i)) continue;
+        if (await hasHistory(rpc, batch[i], tip)) {
+          used = seen + i;
+          break;
+        }
+        await opts.onEmpty?.(seen + i);
       }
       seen = end;
     }

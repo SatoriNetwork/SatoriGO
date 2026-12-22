@@ -285,6 +285,9 @@ export interface WalletEntry {
   /** The scan has had every answer on the addresses it added for Bitcoin,
    *  Litecoin and Zcash, so no unlock runs it by itself again (needsWiderScan). */
   widerScanned?: true;
+  /** Zcash: the addresses, by index, that a wider scan not yet finished has read
+   *  and found empty, so the next unlock goes on from there. Absent once it has. */
+  widerScanEmpty?: { receive: number[]; change: number[] };
   /** UTXO seed entries only: the BIP-44 account this entry is, the third level
    *  of every path it derives. Absent = 0. */
   account?: number;
@@ -5544,15 +5547,29 @@ export class LiveWalletService implements WalletEngine {
       change: keys.watch.filter((k) => k.change === 1).length,
     };
     let scanned = 0;
-    const walk = (change: 0 | 1) =>
-      zcashHighestUsed(rpc, (index) => zcashAddressAt(keys, change, index), {
+    const walk = (change: 0 | 1) => {
+      const chain = change === 0 ? 'receive' : 'change';
+      return zcashHighestUsed(rpc, (index) => zcashAddressAt(keys, change, index), {
         gap: GAP_LIMIT,
         max: MAX_RECEIVE_ADDRESSES,
         onAddress: () => {
           scanned++;
           opts?.onProgress?.({ scanned, highestUsedIndex: -1 });
         },
+        // A lock or a switch mid-scan: the next unlock goes on with it.
+        stopped: () => this.zcashKeys !== keys,
+        known: new Set(entry.widerScanEmpty?.[chain]),
+        onEmpty: (index) =>
+          this.updateStore((fresh) => {
+            const target = fresh.wallets.find((w) => w.id === entry.id);
+            if (!target) return NO_WRITE;
+            const empty = target.widerScanEmpty ?? { receive: [], change: [] };
+            if (empty[chain].includes(index)) return NO_WRITE;
+            target.widerScanEmpty = { ...empty, [chain]: [...empty[chain], index] };
+            return true as const;
+          }),
       });
+    };
     const receive = await walk(0);
     // A change chain not looked at, because the receive one is empty, has ended.
     const change =
@@ -5576,8 +5593,9 @@ export class LiveWalletService implements WalletEngine {
           target.zcashCounts = after;
           wrote = true;
         }
-        if (!failed && !target.widerScanned) {
+        if (!failed && (!target.widerScanned || target.widerScanEmpty)) {
           target.widerScanned = true;
+          delete target.widerScanEmpty;
           wrote = true;
         }
         return wrote ? (true as const) : NO_WRITE;

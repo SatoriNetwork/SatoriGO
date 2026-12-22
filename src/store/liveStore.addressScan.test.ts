@@ -95,10 +95,11 @@ vi.mock('../services/chain/liveWallet', () => {
   return { LiveWalletService, BroadcastGatedError, MAX_RECEIVE_ADDRESSES: 100 };
 });
 
-// No gateway is built into tests; the scan only hands it on.
+// No gateway is built into tests; the scan only hands it on, at its own pace.
+const gatewayInfo = vi.hoisted(() => async () => ({ height: 1 }));
 vi.mock('./zcashBalances', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  zcashRpcClient: () => 'the gateway',
+  zcashRpcClient: () => ({ info: gatewayInfo, txs: async () => ({ txs: [] }) }),
 }));
 
 import { useLiveStore } from './liveStore';
@@ -247,7 +248,7 @@ describe('liveStore.scanForUsedAddresses', () => {
     hoisted.family.mockReturnValue('zcash');
     hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({}));
     await state().scanForUsedAddresses();
-    expect(hoisted.discoverUsedAddresses.mock.calls[0][0].zcash).toBe('the gateway');
+    expect(hoisted.discoverUsedAddresses.mock.calls[0][0].zcash.info).toBe(gatewayInfo);
   });
 
   it('exposes live progress while the scan runs', async () => {

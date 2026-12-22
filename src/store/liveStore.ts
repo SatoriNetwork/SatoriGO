@@ -57,6 +57,7 @@ import { refreshZcashHistory, expiredZcashSends } from './zcashHistory';
 import { broadcastZcashPlan, dropLocalZcashSends, ZcashSendError, type ZcashLocalSend, type ZcashSendPlan } from './zcashSend';
 import { ZCASH_CHAIN, isZcashChainTarget, type ZcashChainInfo } from './zcashChain';
 import { isValidZcashRecipient } from '../services/chain/zcash/address';
+import { pacedZcashRpc } from '../services/chain/zcash/scan';
 import type { ZcashSnapshot } from '../services/chain/zcash/reader';
 import type { ZcashKeys } from '../services/chain/zcash/keys';
 import { refreshTaoWallet, taoRpcClient } from './taoBalances';
@@ -3530,7 +3531,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const res = await svc.discoverUsedAddresses({
         accounts: opts?.accounts,
         byItself: opts?.byItself,
-        ...(activeFamily() === 'zcash' ? { zcash: zcashRpcClient() } : {}),
+        ...(activeFamily() === 'zcash' ? { zcash: pacedZcashRpc(zcashRpcClient()) } : {}),
         onProgress: ({ scanned }) => {
           tell((s) => ({ ...s, scanned }));
         },

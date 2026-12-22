@@ -32,9 +32,11 @@
 //      here as a RECIPIENT only) with 0.001 ZEC is refused for lack of funds
 //      and no /send request is made;
 //   8. a u1 recipient is refused with the shielded message, no request made;
-//   9. lock, unlock: same address, and the history cache is reused
-//      (`scannedTo` does not go backwards; the re-refresh reads only the
-//      blocks since, not the chain from the Sapling floor);
+//   9. the wider address scan that adding Zcash starts is let run to its end,
+//      then lock, unlock: same address, the history cache is reused
+//      (`scannedTo` does not go backwards), and neither the refresh nor
+//      anything else reads from the Sapling floor again (only the blocks
+//      since);
 //  10. every /zec/ request carried X-Satori-Client and used /zec/main/.
 //
 // No funds, no arming, no screenshot of a send to or from the vector phrase.
@@ -401,6 +403,14 @@ async function historyCacheEntry() {
   });
 }
 
+/** True once the store says the wider address scan has had every answer. */
+async function widerScanDone() {
+  return sw.evaluate(async () => {
+    const all = await chrome.storage.local.get(null);
+    return JSON.stringify(all).includes('"widerScanned":true');
+  });
+}
+
 async function waitZecReady(timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let state = '';
@@ -505,6 +515,12 @@ try {
   // Lock, unlock: same address, the cache is reused.
   const cache1 = await historyCacheEntry();
   check(!!cache1 && cache1.scannedTo >= tip, `the history cache was saved (scannedTo ${cache1?.scannedTo}, ${cache1?.active} active)`);
+  {
+    const deadline = Date.now() + 600_000;
+    while (!(await widerScanDone()) && Date.now() < deadline) await page.waitForTimeout(1_000);
+    const reads = zecRequests.filter((r) => r.t >= tAdd && r.op === 'txs').length;
+    check(await widerScanDone(), `the wider address scan finished (${reads} /txs, ${Math.round((Date.now() - tAdd) / 1000)} s after adding)`);
+  }
   await byId('live-lock-btn').click({ timeout: 10_000 });
   await byId('live-lock').waitFor({ timeout: 15_000 });
   const tUnlock = Date.now();
@@ -517,9 +533,11 @@ try {
   check(homeAddr2 === homeAddr, 'same address after unlock');
   const cache2 = await historyCacheEntry();
   check(!!cache2 && cache2.scannedTo >= (cache1?.scannedTo ?? 0), `scannedTo did not go backwards (${cache1?.scannedTo} -> ${cache2?.scannedTo})`);
+  // A scan the unlock started again would have asked by now.
+  await page.waitForTimeout(8_000);
   const reTxs = zecRequests.filter((r) => r.t >= tUnlock && r.op === 'txs');
   check(
-    reTxs.length > 0 && reTxs.every((r) => (r.body?.start ?? 0) > SAPLING_FLOOR),
+    reTxs.length > 0 && reTxs.length <= 2 && reTxs.every((r) => (r.body?.start ?? 0) > SAPLING_FLOOR),
     `the re-refresh read only recent blocks (${reTxs.length} /txs, lowest start ${Math.min(...reTxs.map((r) => r.body?.start ?? 0))})`,
   );
 
