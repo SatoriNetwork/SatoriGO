@@ -12,6 +12,7 @@ import {
   keepCommitments,
   maturedCoins,
   offered,
+  quoteCommitment,
   readChannelScript,
   readCommitment,
   signCommitment,
@@ -634,6 +635,43 @@ describe('asked for nearly all of it', () => {
     const near = pay(money(3n * COIN - 400_000n), one);
     expect(near.paid.coin).toBe(3n * COIN - 385_000n);
     expect(() => pay(money(3n * COIN - 384_999n), one)).toThrow('not-enough');
+  });
+});
+
+describe('what a payment will give, before it is signed', () => {
+  const a = coin(10n * COIN);
+  const b = coin(5n * COIN);
+  const satori = coin(100n * COIN, 'SATORI');
+  const first = pay(money(COIN), [a]);
+  // Another program's layout: the second input is signed over a payment, so all of it is given.
+  const exposed = handmade([a, b], [back(14n * COIN - 2_000_000n), to(mine, COIN)]);
+  const cases: [Amounts, ChannelCoin[], Commitment[]][] = [
+    [money(COIN), [a], []],
+    [money(3n * COIN), [a], [first.commitment]],
+    [money(COIN / 2n), [a], [first.commitment]],
+    [money(12n * COIN), [a, b], [first.commitment]],
+    [money(10n * COIN - 400_000n), [a], []],
+    [money(COIN, { SATORI: 40n * COIN }), [a, satori], []],
+    [money(0n, { SATORI: 40n * COIN }), [satori], []],
+    [money(COIN), [a, b], [exposed]],
+  ];
+
+  it('is what signing it pays and takes for the fee, with no key', () => {
+    for (const [amounts, coins, known] of cases) {
+      const signed = pay(amounts, coins, known);
+      expect(quoteCommitment(channel, { coins, known, pay: amounts })).toEqual({ paid: signed.paid, fee: signed.fee });
+    }
+    // The one that gives far more than asked is among them.
+    expect(quoteCommitment(channel, { coins: [a, b], known: [exposed], pay: money(COIN) }).paid.coin).toBeGreaterThan(4n * COIN);
+  });
+
+  it('refuses what signing refuses', () => {
+    const quote = (amounts: Amounts, coins: ChannelCoin[]) => () => quoteCommitment(channel, { coins, known: [], pay: amounts });
+    expect(quote(money(11n * COIN), [a])).toThrow('not-enough');
+    expect(quote(money(0n), [a])).toThrow('nothing-to-pay');
+    expect(quote(money(545n), [a])).toThrow('too-small');
+    expect(quote(money(COIN), [a, a])).toThrow('not-enough');
+    expect(quote(money(COIN), [])).toThrow('not-enough');
   });
 });
 

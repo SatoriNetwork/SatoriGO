@@ -512,7 +512,7 @@ function inOrder(coins: readonly ChannelCoin[]): ChannelCoin[] {
 
 /** The outputs of a commitment whose claim costs `fee`: output i what is left of input i, or a
  *  payment to the receiver when nothing is, then what remains to pay. `all` gives every coin. */
-function layout(channel: Channel, payment: Payment, floor: Map<string, bigint>, fee: bigint, all: boolean) {
+function layout(channel: Channel, payment: Omit<Payment, 'senderKey'>, floor: Map<string, bigint>, fee: bigint, all: boolean) {
   const terms = termsOf(channel);
   const slots: Slot[] = inOrder(payment.coins).map((coin) => ({ coin, gives: floor.get(outpoint(coin)) ?? 0n }));
   const outs: (TxOut | undefined)[] = slots.map(() => undefined);
@@ -590,7 +590,7 @@ function layout(channel: Channel, payment: Payment, floor: Map<string, bigint>, 
 }
 
 /** A layout and the fee it was laid out for, which its own claim's size asks. */
-function withFee(channel: Channel, payment: Payment, floor: Map<string, bigint>, all: boolean) {
+function withFee(channel: Channel, payment: Omit<Payment, 'senderKey'>, floor: Map<string, bigint>, all: boolean) {
   let fee = 0n;
   let built = layout(channel, payment, floor, fee, all);
   // As Magic does: the fee moves outputs, which moves the size, so a few passes.
@@ -604,10 +604,9 @@ function withFee(channel: Channel, payment: Payment, floor: Map<string, bigint>,
   return { ...built, fee: built.coinInputs ? fee : 0n };
 }
 
-/** Lays out and signs the payer's half of a payment. */
-export function signCommitment(channel: Channel, payment: Payment): SignedPayment {
+/** The transaction of a payment, unsigned, with what it pays the receiver and its fee. */
+function laidOut(channel: Channel, payment: Omit<Payment, 'senderKey'>) {
   const terms = termsOf(channel);
-  if (!same(secp256k1.getPublicKey(payment.senderKey, true), terms.senderPubkey)) throw new Error('not-my-channel');
   const { pay, coins } = payment;
   const amounts = [pay.coin, ...Object.values(pay.assets)];
   if (amounts.some((a) => a < 0n) || amounts.every((a) => a === 0n)) throw new Error('nothing-to-pay');
@@ -622,14 +621,27 @@ export function signCommitment(channel: Channel, payment: Payment): SignedPaymen
   const { tx, fee } = built;
   const reads = tx.outputs.map((out) => readOutput(channel, terms, out)!);
   if (reads.some((r) => (r.asset === undefined ? r.amount < DUST : r.amount <= 0n))) throw new Error('dust');
+  const paid = total(reads.filter((r) => r.to === 'receiver'));
+  if (paid.coin < pay.coin) throw new Error('not-enough');
+  return { tx, paid, fee };
+}
 
+/** What signCommitment would pay the receiver for this, and the fee, without signing anything: more
+ *  than was asked where a commitment already known gave more. */
+export function quoteCommitment(channel: Channel, payment: Omit<Payment, 'senderKey'>): Omit<SignedPayment, 'commitment'> {
+  const { paid, fee } = laidOut(channel, payment);
+  return { paid, fee };
+}
+
+/** Lays out and signs the payer's half of a payment. */
+export function signCommitment(channel: Channel, payment: Payment): SignedPayment {
+  if (!same(secp256k1.getPublicKey(payment.senderKey, true), termsOf(channel).senderPubkey)) throw new Error('not-my-channel');
+  const { tx, paid, fee } = laidOut(channel, payment);
   // signP2shInput refuses an input with no output at its index, where a signature would be good for
   // any spend of the payer's coins.
   const senderSigs = tx.inputs.map((_, i) =>
     bytesToHex(signP2shInput(tx, i, channel.script, payment.senderKey, SIGHASH_SINGLE_ANYONECANPAY)),
   );
-  const paid = total(reads.filter((r) => r.to === 'receiver'));
-  if (paid.coin < pay.coin) throw new Error('not-enough');
   return { commitment: { partialTxHex: serializeSignedTx(tx).rawHex, senderSigs }, paid, fee };
 }
 
