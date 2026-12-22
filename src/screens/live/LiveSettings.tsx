@@ -296,8 +296,6 @@ function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nati
   });
 }
 
-/** Short type label for a wallet-kind badge (walletKindTag's long form: a
- *  Monero wallet imported from 25 words is named as such, not "Seed"). */
 /** What a finished address scan found, in words. Wrapped and Taproot addresses
  *  and further accounts add nothing to this wallet's balance, so each says where
  *  its coins show instead. */
@@ -313,6 +311,8 @@ export function scanFinds({ found, watched, accountsAdded }: { found: number; wa
   return lines.join(' ') || 'No further used addresses found.';
 }
 
+/** Short type label for a wallet-kind badge (walletKindTag's long form: a
+ *  Monero wallet imported from 25 words is named as such, not "Seed"). */
 function kindLabel(w: TaggableWallet): string {
   return walletKindTag(w, 'long');
 }
