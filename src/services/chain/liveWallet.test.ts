@@ -623,12 +623,14 @@ describe('LiveWalletService', () => {
       function lostClient(
         handOvers: Array<Error | string | null>,
         lookUps: Array<Error | null>,
-      ): ElectrumClient & { broadcastCalls: string[]; txGetCalls: string[] } {
+      ): ElectrumClient & { broadcastCalls: string[]; txGetCalls: string[]; used: boolean } {
         const broadcastCalls: string[] = [];
         const txGetCalls: string[] = [];
-        return {
+        const client = {
           broadcastCalls,
           txGetCalls,
+          /** While true, every address asked about has history. */
+          used: false,
           connect: async () => {},
           isConnected: () => true,
           endpoint: () => 'wss://fake',
@@ -646,9 +648,11 @@ describe('LiveWalletService', () => {
               if (answer) throw answer;
               return '02000000...' as never;
             }
+            if (method === ELECTRUM_METHODS.getHistory) return (client.used ? [{ tx_hash: 'ab'.repeat(32), height: 1 }] : []) as never;
             throw new Error(`unexpected method ${method}`);
           },
         };
+        return client;
       }
 
       /** One press of Send: armed, then broadcast. */
@@ -757,6 +761,29 @@ describe('LiveWalletService', () => {
         const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
         await expect(press(svc, RAW_HEX)).rejects.toBe(REFUSED);
         expect(client.txGetCalls).toHaveLength(0);
+        expect(await press(svc, RAW_HEX_2)).toBe(TXID_2);
+        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX_2]);
+      });
+
+      it('the next account of the same words is not held up', async () => {
+        const client = lostClient([DIED], [NOT_FOUND]);
+        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
+        await svc.import(VECTOR_MNEMONIC, 'pw');
+        await expect(press(svc, RAW_HEX)).rejects.toThrow(NOT_KNOWN_YET);
+        // The first account has history, so the next one may be added: it becomes the open one.
+        client.used = true;
+        expect((await svc.addUtxoAccount()).account).toBe(1);
+        client.used = false;
+        expect(await press(svc, RAW_HEX_2)).toBe(TXID_2);
+        expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX_2]);
+      });
+
+      it('the same words on another chain are not held up', async () => {
+        const client = lostClient([DIED], [NOT_FOUND]);
+        const svc = new LiveWalletService(client, { broadcastPollDelaysMs: [1] });
+        await svc.import(VECTOR_MNEMONIC, 'pw');
+        await expect(press(svc, RAW_HEX)).rejects.toThrow(NOT_KNOWN_YET);
+        await svc.import(VECTOR_MNEMONIC, 'pw', 'bitcoin-mainnet');
         expect(await press(svc, RAW_HEX_2)).toBe(TXID_2);
         expect(client.broadcastCalls).toEqual([RAW_HEX, RAW_HEX_2]);
       });
