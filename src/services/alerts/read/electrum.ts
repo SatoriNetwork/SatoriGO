@@ -19,6 +19,20 @@ import type { Read, ReadContext } from './types';
 
 const TXID = /^[0-9a-f]{64}$/;
 const AT_ONCE = 6;
+/** Asked together: the gateway answers lone requests about one a second, and
+ *  many sent together in one. */
+const TOGETHER = 20;
+
+/** `ask` of each, TOGETHER at a time, the answers in the list's order. Nothing
+ *  more is asked for an account given up on. */
+async function together<T, R>(list: readonly T[], ctx: ReadContext, ask: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < list.length; i += TOGETHER) {
+    if (ctx.signal.aborted) throw new Error('given up on');
+    out.push(...(await Promise.all(list.slice(i, i + TOGETHER).map(ask))));
+  }
+  return out;
+}
 
 /** The outputs a transaction spends, from its witness-free bytes. */
 export function spentBy(strippedHex: string): { txid: string; vout: number }[] {
@@ -72,16 +86,23 @@ export async function readElectrum(
     read.push(under);
   };
   let refused = false;
-  for (const address of account.addresses) {
+  let unread = false;
+  const histories = await together(account.addresses, ctx, async (address) => {
     try {
-      add(address, await provider.getAddressHistory(address));
+      return await provider.getAddressHistory(address);
     } catch (err) {
-      // Too much history for this server: the other addresses are still read.
+      // Refused: the other addresses are still read. Only too much history is
+      // for good; a busy server answers later.
       if (!(err instanceof AddressHistoryRefusedError)) throw err;
       refused = true;
+      unread ||= !err.tooLarge;
+      return null;
     }
-  }
-  for (const hash of account.rewardScripthashes ?? []) add(hash, await electrumGetHistory(client, hash));
+  });
+  histories.forEach((history, i) => history && add(account.addresses[i], history));
+  const rewards = account.rewardScripthashes ?? [];
+  const rewarded = await together(rewards, ctx, (hash) => electrumGetHistory(client, hash));
+  rewarded.forEach((history, i) => add(rewards[i], history));
   if (read.length === 0) throw new Error('the server refused every address');
 
   const mine = new Set([...account.addresses.map((a) => addressToElectrumScripthash(a)), ...(account.rewardScripthashes ?? [])]);
@@ -119,12 +140,12 @@ export async function readElectrum(
    *  are still unspent on the account. */
   const unspentOf = async (id: string): Promise<Gain[]> => {
     const sums = new Map<string, bigint>();
-    for (const hash of mine) {
-      const coins = await client.request<ElectrumUtxo[]>(ELECTRUM_METHODS.listUnspent, prefix ? [hash, true] : [hash]);
-      for (const c of coins) {
-        const asset = typeof c.asset === 'string' && c.asset.toUpperCase() !== net.ticker ? c.asset : '';
-        if (c.tx_hash === id) sums.set(asset, (sums.get(asset) ?? 0n) + BigInt(c.value));
-      }
+    const lists = await together([...mine], ctx, (hash) =>
+      client.request<ElectrumUtxo[]>(ELECTRUM_METHODS.listUnspent, prefix ? [hash, true] : [hash]),
+    );
+    for (const c of lists.flat()) {
+      const asset = typeof c.asset === 'string' && c.asset.toUpperCase() !== net.ticker ? c.asset : '';
+      if (c.tx_hash === id) sums.set(asset, (sums.get(asset) ?? 0n) + BigInt(c.value));
     }
     return [...sums].map(([asset, base]) => ({ asset, base, decimals: asset ? 8 : net.decimals }));
   };
@@ -153,7 +174,7 @@ export async function readElectrum(
     return { gains: [...sums.values()].filter((g) => g.base > 0n), spends: inputs.map((s) => `${s.txid}:${s.vout}`) };
   };
 
-  const reading: PaymentsReading = { kind: 'payments', tip: tip as number, addresses: read, txs: [...txs.values()] };
+  const reading: PaymentsReading = { kind: 'payments', tip: tip as number, addresses: read, txs: [...txs.values()], unread };
   const wanted = unknownTxids(state, reading);
   const next = async () => {
     for (let id = wanted.shift(); id !== undefined; id = wanted.shift()) {

@@ -31,6 +31,8 @@ export interface PaymentsReading {
   /** The addresses whose list was read. */
   addresses: string[];
   txs: ReadTx[];
+  /** An address could not be read this time, and may be later. */
+  unread?: boolean;
 }
 
 export interface Balance {
@@ -141,7 +143,8 @@ function advancePayments(state: AccountState | undefined, reading: PaymentsReadi
   const news: News[] = [];
   const done: string[] = [];
   const told = new Set(state.seen);
-  let missed = false;
+  // What was not read stays new until it is, as with a missing detail.
+  let missed = reading.unread === true;
   for (const tx of reading.txs) {
     if (isNew(tx)) {
       if (!tx.gains) {
@@ -159,7 +162,7 @@ function advancePayments(state: AccountState | undefined, reading: PaymentsReadi
   return {
     state: {
       kind: 'payments',
-      // Held back while a detail is missing, so that it stays new until read.
+      // Held back while something is missing, so that it stays new until read.
       tip: missed ? state.tip : reading.tip,
       addresses: [...new Set([...state.addresses, ...reading.addresses])],
       seen: remember(state.seen, done),

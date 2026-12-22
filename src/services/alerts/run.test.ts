@@ -42,6 +42,13 @@ class Server {
   tip = 1000;
   down = false;
   refuses = new Set<string>();
+  busy = new Set<string>();
+  /** Histories asked, the most out at once, and how many times they set out. */
+  asked = 0;
+  private out = 0;
+  most = 0;
+  waves = 0;
+  historyMs = 0;
   broken: Record<string, unknown> = {};
   chain: { tx: Tx; height: number }[] = [];
   all = new Map<string, Tx>();
@@ -62,7 +69,13 @@ class Server {
       if (method in this.broken) return this.broken[method];
       if (method === 'blockchain.headers.subscribe') return { height: this.tip };
       if (method === 'blockchain.scripthash.get_history') {
+        this.asked++;
+        if (this.out++ === 0) this.waves++;
+        this.most = Math.max(this.most, this.out);
+        await new Promise((r) => setTimeout(r, this.historyMs));
+        this.out--;
         if (this.refuses.has(params[0] as string)) throw new Error('Electrum error: history too large');
+        if (this.busy.has(params[0] as string)) throw new Error('Electrum error: server busy - request timed out');
         return this.chain.filter((e) => this.touches(e.tx, params[0] as string)).map((e) => ({ tx_hash: e.tx.id, height: e.height }));
       }
       if (method === 'blockchain.transaction.get') return this.all.get(params[0] as string)?.raw;
@@ -280,6 +293,44 @@ describe('runCheck: Electrum chains', () => {
     s.add(makeTx([{ txid: funds.id, vout: 0 }], [{ to: PAYER, value: 3_00000000n }, { to: MAIN, value: 6_99000000n }]));
     coin(s, MAIN, 4_00000000n, 0, 2);
     expect((await run()).titles).toEqual(['Received 4 EVR']);
+  });
+});
+
+describe('runCheck: a wallet with many addresses', () => {
+  const many = Array.from({ length: 300 }, (_, i) => {
+    const key = new Uint8Array(32).fill(7);
+    key.set([i >> 8, i & 255]);
+    return privateKeyToDerived(key, EVRMORE_MAINNET).address;
+  });
+
+  it('asks for the histories 20 together, and tells a payment to the last address', async () => {
+    const s = new Server();
+    const run = phone(watchOf([account({ addresses: many })]), servers(() => s.client()));
+    await run();
+    expect([s.asked, s.most, s.waves]).toEqual([300, 20, 15]);
+    coin(s, many[299], 4_00000000n);
+    expect((await run()).titles).toEqual(['Received 4 EVR']);
+  });
+
+  it('asks no more once the account is given up on', async () => {
+    const s = new Server();
+    s.historyMs = 40;
+    const run = phone(watchOf([account({ addresses: many })]), servers(() => s.client()));
+    expect((await run({ accountMs: 100 })).reported).toEqual([]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(s.asked).toBeLessThanOrEqual(80);
+  });
+
+  it('a payment to an address the server was too busy for is told on a later run', async () => {
+    const s = new Server();
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    coin(s, SECOND, 5n, 1001);
+    s.tip = 1100;
+    s.busy.add(addressToElectrumScripthash(SECOND));
+    expect((await run()).told).toEqual([]);
+    s.busy.clear();
+    expect((await run()).titles).toEqual(['Received 0.00000005 EVR']);
   });
 });
 
