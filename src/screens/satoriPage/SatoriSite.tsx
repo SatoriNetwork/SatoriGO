@@ -80,7 +80,7 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
       {load === 'failed' || load === 'stopped' ? (
         <>
           <div className="banner danger">
-            {load === 'stopped' ? 'The Satori page stopped last time.' : 'Satori could not be reached. Check your connection.'}
+            {load === 'stopped' ? 'The Satori page stopped last time.' : 'Satori could not be reached. If your connection is fine, try again in a moment.'}
           </div>
           <Button variant="secondary" onClick={again}>
             Try again

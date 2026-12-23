@@ -123,7 +123,7 @@ describe('the Satori tab as the site', () => {
     draw();
     expect(screen.getByTestId('satori-site').textContent).toContain('Opening Satori');
     act(() => tell('failed'));
-    expect(screen.getByTestId('satori-site').textContent).toContain('Satori could not be reached. Check your connection.');
+    expect(screen.getByTestId('satori-site').textContent).toContain('Satori could not be reached. If your connection is fine, try again in a moment.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(page.reload).toHaveBeenCalledTimes(1);
     act(() => tell('loading'));
