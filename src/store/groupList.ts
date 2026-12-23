@@ -166,6 +166,15 @@ export const isMine = (row: Kept) => row.from !== 'relay' || !!row.kept;
 // A backup carries these rows: their key has its line in services/chain/backupRecords.ts.
 const listKey = (chainId: string, firstKey: string) => `groupList:${chainId}:${firstKey}`;
 
+/** Every list the phone keeps, of any wallet and chain, for a reader with no wallet open (services/alerts). */
+export async function keptLists(): Promise<{ chainId: string; firstKey: string; rows: Kept[] }[]> {
+  const lists = (await getStorage().keys()).flatMap((key) => {
+    const [head, chainId, firstKey] = key.split(':');
+    return head === 'groupList' && firstKey ? [{ key, chainId, firstKey }] : [];
+  });
+  return Promise.all(lists.map(async ({ key, chainId, firstKey }) => ({ chainId, firstKey, rows: await readList(key) })));
+}
+
 // One write after another: each reads what the one before wrote.
 let writing: Promise<unknown> = Promise.resolve();
 

@@ -99,6 +99,8 @@ export interface WatchSources {
   hidden?: Record<string, readonly string[]>;
   /** Per wallet id and chain key, the store's two token lists. */
   evmTokens?: Record<string, Record<string, { tracked: readonly (WatchToken & { trusted?: boolean })[]; discovered: readonly (WatchToken & { trusted?: boolean })[] }>>;
+  /** Per wallet id, what to look at of the shared wallets (multisig) it keeps on its chain. */
+  groups?: Record<string, WatchGroup>;
   /** Per wallet id, the shared wallets on EVM chains to watch for it. */
   safes?: Record<string, readonly SafeSource[]>;
   /** The list written last time: addresses learned from a wallet that was open
@@ -109,6 +111,13 @@ export interface WatchSources {
 const KINDS: Record<string, AccountKind | undefined> = { utxo: 'utxo', zcash: 'zcash', evm: 'evm', neb: 'neb', substrate: 'tao' };
 
 const unique = (list: readonly (string | undefined)[]) => [...new Set(list.filter((a): a is string => typeof a === 'string' && a !== ''))];
+
+/** What is known of a UTXO wallet's own addresses: its first, those the open wallet lists, and those learned
+ *  while it was open before. */
+export function utxoAddresses(src: WatchSources, w: Entry): string[] {
+  const before = src.previous?.accounts.find((a) => a.key === `${w.id}:${w.network}`);
+  return unique([w.address, ...(src.opened?.[w.id]?.addresses ?? []), ...(before?.addresses ?? [])]);
+}
 
 export function buildWatch(src: WatchSources): Watch {
   const before = new Map((src.previous?.accounts ?? []).map((a) => [a.key, a]));
@@ -123,7 +132,7 @@ export function buildWatch(src: WatchSources): Watch {
       const opened = src.opened?.[w.id];
       const addresses =
         kind === 'utxo'
-          ? unique([w.address, ...(opened?.addresses ?? []), ...(before.get(key)?.addresses ?? [])])
+          ? utxoAddresses(src, w)
           : kind === 'zcash'
             ? unique([...(w.zcashWatch ?? []), ...(w.zcashWatchMore ?? [])])
             : unique([w.address]);
@@ -144,6 +153,8 @@ export function buildWatch(src: WatchSources): Watch {
       if (src.hidden?.[w.id]?.length) account.hidden = [...src.hidden[w.id]];
       accounts.push(account);
     }
+    const group = src.groups?.[w.id];
+    if (group) accounts.push({ key: `${w.id}:${w.network}:group`, walletId: w.id, walletName: w.name, kind: 'group', chain: w.network, addresses: [], group });
     for (const { chain, address, name, answered } of src.safes?.[w.id] ?? []) {
       const safe: WatchSafe = { owner: w.address! };
       if (name) safe.name = name;
@@ -157,9 +168,16 @@ export function buildWatch(src: WatchSources): Watch {
 
 /** The same key imported twice, or a phrase's first address also imported as a
  *  key, is watched once, so that one payment is one notice. Two owners of one
- *  shared wallet are two: each has its own signature to give. */
+ *  shared wallet are two: each has its own signature to give. A multisig
+ *  account has no address: its keys say what it asks for. */
 function withoutRepeats(accounts: WatchAccount[]): WatchAccount[] {
+  const within = (some: readonly string[] = [], all: readonly string[] = []) => some.every((x) => all.includes(x));
   const covers = (a: WatchAccount, b: WatchAccount) =>
-    a.kind === b.kind && a.chain === b.chain && a.safe?.owner === b.safe?.owner && b.addresses.every((x) => a.addresses.includes(x));
+    a.kind === b.kind &&
+    a.chain === b.chain &&
+    a.safe?.owner === b.safe?.owner &&
+    within(b.addresses, a.addresses) &&
+    within(b.group?.myKeys, a.group?.myKeys) &&
+    within(b.group?.members, a.group?.members);
   return accounts.filter((b, i) => !accounts.some((a, j) => j !== i && covers(a, b) && (j < i || !covers(b, a))));
 }

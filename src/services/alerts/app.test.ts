@@ -5,18 +5,25 @@
  * store and wallet service, a real stored wallet record, nothing from the network.
  */
 
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NativeAlerts } from '../../platform/types';
+import type { Kept as GroupKept } from '../../store/groupList';
 import type { Kept as SafeKept } from '../../store/safeList';
 import type { Kept as SafePaymentKept } from '../../store/safePayments';
+import { fakeKeys, recordOf } from '../../test/fakeGroups';
+import { publish, readNotes, fakeRelays } from '../../test/fakeRelays';
 import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, SAFE } from '../../test/fakeSafe';
-import { EVRMORE_MAINNET } from '../chain/chainParams';
+import { EVRMORE_MAINNET, networkFor, RAVENCOIN_MAINNET } from '../chain/chainParams';
 import type { LiveTransaction } from '../chain/electrumProvider';
+import type { ProposalToPublish } from '../chain/satoriRelay';
 import { SAFE_CHAINS, safePayment, safeTxHash, signSafeTx, type SafeTx } from '../chain/evm/safe';
 import { writeSafeShare } from '../chain/evm/safeShare';
-import { addressToElectrumScripthash, privateKeyToDerived } from '../chain/keys';
+import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed, privateKeyToDerived, pubkeyToAddress, type DerivedKey } from '../chain/keys';
 import type { WalletEntry, WalletSummary } from '../chain/liveWallet';
 import { electrumServersStorageKey } from '../chain/network';
+import { signatureLetters } from '../nostr/groupNotes';
+import { sealNote } from '../nostr/note';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { mergeBalanceRows } from '../../store/balanceCache';
 import { loadEvmChainInfos } from '../../store/evmChains';
@@ -829,5 +836,161 @@ describe('writeWatch: the shared wallets (Safe) of the wallet', () => {
       vi.unstubAllGlobals();
       (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
     }
+  });
+});
+
+describe('writeWatch: the shared wallets (multisig) of each wallet', () => {
+  const [B, C] = [fakeKeys('alerts bob')[0], fakeKeys('alerts carol')[0]];
+  /** The wallets' own keys: the first two of Savings, and the first of Key and of Miner. */
+  let S0: DerivedKey, S1: DerivedKey, K: DerivedKey, M: DerivedKey;
+
+  beforeAll(async () => {
+    const seed = await mnemonicToSeed(PHRASE);
+    [S0, S1] = [0, 1].map((i) => deriveAddress(seed, EVRMORE_MAINNET, 0, 0, i));
+    K = privateKeyToDerived(hexToBytes(KEY_HEX), EVRMORE_MAINNET);
+    M = deriveAddress(seed, networkFor('xfer-mainnet'), 0, 0, 0);
+    expect([S0, K, M].map((k) => k.address)).toEqual(['Savings', 'Key', 'Miner'].map((name) => named(name).address));
+  });
+  afterEach(async () => {
+    for (const key of await getStorage().keys()) if (key.startsWith('groupList:')) await getStorage().remove(key);
+  });
+
+  const hex = (k: { publicKey: Uint8Array }) => bytesToHex(k.publicKey);
+  const row = (keys: readonly { publicKey: Uint8Array }[], more: Partial<GroupKept> = {}): GroupKept => ({ record: recordOf(2, keys.map(hex)), from: 'here', ...more });
+  /** The list a wallet keeps, found by its first key. */
+  const keep = (first: DerivedKey, ...rows: GroupKept[]) => getStorage().set(`groupList:evrmore-mainnet:${hex(first)}`, rows);
+  const groupsIn = (p: ReturnType<typeof phone>) => p.watch().accounts.filter((a) => a.kind === 'group');
+  const members = (p: ReturnType<typeof phone>) => Object.fromEntries(groupsIn(p).map((a) => [a.walletName, a.group!.members]));
+  const sorted = (...keys: { publicKey: Uint8Array }[]) => keys.map(hex).sort();
+
+  it('one account for each wallet and chain, however many shared wallets it keeps there: its keys in them and the other members', async () => {
+    const p = phone();
+    // With rows that are none, which a damaged store or backup can hold: the rest is still written.
+    const damaged = [{ record: { p2shAddress: 'x', participantPubkeys: ['junk', 5] }, from: 'here' }, { record: { p2shAddress: 'y' } }, null];
+    await keep(S0, row([S0, B]), ...(damaged as unknown as GroupKept[]), row([S0, C]));
+    await keep(K, row([K, C]));
+    await getStorage().set('groupList:evrmore-mainnet:not-a-key', [row([S0, B])]);
+    at(named('Coins'));
+    await app.writeWatch();
+    const account = (w: WalletSummary, mine: DerivedKey, others: string[]) => ({
+      key: `${w.id}:mainnet:group`,
+      walletId: w.id,
+      walletName: w.name,
+      kind: 'group',
+      chain: 'mainnet',
+      addresses: [],
+      group: { myKeys: [hex(mine)], members: others },
+    });
+    expect(groupsIn(p)).toEqual([account(named('Savings'), S0, sorted(B, C)), account(named('Key'), K, sorted(C))]);
+    expect(p.kept.keys).toEqual(expect.arrayContaining([`${named('Savings').id}:mainnet:group`, `${named('Key').id}:mainnet:group`]));
+  });
+
+  it('the same keys held twice are one', async () => {
+    const p = phone();
+    await keep(S0, row([S0, B]));
+    at(named('Coins'), { wallets: [...summaries, { ...named('Savings'), id: 'twin', name: 'Twin' }] });
+    await app.writeWatch();
+    expect(groupsIn(p).map((a) => a.walletId)).toEqual([named('Savings').id]);
+  });
+
+  it("a key of any wallet of the person's own is no member, of a wallet not opened and of another network too", async () => {
+    const p = phone();
+    await keep(S0, row([S0, K, M, B]));
+    await keep(K, row([K, S0]));
+    at(named('Coins'));
+    await app.writeWatch();
+    // With nobody else in it there is nothing to look for.
+    expect(members(p)).toEqual({ Savings: sorted(B) });
+    // The same key kept on another network is the person's there too, and its lists here stay the Evrmore wallet's.
+    const raven = { ...named('Key'), id: 'raven', name: 'Raven', network: 'ravencoin-mainnet', address: pubkeyToAddress(K.publicKey, RAVENCOIN_MAINNET) };
+    await keep(K, row([K, C]));
+    at(named('Coins'), { wallets: [raven, ...summaries] });
+    await app.writeWatch();
+    expect(members(p)).toEqual({ Savings: sorted(B), Key: sorted(C) });
+  });
+
+  it('a later key of a wallet, learned while it was open, is its own, and a locked app keeps what was captured', async () => {
+    const p = phone();
+    const savings = named('Savings');
+    await keep(S0, row([S1, B]));
+    await keep(K, row([K, S1, C]));
+    at(named('Coins'));
+    await app.writeWatch();
+    // Not yet seen: no key of Savings is known to be in its shared wallet, and the other of Key's is taken for a member's.
+    expect(members(p)).toEqual({ Key: sorted(S1, C) });
+    at(savings, { addresses: [{ index: 0, address: S0.address }, { index: 1, address: S1.address }] });
+    await app.writeWatch();
+    expect(members(p)).toEqual({ Savings: sorted(B), Key: sorted(C) });
+    const captured = groupsIn(p);
+    expect(captured[0].group!.myKeys).toEqual([hex(S1)]);
+    store.useLiveStore.setState({ phase: 'locked', addresses: [] });
+    await app.writeWatch();
+    expect(groupsIn(p)).toEqual(captured);
+  });
+
+  it('a shared wallet hidden, or a wallet removed, leaves the watch', async () => {
+    const p = phone();
+    await keep(S0, row([S0, B]));
+    await keep(K, row([K, C]));
+    at(named('Coins'));
+    await app.writeWatch();
+    expect(Object.keys(members(p))).toEqual(['Savings', 'Key']);
+    await keep(S0, row([S0, B], { hidden: true }));
+    await app.writeWatch();
+    expect(Object.keys(members(p))).toEqual(['Key']);
+    store.useLiveStore.setState({ wallets: summaries.filter((w) => w.id !== named('Key').id) });
+    await app.writeWatch();
+    expect(groupsIn(p)).toEqual([]);
+    expect(p.kept.keys.filter((key) => key.endsWith(':group'))).toEqual([]);
+  });
+
+  it('holds public keys and names only', async () => {
+    const p = phone();
+    await keep(S0, row([S0, B], { name: 'Family' }));
+    at(named('Savings'), { phase: 'locked', addresses: [] });
+    await app.writeWatch();
+    expect(groupsIn(p)).toHaveLength(1);
+    noSecrets(p.kept.watch!);
+    for (const own of [S0, S1, K, M]) {
+      expect(p.kept.watch).not.toContain(bytesToHex(own.privateKey));
+      expect(p.kept.watch).not.toContain(own.wif);
+    }
+    for (const word of PHRASE.split(' ')) expect(JSON.stringify(groupsIn(p))).not.toContain(word);
+  });
+
+  it("the check, from what the app wrote, tells that another member signed, and nothing of a note by the person's own wallet", async () => {
+    const p = phone();
+    fakeRelays.reset();
+    await keep(S0, row([S0, K, B]));
+    at(named('Coins'));
+    await app.writeWatch();
+    const state: CheckState = {};
+    const none = () => {
+      throw new Error('not in this test');
+    };
+    const servers: Servers = { ...liveServers, electrum: none, zcash: none, neb: none, tao: none, notes: readNotes };
+    const look = async () => {
+      const told: Alert[] = [];
+      await runCheck({ ...p.watch(), accounts: groupsIn(p) }, state, async (key, alerts, next) => {
+        told.push(...alerts);
+        state[key] = next;
+      }, { servers });
+      return told.map(({ walletId, title, text }) => ({ walletId, title, text }));
+    };
+    const signs = (signer: DerivedKey | typeof B, payment: string) =>
+      publish(
+        signatureLetters(
+          { id: payment, participantPubkeys: [S0, K, B].map(hex), signatures: [{ [hex(signer)]: 'signed' }] } as unknown as ProposalToPublish,
+          hex(signer),
+        ).map((letter) => sealNote(letter, signer.privateKey)),
+      );
+    expect(await look()).toEqual([]);
+    await signs(K, '11'.repeat(32));
+    await signs(S0, '22'.repeat(32));
+    expect(await look()).toEqual([]);
+    await signs(B, '33'.repeat(32));
+    expect(await look()).toEqual([
+      { walletId: named('Savings').id, title: 'Another member signed a shared wallet payment', text: 'Open Savings to see if it needs you.' },
+    ]);
   });
 });

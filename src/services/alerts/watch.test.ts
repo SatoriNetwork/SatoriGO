@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { LiveWalletService, type WalletEntry } from '../chain/liveWallet';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import type { ElectrumClient } from '../chain/electrumTypes';
-import { buildWatch, type WatchSources } from './watch';
+import { buildWatch, type WatchGroup, type WatchSources } from './watch';
 
 // The test config leaves these engines out; a wallet of every kind needs them.
 vi.mock('../chain/engine', async (importOriginal) => ({
@@ -117,6 +117,35 @@ describe('buildWatch on the stored wallet record', () => {
     expect(watch.accounts.map((a) => a.walletId)).toEqual([seed.id]);
     const other = buildWatch(src({ wallets: [twin, seed], opened: { [seed.id]: { addresses: ['Esecond'] } } }));
     expect(other.accounts.map((a) => a.walletId)).toEqual([seed.id]);
+  });
+
+  it("watches each wallet's shared wallets (multisig), though none of those accounts has an address", () => {
+    const seed = of('utxo');
+    const twin: WalletEntry = { ...seed, id: 'twin' };
+    const groups = (mine: WatchGroup, theirs: WatchGroup) =>
+      buildWatch(src({ wallets: [seed, twin], groups: { [seed.id]: mine, twin: theirs } })).accounts.filter((a) => a.kind === 'group');
+    const one = { myKeys: ['02aa'], members: ['02bb'] };
+    const other = { myKeys: ['02cc'], members: ['02bb'] };
+    expect(groups(one, other)).toEqual([
+      { key: `${seed.id}:mainnet:group`, walletId: seed.id, walletName: seed.name, kind: 'group', chain: 'mainnet', addresses: [], group: one },
+      { key: 'twin:mainnet:group', walletId: 'twin', walletName: seed.name, kind: 'group', chain: 'mainnet', addresses: [], group: other },
+    ]);
+    // The same key with other members: neither sees all the other would.
+    expect(groups(one, { myKeys: ['02aa'], members: ['02dd'] })).toHaveLength(2);
+  });
+
+  it('the same keys held twice are one shared wallet account: the one that asks for all the other would', () => {
+    const seed = of('utxo');
+    const twin: WalletEntry = { ...seed, id: 'twin' };
+    const groups = (mine: WatchGroup, theirs: WatchGroup) =>
+      buildWatch(src({ wallets: [seed, twin], groups: { [seed.id]: mine, twin: theirs } }))
+        .accounts.filter((a) => a.kind === 'group')
+        .map((a) => a.walletId);
+    const less = { myKeys: ['02aa'], members: ['02bb'] };
+    const more = { myKeys: ['02aa', '02cc'], members: ['02bb', '02dd'] };
+    expect(groups(less, { ...less })).toEqual([seed.id]);
+    expect(groups(less, more)).toEqual(['twin']);
+    expect(groups(more, less)).toEqual([seed.id]);
   });
 
   it('takes the tokens the wallet shows: added ones, and found ones it vouches for', () => {

@@ -1,11 +1,13 @@
-// The open app's side of the shared wallets: of a wallet's kept list, what the check is to look at. It reads the
-// store's rule, so like app.ts it is not part of the folder's index.
+// The open app's side of the shared wallets: of the lists the phone keeps, what the check is to look at. It reads the
+// store's rows and rule, so like app.ts it is not part of the folder's index.
 
-import type { ChainNetwork } from '../chain/chainParams';
-import { readGroupRecord } from '../chain/multisig';
+import { hexToBytes } from '@noble/hashes/utils';
+import { networkFor, type ChainId, type ChainNetwork } from '../chain/chainParams';
+import { pubkeyToAddress } from '../chain/keys';
+import { isPubkey, readGroupRecord } from '../chain/multisig';
 import { nameOnRelays } from '../nostr/note';
-import { isMine, type Kept } from '../../store/groupList';
-import type { WatchGroup } from './watch';
+import { isMine, keptLists, type Kept } from '../../store/groupList';
+import type { WatchGroup, WatchSources } from './watch';
 
 /** `rows` is the list one wallet keeps on one chain. One counts that the person keeps and has not hidden, and that
  *  one of the wallet's keys (`myKeys`) is in: one only a note told of is not the person's. `ownKeys`: keys of any of
@@ -24,4 +26,37 @@ export function watchGroup(rows: readonly Kept[], myKeys: readonly string[], own
     }
   }
   return members.size ? { myKeys: [...mine].sort(), members: [...members].sort() } : null;
+}
+
+/** Per wallet id, what the check is to look at of the shared wallets it keeps on its chain. All is read from what is
+ *  stored in the open, so no wallet is unlocked for it. A key is a wallet's where its address is one of those known
+ *  of the wallet (`addressesOf`), and a list is the wallet's whose first key has the wallet's first address. A key of
+ *  a wallet's that no known address tells of is not known to be the person's. */
+export async function groupsOf(
+  wallets: WatchSources['wallets'],
+  addressesOf: (wallet: WatchSources['wallets'][number]) => readonly string[],
+): Promise<Record<string, WatchGroup>> {
+  const lists = await keptLists();
+  const groups: Record<string, WatchGroup> = {};
+  if (!lists.length) return groups;
+  const utxo = wallets
+    .filter((w) => (w.family ?? 'utxo') === 'utxo')
+    .map((w) => ({ w, net: networkFor(w.network as ChainId), addresses: new Set(addressesOf(w)) }));
+  type Wallet = (typeof utxo)[number];
+  const addressFor = (key: string, { net }: Wallet) => pubkeyToAddress(hexToBytes(key), net);
+  const isOf = (key: string, wallet: Wallet) => wallet.addresses.has(addressFor(key, wallet));
+
+  // Every key any list names, and of those the person's own.
+  const named = lists.flatMap((l) => l.rows.flatMap((r) => (Array.isArray(r.record.participantPubkeys) ? r.record.participantPubkeys : [])));
+  const keys = [...new Set(named.filter(isPubkey).map((k) => k.toLowerCase()))];
+  const own = keys.filter((key) => utxo.some((wallet) => isOf(key, wallet)));
+
+  for (const wallet of utxo) {
+    const rows = lists
+      .filter((l) => l.chainId === wallet.net.chainId && isPubkey(l.firstKey) && addressFor(l.firstKey, wallet) === wallet.w.address)
+      .flatMap((l) => l.rows);
+    const group = watchGroup(rows, own.filter((key) => isOf(key, wallet)), own, wallet.net);
+    if (group) groups[wallet.w.id] = group;
+  }
+  return groups;
 }
