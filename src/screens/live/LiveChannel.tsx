@@ -68,7 +68,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
     onChanged();
   };
 
-  if (step === 'pay') return <LiveChannelPay view={view} ticker={ticker} onBack={back} onDone={done} />;
+  if (step === 'pay') return <LiveChannelPay view={view} ticker={ticker} onBack={back} onChanged={onChanged} onDone={done} />;
   if (step === 'add') return <LiveChannelFund into={view} ticker={ticker} holdsAssets={holdsAssets} onBack={back} onDone={done} />;
 
   if (drawn) {

@@ -14,11 +14,13 @@ interface Props {
   ticker: string;
   /** Back to the channel, nothing signed. */
   onBack(): void;
+  /** The channel is no longer as shown: it is read again, with this form open. */
+  onChanged(): void;
   /** Back to the channel after a payment. */
   onDone(): void;
 }
 
-export function LiveChannelPay({ view, ticker, onBack, onDone }: Props) {
+export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Props) {
   // What there is left to pay with, the coin as ''.
   const choices = [...(view.left.coin > 0n ? [''] : []), ...Object.keys(view.left.assets).filter((name) => view.left.assets[name] > 0n)];
   const [asset, setAsset] = useState(choices[0] ?? '');
@@ -97,6 +99,7 @@ export function LiveChannelPay({ view, ticker, onBack, onDone }: Props) {
           if (!paid.changed) return paid.message;
           setDraft(null);
           setFormError(paid.message);
+          onChanged();
           return null;
         }}
       />

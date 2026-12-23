@@ -873,6 +873,30 @@ describe('paying on a channel', () => {
     expect(screen.getByTestId('live-channel-review-total')).toHaveTextContent('3 EVR');
   });
 
+  it('refused because another phone with the same words paid more goes back to the form, which by itself shows what is left now', async () => {
+    const { address } = await opened();
+    await payment(address, 2n * COIN);
+    const rows = `channels:evrmore-mainnet:${myKey()}`;
+    const here = await storage.get(rows);
+    await payment(address, 3n * COIN);
+    const left = amountWords((await viewOf(address)).left, 'EVR');
+    await storage.set(rows, here);
+    // This phone looked while no relay answered, and knows of the 2 alone.
+    fakeRelays.down = true;
+    await openPage(address);
+    fakeRelays.down = false;
+    tap('live-channel-pay');
+    expect(screen.getByTestId('live-channel-pay-form')).not.toHaveTextContent(`Left to pay: ${left}.`);
+    type('live-channel-amount', '1');
+    tap('live-channel-review-open');
+    await screen.findByTestId('live-channel-review');
+    await confirm();
+    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('More was already paid on this channel than this phone knew');
+    await waitFor(() => expect(screen.getByTestId('live-channel-pay-form')).toHaveTextContent(`Left to pay: ${left}.`));
+    expect(screen.getByTestId('live-channel-form-error')).toHaveTextContent('More was already paid on this channel than this phone knew');
+    expect(screen.getByTestId('live-channel-amount')).toHaveValue('1');
+  });
+
   it('that the relays did not take, or did not answer, is never shown as sent, and can be sent again', async () => {
     const { address } = await opened();
     for (const [how, words] of [['refusing', 'the relays did not take it'], ['down', 'the relays did not answer']] as const) {
