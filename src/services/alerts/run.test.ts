@@ -98,6 +98,15 @@ describe('runCheck: Electrum chains', () => {
     expect((await run()).told).toEqual([]);
   });
 
+  it('money that came and moved on to another own address since the last look is told once', async () => {
+    const s = new Server();
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    const came = coin(s, MAIN, 10_00000000n, 0, 1);
+    s.add(makeTx([{ txid: came.id, vout: 0 }], [{ to: SECOND, value: 9_99000000n }]));
+    expect((await run()).titles).toEqual(['Received 10 EVR']);
+  });
+
   it('tells money received in the same quarter hour as an own send', async () => {
     const s = new Server();
     const funds = coin(s, MAIN, 10_00000000n, 900, 1);
@@ -426,10 +435,11 @@ describe('runCheck: a run has an end', () => {
     expect((await run()).reported).toEqual(['w2:mainnet']);
   });
 
-  it('a transaction with more inputs than the account has time to look at is left for the next run, and the account is reported', async () => {
+  /** A new payment made of 100 of a stranger's coins, on an account with an
+   *  address refused: every one of its inputs is looked at. Runs on fake time. */
+  const paidInHundredCoins = async () => {
     vi.useFakeTimers();
     const s = new Server();
-    // With an address refused every input is looked at, one question after another.
     s.refuses.add(addressToElectrumScripthash(SECOND));
     const run = phone(watchOf([account()]), servers(() => s.client()));
     const through = async () => {
@@ -441,8 +451,20 @@ describe('runCheck: a run has an end', () => {
     const theirs = Array.from({ length: 100 }, (_, i) => makeTx([{ txid: 'ab'.repeat(32), vout: 0 }], [{ to: PAYER, value: 1n }], 2000 + i));
     for (const tx of theirs) s.all.set(tx.id, tx);
     s.add(makeTx(theirs.map((tx) => ({ txid: tx.id, vout: 0 })), [{ to: MAIN, value: 100n }]));
-    coin(s, MAIN, 2_00000000n, 0, 1);
+    return { s, through };
+  };
+
+  it('a payment made of 100 coins is told in the run that finds it: its inputs are asked 20 together', async () => {
+    const { s, through } = await paidInHundredCoins();
     s.txMs = 1000;
+    expect(await through()).toMatchObject({ reported: ['w1:mainnet'], titles: ['Received 0.000001 EVR'] });
+    expect(s.txMost).toBe(20);
+  });
+
+  it('a transaction with more inputs than the account has time to look at is left for the next run, and the account is reported', async () => {
+    const { s, through } = await paidInHundredCoins();
+    coin(s, MAIN, 2_00000000n, 0, 1);
+    s.txMs = 20_000;
     expect(await through()).toMatchObject({ reported: ['w1:mainnet'], titles: ['Received 2 EVR'] });
     s.txMs = 0;
     expect((await through()).titles).toEqual(['Received 0.000001 EVR']);

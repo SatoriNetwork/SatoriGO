@@ -194,14 +194,15 @@ export async function readElectrum(
     // listed now, or one seen before, in a list not read again. With an address
     // refused that history has holes, and every input is looked at.
     const inputs = spentBy(tx.strippedHex).filter((s) => !/^0+$/.test(s.txid));
-    for (const spent of inputs) {
-      if (!(refused || txs.has(spent.txid) || before.has(short(spent.txid)))) continue;
-      // One question after another: past the time for details the rest would
-      // cost the account its report, so the transaction is left for the next run.
+    const own = inputs.filter((s) => refused || txs.has(s.txid) || before.has(short(s.txid)));
+    const coins = await together(own, ctx, async (spent) => {
+      // Looked at as each batch sets out: past the time for details the rest
+      // would cost the account its report, so the transaction is left for the
+      // next run.
       if (Date.now() > ctx.deadline) throw new Error('out of time');
-      const out = (await bytesOf(spent.txid)).outputs[spent.vout];
-      if (out) count(paysMe(out), -1n);
-    }
+      return (await bytesOf(spent.txid)).outputs[spent.vout];
+    });
+    for (const out of coins) if (out) count(paysMe(out), -1n);
     return { gains: [...sums.values()].filter((g) => g.base > 0n), spends: inputs.map((s) => `${s.txid}:${s.vout}`) };
   };
 
