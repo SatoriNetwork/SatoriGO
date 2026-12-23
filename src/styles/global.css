@@ -2364,7 +2364,8 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
    and the backup card's title included. */
 .live-scope .force-pw .field label,
 .live-scope .force-pw .card { text-align: left; }
-.live-scope .force-pw .field ~ .field { margin-top: 14px; }
+/* Each field sits in a block of its own with what is under it: the air over the second is the first's. */
+.live-scope .force-pw form > div + div { margin-top: 16px; }
 /* Full width WITHOUT width:100%: the paragraphs carry a 2px side margin, and
    100% plus that margin made the whole screen scroll sideways by 4px. */
 .live-scope .force-pw .force-pw-text { width: auto; align-self: stretch; }
