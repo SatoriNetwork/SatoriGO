@@ -32,6 +32,7 @@ vi.mock('../services/gateway', () => ({
 
 import { MemoryStorageAdapter, setStorageForTests, getStorage, type KeyValueStorage } from '../services/storage';
 import { LiveWalletService } from '../services/chain/liveWallet';
+import { _setMoneroLibraryForTests } from '../services/chain/monero/scanner';
 import { resetEvmProvidersForTests } from './evmBalances';
 import type { MoneroChainInfo } from './moneroChains';
 import { deriveAddress, mnemonicToSeed } from '../services/chain/keys';
@@ -368,5 +369,26 @@ describe('review fixes: ordering, binding, and a lock during the write', () => {
     expect(await state().unlockApp(APP_PW)).toBe(true);
     expect(state().phase).toBe('ready');
     expect(state().address).toBe(await ravencoinAddress());
+  }, 120_000);
+});
+
+describe('a Monero wallet opened with no network', () => {
+  afterEach(() => _setMoneroLibraryForTests(null));
+
+  it("shows the plain line, not the engine's words", async () => {
+    await openAppProtectedWallet();
+    // The node answers while the wallet is added (its height is asked), and is gone at the open.
+    let gone = false;
+    vi.stubGlobal('fetch', async () => {
+      if (gone) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ result: { height: 3_772_398, status: 'OK', nettype: 'mainnet' } }));
+    });
+    _setMoneroLibraryForTests(async () => {
+      gone = true;
+      throw new Error('Exception in thread pool');
+    });
+    expect(await state().enableChain('xmr:mainnet', '')).toEqual({ ok: true });
+    for (let i = 0; i < 200 && state().monero.status !== 'error'; i++) await settle(20);
+    expect(state().monero.error).toBe('The scan goes on when the network is back.');
   }, 120_000);
 });

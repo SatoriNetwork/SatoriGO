@@ -45,7 +45,7 @@ import { moneroCacheSecrets, type MoneroKeys, type MoneroNetwork } from './keys'
 import { primaryAddress as derivePrimaryAddress, isValidMoneroAddress } from './address';
 import { MONERO_PRIORITY_CODE, assertMoneroFeeSane, type MoneroPriority } from './fees';
 import { deleteMoneroCache, loadMoneroCache, saveMoneroCache } from './cache';
-import { isValidMoneroNodeSet, moneroGatewayBase } from './rpc';
+import { isValidMoneroNodeSet, moneroDaemonInfo, moneroGatewayBase } from './rpc';
 import { spawnMoneroWorker } from './workerHost';
 
 // ---------------------------------------------------------------------------
@@ -218,6 +218,15 @@ export function classifyMoneroError(err: unknown): MoneroWalletError {
     return new MoneroWalletError('network', msg);
   }
   return new MoneroWalletError('unknown', msg || 'Monero wallet error.');
+}
+
+/** A failed scan or open, as it is thrown. wallet2 words a dead line as it would a fault of its own
+ *  ("Exception in thread pool"), so where the words do not say which it was, the node is asked: one
+ *  that does not answer makes it the network's, one that does leaves it the engine's. */
+async function scanFailure(e: unknown, nodeAnswers: () => Promise<boolean>): Promise<MoneroWalletError> {
+  const failed = classifyMoneroError(e);
+  if (failed.code !== 'unknown' || (await nodeAnswers())) return failed;
+  return new MoneroWalletError('network', failed.message);
 }
 
 /** monero-ts returns bigint for amounts; older paths and fakes can hand back a
@@ -455,6 +464,7 @@ interface HostContext {
   trustedDaemon: boolean;
   restoreHeight: number;
   releaseLock: () => void;
+  nodeAnswers: () => Promise<boolean>;
   walletExists?: () => Promise<boolean>;
 }
 
@@ -659,7 +669,7 @@ class MoneroHostImpl implements MoneroWalletHost {
       }
       return bal;
     } catch (e) {
-      throw classifyMoneroError(e);
+      throw await scanFailure(e, this.ctx.nodeAnswers);
     } finally {
       this.checkpointStop = false;
       this.haltRequested = false;
@@ -949,6 +959,11 @@ export async function openMoneroWallet(args: MoneroOpenArgs): Promise<MoneroWall
     trustedDaemon: args.trustedDaemon === true,
     restoreHeight: args.restoreHeight,
     releaseLock,
+    nodeAnswers: () =>
+      moneroDaemonInfo(args.gatewayUrl, args.clientToken, args.nodeSet, undefined, net).then(
+        () => true,
+        () => false,
+      ),
     walletExists: args.walletExists,
   };
   let lib: MoneroLib | null = null;
@@ -1006,7 +1021,7 @@ export async function openMoneroWallet(args: MoneroOpenArgs): Promise<MoneroWall
     if (lib) await lib.LibraryUtils.terminateWorker().catch(() => {});
     cacheKey.fill(0);
     releaseLock();
-    throw classifyMoneroError(e);
+    throw await scanFailure(e, ctx.nodeAnswers);
   }
 }
 

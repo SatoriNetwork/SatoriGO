@@ -65,7 +65,10 @@ export interface MoneroRefreshResult {
   error: string | null;
 }
 
-function describeError(err: unknown): string {
+/** What a failed scan or open says under the balance. The network's own failures say one plain line:
+ *  the app already says the network is unreachable, and the engine's words read as a broken wallet. */
+export function moneroFailureWords(err: unknown): string {
+  if ((err as { code?: unknown } | null)?.code === 'network') return 'The scan goes on when the network is back.';
   return err instanceof Error && err.message ? err.message : 'Could not reach the Monero node through the gateway.';
 }
 
@@ -96,7 +99,7 @@ export async function refreshMoneroWallet(
     // §7) is a network condition, not a reason to lose the wallet's last known
     // balance: read whatever the host already has cached rather than zeroing
     // the screen out from under the user.
-    const error = describeError(err);
+    const error = moneroFailureWords(err);
     try {
       const balance = await host.balance();
       return { balance, assets: assetRowsFor(balance), sync: null, error };

@@ -90,7 +90,7 @@ import { evmProviderFor, readEvmDiscoveredBalances, refreshEvmWallet } from './e
 // TYPES from src/services/chain/monero/ (plus the flag-guarded loader), so a
 // static import here keeps a flagless build clean; moneroHistory.ts imports a
 // VALUE (formatXmr) and is reached through a guarded dynamic import below.
-import { refreshMoneroWallet } from './moneroBalances';
+import { moneroFailureWords, refreshMoneroWallet } from './moneroBalances';
 import { isMoneroChainTarget, loadMoneroChainInfo, MONERO_EXPLORER_TX_URL, type MoneroChainInfo } from './moneroChains';
 import type { MoneroBalance, MoneroSyncProgress, MoneroWalletHost } from '../services/chain/monero/scanner';
 import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../services/gateway';
@@ -4831,7 +4831,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         set((s) => ({ monero: { ...s.monero, host, status: 'opening', error: null } }));
       } catch (err) {
         const code = (err as { code?: string } | null)?.code;
-        const message = err instanceof Error ? err.message : String(err);
         set((s) => ({
           monero: {
             ...s.monero,
@@ -4840,7 +4839,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
             error:
               code === 'busy'
                 ? 'This Monero wallet is open in another Satori GO window. Close it there to sync here.'
-                : message,
+                : moneroFailureWords(err),
           },
         }));
       } finally {

@@ -70,6 +70,20 @@ describe('refreshMoneroWallet', () => {
     expect(result.balance.total).toBe(1_000_000_000_000n);
   });
 
+  // The app's own line already says the network is unreachable; wallet2's words read as a broken wallet.
+  it("says one plain line for a failure that is the network's, and the engine's own words for any other", async () => {
+    const failing = (code: string) =>
+      fakeHost({
+        sync: vi.fn(async () => {
+          throw Object.assign(new Error('Exception in thread pool'), { code });
+        }),
+      });
+    hoisted.host = failing('network');
+    expect((await refreshMoneroWallet('w1')).error).toBe('The scan goes on when the network is back.');
+    hoisted.host = failing('unknown');
+    expect((await refreshMoneroWallet('w1')).error).toBe('Exception in thread pool');
+  });
+
   it('degrades to offline when both sync() and balance() fail', async () => {
     hoisted.host = fakeHost({
       sync: vi.fn(async () => { throw new Error('down'); }),

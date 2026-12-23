@@ -2,7 +2,7 @@
 // dispatch, the cache round trip, checkpoint saves during a long scan, the
 // lock, close/terminate, the send guards and error mapping. Nothing here loads
 // WASM; the live path is scripts/monero-extension-smoke.mjs (qa:monero).
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bytesToHex } from '@noble/hashes/utils';
 import { moneroCacheSecrets, moneroKeysFromBip39, type MoneroKeys } from './keys';
 import { MONERO_CACHE_DB, MONERO_CACHE_STORE, _setMoneroCacheIdbFactoryForTests, deleteMoneroCache, loadMoneroCache } from './cache';
@@ -537,6 +537,45 @@ describe('sync, cache and reopen', () => {
   });
 });
 
+describe("a failed scan or open: the network's or the engine's own", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const NODE_INFO = { result: { height: 3_772_398, status: 'OK', nettype: 'mainnet' } };
+  const answering = () => {
+    const node = vi.fn(async () => new Response(JSON.stringify(NODE_INFO)));
+    vi.stubGlobal('fetch', node);
+    return node;
+  };
+  const dead = () => vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));
+  // What wallet2 says of a request that failed on one of its threads, and of much else.
+  const failing = async (): Promise<never> => {
+    throw new Error('Exception in thread pool');
+  };
+
+  it("is the network's when the node does not answer just after, whatever wallet2 calls it", async () => {
+    const host = await openMoneroWallet(args());
+    ctl.wallets[0].sync = failing;
+    dead();
+    await expect(host.sync()).rejects.toMatchObject({ code: 'network' });
+  });
+
+  it("is the engine's, in its own words, when the node answers", async () => {
+    const host = await openMoneroWallet(args());
+    ctl.wallets[0].sync = failing;
+    const node = answering();
+    await expect(host.sync()).rejects.toMatchObject({ code: 'unknown', message: 'Exception in thread pool' });
+    expect(node).toHaveBeenCalledWith(
+      'https://network.satorigo.app/xmr/main/json_rpc',
+      expect.objectContaining({ headers: expect.objectContaining({ 'X-Satori-Client': 'tok' }) }),
+    );
+  });
+
+  it('is judged the same way when it is the open that fails', async () => {
+    ctl.lib.createWalletFull = failing;
+    dead();
+    await expect(openMoneroWallet(args())).rejects.toMatchObject({ code: 'network' });
+  });
+});
 describe('send path', () => {
   const TO = OTHER_ADDRESS;
 
