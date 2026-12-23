@@ -70,6 +70,8 @@ function summary(items: MagicItem[], results: Record<string, MagicResult>, warne
 }
 
 const NO_RAVENCOIN = `Its ${RAVENCOIN_MAINNET.displayName} wallet could not be made yet.`;
+/** Of a wallet the move cannot open, so never "Checked". */
+const OWN_PASSWORD = 'Already here, under the password you gave it.';
 
 /** What a row says of its wallet. */
 function rowText(result: MagicResult | undefined): string {
@@ -81,6 +83,10 @@ function rowText(result: MagicResult | undefined): string {
       return 'Checked';
     case 'half':
       return `Checked. ${NO_RAVENCOIN}`;
+    case 'own':
+      return OWN_PASSWORD;
+    case 'own-half':
+      return `${OWN_PASSWORD} ${NO_RAVENCOIN}`;
     case 'removed':
       return 'The wallet at this address was removed, or a backup file took its place. The app does not add it back.';
     case 'not-moved':

@@ -533,6 +533,44 @@ describe('a Ravencoin wallet that could not be made is made at a later open', ()
   });
 });
 
+describe('a wallet the person typed in themselves, under a password of its own', () => {
+  const OWN = 'Already here, under the password you gave it.';
+  const row = () => screen.getByTestId('live-magic-wallet-words-0').lastElementChild!.textContent;
+  /** LETTER's Evrmore wallet, not ours to open. */
+  const typed = () => {
+    const made = walletService();
+    made.wallets.push({ id: 'typed', passwordless: false, kind: 'seed', family: 'utxo', address: ADDRESSES[LETTER], active: true } as WalletSummary);
+    return made;
+  };
+
+  it('is said to be here, never "Checked"', async () => {
+    const { service } = typed();
+    show(keysAnswering(found([LETTER])), service);
+    await screen.findByTestId('live-magic-import-summary');
+    expect(row()).toBe(OWN);
+    expect(screen.getByTestId('live-magic-wallet-words-0').lastElementChild!.className).toBe('text-dim');
+    expect(text()).not.toContain('Checked');
+  });
+
+  it('is said so also while its Ravencoin wallet is owed, and at a later open', async () => {
+    const owing = [true];
+    const { service } = typed();
+    const make = service.import.getMockImplementation()!;
+    service.import.mockImplementation(async (words, password, network, ...rest) => {
+      if (owing[0]) throw new Error('no room');
+      await make(words, password, network, ...rest);
+    });
+    const keys = keysAnswering(found([LETTER]));
+    const at = await open(keys, service);
+    expect(row()).toBe(`${OWN} ${NO_RAVENCOIN}`);
+    expect(screen.getByTestId('live-magic-wallet-words-0').lastElementChild!.className).toBe('banner warning');
+    await at.leave('Continue');
+    owing[0] = false;
+    expect((await open(keys, service)).seen).toBe('found');
+    expect(row()).toBe(OWN);
+  });
+});
+
 /** The stand-in makes nothing of a single key, so this one is not moved. */
 const WIF = encodeWif(new Uint8Array(32).fill(7), EVRMORE_MAINNET, true);
 const withAKey = () => keysAnswering(found([], { values: { wifs: JSON.stringify([WIF]) } }));

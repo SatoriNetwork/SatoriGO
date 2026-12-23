@@ -175,13 +175,14 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
   return { items, unreadable: bad };
 }
 
-/** 'half': in, and its Ravencoin wallet could not be made yet. 'removed': it got in at an earlier look and
- *  no wallet here holds it now. */
-export type MagicResult = 'moved' | 'already' | 'half' | 'removed' | 'not-moved';
+/** 'own': here under a password the person gave it, so never opened by the move. 'half' and 'own-half':
+ *  in, and its Ravencoin wallet could not be made yet. 'removed': it got in at an earlier look and no wallet
+ *  here holds it now. */
+export type MagicResult = 'moved' | 'already' | 'own' | 'half' | 'own-half' | 'removed' | 'not-moved';
 
+export const isHalf = (result: MagicResult | undefined) => result === 'half' || result === 'own-half';
 /** Is a wallet of it here? */
-export const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already' || result === 'half';
-export const isHalf = (result: MagicResult | undefined) => result === 'half';
+export const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already' || result === 'own' || isHalf(result);
 /** Is nothing left to do for it? A wallet the person removed since is no more to do. */
 const isSettled = (result: MagicResult | undefined) => result === 'removed' || (isIn(result) && !isHalf(result));
 
@@ -287,13 +288,14 @@ async function checked(svc: MagicTarget, id: string, item: MagicItem, shut: Set<
 }
 
 /** What came of a key, and where it is in, the id of the wallet that passed the check. */
-type MoveEnd = { result: 'moved' | 'already'; id: string } | { result: 'not-moved'; id?: never };
+type MoveEnd = { result: 'moved' | 'already' | 'own'; id: string } | { result: 'not-moved'; id?: never };
 
 async function moveOne(svc: MagicTarget, item: MagicItem, shut: Set<string>, network: LiveNetworkId = 'mainnet'): Promise<MoveEnd> {
   if (item.address === null) return { result: 'not-moved' };
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
   for (const wallet of (await svc.listWallets()).filter((w) => holds(w, item))) {
-    if (await checked(svc, wallet.id, item, shut).catch(() => false)) return { result: 'already', id: wallet.id };
+    if (await checked(svc, wallet.id, item, shut).catch(() => false))
+      return { result: hasOwnPassword(wallet) ? 'own' : 'already', id: wallet.id };
   }
   // The wallet this import saved, by the id the service gives for it: the one wallet that may be taken away
   // again. Never one found as new in the list: the person makes wallets too, whose words may be nowhere else.
@@ -352,7 +354,8 @@ async function moveAll(
     // A read that fails is this key's "not moved" alone: the next open tries it again.
     const end = left ? undefined : await moveOne(svc, item, shut).catch((): MoveEnd => ({ result: 'not-moved' }));
     // What is in is not made again, only looked for: it may have been removed since.
-    results[item.key] = end ? end.result : atStart.some((w) => holds(w, item)) ? 'already' : 'removed';
+    const here = left ? atStart.find((w) => holds(w, item)) : undefined;
+    results[item.key] = end ? end.result : !here ? 'removed' : hasOwnPassword(here) ? 'own' : 'already';
     first ??= end?.id;
     onResult(item.key, results[item.key]);
     if (end?.id && !isEvm(item.kind)) await keep(end.id, EVRMORE_MAINNET, item);
@@ -364,7 +367,7 @@ async function moveAll(
       const there = onRavencoin(item);
       const made = await moveOne(svc, there, shut, 'ravencoin-mainnet').catch(() => undefined);
       if (made?.id) await keep(made.id, RAVENCOIN_MAINNET, there);
-      else results[item.key] = 'half';
+      else results[item.key] = results[item.key] === 'own' ? 'own-half' : 'half';
     }
   }
   // A later look hands back the wallet the person was on, unless this run found it not to open. Otherwise the

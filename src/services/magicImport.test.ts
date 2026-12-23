@@ -245,6 +245,12 @@ describe('moving them', () => {
     // Typed in by hand under their own password, which is not opened: its Ravencoin wallet is still to make.
     expect(await asks([own(evrmore)], { in: [] })).toBe(true);
     expect(await asks([own(evrmore), own(ravencoin)], { in: [] })).toBe(false);
+    // Nothing is made of a key that cannot be read, and Daily's has no Ravencoin wallet.
+    const [unusable] = planMagicImport({ wifs: JSON.stringify(['nonsense']) }).items;
+    expect(await magicWaits(svc, [unusable], { in: [], told: '' })).toBe(false);
+    const { items: daily } = planMagicImport({ 'daily.evmPrivateKey': KEY });
+    wallets.splice(0, wallets.length, { ...own(evrmore), family: 'evm', kind: 'pk', address: KEY_EVM });
+    expect(await magicWaits(svc, daily, { in: [], told: '' })).toBe(false);
   });
 
   it('reports a copy it cannot take away again as not moved, and goes on', async () => {
@@ -479,6 +485,22 @@ describe('moving them into the real wallet service', () => {
     // Nothing is left to do, and nothing to tell: it is what was told when it was in.
     expect(magicIsOver(items, results, [])).toBe(true);
     expect(magicTold(items, results, [])).toBe(magicTold(items, { 'words-0': 'moved', 'wif-0': 'moved' }, []));
+  }, 120_000);
+
+  it("says of words typed in by hand under their own password that they are here, not that they were opened, and makes no copy", async () => {
+    const svc = new LiveWalletService(offline());
+    await svc.import(LETTER, 'typed by hand', 'mainnet', 'Typed');
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+    const results = await runMagicImport(svc, items);
+    expect(results).toEqual({ 'words-0': 'own' });
+    expect((await svc.listWallets()).map((w) => [w.name, w.passwordless])).toEqual([
+      ['Typed', false],
+      ['Wallet 1 (Ravencoin)', true],
+    ]);
+    // In, like one that was opened; and the same at a later look, which opens nothing.
+    expect(magicIsOver(items, results, [])).toBe(true);
+    expect(magicTold(items, results, [])).toBe(magicTold(items, { 'words-0': 'already' }, []));
+    expect(await runMagicImport(svc, items, undefined, { in: ['words-0'], told: '' })).toEqual({ 'words-0': 'own' });
   }, 120_000);
 
   it('runs once when a second call comes while one works, and tells both the same', async () => {
