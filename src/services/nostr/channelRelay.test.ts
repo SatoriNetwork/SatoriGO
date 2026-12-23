@@ -32,6 +32,8 @@ function payment(payer = PAYER, receiver = RECEIVER, count = 1, days = 30): Chan
   return { script: bytesToHex(script), ...commitment };
 }
 const PAYMENT = payment();
+/** A date a relay takes: it has none far ahead of its clock, nor years old. */
+const AT = Math.floor(Date.now() / 1000) - 1000;
 const addressOf = ({ script }: ChannelPayment) => p2shAddress(hexToBytes(script), NET);
 /** What a note says of a payment. */
 const saying = (p: ChannelPayment, change: object = {}) => JSON.stringify({ v: 1, blockchain: 'evrmore_mainnet', ...p, ...change });
@@ -44,21 +46,21 @@ beforeEach(() => fakeRelays.reset());
 
 describe('a payment', () => {
   it('comes to the one who is paid and back to its payer as it was, with the time it was given, and to nobody else', async () => {
-    await publishPayment(PAYMENT, 1_800_000_000, NET, PAYER);
-    for (const who of [RECEIVER, PAYER]) expect(await read(who)).toEqual([{ ...PAYMENT, at: 1_800_000_000 }]);
+    await publishPayment(PAYMENT, AT, NET, PAYER);
+    for (const who of [RECEIVER, PAYER]) expect(await read(who)).toEqual([{ ...PAYMENT, at: AT }]);
     expect(await read(STRANGER)).toEqual([]);
   });
 
   it('takes the place of the one before on its channel, and of no other channel', async () => {
     const other = payment(PAYER, RECEIVER, 1, 60);
     const next = payment(PAYER, RECEIVER, 2);
-    for (const [i, p] of [PAYMENT, other, next].entries()) await publishPayment(p, 100 + i, NET, PAYER);
+    for (const [i, p] of [PAYMENT, other, next].entries()) await publishPayment(p, AT + i, NET, PAYER);
     expect((await read(RECEIVER)).map((p) => p.script).sort()).toEqual([PAYMENT.script, other.script].sort());
-    expect(await read(RECEIVER)).toContainEqual({ ...next, at: 102 });
+    expect(await read(RECEIVER)).toContainEqual({ ...next, at: AT + 2 });
   });
 
   it('stands in no part of its note in the clear: no script, address, transaction, signature, chain or 33-byte key', async () => {
-    await publishPayment(PAYMENT, 100, NET, PAYER);
+    await publishPayment(PAYMENT, AT, NET, PAYER);
     const [note] = fakeRelays.notes();
     const { sig, id, ...rest } = note;
     const text = JSON.stringify(rest).toLowerCase();
@@ -78,15 +80,15 @@ describe('a channel nothing was paid on', () => {
   const { script } = PAYMENT;
 
   it('is its script alone, to the one it is for and back to its payer, and to nobody else', async () => {
-    await publishPayment({ script }, 100, NET, PAYER);
-    for (const who of [RECEIVER, PAYER]) expect(await read(who)).toEqual([{ script, at: 100 }]);
+    await publishPayment({ script }, AT, NET, PAYER);
+    for (const who of [RECEIVER, PAYER]) expect(await read(who)).toEqual([{ script, at: AT }]);
     expect(await read(STRANGER)).toEqual([]);
   });
 
   it('and the first payment takes its place', async () => {
-    await publishPayment({ script }, 100, NET, PAYER);
-    await publishPayment(PAYMENT, 101, NET, PAYER);
-    expect(await read(RECEIVER)).toEqual([{ ...PAYMENT, at: 101 }]);
+    await publishPayment({ script }, AT, NET, PAYER);
+    await publishPayment(PAYMENT, AT + 1, NET, PAYER);
+    expect(await read(RECEIVER)).toEqual([{ ...PAYMENT, at: AT + 1 }]);
   });
 });
 
@@ -114,12 +116,12 @@ describe('a note that does not count is dropped alone', () => {
     await bad();
     expect(fakeRelays.notes()).toHaveLength(1);
     expect(await read(RECEIVER, [PAYER.hex])).toEqual([]);
-    await publishPayment(PAYMENT, 100, NET, PAYER);
-    expect(await read(RECEIVER, [PAYER.hex])).toEqual([{ ...PAYMENT, at: 100 }]);
+    await publishPayment(PAYMENT, AT, NET, PAYER);
+    expect(await read(RECEIVER, [PAYER.hex])).toEqual([{ ...PAYMENT, at: AT }]);
   });
 
   it('and none is taken on another chain than its own', async () => {
-    await publishPayment(PAYMENT, 100, NET, PAYER);
+    await publishPayment(PAYMENT, AT, NET, PAYER);
     for (const net of [EVRMORE_TESTNET, RAVENCOIN_MAINNET]) expect(await read(RECEIVER, [], net)).toEqual([]);
   });
 });
@@ -152,10 +154,10 @@ describe('the size of a note', () => {
       if (enough(middle)) most = middle;
       else over = middle;
     }
-    await publishPayment(payment(PAYER, RECEIVER, most), 100, NET, PAYER);
+    await publishPayment(payment(PAYER, RECEIVER, most), AT, NET, PAYER);
     expect(await read(RECEIVER)).toHaveLength(1);
     // With the longest signatures there can be, it is too large at one coin more.
     const long = { ...payment(PAYER, RECEIVER, over), senderSigs: Array<string>(over).fill('00'.repeat(73)) };
-    await expect(publishPayment(long, 101, NET, PAYER)).rejects.toMatchObject({ kind: 'too-large' });
+    await expect(publishPayment(long, AT + 1, NET, PAYER)).rejects.toMatchObject({ kind: 'too-large' });
   });
 });

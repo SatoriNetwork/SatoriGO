@@ -1,6 +1,6 @@
-// A Nostr relay (NIP-01) of its own on this machine, for tests: real sockets, notes held in memory. It keeps
-// the newest per kind, writer and `d`, takes notes back by `a` and `e` (NIP-09), checks ids and signatures, and
-// sends 500 a filter at most. Its `manners` say how it misbehaves. It owes nothing to the code under test.
+// A Nostr relay (NIP-01) of its own on this machine, for tests: real sockets, notes held in memory. It checks ids
+// and signatures, and keeps, takes back and gives notes as our relays do (relayRules.ts). Its `manners` say how it
+// misbehaves. It owes nothing to the code under test.
 
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,6 +12,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { WebSocketServer } from 'ws';
 import type { Note } from '../services/nostr/note';
 import type { Filter } from '../services/nostr/relay';
+import { relayStore } from './relayRules';
 
 interface Peer {
   readyState: number;
@@ -46,8 +47,6 @@ export interface Manners {
 
 export type FakeRelay = Awaited<ReturnType<typeof fakeNostrRelay>>;
 
-const addressOf = (note: Note) => `${note.kind}:${note.pubkey}:${note.tags.find((tag) => tag[0] === 'd')?.[1] ?? ''}`;
-
 function signedRight(note: Note): boolean {
   const { id, pubkey, created_at, kind, tags, content, sig } = note;
   try {
@@ -58,18 +57,6 @@ function signedRight(note: Note): boolean {
   }
 }
 
-function matches(filter: Filter, note: Note): boolean {
-  return Object.entries(filter).every(([key, value]) => {
-    if (key === 'since') return note.created_at >= (value as number);
-    if (key === 'until') return note.created_at <= (value as number);
-    const want = value as unknown[];
-    if (key === 'ids') return want.includes(note.id);
-    if (key === 'authors') return want.includes(note.pubkey);
-    if (key === 'kinds') return want.includes(note.kind);
-    return key[0] !== '#' || note.tags.some((tag) => tag[0] === key[1] && want.includes(tag[1]));
-  });
-}
-
 /** Sends one message over and over while the caller stays, 20,000 times at most. */
 function pour(peer: Peer, message: string, left = 20_000) {
   for (let i = 0; i < 100 && i < left && peer.readyState === 1; i++) peer.send(message);
@@ -78,39 +65,11 @@ function pour(peer: Peer, message: string, left = 20_000) {
 
 export async function fakeNostrRelay() {
   const manners: Manners = {};
-  let held: Note[] = [];
+  const store = relayStore();
   const sockets = new Set<Duplex>();
   let visits = 0;
 
-  function write(note: Note): [boolean, string] {
-    if (!signedRight(note)) return [false, 'invalid: bad id or signature'];
-    if (held.some((other) => other.id === note.id)) return [true, 'duplicate: have this event'];
-    if (note.kind >= 30_000 && note.kind < 40_000) {
-      const old = held.find((other) => addressOf(other) === addressOf(note));
-      if (old && (old.created_at > note.created_at || (old.created_at === note.created_at && old.id < note.id))) {
-        return [false, 'replaced: have a newer event'];
-      }
-      held = held.filter((other) => other !== old);
-    }
-    if (note.kind === 5) {
-      const named = (other: Note) =>
-        note.tags.some(
-          ([tag, value]) =>
-            (tag === 'e' && value === other.id) || (tag === 'a' && value === addressOf(other) && other.created_at <= note.created_at),
-        );
-      held = held.filter((other) => other.pubkey !== note.pubkey || other.kind === 5 || !named(other));
-    }
-    held.push(note);
-    return [true, ''];
-  }
-
-  function answer(filters: Filter[]): Note[] {
-    const newest = [...held].sort((a, b) => b.created_at - a.created_at);
-    const found = filters.flatMap((filter) =>
-      newest.filter((note) => matches(filter, note)).slice(0, Math.min(filter.limit ?? 500, 500)),
-    );
-    return [...new Set(found)];
-  }
+  const write = (note: Note): [boolean, string] => (signedRight(note) ? store.write(note) : [false, 'invalid: bad id or signature']);
 
   function serve(peer: Peer) {
     if (manners.closesAtOnce) return peer.terminate();
@@ -122,7 +81,7 @@ export async function fakeNostrRelay() {
         const note = first as Note;
         say(['OK', note.id, ...(manners.refuses === undefined ? write(note) : [false, manners.refuses])]);
       } else if (type === 'REQ') {
-        for (const event of [...(manners.slips ?? []), ...answer(rest as Filter[])]) say(['EVENT', first, event]);
+        for (const event of [...(manners.slips ?? []), ...store.answer(rest as Filter[])]) say(['EVENT', first, event]);
         if (manners.flood !== undefined) pour(peer, JSON.stringify(['EVENT', first, manners.flood]));
         else if (manners.ending === 'hang-up') peer.close();
         else if (manners.ending === 'closed') say(['CLOSED', first, 'error: shutting down']);
@@ -158,9 +117,9 @@ export async function fakeNostrRelay() {
     url: `ws://127.0.0.1:${(http.address() as AddressInfo).port}`,
     manners,
     /** What it holds. */
-    held: (): Note[] => [...held],
+    held: (): Note[] => [...store.held],
     /** Holds these too, with no check at all. */
-    put: (...notes: Note[]) => void held.push(...notes),
+    put: (...notes: Note[]) => void (store.held = [...store.held, ...notes]),
     /** Connections open now. */
     open: () => sockets.size,
     /** Connections there have been. */

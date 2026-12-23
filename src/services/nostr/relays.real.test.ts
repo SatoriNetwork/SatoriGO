@@ -1,4 +1,5 @@
-// The layer on two real relays (test/realRelays.ts, which says how they are run).
+// The layer on two real relays (test/realRelays.ts, which says how they are run). What these tests hold of a relay,
+// the two that stand in for one keep too (test/relayRules.ts).
 import { describe, it, expect } from 'vitest';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { sha256 } from '@noble/hashes/sha256';

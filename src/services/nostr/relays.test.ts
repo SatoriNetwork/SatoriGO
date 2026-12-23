@@ -4,10 +4,10 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { fakeNostrRelay, type FakeRelay } from '../../test/fakeNostrRelay';
 import { NostrError } from './errors';
-import { KIND, type Kind } from './kinds';
-import { nameOnRelays, sealNote, type Note } from './note';
+import { DELETION, KIND, type Kind } from './kinds';
+import { deletionNote, nameOnRelays, sealNote, type Note } from './note';
 import type { Filter } from './relay';
-import { publish, readNotes, waitingFor, type RelayOptions } from './relays';
+import { publish, readNotes, waitingFor, type Query, type RelayOptions } from './relays';
 import * as memory from '../../test/fakeRelays';
 
 const testSecret = (who: string) => sha256(utf8ToBytes(`relays test key of ${who}`));
@@ -419,3 +419,116 @@ describe('10. the relays in memory, which other tests put in place of these', ()
     await expect(memory.readNotes({ kinds: [KIND.SHARED_PAYMENT] })).rejects.toThrow('a read names');
   });
 });
+
+// What relays.real.test.ts holds of a real relay, held of the two that stand in for one.
+describe.each([
+  {
+    fake: 'the relay of its own, through the layer',
+    write: (notes: readonly Note[]) => publish(notes, through(LONG, a)),
+    read: (query: Query) => readNotes(query, through(LONG, a)),
+  },
+  { fake: 'the relays in memory', write: memory.publish, read: memory.readNotes },
+])('11. $fake does as a real one', ({ write, read }) => {
+  beforeEach(() => memory.fakeRelays.reset());
+  const signed = (from: Uint8Array, tags: string[][]): Note => {
+    const pubkey = bytesToHex(schnorr.getPublicKey(from));
+    const id = bytesToHex(sha256(utf8ToBytes(JSON.stringify([0, pubkey, NOW, DELETION, tags, '']))));
+    return { id, pubkey, created_at: NOW, kind: DELETION, tags, content: '', sig: bytesToHex(schnorr.sign(id, from)) };
+  };
+
+  it('takes nothing dated 16 minutes ahead or three years back', async () => {
+    const soon = letter('soon', { at: NOW + 14 * 60 });
+    await write([soon]);
+    expect(await failure(write([letter('later', { at: NOW + 16 * 60 })]))).toBe('refused');
+    expect(await failure(write([letter('long ago', { at: NOW - 3 * 366 * 86_400 })]))).toBe('refused');
+    expect(await read(TO_BOB)).toStrictEqual([soon]);
+  });
+
+  it('of two of one second keeps the lower id and refuses the other', async () => {
+    const [low, high] = [letter('one'), letter('one')].sort((x, y) => (x.id < y.id ? -1 : 1));
+    await write([high]);
+    await write([low]);
+    await write([low]);
+    expect(await failure(write([high]))).toBe('refused');
+    expect(await read(TO_BOB)).toStrictEqual([low]);
+  });
+
+  it('remembers a deletion: neither what it named nor an older one of the name is taken again', async () => {
+    const note = letter('one');
+    await write([note]);
+    const deletion = deletionNote([note], ALICE);
+    await write([deletion]);
+    expect(await failure(write([note]))).toBe('refused');
+    expect(await failure(write([letter('one', { at: deletion.created_at })]))).toBe('refused');
+    const newer = letter('one', { at: deletion.created_at + 1 });
+    await write([newer]);
+    expect(await read(TO_BOB)).toStrictEqual([newer]);
+  });
+
+  it('takes no note over 65,536 bytes', async () => {
+    const tags = [['d', 'long'], ['p', nameOf(BOB)]];
+    const pubkey = bytesToHex(schnorr.getPublicKey(ALICE));
+    const content = 'x'.repeat(66_000);
+    const id = bytesToHex(sha256(utf8ToBytes(JSON.stringify([0, pubkey, NOW, KIND.SHARED_PAYMENT, tags, content]))));
+    const long = { id, pubkey, created_at: NOW, kind: KIND.SHARED_PAYMENT, tags, content, sig: bytesToHex(schnorr.sign(id, ALICE)) };
+    expect(await failure(write([long]))).toBe('refused');
+  });
+
+  it('takes nothing a deletion by id named before the note came', async () => {
+    const note = letter('one');
+    await write([signed(ALICE, [['e', note.id]])]);
+    expect(await failure(write([note]))).toBe('refused');
+    await write([letter('one', { at: NOW - 200 })]);
+  });
+
+  it("lets no other key delete: by id it does nothing, by name it is refused", async () => {
+    const note = letter('one');
+    await write([note]);
+    await write([signed(CAROL, [['e', note.id]])]);
+    expect(await failure(write([signed(CAROL, [['a', `${note.kind}:${note.pubkey}:${dOf(note)}`]])]))).toBe('refused');
+    expect(await read(TO_BOB)).toStrictEqual([note]);
+  });
+
+  it('gives the newest 500 a filter, and asks of 500 keys a filter', async () => {
+    const rest = Array.from({ length: 500 }, (_, i) => letter(`record ${i}`, { at: NOW - 500 + i }));
+    const oldest = letter('the oldest', { from: CAROL, at: NOW - 600 });
+    const hers = letter('to carol', { to: CAROL, at: NOW - 700 });
+    await write([oldest, hers, ...rest]);
+    expect(ids(await read(TO_BOB))).toStrictEqual(ids([...rest].reverse()));
+    expect(await read({ ...TO_BOB, from: [publicKey(CAROL)] })).toStrictEqual([oldest]);
+    // Carol's name is the 501st asked, so in a filter of its own, with its own 500.
+    const readers = [publicKey(BOB), ...Array.from({ length: 499 }, (_, i) => publicKey(testSecret(`nobody ${i}`))), publicKey(CAROL)];
+    const got = await read({ ...TO_BOB, to: readers });
+    expect(got).toHaveLength(501);
+    expect(got.at(-1)).toStrictEqual(hers);
+  }, 120_000);
+});
+
+describe('12. the relays in memory', () => {
+  beforeEach(() => memory.fakeRelays.reset());
+
+  it('ask nobody for nothing, as the real calls do, though none would answer', async () => {
+    memory.fakeRelays.down = true;
+    await memory.publish([]);
+    await publish([], through(WAITS, down));
+    for (const query of [{ ...TO_BOB, to: [] }, { ...TO_BOB, from: [] }]) {
+      expect(await memory.readNotes(query)).toStrictEqual([]);
+      expect(await readNotes(query, through(WAITS, down))).toStrictEqual([]);
+    }
+    expect(await memory.waitingFor([])).toStrictEqual([]);
+  });
+
+  it('take an older note when one that is behind takes it, as one of several real relays would', async () => {
+    const [older, old, fresh] = [letter('one', { at: NOW - 300 }), letter('one', { at: NOW - 200 }), letter('one', { at: NOW - 100 })];
+    await memory.publish([fresh]);
+    memory.fakeRelays.behind = [older];
+    await memory.publish([old]);
+    expect(await memory.readNotes(TO_BOB)).toStrictEqual([fresh, old]);
+    // Neither takes what is older than it holds.
+    expect(await failure(memory.publish([older]))).toBe('refused');
+    // A deletion reaches both.
+    await memory.publish([deletionNote([fresh, old], ALICE)]);
+    expect(await memory.readNotes(TO_BOB)).toStrictEqual([]);
+  });
+});
+

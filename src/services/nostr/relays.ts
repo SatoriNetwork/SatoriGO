@@ -2,9 +2,10 @@
 // answer late, flood, or serve junk. Only notes that verify come out of a read, and every call ends.
 
 import { NostrError } from './errors';
-import { KINDS, type Kind } from './kinds';
-import { nameOnRelays, type Note } from './note';
-import { ask, tell, type Filter } from './relay';
+import { filtersOf, type Query } from './filters';
+import { KINDS } from './kinds';
+import type { Note } from './note';
+import { ask, tell } from './relay';
 import { waitingFrom, type Waiting } from './waiting';
 
 /** Ours. Used with the network's own list, and alone when Central does not answer. */
@@ -17,8 +18,6 @@ const MAX_RELAYS = 8;
 /** A ws:// relay the network lists, and the wss:// address of that same relay: a phone opens no ws://. */
 const FRONTS: Readonly<Record<string, string>> = { 'ws://satorian.satorinet.io:7777': 'wss://relay.satorinet.io' };
 const TIMEOUT_MS = 6000;
-/** The most keys one filter names, and the most notes it asks for. */
-const PART = 500;
 
 /** The wss:// address a phone opens for a listed relay, each written one way; none for one it cannot open. */
 function openable(listed: unknown): string | undefined {
@@ -67,8 +66,10 @@ const used = async ({ relays, timeoutMs = TIMEOUT_MS }: RelayOptions = {}) => ({
 
 /** Writes notes to every relay at once. Resolves as soon as each note was taken by at least one: the
  *  slow ones are not waited for, and their writes go on until their time is up. Else throws a
- *  NostrError: `refused` when some relay said no to a note that none took (one that has a newer note
- *  under the same name says no too), `unreachable` when none said a word on it. */
+ *  NostrError: `refused` when some relay said no to a note that none took, `unreachable` when none
+ *  said a word on it. A relay says no to one dated over 15 minutes ahead, to one older than what it
+ *  holds under that name (of two of one second the lower id is the newer, so a thing written again
+ *  within a second may be refused), and to one a deletion took back (note.ts). */
 export async function publish(notes: readonly Note[], options?: RelayOptions): Promise<void> {
   const { urls, timeoutMs } = await used(options);
   const untaken = new Set(notes.map((note) => note.id));
@@ -88,34 +89,6 @@ export async function publish(notes: readonly Note[], options?: RelayOptions): P
   });
 }
 
-/** Which notes: of these kinds, to any of `to`, from any of `from` (both given: both hold). At least
- *  one of the two is given. Keys are 66 or 64 hex. Anyone can write to anyone: name in `from` the
- *  writers that are known, so that a stranger's notes cannot crowd theirs out. */
-export interface Query {
-  kinds: readonly Kind[];
-  to?: readonly string[];
-  from?: readonly string[];
-}
-
-/** The keys' names on the relays, at most [PART] to a list; no list at all for no keys. */
-function inParts(keys: readonly string[]): string[][] {
-  const names = [...new Set(keys.map(nameOnRelays))];
-  return Array.from({ length: Math.ceil(names.length / PART) }, (_, i) => names.slice(i * PART, (i + 1) * PART));
-}
-
-/** One filter a request; none when a list given is empty, which no note fits. */
-function filtersOf({ kinds, to, from }: Query): Filter[] {
-  if (!to && !from) throw new Error('a read names who the notes are to, or who wrote them');
-  return (to ? inParts(to) : [undefined]).flatMap((readers) =>
-    (from ? inParts(from) : [undefined]).map((writers) => ({
-      kinds,
-      limit: PART,
-      ...(readers && { '#p': readers }),
-      ...(writers && { authors: writers }),
-    })),
-  );
-}
-
 /** Every note that verifies, from every relay that answered in its time, one per id, newest first.
  *  Not only the newest of one writer under one `d`: a relay that is behind gives an older one beside
  *  it, and which counts is for its reader to judge. Throws `unreachable` when no relay answered at
@@ -132,7 +105,7 @@ export async function readNotes(query: Query, options?: RelayOptions): Promise<N
   return [...notes.values()].sort((a, b) => b.created_at - a.created_at);
 }
 
-export type { Waiting };
+export type { Query, Waiting };
 
 /** What waits for these keys (66 or 64 hex), read by public key alone, with no secret: for the page
  *  that only says that something waits. Told as [waitingFrom] tells it. Throws as [readNotes]. */

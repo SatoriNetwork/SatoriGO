@@ -65,9 +65,12 @@ export function recordOfSixteen(keys: readonly string[], net: ChainNetwork = EVR
   };
 }
 
-/** The notes the phone of `writer`, a key made here, makes of these letters. */
-export const writtenBy = (writer: string, letters: readonly Draft[]): Note[] =>
-  letters.map((letter) => sealNote(letter, secrets.get(writer.toLowerCase())!));
+/** The notes the phone of `writer`, a key made here, made of these letters a minute ago. Dated now, what that
+ *  phone tells again within the second would be refused half the time, as a relay keeps the lower id. */
+export const writtenBy = (writer: string, letters: readonly Draft[]): Note[] => {
+  const at = Math.floor(Date.now() / 1000) - 60;
+  return letters.map((letter) => sealNote({ at, ...letter }, secrets.get(writer.toLowerCase())!));
+};
 
 /** What a note says, read with whichever of its two keys was made here; none when neither was. */
 export function openedNote(note: Note): Opened[] {

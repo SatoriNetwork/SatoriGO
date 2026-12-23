@@ -130,7 +130,9 @@ export function openNote(note: Note, secretKey: Uint8Array): string | null {
 }
 
 /** The note by which its writer takes `notes` back (NIP-09). Publish it: the relays that take it drop
- *  them. Only the writer's own: another's cannot be taken back. */
+ *  them, and every other note of their names dated no later than it, and take none of those again.
+ *  One of such a name dated after it is taken: in the deletion's own second it is not. Only the
+ *  writer's own: another's cannot be taken back. */
 export function deletionNote(notes: readonly Note[], secretKey: Uint8Array): Note {
   const mine = writerOf(secretKey);
   if (notes.some((note) => note.pubkey !== mine)) throw new Error('only its writer can take a note back');

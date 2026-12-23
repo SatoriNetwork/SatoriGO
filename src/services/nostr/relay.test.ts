@@ -70,7 +70,8 @@ describe('1. a note written', () => {
 
   it('comes out like any other when it is dated an hour ahead', async () => {
     const ahead = letter('ahead', { at: NOW + 3600 });
-    await tell(relay.url, [ahead], LONG);
+    // Ours take none so far ahead: this one holds it all the same, as a stranger's might.
+    relay.put(ahead);
     expect((await ask(relay.url, [FOR_BOB], LONG)).notes).toStrictEqual([ahead]);
   });
 
