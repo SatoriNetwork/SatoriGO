@@ -183,7 +183,7 @@ describe('whether a name is free', () => {
 
   it('reads a taken name as taken', async () => {
     const { service } = await walletWith([], { meta: { sats_in_circulation: 5 * EVR, divisions: 3, reissuable: 1, has_ipfs: 0 } });
-    expect(await service.assetOnChain('TAKEN')).toEqual({ units: 3, reissuable: true, hasIpfs: false, supplySats: 5n * ASSET_SATS });
+    expect(await service.assetOnChain('TAKEN')).toEqual({ units: 3, reissuable: true, supplySats: 5n * ASSET_SATS });
   });
 
   it('takes an answer it cannot read as no answer, not as a free name', async () => {
@@ -492,8 +492,8 @@ describe('the plan for more of an asset', () => {
 describe('whether a change would change anything', () => {
   const OTHER_IPFS = 'QmT5NvUtoM5nWFfrQdVrFtvGfKFmG7AHE8P34isapyhCxX';
   const TXID = 'ab'.repeat(32);
-  const now = { units: 2, reissuable: true, hasIpfs: true, ipfs: IPFS, supplySats: 1000n * ASSET_SATS };
-  const bare = { units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS };
+  const now = { units: 2, reissuable: true, ipfs: IPFS, supplySats: 1000n * ASSET_SATS };
+  const bare = { units: 2, reissuable: true, supplySats: 1000n * ASSET_SATS };
   /** The server writes a transaction id as it writes a hash: its 34 bytes in base 58. */
   const withTxid = { ...now, ipfs: base58.encode(ipfsBytes(TXID)!) };
   const asIs: IssueRequest = { ...MORE, amountSats: 0n };
@@ -525,7 +525,7 @@ describe('whether a change would change anything', () => {
 
 // The bytes of a shared wallet's proposal say what is asked, not what the asset is today.
 describe('why what a proposal asks cannot happen as the chain stands', () => {
-  const today: AssetOnChain = { units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS };
+  const today: AssetOnChain = { units: 2, reissuable: true, supplySats: 1000n * ASSET_SATS };
   const made: ReadIssue = { type: 'new', name: 'ABC', amountSats: ASSET_SATS, units: 0, reissuable: true };
   /** More of ABC, its decimal places left as they are. */
   const more: ReadIssue = { type: 'reissue', name: 'ABC', addSats: 5n * ASSET_SATS, units: null, reissuable: true };

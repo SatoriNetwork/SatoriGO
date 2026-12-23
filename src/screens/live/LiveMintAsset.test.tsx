@@ -183,7 +183,7 @@ describe('as a name is typed', () => {
   });
 
   it('says a taken name is taken, and does not go on to the review', async () => {
-    onChain.mockResolvedValue({ units: 0, reissuable: true, hasIpfs: false });
+    onChain.mockResolvedValue({ units: 0, reissuable: true });
     openForm();
     type('live-mint-amount', '10');
     type('live-mint-name', 'TAKEN');
@@ -395,7 +395,7 @@ describe('the send', () => {
   it('asks for the name again just before it, and sends nothing when the name was taken meanwhile', async () => {
     await openReview();
     onChain.mockClear();
-    onChain.mockResolvedValue({ units: 0, reissuable: true, hasIpfs: false });
+    onChain.mockResolvedValue({ units: 0, reissuable: true });
     confirmAndSend();
     await screen.findByTestId('live-mint-result-not-made');
     expect(onChain).toHaveBeenCalledWith('NEWTHING');
@@ -700,7 +700,7 @@ describe('the form of a new asset', () => {
 describe('yours to change', () => {
   // A second wallet's words: BIP39's own vector.
   const OTHER_MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
-  const TODAY = { units: 0, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS };
+  const TODAY = { units: 0, reissuable: true, supplySats: 1000n * ASSET_SATS };
   const ONE = ASSET_SATS;
 
   beforeEach(() => {

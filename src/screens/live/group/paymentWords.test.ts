@@ -78,7 +78,7 @@ const change = (over: Partial<Extract<Issue, { type: 'reissue' }>> = {}) =>
 const lock = () => change({ addSats: 0n, reissuable: false });
 
 const today = (over: Partial<AssetOnChain> = {}): GroupAsset => ({
-  onChain: { units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS, ...over },
+  onChain: { units: 2, reissuable: true, supplySats: 1000n * ASSET_SATS, ...over },
   whyNot: null,
 });
 const NOT_SAID: GroupAsset = { onChain: null, whyNot: 'ABC could not be looked up. Check your connection and try again.' };

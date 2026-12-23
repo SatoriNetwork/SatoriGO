@@ -1280,7 +1280,7 @@ describe('an asset made or changed by the shared wallet', () => {
     holdsAbc({ sats_in_circulation: 700e8 });
     const p = await told(MORE);
     await state().open(ref);
-    const today = { units: 2, reissuable: true, hasIpfs: false, supplySats: 700n * EVR };
+    const today = { units: 2, reissuable: true, supplySats: 700n * EVR };
     expect(only()).toMatchObject({ signer: A[0].hex, waits: true });
     expect(only().asset).toEqual({ onChain: today, whyNot: null });
     expect(state().draft(p.record.id)!.asset).toEqual({ onChain: today, whyNot: null });
@@ -1509,7 +1509,7 @@ describe('an asset made or changed by the shared wallet', () => {
     chain.calls.length = 0;
     const made = await state().proposeAsset(CHANGE);
     if (!made.ok) throw new Error(made.message);
-    expect(made.draft.asset).toEqual({ onChain: { units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * EVR }, whyNot: null });
+    expect(made.draft.asset).toEqual({ onChain: { units: 2, reissuable: true, supplySats: 1000n * EVR }, whyNot: null });
     expect(made.draft.review.issue).toMatchObject({ type: 'reissue', name: 'ABC', addSats: 5n * EVR, units: null });
     expect(lookups()).toEqual(['ABC']);
   });

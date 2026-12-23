@@ -60,7 +60,7 @@ const onBack = vi.fn();
 const onDone = vi.fn();
 
 const facts = (over: Partial<AssetOnChain> = {}): AssetOnChain => ({
-  units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS, ...over,
+  units: 2, reissuable: true, supplySats: 1000n * ASSET_SATS, ...over,
 });
 let today: AssetOnChain;
 let taken: string[];
@@ -284,7 +284,7 @@ describe('the form of a change', () => {
   });
 
   it('keeps Review off when the IPFS text typed is the one it has', async () => {
-    today = facts({ hasIpfs: true, ipfs: base58.encode(ipfsBytes(IPFS)!) });
+    today = facts({ ipfs: base58.encode(ipfsBytes(IPFS)!) });
     await openForm();
     type('live-mint-ipfs', IPFS);
     expect(reviewButton().disabled).toBe(true);

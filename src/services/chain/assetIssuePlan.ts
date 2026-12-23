@@ -109,7 +109,6 @@ export class NotInABlockError extends Error {
 export interface AssetOnChain {
   units: number;
   reissuable: boolean;
-  hasIpfs: boolean;
   /** How many there are. */
   supplySats: bigint;
   /** Its IPFS text as the server writes it: the 34 bytes in base 58. */
@@ -182,7 +181,6 @@ export async function assetOnChain(client: ElectrumClient, name: string): Promis
   return {
     units,
     reissuable: Boolean(raw.reissuable),
-    hasIpfs: Boolean(raw.has_ipfs),
     supplySats: BigInt(supply as string | number),
     ...(typeof raw.ipfs === 'string' ? { ipfs: raw.ipfs } : {}),
     ...(typeof height === 'number' && height < 0 ? { pending: true } : {}),
