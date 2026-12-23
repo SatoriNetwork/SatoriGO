@@ -6,6 +6,8 @@ import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { privateKeyToEvmKey, toChecksumAddress } from '../services/chain/evm/keys';
 import { decodeSignedTx } from '../services/chain/evm/tx';
+import { AGGREGATE3_SELECTOR, MULTICALL3 } from '../services/chain/evm/multicall3';
+import { answerAggregate3 } from '../services/chain/evm/testing/multicall3';
 import { selector } from '../services/chain/evm/erc20';
 import { SAFE_NEW, ZERO_ADDRESS, recoverSafeSigner, safeTxHash, safeTxTypedData, type SafeTx } from '../services/chain/evm/safe';
 import { signTypedData } from '../services/chain/evm/typedData';
@@ -74,7 +76,10 @@ export interface FakeSafe {
   modules: string[];
   guard: string;
   handler: string;
-  approved: string[];
+  /** Who approved on the chain: an owner alone has approved every payment. */
+  approved: Array<string | { owner: string; hash: string }>;
+  /** The owner whose approval the node cannot read. */
+  approvalFails: string | null;
   balance: bigint;
   tokenBalance: bigint;
   /** What the Safe holds of one token, by its lower-case address, where a test sets it apart. */
@@ -161,6 +166,16 @@ export function fakeSafe(): FakeSafe {
   const call = (data: string, to: string): string => {
     const is = (signature: string) => data.startsWith(selector(signature));
     const safe = at(to) ?? fake;
+    if (to?.toLowerCase() === MULTICALL3.toLowerCase() && data.startsWith(AGGREGATE3_SELECTOR)) {
+      return answerAggregate3(data, (innerTo, inner) => {
+        try {
+          return call(inner, innerTo);
+        } catch (err) {
+          if (!(err instanceof Refusal)) throw err;
+          return null;
+        }
+      });
+    }
     if (is('createProxyWithNonce(address,bytes,uint256)')) return `0x${addr(madeAddress(data))}`;
     if (is('VERSION()')) return text('1.5.0');
     if (is('getOwners()')) return `0x${word(32)}${list(safe.owners!)}`;
@@ -169,7 +184,10 @@ export function fakeSafe(): FakeSafe {
     if (is('getModulesPaginated(address,uint256)')) return `0x${word(64)}${word(1)}${list(safe.modules!)}`;
     if (is('approvedHashes(address,bytes32)')) {
       const owner = `0x${data.slice(34, 74)}`;
-      return `0x${word(fake.approved.some((a) => a.toLowerCase() === owner) ? 1 : 0)}`;
+      if (fake.approvalFails?.toLowerCase() === owner) throw new Refusal('execution reverted');
+      const hash = `0x${data.slice(74, 138)}`;
+      const by = fake.approved.some((a) => (typeof a === 'string' ? a.toLowerCase() === owner : a.owner.toLowerCase() === owner && a.hash === hash));
+      return `0x${word(by ? 1 : 0)}`;
     }
     if (is('balanceOf(address)') && fake.balanceFails) throw new Refusal('execution reverted');
     const bare = to.toLowerCase() === fake.bareToken?.toLowerCase();
@@ -318,6 +336,7 @@ export function fakeSafe(): FakeSafe {
     guard: ZERO_ADDRESS,
     handler: SAFE_NEW.fallbackHandler,
     approved: [],
+    approvalFails: null,
     singleton: SAFE_NEW.singletonL2,
     others: {},
     owned: [],

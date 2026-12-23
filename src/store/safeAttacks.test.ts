@@ -162,7 +162,7 @@ describe('two payments with one number', () => {
     expect(safe().sent).toMatchObject([{ hash: a, kind: 'pending' }]);
     expect(await safe().quoteSend(b)).toEqual(NUMBER_TAKEN);
     // Nor once the app has been closed and opened again.
-    await restart();
+    await onHeldClock(restart());
     expect(await safe().quoteSend(b)).toEqual(NUMBER_TAKEN);
   });
 
@@ -191,7 +191,8 @@ function hold(method: string) {
   let arrived = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
   const held = new Promise<void>((resolve) => (arrived = resolve));
-  const named = method.startsWith('0x') ? method : `"${method}"`;
+  // A function's selector is found inside the calls that carry it, a method by its name.
+  const named = /^[0-9a-f]{8}$/.test(method) ? method : `"${method}"`;
   vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
     if (String(init?.body).includes(named)) {
       arrived();
@@ -203,6 +204,14 @@ function hold(method: string) {
   // However the test ends: a request never let go holds the account's next nonce for the tests after it.
   onTestFinished(release);
   return { held, release };
+}
+
+/** Between two payments' signature checks a read waits a turn of the clock: a test that holds the clock gives it. */
+async function onHeldClock(reading: Promise<unknown>) {
+  let done = false;
+  void reading.finally(() => (done = true));
+  while (!done) await vi.advanceTimersByTimeAsync(1);
+  await reading;
 }
 
 const senderOf = (raw: string) =>
@@ -477,7 +486,7 @@ describe('the number of a sending', () => {
     await node.held;
     safe().close();
     // Opened again: it has read what is kept, the sending with it, and waits on the node for who signed.
-    const signers = hold(selector('approvedHashes(address,bytes32)'));
+    const signers = hold(selector('approvedHashes(address,bytes32)').slice(2));
     const opened = safe().open(ref);
     await signers.held;
     fake.refuse = 'nonce too low';
@@ -516,7 +525,7 @@ describe('the number of a sending', () => {
     });
     vi.useFakeTimers();
     expect(await safe().send(first)).toMatchObject({ ok: true });
-    await safe().refresh();
+    await onHeldClock(safe().refresh());
     // Nothing kept says that it left: only the following of it does.
     expect(safe().payments.map((p) => p.sentTxid)).toEqual([undefined, undefined]);
     expect(await safe().quoteSend(b)).toEqual(NUMBER_TAKEN);
@@ -934,7 +943,7 @@ describe('a number that was seen used, and then a node that answers with the old
     fake.wait(safePayment(PAYEE, ETH / 10n, 1n), [K2]);
     await safe().open(ref);
     // Read at 1, and still asking who signed the next one: the list is as it was.
-    const signers = hold(selector('approvedHashes(address,bytes32)'));
+    const signers = hold(selector('approvedHashes(address,bytes32)').slice(2));
     fake.nonce = 1n;
     const reading = safe().refresh();
     await signers.held;

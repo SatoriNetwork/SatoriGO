@@ -50,6 +50,7 @@ import { privateKeyToEvmKey } from '../services/chain/evm';
 import { decodeSignedTx } from '../services/chain/evm/tx';
 import { encodeApprove, selector } from '../services/chain/evm/erc20';
 import { bytesToHex } from '@noble/hashes/utils';
+import { Signature } from '@noble/secp256k1';
 
 const CHAIN = 8453;
 const ETH = 10n ** 18n;
@@ -168,6 +169,8 @@ const postedSignatures = () =>
 
 const OTHER = '0x1111111111111111111111111111111111111111';
 const CHANGED = 'Something changed since this was drawn. Check it again.';
+const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
+const APPROVED_HASHES = selector('approvedHashes(address,bytes32)').slice(2);
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
 
 /** A contract owner's signature, as Safe's service lists it: none this phone can read. */
@@ -230,6 +233,134 @@ describe('opening a shared wallet', () => {
     await state().open(ref);
     expect(state().safe).not.toBeNull();
     expect(state().serviceNote).toMatch(/no more requests.*may be missing here.*text or QR code/);
+  });
+});
+
+describe('who approved what waits, on the chain', () => {
+  const hashOf = (tx: SafeTx) => safeTxHash(CHAIN, SAFE, tx);
+
+  it('counts an approval for its own payment and its own owner only', async () => {
+    fake.wait(pay(0n), [K2]);
+    fake.wait(pay(1n), []);
+    fake.approved.push({ owner: O3, hash: hashOf(pay(0n)) }, { owner: O1, hash: hashOf(pay(1n)) });
+    await state().open(ref);
+    expect(state().payments.map((p) => [...p.signed].sort())).toEqual([[O2, O3].sort(), [O1]]);
+  });
+
+  it.each<[string, () => void]>([
+    ['one answer among them fails', () => (fake.approvalFails = O1)],
+    ['the node gives no answer', () => deafTo((body) => body.includes(APPROVED_HASHES))],
+  ])('reads nothing of what waits when %s, and never takes it that nobody approved', async (_, fails) => {
+    fake.wait(pay(0n), [K2]);
+    fake.wait(pay(1n), [K2]);
+    fake.approved.push(O3);
+    fails();
+    await state().open(ref);
+    expect(state().problem).toBe(UNREAD);
+    expect(state().waitingRead).toBe(false);
+    expect(state().payments).toEqual([]);
+  });
+
+  /** A node that turns away a request of more than 750 of these reads, as a public one did of a large one. */
+  function refusingLarge() {
+    const real = fetch;
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) =>
+      String(init?.body).split(APPROVED_HASHES).length - 1 > 750
+        ? new Response('', { status: 503 })
+        : real(input, init)) as typeof fetch);
+    resetEvmProvidersForTests();
+  }
+
+  it('asks for more than one node takes in parts, and counts each for its own payment and owner', async () => {
+    // Fifty payments, each with sixteen owners to ask of: 800 reads.
+    fake.owners = [O1, O2, O3, ...Array.from({ length: 14 }, (_, i) => `0x${String(100 + i).padStart(40, '0')}`)];
+    for (let n = 0; n < 50; n++) fake.wait(pay(BigInt(n)), [K2]);
+    fake.approved.push({ owner: O1, hash: hashOf(pay(0n)) }, { owner: O3, hash: hashOf(pay(40n)) });
+    refusingLarge();
+    await state().open(ref);
+    expect(state().problem).toBeNull();
+    expect(state().payments.map((p) => [...p.signed].sort())).toEqual(
+      Array.from({ length: 50 }, (_, n) => (n === 0 ? [O1, O2].sort() : n === 40 ? [O2, O3].sort() : [O2])),
+    );
+  });
+
+  it('asks the node no more often for thirty payments than for one', async () => {
+    fake.wait(pay(0n), [K2]);
+    await state().open(ref);
+    const made = watch();
+    // The first read through a provider made anew asks the node which chain it is, once.
+    await state().refresh();
+    made.length = 0;
+    await state().refresh();
+    const forOne = made.length;
+    made.length = 0;
+    for (let n = 1; n < 30; n++) fake.wait(pay(BigInt(n)), [K2]);
+    await state().refresh();
+    expect(state().payments).toHaveLength(30);
+    expect(made).toHaveLength(forOne);
+  });
+});
+
+describe('between two payments’ signatures', () => {
+  /** The next read stops where it gives way to the screen, till `resume`. */
+  function stopWhereItGivesWay() {
+    const real = globalThis.setTimeout;
+    let held: (() => void) | undefined;
+    // Not vi.waitFor for this: it sets a timer of its own, which would be the one held.
+    let stop = () => {};
+    const stopped = new Promise<void>((resolve) => (stop = resolve));
+    vi.stubGlobal('setTimeout', (run: () => void, ms?: number) => {
+      if (ms !== 0 || held) return real(run, ms);
+      held = run;
+      stop();
+      return 0;
+    });
+    return { stopped, reached: () => !!held, resume: () => held!() };
+  }
+
+  beforeEach(() => {
+    fake.wait(pay(0n), [K2]);
+    fake.wait(pay(1n), [K2]);
+    fake.wait(pay(2n), [K2]);
+  });
+
+  it('lets the screen draw while they are checked', async () => {
+    const proto = (Signature as unknown as { prototype: { recoverPublicKey(hash: unknown): unknown } }).prototype;
+    const real = proto.recoverPublicKey;
+    let drawn = true;
+    const drawnBefore: boolean[] = [];
+    vi.spyOn(proto, 'recoverPublicKey').mockImplementation(function (this: unknown, hash: unknown) {
+      drawnBefore.push(drawn);
+      drawn = false;
+      setTimeout(() => (drawn = true), 0);
+      return real.call(this, hash);
+    });
+    await state().open(ref);
+    expect(drawnBefore).toEqual([true, true, true]);
+  });
+
+  it('draws nothing old over a newer read made meanwhile', async () => {
+    await state().open(ref);
+    const read = stopWhereItGivesWay();
+    const older = state().refresh();
+    await Promise.race([read.stopped, older]);
+    expect(read.reached()).toBe(true);
+    await state().take(writeSafeShare('base', SAFE, pay(3n), [signSafeTx(CHAIN, SAFE, pay(3n), K2)]));
+    expect(state().payments).toHaveLength(4);
+    read.resume();
+    await older;
+    expect(state().payments).toHaveLength(4);
+  });
+
+  it('draws nothing into a shared wallet left meanwhile', async () => {
+    const read = stopWhereItGivesWay();
+    const opening = state().open(ref);
+    await Promise.race([read.stopped, opening]);
+    expect(read.reached()).toBe(true);
+    state().close();
+    read.resume();
+    await opening;
+    expect(state().payments).toEqual([]);
   });
 });
 
@@ -760,15 +891,15 @@ describe('taking a payment in as text', () => {
     expect(await kept()).toHaveLength(1);
   });
 
-  it('keeps nothing, and says so, when the node does not say who approved it', async () => {
+  it.each<[string, () => void]>([
+    ['the node does not say who approved it', () => deafTo((body) => body.includes(APPROVED_HASHES))],
+    ['one owner’s answer fails among the others', () => (fake.approvalFails = O3)],
+  ])('keeps nothing, and says so, when %s', async (_, fails) => {
     fake.down = 500;
     await state().open(ref);
-    deafTo((body) => body.includes(selector('approvedHashes(address,bytes32)').slice(2)));
+    fails();
     const text = writeSafeShare('base', SAFE, pay(), [fromO2]);
-    expect(await state().take(text)).toEqual({
-      ok: false,
-      message: 'The shared wallet could not be read from the network. Check your connection and try again.',
-    });
+    expect(await state().take(text)).toEqual({ ok: false, message: UNREAD });
     expect(await kept()).toBeUndefined();
     expect(state().payments).toEqual([]);
   });

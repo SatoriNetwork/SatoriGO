@@ -11,6 +11,7 @@ import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { decodeBool, decodeString, decodeUint256, encodeBalanceOf } from './erc20';
 import { isEvmAddress, isSameEvmAddress, toChecksumAddress } from './keys';
+import { MULTICALL3, decodeAggregate3, encodeAggregate3 } from './multicall3';
 import { EvmRpcError, toHexData, toQuantity, fromQuantity, type EvmRpcCall, type EvmRpcClient } from './rpc';
 import {
   SAFE_CHAINS,
@@ -267,40 +268,51 @@ export async function newSafeOutcome(
 // A payment: its signatures, the try before it is sent, how it ended
 // ---------------------------------------------------------------------------
 
-/** Which of `owners` approved `hash` by a transaction of their own. */
-async function approvers(rpc: EvmRpcClient, safe: string, hash: string, owners: readonly string[]): Promise<string[]> {
-  const out: string[] = [];
-  for (let i = 0; i < owners.length; i += 10) {
-    const group = owners.slice(i, i + 10);
-    const answers = await rpc.batch(
-      group.map((owner) =>
-        ethCall(safe, abiCall('approvedHashes(address,bytes32)', [{ address: owner }, { uint: BigInt(hash) }])),
-      ),
-    );
-    answers.forEach((a, n) => {
-      if (!a.ok) throw a.error;
-      if (decodeUint256(a.result as string) !== 0n) out.push(group[n]);
+/** The most reads put into one request. Ethereum's public node answered 750 and turned 2,500 away. */
+const READS_AT_ONCE = 500;
+
+/** For each payment, which of its `owners` approved its `hash` by a transaction of their own. All of them are asked
+ *  together, through Multicall3: one request, or for very many one after another. */
+async function approvers(
+  rpc: EvmRpcClient,
+  safe: string,
+  payments: ReadonlyArray<{ hash: string; owners: readonly string[] }>,
+): Promise<string[][]> {
+  const asked = payments.flatMap(({ hash, owners }, at) => owners.map((owner) => ({ at, hash, owner })));
+  const out: string[][] = payments.map(() => []);
+  for (let i = 0; i < asked.length; i += READS_AT_ONCE) {
+    const group = asked.slice(i, i + READS_AT_ONCE);
+    const calls = group.map(({ hash, owner }) => ({
+      to: safe,
+      data: toHexData(abiCall('approvedHashes(address,bytes32)', [{ address: owner }, { uint: BigInt(hash) }])),
+    }));
+    const answer = await rpc.call('eth_call', [{ to: MULTICALL3, data: encodeAggregate3(calls) }, 'latest']);
+    decodeAggregate3(answer, group.length).forEach((said, n) => {
+      // One that was not answered is not one that was not approved.
+      if (said === null) throw new Error('safe: who approved a payment could not be read');
+      if (decodeUint256(said) !== 0n) out[group[n].at].push(group[n].owner);
     });
   }
   return out;
 }
 
-/** `signed`, the signatures owners made of `hash`, as the Safe would count
- *  them now: with the owners who approved it on the chain, and `sender`, when an
- *  owner, whose sending is a signature. In the order the contract takes them. */
+/** For each payment its `signed`, the signatures owners made of its `hash`, as the Safe would count them now: with
+ *  the owners who approved it on the chain, and `sender`, when an owner, whose sending is a signature. In the order
+ *  the contract takes them. */
 export async function withApprovals(
   rpc: EvmRpcClient,
   safe: SafeState,
-  hash: string,
-  signed: readonly SafeSignature[],
+  payments: ReadonlyArray<{ hash: string; signed: readonly SafeSignature[] }>,
   sender?: string,
-): Promise<SafeSignature[]> {
-  const rest = safe.owners.filter((o) => !signed.some((s) => s.owner === o));
-  const approved = await approvers(rpc, safe.address, hash, rest);
-  const also = rest.filter((o) => approved.includes(o) || (sender !== undefined && isSameEvmAddress(o, sender)));
-  return [...signed, ...also.map((owner) => ({ owner, signature: approvedSignature(owner) }))].sort((a, b) =>
-    BigInt(a.owner) < BigInt(b.owner) ? -1 : 1,
-  );
+): Promise<SafeSignature[][]> {
+  const asked = payments.map(({ hash, signed }) => ({ hash, owners: safe.owners.filter((o) => !signed.some((s) => s.owner === o)) }));
+  const approved = await approvers(rpc, safe.address, asked);
+  return payments.map(({ signed }, i) => {
+    const also = asked[i].owners.filter((o) => approved[i].includes(o) || (sender !== undefined && isSameEvmAddress(o, sender)));
+    return [...signed, ...also.map((owner) => ({ owner, signature: approvedSignature(owner) }))].sort((a, b) =>
+      BigInt(a.owner) < BigInt(b.owner) ? -1 : 1,
+    );
+  });
 }
 
 /** The signatures a payment has: of `candidates`, those its owners made of it,
@@ -313,7 +325,8 @@ export async function safeSignatures(
   sender?: string,
 ): Promise<SafeSignature[]> {
   const hash = safeTxHash(rpc.chain.chainId, safe.address, tx);
-  return withApprovals(rpc, safe, hash, verifiedSignatures(hash, candidates, safe.owners), sender);
+  const [all] = await withApprovals(rpc, safe, [{ hash, signed: verifiedSignatures(hash, candidates, safe.owners) }], sender);
+  return all;
 }
 
 /** False when the Safe plainly does not hold what is to be paid. Safe 1.5.0

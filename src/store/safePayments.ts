@@ -406,17 +406,22 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         hashDiffers: !!theirs?.hashDiffers,
       });
     }
-    const payments: SafePayment[] = [];
+    const judged = [];
     for (const p of all.values()) {
-      const theirs = evm.judgeSignatures(p.hash, p.candidates, safe.owners);
-      const signed = (await evm.withApprovals(rpc, safe, p.hash, theirs.signed)).map((s) => s.owner);
+      // Checking signatures is the processor's work alone: the screen draws between one payment's and the next's.
+      if (judged.length) await new Promise((resolve) => setTimeout(resolve, 0));
+      judged.push({ p, theirs: evm.judgeSignatures(p.hash, p.candidates, safe.owners) });
+    }
+    const counted = await evm.withApprovals(rpc, safe, judged.map(({ p, theirs }) => ({ hash: p.hash, signed: theirs.signed })));
+    const payments: SafePayment[] = judged.map(({ p, theirs }, i) => {
+      const signed = counted[i].map((s) => s.owner);
       const share = evm.writeSafeShare(ref.chainKey, safe.address, p.tx, theirs.signed.map((s) => s.signature));
       // By owner and not by the bytes, as one owner can have two good signatures: the list's come first in
       // `candidates` and one an owner is kept, so only an owner it has none of is left with another's bytes.
       const listedOnes = onList.get(p.hash) ?? [];
       const unlisted = theirs.signed.some((s) => !listedOnes.includes(s.signature));
-      payments.push({ ...p, signed, strangers: theirs.strangers, unlisted, share, meaning: evm.describeSafeTx(safe.address, p.tx) });
-    }
+      return { ...p, signed, strangers: theirs.strangers, unlisted, share, meaning: evm.describeSafeTx(safe.address, p.tx) };
+    });
     const cancels = (p: SafePayment) => Number(p.meaning.kind === 'cancel');
     payments.sort((a, b) => (a.tx.nonce === b.tx.nonce ? cancels(a) - cancels(b) : a.tx.nonce < b.tx.nonce ? -1 : 1));
     // What is drawn as being sent is what is kept now, not before the node was asked who signed.
@@ -772,9 +777,9 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         // Anyone can write a text, and one changed on the way carries signatures of something else. Kept, it would
         // wait here to be signed until its number is used, and it cannot be put away.
         const theirs = evm.verifiedSignatures(read.hash, read.signatures, safe.owners);
-        const signed = await evm.withApprovals(rpc, safe, read.hash, theirs).catch(() => null);
-        if (!signed) return { ok: false, message: UNREAD };
-        if (!signed.length) return { ok: false, message: NOT_SIGNED };
+        const counted = await evm.withApprovals(rpc, safe, [{ hash: read.hash, signed: theirs }]).catch(() => null);
+        if (!counted) return { ok: false, message: UNREAD };
+        if (!counted[0].length) return { ok: false, message: NOT_SIGNED };
         // Only owners' are kept, one each: a payment holds no more than 50, and a text padded with others' would leave
         // no room for the signatures still to come.
         const owners = theirs.map((s) => s.signature);

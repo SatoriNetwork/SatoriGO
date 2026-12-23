@@ -24,6 +24,8 @@ import {
   type SafeTx,
 } from './safe';
 import { signSafeTx } from '../../../test/fakeSafe';
+import { MULTICALL3 } from './multicall3';
+import { answerAggregate3 } from './testing/multicall3';
 import {
   newSafeCall,
   newSafeOutcome,
@@ -133,7 +135,17 @@ function node(fake: Fake = {}, chainKey = 'base') {
     if (method === 'eth_getTransactionReceipt') return fake.receipt ?? null;
     if (method === 'eth_getTransactionByHash') return fake.known ?? null;
     if (method === 'eth_call') {
-      const { data } = params[0] as { data: string };
+      const { to, data } = params[0] as { to: string; data: string };
+      if (to === MULTICALL3) {
+        return answerAggregate3(data, (innerTo, inner) => {
+          try {
+            return answer('eth_call', [{ to: innerTo, data: inner }]) as string;
+          } catch (error) {
+            if (error instanceof EvmRpcError) return null;
+            throw error;
+          }
+        });
+      }
       const name = Object.keys(answers).find((n) => data.startsWith(selector(n)));
       if (!name) throw new Error(`unexpected call ${data.slice(0, 10)}`);
       if (fake.refuses?.includes(name)) throw revert('');
