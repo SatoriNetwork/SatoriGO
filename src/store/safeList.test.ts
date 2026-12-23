@@ -255,7 +255,8 @@ describe('adding by address', () => {
 
   it.each([
     ['not an address', '0x12', /not an address/],
-    ['a wrong checksum', SAFE.replace('e', 'E'), /not an address/],
+    ['a typo in its capitals, as that', SAFE.replace('e', 'E'), /^That address has a typo: its capital letters do not add up/],
+    ['a typo in its capitals after Safe’s prefix, as that', `base:${SAFE.replace('e', 'E')}`, /^That address has a typo/],
     ['nothing there', THIRD, /nothing at this address on Base/],
     ['another network’s prefix', `eth:${SAFE}`, /another network/],
   ])('refuses %s', async (_what, text, words) => {

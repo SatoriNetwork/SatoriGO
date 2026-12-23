@@ -451,7 +451,8 @@ export const useSafeList = create<SafeListState>((set, get) => {
         address = prefixed[2];
       }
       if (!evm.isEvmAddress(address)) {
-        return { ok: false, message: 'That is not an address. It is 0x followed by 40 letters and numbers: copy it again.' };
+        const shaped = /^0x[0-9a-fA-F]{40}$/.test(address);
+        return { ok: false, message: shaped ? ADDRESS_TYPO : 'That is not an address. It is 0x followed by 40 letters and numbers: copy it again.' };
       }
       try {
         const { rpc } = await engine(chainKey);

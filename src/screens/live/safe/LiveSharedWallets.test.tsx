@@ -336,7 +336,7 @@ describe('the list of shared wallets', () => {
 describe('adding one by its address', () => {
   it.each([
     ['what is not an address', '0x12', /not an address/],
-    ['an address with a typo in its capitals', SAFE.replace('e', 'E'), /not an address/],
+    ['an address with a typo in its capitals', SAFE.replace('e', 'E'), /typo: its capital letters do not add up/],
     ['an address with nothing at it', THIRD, /nothing at this address on Base/],
     ['an address written for another network', `eth:${SAFE}`, /written for another network, not Base/],
   ])('refuses %s, and says why', async (_what, text, words) => {
