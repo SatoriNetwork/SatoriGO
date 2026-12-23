@@ -1,6 +1,7 @@
 // SATORI on the keys of the account's Evrmore addresses, brought to this account: what Rewards says of
-// it (SatoriOnEvrmore), and the review, the run and its end (LiveSatoriSweep). What is found, planned
-// and sent is store/satoriSweep.ts; the confirm step is that of a claim (LiveRewards.tsx).
+// it (SatoriOnEvrmore), and the review, the run and its end (LiveSatoriSweep). What is found is
+// store/satoriAllotments.ts, what is planned and sent store/satoriSweep.ts; the confirm step is that of a claim
+// (LiveRewards.tsx).
 //
 // It is written for a person who moved here from the old app and sees less SATORI than they had.
 

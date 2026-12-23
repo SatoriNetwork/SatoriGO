@@ -192,7 +192,7 @@ async function askToken(evm: EvmMods, provider: EvmWalletDataProvider, calls: re
   return out;
 }
 
-/** Every address was read, and none has any: after a run that stopped, all of it came after all. */
+/** Every address known was read, and none has any: after a run that stopped, all of it came after all. */
 export const NO_SATORI_LEFT = 'There is no SATORI left on your Evrmore addresses.';
 
 function nothingToBring(places: number, unread: number): EvmSendError {

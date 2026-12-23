@@ -133,6 +133,10 @@ phrase asks the same about them, once each time the app runs, until SATORI is fo
 there, or every one of them has answered with none and every Evrmore wallet of the
 phrase has been looked through.
 
+Bringing that SATORI to your account sends transactions on Base. Like every
+transaction there, they are public: anyone can see that the SATORI of those
+addresses went to your account, and so that they belong together.
+
 After an update from the old version (Android), Home also asks Evrmore and
 Ravencoin, through the blockchain bridge, whether the moved wallets' first receive
 and first change addresses there were used (a single key has one address), also

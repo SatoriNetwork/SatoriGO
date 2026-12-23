@@ -207,6 +207,8 @@ first**. See the in‑app note under **Settings → About**.
   staked, what it has earned and a sortable validator list. Satori moved to Base:
   SATORIEVR is marked as the old token, pool staking registers your Base address
   with the Satori server, and rewards are claimed on Base, with a history per day.
+  In the Android app, Rewards also brings the SATORI that lies on Base for your
+  Evrmore addresses to your account. The account pays the fees in ETH.
 - **Side panel** — on Chrome and Edge the wallet docks beside the page you are on and
   stays open while you browse. That is the default; the toolbar popup is one toggle
   away in Settings.

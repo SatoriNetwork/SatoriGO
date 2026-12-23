@@ -724,6 +724,15 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - This app uses the service without a key, which Safe offers for trying it
       out, so Safe may lower the limit or ask for a key. Shared wallets then
       still work by address, and payments by text or QR code.
+53. **Bringing SATORI from your Evrmore addresses, in the Android app, looks only
+    at the addresses the app knows.**
+    - It is offered on a Base account made from a recovery phrase, for the
+      Evrmore addresses of that phrase.
+    - An Evrmore wallet never opened may have more addresses. They are found when
+      you open it, and the app says so until then.
+    - An address past the gap the scan stops at (item 15), or of a wallet you
+      removed, is not looked at. The one that goes with the account always is.
+    - The account pays the network fees in ETH.
 
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
