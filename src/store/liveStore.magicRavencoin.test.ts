@@ -485,7 +485,7 @@ describe("a single key moved from Magic, and its Ravencoin wallet", () => {
       if (args[2] === 'ravencoin-mainnet') throw new Error('disk full');
     });
     try {
-      await moveHeld({ mnemonics: JSON.stringify([WORDS]), wifs: JSON.stringify([WIF]) }, { 'words-0': 'moved', 'wif-0': 'moved' });
+      await moveHeld({ mnemonics: JSON.stringify([WORDS]), wifs: JSON.stringify([WIF]) }, { 'words-0': 'moved', 'wif-0': 'half' });
     } finally {
       failing.mockRestore();
     }

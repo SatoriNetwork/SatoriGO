@@ -16,6 +16,7 @@ import {
   evrmoreAddressOfWords,
   magicIsOver,
   magicTold,
+  magicWaits,
   planMagicImport,
   runMagicImport,
   type MagicItem,
@@ -191,10 +192,15 @@ describe('moving them', () => {
     expect(wallets.find((w) => w.active)?.name).toBe('Wallet 2');
   });
 
-  it('says the same of the words and of a key when their Ravencoin wallet cannot be made, and leaves no half of one', async () => {
+  it('says of the words and of a key that their Ravencoin wallet is not made where it cannot be, leaves no half of one, and is not over', async () => {
     const { svc, wallets } = fakeService({ noRavencoin: true });
-    const results = await runMagicImport(svc, planMagicImport(held).items);
-    expect(Object.values(results)).toEqual(['moved', 'moved', 'moved', 'moved']);
+    const { items } = planMagicImport(held);
+    const results = await runMagicImport(svc, items);
+    expect(Object.values(results)).toEqual(['half', 'half', 'half', 'moved']);
+    expect(magicIsOver(items, results, [])).toBe(false);
+    // Told apart from one that is not in, and from one that is all in.
+    const told = (as: 'half' | 'not-moved' | 'moved') => magicTold(items, { ...results, 'words-0': as }, []);
+    expect(new Set([told('half'), told('not-moved'), told('moved')]).size).toBe(3);
     expect(svc.importPrivateKey.mock.calls.map((call) => call[2])).toEqual(['mainnet', 'ravencoin-mainnet', 'mainnet']);
     expect(wallets.map((w) => w.name)).toEqual(['Wallet 1', 'Wallet 2', 'Keypair 1', 'Satori Daily']);
     expect(wallets.find((w) => w.active)?.name).toBe('Wallet 1');
@@ -218,6 +224,27 @@ describe('moving them', () => {
     await runMagicImport(svc, items, undefined, { in: items.map((i) => i.key), told: '' });
     expect(svc.import).not.toHaveBeenCalled();
     expect(svc.importPrivateKey).not.toHaveBeenCalled();
+  });
+
+  it('asks for the app password while a wallet is still to be made or looked at, on either chain', async () => {
+    const { svc, wallets } = fakeService();
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+    await runMagicImport(svc, items);
+    const [evrmore, ravencoin] = wallets.splice(0);
+    const own = (w: WalletSummary) => ({ ...w, passwordless: false });
+    const asks = async (here: WalletSummary[], note: { in: string[]; owed?: string[] }) => {
+      wallets.splice(0, wallets.length, ...here);
+      return magicWaits(svc, items, { told: '', ...note });
+    };
+    const inAndOwed = { in: ['words-0'], owed: ['words-0'] };
+    expect(await asks([evrmore], inAndOwed)).toBe(true);
+    expect(await asks([evrmore], { in: ['words-0'] })).toBe(false);
+    // Removed since: nothing is made beside it.
+    expect(await asks([], inAndOwed)).toBe(false);
+    expect(await asks([evrmore, own(ravencoin)], inAndOwed)).toBe(false);
+    // Typed in by hand under their own password, which is not opened: its Ravencoin wallet is still to make.
+    expect(await asks([own(evrmore)], { in: [] })).toBe(true);
+    expect(await asks([own(evrmore), own(ravencoin)], { in: [] })).toBe(false);
   });
 
   it('reports a copy it cannot take away again as not moved, and goes on', async () => {
@@ -543,7 +570,8 @@ describe('moving them into the real wallet service', () => {
       expect(await svc.unlock('')).toBe(true);
       await svc.import(LETTER, '', 'mainnet', 'In use');
       store.full = true;
-      expect(await runMagicImport(svc, two(), undefined, note)).toEqual({ 'words-0': 'not-moved', 'wif-0': 'already' });
+      // The key's Ravencoin wallet finds no room either.
+      expect(await runMagicImport(svc, two(), undefined, note)).toEqual({ 'words-0': 'not-moved', 'wif-0': 'half' });
       expect((await inUse(svc)).name).toBe('In use');
     }, 120_000);
 

@@ -10,11 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveMagicImport } from './LiveMagicImport';
 import { evmAddressOfKey, evrmoreAddressOfWif, evrmoreAddressOfWords, writeMagicNote, type MagicTarget } from '../../services/magicImport';
-import { deriveAddress, encodeWif, mnemonicToSeed } from '../../services/chain/keys';
+import { deriveAddress, encodeWif, mnemonicToSeed, parsePrivateKey, privateKeyToDerived } from '../../services/chain/keys';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import type { MagicKeysAnswer } from '../../platform/types';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { LiveWalletService } from '../../services/chain/liveWallet';
+import type { ElectrumClient } from '../../services/chain/electrumTypes';
 
 const LETTER = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const LEGAL = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
@@ -406,6 +408,131 @@ describe('a wallet that got in and is here no more: removed, or replaced by a ba
   });
 });
 
+const NO_RAVENCOIN = 'Its Ravencoin wallet could not be made yet.';
+
+describe('a Ravencoin wallet that could not be made is made at a later open', () => {
+  const offline = () =>
+    ({ connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} }) as unknown as ElectrumClient;
+
+  /** The phone's disk, running full once it holds `room` wallets, or refusing the Ravencoin ones alone. */
+  class Filling extends MemoryStorageAdapter {
+    room = Infinity;
+    noRavencoin = false;
+    /** Full, it takes nothing at all, the screen's own note included; or no wallet more. */
+    nothing = false;
+    async set(key: string, value: unknown) {
+      const list = key === 'liveWallets' ? (value as { wallets: { network: string }[] }).wallets : null;
+      const more = !!list && (list.length > this.room || (this.noRavencoin && list.some((w) => w.network === 'ravencoin-mainnet')));
+      if (more) this.full = this.nothing;
+      if (more || this.full) throw new Error('no space left');
+      await super.set(key, value);
+    }
+    full = false;
+  }
+
+  /** One open of the app with the wallet service itself. What the screen said, then Continue. */
+  async function openReal(keys: ReturnType<typeof keysAnswering>) {
+    cleanup();
+    const { onDone } = show(keys, new LiveWalletService(offline()) as never);
+    await waitFor(() => expect(onDone.mock.calls.length > 0 || screen.queryByText('Continue') !== null).toBe(true), { timeout: 100_000 });
+    const rows = screen.queryAllByTestId(/^live-magic-wallet-/).map((row) => row.lastElementChild!.textContent);
+    const summary = screen.queryByTestId('live-magic-import-summary')?.textContent ?? null;
+    const shown = text();
+    if (summary !== null) {
+      fireEvent.click(screen.getByText('Continue'));
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+    }
+    return { rows, summary, shown };
+  }
+  const addresses = async () => (await new LiveWalletService(offline()).listWallets()).map((w) => w.address);
+  const WIF_KEY = encodeWif(new Uint8Array(32).fill(7), EVRMORE_MAINNET, true);
+
+  it('one wallet: said so, not over, and no word of a Ravencoin wallet to see until it is there', async () => {
+    const disk = new Filling();
+    setStorageForTests(disk);
+    const keys = keysAnswering(found([LETTER]));
+    disk.noRavencoin = true;
+    let at = await openReal(keys);
+    expect(at.rows).toEqual([`Checked. ${NO_RAVENCOIN}`]);
+    expect(at.summary).toBe('Your wallet is now in the new version.');
+    expect(at.shown).toContain('Nothing was deleted.');
+    expect(at.shown).toContain('The app tries again each time it opens.');
+    expect(at.shown).not.toMatch(/wrote down|To see your Ravencoin wallet|failed/);
+    expect(keys.finish).not.toHaveBeenCalled();
+    // Still no room: nothing new to tell.
+    expect((await openReal(keys)).summary).toBeNull();
+    disk.noRavencoin = false;
+    at = await openReal(keys);
+    expect(at.rows).toEqual(['Checked']);
+    expect(at.shown).toContain('To see your Ravencoin wallet');
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+    expect(await addresses()).toEqual([ADDRESSES[LETTER], await onRavencoin(LETTER)]);
+  }, 180_000);
+
+  it.each([
+    ['it takes no wallet more', false],
+    ['it takes nothing at all', true],
+  ])('several wallets, the disk full from the middle on (%s), then free: each wallet once, on both chains', async (_how, nothing) => {
+    const disk = new Filling();
+    setStorageForTests(disk);
+    disk.room = 3;
+    disk.nothing = nothing;
+    const keys = keysAnswering(found([], { values: { mnemonics: JSON.stringify([LETTER, LEGAL]), wifs: JSON.stringify([WIF_KEY]) } }));
+    let at = await openReal(keys);
+    expect(at.rows).toEqual(['Checked', `Checked. ${NO_RAVENCOIN}`, 'Not moved. It is still on your phone.']);
+    expect(at.summary).toBe('2 of 3 wallets are now in the new version.');
+    expect(keys.finish).not.toHaveBeenCalled();
+    disk.room = Infinity;
+    disk.full = false;
+    at = await openReal(keys);
+    expect(at.rows).toEqual(['Checked', 'Checked', 'Checked']);
+    expect(at.summary).toBe("All 3 wallets are now in the new version. The old version's copies stay on your phone.");
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+    const here = await addresses();
+    expect(here).toHaveLength(6);
+    expect(new Set(here).size).toBe(6);
+    for (const words of [LETTER, LEGAL]) expect(here).toEqual(expect.arrayContaining([ADDRESSES[words], await onRavencoin(words)]));
+    expect(here).toContain(evrmoreAddressOfWif(WIF_KEY));
+  }, 180_000);
+
+  it('a wallet removed while its Ravencoin one was owed stays removed: nothing is made, and nothing told', async () => {
+    const owing = [true];
+    const { service, wallets } = walletService();
+    const make = service.import.getMockImplementation()!;
+    service.import.mockImplementation(async (words, password, network, ...rest) => {
+      if (network === 'ravencoin-mainnet' && owing[0]) throw new Error('no room');
+      await make(words, password, network, ...rest);
+    });
+    const keys = keysAnswering(found([LETTER]));
+    await (await open(keys, service)).leave('Continue');
+    owing[0] = false;
+    wallets.length = 0; // the person removed it
+    service.import.mockClear();
+    expect((await open(keys, service)).seen).toBe('nothing');
+    expect(service.import).not.toHaveBeenCalled();
+    expect(wallets).toEqual([]);
+    // Nothing is left to do for it.
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it('is still owed after an open where the keys could not be read', async () => {
+    const owing = [true];
+    const { service, wallets } = walletService();
+    const make = service.import.getMockImplementation()!;
+    service.import.mockImplementation(async (words, password, network, ...rest) => {
+      if (network === 'ravencoin-mainnet' && owing[0]) throw new Error('no room');
+      await make(words, password, network, ...rest);
+    });
+    const keys = keysAnswering(found([LETTER]), { status: 'failed' }, found([LETTER]));
+    await (await open(keys, service)).leave('Continue');
+    expect(keys.finish).not.toHaveBeenCalled();
+    await (await open(keys, service)).leave('Skip for now');
+    owing[0] = false;
+    expect((await open(keys, service)).seen).toBe('found');
+    expect(wallets.map((w) => w.address)).toEqual([ADDRESSES[LETTER], await onRavencoin(LETTER)]);
+  });
+});
+
 /** The stand-in makes nothing of a single key, so this one is not moved. */
 const WIF = encodeWif(new Uint8Array(32).fill(7), EVRMORE_MAINNET, true);
 const withAKey = () => keysAnswering(found([], { values: { wifs: JSON.stringify([WIF]) } }));
@@ -560,10 +687,12 @@ describe('says where the wallets are, once the move has ended', () => {
   /** A stand-in that does make a wallet of a single key. */
   const takingAKey = () => {
     const { service, wallets } = walletService();
-    service.importPrivateKey.mockImplementation(async (_key, _password, _network, _name, told) => {
+    service.importPrivateKey.mockImplementation(async (_key, _password, network, _name, told) => {
       wallets.forEach((w) => (w.active = false));
       const id = `w${wallets.length}`;
-      wallets.push({ id, passwordless: true, kind: 'pk', family: 'utxo', address: evrmoreAddressOfWif(WIF), active: true } as WalletSummary);
+      const { privateKey, compressed } = parsePrivateKey(WIF);
+      const address = network === 'ravencoin-mainnet' ? privateKeyToDerived(privateKey, RAVENCOIN_MAINNET, compressed).address : evrmoreAddressOfWif(WIF);
+      wallets.push({ id, passwordless: true, kind: 'pk', family: 'utxo', address, active: true } as WalletSummary);
       told?.onSaved?.(id);
       return undefined;
     });

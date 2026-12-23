@@ -15,6 +15,7 @@ import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import type { NativeMagicKeys } from '../../platform/types';
 import {
+  isHalf,
   isIn,
   magicIsOver,
   magicShowedOnRavencoin,
@@ -68,6 +69,8 @@ function summary(items: MagicItem[], results: Record<string, MagicResult>, warne
   return warned ? here : `${here} The old version's ${n === 1 ? 'copy stays' : 'copies stay'} on your phone.`;
 }
 
+const NO_RAVENCOIN = `Its ${RAVENCOIN_MAINNET.displayName} wallet could not be made yet.`;
+
 /** What a row says of its wallet. */
 function rowText(result: MagicResult | undefined): string {
   switch (result) {
@@ -76,6 +79,8 @@ function rowText(result: MagicResult | undefined): string {
     case 'moved':
     case 'already':
       return 'Checked';
+    case 'half':
+      return `Checked. ${NO_RAVENCOIN}`;
     case 'removed':
       return 'The wallet at this address was removed, or a backup file took its place. The app does not add it back.';
     case 'not-moved':
@@ -120,9 +125,9 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   const copied = useRef(true);
 
   /** The one way out that keeps something: over for good, or what the person has now been told. */
-  const settle = async (over: boolean, told: string, moved: string[] = []) => {
+  const settle = async (over: boolean, told: string, moved: string[] = [], owed = note.current?.owed) => {
     setBusy(true);
-    const remember = () => writeMagicNote({ in: [...new Set([...(note.current?.in ?? []), ...moved])], told });
+    const remember = () => writeMagicNote({ in: [...new Set([...(note.current?.in ?? []), ...moved])], told, owed });
     // A marker that cannot be written only means looking again. The note alone holds nobody up.
     if (over) await keys.finish().catch(remember);
     else void remember();
@@ -132,7 +137,8 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
     if (view.kind === 'found') {
       const { items, unreadable, results } = view;
       const moved = inNow(items, results).map((i) => i.key);
-      void settle(magicIsOver(items, results, unreadable, copied.current), magicTold(items, results, unreadable), moved);
+      const owed = items.filter((i) => isHalf(results[i.key])).map((i) => i.key);
+      void settle(magicIsOver(items, results, unreadable, copied.current), magicTold(items, results, unreadable), moved, owed);
     } else void settle(false, view.kind);
   };
   /** An end with no wallet to list: shown once, not at each open. */
@@ -168,7 +174,10 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
         before,
       );
       const told = magicTold(items, results, unreadable);
-      if (before?.told === told) {
+      // A wallet removed while its Ravencoin one was owed: a removal too, and no news.
+      const gone = (before?.owed ?? []).filter((key) => results[key] === 'removed');
+      const butRemoved = magicTold(items, { ...results, ...Object.fromEntries(gone.map((key) => [key, 'half' as const])) }, unreadable);
+      if (before?.told === told || before?.told === butRemoved) {
         if (magicIsOver(items, results, unreadable, copied.current)) await keys.finish().catch(() => undefined);
         return onDone();
       }
@@ -265,7 +274,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                           {item.address}
                         </div>
                       )}
-                      {result === 'not-moved' ? (
+                      {result === 'not-moved' || isHalf(result) ? (
                         <div className="banner warning" style={{ marginTop: 6 }}>
                           {rowText(result)}
                         </div>
@@ -277,7 +286,8 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 })}
                 {view.finished && (
                   <>
-                    {inNow(view.items, view.results).some(magicShowedOnRavencoin) && (
+                    {/* Not of a Ravencoin wallet that is not there yet. */}
+                    {inNow(view.items, view.results).some((i) => magicShowedOnRavencoin(i) && !isHalf(view.results[i.key])) && (
                       <p className="text-dim" data-testid="live-magic-import-ravencoin" style={PARA}>
                         {RAVENCOIN_ROWS}
                       </p>

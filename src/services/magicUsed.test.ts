@@ -136,6 +136,7 @@ const found = async () => (await magicUsedFound(await listed())).map((w) => w.id
 /** The disk, which can be made to refuse the record's write, or the read of one key. */
 class Disk extends MemoryStorageAdapter {
   full = false;
+  noRavencoin = false;
   unreadable: string | null = null;
   override async get<T>(key: string): Promise<T | undefined> {
     if (key === this.unreadable) throw new Error('could not be read');
@@ -143,6 +144,8 @@ class Disk extends MemoryStorageAdapter {
   }
   override async set(key: string, value: unknown): Promise<void> {
     if (this.full && key === RECORD) throw new Error('QuotaExceededError');
+    if (this.noRavencoin && key === 'liveWallets' && (value as { wallets: { network: string }[] }).wallets.some((w) => w.network === RAVENCOIN))
+      throw new Error('QuotaExceededError');
     return super.set(key, value);
   }
 }
@@ -190,6 +193,21 @@ describe('what the move keeps of the wallets it makes', () => {
     const stored = JSON.stringify(await record());
     expect(stored).not.toContain(WIF);
     expect(stored.toLowerCase()).not.toContain(bytesToHex(KEY));
+  }, 180_000);
+
+  it('for a Ravencoin wallet that could only be made at a later look: kept then, as every other', async () => {
+    disk.noRavencoin = true;
+    expect(await move()).toEqual({ 'words-0': 'half' });
+    expect((await record()).map((e) => e.chain)).toEqual([EVRMORE]);
+    disk.noRavencoin = false;
+
+    expect(await move(undefined, { in: ['words-0'], told: 'before', owed: ['words-0'] })).toEqual({ 'words-0': 'already' });
+
+    const [[evrmore], [ravencoin]] = [await onEvrmore(), await onRavencoin()];
+    expect(await record()).toEqual([
+      { id: evrmore.id, chain: EVRMORE, addresses: evrmoreOf(WORDS) },
+      { id: ravencoin.id, chain: RAVENCOIN, addresses: addressesOf(WORDS) },
+    ]);
   }, 180_000);
 
   it("nothing for Daily's key, which was on Base alone", async () => {

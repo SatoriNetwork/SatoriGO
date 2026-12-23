@@ -175,13 +175,15 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
   return { items, unreadable: bad };
 }
 
-/** 'removed': it got in at an earlier look and no wallet here holds it now. */
-export type MagicResult = 'moved' | 'already' | 'removed' | 'not-moved';
+/** 'half': in, and its Ravencoin wallet could not be made yet. 'removed': it got in at an earlier look and
+ *  no wallet here holds it now. */
+export type MagicResult = 'moved' | 'already' | 'half' | 'removed' | 'not-moved';
 
 /** Is a wallet of it here? */
-export const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already';
+export const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already' || result === 'half';
+export const isHalf = (result: MagicResult | undefined) => result === 'half';
 /** Is nothing left to do for it? A wallet the person removed since is no more to do. */
-const isSettled = (result: MagicResult | undefined) => result === 'removed' || isIn(result);
+const isSettled = (result: MagicResult | undefined) => result === 'removed' || (isIn(result) && !isHalf(result));
 
 /** Is it over, for good? Only when everything Magic held is settled: nothing short of that is ever final. */
 export const magicIsOver = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[], copied = true) =>
@@ -190,13 +192,18 @@ export const magicIsOver = (items: MagicItem[], results: Record<string, MagicRes
 /** What one look found, to compare with what was told before. A removal changes nothing here: it is the
  *  person's own doing and no news. */
 export const magicTold = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[]) =>
-  JSON.stringify([items.map((item) => [item.key, isSettled(results[item.key])]), [...unreadable].sort()]);
+  JSON.stringify([
+    items.map((item) => [item.key, isSettled(results[item.key]) || (isIn(results[item.key]) && 'half')]),
+    [...unreadable].sort(),
+  ]);
 
 /** Kept beside the wallets while it is not over. `told`: what the person was last shown and went on from.
- *  `in`: the keys that got in, never made again (a wallet since removed stays removed). */
+ *  `in`: the keys that got in, never made again (a wallet since removed stays removed). `owed`: those of
+ *  them whose Ravencoin wallet could not be made yet. */
 export interface MagicNote {
   in: string[];
   told: string;
+  owed?: string[];
 }
 
 const NOTE_KEY = 'magicImport';
@@ -229,10 +236,31 @@ const holds = (w: WalletSummary, item: MagicItem) =>
 /** A wallet with a password of its own: the person's, made from a key they typed, and not ours to open. */
 const hasOwnPassword = (w: WalletSummary) => !w.passwordless && !w.appProtected;
 
-/** Is there a key a run could still move, or has to open? What a later open asks the app password for. */
+/** Magic showed every wallet of words and every single key on Ravencoin too (its wallets.dart, one wallet
+ *  on each of its mainnets); Daily's key it kept for Base alone. */
+export const magicShowedOnRavencoin = (item: MagicItem) => !isEvm(item.kind);
+
+/** The same key there, compressed or not as it is here, named as the wallet names another chain of the
+ *  same words. The list of chains ties it to its Evrmore wallet by that key, never by the name
+ *  (sameSecretByAddress). */
+function onRavencoin(item: MagicItem): MagicItem {
+  const payload = b58c.decode(item.address!);
+  payload[0] = RAVENCOIN_P2PKH;
+  return { ...item, name: siblingName(item.name, RAVENCOIN_MAINNET.displayName), address: b58c.encode(payload) };
+}
+
+/** Is there a wallet a run could still make, or has to open? What a later open asks the app password for. */
 export async function magicWaits(svc: MagicTarget, items: MagicItem[], note: MagicNote): Promise<boolean> {
   const wallets = await svc.listWallets();
-  return items.some((item) => !note.in.includes(item.key) && item.address !== null && !wallets.some((w) => holds(w, item) && hasOwnPassword(w)));
+  const theirs = (item: MagicItem) => wallets.some((w) => holds(w, item) && hasOwnPassword(w));
+  return items.some((item) => {
+    if (item.address === null) return false;
+    const inAlready = note.in.includes(item.key);
+    if (!inAlready && !theirs(item)) return true;
+    // Its Ravencoin wallet, which is made only beside a wallet that is here.
+    if (inAlready && !(note.owed?.includes(item.key) && wallets.some((w) => holds(w, item)))) return false;
+    return magicShowedOnRavencoin(item) && !theirs(onRavencoin(item));
+  });
 }
 
 /** Puts this page on a wallet without writing anything. Locked first: switchWallet keeps a secret in
@@ -300,19 +328,6 @@ async function moveOne(svc: MagicTarget, item: MagicItem, shut: Set<string>, net
   return { result: 'not-moved' };
 }
 
-/** Magic showed every wallet of words and every single key on Ravencoin too (its wallets.dart, one wallet
- *  on each of its mainnets); Daily's key it kept for Base alone. */
-export const magicShowedOnRavencoin = (item: MagicItem) => !isEvm(item.kind);
-
-/** The same key there, compressed or not as it is here, named as the wallet names another chain of the
- *  same words. The list of chains ties it to its Evrmore wallet by that key, never by the name
- *  (sameSecretByAddress). */
-function onRavencoin(item: MagicItem): MagicItem {
-  const payload = b58c.decode(item.address!);
-  payload[0] = RAVENCOIN_P2PKH;
-  return { ...item, name: siblingName(item.name, RAVENCOIN_MAINNET.displayName), address: b58c.encode(payload) };
-}
-
 /** `note` is there from the second look on: what got in is left as it is, and so is the wallet in use. */
 async function moveAll(
   svc: MagicTarget,
@@ -342,12 +357,14 @@ async function moveAll(
     onResult(item.key, results[item.key]);
     if (end?.id && !isEvm(item.kind)) await keep(end.id, EVRMORE_MAINNET, item);
     // Its Ravencoin wallet, made here so that the coins Magic showed there are a wallet to open and not a
-    // chain to know of. No server is asked: that wallet's own scan finds them when it is opened. Whatever
-    // comes of it, the key is in: one that cannot be made is taken away and the list of chains still offers it.
-    if (magicShowedOnRavencoin(item) && !left && isIn(results[item.key])) {
+    // chain to know of. No server is asked: that wallet's own scan finds them when it is opened. One that
+    // cannot be made is taken away and owed: a later look makes it, beside the wallet that is here already.
+    const due = !left || note?.owed?.includes(item.key);
+    if (magicShowedOnRavencoin(item) && due && isIn(results[item.key])) {
       const there = onRavencoin(item);
       const made = await moveOne(svc, there, shut, 'ravencoin-mainnet').catch(() => undefined);
       if (made?.id) await keep(made.id, RAVENCOIN_MAINNET, there);
+      else results[item.key] = 'half';
     }
   }
   // A later look hands back the wallet the person was on, unless this run found it not to open. Otherwise the
