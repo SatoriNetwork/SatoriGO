@@ -174,6 +174,12 @@ describe("The app's own requests on Android", () => {
     expect(httpPlugin).toMatch(/answer\(call, cancel\)\s*\} finally \{\s*out\.remove\(id, cancel\)/);
     expect(httpPlugin).toMatch(/MAX_ANSWER_BYTES,\s*cancel,\s*\)/);
   });
+
+  // 8 MB is more than any answer but a Monero node's blocks: that one request says how much it may be.
+  it('may answer at more than the usual length only where the page asks it of that request', () => {
+    expect(httpPlugin).toMatch(/call\.getInt\("maxBytes"\) \?: MAX_ANSWER_BYTES,\s*cancel,/);
+    expect(httpPlugin.match(/MAX_ANSWER_BYTES/g)).toHaveLength(1);
+  });
 });
 
 // Whatever answers that address is run by every build, and ends up inside the app.

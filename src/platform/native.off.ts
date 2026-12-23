@@ -11,6 +11,7 @@
 import type {
   BiometricStore,
   NativeAlerts,
+  NativeWorkerHttp,
   NativeCamera,
   NativeClipboard,
   NativeGetJson,
@@ -63,6 +64,8 @@ export const nativeAlerts: NativeAlerts | null = null;
 export const nativePhoneLock: NativePhoneLock | null = null;
 /** Outside the app every request is the page's own. */
 export function installGatewayFetch(): void {}
+/** And a worker's are the worker's own. */
+export const nativeWorkerHttp: NativeWorkerHttp | null = null;
 /** Nothing is frozen outside the app: the page's own visibility is what it is. */
 export const pageFreezesInBackground = false;
 /** Only the Android app's early test builds did. */

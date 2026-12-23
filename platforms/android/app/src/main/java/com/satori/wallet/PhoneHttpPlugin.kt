@@ -22,7 +22,7 @@ class PhoneHttpPlugin : Plugin() {
     // The requests still out, each under the name the page gave it.
     private val out = ConcurrentHashMap<String, Cancel>()
 
-    /** `{id, url, method, headers, body?, timeoutMs}` to `{status, headers, body}`. */
+    /** `{id, url, method, headers, body?, timeoutMs, maxBytes?}` to `{status, headers, body}`. */
     @PluginMethod
     fun request(call: PluginCall) {
         // Named here, on the one thread every call comes by, so that its `cancel` can only come after.
@@ -65,7 +65,8 @@ class PhoneHttpPlugin : Plugin() {
                 headers,
                 call.getString("body")?.let(Base64.getDecoder()::decode),
                 call.getInt("timeoutMs") ?: 0,
-                MAX_ANSWER_BYTES,
+                // More only where the page says so: a Monero node's block answer (src/platform/workerHttp.ts).
+                call.getInt("maxBytes") ?: MAX_ANSWER_BYTES,
                 cancel,
             )
         } catch (e: Exception) {

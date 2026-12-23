@@ -13,10 +13,12 @@ import { Preferences } from '@capacitor/preferences';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { appName } from './shell';
 import { gatewayFetch, phoneHttp, type PhonePlugin } from './nativeFetch';
+import { serveWorkerHttp } from './workerHttp';
 import type {
   AlertsStatus,
   BiometricStore,
   NativeAlerts,
+  NativeWorkerHttp,
   BiometryKind,
   CameraRefusal,
   NativeCamera,
@@ -116,6 +118,10 @@ export function installGatewayFetch(gatewayUrl: string): void {
   const webFetch = window.fetch.bind(window);
   window.fetch = gatewayFetch(gatewayUrl, webFetch, phoneHttp(PhoneHttp));
 }
+
+/** The same way out for a worker, which makes its own requests and cannot reach the phone: the
+ *  Monero engine's (workerHttp.ts). Not iOS, where the worker's own requests are answered. */
+export const nativeWorkerHttp: NativeWorkerHttp | null = isAndroid ? (port, base) => serveWorkerHttp(port, base, phoneHttp(PhoneHttp)) : null;
 
 /** The Face ID (iPhone) or fingerprint and face (Android) items: the user's password, readable only after the phone's biometric. */
 export const nativeBiometric: BiometricStore = {

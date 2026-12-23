@@ -184,6 +184,10 @@ export interface AlertsStatus {
   watched: number | null;
 }
 
+/** Serves the requests a worker makes over `port`, by the phone's own HTTP, for addresses under
+ *  `base` and no other (workerHttp.ts). Returns what ends it when the worker is ended. Android only. */
+export type NativeWorkerHttp = (port: MessagePort, base: string) => () => void;
+
 export interface NativeAlerts {
   /** The switch. On runs a first look at once, off forgets all that was kept. */
   set(on: boolean): Promise<AlertsStatus>;

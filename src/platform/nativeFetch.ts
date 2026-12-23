@@ -20,6 +20,8 @@ export interface PhoneRequest {
   body?: string;
   /** How long the phone waits on a silent server, to connect and for each part of the answer. */
   timeoutMs: number;
+  /** The longest the answer may be, where that is more than the phone allows any answer (8 MB). */
+  maxBytes?: number;
 }
 
 /** What the server answered, any status. No answer at all is a rejection. */
@@ -40,18 +42,18 @@ export interface PhonePlugin {
 }
 
 /** The phone gives up on a silent gateway after this, whatever the page's own deadline is. */
-const NATIVE_TIMEOUT_MS = 30_000;
+export const NATIVE_TIMEOUT_MS = 30_000;
 
 // A Response with one of these statuses may not carry a body.
 const NO_BODY = new Set([204, 205, 304]);
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
 
-function fromBase64(text: string): Uint8Array {
+export function fromBase64(text: string): Uint8Array {
   const binary = atob(text);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -70,10 +72,12 @@ function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
 }
 
+// One count for the whole page, so that no two requests out share a name, whoever sent them.
+let last = 0;
+
 /** The phone's HTTP for this page. A request whose signal aborts is ended on the phone too, so
  *  megabytes nobody waits for are neither fetched nor kept; its promise then rejects as the phone says. */
 export function phoneHttp(plugin: PhonePlugin): PhoneHttp {
-  let last = 0;
   return (request, signal) => {
     if (signal?.aborted) return Promise.reject(abortReason(signal));
     const id = String(++last);
