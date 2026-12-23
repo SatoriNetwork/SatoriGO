@@ -17,7 +17,7 @@ import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { shortAccountAddress } from '../walletGroups';
 import { LiveNewSharedWallet } from './LiveNewSharedWallet';
 import { LiveSharedWallet } from './LiveSharedWallet';
-import { Banner, Frame, useNameOf } from './parts';
+import { Banner, Frame, onlyOn, useNameOf } from './parts';
 
 interface Props {
   onBack(): void;
@@ -227,9 +227,7 @@ function MakingBanner({ making: m }: { making: Making }) {
           <span style={{ overflowWrap: 'anywhere', minWidth: 0, flex: 1 }}>{m.address}</span>
           <CopyButton value={m.address} label="Copy the shared wallet's address" />
         </span>
-        <span style={line}>
-          Only on {m.network}: the same address on another network is not this shared wallet, and money sent there can be lost.
-        </span>
+        <span style={line}>{onlyOn(m.network)}</span>
         <span style={line}>{done('Got it')}</span>
       </Banner>
     );

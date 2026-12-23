@@ -121,6 +121,8 @@ describe('the shared wallet', () => {
     expect(byId('live-safe-card')).toHaveTextContent(SAFE);
     expect(byId('live-safe-card')).toHaveTextContent('Base');
     expect(byId('live-safe-card')).toHaveTextContent('2 of 3 owners must sign');
+    // Said where the address is given out: elsewhere it is not this wallet.
+    expect(byId('live-safe-card')).toHaveTextContent('Only on Base: the same address on another network is not this shared wallet, and money sent there can be lost.');
     expect(byId('live-safe-holds')).toHaveTextContent('1 ETH');
     expect(byId('live-safe-holds')).toHaveTextContent('5 USDC');
     expect(screen.getAllByTestId('live-safe-owner')).toHaveLength(3);

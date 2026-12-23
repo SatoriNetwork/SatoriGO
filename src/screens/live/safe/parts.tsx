@@ -20,6 +20,10 @@ export function useNameOf() {
     null;
 }
 
+/** Said wherever a shared wallet's address is given out to be paid into. */
+export const onlyOn = (network: string) =>
+  `Only on ${network}: the same address on another network is not this shared wallet, and money sent there can be lost.`;
+
 export function Banner({ tone, testId, children }: { tone: 'info' | 'warning' | 'danger'; testId?: string; children: ReactNode }) {
   return (
     <div className={`banner ${tone}`} data-testid={testId} style={{ alignItems: 'flex-start', marginBottom: 10 }}>
