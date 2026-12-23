@@ -1917,10 +1917,91 @@ describe('MONEY: a channel on another of the wallet\'s keys than its first', () 
     fakeRelays.given(told);
     await keeps(to, scripts[2]);
     for (let look = 0; look < 2; look++) {
+      as(to);
+      expect(await loadChannels()).toMatchObject({ ok: true, phoneNote: null });
       expect((await channelsOf(to)).map((c) => c.address)).toEqual([p2shAddress(scripts[0], EVRMORE_MAINNET)]);
       expect(await countOf(to)).toBe(1);
       expect(askedWith(bytesToHex(strangers))).toEqual(new Set([keyOf(to)]));
     }
+  });
+
+  it('further on than the phone looks, it is said, and it is there once enough new addresses are made', async () => {
+    const strangers = secp256k1.getPublicKey(sha256(new TextEncoder().encode('a stranger')), true);
+    const scripts = [0, 25, 26].map((index) => scriptOf(strangers, hexOf(to, index)));
+    scripts.forEach(filled);
+    const [near, far, farther] = scripts.map((script) => p2shAddress(script, EVRMORE_MAINNET));
+    await keeps(to, scripts[0]);
+    await keeps(to, scripts[1], hexOf(to, 25));
+    const loaded = async (ask = true) => {
+      as(to);
+      const answer = await loadChannels(ask);
+      return answer.ok && { note: answer.phoneNote, shown: answer.channels.map((c) => c.address) };
+    };
+    const one = 'A payment channel of this wallet is on a later address than the wallet has here, so it is not shown. Make a new address in Receive, then look here again. If this still stands here then, make another.';
+    // Twenty past the last it has are looked at: with five more, the 25th is one of those.
+    for (let made = 0; made < 5; made++) {
+      expect(await loaded(false)).toEqual({ note: one, shown: [near] });
+      expect(await loaded()).toEqual({ note: one, shown: [near] });
+      await to.addReceiveAddress();
+    }
+    expect(await loaded()).toEqual({ note: null, shown: [near, far] });
+
+    // Two of them, on a phone where the wallet has one address again.
+    await keeps(to, scripts[2], hexOf(to, 26));
+    to = await walletOf(RECEIVER_PHRASE);
+    expect(await loaded()).toEqual({ note: expect.stringMatching(/^2 payment channels of this wallet are on later addresses than the wallet has here, so they are not shown\. /), shown: [near] });
+    for (let made = 0; made < 5; made++) await to.addReceiveAddress();
+    // The first is found, and the other is then near enough to be too.
+    expect(await loaded()).toEqual({ note: null, shown: [near, far, farther] });
+  });
+
+  describe('beside one on the first', () => {
+    let far: string;
+    let later: string;
+    beforeEach(async () => {
+      later = hexOf(to, LATER);
+      const scripts = [keyOf(to), later].map((key) => scriptOf(payer.deriveKey(0).publicKey, key));
+      scripts.forEach(filled);
+      await keeps(payer, scripts[1]);
+      far = await keeps(to, scripts[1], later);
+      await keeps(to, scripts[0]);
+      await paid(far, COIN);
+      await channelsOf(to);
+      fakeRelays.calls = [];
+    });
+    /** Done as the relays are asked with the later key, and once what they are asked with the first is answered. */
+    const whenAskedWithLater = (then: () => void) => {
+      fakeRelays.onCall = async (call) => {
+        if (!('read' in call) || ![...(call.read.to ?? []), ...(call.read.from ?? [])].includes(later)) return;
+        await new Promise((resolve) => setTimeout(resolve));
+        then();
+      };
+    };
+
+    it('no relay answering for the later key alone is said', async () => {
+      whenAskedWithLater(() => {
+        throw new NostrError('unreachable');
+      });
+      as(to);
+      expect(await loadChannels()).toMatchObject({ ok: true, relayNote: expect.stringMatching(/^The relays did not answer/) });
+      fakeRelays.onCall = () => undefined;
+      expect(await loadChannels()).toMatchObject({ ok: true, relayNote: null });
+    });
+
+    it('a relay silent for the later key alone: the claim warns that a larger payment may not show', async () => {
+      as(to);
+      expect(await quoteClaim(far)).toMatchObject({ ok: true, draft: { note: null } });
+      whenAskedWithLater(() => (fakeRelays.silent = true));
+      expect(await quoteClaim(far)).toMatchObject({ ok: true, draft: { note: expect.stringMatching(/^Not every relay answered/) } });
+    });
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['a look', () => channelsOf(to)],
+      ['a claim', () => (as(to), quoteClaim(far))],
+    ])('%s asks for the payer of the later one by itself with that key, so that no flood of strangers there can put the payment out', async (_, asks) => {
+      await asks();
+      expect(fakeRelays.calls).toContainEqual({ read: { kinds: [KIND.CHANNEL_PAYMENT], to: [later], from: [keyOf(payer)] } });
+    });
   });
 
   it('where the phone could not look for its key, it is said, and the others are there', async () => {
@@ -2089,25 +2170,23 @@ describe('what a screen is given, so that it adds up nothing itself', () => {
     expect((await view(receiver, address)).canClaim).toBe(false);
   });
 
-  it('whether money was ever seen on it: not before its funding is out, and still once all of it is gone', async () => {
+  it('that nothing is in it before its funding is out, and once all of it is gone', async () => {
     const draft = await drawn();
     chain.refuse = 'bad-txns-inputs-missingorspent';
     payer.allowBroadcast = true;
     expect(await fund(draft)).toMatchObject({ ok: false });
-    expect(await view(payer, draft.address)).toMatchObject({ holds: money(0n), everHeld: false });
+    expect(await view(payer, draft.address)).toMatchObject({ holds: money(0n), fresh: true });
 
     chain.refuse = null;
     payer.allowBroadcast = true;
     expect(await fund(draft)).toMatchObject({ ok: true });
     chain.mine();
-    const { takeBackFrom, everHeld } = await view(payer, draft.address);
-    expect(everHeld).toBe(true);
-    clockTo(takeBackFrom!);
+    clockTo((await view(payer, draft.address)).takeBackFrom!);
     const quoted = await quoteTakeBack(draft.address);
     if (!quoted.ok) throw new Error(quoted.message);
     payer.allowBroadcast = true;
     await takeBack(quoted.draft);
-    expect(await view(payer, draft.address)).toMatchObject({ holds: money(0n), everHeld: true });
+    expect(await view(payer, draft.address)).toMatchObject({ holds: money(0n), fresh: true });
   });
 
   it('what a take-back brings, its fee taken off, or what the fee costs the wallet where the channel holds no coin', async () => {

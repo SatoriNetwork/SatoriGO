@@ -197,6 +197,8 @@ const RELAY_UNREAD = 'The relays did not answer, so a payment made to you since 
 const NOT_ALL_ANSWERED =
   'Not every relay answered, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
 const NOT_LOOKED = 'The phone could not look for all your channels, so some may be missing here. Look again.';
+const furtherOn = (count: number) =>
+  `${count === 1 ? 'A payment channel of this wallet is on a later address than the wallet has here, so it is' : `${count} payment channels of this wallet are on later addresses than the wallet has here, so they are`} not shown. Make a new address in Receive, then look here again. If this still stands here then, make another.`;
 const strangersLeft = (count: number) =>
   `Many people say they opened a channel for you. The ${STRANGERS_AT_ONCE} newest were looked up, ${count} more ${count === 1 ? 'was' : 'were'} not.`;
 
@@ -280,7 +282,7 @@ const reviewed = (me: Me): Reviewed => ({ chainId: me.chainId, key: me.key });
 
 /** Magic gave out the key of the first address nothing was paid to, one this wallet may not count as its own yet: what
  *  names it makes it so. For the person's own records alone, never for a note: with one, anyone could make this wallet
- *  grow. False: they could not be looked for. */
+ *  grow. False: they could not be looked for. True is not that each was found: one can be further on than is looked. */
 async function reachKeys(me: Me, named: readonly string[]): Promise<boolean> {
   const missing = named.filter((key) => !me.keys.has(key));
   if (missing.length === 0) return true;
@@ -554,7 +556,7 @@ function broughtBy(net: ChainNetwork, record: MagicChannel): Brought[] | null {
 
 /** What Magic kept of this wallet's channels on this chain, and what of it is not on the list. The keys that its
  *  records and the kept `rows` name are looked for first, and where they could not be, none is called another wallet's. */
-async function fromMagic(me: Me, rows: readonly Row[]): Promise<{ brought: Brought[]; unread: MagicNotShown[]; note: string | null }> {
+async function fromMagic(me: Me, rows: readonly Row[]): Promise<{ brought: Brought[]; unread: MagicNotShown[]; given: boolean; looked: boolean }> {
   const magic = await readMagicRecords().catch(() => null);
   const records = (magic?.channels ?? [])
     .filter((record) => record.chainId === me.chainId)
@@ -586,7 +588,7 @@ async function fromMagic(me: Me, rows: readonly Row[]): Promise<{ brought: Broug
       unread.push({ name, why: 'not-mine', wallet: keysOf(brought).map(others.walletOf).find(Boolean)?.name });
     }
   }
-  return { brought: mine, unread, note: !magic ? OLD_NOT_GIVEN : looked ? null : NOT_LOOKED };
+  return { brought: mine, unread, given: magic !== null, looked };
 }
 
 /** What the relays hold for this wallet's first key and for each other one of its keys that a channel of `rows` is on,
@@ -675,8 +677,6 @@ export interface ChannelView {
   left: Amounts;
   /** Coin that payment holds back for the fee of its claim: neither paid nor left. */
   heldBack: bigint;
-  /** Whether the chain ever showed money on it. False too when its funding was refused. */
-  everHeld: boolean;
   /** Coin of their own the receiver has to bring to claim it. */
   needsCoin: bigint;
   /** False while a coin the payment spends is in no block: the payer could still move it away. */
@@ -745,7 +745,6 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     paid: { coin: paidCoin, assets: paid.assets },
     left: payment ? combined(held, payment.read.gives, -1n) : held,
     heldBack: payment ? payment.read.gives.coin - paidCoin : 0n,
-    everHeld: row.coins.length > 0,
     needsCoin: payment?.read.needsCoin ?? 0n,
     paidConfirmed: payment?.read.confirmed ?? false,
     takeBackFrom,
@@ -842,7 +841,10 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
     stale ||= ask && !fresh;
     channels.push(viewOf(k, row, tip, fresh));
   }
-  const notes = { chainNote: stale ? CHAIN_STALE : null, relayNote: found.note, phoneNote: old.note };
+  // The person's own, with a key this wallet does not come to here: not on the list, and there can be money in it.
+  const further = rows.filter((row) => row.key && !me.keys.has(row.key)).length;
+  const phone = [...(old.given ? [] : [OLD_NOT_GIVEN]), ...(!old.looked ? [NOT_LOOKED] : further > 0 ? [furtherOn(further)] : [])];
+  const notes = { chainNote: stale ? CHAIN_STALE : null, relayNote: found.note, phoneNote: phone.join(' ') || null };
   return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, unread: old.unread, ...notes };
 }
 

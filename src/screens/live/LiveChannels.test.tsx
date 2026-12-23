@@ -534,7 +534,7 @@ describe('what the old version kept of channels', () => {
 
   it('what is in one the chain was never read for is not known, and is not said to be nothing', async () => {
     await opened();
-    altered({ holds: { coin: 0n, assets: {} }, everHeld: false, fresh: false });
+    altered({ holds: { coin: 0n, assets: {} }, fresh: false });
     renderList();
     await settled();
     expect(text('live-channels-nothing-in')).toBe('What is in it is not known yet.');
@@ -736,7 +736,7 @@ describe('opening a channel', () => {
     renderList();
     await settled();
     const { address } = store.sent[0];
-    expect(row(address, 'live-channels-nothing-in')).toBe('Nothing is in it yet.');
+    expect(row(address, 'live-channels-nothing-in')).toBe('Nothing is in it now.');
     expect(within(card(address)).queryByTestId('live-channels-left')).toBeNull();
   });
 });

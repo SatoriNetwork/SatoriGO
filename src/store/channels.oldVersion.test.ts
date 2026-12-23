@@ -172,7 +172,7 @@ describe('a channel of the old version is on the list', () => {
     keeps(record(channel));
     chain.down = true;
     fakeRelays.down = true;
-    expect((await look()).channels).toMatchObject([{ address: channel.address, fresh: false, everHeld: false }]);
+    expect((await look()).channels).toMatchObject([{ address: channel.address, fresh: false }]);
   });
 
   it('with a lock in blocks too', async () => {
@@ -475,6 +475,14 @@ describe('MONEY: two copies of one channel, from two phones', () => {
     fakeRelays.down = true;
     expect(await look()).toMatchObject({ unread: [], channels: [{ paid: money(6n * COIN) }] });
   });
+
+  it('hidden in the first, it stays so and keeps its date there, though the other alone has its coin and a payment', async () => {
+    const channel = made(THEM, me.deriveKey(0), 10n * COIN);
+    keeps(record({ ...channel, coins: [] }, null, { hidden: true, createdAt: '2025-01-01T00:00:00.000' }));
+    await broughtCopy(record(channel, signed(channel, THEM, 6n * COIN)));
+    expect((await look()).channels).toMatchObject([{ hidden: true, paid: money(6n * COIN) }]);
+    expect((await kept())[0].createdAt).toBe('2025-01-01T00:00:00.000');
+  });
 });
 
 describe('what is not on the list is said', () => {
@@ -525,6 +533,23 @@ describe('what is not on the list is said', () => {
     await look();
     old.fail = true;
     expect(await look()).toMatchObject({ phoneNote: expect.stringMatching(/could not be asked for what the old version kept/), channels: [{ address: channel.address }] });
+  });
+
+  it('MONEY: that, and that a channel the phone keeps is left out, each said', async () => {
+    const mine = await walletOf(MY_PHRASE);
+    const keepsOn = (index: number) => {
+      const key = mine.deriveKey(index);
+      const row = { script: bytesToHex(scriptOf(THEM, key)), key: hexOf(key), from: 'magic', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
+      return storage.set(nameOf(mine), [row]);
+    };
+    old.fail = true;
+    // One that could not be looked for, and one that was, and is further on than the phone looks.
+    await keepsOn(3);
+    storage.failOn = 'liveWallets';
+    expect((await look(mine)).phoneNote).toMatch(/^The phone could not be asked for what the old version kept\..* The phone could not look for all your channels/);
+    storage.failOn = null;
+    await keepsOn(25);
+    expect((await look(mine)).phoneNote).toMatch(/^The phone could not be asked for what the old version kept\..* A payment channel of this wallet is on a later address/);
   });
 
   it('a list that cannot be read or opened, beside a good one, and a record with a field amiss', async () => {
