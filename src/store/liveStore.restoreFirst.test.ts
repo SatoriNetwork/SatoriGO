@@ -27,6 +27,9 @@ import { useLiveStore } from './liveStore';
 
 const WORDS =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+// Two more of BIP39's own test vectors.
+const HERE = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
+const OTHER = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const { passwords, seen } = fixture;
 const written = fixture.store.wallets as unknown as { id: string; name: string }[];
 const stored = () => getStorage().get<{ wallets: { id: string; name: string }[]; appKey?: unknown }>('liveWallets');
@@ -250,5 +253,72 @@ describe('replacing the wallets that are here', () => {
     } finally {
       useLiveStore.setState({ openMoneroHost: real });
     }
+  }, 120_000);
+
+  const state = () => useLiveStore.getState();
+  /** What the screens of an open wallet had read and planned. The next one's must start without it. */
+  const left = () =>
+    ({
+      address: 'an address of the wallet that was here',
+      addresses: [{ index: 0, address: 'an address of the wallet that was here' }],
+      assets: [{ name: 'ITS ASSET' }],
+      txs: [{ txid: 'its payment' }],
+      unreadActivity: 3,
+      historyIssue: { kind: 'its trouble' },
+      olderHistory: { canLoadOlder: true, cursor: 'its place', loading: false, error: null },
+      sendPlan: { its: 'payment not sent' },
+      evmSend: { its: 'payment not sent' },
+      evmStaking: { snapshot: { its: 'stake' }, loading: false, plan: null, planning: false },
+      satoriRewards: { ...state().satoriRewards, its: 'rewards' },
+      swap: { ...state().swap, error: 'its swap' },
+      swapStatus: { its: 'swap' },
+      staking: { ...state().staking, loaded: true },
+      addressScan: { scanning: false, scanned: 40, result: { found: 3 }, error: null },
+    }) as unknown as ReturnType<typeof state>;
+
+  /** A phone in use, its own wallet open. */
+  async function inUse() {
+    state().lock();
+    await new LiveWalletService().import(HERE, 'wallet-password-one', 'mainnet', 'Here');
+    await state().init();
+    expect(await state().unlock('wallet-password-one')).toBe(true);
+    useLiveStore.setState(left());
+  }
+
+  const nothingLeft = () => {
+    for (const key of Object.keys(left()) as (keyof ReturnType<typeof state>)[]) {
+      if (key === 'address' || key === 'addresses') continue;
+      // `owed` is the next wallet's own: its open claims the look for coins it is owed (whileOwed).
+      const now = key === 'addressScan' ? { ...state().addressScan, owed: undefined } : state()[key];
+      expect({ [key]: now }).toEqual({ [key]: useLiveStore.getInitialState()[key] });
+    }
+  };
+
+  it('opens the wallet of the file with nothing of the one that was open', async () => {
+    await inUse();
+    expect((await state().readBackupFile(fixture.backup, passwords.file)).ok).toBe(true);
+    expect(await state().applyRestore('replace', { password: passwords.app })).toEqual({ ok: true });
+
+    expect(state().phase).toBe('ready');
+    expect(state().address).toBe(seen[0].address);
+    nothingLeft();
+  }, 120_000);
+
+  it('keeps nothing of it either where the file\'s wallet asks for its own password first', async () => {
+    // A backup with an app password, its open wallet not yet moved under it.
+    const old = new LiveWalletService();
+    await old.import(OTHER, 'wallet-password-two', 'mainnet', 'Still its own');
+    expect(await old.setAppPassword('file-app-password')).toBe(true);
+    const { text } = await old.exportBackup('file-password-1');
+    setStorageForTests(new MemoryStorageAdapter());
+
+    await inUse();
+    expect((await state().readBackupFile(text, 'file-password-1')).ok).toBe(true);
+    expect(await state().applyRestore('replace', { password: 'file-app-password' })).toEqual({ ok: true });
+
+    expect(state().phase).toBe('locked');
+    expect(state().address).toBe('');
+    expect(state().addresses).toEqual([]);
+    nothingLeft();
   }, 120_000);
 });

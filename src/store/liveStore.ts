@@ -2933,6 +2933,43 @@ function emptyAddressScan(): AddressScanState {
   return { scanning: false, scanned: 0, result: null, error: null };
 }
 
+/** What the screens of one wallet had read and planned, emptied: the next one's start without it (a switch,
+ *  and a restore that replaces the wallets here). Made at each call: emptyAddressScan disowns a scan. */
+function emptiedOfWallet() {
+  return {
+    assets: [],
+    txs: [],
+    // The badge and any history warning belong to the wallet being left.
+    activitySeen: emptyActivitySeen(),
+    unreadActivity: 0,
+    historyIssue: null,
+    historyLoading: false,
+    olderHistory: emptyOlderHistory(),
+    stakingEvents: [],
+    network: null,
+    sendPlan: null,
+    evmSend: null,
+    // Staking is per account AND per chain, exactly like the token lists.
+    evmStaking: { snapshot: null, loading: false, plan: null, planning: false },
+    satoriRewards: EMPTY_SATORI_REWARDS,
+    swap: EMPTY_SWAP,
+    swapStatus: null,
+    // Token lists are per wallet AND per chain; loadWalletAssets reads the new account's own, so the old
+    // account's must not show meanwhile.
+    evmTokens: { tracked: [], discovered: [] },
+    // Same reasoning for the manual row order (loadWalletAssets reads it).
+    assetOrder: [],
+    pendingMnemonic: null,
+    pendingMnemonicHasPassphrase: false,
+    addingWallet: false,
+    error: null,
+    syncProgress: null,
+    lastSyncAt: null,
+    staking: emptyStaking(),
+    addressScan: emptyAddressScan(),
+  };
+}
+
 // PRICES: every ticker (EVR, SATORIEVR, RVN, LTC, BTC, DOGE, the EVM natives,
 // and whatever else the gateway is configured to publish) comes from ONE call
 // in services/prices.ts. The LTC/BTC/DOGE CoinEx fetchers that used to live
@@ -3960,36 +3997,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         appUnlocked: svc.appUnlocked(),
         address,
         addresses: keptUnlocked ? [{ index: 0, address }] : [],
-        assets: [],
-        txs: [],
-        // The badge and any history warning belong to the wallet being left.
-        activitySeen: emptyActivitySeen(),
-        unreadActivity: 0,
-        historyIssue: null,
-        historyLoading: false,
-        olderHistory: emptyOlderHistory(),
-        stakingEvents: [],
-        network: null,
-        sendPlan: null,
-        evmSend: null,
-        // Staking is per account AND per chain, exactly like the token lists.
-        evmStaking: { snapshot: null, loading: false, plan: null, planning: false },
-        satoriRewards: EMPTY_SATORI_REWARDS,
-        swap: EMPTY_SWAP,
-        swapStatus: null,
-        // Token lists are per wallet AND per chain; loadWalletAssets below reads
-        // the new account's own, so the old account's must not show meanwhile.
-        evmTokens: { tracked: [], discovered: [] },
-        // Same reasoning for the manual row order (loadWalletAssets reads it).
-        assetOrder: [],
-        pendingMnemonic: null,
-        pendingMnemonicHasPassphrase: false,
-        addingWallet: false,
-        error: null,
-        syncProgress: null,
-        lastSyncAt: null,
-        staking: emptyStaking(),
-        addressScan: emptyAddressScan(),
+        ...emptiedOfWallet(),
       });
       await get().loadWallets();
       // Load the newly-active wallet's OWN token lists (isolated per wallet).
@@ -7962,8 +7970,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // the UI follows it to the lock screen instead of sitting on a wallet it
       // can no longer read. Opened with the file's own key, it goes where a
       // right app password goes from the lock screen.
-      if (mode === 'replace' && svc.appUnlocked()) await get().openActiveWalletAfterAppUnlock();
-      else if (mode === 'replace') {
+      if (mode === 'replace' && svc.appUnlocked()) {
+        // No lock() on the way, so nothing of the wallet that was open is dropped unless here.
+        txSyncRun = null;
+        set({ address: '', addresses: [], ...emptiedOfWallet() });
+        await get().openActiveWalletAfterAppUnlock();
+      } else if (mode === 'replace') {
         get().lock();
         // On Android a file with no app password leaves nothing to type: land as a launch does.
         if (opensByPhoneLock && !appPasswordSet) await landWithNoAppPassword();
