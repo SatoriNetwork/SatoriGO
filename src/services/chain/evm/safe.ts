@@ -205,15 +205,22 @@ export interface SafeSignature {
 }
 
 /** Of signatures from anywhere (Safe's service, a pasted message), those an
- *  owner made of this very hash, one per owner. */
-export function verifiedSignatures(hash: string, candidates: readonly string[], owners: readonly string[]): SafeSignature[] {
+ *  owner made of this very hash, one per owner, and how many are no owner's.
+ *  Whose each is is worked out once: that is the slow part. */
+export function judgeSignatures(hash: string, candidates: readonly string[], owners: readonly string[]): { signed: SafeSignature[]; strangers: number } {
   const found = new Map<string, SafeSignature>();
+  let strangers = 0;
   for (const signature of candidates) {
     const signer = recoverSafeSigner(hash, signature);
     const owner = signer && owners.find((o) => isSameEvmAddress(o, signer));
-    if (owner && !found.has(owner)) found.set(owner, { owner, signature });
+    if (!owner) strangers++;
+    else if (!found.has(owner)) found.set(owner, { owner, signature });
   }
-  return [...found.values()];
+  return { signed: [...found.values()], strangers };
+}
+
+export function verifiedSignatures(hash: string, candidates: readonly string[], owners: readonly string[]): SafeSignature[] {
+  return judgeSignatures(hash, candidates, owners).signed;
 }
 
 /** The "signature" of an owner who approved the hash on chain, or who sends the

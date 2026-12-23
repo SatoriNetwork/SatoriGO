@@ -285,10 +285,26 @@ async function approvers(rpc: EvmRpcClient, safe: string, hash: string, owners: 
   return out;
 }
 
-/** The signatures a payment has, as the Safe would count them now: of
- *  `candidates`, those its owners made of this hash; the owners who approved it
- *  on the chain; and `sender`, when an owner, whose sending is a signature. In
- *  the order the contract takes them. */
+/** `signed`, the signatures owners made of `hash`, as the Safe would count
+ *  them now: with the owners who approved it on the chain, and `sender`, when an
+ *  owner, whose sending is a signature. In the order the contract takes them. */
+export async function withApprovals(
+  rpc: EvmRpcClient,
+  safe: SafeState,
+  hash: string,
+  signed: readonly SafeSignature[],
+  sender?: string,
+): Promise<SafeSignature[]> {
+  const rest = safe.owners.filter((o) => !signed.some((s) => s.owner === o));
+  const approved = await approvers(rpc, safe.address, hash, rest);
+  const also = rest.filter((o) => approved.includes(o) || (sender !== undefined && isSameEvmAddress(o, sender)));
+  return [...signed, ...also.map((owner) => ({ owner, signature: approvedSignature(owner) }))].sort((a, b) =>
+    BigInt(a.owner) < BigInt(b.owner) ? -1 : 1,
+  );
+}
+
+/** The signatures a payment has: of `candidates`, those its owners made of it,
+ *  and the approvals. */
 export async function safeSignatures(
   rpc: EvmRpcClient,
   safe: SafeState,
@@ -297,13 +313,7 @@ export async function safeSignatures(
   sender?: string,
 ): Promise<SafeSignature[]> {
   const hash = safeTxHash(rpc.chain.chainId, safe.address, tx);
-  const signed = verifiedSignatures(hash, candidates, safe.owners);
-  const rest = safe.owners.filter((o) => !signed.some((s) => s.owner === o));
-  const approved = await approvers(rpc, safe.address, hash, rest);
-  const also = rest.filter((o) => approved.includes(o) || (sender !== undefined && isSameEvmAddress(o, sender)));
-  return [...signed, ...also.map((owner) => ({ owner, signature: approvedSignature(owner) }))].sort((a, b) =>
-    BigInt(a.owner) < BigInt(b.owner) ? -1 : 1,
-  );
+  return withApprovals(rpc, safe, hash, verifiedSignatures(hash, candidates, safe.owners), sender);
 }
 
 /** False when the Safe plainly does not hold what is to be paid. Safe 1.5.0
