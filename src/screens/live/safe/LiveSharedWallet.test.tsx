@@ -1044,17 +1044,17 @@ describe('a signature Safe’s list lacks', () => {
   }
 
   it.each([
-    ['nothing of its own', () => null],
-    ['another signature of an owner who is on it', () => asMessage(pay())],
-    ['a signature of nobody who owns it', () => signSafeTx(8453, SAFE, pay(), STRANGER_KEY)],
-  ])('is not offered where this phone has %s', async (_what, extra) => {
+    ['nothing of its own', () => null, null],
+    ['another signature of an owner who is on it', () => asMessage(pay()), null],
+    ['a signature of nobody who owns it', () => signSafeTx(8453, SAFE, pay(), STRANGER_KEY), '1 signature does not match any owner'],
+  ])('is not offered where this phone has %s', async (_what, extra, said) => {
     const signature = extra();
     if (signature) await getStorage().set(`safePayments:base:${SAFE.toLowerCase()}`, [{ share: writeSafeShare('base', SAFE, pay(), [signature]) }]);
     fake.wait(pay(), [K2]);
     await openPayment();
     expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed');
     // Read here, or nothing is shown by the button's absence.
-    if (_what.includes('nobody')) expect(byId('live-safe-payment')).toHaveTextContent('1 signature does not match any owner');
+    if (said) expect(byId('live-safe-payment')).toHaveTextContent(said);
     gone('live-safe-post');
   });
 });
