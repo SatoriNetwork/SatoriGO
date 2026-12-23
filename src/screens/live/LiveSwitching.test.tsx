@@ -5,10 +5,11 @@
  * its header, and never a figure that could be read as a balance.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
 import { LiveSwitching } from './LiveSwitching';
+import { installBackButton } from '../../services/phoneGestures';
 
 afterEach(cleanup);
 
@@ -37,5 +38,14 @@ describe('LiveSwitching', () => {
     expect(screen.getByTestId('live-syncing')).toBeInTheDocument();
     expect(screen.queryByTestId('live-switching-name')).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('Switching wallet');
+  });
+
+  it("does not hold the phone's Back: nothing is paid here, so Android takes it", () => {
+    installBackButton(document, window);
+    const boxes = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    render(<LiveSwitching target={null} />);
+    // Not prevented: the app goes to the background.
+    expect(window.dispatchEvent(new Event('satori-back', { cancelable: true }))).toBe(true);
+    boxes.mockRestore();
   });
 });

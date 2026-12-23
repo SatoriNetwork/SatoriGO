@@ -426,8 +426,8 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
 
   if (loading) {
     return frame(
-      // No Reject yet: busy, so the phone's Back is held and does not walk the screen under.
-      <div className="app-frame" aria-busy="true">
+      // No Reject yet: the phone's Back is held, so that it does not walk the screen under.
+      <div className="app-frame" data-back-held>
         <div className="result-screen">
           <span className="spinner lg" style={{ color: 'var(--accent)' }} />
         </div>
@@ -547,7 +547,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
     !!typed && (/permit/i.test(typed.primaryType) || 'spender' in typed.message || 'operator' in typed.message);
 
   return frame(
-    <div className="app-frame screen-enter" data-testid="dapp-approval" aria-busy={working}>
+    <div className="app-frame screen-enter" data-testid="dapp-approval" data-back-held={working}>
       <div className="sub-header">
         <span style={{ width: 32 }} />
         <h2 style={{ flex: 1 }}>{title}</h2>

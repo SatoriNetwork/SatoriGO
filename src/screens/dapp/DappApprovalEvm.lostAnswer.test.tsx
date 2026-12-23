@@ -11,6 +11,7 @@ import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { lossyNode, type LossyNode } from '../../test/lossyNode';
 import { pressPhoneBack, unanswered } from '../../test/pressBack';
+import { backHeld } from '../../services/phoneGestures';
 
 // The first account of the published all-"abandon" test phrase.
 const ME = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
@@ -185,6 +186,7 @@ describe("a website's transaction that is out", () => {
     pressPhoneBack();
     expect(under).not.toHaveBeenCalled();
     expect(screen.getByTestId('dapp-approval')).toBeTruthy();
+    expect(backHeld(document, () => true)).toBe(true); // a tapped notice goes by this, and the tabs
 
     const answered = () => sent.find((m) => m.type === 'evr-dapp-approve-result');
     expect(answered()).toBeUndefined();

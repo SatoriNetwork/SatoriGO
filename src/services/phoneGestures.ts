@@ -58,9 +58,10 @@ function onTop(doc: Document, shown: (el: Element) => boolean): ParentNode {
 }
 
 /** Is Back held: a screen that waits for the answer to a payment it sent disables its arrow, and a site's request,
- *  which has none, says it is busy. The bottom tabs are held by the same (LiveNav). */
+ *  which has none, marks itself held while it loads or is busy. A screen that only says it is busy (a change of
+ *  wallet) holds nothing. The bottom tabs are held by the same (LiveNav), and a tapped notice (useAlertTap). */
 export function backHeld(doc: Document, shown: (el: Element) => boolean = shownOnScreen): boolean {
-  return [...onTop(doc, shown).querySelectorAll('button[aria-label="Back"]:disabled, .app-frame[aria-busy="true"]')].some(shown);
+  return [...onTop(doc, shown).querySelectorAll('button[aria-label="Back"]:disabled, [data-back-held="true"]')].some(shown);
 }
 
 /** The Reject of a site's request, marked: Back on a question says no. The request lies over the whole app,

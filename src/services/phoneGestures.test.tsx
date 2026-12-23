@@ -99,7 +99,7 @@ describe('findBackButton (swipe back)', () => {
     render(
       <>
         <button type="button" aria-label="Back">‹</button>
-        <div className="app-frame" aria-busy="true">asked by a site</div>
+        <div data-back-held="true">asked by a site</div>
       </>,
     );
     expect(findBackButton(document, shown)).toBeNull();
@@ -228,11 +228,11 @@ describe('installBackButton (Android Back, asked for by MainActivity)', () => {
     );
     expect(back()).toBe(true);
 
-    // A site's request has no Back of its own: it says that it is busy, over a page that has one.
+    // A site's request has no Back of its own: it marks itself held, over a page that has one.
     view.rerender(
       <>
         <button type="button" aria-label="Back" onClick={pressed}>‹</button>
-        <div className="app-frame" aria-busy="true">asked by a site</div>
+        <div data-back-held="true">asked by a site</div>
       </>,
     );
     expect(back()).toBe(true);
