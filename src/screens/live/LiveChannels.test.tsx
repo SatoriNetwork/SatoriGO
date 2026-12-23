@@ -45,6 +45,8 @@ const store = vi.hoisted(() => ({
   sent: [] as import('../../store/channels').FundDraft[],
   /** Each act the screen asked for, by its name. */
   acts: [] as string[],
+  /** A test's own answer to hiding a channel. */
+  hiding: null as null | ReturnType<Store['hideChannel']>,
 }));
 vi.mock('../../store/channels', async (importOriginal) => {
   const real = await importOriginal<Store>();
@@ -82,6 +84,7 @@ vi.mock('../../store/channels', async (importOriginal) => {
       store.pays.push(args);
       return drawn(real.quotePay(...args));
     },
+    hideChannel: (address: string, hidden: boolean) => store.hiding ?? real.hideChannel(address, hidden),
     quoteClaim: (address: string) => drawn(real.quoteClaim(address)),
     quoteTakeBack: (address: string) => drawn(real.quoteTakeBack(address)),
     pay: noted('pay', real.pay),
@@ -98,6 +101,7 @@ import { resetUnansweredCoinSendsForTests } from '../../services/chain/unanswere
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { fakeChain } from '../../test/fakeChannelWorld';
 import { fakeRelays } from '../../test/fakeRelays';
+import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../test/pressBack';
 import { amountWords, backDay, backWords, lockWords } from './channelWords';
 import { NavProvider } from './LiveNav';
 
@@ -121,6 +125,8 @@ const storage = new MemoryStorageAdapter();
 let storeMod: typeof import('../../store/liveStore');
 let channels: Store;
 let LiveChannels: typeof import('./LiveChannels')['LiveChannels'];
+let Review: typeof import('./channelParts')['Review'];
+let checkPassword: (password: string) => Promise<boolean>;
 let mine = '';
 let other = '';
 let raven = '';
@@ -254,6 +260,8 @@ beforeAll(async () => {
   storeMod = await import('../../store/liveStore');
   channels = await import('../../store/channels');
   LiveChannels = (await import('./LiveChannels')).LiveChannels;
+  Review = (await import('./channelParts')).Review;
+  checkPassword = state().verifyPassword;
   await state().resetLiveWallet();
   await state().init();
   await state().importWallet(RAVEN_PHRASE, PW, 'On Ravencoin', 'ravencoin-mainnet');
@@ -272,9 +280,10 @@ beforeEach(async () => {
   fakeRelays.reset();
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, note: null, opens: [], funds: [], pays: [], sent: [], acts: [] });
+  Object.assign(store, { loaded: null, quoted: null, note: null, opens: [], funds: [], pays: [], sent: [], acts: [], hiding: null });
   await open(mine);
   state().setRequirePasswordToSend(true);
+  storeMod.useLiveStore.setState({ verifyPassword: checkPassword });
   state().arm(false);
   world.chain.give(myLock(), 50n * COIN);
 });
@@ -282,6 +291,7 @@ beforeEach(async () => {
 afterEach(() => {
   state().stopAutoRefresh();
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -798,6 +808,31 @@ describe('a channel page', () => {
     expect(offered()).toEqual(['take-back', 'hide']);
   });
 
+  it.each([
+    ['Take the money back', 'live-channel-take-back', (held: Promise<never>) => void vi.spyOn(world.chain.client, 'request').mockImplementationOnce(() => held)],
+    ['the payment sent again', 'live-channel-publish', (held: Promise<never>) => void (fakeRelays.hold = held)],
+    ['Hide', 'live-channel-hide', (held: Promise<never>) => void (store.hiding = held.catch(() => ({ ok: false, message: 'Not hidden.' })))],
+  ])('while %s is unanswered, Pay and Add money open nothing, so that no late answer comes over their form', async (_, asks, holds) => {
+    const { address } = await opened();
+    altered({ canTakeBack: true, unpublished: true });
+    await openPage(address);
+    const node = unanswered<never>();
+    holds(node.answer);
+    tap(asks);
+    for (const id of ['live-channel-pay', 'live-channel-add']) {
+      tap(id);
+      expect(screen.queryByTestId('live-channel'), id).not.toBeNull();
+    }
+    await act(async () => node.refused(new Error('no answer')));
+    fakeRelays.hold = Promise.resolve();
+    await waitFor(() => expect(screen.getByTestId('live-channel-pay')).not.toBeDisabled());
+    tap('live-channel-add');
+    expect(screen.getByTestId('live-channel-into')).toBeInTheDocument();
+    goBack();
+    tap('live-channel-pay');
+    expect(screen.getByTestId('live-channel-pay-form')).toBeInTheDocument();
+  });
+
   it('tells the one who is paid to claim in good time, on the card and on the page, when the store says it is', async () => {
     const paying = await paidByOther();
     renderList();
@@ -873,6 +908,113 @@ describe('paying on a channel', () => {
     expect(store.acts).toEqual(['pay']);
     expect(await signed(address)).toBe(1);
     expect((await viewOf(address)).paid.coin).toBe(COIN);
+  });
+
+  it.each(['paid', 'refused', 'told that the password is wrong'] as const)(
+    'MONEY: Back is held from the press, while its password is still being checked, and works again once it is %s',
+    async (end) => {
+      const { address } = await opened();
+      await reviewPay(address);
+      const check = unanswered<boolean>();
+      storeMod.useLiveStore.setState({ verifyPassword: () => check.answer });
+      await confirm();
+
+      pressEveryBack();
+      expect(screen.getByTestId('live-channel-review')).toBeInTheDocument();
+      expect(screen.getByLabelText('Back')).toBeDisabled();
+      expect(screen.getByTestId('live-channel-send')).toBeDisabled();
+
+      // A chain that does not answer: the act is refused, and says so on the review.
+      if (end === 'refused') world.chain.down = true;
+      await act(async () => check.sent(end !== 'told that the password is wrong'));
+      if (end === 'paid') await screen.findByTestId('live-channel-paid');
+      else if (end === 'refused') await screen.findByTestId('live-channel-send-error');
+      else await screen.findByText('Incorrect password');
+      await waitFor(() => expect(screen.getByLabelText('Back')).not.toBeDisabled());
+      pressPhoneBack();
+      expect(await screen.findByTestId(end === 'paid' ? 'live-channel' : 'live-channel-pay-form')).toBeInTheDocument();
+      expect(store.acts).toEqual(end === 'told that the password is wrong' ? [] : ['pay']);
+    },
+  );
+
+  it.each(['sent', 'refused'] as const)('MONEY: "Send it again" holds that screen\'s Back and Done till it is %s', async (end) => {
+    const { address } = await opened();
+    fakeRelays.down = true;
+    await reviewPay(address);
+    await confirm();
+    await screen.findByTestId('live-channel-undelivered');
+    fakeRelays.down = false;
+    fakeRelays.refusing = end === 'refused';
+    const node = unanswered<void>();
+    fakeRelays.hold = node.answer;
+    tap('live-channel-send-again');
+
+    pressEveryBack();
+    tap('live-channel-done');
+    expect(screen.getByTestId('live-channel-undelivered')).toBeInTheDocument();
+    expect(screen.getByLabelText('Back')).toBeDisabled();
+    expect(screen.getByTestId('live-channel-done')).toBeDisabled();
+    // This screen draws no bottom tabs.
+    expect(screen.queryByTestId('live-tab-assets')).toBeNull();
+
+    await act(async () => node.sent());
+    if (end === 'sent') await screen.findByTestId('live-channel-paid');
+    await waitFor(() => expect(screen.getByTestId('live-channel-done')).not.toBeDisabled());
+    pressPhoneBack();
+    expect(await screen.findByTestId('live-channel')).toBeInTheDocument();
+  });
+
+  it.each(['sent', 'refused'] as const)(
+    'MONEY: "Send the payment again" on the channel\'s page holds Back and the bottom tabs till it is %s',
+    async (end) => {
+      const openTab = vi.spyOn(NAV, 'openTab');
+      const openSettings = vi.spyOn(NAV, 'openSettings');
+      const { address } = await opened();
+      // Refused all the while the list and the page open: they try it again themselves.
+      fakeRelays.refusing = true;
+      await payment(address, COIN);
+      await openPage(address);
+      fakeRelays.refusing = end === 'refused';
+      const node = unanswered<void>();
+      fakeRelays.hold = node.answer;
+      tap('live-channel-publish');
+
+      pressEveryBack();
+      pressEveryTab();
+      expect(screen.getByTestId('live-channel')).toBeInTheDocument();
+      expect(screen.getByLabelText('Back')).toBeDisabled();
+      expect(openTab).not.toHaveBeenCalled();
+      expect(openSettings).not.toHaveBeenCalled();
+
+      await act(async () => node.sent());
+      if (end === 'refused') await screen.findByTestId('live-channel-problem');
+      await waitFor(() => expect(screen.getByLabelText('Back')).not.toBeDisabled());
+      pressEveryTab();
+      expect(openTab.mock.calls).toEqual([['assets'], ['activity'], ['network']]);
+      expect(openSettings).toHaveBeenCalledTimes(1);
+      pressPhoneBack();
+      expect(screen.queryByTestId('live-channel')).toBeNull();
+    },
+  );
+
+  it('after "more was already paid" brings the form back, the next amount goes to its Review, with nothing said of the payment before it', async () => {
+    const { address } = await opened();
+    const rows = `channels:evrmore-mainnet:${myKey()}`;
+    const here = await storage.get(rows);
+    await payment(address, 3n * COIN);
+    await storage.set(rows, here);
+    fakeRelays.down = true;
+    await reviewPay(address);
+    await confirm();
+    await screen.findByTestId('live-channel-undelivered');
+    fakeRelays.down = false;
+    tap('live-channel-send-again');
+    await screen.findByTestId('live-channel-form-error');
+    type('live-channel-amount', '0.5');
+    tap('live-channel-review-open');
+    expect(await screen.findByTestId('live-channel-review')).toHaveTextContent('0.5 EVR');
+    expect(screen.queryByTestId('live-channel-undelivered')).toBeNull();
+    expect(screen.queryByTestId('live-channel-paid')).toBeNull();
   });
 
   it('drawn before another payment was made goes back to the form, with the store own words, and cannot be sent as it was', async () => {
@@ -986,6 +1128,19 @@ describe('paying on a channel', () => {
     tap('live-channel-review-open');
     expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('There is not enough for that.');
     expect(screen.queryByTestId('live-channel-review')).toBeNull();
+  });
+});
+
+describe('the one review', () => {
+  it('MONEY: an act that went through is not run again by a tap that comes before the screen has moved on', async () => {
+    state().setRequirePasswordToSend(false);
+    const went = vi.fn(async () => null);
+    // A screen that stays, as one does till it is drawn again.
+    render(<Review warning={null} rows={[]} agree="" notice="" action="Pay" onBack={() => {}} act={went} />);
+    await act(async () => tap('live-channel-send'));
+    await waitFor(() => expect(screen.getByTestId('live-channel-send')).not.toBeDisabled());
+    await act(async () => tap('live-channel-send'));
+    expect(went).toHaveBeenCalledTimes(1);
   });
 });
 

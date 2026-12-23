@@ -13,6 +13,7 @@ import type { ChannelView } from '../../store/channels';
 import { useLiveStore } from '../../store/liveStore';
 import { amountWords, backDay, backWords, coinWords, isNothing, payAmount, shortKey } from './channelWords';
 import { leftOutWords } from './leftOut';
+import { useSending } from './useSending';
 
 export function Header({ title, onBack, pill, held }: { title: string; onBack(): void; pill?: boolean; held?: boolean }) {
   return (
@@ -172,39 +173,37 @@ export function Review({ warning, rows, agree, notice, action, working = 'Sendin
   const [ticked, setTicked] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { sending, send } = useSending();
   const [error, setError] = useState('');
-  // The button only turns busy after the password check: a second tap is faster.
-  const started = useRef(false);
+  // An act runs once, unless it answers what stopped it: a tap can come before the screen has moved on.
+  const ran = useRef(false);
 
-  const handleAct = async () => {
-    if (started.current) return;
-    started.current = true;
-    setError('');
-    setPasswordError('');
-    if (requirePassword && !(await verifyPassword(password))) {
-      setPasswordError('Incorrect password');
-      started.current = false;
-      return;
-    }
-    setBusy(true);
-    try {
-      arm(true);
-      const stopped = await act();
-      if (stopped !== null) {
-        setError(stopped);
-        started.current = false;
+  const handleAct = () =>
+    send(async () => {
+      if (ran.current) return;
+      setError('');
+      setPasswordError('');
+      if (requirePassword && !(await verifyPassword(password))) {
+        setPasswordError('Incorrect password');
+        return;
       }
-    } finally {
-      arm(false);
-      setBusy(false);
-    }
-  };
+      try {
+        arm(true);
+        ran.current = true;
+        const stopped = await act();
+        if (stopped !== null) {
+          ran.current = false;
+          setError(stopped);
+        }
+      } finally {
+        arm(false);
+      }
+    });
 
   return (
     <div className="app-frame screen-enter">
       {/* An act that is out is waited for: leaving would lose what came of it. */}
-      <Header title="Review" onBack={onBack} held={busy} />
+      <Header title="Review" onBack={onBack} held={sending} />
       <div className="app-content send-pinned" data-testid="live-channel-review">
         <div className="send-scroll">
           {warning && <Warning testId="live-channel-review-warning">{warning}</Warning>}
@@ -285,12 +284,12 @@ export function Review({ warning, rows, agree, notice, action, working = 'Sendin
             </div>
           )}
           <div style={{ display: 'flex', gap: 9 }}>
-            <Button variant="secondary" onClick={onBack} disabled={busy}>Back</Button>
-            <Button block variant="danger" disabled={askConfirmTick && !ticked} loading={busy} onClick={handleAct} data-testid="live-channel-send">
+            <Button variant="secondary" onClick={onBack} disabled={sending}>Back</Button>
+            <Button block variant="danger" disabled={askConfirmTick && !ticked} loading={sending} onClick={handleAct} data-testid="live-channel-send">
               {action}
             </Button>
           </div>
-          {busy && (
+          {sending && (
             <p className="text-faint" data-testid="live-channel-sending" style={{ fontSize: 11.5, margin: '10px 2px 0' }}>
               {working}
             </p>
@@ -302,18 +301,20 @@ export function Review({ warning, rows, agree, notice, action, working = 'Sendin
 }
 
 /** What came of an act. `waits` when it is done here and has not arrived there. */
-export function Outcome({ title, heading, waits, testId, txid, onDone, children }: {
+export function Outcome({ title, heading, waits, testId, txid, onDone, held, children }: {
   title: string;
   heading: string;
   waits?: boolean;
   testId: string;
   txid?: string;
   onDone(): void;
+  /** Something of it is still out: Back and Done wait for its answer. */
+  held?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="app-frame screen-enter">
-      <Header title={title} onBack={onDone} />
+      <Header title={title} onBack={onDone} held={held} />
       <div className="app-content">
         <div className="result-screen" data-testid={testId}>
           {waits ? (
@@ -329,7 +330,7 @@ export function Outcome({ title, heading, waits, testId, txid, onDone, children 
               <span className="mono" style={{ fontSize: 11, wordBreak: 'break-all', color: 'var(--text-dim)' }}>{txid}</span>
             </div>
           )}
-          <Button block variant={waits ? 'secondary' : 'primary'} onClick={onDone} style={{ marginTop: waits ? 9 : 20 }} data-testid="live-channel-done">
+          <Button block variant={waits ? 'secondary' : 'primary'} onClick={onDone} disabled={held} style={{ marginTop: waits ? 9 : 20 }} data-testid="live-channel-done">
             Done
           </Button>
         </div>

@@ -7,6 +7,7 @@ import { pay, publishAgain, quotePay, type ChannelView, type PayDraft } from '..
 import { AmountFields, Header, Outcome, Review } from './channelParts';
 import { amountOf, amountWords, coinWords, isNothing, payAmount } from './channelWords';
 import { LiveNav } from './LiveNav';
+import { useSending } from './useSending';
 import { useSuccessHaptic } from './useSuccessHaptic';
 
 interface Props {
@@ -30,7 +31,7 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
   const [draft, setDraft] = useState<PayDraft | null>(null);
   /** The payment is signed: whether it reached the other side, and if not, why. */
   const [signed, setSigned] = useState<{ published: boolean; note: string | null } | null>(null);
-  const [resending, setResending] = useState(false);
+  const resend = useSending();
   useSuccessHaptic(signed?.published ?? false);
 
   const amount = payAmount(amountText).sats ?? null;
@@ -57,18 +58,13 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
     onChanged();
   };
 
-  const sendAgain = async () => {
-    if (resending) return;
-    setResending(true);
-    try {
+  const sendAgain = () =>
+    resend.send(async () => {
       const answer = await publishAgain(view.address);
       if (answer.ok) setSigned({ published: true, note: null });
       else if (answer.changed) startOver(answer.message);
       else setSigned({ published: false, note: answer.message });
-    } finally {
-      setResending(false);
-    }
-  };
+    });
 
   if (signed && draft) {
     return signed.published ? (
@@ -76,9 +72,9 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
         <p>They can claim {amountWords(draft.gives, ticker)} in all from this channel.</p>
       </Outcome>
     ) : (
-      <Outcome title="Pay" heading="It has not reached them yet" waits testId="live-channel-undelivered" onDone={onDone}>
+      <Outcome title="Pay" heading="It has not reached them yet" waits testId="live-channel-undelivered" onDone={onDone} held={resend.sending}>
         <p data-testid="live-channel-undelivered-note">{signed.note}</p>
-        <Button block loading={resending} onClick={sendAgain} style={{ marginTop: 20 }} data-testid="live-channel-send-again">
+        <Button block loading={resend.sending} onClick={sendAgain} style={{ marginTop: 20 }} data-testid="live-channel-send-again">
           Send it again
         </Button>
       </Outcome>

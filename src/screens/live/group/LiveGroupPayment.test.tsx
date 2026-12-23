@@ -42,6 +42,7 @@ import { useGroupList } from '../../../store/groupList';
 import { useGroupPayments, type GroupDraft } from '../../../store/groupPayments';
 import { liveService, useLiveStore } from '../../../store/liveStore';
 import { fakeKeys, type FakeKey } from '../../../test/fakeGroups';
+import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../../test/pressBack';
 import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
 
 const NET = EVRMORE_MAINNET;
@@ -450,6 +451,74 @@ describe('the press', () => {
     await here('live-grouppay-one-said-no');
     expect(no).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['sign', 'done', [B[0]], 'live-grouppay-signed'],
+    ['sign', 'refused', [B[0]], 'live-channel-send-error'],
+    ['sign', 'told that the password is wrong', [B[0]], null],
+    ['send', 'done', [B[0], C[0]], 'live-grouppay-sent'],
+    ['send', 'refused', [B[0], C[0]], 'live-channel-send-error'],
+    ['send', 'told that the password is wrong', [B[0], C[0]], null],
+  ] as const)('MONEY: %s: Back is held from the press, while the password is still being checked, and works again once it is %s', async (which, end, signers, after) => {
+    const called = watch(which);
+    const check = unanswered<boolean>();
+    useLiveStore.setState({ verifyPassword: () => check.answer });
+    await open([...signers]);
+    press(which);
+
+    pressEveryBack();
+    expect(q('live-channel-review')).not.toBeNull();
+    expect(screen.getByLabelText('Back')).toBeDisabled();
+
+    if (end === 'refused') {
+      wallet.access = async () => {
+        throw new Error('locked');
+      };
+    }
+    await act(async () => check.sent(end !== 'told that the password is wrong'));
+    if (after) await here(after);
+    else await screen.findByText('Incorrect password');
+    await waitFor(() => expect(screen.getByLabelText('Back')).not.toBeDisabled());
+    pressPhoneBack();
+    await waitFor(() => expect(q('live-channel-review')).toBeNull());
+    expect(q('live-grouppay-sent')).toBeNull();
+    expect(called).toHaveBeenCalledTimes(after ? 1 : 0);
+  });
+
+  it.each(['said', 'refused'] as const)(
+    'say no: the arrow, the phone\'s Back and the bottom tabs are held till it is %s',
+    async (end) => {
+      const openTab = vi.spyOn(NAV, 'openTab');
+      const openSettings = vi.spyOn(NAV, 'openSettings');
+      await open([B[0]]);
+      const access = wallet.access!;
+      const node = unanswered<void>();
+      wallet.access = async () => {
+        await node.answer;
+        return access();
+      };
+      sayNo();
+
+      pressEveryBack();
+      pressEveryTab();
+      expect(q('live-grouppay-no-ask')).not.toBeNull();
+      expect(openTab).not.toHaveBeenCalled();
+      expect(openSettings).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Back')).toBeDisabled();
+
+      await act(async () => (end === 'said' ? node.sent() : node.refused(new Error('locked'))));
+      await here(end === 'said' ? 'live-grouppay-one-said-no' : 'live-grouppay-no-error');
+      await waitFor(() => expect(screen.getByLabelText('Back')).not.toBeDisabled());
+      pressEveryTab();
+      expect(openTab.mock.calls).toEqual([['assets'], ['activity'], ['network']]);
+      expect(openSettings).toHaveBeenCalledTimes(1);
+      // One step: the question first, where it is still asked, and then the payment's page.
+      pressPhoneBack();
+      expect(q('live-grouppay-no-ask')).toBeNull();
+      if (end === 'refused') expect(q('live-grouppay-one')).not.toBeNull();
+      else await waitFor(() => expect(q('live-grouppay-one')).toBeNull());
+    },
+  );
 
   it.each([
     ['sign', [B[0]], 'live-grouppay-signed'],

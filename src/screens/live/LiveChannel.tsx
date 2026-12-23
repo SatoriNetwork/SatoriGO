@@ -122,7 +122,8 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
   const pays = view.role === 'payer';
   return (
     <div className="app-frame screen-enter">
-      <Header title={pays ? 'Channel you pay into' : 'Channel that pays you'} onBack={onBack} pill />
+      {/* The payment sent again is waited for, as any that is sent: its answer can be that more was already paid. */}
+      <Header title={pays ? 'Channel you pay into' : 'Channel that pays you'} onBack={onBack} pill held={asking === 'publish'} />
       <div className="app-content" data-testid="live-channel">
         {chainNote && <Warning testId="live-channel-chain-note">{chainNote}</Warning>}
         {/* It is of payments made to this wallet: not a word for the one who pays. */}
@@ -170,13 +171,14 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
               Claim
             </Button>
           )}
+          {/* Off while the page asks: the answer would come under their form, or close it. */}
           {pays && !view.noMore && !isNothing(view.left) && (
-            <Button block variant={view.unpublished ? 'secondary' : 'primary'} onClick={() => setStep('pay')} data-testid="live-channel-pay">
+            <Button block variant={view.unpublished ? 'secondary' : 'primary'} disabled={asking !== null} onClick={() => setStep('pay')} data-testid="live-channel-pay">
               Pay
             </Button>
           )}
           {pays && !view.noMore && (
-            <Button block variant="secondary" onClick={() => setStep('add')} data-testid="live-channel-add">
+            <Button block variant="secondary" disabled={asking !== null} onClick={() => setStep('add')} data-testid="live-channel-add">
               Add money
             </Button>
           )}

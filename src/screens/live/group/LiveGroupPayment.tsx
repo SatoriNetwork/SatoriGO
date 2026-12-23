@@ -10,6 +10,7 @@ import { useGroupList } from '../../../store/groupList';
 import { unreadableWords, useGroupPayments, type GroupDone, type GroupDraft } from '../../../store/groupPayments';
 import { Outcome, Review } from '../channelParts';
 import { Banner, Frame, Row } from '../safe/parts';
+import { useSending } from '../useSending';
 import { useSuccessHaptic } from '../useSuccessHaptic';
 import { shortAccountAddress } from '../walletGroups';
 import { LiveGroupSigned } from './LiveGroupSigned';
@@ -48,10 +49,9 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
   const [came, setCame] = useState<Came>(null);
   const [message, setMessage] = useState('');
   const [noError, setNoError] = useState('');
-  const [saying, setSaying] = useState(false);
+  const no = useSending();
   // A sending of this screen's own that is out: the store shows its end before it answers.
   const acting = useRef(false);
-  const sayingNo = useRef(false);
   useSuccessHaptic(came?.name === 'sent' && !came.note);
 
   const waiting = payment?.state === 'waiting';
@@ -84,18 +84,14 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
     }
   };
 
-  const sayNo = async () => {
-    if (sayingNo.current) return;
-    sayingNo.current = true;
-    setSaying(true);
-    setNoError('');
-    const done = await useGroupPayments.getState().sayNo(id);
-    sayingNo.current = false;
-    setSaying(false);
-    if (!done.ok && !done.changed) return setNoError(done.message);
-    setStep(null);
-    setMessage(done.ok ? (done.note ?? '') : done.message);
-  };
+  const sayNo = () =>
+    no.send(async () => {
+      setNoError('');
+      const done = await useGroupPayments.getState().sayNo(id);
+      if (!done.ok && !done.changed) return setNoError(done.message);
+      setStep(null);
+      setMessage(done.ok ? (done.note ?? '') : done.message);
+    });
 
   if (came?.name === 'signed') {
     return <LiveGroupSigned title={TITLE} draft={came.draft} id={id} note={came.note} onDone={onBack} />;
@@ -145,7 +141,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
 
   return (
     // One step: the question about saying no goes first.
-    <Frame title={TITLE} onBack={() => !sayingNo.current && (step ? go(null) : onBack())}>
+    <Frame title={TITLE} onBack={() => (step ? go(null) : onBack())} held={no.sending}>
       <div data-testid="live-grouppay-one">
         {message && <Banner tone="warning" testId="live-grouppay-one-message">{message}</Banner>}
         {problem && <Banner tone="danger" testId="live-grouppay-one-problem">{problem}</Banner>}
@@ -207,8 +203,8 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-                  <Button variant="secondary" onClick={() => go(null)} disabled={saying} data-testid="live-grouppay-no-back">Back</Button>
-                  <Button block variant="danger" loading={saying} onClick={() => void sayNo()} data-testid="live-grouppay-no-yes">
+                  <Button variant="secondary" onClick={() => go(null)} disabled={no.sending} data-testid="live-grouppay-no-back">Back</Button>
+                  <Button block variant="danger" loading={no.sending} onClick={() => void sayNo()} data-testid="live-grouppay-no-yes">
                     Say no
                   </Button>
                 </div>
