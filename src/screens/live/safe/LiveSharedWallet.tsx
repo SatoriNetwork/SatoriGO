@@ -20,7 +20,6 @@ import { useLiveStore, walletsOnChain } from '../../../store/liveStore';
 import {
   isSafeOwner,
   nextSafeNonce,
-  NOT_ALL_READ,
   sameAddress,
   safeSigner,
   safeNumberTaken,
@@ -200,7 +199,7 @@ function NotAllRead() {
   if (!stuck) return null;
   return (
     <p className="text-dim" data-testid="live-safe-unread" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 0 6px' }}>
-      {NOT_ALL_READ}
+      Not all waiting payments are read. Refresh before making a new one.
     </p>
   );
 }

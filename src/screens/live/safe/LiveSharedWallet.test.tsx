@@ -1282,7 +1282,7 @@ describe('a payment whose number another owner has taken since the page was read
     expect(waiting[1]).toHaveTextContent(/0\.1 ETH.*Number 1\. 1 of 2 signed/);
   });
 
-  it('says on the review that not all is read, and signs nothing, when the list answers and the node then does not', async () => {
+  it('says on the review that the network could not be reached, and signs nothing, when the list answers and the node then does not', async () => {
     await toReview();
     fake.wait(THEIRS(), [K2]);
     const listing = fake.hold(`safes=${SAFE}`);
@@ -1291,7 +1291,7 @@ describe('a payment whose number another owner has taken since the page was read
     await waitFor(() => expect(listing.asked()).toBe(true));
     fake.nodeDown = true;
     listing.letGo();
-    await waitFor(() => expect(byId('live-safe-error')).toHaveTextContent(NOT_ALL_READ));
+    await waitFor(() => expect(byId('live-safe-error')).toHaveTextContent('Base could not be reached. Check your connection and try again.'));
     expect(byId('live-safe-review')).toBeInTheDocument();
     expect(signer.signedTyped).toBe(0);
   });

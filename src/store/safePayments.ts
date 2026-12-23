@@ -366,7 +366,6 @@ const NOT_SAFE = {
 const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
 const CHANGED = 'Something changed since this was drawn. Check it again.';
-export const NOT_ALL_READ = 'Not all waiting payments are read. Refresh before making a new one.';
 const NOT_REREAD = 'This page could not be read again: refresh the shared wallet to see it.';
 const NOT_SIGNED =
   'No owner of this shared wallet has signed this payment, so it was not added. It may have been changed on the way: ask for it again.';
@@ -688,10 +687,11 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
   ): Promise<(SafeDone & { ok: false }) | null> {
     // Safe's service not answering holds nothing back.
     if (!(await relist(evm, ref, mine))) return null;
-    // What this read found, not what the page shows: another read under way may keep this one from being drawn.
-    const waiting = await gather(evm, ref, safe, mine).catch(() => null);
-    // Not all read, or a screen that has gone: the number is not known to be free.
-    if (!waiting || turn !== mine) return { ok: false, message: NOT_ALL_READ };
+    // What this read found, not what the page shows: another read under way may keep this one from being drawn. Where
+    // they cannot all be read it throws: the number is not known to be free, and sign() says why.
+    const waiting = await gather(evm, ref, safe, mine);
+    // Nothing is signed for a screen that has gone.
+    if (turn !== mine) return { ok: false, message: CHANGED };
     const { nonce } = draft.tx;
     const holders = waiting.filter((p) => p.tx.nonce === nonce && p.signed.length);
     // One of them with this one's hash is this very payment, made by another owner too: the signature is one more on it.

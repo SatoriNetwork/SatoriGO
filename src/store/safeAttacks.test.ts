@@ -1418,7 +1418,7 @@ describe('a new payment, when another owner has made one with its number since t
     await vi.waitFor(() => expect(listing.asked()).toBe(true));
     fake.nodeDown = true;
     listing.letGo();
-    expect(await out).toEqual({ ok: false, message: 'Not all waiting payments are read. Refresh before making a new one.' });
+    expect(await out).toEqual({ ok: false, message: 'Base could not be reached. Check your connection and try again.' });
     await nothingSigned(signing);
   });
 
