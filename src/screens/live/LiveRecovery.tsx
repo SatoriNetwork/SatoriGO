@@ -28,7 +28,7 @@ import type { RestoreKey } from '../../services/chain/restoreKey';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
-import { restoredFrom } from './walletKindTag';
+import { backupNoun, restoredFrom } from './walletKindTag';
 import { walletsBySecret } from './walletsBySecret';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
@@ -619,7 +619,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
               Replacing removes {lost.length === 1 ? 'this wallet' : 'these wallets'} from
               this device: <strong>{lost.map(namesOf).join(', ')}</strong>. Save a
               backup first if you cannot re-import {lost.length === 1 ? 'it' : 'them'}{' '}
-              from a recovery phrase.
+              from {lost.length === 1 ? `its ${backupNoun(preview.losing)}` : `their ${restoredFrom(preview.losing)}`}.
             </span>
           </p>
         )}

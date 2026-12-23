@@ -457,6 +457,22 @@ describe('recovery settings: restoring', () => {
     expect(warning()).toContain('this device: Wallet 1 (Ravencoin). ');
   });
 
+  // A single imported key never had a recovery phrase: named one, the warning sends the person looking for it.
+  it('names what brings the wallets a replace removes back: a phrase, a private key, or either', async () => {
+    const phrase = withCopy('w-1', 'Wallet 1', PHRASE);
+    const single = withCopy('w-3', 'Key', KEY, { kind: 'pk' });
+    for (const [losing, words] of [
+      [phrase, 'if you cannot re-import it from its recovery phrase.'],
+      [single, 'if you cannot re-import it from its private key.'],
+      [[...phrase, ...single], 'if you cannot re-import them from their recovery phrases or private keys.'],
+      [[...single, entry('w-5', { name: 'Another key', kind: 'pk' })], 'if you cannot re-import them from their private keys.'],
+    ] as const) {
+      await openPreview(preview({ deviceEmpty: false, losing: [...losing] }));
+      expect(screen.getByTestId('live-rec-restore-losing').textContent).toContain(`Save a backup first ${words}`);
+      cleanup();
+    }
+  });
+
   // WHERE THERE IS NO WALLET (the first screen). Nothing can be lost and there
   // is no lock screen to fall back to, so what the file's wallets open with is
   // asked here, before the restore, and the restore ends in the open wallet.
