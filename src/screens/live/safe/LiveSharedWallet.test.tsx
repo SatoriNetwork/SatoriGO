@@ -1058,3 +1058,102 @@ describe('a signature Safe’s list lacks', () => {
     gone('live-safe-post');
   });
 });
+
+describe('a payment that an owner approved on the chain alone', () => {
+  it('is passed on without a signature, and the other phone takes it with the approval counted', async () => {
+    fake.down = 503;
+    fake.approved.push(O2);
+    await open();
+    tap('live-safe-take');
+    type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), []));
+    tap('live-safe-take-add');
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    tap('live-safe-share');
+    const text = byId('live-safe-share-text').textContent!;
+    expect(readSafeShare(text)).toMatchObject({ ok: true, signatures: [] });
+    // The other phone: nothing kept of it.
+    cleanup();
+    setStorageForTests(new MemoryStorageAdapter());
+    await open();
+    tap('live-safe-take');
+    type('live-safe-take-text', text);
+    tap('live-safe-take-add');
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+  });
+});
+
+describe('a signature that Safe’s list refuses, with the node gone quiet as well', () => {
+  const onTheList = () => (fake.rows[0]?.confirmations as unknown[] | undefined)?.length ?? 0;
+
+  it.each<[string, () => Promise<void>, string, number]>([
+    [
+      'a new payment',
+      async () => {
+        await open();
+        tap('live-safe-new');
+        type('live-safe-to', PAYEE);
+        type('live-safe-amount', '0.1');
+        tap('live-safe-review-button');
+      },
+      "Put it on Safe's list",
+      1,
+    ],
+    [
+      'one that waits there',
+      async () => {
+        fake.wait(pay(), [K2]);
+        await openPayment();
+        tap('live-safe-sign');
+      },
+      "Add signatures to Safe's list",
+      2,
+    ],
+  ])('says both of %s, and after a refresh offers it to the list', async (_which, toTheStep, button, then) => {
+    await toTheStep();
+    const posting = fake.hold('"signatures"');
+    onTestFinished(posting.letGo);
+    confirm();
+    await waitFor(() => expect(posting.asked()).toBe(true));
+    fake.down = 503;
+    fake.nodeDown = true;
+    posting.letGo();
+    await waitFor(() =>
+      expect(byId('live-safe-notice').textContent).toMatch(
+        /^Signed, and kept on this phone\. Safe's service did not answer.* This page could not be read again: refresh the shared wallet to see it\.$/,
+      ),
+    );
+    fake.down = null;
+    fake.nodeDown = false;
+    tap('live-safe-refresh');
+    await waitFor(() => expect(useSafePayments.getState().loading).toBe(false));
+    fireEvent.click(byId('live-safe-waiting'));
+    expect(byId('live-safe-post')).toHaveTextContent(button);
+    tap('live-safe-post');
+    await waitFor(() => expect(onTheList()).toBe(then));
+    await waitFor(() => gone('live-safe-post'));
+  });
+});
+
+describe('the screen closed while a signing is out, and opened again', () => {
+  it.each(['before', 'after'])('holds no Back, the old one answering %s the person presses it', async (when) => {
+    fake.wait(pay(), [K2]);
+    fake.wait(pay(1n), [K2]);
+    await openPayment();
+    tap('live-safe-sign');
+    const posting = fake.hold('"signatures"');
+    onTestFinished(posting.letGo);
+    confirm();
+    await waitFor(() => expect(posting.asked()).toBe(true));
+    expect(screen.getByLabelText('Back')).toBeDisabled();
+    // As the app lock does: the screen goes while the answer is out.
+    cleanup();
+    // The first is signed and kept by now: the step of the second.
+    await openPayment(1);
+    tap('live-safe-sign');
+    if (when === 'before') await act(async () => posting.letGo());
+    expect(screen.getByLabelText('Back')).toBeEnabled();
+    pressPhoneBack();
+    gone('live-safe-review');
+    expect(byId('live-safe-payment')).toBeInTheDocument();
+  });
+});

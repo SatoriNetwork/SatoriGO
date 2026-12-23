@@ -1106,3 +1106,68 @@ describe('a pasted text', () => {
     expect([...safe().payments[0].signed].sort()).toEqual([O2, owner].sort());
   });
 });
+
+/** What is on the shared wallet's page. */
+const page = () => {
+  const { ref: at, safe: state, problem, payments, holdings, tokens, serviceNote, leftOut, more, sent, loading } = safe();
+  return { at, state, problem, payments, holdings, tokens, serviceNote, leftOut, more, sent, loading };
+};
+
+describe('"Add signatures to Safe\'s list" that is out when the person leaves for another shared wallet', () => {
+  const OTHER = '0x2222222222222222222222222222222222222222';
+  it.each([
+    ['the adding', '/signatures'],
+    ['the list read after it', `safes=${SAFE}`],
+    ['the node read after that', selector('approvedHashes(address,bytes32)').slice(2)],
+  ])('puts nothing on the other one\'s page, though %s answers late', async (_what, asked) => {
+    const tx = safePayment(PAYEE, ETH / 10n, 0n);
+    fake.wait(tx, [K2]);
+    fake.others[OTHER] = {};
+    await safe().open(ref);
+    await safe().take(writeSafeShare('base', SAFE, tx, [signSafeTx(8453, SAFE, tx, K3)]));
+    expect(safe().payments).toMatchObject([{ onService: true, unlisted: true }]);
+    const late = fake.hold(asked);
+    onTestFinished(late.letGo);
+    const putting = safe().putOnList(safe().payments[0].hash);
+    await vi.waitFor(() => expect(late.asked()).toBe(true));
+    // The other one is read with the service not answering, so that none of the stand-in's rows are on it.
+    fake.down = 500;
+    await safe().open({ chainKey: 'base', address: OTHER });
+    fake.down = null;
+    const before = page();
+    expect(before).toMatchObject({ at: { address: OTHER }, payments: [] });
+    late.letGo();
+    expect(await putting).toMatchObject({ ok: true });
+    expect(page()).toEqual(before);
+    expect(fake.rows[0].confirmations).toHaveLength(2);
+  });
+});
+
+/** Run `act`, which posts to Safe's list, with a node that stops answering while the posting is out and is back
+ *  once `act` has ended: the page is not read again. */
+async function quietAtThePosting<T>(act: () => Promise<T>): Promise<T> {
+  const posting = fake.hold('"signatures"');
+  onTestFinished(posting.letGo);
+  const out = act();
+  await vi.waitFor(() => expect(posting.asked()).toBe(true));
+  fake.nodeDown = true;
+  posting.letGo();
+  const done = await out;
+  fake.nodeDown = false;
+  return done;
+}
+
+describe('a payment signed while the page could not be read again, and then another of its number as text', () => {
+  it('are both on the page once the text is added', async () => {
+    const a = safePayment(PAYEE, ETH / 10n, 0n);
+    const b = safePayment(PAYEE, ETH / 5n, 0n);
+    await safe().open(ref);
+    expect(await quietAtThePosting(() => safe().sign(safe().draft(a)!))).toMatchObject({ ok: true, stale: true });
+    expect(safe().payments).toEqual([]);
+    expect(await safe().take(writeSafeShare('base', SAFE, b, [signSafeTx(8453, SAFE, b, K2)]))).toMatchObject({ ok: true });
+    expect(safe().payments.map((p) => [p.hash, p.tx.nonce])).toEqual([
+      [safeTxHash(8453, SAFE, a), 0n],
+      [safeTxHash(8453, SAFE, b), 0n],
+    ]);
+  });
+});
