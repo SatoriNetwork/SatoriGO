@@ -640,9 +640,12 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       same seconds, or pass payments by text alone, can still give two payments one
       number. Where both are read, the page shows both until one is paid; then the
       other leaves the list, and no history of it is kept here. A new payment can
-      also be given a number already taken when more than 50 payments wait on
-      Safe's list, or one of them carries more than 128 KB of data: the app does
-      not read them all, and the page says that some are not shown.
+      also be given a number already taken when Safe's server does not answer as
+      it is signed: the number is then the next free one this phone knows of, and
+      the app may say only after signing that the server did not answer. It can
+      happen too when more than 50 payments wait on Safe's list, or one of them
+      carries more than 128 KB of data: the app does not read them all, and the
+      page says that some are not shown.
 
 50. **The Android app's notifications do not tell everything, or at once.**
     - The phone looks about every 15 minutes. Android runs it less often while
