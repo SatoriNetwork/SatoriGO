@@ -75,8 +75,10 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
 
   const review = async () => {
     setError('');
-    // An address left in the box would be an owner the person meant and the shared wallet does not have.
-    if (typed.trim()) return setTypedError('Add this address as an owner, or clear the box.');
+    // An address left in the box would be an owner the person meant and the shared wallet does not have. One that is
+    // an owner already leaves nobody out.
+    const left = typed.trim();
+    if (left && !isOwner(left)) return setTypedError('Add this address as an owner, or clear the box.');
     setPricing(true);
     const got = await quote(owners, threshold);
     setPricing(false);

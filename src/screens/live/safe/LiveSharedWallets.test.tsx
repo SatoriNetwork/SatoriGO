@@ -320,6 +320,19 @@ describe('the list of shared wallets', () => {
     expect(row).toHaveTextContent(/not one of its owners/);
   });
 
+  it('says of a row it could not check that what else can spend from it is not known, not only that it is as before', async () => {
+    fake.modules = [PAYEE];
+    await open();
+    await addByAddress(SAFE);
+    expect(byId('live-safes-row')).toHaveTextContent(/module can spend from it without any signature/);
+    fake.nodeDown = true;
+    await again();
+    // The warning is of a read, and there was none: the row must not pass for a wallet with nothing to warn of.
+    expect(byId('live-safes-row')).toHaveTextContent(
+      'It could not be checked just now. Its owners and how many must sign are as they were last time, and whether anything else can spend from it is not known.',
+    );
+  });
+
   it('renames one, on this phone', async () => {
     await open();
     await addByAddress(SAFE, 'Family');

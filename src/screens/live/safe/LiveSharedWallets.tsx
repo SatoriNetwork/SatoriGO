@@ -281,7 +281,12 @@ function Facts({ row, loading }: { row: SafeRow; loading: boolean }) {
       <div className="token-sub">
         {row.threshold} of {row.owners} must sign.{row.owner ? '' : ' This account is not one of its owners: it can look, not sign.'}
       </div>
-      {!row.checked && !loading && <div className="token-sub">It could not be checked just now: this is how it was last time.</div>}
+      {!row.checked && !loading && (
+        <div className="token-sub">
+          It could not be checked just now. Its owners and how many must sign are as they were last time, and whether anything else can spend from it is
+          not known.
+        </div>
+      )}
       {row.warnings.map((w) => (
         <div key={w} className="token-sub" style={{ color: `var(--${tone(w)})` }}>{WARNINGS[w]}</div>
       ))}

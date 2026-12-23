@@ -175,6 +175,20 @@ describe('who owns it and how many must sign', () => {
     expect(byId('live-newsafe-owner-address')).toHaveValue('');
   });
 
+  it('goes on to Review over an owner left in the box: nobody is left out', async () => {
+    open();
+    addOwner(O2);
+    // Part of an owner's address is not that owner.
+    type('live-newsafe-owner-address', O2.slice(0, -1));
+    tap('live-newsafe-review-button');
+    expect(screen.getByRole('alert')).toHaveTextContent('Add this address as an owner, or clear the box.');
+    gone('live-newsafe-review');
+    // However it is written: in small letters, with spaces round it.
+    type('live-newsafe-owner-address', ` ${O2.toLowerCase()} `);
+    await review();
+    expect(byId('live-newsafe-review')).toHaveTextContent('2 of 2 owners');
+  });
+
   it('does not go on to Review while an address is left in the box, and asks no price', async () => {
     const quote = vi.fn(realQuote);
     useSafeList.setState({ quote });
