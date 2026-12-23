@@ -242,6 +242,27 @@ describe('runCheck: Electrum chains', () => {
     coin(s, MAIN, 4_00000000n, 0, 2);
     expect((await run()).titles).toEqual(['Received 4 EVR']);
   });
+
+  it('a script that block rewards are paid to, its list failing or refused, is left out as an address is: the rest of the account is reported', async () => {
+    const s = new Server();
+    const script = addressToElectrumScripthash(SECOND);
+    const run = phone(watchOf([account({ addresses: [MAIN], rewardScripthashes: [script] })]), servers(() => s.client()));
+    await run();
+    // Failing for now: what the script was paid meanwhile is told once it answers.
+    s.fails.set(script, 'Electrum error: server busy - request timed out');
+    coin(s, MAIN, 3_00000000n, 1001, 1);
+    coin(s, SECOND, 5_00000000n, 1001, 2);
+    s.tip = 1100;
+    expect(await run()).toMatchObject({ reported: ['w1:mainnet'], titles: ['Received 3 EVR'] });
+    s.fails.clear();
+    expect((await run()).titles).toEqual(['Received 5 EVR']);
+    // Refused, the list being too large: a move out of the script is still no money received.
+    s.refuses.add(script);
+    const reward = coin(s, SECOND, 10_00000000n, 1101, 3);
+    s.add(makeTx([{ txid: reward.id, vout: 0 }], [{ to: MAIN, value: 9_99000000n }]));
+    coin(s, MAIN, 4_00000000n, 0, 4);
+    expect(await run()).toMatchObject({ reported: ['w1:mainnet'], titles: ['Received 4 EVR'] });
+  });
 });
 
 describe('runCheck: what the open app showed', () => {
@@ -403,6 +424,28 @@ describe('runCheck: a run has an end', () => {
     s.fails.set(addressToElectrumScripthash(addressOf(1)), 'Electrum error: server busy - request timed out');
     const run = phone(watchOf([wallet(1), wallet(2)]), servers(() => s.client()));
     expect((await run()).reported).toEqual(['w2:mainnet']);
+  });
+
+  it('a transaction with more inputs than the account has time to look at is left for the next run, and the account is reported', async () => {
+    vi.useFakeTimers();
+    const s = new Server();
+    // With an address refused every input is looked at, one question after another.
+    s.refuses.add(addressToElectrumScripthash(SECOND));
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    const through = async () => {
+      const going = run();
+      await vi.runAllTimersAsync();
+      return going;
+    };
+    await through();
+    const theirs = Array.from({ length: 100 }, (_, i) => makeTx([{ txid: 'ab'.repeat(32), vout: 0 }], [{ to: PAYER, value: 1n }], 2000 + i));
+    for (const tx of theirs) s.all.set(tx.id, tx);
+    s.add(makeTx(theirs.map((tx) => ({ txid: tx.id, vout: 0 })), [{ to: MAIN, value: 100n }]));
+    coin(s, MAIN, 2_00000000n, 0, 1);
+    s.txMs = 1000;
+    expect(await through()).toMatchObject({ reported: ['w1:mainnet'], titles: ['Received 2 EVR'] });
+    s.txMs = 0;
+    expect((await through()).titles).toEqual(['Received 0.000001 EVR']);
   });
 });
 

@@ -39,6 +39,8 @@ export class Server {
   /** How long the server takes to work out an address's list, at the first
    *  question about it on a connection: its status is made of the same list. */
   historyMs = 0;
+  /** How long the server takes to hand out one transaction. */
+  txMs = 0;
   /** Statuses asked, and the error given in place of one. */
   statuses = 0;
   noStatus?: string;
@@ -89,7 +91,10 @@ export class Server {
         if (failure) throw new Error(failure);
         return list;
       }
-      if (method === 'blockchain.transaction.get') return this.all.get(params[0] as string)?.raw;
+      if (method === 'blockchain.transaction.get') {
+        if (this.txMs) await new Promise((r) => setTimeout(r, this.txMs));
+        return this.all.get(params[0] as string)?.raw;
+      }
       throw new Error(`unexpected ${method}`);
     };
     return {

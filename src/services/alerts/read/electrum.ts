@@ -102,25 +102,29 @@ export async function readElectrum(
   // of the list last read, that list is not asked for again. A server that
   // gives none is asked for the list, as is one in any doubt.
   const same: string[] = [];
-  const changed = async (under: string, hash: string, list: () => Promise<ElectrumHistoryItem[]>) => {
-    const now = await client.request<unknown>(SUBSCRIBE, [hash]).catch(() => undefined);
-    if (!sameList(state, under, now)) return list();
-    same.push(under);
-    return null;
-  };
   let refused = false;
   let unread = false;
-  const histories = await together(account.addresses, ctx, async (address) => {
+  const changed = async (under: string, hash: string, list: () => Promise<ElectrumHistoryItem[]>) => {
+    const now = await client.request<unknown>(SUBSCRIBE, [hash]).catch(() => undefined);
+    if (sameList(state, under, now)) {
+      same.push(under);
+      return null;
+    }
     try {
-      return await changed(address, addressToElectrumScripthash(address), () => provider.getAddressHistory(address));
+      return await list();
     } catch (err) {
-      // Not read: the other addresses still are. Only too much history is for
-      // good; a busy server, or one that hung up on this list, may answer later.
+      // Not read: the other addresses and scripts still are. Only too much
+      // history is for good; a busy server, or one that hung up on this list,
+      // may answer later. A script's refusal is not told apart: it is taken as
+      // one that may answer later, so what it was paid meanwhile is told then.
       refused = true;
       unread ||= !(err instanceof AddressHistoryRefusedError && err.tooLarge);
       return null;
     }
-  });
+  };
+  const histories = await together(account.addresses, ctx, (address) =>
+    changed(address, addressToElectrumScripthash(address), () => provider.getAddressHistory(address)),
+  );
   histories.forEach((history, i) => history && add(account.addresses[i], history));
   const rewards = account.rewardScripthashes ?? [];
   const rewarded = await together(rewards, ctx, (hash) => changed(hash, hash, () => electrumGetHistory(client, hash)));
@@ -192,6 +196,9 @@ export async function readElectrum(
     const inputs = spentBy(tx.strippedHex).filter((s) => !/^0+$/.test(s.txid));
     for (const spent of inputs) {
       if (!(refused || txs.has(spent.txid) || before.has(short(spent.txid)))) continue;
+      // One question after another: past the time for details the rest would
+      // cost the account its report, so the transaction is left for the next run.
+      if (Date.now() > ctx.deadline) throw new Error('out of time');
       const out = (await bytesOf(spent.txid)).outputs[spent.vout];
       if (out) count(paysMe(out), -1n);
     }
