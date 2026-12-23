@@ -37,6 +37,21 @@ const draw = () => {
     </NavProvider>,
   );
 };
+// The wallet's screen as it is just after an unlock: still sliding in, `slid` px below where it rests.
+const slidingIn = (slid: number) => {
+  const frame = document.body.appendChild(document.createElement('div'));
+  frame.className = 'app-frame screen-enter';
+  frame.getBoundingClientRect = rect(slid, window.innerHeight);
+  const nav = frame.appendChild(document.createElement('nav'));
+  nav.className = 'bottom-nav';
+  nav.getBoundingClientRect = rect(window.innerHeight - 70 + slid, 70);
+  return { frame, nav };
+};
+const tab = () => (
+  <NavProvider value={{ tab: 'network', section: 'home', openTab, openSettings: vi.fn() }}>
+    <SatoriSite page={page} />
+  </NavProvider>
+);
 const back = () => {
   const e = new Event('satori-back', { cancelable: true });
   act(() => void window.dispatchEvent(e));
@@ -47,6 +62,7 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
+  vi.unstubAllGlobals();
 });
 
 describe('the Satori tab as the site', () => {
@@ -63,6 +79,44 @@ describe('the Satori tab as the site', () => {
     page.show.mockClear();
     act(() => void window.dispatchEvent(new Event('resize')));
     expect(page.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends where the bar comes to rest, though the screen is still sliding in as it is put', () => {
+    slidingIn(10);
+    render(tab());
+    expect(page.show).toHaveBeenLastCalledWith({ top: 0, bottom: 70, dark: true });
+  });
+
+  it('puts it above a warning that comes to ride on the bar while the tab is open', () => {
+    let resized = () => undefined as void;
+    let watched: Element | null = null;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(told: () => void) {
+          resized = told;
+        }
+        observe(el: Element) {
+          watched = el;
+        }
+        disconnect() {
+          watched = null;
+        }
+      },
+    );
+    const { frame, nav } = slidingIn(0);
+    const content = frame.insertBefore(document.createElement('div'), nav);
+    const view = render(tab(), { container: content });
+    expect(watched).toBe(content);
+
+    const strip = frame.insertBefore(document.createElement('div'), nav);
+    strip.dataset.testid = 'live-history-warning';
+    strip.getBoundingClientRect = rect(window.innerHeight - 110, 40);
+    act(() => resized());
+    expect(page.show).toHaveBeenLastCalledWith({ top: 0, bottom: 110, dark: true });
+
+    view.unmount();
+    expect(watched).toBeNull();
   });
 
   it('says it is opening, and when it cannot, why and a way to try again', () => {

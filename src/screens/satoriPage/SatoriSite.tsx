@@ -3,7 +3,7 @@
 // bottom bar), what the app says while it opens or cannot, and Back. The site
 // draws everything else; its requests of the wallet are SatoriPageHost's.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { nativeSatoriPage } from '#platform-native';
 import { Button } from '../../components/Button';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
@@ -23,13 +23,18 @@ function place(): { top: number; bottom: number } {
   const top = probe.getBoundingClientRect().height || 0;
   probe.remove();
   const floor = document.querySelector('[data-testid="live-history-warning"]') ?? document.querySelector('.bottom-nav');
-  return { top, bottom: floor ? window.innerHeight - floor.getBoundingClientRect().top : 0 };
+  if (!floor) return { top, bottom: 0 };
+  // Measured within the screen it stands on, which fills the window and may still be sliding in
+  // (.screen-enter, after an unlock among others): where the bar is in it is where it comes to rest.
+  const slid = floor.closest('.app-frame')?.getBoundingClientRect().top ?? 0;
+  return { top, bottom: window.innerHeight - (floor.getBoundingClientRect().top - slid) };
 }
 
 export function SatoriSite({ page }: { page: NativeSatoriPage }) {
   const { openTab } = useNav();
   const theme = useSettingsStore((s) => s.settings.theme);
   const [load, setLoad] = useState<SatoriPageLoad>('loading');
+  const behind = useRef<HTMLDivElement>(null);
 
   useEffect(() => page.onLoad(setLoad), [page]);
 
@@ -38,7 +43,12 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
     const put = () => page.show({ ...place(), dark });
     put();
     window.addEventListener('resize', put);
+    // The warning above the bar (LiveNav) comes and goes while the tab is open, and the room the
+    // screen leaves the tab changes with it.
+    const room = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(put);
+    if (behind.current?.parentElement) room?.observe(behind.current.parentElement);
     return () => {
+      room?.disconnect();
       window.removeEventListener('resize', put);
       page.hide();
     };
@@ -57,7 +67,7 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
 
   // Behind the page's view, which covers this once it has something to show.
   return (
-    <div className="result-screen" data-testid="satori-site">
+    <div ref={behind} className="result-screen" data-testid="satori-site">
       {load === 'failed' ? (
         <>
           <div className="banner danger">Satori could not be reached. Check your connection.</div>
