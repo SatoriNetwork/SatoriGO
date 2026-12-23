@@ -244,9 +244,11 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     showing "n/a" rather than blanking the screen. Nothing there is cross-checked
     against the chain. That is the extension's tab. **In the Android app the tab
     is the website app.satorinet.io itself** (see PRIVACY.md), with two limits:
-    - A load of it downloads about 23 MB today (measured 2026-12-23), mostly the
-      relays' list of streams. It loads the first time the tab is opened after the
-      app starts, so on mobile data that is paid after every start.
+    - Its first load downloads about 24 MB, mostly the relays' list of streams. A
+      later one asks only for what was announced since: about 0.4 MB within 6 hours
+      of the last and about 2 MB after, plus the site's own files when it has
+      changed (measured 2026-12-23 in Chrome at a phone's width, not on a phone).
+      It loads the first time the tab is opened after the app starts.
     - Android never grants the site persisted storage, so it may clear what the
       site keeps when the phone runs short of space. Connecting again brings back
       the same alias and Nostr key, not the history and models it had.
