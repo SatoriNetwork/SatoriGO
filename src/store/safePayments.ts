@@ -185,12 +185,11 @@ export const isSafeOwner = (safe: SafeState | null, address: string | null): boo
 /** Everything about a Safe that a signer relies on, as one string. */
 function seenOf(safe: SafeState): string {
   return JSON.stringify([
-    safe.version,
     safe.singleton,
-    [...safe.owners].sort(),
+    safe.owners,
     safe.threshold,
     safe.nonce.toString(),
-    [...safe.modules].sort(),
+    safe.modules,
     safe.guard,
     safe.foreignHandler,
   ]);
@@ -275,8 +274,7 @@ function changeKept(evm: Evm, ref: SafeRef, change: (kept: KeptPayment[]) => Kep
 function withSignatures(kept: KeptPayment[], tx: SafeTx, hash: string, signatures: readonly string[]): KeptPayment[] {
   const at = kept.findIndex((p) => p.hash === hash);
   const before = at < 0 ? [] : kept[at].signatures;
-  const all = [...new Set([...before, ...signatures].map((s) => s.toLowerCase()))];
-  const row = { ...(at < 0 ? { tx, hash } : kept[at]), signatures: all };
+  const row = { ...(at < 0 ? { tx, hash } : kept[at]), signatures: [...before, ...signatures] };
   return at < 0 ? [...kept, row] : kept.map((p, i) => (i === at ? row : p));
 }
 
@@ -407,7 +405,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       await gather(evm, ref, read, mine);
       await holdings(ref, read, get().chain!, mine);
       // What was sent from here is followed, across a restart too, until the chain has said how it went.
-      for (const p of before) if (p.sending) follow(ref, p, p.sending, mine);
+      for (const p of before) if (p.sending) follow(evm, ref, p, p.sending, mine);
       return read;
     } catch {
       if (turn === mine) set({ problem: UNREAD });
@@ -416,13 +414,12 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
   }
 
   /** Look for how a sending ended until the chain says, and tell it in `sent`. */
-  function follow(ref: SafeRef, payment: { hash: string; tx: SafeTx }, sending: Sending, mine: number) {
+  function follow(evm: Evm, ref: SafeRef, payment: { hash: string; tx: SafeTx }, sending: Sending, mine: number) {
     const { hash, tx } = payment;
     const { txid, from, at } = sending;
     let { unsure } = sending;
-    if (following.has(txid) || !loaded) return;
+    if (following.has(txid)) return;
     following.add(txid);
-    const evm = loaded;
     const overdue = () => Date.now() - at >= FOLLOW_FOR_MS;
     const tell = (kind: SafeSentKind, late: boolean) => {
       const explorerUrl = evmExplorerTxUrl(get().chain!, txid);
@@ -581,8 +578,6 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
 
     close() {
       turn++;
-      listed = [];
-      following.clear();
       set(EMPTY);
     },
 
@@ -618,16 +613,16 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         if (!safe.version) return { ok: false, message: 'This app does not sign for this kind of shared wallet.' };
         if (!isSafeOwner(safe, draft.account)) return { ok: false, message: 'This account is not an owner.' };
         if (evm.describeSafeTx(safe.address, draft.tx).kind === 'unsupported') return { ok: false, message: 'This cannot be signed here.' };
-        if (draft.tx.nonce < safe.nonce) return { ok: false, message: CHANGED, changed: true };
         const signed = liveService().signTypedDataEvm(evm.safeTxTypedData(rpc.chain.chainId, safe.address, draft.tx));
         const by = evm.recoverSafeSigner(draft.hash, signed.signature);
         if (!by || !sameAddress(by, draft.account)) return { ok: false, message: CHANGED, changed: true };
         // Kept first: whatever the service does, this signature is not lost.
         const kept = await changeKept(evm, ref, (rows) => withSignatures(rows, draft.tx, draft.hash, [signed.signature]));
         const onService = get().payments.some((p) => p.hash === draft.hash && p.onService);
-        const signatures = onService ? [signed.signature] : kept.find((p) => p.hash === draft.hash)!.signatures;
-        // The one just made goes first: it is an owner's, which the service asks of whoever proposes.
-        const note = await post(evm, ref, draft.tx, [...new Set([signed.signature.toLowerCase(), ...signatures])], onService);
+        // Only owners' go to the service, each owner's once, the one just made first: whoever proposes must be one.
+        const known = [signed.signature, ...(onService ? [] : kept.find((p) => p.hash === draft.hash)!.signatures)];
+        const signatures = evm.verifiedSignatures(draft.hash, known, safe.owners).map((s) => s.signature);
+        const note = await post(evm, ref, draft.tx, signatures, onService);
         if (note === null) await relist(evm, ref, mine);
         await gather(evm, ref, safe, mine);
         return { ok: true, hash: draft.hash, note };
@@ -692,7 +687,6 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const drawn = await asDrawn(ref, quote, mine);
         if (!('safe' in drawn)) return drawn;
         const { evm, rpc, provider } = await engine(ref);
-        if (quote.plan.capRefusal) return { ok: false, message: quote.plan.capRefusal };
         const ready = await evm.prepareSafeExec(rpc, ref.address, quote.tx, payment.candidates, quote.account);
         if ('why' in ready) return { ok: false, message: whyNotSent(ready, quote.tx) };
         // The signatures that go may have changed (an owner signed meanwhile): the fee was quoted for these bytes.
@@ -716,14 +710,12 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         );
         const sending: Sending = { ...left, from: quote.account, at: Date.now() };
         // It has left. Nothing from here on may turn that into a failure.
-        if (turn === mine) {
-          set((s) => ({ payments: s.payments.map((p) => (p.hash === quote.hash ? { ...p, sentTxid: sending.txid } : p)) }));
-        }
+        set((s) => ({ payments: s.payments.map((p) => (p.hash === quote.hash ? { ...p, sentTxid: sending.txid } : p)) }));
         // Kept before it is followed, so that the end of the following is what is kept last.
         await changeKept(evm, ref, (rows) =>
           withSignatures(rows, quote.tx, quote.hash, []).map((p) => (p.hash === quote.hash ? { ...p, sending } : p)),
         ).catch(() => undefined);
-        if (turn === mine) follow(ref, quote, sending, mine);
+        if (turn === mine) follow(evm, ref, quote, sending, mine);
         followEvmBroadcast(ref.chainKey, sending.txid);
         return { ok: true, hash: quote.hash, note: null };
       } catch (err) {

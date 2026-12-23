@@ -1,7 +1,7 @@
 // One shared wallet's payments (store/safePayments.ts) over the real engine, with a stand-in for the node and for Safe's
 // service behind fetch. The keys are made for this test.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, family: 'evm', signedTyped: 0, signedTx: 0 }));
 
@@ -37,13 +37,14 @@ vi.mock('../services/chain/liveWallet', async () => {
   return { LiveWalletService, BroadcastGatedError };
 });
 
+import * as live from './liveStore';
 import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { nextSafeNonce, useSafePayments, type SafeDraft } from './safePayments';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, O1, O2, O3, K1, K2, K3, SAFE, STRANGER_KEY, USDC, PAYEE, type FakeSafe } from '../test/fakeSafe';
-import { safePayment, safeRejection, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
+import { SAFE_NEW, safePayment, safeRejection, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
 import { writeSafeShare } from '../services/chain/evm/safeShare';
 import { privateKeyToEvmKey } from '../services/chain/evm';
 
@@ -52,6 +53,9 @@ const ETH = 10n ** 18n;
 const ref = { chainKey: 'base', address: SAFE };
 const state = () => useSafePayments.getState();
 let fake: FakeSafe;
+/** The account's own following of a transaction it sent (liveStore.ts): held here, so that no request of its own is
+ *  taken for the shared wallet's. */
+let followed: MockInstance<typeof live.followEvmBroadcast>;
 
 // A store that goes round and round (a sending followed, ended, read and followed again) fails its test here, where
 // it would otherwise never end.
@@ -71,6 +75,7 @@ beforeEach(() => {
   fake = fakeSafe();
   vi.stubGlobal('fetch', fake.fetch);
   changes = 0;
+  followed = vi.spyOn(live, 'followEvmBroadcast').mockImplementation(() => {});
   resetEvmProvidersForTests();
   resetUnansweredEvmSendsForTests();
   signer.signedTyped = 0;
@@ -81,6 +86,7 @@ beforeEach(() => {
 afterEach(() => {
   state().close();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -93,7 +99,7 @@ const pay = (nonce = 0n, amount = ETH / 10n) => safePayment(PAYEE, amount, nonce
 
 /** Requests that `held` picks out wait until the returned function is called. */
 function hold(held: (url: string, init?: RequestInit) => boolean) {
-  const real = fake.fetch;
+  const real = fetch;
   let go = () => {};
   const gate = new Promise<void>((resolve) => (go = resolve));
   vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
@@ -107,13 +113,58 @@ const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** The node gives no answer to the requests whose body `lost` picks out, and answers the rest. */
 function deafTo(lost: (body: string) => boolean) {
-  const real = fake.fetch;
+  const real = fetch;
   vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
     if (!String(input).includes('api.safe.global') && lost(String(init?.body))) throw new TypeError('fetch failed');
     return real(input, init);
   }) as typeof fetch);
   resetEvmProvidersForTests();
 }
+
+/** Every request made from here on. */
+function watch() {
+  const real = fetch;
+  const made: Array<{ url: string; body: string }> = [];
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    made.push({ url: String(input), body: String(init?.body ?? '') });
+    return real(input, init);
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+  return made;
+}
+
+type NodeCall = { id: number; method: string; params?: unknown[] };
+
+/** The node answers the calls `pick` chooses with what it gives, an error in the node's words or a result, alone or
+ *  in a batch, and the rest as before. */
+function nodeSays(pick: (method: string, params: unknown[]) => { error: string } | { result: unknown } | undefined) {
+  const real = fetch;
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    const res = await real(input, init);
+    if (String(input).includes('api.safe.global')) return res;
+    const asked = JSON.parse(String(init?.body)) as NodeCall | NodeCall[];
+    const got = (await res.json()) as unknown;
+    const one = (call: NodeCall, answer: unknown) => {
+      const said = pick(call.method, call.params ?? []);
+      if (!said) return answer;
+      return { jsonrpc: '2.0', id: call.id, ...('error' in said ? { error: { code: 3, message: said.error } } : said) };
+    };
+    const body = Array.isArray(asked) ? asked.map((call, i) => one(call, (got as unknown[])[i])) : one(asked, got);
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+}
+
+/** What this phone keeps of the shared wallet, as it is stored. */
+const kept = () => getStorage().get<unknown[]>(`safePayments:base:${SAFE.toLowerCase()}`);
+
+/** The signatures the service was given, in the order it got them. */
+const postedSignatures = () =>
+  fake.posted.flatMap((p) => (JSON.parse(p.body.replace(/:(\d+)(?=[,}])/g, ':"$1"')) as { signatures: string[] }).signatures);
+
+const OTHER = '0x1111111111111111111111111111111111111111';
+const CHANGED = 'Something changed since this was drawn. Check it again.';
+const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
 
 describe('opening a shared wallet', () => {
   it('reads it from the chain and lists what waits, asking the service once', async () => {
@@ -278,11 +329,82 @@ describe('signing', () => {
     await state().open(ref);
     expect(nextSafeNonce(state().safe!, state().payments)).toBe(1n);
   });
+
+  it('neither signs nor sends for a kind of shared wallet it does not know', async () => {
+    fake.singleton = USDC;
+    fake.wait(pay(), [K2]);
+    await state().open(ref);
+    expect(state().safe).toMatchObject({ version: null });
+    expect(await state().sign(draft(pay()))).toEqual({ ok: false, message: 'This app does not sign for this kind of shared wallet.' });
+    expect(await state().quoteSend(state().payments[0].hash)).toEqual({ ok: false, message: 'This app does not send for this kind of shared wallet.' });
+    expect(signer.signedTyped).toBe(0);
+  });
+
+  it.each([
+    ['how many must sign', (): void => void (fake.threshold = 3)],
+    ['the number of its next payment', (): void => void (fake.nonce = 1n)],
+    ['its modules', (): void => void fake.modules.push(PAYEE)],
+    ['its guard', (): void => void (fake.guard = PAYEE)],
+    ['what answers its other calls', (): void => void (fake.handler = PAYEE)],
+    ['the code it runs', (): void => void (fake.singleton = SAFE_NEW.singletonL1)],
+  ] as const)('signs nothing when %s changed since it was drawn', async (_what, change) => {
+    await state().open(ref);
+    const drawn = draft(pay(5n));
+    change();
+    expect(await state().sign(drawn)).toMatchObject({ ok: false, changed: true });
+    expect(signer.signedTyped).toBe(0);
+  });
+
+  it('keeps and posts nothing when the signature that comes back is not the drawn account\'s', async () => {
+    await state().open(ref);
+    const drawn = draft(pay());
+    signer.key = K2;
+    expect(await state().sign(drawn)).toEqual({ ok: false, message: CHANGED, changed: true });
+    expect(await kept()).toBeUndefined();
+    expect(fake.posted).toEqual([]);
+    expect(state().payments).toEqual([]);
+  });
+
+  it('signs nothing once the shared wallet is closed', async () => {
+    await state().open(ref);
+    const drawn = draft(pay());
+    state().close();
+    expect(await state().sign(drawn)).toEqual({ ok: false, message: CHANGED });
+    expect(signer.signedTyped).toBe(0);
+  });
+
+  it('draws nothing to sign, and prices no sending, for an account that is not an Ethereum-type one', async () => {
+    fake.wait(pay(), [K2]);
+    await state().open(ref);
+    const drawn = draft(pay());
+    signer.family = 'evr';
+    expect(state().draft(pay())).toBeNull();
+    expect(await state().sign(drawn)).toEqual({ ok: false, message: NO_ACCOUNT });
+    expect(await state().quoteSend(state().payments[0].hash)).toEqual({ ok: false, message: NO_ACCOUNT });
+    expect(signer.signedTyped).toBe(0);
+  });
+
+  it('signs nothing when the shared wallet is no longer there', async () => {
+    await state().open(ref);
+    const drawn = draft(pay());
+    fake.code = '0x';
+    expect(await state().sign(drawn)).toEqual({ ok: false, message: 'There is no shared wallet at this address on this network.' });
+    expect(signer.signedTyped).toBe(0);
+  });
+
+  it('puts only owners\' signatures on the service\'s list, the one just made first', async () => {
+    fake.down = 500;
+    await state().open(ref);
+    const tx = pay();
+    const by = (key: Uint8Array) => signSafeTx(CHAIN, SAFE, tx, key);
+    await state().take(writeSafeShare('base', SAFE, tx, [by(STRANGER_KEY), by(K2)]));
+    fake.down = null;
+    expect(await state().sign(draft(tx))).toMatchObject({ ok: true, note: null });
+    expect(postedSignatures()).toEqual([by(K1), by(K2)]);
+  });
 });
 
 describe('leaving for another shared wallet while one is at work', () => {
-  const OTHER = '0x1111111111111111111111111111111111111111';
-
   it('puts nothing of the first on the second one\'s screen when Safe\'s service answers late', async () => {
     fake.down = 500;
     await state().open(ref);
@@ -359,8 +481,6 @@ describe('sending', () => {
     fake.nodeDown = false;
     await state().open(ref);
   }
-
-  const kept = () => getStorage().get<unknown[]>(`safePayments:base:${SAFE.toLowerCase()}`);
 
   it('says sent, never failed, when the node stops answering right after it left, and follows it', async () => {
     fake.diesOnceSent = true;
@@ -662,5 +782,174 @@ describe('sending', () => {
     await state().open(ref);
     expect(await state().sign(draft(pay()))).toMatchObject({ ok: true });
     expect(state().payments[0].signed).toEqual([O3]);
+  });
+
+  it('sends nothing when the signatures that would go changed since the fee was quoted', async () => {
+    const quote = await quoted();
+    fake.approved.push(O3);
+    expect(await state().send(quote)).toEqual({ ok: false, message: CHANGED, changed: true });
+    expect(signer.signedTx).toBe(0);
+  });
+
+  it('sends nothing but the payment that was priced', async () => {
+    fake.wait(pay(), [K2]);
+    fake.wait(pay(0n, ETH / 5n), [K2]);
+    await state().open(ref);
+    const [first, second] = state().payments;
+    const got = await state().quoteSend(first.hash);
+    if (!got.ok) throw new Error(got.message);
+    const other = { ...got.quote, tx: second.tx, hash: second.hash, meaning: second.meaning };
+    expect(await state().send(other)).toEqual({ ok: false, message: CHANGED, changed: true });
+    expect(signer.signedTx).toBe(0);
+  });
+
+  it('sends nothing when another account is open than the one priced, or the shared wallet changed since', async () => {
+    const quote = await quoted();
+    as(K2);
+    expect(await state().send(quote)).toEqual({ ok: false, message: CHANGED, changed: true });
+    as(K1);
+    fake.guard = PAYEE;
+    expect(await state().send(quote)).toEqual({ ok: false, message: CHANGED, changed: true });
+    expect(signer.signedTx).toBe(0);
+    expect(state().safe!.guard).toBe(PAYEE);
+  });
+
+  it('sends nothing once the shared wallet is closed', async () => {
+    const quote = await quoted();
+    state().close();
+    expect(await state().send(quote)).toEqual({ ok: false, message: CHANGED, changed: true });
+    expect(signer.signedTx).toBe(0);
+  });
+
+  it('signs nothing for a fee above the wallet\'s caps, whatever the quote says of itself', async () => {
+    const quote = await quoted();
+    const plan = { ...quote.plan, capRefusal: null, quote: { ...quote.plan.quote, maxTotal: 10n ** 30n } };
+    expect(await state().send({ ...quote, plan })).toMatchObject({ ok: false });
+    expect(signer.signedTx).toBe(0);
+  });
+
+  it('sends nothing when the shared wallet no longer holds enough, and says so', async () => {
+    const quote = await quoted();
+    fake.balance = 0n;
+    expect(await state().send(quote)).toEqual({ ok: false, message: 'The shared wallet does not hold enough for this payment.' });
+    expect(signer.signedTx).toBe(0);
+  });
+
+  it('marks nothing as sent when the node refuses it outright', async () => {
+    const quote = await quoted();
+    fake.refuse = 'insufficient funds for gas * price + value';
+    expect(await state().send(quote)).toMatchObject({ ok: false });
+    expect(state().payments[0].sentTxid).toBeUndefined();
+    expect(state().sent).toEqual([]);
+    expect(await kept()).toBeUndefined();
+  });
+
+  it('says sent, and follows it, though the phone could not keep that it was', async () => {
+    const quote = await quoted();
+    const set = getStorage().set.bind(getStorage());
+    vi.spyOn(getStorage(), 'set').mockImplementation(async (key: string, value: unknown) => {
+      if (key.startsWith('safePayments:')) throw new Error('no room');
+      return set(key, value);
+    });
+    expect(await state().send(quote)).toEqual({ ok: true, hash: quote.hash, note: null });
+    expect(fake.broadcast).toHaveLength(1);
+    expect(state().sent).toMatchObject([{ kind: 'pending' }]);
+    expect(state().payments[0].sentTxid).toBe(state().sent[0].txid);
+  });
+
+  it('has the account\'s own activity follow the transaction that carried it', async () => {
+    const quote = await quoted();
+    await state().send(quote);
+    expect(followed).toHaveBeenCalledWith('base', state().sent[0].txid);
+    expect(state().sent[0].explorerUrl).toContain(state().sent[0].txid);
+  });
+
+  it.each([
+    ['a number that is used', (): void => void (fake.nonce = 1n), 0n, 'Payment number 0 is already used, so this one can no longer happen.'],
+    ['a number that is not next', (): void => {}, 1n, 'The payment before number 1 has to be sent or rejected first.'],
+    ['more than the shared wallet holds', (): void => void (fake.balance = 0n), 0n, 'The shared wallet does not hold enough for this payment.'],
+  ] as const)('prices no sending of %s, and says why', async (_what, change, nonce, message) => {
+    fake.wait(pay(nonce), [K2]);
+    await state().open(ref);
+    change();
+    expect(await state().quoteSend(state().payments[0].hash)).toEqual({ ok: false, message });
+  });
+
+  it('prices no sending of a call it cannot show, nor of a payment that is not on the screen', async () => {
+    const settings: SafeTx = { ...pay(), to: SAFE, value: 0n, data: '0x694e80c30000000000000000000000000000000000000000000000000000000000000001' };
+    fake.wait(settings, [K2]);
+    await state().open(ref);
+    expect(await state().quoteSend(state().payments[0].hash)).toEqual({ ok: false, message: 'This cannot be sent from here.' });
+    expect(await state().quoteSend(safeTxHash(CHAIN, SAFE, pay()))).toEqual({ ok: false, message: CHANGED });
+  });
+
+  it.each([
+    ['execution reverted: GS026', 'The shared wallet would not accept this, so nothing was sent (GS026).'],
+    ['execution reverted', 'The shared wallet would not accept this, so nothing was sent.'],
+  ])('says the shared wallet\'s own word when it would not accept the sending (%s)', async (error, message) => {
+    const hash = await ready();
+    nodeSays((method, params) => (method === 'eth_call' && (params[0] as { gas?: string }).gas ? { error } : undefined));
+    expect(await state().quoteSend(hash)).toEqual({ ok: false, message });
+  });
+
+  it.each([
+    ['an owner who has signed', K1],
+    ['an account that is no owner', STRANGER_KEY],
+  ] as const)('sending is no signature of %s', async (_who, key) => {
+    fake.wait(pay(), [K1, K2]);
+    as(key);
+    await state().open(ref);
+    expect(await state().quoteSend(state().payments[0].hash)).toMatchObject({ ok: true, quote: { signsToo: false } });
+  });
+
+  it('tells nothing of a sending on the screen of another shared wallet, and follows it when its own is opened again', async () => {
+    const quote = await quoted();
+    fake.others[OTHER.toLowerCase()] = {};
+    const go = hold((_url, init) => String(init?.body).includes('eth_sendRawTransaction'));
+    const sending = state().send(quote);
+    await soon();
+    await state().open({ chainKey: 'base', address: OTHER });
+    go();
+    expect(await sending).toMatchObject({ ok: true });
+    expect(state().sent).toEqual([]);
+    await state().open(ref);
+    expect(state().payments[0].sentTxid).toBeTruthy();
+    expect(state().sent).toMatchObject([{ hash: quote.hash, kind: 'pending' }]);
+  });
+
+  it('tells nothing of how a sending ended on the screen of another shared wallet', async () => {
+    const quote = await quoted();
+    fake.others[OTHER.toLowerCase()] = {};
+    const go = hold((_url, init) => String(init?.body).includes('eth_getTransactionReceipt'));
+    await state().send(quote);
+    fake.mine('success');
+    await state().open({ chainKey: 'base', address: OTHER });
+    go();
+    await soon();
+    expect(state().ref!.address).toBe(OTHER);
+    expect(state().sent).toEqual([]);
+  });
+
+  it('asks the node nothing more about a sending once its shared wallet is closed', async () => {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await state().send(quote);
+    await vi.advanceTimersByTimeAsync(100);
+    state().close();
+    const made = watch();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(made).toEqual([]);
+  });
+
+  it('follows a sending once, however often the screen is read again', async () => {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await state().send(quote);
+    await state().refresh();
+    await state().refresh();
+    await vi.advanceTimersByTimeAsync(100);
+    const made = watch();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(made.filter((r) => r.body.includes('eth_getTransactionReceipt'))).toHaveLength(1);
   });
 });
