@@ -5371,9 +5371,10 @@ export class LiveWalletService implements WalletEngine {
     // Of the scanned account's own receive chain, for the progress report.
     let receiveHighest = -1;
     const none: ChainScan = { highestUsedIndex: -1, endedOnGapLimit: false };
-    // Only a chain with the wider scan keeps answers: one whose reward key moves
-    // scans at every unlock and asks all again.
-    const notes = net.legacyBip44 ? this.widerScanNotes(entry, opts?.byItself) : null;
+    // Only a wallet owed a scan keeps answers: one whose reward key moves scans at
+    // every unlock and asks all again.
+    const owes = !!net.legacyBip44 || entry.widerScanned === false;
+    const notes = owes ? this.widerScanNotes(entry, opts?.byItself) : null;
 
     // One BIP44 chain, walked from index 0 under the gap rule. `change` is the
     // chain: 0 = receive (external), 1 = change (internal).

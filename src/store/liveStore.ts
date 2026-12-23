@@ -244,13 +244,34 @@ function rewardKeysRotate(): boolean {
   }
 }
 
+/** May a refresh run an owed scan again? One that did not end whole (the result says so, and
+ *  needsWiderScan) runs at the next refresh that reads the balances. An open allows that once, and
+ *  so does each refresh that could not read them: the server is back at the next that can. Running
+ *  it uses that up, so an address the server never answers is not asked at every poll. Only ever
+ *  the open wallet's own scan, so a lock or another wallet leaves nothing to take back. */
+let owedScanMayRun = false;
+
 /** The scan an unlock runs by itself: every time where the reward key moves, and
  *  once on a wallet that is owed it and has not had it whole (needsWiderScan).
  *  Only that one-time scan looks for further accounts, and none removed below the
  *  highest comes back. */
 async function scanOnUnlock(scan: (opts: { accounts: boolean; byItself: true }) => Promise<unknown>): Promise<void> {
   const wider = await svc.needsWiderScan();
+  if (wider) owedScanMayRun = true;
   if (wider || rewardKeysRotate()) await scan({ accounts: wider, byItself: true });
+}
+
+/** Told by each refresh whether it read the balances (owedScanMayRun). */
+async function scanStillOwed(read: boolean, get: LiveGet): Promise<void> {
+  if (!read) owedScanMayRun = true;
+  // A scan of this open ended short. No result while one runs, nor after a lock or another wallet.
+  else if (owedScanMayRun && get().addressScan.result?.complete === false) {
+    owedScanMayRun = false;
+    const { address } = get();
+    if ((await svc.needsWiderScan()) && get().address === address) {
+      await get().scanForUsedAddresses({ accounts: true, byItself: true });
+    }
+  }
 }
 
 /** The chain id the UI should treat as active: the UTXO LiveNetworkId, or the
@@ -5464,6 +5485,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       });
       // Saved for the next cold open, exactly as on the EVM path above.
       if (assets.status === 'fulfilled') void saveBalanceCache(balanceCacheChain, address, nextAssets);
+      void scanStillOwed(assets.status === 'fulfilled', get);
     } catch {
       clearInitial();
       if (get().address !== address) return;

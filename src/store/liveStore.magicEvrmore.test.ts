@@ -13,9 +13,16 @@ const hoisted = vi.hoisted(() => ({
   raws: new Map<string, string>(),
   /** The server answers no history read. */
   down: { value: false },
-  /** How many times a server was asked anything, and how many of those were for history. */
+  /** The phone is offline: nothing is answered. */
+  offline: { value: false },
+  /** Script hashes whose history the server never answers. */
+  broken: new Set<string>(),
+  /** The script hash of each history read that reached the server. */
+  reads: [] as string[],
+  /** The next history read of `at` waits for `fail` to be called, and fails then. */
+  held: { at: '', fail: () => {} },
+  /** How many times a server was asked anything. */
   asked: { value: 0 },
-  histories: { value: 0 },
 }));
 
 vi.mock('../services/chain/electrumClient', async (original) => ({
@@ -26,12 +33,18 @@ vi.mock('../services/chain/electrumClient', async (original) => ({
     endpoint: () => 'wss://fake',
     close: () => {},
     request: async (method: string, params: unknown[] = []) => {
+      if (hoisted.offline.value) throw new Error('offline');
       hoisted.asked.value++;
       const [key, asset] = params as [string, string | true | undefined];
       const held = hoisted.coins.get(key) ?? [];
       if (method === 'blockchain.scripthash.get_history') {
-        hoisted.histories.value++;
-        if (hoisted.down.value) throw new Error('socket closed mid-request');
+        hoisted.reads.push(key);
+        if (key === hoisted.held.at) {
+          hoisted.held.at = '';
+          await new Promise<void>((resolve) => (hoisted.held.fail = resolve));
+          throw new Error('request timeout');
+        }
+        if (hoisted.down.value || hoisted.broken.has(key)) throw new Error('socket closed mid-request');
         return held.map((c) => ({ tx_hash: c.tx_hash, height: c.height }));
       }
       if (method === 'blockchain.scripthash.get_balance') {
@@ -59,7 +72,7 @@ vi.mock('../services/phoneLock', async (original) => ({
 
 import { liveService, useLiveStore } from './liveStore';
 import { evrmoreAddressOfWords, planMagicImport, runMagicImport } from '../services/magicImport';
-import { EVRMORE_MAINNET } from '../services/chain/chainParams';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../services/chain/chainParams';
 import { addressToScript, deriveAddress, mnemonicToSeed, scriptToElectrumScripthash } from '../services/chain/keys';
 import { parseTx } from '../services/chain/verifyUtxo';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../services/storage';
@@ -78,16 +91,21 @@ const state = () => useLiveStore.getState();
 const addressOf = async (words: string, change: 0 | 1, index: number) =>
   deriveAddress(await mnemonicToSeed(words), EVRMORE_MAINNET, 0, change, index).address;
 
+const scriptHashOf = (address: string) => scriptToElectrumScripthash(addressToScript(address));
+
 /** Plain coin where Magic leaves it: past the first receive address, or on change. */
 async function fund(words: string, change: 0 | 1, index: number, value: number, txid: string) {
-  const address = await addressOf(words, change, index);
+  return fundAt(await addressOf(words, change, index), value, txid);
+}
+
+function fundAt(address: string, value: number, txid: string) {
   const script = addressToScript(address);
   const coin = coherentUtxos(
     [{ tx_hash: txid.repeat(64), tx_pos: 0, height: 1, value }],
     hoisted.raws,
     bytesToHex(script),
   )[0];
-  const at = scriptToElectrumScripthash(script);
+  const at = scriptHashOf(address);
   hoisted.coins.set(at, [...(hoisted.coins.get(at) ?? []), coin]);
   return coin;
 }
@@ -98,9 +116,20 @@ const entries = async () =>
 const evrmoreEntry = async (words: string) =>
   (await entries()).find((w) => w.address === evrmoreAddressOfWords(words))!;
 
-const held = () => state().assets.find((a) => a.name === 'EVR')?.amountBase;
-const shows = (sats: number) =>
-  vi.waitFor(() => expect(held()).toBe(BigInt(sats)), { timeout: 30_000 });
+const shows = (sats: number, ticker = 'EVR') =>
+  vi.waitFor(() => expect(state().assets.find((a) => a.name === ticker)?.amountBase).toBe(BigInt(sats)), {
+    timeout: 30_000,
+  });
+/** What the poll does while the app stays open: no tap, no lock. */
+const poll = async () => {
+  await state().refresh({ silent: true });
+  await settled();
+};
+/** How often the server was asked for this address's history. */
+const readsOf = async (change: 0 | 1, index: number) => {
+  const at = scriptHashOf(await addressOf(WORDS, change, index));
+  return hoisted.reads.filter((r) => r === at).length;
+};
 const scanEnds = () => vi.waitFor(() => expect(state().addressScan.result).not.toBeNull(), { timeout: 30_000 });
 /** Time for what an open starts on its own, a scan included, to have run. */
 const settled = async () => {
@@ -133,12 +162,15 @@ beforeEach(async () => {
   hoisted.coins.clear();
   hoisted.raws.clear();
   hoisted.down.value = false;
+  hoisted.offline.value = false;
+  hoisted.broken.clear();
+  hoisted.held.at = '';
   vi.stubGlobal('fetch', async () => {
     throw new Error('offline');
   });
   await state().resetLiveWallet();
   hoisted.asked.value = 0;
-  hoisted.histories.value = 0;
+  hoisted.reads.length = 0;
 });
 
 describe('the Evrmore wallet of words moved from Magic', () => {
@@ -221,6 +253,103 @@ describe('the Evrmore wallet of words moved from Magic', () => {
   }, 180_000);
 });
 
+describe('an owed scan that did not end whole, the app left open', () => {
+  it('runs again once the phone is back online, on Evrmore', async () => {
+    await fund(WORDS, 0, 1, 7 * EVR, 'e');
+    await fund(WORDS, 1, 0, EVR, 'f');
+    hoisted.offline.value = true;
+    await move(WORDS);
+    await setPassword();
+    await scanEnds();
+    await settled();
+
+    hoisted.offline.value = false;
+    await poll();
+
+    await shows(8 * EVR);
+    expect((await evrmoreEntry(WORDS)).widerScanned).toBe(true);
+  }, 180_000);
+
+  it('runs again once the phone is back online, on Ravencoin', async () => {
+    const seed = await mnemonicToSeed(WORDS);
+    fundAt(deriveAddress(seed, RAVENCOIN_MAINNET, 0, 0, 1, true).address, 3 * EVR, 'a');
+    fundAt(deriveAddress(seed, RAVENCOIN_MAINNET, 0, 1, 0, true).address, 2 * EVR, 'b');
+    await move(WORDS);
+    await setPassword();
+    await scanEnds();
+    await settled();
+    hoisted.offline.value = true;
+    await state().switchChain('ravencoin-mainnet');
+    await scanEnds();
+    await settled();
+
+    hoisted.offline.value = false;
+    await poll();
+
+    await shows(5 * EVR, 'RVN');
+  }, 180_000);
+
+  it('asks an address the server never answers once more, not at every refresh', async () => {
+    await fund(WORDS, 0, 1, 7 * EVR, 'e');
+    await fund(WORDS, 1, 0, EVR, 'f');
+    hoisted.broken.add(scriptHashOf(await addressOf(WORDS, 0, 10)));
+    await move(WORDS);
+    await setPassword();
+    await scanEnds();
+    await settled();
+    for (let i = 0; i < 3; i++) await poll();
+
+    // The open's scan and one more, which asked only for what was missing.
+    expect(await readsOf(0, 10)).toBe(2);
+    expect(await readsOf(0, 11)).toBe(1);
+    await shows(8 * EVR);
+
+    // The connection drops and comes back: once more, and no further.
+    hoisted.offline.value = true;
+    await poll();
+    hoisted.offline.value = false;
+    for (let i = 0; i < 3; i++) await poll();
+    expect(await readsOf(0, 10)).toBe(3);
+    expect(await readsOf(0, 11)).toBe(1);
+  }, 180_000);
+
+  it('still runs again when the refresh came while the first scan was running', async () => {
+    hoisted.held.at = scriptHashOf(await addressOf(WORDS, 0, 10));
+    await move(WORDS);
+    await setPassword();
+    await vi.waitFor(async () => expect(await readsOf(0, 10)).toBe(1), { timeout: 30_000 });
+    await state().refresh({ silent: true });
+    expect(state().addressScan.scanning).toBe(true);
+    hoisted.held.fail();
+    await scanEnds();
+    await settled();
+
+    await poll();
+
+    expect(await readsOf(0, 10)).toBe(2);
+    expect((await evrmoreEntry(WORDS)).widerScanned).toBe(true);
+  }, 180_000);
+
+  it('does not start on a wallet locked while it was asked what it owes', async () => {
+    hoisted.offline.value = true;
+    await move(WORDS);
+    await setPassword();
+    await scanEnds();
+    await settled();
+    hoisted.offline.value = false;
+    const owes = vi.spyOn(liveService(), 'needsWiderScan').mockImplementationOnce(async () => {
+      state().lock();
+      return true;
+    });
+
+    await poll();
+
+    expect(state().phase).toBe('app-locked');
+    expect(state().addressScan).toMatchObject({ scanning: false, error: null });
+    owes.mockRestore();
+  }, 180_000);
+});
+
 describe('a wallet the person makes or imports in the app', () => {
   it.each([
     ['created', () => state().createWallet('', 'Made here', 'mainnet')],
@@ -230,12 +359,33 @@ describe('a wallet the person makes or imports in the app', () => {
     state().clearPendingMnemonic();
     // The import's own scan, asked for by the person's act, ends first.
     await settled();
-    hoisted.histories.value = 0;
     state().lock();
     expect(await state().unlock('')).toBe(true);
     await settled();
 
     expect(state().addressScan).toMatchObject({ scanning: false, result: null });
     expect(await liveService().needsWiderScan()).toBe(false);
+
+    // Nor does a refresh that fails and comes back.
+    hoisted.offline.value = true;
+    await poll();
+    hoisted.offline.value = false;
+    await poll();
+    expect(state().addressScan).toMatchObject({ scanning: false, result: null });
+  }, 180_000);
+
+  it('owes nothing when its own import scan was cut short: a refresh that fails and comes back runs none', async () => {
+    hoisted.broken.add(scriptHashOf(await addressOf(WORDS, 0, 10)));
+    await state().importWallet(WORDS, '', 'Typed in', 'mainnet');
+    await scanEnds();
+    await settled();
+    expect(state().addressScan.result?.complete).toBe(false);
+
+    hoisted.offline.value = true;
+    await poll();
+    hoisted.offline.value = false;
+    await poll();
+
+    expect(await readsOf(0, 10)).toBe(1);
   }, 180_000);
 });
