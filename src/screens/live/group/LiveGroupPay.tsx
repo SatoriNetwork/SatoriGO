@@ -7,12 +7,12 @@ import { Button } from '../../../components/Button';
 import { TextField } from '../../../components/TextField';
 import { formatAmount } from '../../../services/chain/amounts';
 import { useGroupPayments, type GroupDraft } from '../../../store/groupPayments';
-import { AmountFields, Header, Review, Warning, type ReviewRow } from '../channelParts';
+import { AmountFields, Header, Warning, type ReviewRow } from '../channelParts';
 import { payAmount } from '../channelWords';
 import { LiveNav } from '../LiveNav';
 import { ScanQrField } from '../ScanQrField';
-import { LiveGroupSigned } from './LiveGroupSigned';
-import { amountWords, reviewRows, SIGN_FINAL, SIGNING, tickWords } from './paymentWords';
+import { LiveGroupDraftReview } from './LiveGroupDraftReview';
+import { amountWords, reviewRows } from './paymentWords';
 
 const TITLE = 'New payment';
 const NO_FEE = 'A payment needs a little EVR in the shared wallet for the network fee. Send some to it first.';
@@ -33,7 +33,6 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
   const [building, setBuilding] = useState(false);
   const [formError, setFormError] = useState('');
   const [draft, setDraft] = useState<GroupDraft | null>(null);
-  const [signed, setSigned] = useState<{ id: string; note: string | null } | null>(null);
 
   const assets = Object.keys(holds?.assets ?? {})
     .filter((name) => holds!.assets[name] > 0n)
@@ -63,31 +62,18 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
     }
   };
 
-  if (signed && draft) {
-    return <LiveGroupSigned title={TITLE} draft={draft} id={signed.id} note={signed.note} onDone={onBack} />;
-  }
-
   if (draft) {
     return (
-      <Review
-        warning={null}
+      <LiveGroupDraftReview
+        title={TITLE}
+        draft={draft}
         rows={draftRows(draft)}
-        {...tickWords(draft.review, SIGN_FINAL)}
-        action="Sign"
-        working={SIGNING}
         onBack={() => setDraft(null)}
-        act={async () => {
-          const done = await useGroupPayments.getState().sign(draft);
-          if (done.ok) {
-            setSigned({ id: done.id, note: done.note });
-            return null;
-          }
-          if (!done.changed) return done.message;
-          // What was reviewed is no longer so: it is drawn again from the form.
+        onChanged={(message) => {
           setDraft(null);
-          setFormError(done.message);
-          return null;
+          setFormError(message);
         }}
+        onDone={onBack}
       />
     );
   }

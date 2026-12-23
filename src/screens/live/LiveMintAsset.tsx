@@ -1,11 +1,13 @@
 // The tool "Create an asset": its menu, with the way to a new asset and to the
 // page of each one the wallet may change. Each form is a component of its own, so
-// that one which was left is gone, with whatever answers it late.
+// that one which was left is gone, with whatever answers it late. A shared wallet
+// uses the same menu and forms, opened on its page (group/LiveGroupPayments.tsx).
 
 import { useState } from 'react';
 import { ChevronRight, Plus } from 'lucide-react';
 import { TokenIcon } from '../../components/BrandLogo';
 import { displaySymbol } from '../../services/displaySymbol';
+import { useGroupPayments } from '../../store/groupPayments';
 import { useLiveStore } from '../../store/liveStore';
 import { LiveNav } from './LiveNav';
 import type { ChainToolProps } from './chainTools';
@@ -14,19 +16,25 @@ import { LiveOwnedAsset } from './LiveOwnedAsset';
 import { mintChain } from './mintAsset';
 import { Header } from './mintParts';
 
-export function LiveMintAsset({ onBack }: ChainToolProps) {
+export function LiveMintAsset({ onBack, forGroup }: ChainToolProps & {
+  /** A shared wallet makes it, the one whose payments are open (store/groupPayments.ts), not the wallet itself. */
+  forGroup?: boolean;
+}) {
   const [making, setMaking] = useState(false);
   // The asset whose page is open, and the wallet and network it was opened on: on another it is not shown.
   const [opened, setOpened] = useState<{ name: string; on: string } | null>(null);
   const walletId = useLiveStore((s) => s.activeWalletId);
-  const assets = useLiveStore((s) => s.assets);
+  const own = useLiveStore((s) => s.assets);
+  const holds = useGroupPayments((s) => s.holds);
+  // A shared wallet's are what IT holds, never the wallet's own.
+  const assets = forGroup ? Object.entries(holds?.assets ?? {}).map(([name, amountBase]) => ({ name, amountBase })) : own;
   const here = `${walletId} ${mintChain()}`;
 
-  if (making) return <LiveNewAsset onBack={() => setMaking(false)} onDone={onBack} />;
+  if (making) return <LiveNewAsset forGroup={forGroup} onBack={() => setMaking(false)} onDone={onBack} />;
   // The open page does not hang on what is held: a read that came without the token would take with it what the
   // page is telling of a send.
   if (opened?.on === here) {
-    return <LiveOwnedAsset name={opened.name} onBack={() => setOpened(null)} onDone={onBack} />;
+    return <LiveOwnedAsset name={opened.name} forGroup={forGroup} onBack={() => setOpened(null)} onDone={onBack} />;
   }
   if (mintChain() === null) return <MintUnavailable onBack={onBack} />;
 

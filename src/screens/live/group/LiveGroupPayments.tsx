@@ -1,15 +1,16 @@
-// A shared wallet's payments, on its page: the way to a new one (LiveGroupPay.tsx), those that wait, those not known
-// yet, and what was sent or can no longer happen, each opened by a tap (LiveGroupPayment.tsx). store/groupPayments.ts
-// does all of it; this draws it. Every amount and every count of signatures here is the store's, the engine's own
-// reading of a payment's bytes.
+// A shared wallet's payments, on its page: the way to a new one (LiveGroupPay.tsx) and to the tool that makes an asset
+// (LiveMintAsset.tsx), those that wait, those not known yet, and what was sent or can no longer happen, each opened by
+// a tap (LiveGroupPayment.tsx). store/groupPayments.ts does all of it; this draws it. Every amount and every count of
+// signatures here is the store's, the engine's own reading of a payment's bytes.
 
 import { useLayoutEffect, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Coins, RefreshCw } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
 import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment, type GroupRef } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
+import { LiveMintAsset } from '../LiveMintAsset';
 import { Banner } from '../safe/parts';
 import { shortAccountAddress } from '../walletGroups';
 import { LiveGroupPay } from './LiveGroupPay';
@@ -34,10 +35,11 @@ export function LiveGroupPayments({ group, neverPayInto }: GroupRef) {
 function Payments({ group, neverPayInto }: GroupRef) {
   const { loading, problem, holds, payments, relay, relayLeftOut, magicUnread, magicFailed, refresh } = useGroupPayments();
   const [showDone, setShowDone] = useState(false);
-  // What is open over the page, a payment or a new one, and where the page's own frame hangs.
-  const [over, setOver] = useState<{ at: Element; id: string | null } | null>(null);
-  const openOver = (id: string | null) => (e: MouseEvent<HTMLElement>) =>
-    setOver({ at: e.currentTarget.closest('.app-frame')?.parentElement ?? document.body, id });
+  // What is open over the page (a payment, a new one, or the tool that makes an asset), and where the page's own frame
+  // hangs.
+  const [over, setOver] = useState<{ at: Element; id: string | null; mint?: boolean } | null>(null);
+  const openOver = (id: string | null, mint?: boolean) => (e: MouseEvent<HTMLElement>) =>
+    setOver({ at: e.currentTarget.closest('.app-frame')?.parentElement ?? document.body, id, mint });
 
   // Before paint, so that no row of an earlier one is ever seen.
   useLayoutEffect(() => {
@@ -98,14 +100,31 @@ function Payments({ group, neverPayInto }: GroupRef) {
       )}
 
       {holdsSomething && (
-        <Button
-          block
-          onClick={openOver(null)}
-          data-testid="live-grouppay-new"
-          style={{ marginBottom: 10 }}
-        >
-          Pay from this shared wallet
-        </Button>
+        <>
+          <Button
+            block
+            onClick={openOver(null)}
+            data-testid="live-grouppay-new"
+            style={{ marginBottom: 10 }}
+          >
+            Pay from this shared wallet
+          </Button>
+          <button
+            type="button"
+            className="list-row"
+            onClick={openOver(null, true)}
+            data-testid="live-grouppay-mint"
+            style={{ textAlign: 'left', marginBottom: 10 }}
+          >
+            <span className="row-icon">
+              <Coins size={17} />
+            </span>
+            <span className="row-main">
+              <span className="row-title">Create an asset</span>
+            </span>
+            <ChevronRight size={16} className="text-faint" />
+          </button>
+        </>
       )}
 
       {waiting.length > 0 && (
@@ -150,8 +169,19 @@ function Payments({ group, neverPayInto }: GroupRef) {
       {over &&
         // A whole screen over the page. Modal, so that the phone's Back presses its arrow and not the page's.
         createPortal(
-          <div role="dialog" aria-modal="true" aria-label={over.id ? 'Payment' : 'New payment'} style={{ position: 'absolute', inset: 0 }}>
-            {over.id ? <LiveGroupPayment key={over.id} id={over.id} onBack={() => setOver(null)} /> : <LiveGroupPay onBack={() => setOver(null)} />}
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={over.mint ? 'Create an asset' : over.id ? 'Payment' : 'New payment'}
+            style={{ position: 'absolute', inset: 0 }}
+          >
+            {over.mint ? (
+              <LiveMintAsset forGroup onBack={() => setOver(null)} />
+            ) : over.id ? (
+              <LiveGroupPayment key={over.id} id={over.id} onBack={() => setOver(null)} />
+            ) : (
+              <LiveGroupPay onBack={() => setOver(null)} />
+            )}
           </div>,
           over.at,
         )}

@@ -36,8 +36,10 @@ function Row({ icon: Icon, title, lead, burnSats, testId, onClick }: {
   );
 }
 
-export function LiveOwnedAsset({ name, onBack, onDone }: {
+export function LiveOwnedAsset({ name, forGroup, onBack, onDone }: {
   name: string;
+  /** A shared wallet holds its token (LiveMintAsset). */
+  forGroup?: boolean;
   onBack(): void;
   /** Leave the tool, after a change was sent. */
   onDone(): void;
@@ -72,8 +74,10 @@ export function LiveOwnedAsset({ name, onBack, onDone }: {
       setDoing(null);
       setAsks(asks + 1);
     };
-    if (doing === 'change') return <LiveChangeAsset name={name} now={settled} onBack={back} onDone={onDone} />;
-    return <LiveNewAsset under={{ name, mark: doing }} onBack={back} onDone={onDone} />;
+    if (doing === 'change') {
+      return <LiveChangeAsset name={name} now={settled} forGroup={forGroup} onBack={back} onDone={onDone} />;
+    }
+    return <LiveNewAsset under={{ name, mark: doing }} forGroup={forGroup} onBack={back} onDone={onDone} />;
   }
 
   return (

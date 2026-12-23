@@ -11,6 +11,7 @@ import { formatAmount, readAmount, type ReadAmount } from '../../services/chain/
 import { amountProblem, ASSET_SATS, assetNameProblem, EVRMORE_ISSUE, type IssueKind } from '../../services/chain/assetIssue';
 import type { IssueRequest } from '../../services/chain/assetIssuePlan';
 import { normalizeAssetName } from '../../services/chain/assetName';
+import { useAssetDraft } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
 import { buildForReview, mintChain, type IssueOutcome, type Reviewed } from './mintAsset';
 import {
@@ -57,9 +58,11 @@ export function MintUnavailable({ onBack }: { onBack(): void }) {
   );
 }
 
-export function LiveNewAsset({ under, onBack, onDone }: {
+export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
   /** The asset this one is made under, and by which mark. None for a name of its own. */
   under?: { name: string; mark: '/' | '#' };
+  /** A shared wallet makes it (LiveMintAsset). */
+  forGroup?: boolean;
   /** Back to where the form was opened from. */
   onBack(): void;
   /** Leave the tool. */
@@ -86,6 +89,7 @@ export function LiveNewAsset({ under, onBack, onDone }: {
 
   const [reviewed, setReviewed] = useState<Reviewed | null>(null);
   const [outcome, setOutcome] = useState<IssueOutcome | null>(null);
+  const shared = useAssetDraft('Create an asset', onDone, setFormError);
 
   // What is before a mark comes from the asset's own page, with its own price said, never from the typing.
   const nameProblem =
@@ -135,7 +139,8 @@ export function LiveNewAsset({ under, onBack, onDone }: {
     setBuilding(true);
     const request: IssueRequest = { type: 'new', name, amountSats: amount.sats, units, reissuable, ipfsText };
     try {
-      setReviewed(await buildForReview(request));
+      if (forGroup) await shared.ask(request);
+      else setReviewed(await buildForReview(request));
     } catch (err) {
       setFormError(buildProblem(err));
     } finally {
@@ -181,6 +186,7 @@ export function LiveNewAsset({ under, onBack, onDone }: {
   }
 
   if (mintChain() === null) return <MintUnavailable onBack={onDone} />;
+  if (shared.screen) return shared.screen;
 
   if (reviewed) {
     const { issue, burnSats, feeSats } = reviewed.plan;

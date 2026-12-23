@@ -7,6 +7,7 @@ import { TextField } from '../../components/TextField';
 import { formatAmount, readAmount } from '../../services/chain/amounts';
 import { EVRMORE_ISSUE, MAX_ASSET_SATS } from '../../services/chain/assetIssue';
 import { changesNothing, type AssetOnChain, type IssueRequest } from '../../services/chain/assetIssuePlan';
+import { useAssetDraft } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
 import { buildForReview, type IssueOutcome, type Reviewed } from './mintAsset';
 import {
@@ -45,10 +46,12 @@ function readMore(text: string, name: string, now: AssetOnChain, units: number):
   return { sats };
 }
 
-export function LiveChangeAsset({ name, now, onBack, onDone }: {
+export function LiveChangeAsset({ name, now, forGroup, onBack, onDone }: {
   name: string;
   /** What the chain said of it when its page was opened. */
   now: AssetOnChain;
+  /** A shared wallet changes it (LiveMintAsset). */
+  forGroup?: boolean;
   onBack(): void;
   onDone(): void;
 }) {
@@ -60,6 +63,7 @@ export function LiveChangeAsset({ name, now, onBack, onDone }: {
   const [formError, setFormError] = useState('');
   const [reviewed, setReviewed] = useState<Reviewed | null>(null);
   const [outcome, setOutcome] = useState<IssueOutcome | null>(null);
+  const shared = useAssetDraft(name, onDone, setFormError);
 
   const more = readMore(moreText, name, now, units);
   const request: IssueRequest | null =
@@ -79,7 +83,8 @@ export function LiveChangeAsset({ name, now, onBack, onDone }: {
     setFormError('');
     setBuilding(true);
     try {
-      setReviewed(await buildForReview(request));
+      if (forGroup) await shared.ask(request);
+      else setReviewed(await buildForReview(request));
     } catch (err) {
       setFormError(buildProblem(err, name));
     } finally {
@@ -91,6 +96,8 @@ export function LiveChangeAsset({ name, now, onBack, onDone }: {
     setReviewed(null);
     setOutcome(null);
   };
+
+  if (shared.screen) return shared.screen;
 
   const issue = reviewed?.plan.issue;
   if (reviewed && issue?.type === 'reissue') {
