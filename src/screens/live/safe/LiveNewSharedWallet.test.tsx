@@ -175,6 +175,44 @@ describe('who owns it and how many must sign', () => {
     expect(byId('live-newsafe-owner-address')).toHaveValue('');
   });
 
+  it('does not go on to Review while an address is left in the box, and asks no price', async () => {
+    const quote = vi.fn(realQuote);
+    useSafeList.setState({ quote });
+    open();
+    addOwner(O2);
+    type('live-newsafe-owner-address', O3);
+    tap('live-newsafe-review-button');
+    expect(screen.getByRole('alert')).toHaveTextContent('Add this address as an owner, or clear the box.');
+    gone('live-newsafe-review');
+    expect(quote).not.toHaveBeenCalled();
+    // Only spaces left is an empty box.
+    type('live-newsafe-owner-address', '   ');
+    await review();
+    expect(quote).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['my accounts', () => tap('live-newsafe-wallet-0')],
+    ['the address book', () => fireEvent.change(byId('live-newsafe-contacts'), { target: { value: O3 } })],
+    ['the camera', () => fireEvent.click(screen.getByRole('button', { name: 'Scan a QR code' }))],
+  ])('leaves what is typed in the box when an owner is added from %s', async (_what, add) => {
+    camera.read.mockResolvedValue(PAYEE);
+    open();
+    type('live-newsafe-owner-address', '0x1234');
+    add();
+    await waitFor(() => expect(all('live-newsafe-owner')).toHaveLength(2));
+    expect(byId('live-newsafe-owner-address')).toHaveValue('0x1234');
+  });
+
+  it('puts in the box a code the camera read and the form refused', async () => {
+    camera.read.mockResolvedValue('1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2');
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan a QR code' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/0x followed by 40/));
+    expect(byId('live-newsafe-owner-address')).toHaveValue('1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2');
+    expect(all('live-newsafe-owner')).toHaveLength(1);
+  });
+
   it.each([
     ['the text is changed', () => type('live-newsafe-owner-address', '0x1')],
     ['an account of mine is added by a tap', () => tap('live-newsafe-wallet-0')],

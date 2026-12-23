@@ -60,6 +60,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
     me && owners.length > 0 && !isOwner(account!) && `${me} is not one of the owners: you pay to make it, and will not be able to sign from this account.`,
   ].filter((a): a is string => !!a);
 
+  // True once it is an owner. The box is left as it is: only "Add owner" empties it, so a tap elsewhere loses nothing.
   const addOwner = (text: string) => {
     const address = text.trim();
     setError('');
@@ -68,12 +69,14 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
     if (isOwner(address)) return setTypedError('That address is already an owner.');
     if (!isAddress(address)) return setTypedError(ADDRESS_TYPO);
     setTypedError('');
-    setTyped('');
     setOwners([...owners, address]);
+    return true;
   };
 
   const review = async () => {
     setError('');
+    // An address left in the box would be an owner the person meant and the shared wallet does not have.
+    if (typed.trim()) return setTypedError('Add this address as an owner, or clear the box.');
     setPricing(true);
     const got = await quote(owners, threshold);
     setPricing(false);
@@ -188,13 +191,25 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
         testId="live-newsafe-owner-address"
         autoComplete="off"
         error={typedError || undefined}
-        onScan={addOwner}
+        onScan={(scanned) => {
+          // One that is refused stands in the box, so the words under it speak of what is seen.
+          if (!addOwner(scanned)) setTyped(scanned);
+        }}
         onError={setTypedError}
         scanTestId="live-newsafe-scan"
       />
       <MyWalletsPicker wallets={mine} current="" onPick={addOwner} testIdPrefix="live-newsafe" noun="accounts" shortLen={6} caseInsensitive verb="Add" />
       <ContactsPicker contacts={contacts} onPick={addOwner} testIdPrefix="live-newsafe" shortLen={10} />
-      <Button block variant="secondary" icon={<Plus size={14} />} onClick={() => addOwner(typed)} data-testid="live-newsafe-owner-add" style={{ margin: '4px 0 6px' }}>
+      <Button
+        block
+        variant="secondary"
+        icon={<Plus size={14} />}
+        onClick={() => {
+          if (addOwner(typed)) setTyped('');
+        }}
+        data-testid="live-newsafe-owner-add"
+        style={{ margin: '4px 0 6px' }}
+      >
         Add owner
       </Button>
 
