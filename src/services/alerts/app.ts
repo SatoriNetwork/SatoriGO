@@ -3,7 +3,9 @@
 // screen loads that, and must not get the store.
 
 import { nativeAlerts } from '#platform-native';
+import type { NativeAlerts } from '../../platform/types';
 import { ElectrumWalletDataProvider } from '../chain/electrumProvider';
+import type { WatchedAddresses } from '../chain/watchedAddresses';
 import { loadEvmModules } from '../chain/engine';
 import { electrumServersStorageKey } from '../chain/network';
 import { getStorage } from '../storage';
@@ -14,9 +16,11 @@ import { keptKey as safePaymentsKey, sameAddress, type Kept as SafePaymentKept }
 import { channelsOf } from './channels';
 import { groupsOf } from './groups';
 import type { Shown } from './rule';
+import { liveServers } from './run';
 import { buildWatch, utxoAddresses, type SafeSource, type Watch, type WatchSources } from './watch';
 
 type State = ReturnType<typeof useLiveStore.getState>;
+type Wallet = State['wallets'][number];
 
 /** What of Home is in front: its tab, or null on any other screen. */
 export type InFront = 'assets' | 'network' | 'activity' | null;
@@ -56,6 +60,56 @@ async function safesOf(wallets: WatchSources['wallets'], chains: readonly string
   return safes;
 }
 
+/** Of each coin wallet, by wallet and chain: what the wallet service last gave of
+ *  its addresses this run of the app (watchedAddresses), and when it may be asked
+ *  again: never where that was the whole, else after `again` or once the app is at
+ *  another `screen`. */
+const walked = new Map<string, { found: WatchedAddresses | null; again: number; screen: string }>();
+/** How long a wallet not worked out whole is left while the app stays where it is. */
+const AGAIN_MS = 5 * 60_000;
+const coinKey = (w: Wallet) => `${w.id}:${w.network}`;
+/** What decides whether a wallet opens with nothing asked: locked or not, and which wallet is open. */
+const screenOf = (s: State) => `${s.phase}:${s.activeWalletId}`;
+
+let walking = false;
+
+/** Works out every address of the coin wallets that open with nothing asked, one
+ *  wallet at a time and only while the switch is on, and has the watch written
+ *  again with what each brings. */
+async function walkWallets(alerts: NativeAlerts): Promise<void> {
+  if (walking) return;
+  walking = true;
+  try {
+    for (;;) {
+      const s = useLiveStore.getState();
+      const wallet = s.wallets.find((w) => {
+        if ((w.family ?? 'utxo') !== 'utxo' || w.kind !== 'seed') return false;
+        const had = walked.get(coinKey(w));
+        return !had || (had.again !== Infinity && (had.screen !== screenOf(s) || Date.now() >= had.again));
+      });
+      if (!wallet) return;
+      const { on, allowed } = await alerts.status();
+      if (!on || !allowed) return;
+      // The person's own servers, reached as the check reaches them.
+      const servers = await list(electrumServersStorageKey(wallet.network));
+      const got = await liveService()
+        .watchedAddresses(wallet.id, () => liveServers.electrum({ chain: wallet.network, servers }))
+        .catch(() => null);
+      walked.set(coinKey(wallet), {
+        // Less than the time before drops nothing: the watch keeps what it was last written with.
+        found: got ?? walked.get(coinKey(wallet))?.found ?? null,
+        again: got?.complete ? Infinity : Date.now() + AGAIN_MS,
+        screen: screenOf(s),
+      });
+      if (got) void writeWatch();
+    }
+  } catch {
+    // The shell or the storage gave no answer: the next write starts it again.
+  } finally {
+    walking = false;
+  }
+}
+
 async function sources(s: State, kept: string | null): Promise<WatchSources> {
   // The list the app itself shows: the sealed record of the wallets is not opened.
   const wallets = s.wallets;
@@ -75,6 +129,16 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
     const provider = liveService().getProvider();
     const rewardScripthashes = provider instanceof ElectrumWalletDataProvider ? addresses.flatMap((a) => provider.extraScripthashes(a)) : [];
     src.opened = { [open.id]: { addresses, rewardScripthashes } };
+  }
+  // And every address worked out so far, of the open wallet and the others.
+  for (const w of wallets) {
+    const more = walked.get(coinKey(w))?.found;
+    if (!more) continue;
+    const listed = src.opened?.[w.id];
+    (src.opened ??= {})[w.id] = {
+      addresses: [...(listed?.addresses ?? []), ...more.addresses],
+      rewardScripthashes: [...(listed?.rewardScripthashes ?? []), ...more.rewardScripthashes],
+    };
   }
 
   // The rest as it is stored, each list under its own wallet or chain.
@@ -117,6 +181,8 @@ async function write(): Promise<void> {
     const watch = buildWatch(await sources(s, kept));
     const json = JSON.stringify(watch);
     if (json !== kept) await alerts.watch(json, watch.accounts.map((a) => a.key));
+    // Not waited for: this write holds what is known, and the rest is written as it is worked out.
+    void walkWallets(alerts);
   } catch {
     // The shell or the storage gave no answer: the next change writes it.
   }

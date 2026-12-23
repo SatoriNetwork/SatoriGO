@@ -354,14 +354,35 @@ about a shared wallet no more than once every 3 hours.
 
 **What it asks about.** The public addresses of all your wallets in the app, not
 only the one you have open. For Evrmore, Bitcoin and the other networks of their
-kind: each wallet's first address, and the others it listed while it was open. For
-an EVM wallet: your address on every EVM network you have not hidden. For Zcash:
-the wallet's transparent addresses. For NEB and Bittensor: the wallet's address.
+kind: each wallet's first address, and the others it listed while it was open.
+For some wallets made from a recovery phrase (the next paragraph says which),
+also every address up to the last one used and the 20 after it, change addresses
+included where used. For an EVM wallet: your address on every EVM network you
+have not hidden. For Zcash: the wallet's transparent addresses. For NEB and
+Bittensor: the wallet's address.
 For shared wallets on EVM networks: those you added that one of your wallets
 owns. For shared wallets on Evrmore: those you keep and have not hidden, that one
 of your wallets is in; one that somebody else added you to counts once you keep it.
 For payment channels: those you have not hidden that pay one of your wallets.
 Monero is not watched.
+
+**Working out those addresses.** The app does this while it is open and the
+switch is on, once for each wallet each time it is started. It does it only for a
+wallet made from a recovery phrase that it can open without asking you anything:
+
+- The wallet you have open, and the other accounts of its phrase on that network.
+- A wallet under your app password, while the app is unlocked.
+- A wallet with no password, if you have an app password: while the app is
+  unlocked.
+- A wallet with no password, if you have no app password: after your phone's lock
+  has let you open one, until the app locks.
+
+A wallet with its own password gets this only while you have it open. The phrase
+stays on the phone: the public addresses are made from it first, and the servers
+are then asked only which of those addresses have ever been used, one wallet
+after another. Where a server does not answer, it is asked again later. With the
+switch off, or with notifications blocked, no wallet is opened and no server is
+asked for this.
 
 **Who is asked, and what they see.** The servers in sections 1, 2 and 4 above,
 your own where you added some in Settings, and for shared wallets on Evrmore and
@@ -369,8 +390,9 @@ payment channels the message relays of section 5 (next paragraph). The servers
 see those addresses, or identifiers derived from them, the transactions and
 tokens looked up, your IP address and the time. One look asks about all your
 wallets within a few minutes, from the same IP address, so a server can tell that
-they belong together. Looking sends no transaction and signs nothing, and uses no
-password, recovery phrase or private key.
+they belong together. Looking sends no transaction and signs nothing. The look
+itself, with the app closed, uses no password, recovery phrase or private key:
+only the list of public addresses the open app wrote for it.
 
 **Shared wallets on Evrmore, and payment channels.** The members of one, and the
 payer of the other, write in sealed notes on [message

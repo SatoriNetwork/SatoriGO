@@ -49,7 +49,7 @@ export type Report = (accountKey: string, alerts: Alert[], accountState: Kept) =
 
 /** The servers, as the open app reaches them. */
 export interface Servers {
-  electrum(account: WatchAccount): ElectrumClient;
+  electrum(account: Pick<WatchAccount, 'chain' | 'servers'>): ElectrumClient;
   zcash(): ZcashRpc;
   neb(): NebRpc;
   tao(): TaoRpc;
