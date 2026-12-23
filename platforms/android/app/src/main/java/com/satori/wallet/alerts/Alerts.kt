@@ -119,11 +119,13 @@ class Alerts(
 
     /**
      * One account read: its notices are posted, then its state is kept. Throws with the state
-     * as it was where a notice cannot be posted, so that it is told on a later run.
+     * as it was where a notice cannot be posted, so that it is told on a later run, and for an
+     * account no longer watched (its wallet removed while the run was out): that one is told nothing.
      */
     @Synchronized
     fun report(key: String, alerts: String, state: String) {
         check(on) { "off" }
+        check(key in accounts().orEmpty()) { "not watched" }
         check(notices.allowed()) { "notices are off" }
         val list = JSONArray(alerts)
         for (i in 0 until list.length()) notices.post(alert(list.getJSONObject(i)))

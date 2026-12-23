@@ -165,6 +165,15 @@ class AlertsTest {
     }
 
     @Test
+    fun aWalletRemovedWhileARunIsOutIsNeitherToldNorKept() {
+        on("w1:evrmore", "w2:evrmore")
+        alerts.watch(watch, listOf("w2:evrmore"))
+        assertThrows(Exception::class.java) { alerts.report("w1:evrmore", two(), "{}") }
+        assertTrue(notices.posted.isEmpty())
+        assertNull(state("w1:evrmore"))
+    }
+
+    @Test
     fun thePageIsGivenTheWatchListAndEachState() {
         on("w1:evrmore", "w\"2:base")
         alerts.report("w1:evrmore", "[]", """{"tip":7}""")
