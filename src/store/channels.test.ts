@@ -1,7 +1,7 @@
 // Payment channels as the wallet keeps and uses them (store/channels.ts), over the real wallet service
 // and the real engine, with a chain (test/fakeChannelWorld.ts) and relays (test/fakeRelays.ts) in memory.
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const world = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('./liveStore', () => ({ liveService: () => world.current }));
@@ -12,7 +12,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { EVRMORE_ISSUE, issueOutputs } from '../services/chain/assetIssue';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
-import { channelScript, timeoutOfDays } from '../services/chain/channel';
+import { channelScript, passesAfterAsset, timeoutOfDays } from '../services/chain/channel';
 import { EVRMORE_MAINNET } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToHash160, p2pkhScript, scriptToElectrumScripthash } from '../services/chain/keys';
@@ -76,7 +76,7 @@ let payer: LiveWalletService;
 let receiver: LiveWalletService;
 
 const keyOf = (who: LiveWalletService) => bytesToHex(who.deriveKey(0).publicKey);
-const lockOf = (who: LiveWalletService) => bytesToHex(p2pkhScript(addressToHash160(who.deriveKey(0).address).hash));
+const lockOf = (who: LiveWalletService, index = 0) => bytesToHex(p2pkhScript(addressToHash160(who.deriveKey(index).address).hash));
 const as = (who: LiveWalletService) => (world.current = who);
 /** The name `who`'s channels are kept under. */
 const nameOf = (who: LiveWalletService) => `channels:evrmore-mainnet:${keyOf(who)}`;
@@ -154,13 +154,17 @@ async function restarted(): Promise<typeof import('./channels')> {
 const wipe = async (who: LiveWalletService) => storage.remove(nameOf(who));
 const signedHere = async () => ((await kept(payer))[0].commitments as { partialTxHex: string }[]).map((c) => c.partialTxHex);
 
+async function walletOf(phrase: string): Promise<LiveWalletService> {
+  const client = { ...fakeChain().client, request: (method: string, params?: unknown[]) => chain.client.request(method, params) };
+  const svc = new LiveWalletService(client as ElectrumClient, { broadcastPollDelaysMs: [] });
+  await svc.import(phrase, 'pw');
+  return svc;
+}
+
 beforeAll(async () => {
   setStorageForTests(storage);
-  const client = { ...fakeChain().client, request: (method: string, params?: unknown[]) => chain.client.request(method, params) };
-  payer = new LiveWalletService(client as ElectrumClient, { broadcastPollDelaysMs: [] });
-  receiver = new LiveWalletService(client as ElectrumClient, { broadcastPollDelaysMs: [] });
-  await payer.import(PAYER_PHRASE, 'pw');
-  await receiver.import(RECEIVER_PHRASE, 'pw');
+  payer = await walletOf(PAYER_PHRASE);
+  receiver = await walletOf(RECEIVER_PHRASE);
 }, 60_000);
 
 beforeEach(async () => {
@@ -2296,6 +2300,47 @@ describe('a channel that holds an asset and no coin', () => {
     payer.allowBroadcast = true;
     expect(await takeBack(quoted.draft)).toMatchObject({ ok: true });
     expect(chain.unspent(lockOf(payer)).map((coin) => coin.scriptHex)).toContain(whole(payer, 4n * COIN));
+  });
+
+  describe('where the first address of who is paid is one the node passes no coin of after an asset', () => {
+    let usual: LiveWalletService;
+    beforeAll(async () => {
+      usual = receiver;
+      receiver = await walletOf('scheme spot photo card baby mountain device kick cradle pact join borrow');
+      await receiver.addReceiveAddress();
+      const passes = [0, 1].map((index) => passesAfterAsset(receiver.deriveKey(index).publicKey));
+      expect(passes).toEqual([false, true]);
+    }, 60_000);
+    afterAll(() => {
+      receiver = usual;
+    });
+    async function paidAsset() {
+      chain.divisions.WHOLE = 0;
+      chain.give(whole(payer, 10n * COIN), 0n);
+      const address = await opened(30, money(0n, { WHOLE: 6n * COIN }));
+      await paid(address, 0n, { WHOLE: 2n * COIN });
+      expect((await view(receiver, address)).canClaim).toBe(true);
+      return address;
+    }
+
+    it('the fee is paid from another, though the first holds more', async () => {
+      const address = await paidAsset();
+      chain.give(lockOf(receiver), 5n * COIN);
+      const { txid } = chain.give(lockOf(receiver, 1), COIN);
+      const draft = await claimDrawn(address);
+      expect(parseTx(draft.rawHex).inputs.slice(1).map((input) => input.txid)).toEqual([txid]);
+      receiver.allowBroadcast = true;
+      expect(await claim(draft)).toMatchObject({ ok: true });
+    });
+
+    it('and with nothing at another, no claim is drawn, and what to do is said', async () => {
+      const address = await paidAsset();
+      chain.give(lockOf(receiver), 5n * COIN);
+      expect(await quoteClaim(address)).toEqual({
+        ok: false,
+        message: 'The EVR of this wallet cannot pay for this claim from the address it is on. Send a little EVR to another address of this wallet, then claim again.',
+      });
+    });
   });
 });
 

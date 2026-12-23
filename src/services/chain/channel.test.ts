@@ -8,6 +8,8 @@ import {
   buildClaim,
   buildFunding,
   buildReclaim,
+  passesAfterAsset,
+  sigChecks,
   channelScript,
   claimDeadline,
   keepCommitments,
@@ -41,9 +43,13 @@ import { serializeSignedTx, unsignedTx, type SignableUtxo, type Tx, type TxOut }
 import magic from './testdata/channel.magic.json';
 
 const COIN = 100_000_000n;
-const newKey = () => {
-  const key = secp256k1.utils.randomPrivateKey();
-  return { key, pub: secp256k1.getPublicKey(key, true) };
+/** One whose coins the node passes on after an asset of the channel, or one whose it does not. */
+const newKey = (passes = true) => {
+  for (;;) {
+    const key = secp256k1.utils.randomPrivateKey();
+    const pub = secp256k1.getPublicKey(key, true);
+    if (passesAfterAsset(pub) === passes) return { key, pub };
+  }
 };
 const sender = newKey();
 const receiver = newKey();
@@ -553,6 +559,37 @@ describe('the claim', () => {
     expect(claim.read.paid).toEqual(signed.paid);
   });
 
+  describe("the receiver's coin, which comes after an asset of the channel", () => {
+    const refused = newKey(false);
+    const coinsOf = (claim: { rawHex: string }) => txFromHex(claim.rawHex).inputs.slice(1).map((input) => input.txid);
+
+    it('is of a key the node passes on there, though another holds more', () => {
+      const [large, good] = [own(5n * COIN, refused), own(COIN)];
+      expect(coinsOf(claimOf(assetOnly, held, [large, good]))).toEqual([good.txid]);
+    });
+
+    it('is none when all there is lies under keys it does not: that is said, and not that there is too little', () => {
+      expect(() => claimOf(assetOnly, held, [own(5n * COIN, refused)])).toThrow('need-other-coin');
+      expect(() => claimOf(assetOnly, held, [own(5n * COIN, refused), own(1000n)])).toThrow('need-other-coin');
+      expect(() => claimOf(assetOnly, held, [own(1000n, refused)])).toThrow('need-coin');
+    });
+
+    it('is of any key when the payment spends no asset', () => {
+      const coins = [coin(COIN)];
+      const thin = handmade(coins, [to(mine, COIN - 1000n)]);
+      const [large, good] = [own(5n * COIN, refused), own(COIN)];
+      expect(coinsOf(claimOf(thin, coins, [large, good]))).toEqual([large.txid]);
+    });
+
+    it.each([
+      ['02c569af1c776bc6db668d850645b65fd12b425fa33e8a659b065d92fc5af1f0be', 20, false],
+      ['03ec68c6add9138ebf0fef9153995380ab79e520f48cf47cc98f13825ef438db2b', 1, true],
+    ])('a node counts in the key %s %i signature checks', (key, count, passes) => {
+      expect(sigChecks(hexToBytes(key))).toBe(count);
+      expect(passesAfterAsset(hexToBytes(key))).toBe(passes);
+    });
+  });
+
   it('will not spend an asset of the receiver as a fee coin', () => {
     const asset = own(5n * COIN, receiver, buildTransferAssetScriptFromHash160(hash160(receiver.pub), 'MINE', COIN));
     expect(() => claimOf(assetOnly, held, [asset])).toThrow('bad-coin');
@@ -746,12 +783,14 @@ describe('taking the money back', () => {
     expect(scriptSig[1 + scriptSig[0]]).toBe(0);
   });
 
-  it('with a coin of the payer for the fee when the channel has none', () => {
+  it('with a coin of the payer, before the asset, for the fee when the channel has none', () => {
     const asset = [coins[1]];
     expect(() => buildReclaim(channel, { coins: asset, senderKey: sender.key })).toThrow('need-coin');
     const built = buildReclaim(channel, { coins: asset, senderKey: sender.key, own: [own(COIN, sender)] });
     const tx = txFromHex(built.rawHex);
-    expect(tx.inputs.map((i) => i.sequence)).toEqual([timeoutOfDays(90), 0xffffffff]);
+    expect(tx.inputs.map((i) => i.sequence)).toEqual([0xffffffff, timeoutOfDays(90)]);
+    const { scriptSig } = tx.inputs[1];
+    expect(verifyP2shSignature(tx, 1, channel.script, scriptSig.slice(1, 1 + scriptSig[0]), sender.pub)).toBe(true);
     expect(tx.outputs[1]).toEqual(to(theirs, COIN - built.fee));
   });
 

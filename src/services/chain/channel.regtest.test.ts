@@ -17,6 +17,7 @@ import {
   claimDeadline,
   keepCommitments,
   offered,
+  passesAfterAsset,
   readCommitment,
   signCommitment,
   timeoutOfDays,
@@ -38,9 +39,14 @@ const NET = process.env.CHANNEL_CHAIN === 'ravencoin' ? { ...RAVENCOIN_MAINNET, 
 const COIN = 100_000_000n;
 const money = (coin: bigint, assets: Record<string, bigint> = {}): Amounts => ({ coin, assets });
 
-function person() {
-  const key = secp256k1.utils.randomPrivateKey();
-  const pub = secp256k1.getPublicKey(key, true);
+/** One whose coins the node passes on after an asset of a channel, or one whose it does not. */
+function person(passes = true) {
+  let key: Uint8Array;
+  let pub: Uint8Array;
+  do {
+    key = secp256k1.utils.randomPrivateKey();
+    pub = secp256k1.getPublicKey(key, true);
+  } while (passesAfterAsset(pub) !== passes);
   const address = pubkeyToAddress(pub, NET);
   const utxos = (assetName?: string): SignableUtxo[] =>
     rows(address, assetName).map((r) => ({
@@ -71,9 +77,9 @@ function giveAsset(who: Person, units: number): string {
   return name;
 }
 
-function parties(timeout: number) {
-  const sender = person();
-  const receiver = person();
+function parties(timeout: number, passes = true) {
+  const sender = person(passes);
+  const receiver = person(passes);
   const steps: Record<string, bigint> = {};
   const channel: Channel = {
     script: channelScript({ senderPubkey: sender.pub, receiverPubkey: receiver.pub, timeout }),
@@ -105,13 +111,13 @@ function parties(timeout: number) {
   const sign = async (pay: Amounts, known: Commitment[] = []) =>
     signCommitment(channel, { coins: await coins(), known, pay, senderKey: sender.key });
   const incoming = async () => ({ coins: await coins(), address, receiverPubkey: receiver.pub });
-  async function claim(commitment: Commitment) {
+  async function claim(commitment: Commitment, beside: SignableUtxo[] = []) {
     const built = buildClaim(channel, {
       commitment,
       coins: await coins(),
       address,
       receiverKey: receiver.key,
-      own: receiver.utxos(),
+      own: [...receiver.utxos(), ...beside],
     });
     return { ...built, verdict: send(built.rawHex) };
   }
@@ -310,19 +316,23 @@ describe.skipIf(CLI.length === 0)('payment channel on a strict regtest', () => {
     expect(p.receiver.holds()).toBe(25n * COIN + 12n * COIN);
   });
 
-  it.skipIf(!holdsAssets(NET))("an asset alone: the receiver's coin pays the claim, the payer's the take-back", async () => {
-    const p = parties(5);
+  it.skipIf(!holdsAssets(NET))("an asset alone: the receiver's coin pays the claim, the payer's the take-back, whatever keys the node takes after an asset", async () => {
+    const p = parties(5, false);
     give(p.sender, 20);
     const name = giveAsset(p.sender, 500);
     expect(p.open(money(0n, { [name]: 100n * COIN }))).toBe('accepted');
     const first = await p.sign(money(0n, { [name]: 10n * COIN }));
     await expect(p.claim(first.commitment)).rejects.toThrow('need-coin');
-    give(p.receiver, 1);
+    give(p.receiver, 2);
+    await expect(p.claim(first.commitment)).rejects.toThrow('need-other-coin');
+    // At another address of theirs, whose key it takes there.
+    const other = person();
+    give(other, 1);
     const read = readCommitment(p.channel, { ...(await p.incoming()), commitment: first.commitment });
     expect(read.needsCoin).toBeGreaterThan(0n);
-    expect((await p.claim(first.commitment)).verdict).toBe('accepted');
+    expect((await p.claim(first.commitment, other.utxos())).verdict).toBe('accepted');
     expect(p.receiver.holds(name)).toBe(10n * COIN);
-    expect(COIN - p.receiver.holds()).toBeLessThanOrEqual(read.needsCoin);
+    expect(3n * COIN - p.receiver.holds()).toBeLessThanOrEqual(read.needsCoin);
 
     mine(4);
     expect(await p.takeBack().then(send)).toBe('accepted');

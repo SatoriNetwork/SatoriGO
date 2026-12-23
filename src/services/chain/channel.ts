@@ -376,7 +376,18 @@ function planClaim(channel: Channel, tx: Tx, coins: readonly ChannelCoin[], feeR
   if (excess - fee < DUST) fee = excess >= feeWith(0, false) ? excess : feeWith(1, true);
   const paid = total(receiver);
   paid.coin += excess - fee;
-  const fund = (own: readonly SignableUtxo[]) => topUp(own, excess, feeWith);
+  const afterAsset = spent.some((c) => c.assetName !== undefined);
+  const fund = (own: readonly SignableUtxo[]) => {
+    // The payer's signatures hold the channel's inputs where they are, so the receiver's own come after them.
+    const passing = afterAsset ? own.filter((u) => passesAfterAsset(u.publicKey)) : own;
+    try {
+      return topUp(passing, excess, feeWith);
+    } catch (err) {
+      // All of them would do: it is the keys they are under that will not.
+      if (passing.length < own.length && topUp(own, excess, feeWith)) throw new Error('need-other-coin');
+      throw err;
+    }
+  };
   return { terms, outs, fund, read: read(paid, fee > excess ? fee - excess : 0n) };
 }
 
@@ -683,6 +694,35 @@ export interface BuiltChannelTx {
   fee: bigint;
 }
 
+/** The signature checks in `script`, counted as a node counts them in one (CScript::GetSigOpCount, accurate): up to
+ *  a push that runs past the end. */
+export function sigChecks(script: Uint8Array): number {
+  let count = 0;
+  let last = 0xff;
+  for (let i = 0; i < script.length; ) {
+    const op = script[i++];
+    if (op <= 0x4e) {
+      // A push of so many bytes, or one whose length comes in the next 1, 2 or 4.
+      const width = op < 0x4c ? 0 : 1 << (op - 0x4c);
+      if (i + width > script.length) break;
+      const size = width ? script.slice(i, i + width).reduce((n, byte, at) => n + byte * 256 ** at, 0) : op;
+      i += width + size;
+      if (i > script.length) break;
+    } else if (op === 0xac || op === 0xad) {
+      count++;
+    } else if (op === 0xae || op === 0xaf) {
+      count += last >= 0x51 && last <= 0x60 ? last - 0x50 : 20;
+    }
+    last = op;
+  }
+  return count;
+}
+
+/** Whether Evrmore's node passes on a plain coin of this key spent after an asset of a script address. It takes that
+ *  input for one of a script too (1.1.0, AreInputsStandard: `scriptType` keeps what the asset left in it), reads the
+ *  key as the script, and refuses over 15 signature checks: 3 keys in 100. Before the asset, any key passes. */
+export const passesAfterAsset = (publicKey: Uint8Array) => sigChecks(publicKey) <= 15;
+
 /** The plain coins of one key, which may be added for a fee: an asset spent as one would be lost. */
 function plainCoins(own: readonly SignableUtxo[]): SignableUtxo[] {
   for (const u of own) {
@@ -757,7 +797,8 @@ export function maturedCoins<T extends { since?: number }>(channel: Channel, coi
 }
 
 /** Takes `coins`, their lock passed, back to the payer's own address; `own` pays the fee where the
- *  channel's coin does not. The node refuses it while any of them is still locked. */
+ *  channel's coin does not, and goes first, where any key passes (passesAfterAsset). The node refuses it while any
+ *  of them is still locked. */
 export function buildReclaim(
   channel: Channel,
   reclaim: { coins: readonly ChannelCoin[]; senderKey: Uint8Array; own?: readonly SignableUtxo[]; feeRate?: bigint },
@@ -774,19 +815,20 @@ export function buildReclaim(
   const feeWith = (count: number, change: boolean) => {
     const added = Array.from({ length: count }, (_, i) => ({ txid: '00'.repeat(32), vout: i }));
     const back = change ? [paysTo(publicKey, channel, 0n)] : [];
-    const shape = unsignedTx([...locked, ...added], [...outs, ...back]);
-    const sigs = [...locked.map(() => placeholder), ...added.map(() => OWN_INPUT_PLACEHOLDER)];
+    const shape = unsignedTx([...added, ...locked], [...outs, ...back]);
+    const sigs = [...added.map(() => OWN_INPUT_PLACEHOLDER), ...locked.map(() => placeholder)];
     return BigInt(signedBytes(shape, sigs)) * (reclaim.feeRate ?? CHANNEL_FEE_RATE);
   };
   const { added, fee, change } = topUp(reclaim.own ?? [], held.coin, feeWith);
   if (change > 0n) outs.push(paysTo(publicKey, channel, change));
   if (outs.length === 0) throw new Error('not-enough');
-  const tx = unsignedTx([...locked, ...added], outs);
+  const tx = unsignedTx([...added, ...locked], outs);
   locked.forEach((_, i) => {
-    const signature = signP2shInput(tx, i, channel.script, reclaim.senderKey);
-    tx.inputs[i].scriptSig = p2shScriptSig([signature, EMPTY], channel.script);
+    const at = added.length + i;
+    const signature = signP2shInput(tx, at, channel.script, reclaim.senderKey);
+    tx.inputs[at].scriptSig = p2shScriptSig([signature, EMPTY], channel.script);
   });
-  signOwn(tx, locked.length, added);
+  signOwn(tx, 0, added);
   return built(tx, fee);
 }
 

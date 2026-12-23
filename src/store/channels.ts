@@ -21,6 +21,7 @@ import {
   claimDeadline,
   keepCommitments,
   maturedCoins,
+  passesAfterAsset,
   quoteCommitment,
   readChannelScript,
   signCommitment,
@@ -191,6 +192,8 @@ const WORDS: Record<string, string> = {
   'too-small': 'That amount is too small to send.',
   dust: 'That would leave an amount too small to send. Pay a little more or a little less.',
   'need-coin': 'This wallet needs a little coin of its own for the fee.',
+  'need-other-coin':
+    'The EVR of this wallet cannot pay for this claim from the address it is on. Send a little EVR to another address of this wallet, then claim again.',
   'bad-coin': 'This wallet holds a coin of a kind that cannot be used here.',
   'bad-amount': 'That asset cannot be split that small.',
   'assets-not-supported': 'On this network a channel can hold the coin only.',
@@ -1112,12 +1115,13 @@ export async function publishAgain(address: string): Promise<{ ok: true } | Fail
 // Claiming and taking back
 // ---------------------------------------------------------------------------
 
-/** Plain coins of this wallet, largest first, enough to bring `need` and the cost of spending
- *  them, each checked against its own transaction. */
+/** Plain coins of this wallet, enough to bring `need` and the cost of spending them, each checked against its own
+ *  transaction: first those that can pay for a claim of an asset (passesAfterAsset), and of them the largest first. */
 async function ownPlain(me: Me, need: bigint): Promise<SignableUtxo[]> {
   const chosen: SignableUtxo[] = [];
   let have = 0n;
-  for (const coin of [...(await me.ownCoins())].sort(largestFirst)) {
+  const passes = (coin: SignableUtxo) => Number(passesAfterAsset(coin.publicKey));
+  for (const coin of [...(await me.ownCoins())].sort((a, b) => passes(b) - passes(a) || largestFirst(a, b))) {
     // An input of the wallet's own costs about 163000 sats to spend.
     if (have >= need + 200_000n * BigInt(chosen.length)) break;
     chosen.push(coin);
