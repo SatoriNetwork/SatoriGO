@@ -8,6 +8,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTx: 0 }));
+const camera = vi.hoisted(() => ({ read: vi.fn<() => Promise<string | null>>() }));
+
+// The camera button is in the phone apps only, which a test build is not: the field as a phone draws it, over a
+// stand-in for the camera.
+vi.mock('../ScanQrField', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../ScanQrField')>();
+  return { ...actual, ScanQrField: actual.FieldWithScan };
+});
+vi.mock('#platform-native', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#platform-native')>()),
+  nativeScanQr: camera.read,
+  nativeHaptic: () => undefined,
+}));
 
 vi.mock('../../../services/chain/engine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../services/chain/engine')>();
@@ -149,6 +162,53 @@ describe('who owns it and how many must sign', () => {
     gone('live-newsafe-wallet-0');
   });
 
+  it('takes a pasted address with spaces around it', () => {
+    open();
+    addOwner(`  ${O2}  `);
+    expect(all('live-newsafe-owner')).toHaveLength(2);
+    expect(all('live-newsafe-owner')[1]).toHaveTextContent(O2);
+  });
+
+  it('empties the box once its owner is added', () => {
+    open();
+    addOwner(O2);
+    expect(byId('live-newsafe-owner-address')).toHaveValue('');
+  });
+
+  it.each([
+    ['the text is changed', () => type('live-newsafe-owner-address', '0x1')],
+    ['an account of mine is added by a tap', () => tap('live-newsafe-wallet-0')],
+  ])('takes away the refusal under the box once %s', (_what, change) => {
+    open();
+    addOwner('0x12');
+    expect(screen.getByRole('alert')).toHaveTextContent(/0x followed by 40/);
+    change();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('adds as an owner the address the camera reads', async () => {
+    camera.read.mockResolvedValue(PAYEE);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan a QR code' }));
+    await waitFor(() => expect(all('live-newsafe-owner')).toHaveLength(2));
+    expect(all('live-newsafe-owner')[1]).toHaveTextContent(PAYEE);
+  });
+
+  it('marks the open account as this account, and no other', () => {
+    open();
+    addOwner(O2);
+    addOwner(O3);
+    expect(all('live-newsafe-owner')[0]).toHaveTextContent('Account 1 (this account)');
+    expect(screen.getAllByText(/\(this account\)/)).toHaveLength(1);
+  });
+
+  it('cannot be reviewed with no owner left', () => {
+    open();
+    expect(byId('live-newsafe-review-button')).toBeEnabled();
+    tap('live-newsafe-owner-remove');
+    expect(byId('live-newsafe-review-button')).toBeDisabled();
+  });
+
   it('offers from the address book only who can be an owner here and is not one yet', () => {
     useLiveStore.setState({
       addressBook: [
@@ -181,6 +241,7 @@ describe('who owns it and how many must sign', () => {
   it.each([
     ['the owner it spoke of is taken off', () => fireEvent.click(all('live-newsafe-owner-remove')[1])],
     ['another number must sign', () => tap('live-newsafe-sign-1')],
+    ['an owner is added', () => addOwner(O2)],
   ])('takes away what Review said once %s', async (_what, change) => {
     open();
     // The form takes it, and no shared wallet can have it as an owner.
@@ -265,6 +326,17 @@ describe('the cost and the confirm step', () => {
     expect(beside('Owner 3')).toHaveTextContent(`Ana ${O3}`);
   });
 
+  it.each([
+    ['nothing', ''],
+    ['only spaces', '   '],
+  ])('has no name row in the review when %s was typed as its name', async (_what, name) => {
+    open();
+    type('live-newsafe-name', name);
+    addOwner(O2);
+    await review();
+    expect(screen.queryByText('Name')).not.toBeInTheDocument();
+  });
+
   it('shows as the maximum fee the most it can cost, not the estimate', async () => {
     useSafeList.setState({
       quote: async (owners, threshold) => {
@@ -347,6 +419,28 @@ describe('the cost and the confirm step', () => {
     await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(/insufficient funds/));
     expect(onMade).not.toHaveBeenCalled();
     expect(byId('live-newsafe-review')).toBeInTheDocument();
+  });
+
+  it('shows the form without the node’s refusal after Back from the review', async () => {
+    fake.refuse = 'insufficient funds for gas';
+    open();
+    addOwner(O2);
+    await review();
+    confirm();
+    await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(/insufficient funds/));
+    tap('live-safe-back');
+    expect(byId('live-newsafe-review-button')).toBeInTheDocument();
+    gone('live-newsafe-error');
+  });
+
+  it('takes away the wrong-password words once the password is typed again', async () => {
+    open();
+    addOwner(O2);
+    await review();
+    confirm('wrong');
+    await waitFor(() => expect(byId('live-safe-password-error')).toHaveTextContent('Incorrect password'));
+    type('live-safe-password', 'r');
+    gone('live-safe-password-error');
   });
 
   it('tells the list it may be on its way when the node gave no answer to the sending', async () => {
