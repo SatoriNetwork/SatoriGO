@@ -700,7 +700,12 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
               <SendHorizonal size={15} style={{ flexShrink: 0 }} />
               <span>
                 A transaction on the <strong>real</strong> {chainName} network. This cannot be undone.
-                {txData.length > 0 && !call && ' It calls a contract; Satori GO cannot tell what the contract does, so only approve on sites you trust.'}
+                {txData.length > 0 &&
+                  !call &&
+                  (satoriTab
+                    ? // The site is the app's own, shown by the app: no word of doubting it, only what is known.
+                      ` It calls the contract at ${shortAddress(txTo)}. Satori cannot read what this call does.`
+                    : ' It calls a contract; Satori GO cannot tell what the contract does, so only approve on sites you trust.')}
               </span>
             </div>
             <div className="card solid" style={{ marginBottom: 12, flexShrink: 0 }}>

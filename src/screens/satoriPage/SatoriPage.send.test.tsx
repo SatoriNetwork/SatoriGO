@@ -194,4 +194,13 @@ describe('a transaction from the Satori tab', () => {
     await waitFor(() => expect(page.heard).toEqual([{ id: 't', result: hashOfTaken() }]));
     expect(node.taken).toHaveLength(1);
   });
+
+  it('a call it cannot name is said in what is known, in the app’s own name', async () => {
+    render(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await claims();
+    const said = approval()!.textContent!;
+    expect(said).toContain('It calls the contract at 0x5a5a5a5a…5a5a5a5a. Satori cannot read what this call does.');
+    expect(said).not.toContain('Satori GO');
+    expect(said).not.toContain('trust');
+  });
 });
