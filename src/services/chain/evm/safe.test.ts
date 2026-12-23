@@ -17,6 +17,7 @@ import {
   encodeExecTransaction,
   encodeSetup,
   joinSignatures,
+  judgeSignatures,
   safePayment,
   recoverSafeSigner,
   safeRejection,
@@ -106,6 +107,14 @@ describe('signatures', () => {
       [O1, O2, O3],
     );
     expect(got.map((s) => s.owner).sort()).toEqual([O2, O1].sort());
+  });
+
+  it("does not count an owner's second signature among those that are no owner's", () => {
+    const stranger = signSafeTx(CHAIN, SAFE, V1, hexToBytes('11'.repeat(32)));
+    expect(judgeSignatures(V1_HASH, [V1_SIG_O1, V1_ETH_SIGN_O1, stranger], [O1, O2, O3])).toEqual({
+      signed: [{ owner: O1, signature: V1_SIG_O1 }],
+      strangers: 1,
+    });
   });
 
   it('joins them in the order of the owners addresses, which the contract demands', () => {
