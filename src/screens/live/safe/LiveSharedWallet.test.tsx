@@ -50,7 +50,7 @@ import { resetEvmProvidersForTests } from '../../../store/evmBalances';
 import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
-import { safePayment, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
+import { safePayment, safeRejection, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
 import { fakeSafe, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
 
@@ -138,6 +138,8 @@ describe('the shared wallet', () => {
     tap('live-safe-waiting');
     expect(byId('live-safe-payment')).toHaveTextContent(PAYEE);
     gone('live-safe-sign');
+    // Nor to send it: with one signature of two, its own would count for nothing.
+    gone('live-safe-send');
     gone('live-safe-reject');
     expect(byId('live-safe-why')).toHaveTextContent(/not an owner/);
   });
@@ -322,6 +324,65 @@ describe('a waiting payment', () => {
     expect(byId('live-safe-payment')).toHaveTextContent(`Send 2.5 of token ${O3}`);
   });
 
+  /** An ERC-20 approve of `amount` for the payee. */
+  const approve = (amount: bigint) => `0x095ea7b3${PAYEE.slice(2).padStart(64, '0')}${amount.toString(16).padStart(64, '0')}`;
+
+  it.each<[string, Partial<SafeTx>, string]>([
+    ['runs another contract’s code', { to: O3, operation: 1 }, 'It could take everything the shared wallet holds, and this app cannot show what it does, so it cannot be signed here.'],
+    ['pays a fee out of the shared wallet', { gasPrice: 1n }, 'It pays whoever sends it from the shared wallet, on top of what it shows, so it cannot be signed here.'],
+    ['lets an address spend', { to: USDC, value: 0n, data: approve(5_000_000n) }, 'Allowances cannot be signed here.'],
+    ['calls a contract', { data: '0x12345678' }, 'This app cannot show what this call does, so it cannot be signed here.'],
+  ])('says why one that %s cannot be signed here', async (_what, differs, words) => {
+    fake.wait({ ...pay(), ...differs }, [K2]);
+    await openPayment();
+    expect(byId('live-safe-why').textContent).toBe(words);
+    gone('live-safe-sign');
+    gone('live-safe-send');
+  });
+
+  it('offers neither a signature nor a sending for a shared wallet of a version it does not know', async () => {
+    fake.singleton = O3;
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed');
+    gone('live-safe-sign');
+    gone('live-safe-send');
+  });
+
+  it('offers no sending ahead of its number, though enough have signed', async () => {
+    fake.wait(pay(1n), [K2, K3]);
+    await openPayment();
+    expect(byId('live-safe-payment')).toHaveTextContent('after the payments before it (next is number 0)');
+    expect(byId('live-safe-sign')).toBeInTheDocument();
+    gone('live-safe-send');
+  });
+
+  it.each([
+    ['coin', pay(0n, PAYEE, 2n * ETH)],
+    ['token', safeTokenPayment(USDC, PAYEE, 6_000_000n, 0n)],
+  ])('says so when the shared wallet holds less of the %s than this now', async (_what, tx) => {
+    fake.wait(tx, [K2]);
+    await openPayment();
+    expect(byId('live-safe-payment')).toHaveTextContent('The shared wallet holds less than this now.');
+  });
+
+  it('offers no rejection of a rejection', async () => {
+    fake.wait(safeRejection(SAFE, 0n), [K2]);
+    await openPayment();
+    expect(screen.getByRole('heading', { name: 'Rejection of number 0' })).toBeInTheDocument();
+    expect(byId('live-safe-sign')).toBeInTheDocument();
+    gone('live-safe-reject');
+  });
+
+  it('does not offer to reject again what this account has rejected', async () => {
+    fake.wait(pay(), [K2]);
+    fake.wait(safeRejection(SAFE, 0n), [K1]);
+    await openPayment();
+    expect(screen.getByRole('heading', { name: 'Payment number 0' })).toBeInTheDocument();
+    expect(byId('live-safe-sign')).toBeInTheDocument();
+    gone('live-safe-reject');
+  });
+
   it('offers no signature for a payment to the zero address', async () => {
     fake.wait(pay(0n, ZERO_ADDRESS), [K2]);
     await openPayment();
@@ -481,6 +542,25 @@ describe('paying out of it', () => {
     }
   });
 
+  it('takes nothing as no amount', async () => {
+    await form();
+    type('live-safe-to', PAYEE);
+    type('live-safe-amount', '0.0');
+    tap('live-safe-review-button');
+    expect(screen.getByText('Enter an amount.')).toBeInTheDocument();
+    gone('live-safe-review');
+  });
+
+  it('offers no payment in a token whose decimals are not known, as no amount of it can be typed', async () => {
+    fake.bareToken = O3;
+    fake.wait(safeTokenPayment(O3, PAYEE, 1n, 0n), [K2]);
+    await open();
+    // The wallet holds it, so it is listed.
+    expect(byId('live-safe-holds')).toHaveTextContent(`units of token ${O3}`);
+    tap('live-safe-new');
+    expect(screen.getAllByTestId(/^live-safe-asset-/).map((chip) => chip.textContent)).toEqual(['ETH', 'USDC']);
+  });
+
   it('refuses more than it holds', async () => {
     await form();
     type('live-safe-to', PAYEE);
@@ -548,6 +628,50 @@ describe('sending', () => {
     gone('live-safe-sign');
     tap('live-safe-back');
     expect(byId('live-safe-waiting')).toHaveTextContent('May have been sent');
+  });
+
+  /** The payment on screen is said to be followed, and nothing about it can be done a second time. */
+  function followed() {
+    expect(byId('live-safe-payment')).toHaveTextContent('Its sending is being followed.');
+    gone('live-safe-send');
+    gone('live-safe-sign');
+    gone('live-safe-reject');
+  }
+
+  it('is not offered a second time though the phone could not keep that it was sent', async () => {
+    const storage = getStorage();
+    const set = storage.set.bind(storage);
+    vi.spyOn(storage, 'set').mockImplementation(async (key, value) => {
+      if (key.startsWith('safePayments:')) throw new Error('the storage is full');
+      await set(key, value);
+    });
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    confirm();
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/Waiting for the network/));
+    tap('live-safe-back');
+    tap('live-safe-refresh');
+    await waitFor(() => expect(useSafePayments.getState().loading).toBe(false));
+    // Read again, the payment itself no longer says it was sent: only the following does.
+    expect(byId('live-safe-waiting')).toHaveTextContent('1 of 2 signed');
+    tap('live-safe-waiting');
+    followed();
+  });
+
+  it('is not offered again when the screen is opened anew and the following has not started', async () => {
+    const share = writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]);
+    const sending = { txid: `0x${'5e'.repeat(32)}`, unsure: false, from: O1, at: Date.now() };
+    await getStorage().set(`safePayments:base:${SAFE.toLowerCase()}`, [{ share, sending }]);
+    // The balances do not answer at all, and the following starts only once they have.
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (String(init?.body).startsWith('[') && String(init?.body).includes('eth_getBalance')) throw new TypeError('fetch failed');
+      return fake.fetch(input, init);
+    });
+    await openPayment();
+    gone('live-safe-sent');
+    followed();
   });
 
   const SAFE_AGAIN = /Nothing has been paid\. It is safe to send again: the shared wallet pays a payment only once\./;
