@@ -8,6 +8,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+/** A server slow with histories: while `held`, what is asked of one waits here unanswered. */
+const slow = vi.hoisted(() => ({ held: false, waiting: [] as ((rows: unknown[]) => void)[] }));
 vi.mock('../services/chain/electrumClient', async (original) => ({
   ...(await original<typeof import('../services/chain/electrumClient')>()),
   createElectrumClient: () => ({
@@ -15,7 +17,10 @@ vi.mock('../services/chain/electrumClient', async (original) => ({
     isConnected: () => true,
     endpoint: () => 'wss://fake',
     close: () => {},
-    request: async (method: string) => (method.endsWith('get_balance') ? { confirmed: 0, unconfirmed: 0 } : []),
+    request: async (method: string) => {
+      if (slow.held && method.endsWith('get_history')) return new Promise((answer) => slow.waiting.push(answer));
+      return method.endsWith('get_balance') ? { confirmed: 0, unconfirmed: 0 } : [];
+    },
   }),
 }));
 vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
@@ -302,6 +307,32 @@ describe('replacing the wallets that are here', () => {
     expect(state().phase).toBe('ready');
     expect(state().address).toBe(seen[0].address);
     nothingLeft();
+  }, 120_000);
+
+  // The file holds the wallet that is open, so the address after it is the same one.
+  it('reads the history of the file\'s wallet itself, with a read for the one that was open still out', async () => {
+    state().lock();
+    await new LiveWalletService().import(WORDS, 'wallet-password-one', 'bitcoin-mainnet', 'Here');
+    await state().init();
+    slow.held = true;
+    try {
+      expect(await state().unlock('wallet-password-one')).toBe(true);
+      expect(state().address).toBe(seen[0].address);
+      await vi.waitFor(() => expect(slow.waiting.length).toBeGreaterThan(0), { timeout: 30_000 });
+      // Answered from here on. What was asked before stays unanswered.
+      slow.held = false;
+
+      expect((await state().readBackupFile(fixture.backup, passwords.file)).ok).toBe(true);
+      expect(await state().applyRestore('replace', { password: passwords.app })).toEqual({ ok: true });
+
+      expect(state().phase).toBe('ready');
+      expect(state().address).toBe(seen[0].address);
+      // Without it the screen goes on saying "Syncing".
+      await vi.waitFor(() => expect(state().lastSyncAt).not.toBeNull(), { timeout: 30_000 });
+    } finally {
+      slow.held = false;
+      for (const answer of slow.waiting.splice(0)) answer([]);
+    }
   }, 120_000);
 
   it('keeps nothing of it either where the file\'s wallet asks for its own password first', async () => {
