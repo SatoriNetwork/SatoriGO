@@ -29,7 +29,7 @@ const WARNINGS: Record<SafeWarning, string> = {
   module: 'A module can spend from it without any signature.',
   guard: 'A guard contract can block its payments.',
   handler: "A helper contract that is not Safe's own can sign for it on its own, for some tokens.",
-  'too-old': 'This app cannot sign or send for its version. You can look.',
+  'too-old': 'This app cannot sign or send for its version. You can look, but it may not show everything that can spend from it.',
 };
 const tone = (w: SafeWarning) => (w === 'module' || w === 'handler' ? 'danger' : 'warning');
 

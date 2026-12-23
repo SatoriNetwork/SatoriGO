@@ -367,6 +367,14 @@ describe('a waiting payment', () => {
     gone('live-safe-send');
   });
 
+  it('says of a version it does not know that it may not show all that can spend from it', async () => {
+    fake.singleton = O3;
+    await open();
+    expect(byId('live-safe-warnings')).toHaveTextContent(
+      'This app cannot sign or send for this version of shared wallet (1.5.0). You can look, but it may not show everything that can spend from it.',
+    );
+  });
+
   it('offers no sending ahead of its number, though enough have signed', async () => {
     fake.wait(pay(1n), [K2, K3]);
     await openPayment();

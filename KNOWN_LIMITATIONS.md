@@ -611,10 +611,12 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       that owner gave on the chain is counted.
     - This app signs and sends only for Safe's own contracts of versions 1.3.0,
       1.4.1 and 1.5.0, and only payments of the coin or of a token, and
-      rejections. Another version is only shown, and so is a payment that runs
-      another contract's code, pays a fee out of the shared wallet, changes the
-      shared wallet itself, lets another spend its token, calls a contract for
-      anything else or pays the zero address.
+      rejections. Another version is only shown, and not all of it may be: what
+      can spend from it without a signature (a module) may not be named. A
+      payment that runs another contract's code, pays a fee out of the shared
+      wallet, changes the shared wallet itself, lets another spend its token,
+      calls a contract for anything else or pays the zero address is only shown
+      too.
     - Safe's own list may be short of a payment or a signature made here when its
       server does not answer: this phone keeps it, and the text or QR carries it.
 

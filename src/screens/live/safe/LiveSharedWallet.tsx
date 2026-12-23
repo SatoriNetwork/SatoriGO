@@ -340,7 +340,7 @@ function Main({ go }: { go(view: View): void }) {
         )}
         {!version && (
           <Banner tone="warning">
-            This app cannot sign or send for this version of shared wallet{safe.named ? ` (${safe.named})` : ''}. You can look.
+            This app cannot sign or send for this version of shared wallet{safe.named ? ` (${safe.named})` : ''}. You can look, but it may not show everything that can spend from it.
           </Banner>
         )}
       </div>

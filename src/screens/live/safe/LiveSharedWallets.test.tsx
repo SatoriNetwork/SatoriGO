@@ -426,11 +426,12 @@ describe('what the list says of money and of who can sign', () => {
     gone('live-safes-found-row');
   });
 
-  it('says on a row that this app cannot sign for its version', async () => {
+  it('says on a row that this app cannot sign for its version, and may not show all that can spend from it', async () => {
     fake.singleton = '0x34CfAC646f301356fAa8B21e94227e3583Fe3F5F';
     await open();
     await addByAddress(SAFE);
-    expect(byId('live-safes-row')).toHaveTextContent('This app cannot sign or send for its version. You can look.');
+    // Modules that cannot be read count as none: no warning of one is no word that there is none.
+    expect(byId('live-safes-row')).toHaveTextContent('This app cannot sign or send for its version. You can look, but it may not show everything that can spend from it.');
   });
 
   it('draws a module and a foreign helper on a row as danger, and a guard as a warning', async () => {
