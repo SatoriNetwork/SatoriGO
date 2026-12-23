@@ -140,6 +140,12 @@ interface JsonRpcResponse {
   error?: { code?: number; message?: string } | string | null;
 }
 
+/** A field a reply gets beside `sats_in_circulation`: its digits as the server
+ *  wrote them. JSON.parse rounds a whole number above 2^53, which an asset's
+ *  supply can reach. */
+export const SUPPLY_DIGITS = 'sats_in_circulation_digits';
+const SUPPLY = /"sats_in_circulation":\s*(\d+)(?=\s*[,}])/g;
+
 export class WssElectrumClient implements ElectrumClient {
   /** Explicit server list captured at construction (used by unit tests). When
    *  null the live pool is resolved lazily at connect time (getElectrumServerPool)
@@ -516,7 +522,7 @@ export class WssElectrumClient implements ElectrumClient {
       if (!trimmed) continue;
       let frame: JsonRpcResponse;
       try {
-        frame = JSON.parse(trimmed) as JsonRpcResponse;
+        frame = JSON.parse(trimmed.replace(SUPPLY, `$&,"${SUPPLY_DIGITS}":"$1"`)) as JsonRpcResponse;
       } catch {
         // Non-JSON garbage: ignore rather than crash.
         continue;

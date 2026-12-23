@@ -4,6 +4,7 @@ import {
   createElectrumClient,
   electrumGetBalance,
   electrumListUnspent,
+  SUPPLY_DIGITS,
 } from './electrumClient';
 import {
   PUBLIC_ELECTRUM_SERVERS,
@@ -456,6 +457,30 @@ describe('WssElectrumClient.request', () => {
 
     await expect(pA).resolves.toBe('A-result');
     await expect(pB).resolves.toBe('B-result');
+    client.close();
+  });
+
+  it('keeps the digits of an asset supply above 2^53, which as a number is rounded', async () => {
+    const { client, ws } = await connectedClient();
+    const ask = async (result: string) => {
+      const reply = client.request('blockchain.asset.get_meta', ['ABC']);
+      await flush();
+      ws.emitMessage(`{"jsonrpc": "2.0", "id": ${ws.lastSent().id}, "result": ${result}}`);
+      return reply;
+    };
+
+    await expect(ask('{"sats_in_circulation": 2099999999999999999, "divisions": 8}')).resolves.toEqual({
+      sats_in_circulation: 2_100_000_000_000_000_000,
+      [SUPPLY_DIGITS]: '2099999999999999999',
+      divisions: 8,
+    });
+    await expect(ask('{"divisions":0,"sats_in_circulation":5}')).resolves.toEqual({
+      sats_in_circulation: 5,
+      [SUPPLY_DIGITS]: '5',
+      divisions: 0,
+    });
+    // Not a whole number: left as it is, and the reply still read.
+    await expect(ask('{"sats_in_circulation": 1.5}')).resolves.toEqual({ sats_in_circulation: 1.5 });
     client.close();
   });
 
