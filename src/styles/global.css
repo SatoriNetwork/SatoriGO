@@ -2383,6 +2383,8 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
 .live-scope .force-pw-why p { margin: 0; }
 .live-scope .force-pw-backup { width: 100%; margin: 6px 0 4px; padding: 14px; }
 .live-scope .force-pw-backup .row-title { display: block; margin-bottom: 2px; font-weight: 600; }
+/* A label on two lines (a long name, or one shared and told apart by its address) keeps its eye. */
+.live-scope .force-pw-backup .btn svg { flex-shrink: 0; }
 .live-scope .force-pw-note { margin-top: 12px; }
 
 /* The one wallet the password below opens. Same visual language as a picker

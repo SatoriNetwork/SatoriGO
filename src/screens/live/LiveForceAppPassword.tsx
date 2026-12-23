@@ -48,6 +48,7 @@ import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
 import { backupNoun, restoredFrom } from './walletKindTag';
 import { walletsBySecret } from './walletsBySecret';
+import { shortAccountAddress } from './walletGroups';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
  *  and a wallet list is small by nature. */
@@ -116,11 +117,17 @@ export function LiveForceAppPassword() {
   // so each is one this screen exists for (`unprotected`) or one it leaves alone (`ownPassword`).
   const counted = walletsBySecret(wallets).map((entries) => {
     const open = entries.filter((w) => w.passwordless);
-    return { id: (open[0] ?? entries[0]).id, name: entries[0].name, kind: entries[0].kind, open };
+    const { name, kind, address } = entries[0];
+    return { id: (open[0] ?? entries[0]).id, name, kind, address, open };
   });
   const unprotected = counted.filter((c) => c.open.length > 0);
   const ownPassword = counted.filter((c) => c.open.length === 0);
   const revealTarget = unprotected.find((w) => w.id === revealId) ?? null;
+  // Magic let two wallets have one name, and two buttons that read alike can have one phrase written down
+  // twice and the other never. Where listed wallets share a name, the address the move listed (the first
+  // entry's) stands beside it, on the button and on the sheet.
+  const apart = ({ id, name, address }: (typeof counted)[number]) =>
+    address && unprotected.some((o) => o.id !== id && o.name === name) ? ` (${shortAccountAddress(address)})` : '';
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -332,7 +339,7 @@ export function LiveForceAppPassword() {
             >
               {n === 1
                 ? `Show my ${w.kind === 'pk' ? 'private key' : 'recovery phrase'} first`
-                : `${w.name}: show ${w.kind === 'pk' ? 'private key' : 'recovery phrase'}`}
+                : `${w.name}${apart(w)}: show ${w.kind === 'pk' ? 'private key' : 'recovery phrase'}`}
             </Button>
           ))}
         </div>
@@ -458,7 +465,7 @@ export function LiveForceAppPassword() {
           notes={
             <p className="text-dim" style={{ fontSize: 12, margin: '0 0 10px', lineHeight: 1.5 }}>
               {revealTarget.kind === 'pk' ? 'Private key' : 'Recovery phrase'} of &quot;
-              {revealTarget.name}&quot;. Write it down before you set the app password.
+              {revealTarget.name}&quot;{apart(revealTarget)}. Write it down before you set the app password.
             </p>
           }
         />

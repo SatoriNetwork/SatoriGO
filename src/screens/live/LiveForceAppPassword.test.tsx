@@ -461,6 +461,15 @@ describe('wallets are counted by their words or key, not by entry', () => {
     ];
   }
   const buttons = () => screen.getAllByTestId(/^live-force-app-password-reveal-\d+$/).map((b) => b.textContent);
+  const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+  /** What the sheet of the i-th button says it is showing. The sheet is closed again. */
+  const sheet = async (i: number) => {
+    fireEvent.click(screen.getByTestId(`live-force-app-password-reveal-${i}`));
+    const hide = await screen.findByRole('button', { name: 'Hide' });
+    const said = screen.getByText(/Write it down before you set the app password/).textContent;
+    fireEvent.click(hide);
+    return said?.replace(' Write it down before you set the app password.', '');
+  };
   const setIt = async () => {
     fireEvent.change(screen.getByTestId('live-force-app-pw-new'), { target: { value: 'a long enough password' } });
     fireEvent.change(screen.getByTestId('live-force-app-pw-confirm'), { target: { value: 'a long enough password' } });
@@ -507,7 +516,7 @@ describe('wallets are counted by their words or key, not by entry', () => {
     seed([...withCopy(1, 'Main', LETTER), ...withCopy(3, 'Main', ABANDON)]);
     render(<LiveForceAppPassword />);
     expect(text()).toMatch(/Both of your wallets open with no password at all\./);
-    expect(buttons()).toEqual(['Main: show recovery phrase', 'Main: show recovery phrase']);
+    expect(buttons()).toEqual(['Main (EWEUJK…WeqP): show recovery phrase', 'Main (EMc6Ld…D9Ew): show recovery phrase']);
     fireEvent.click(screen.getByTestId('live-force-app-password-reveal-0'));
     await waitFor(() => expect(state().revealPasswordlessBackup).toHaveBeenCalledWith('w-1'));
     fireEvent.click(await screen.findByRole('button', { name: 'Hide' }));
@@ -552,7 +561,11 @@ describe('wallets are counted by their words or key, not by entry', () => {
     ]);
     render(<LiveForceAppPassword />);
     expect(text()).toMatch(/All four of your wallets open with no password at all\./);
-    expect(buttons()).toEqual(Array(4).fill('Key: show private key'));
+    expect(buttons()).toEqual(
+      [keyOn(0x51, 3).evrmore, keyOn(0x17, 5).evrmore, '0x3e27BD2d6aA596E118b2fBb12A381513Ac044841', '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'].map(
+        (address) => `Key (${short(address)}): show private key`,
+      ),
+    );
   });
 
   it('a phrase and the single key at that phrase\'s first address are two wallets', () => {
@@ -562,7 +575,8 @@ describe('wallets are counted by their words or key, not by entry', () => {
     ]);
     render(<LiveForceAppPassword />);
     expect(text()).toMatch(/Both of your wallets open with no password at all\./);
-    expect(buttons()).toEqual(['Wallet 1: show recovery phrase', 'Wallet 1: show private key']);
+    // One address for both: what tells them apart is what each button shows.
+    expect(buttons()).toEqual(['Wallet 1 (EWEUJK…WeqP): show recovery phrase', 'Wallet 1 (EWEUJK…WeqP): show private key']);
     cleanup();
 
     // Where the addresses cannot tell (EVM), a key listed before a phrase named like it stays its own.
@@ -570,7 +584,7 @@ describe('wallets are counted by their words or key, not by entry', () => {
       wallet({ id: `w-${n}`, name: 'Main', kind, network: 'evm', family: 'evm', address, passwordless: true });
     seed([evm(1, 'pk', '0x3e27BD2d6aA596E118b2fBb12A381513Ac044841'), evm(2, 'seed', '0x9858EfFD232B4033E47d90003D41EC34EcaEda94')]);
     render(<LiveForceAppPassword />);
-    expect(buttons()).toEqual(['Main: show private key', 'Main: show recovery phrase']);
+    expect(buttons()).toEqual(['Main (0x3e27…4841): show private key', 'Main (0x9858…da94): show recovery phrase']);
   });
 
   it('a single key is a wallet of its own, whatever it is named', () => {
@@ -582,8 +596,58 @@ describe('wallets are counted by their words or key, not by entry', () => {
     ]);
     render(<LiveForceAppPassword />);
     expect(text()).toMatch(/All three of your wallets open with no password at all\./);
-    expect(buttons()).toEqual(['Wallet 1: show recovery phrase', 'Wallet 1: show private key', 'Wallet 1: show recovery phrase']);
+    expect(buttons()).toEqual([
+      'Wallet 1 (EWEUJK…WeqP): show recovery phrase',
+      // The two made here stand at the list's made-up addresses.
+      `Wallet 1 (${short(ADDRESSES[2])}): show private key`,
+      `Wallet 1 (${short(ADDRESSES[3])}): show recovery phrase`,
+    ]);
     expect(text()).toMatch(/recovery phrase or private key/);
+  });
+
+  // The old version let two wallets have one name. Two buttons and two sheets then read alike, and a person
+  // could write one phrase down twice and never have the other.
+  it('tells two listed wallets of one name apart by their address, on the button and on the sheet', async () => {
+    const key = keyOn(0x51, 3);
+    seed([...withCopy(1, 'Wallet 5', LETTER), ...withCopy(3, 'Wallet 5', key, { kind: 'pk' }), ...withCopy(5, 'Savings', ABANDON)]);
+    render(<LiveForceAppPassword />);
+    expect(buttons()).toEqual([
+      'Wallet 5 (EWEUJK…WeqP): show recovery phrase',
+      `Wallet 5 (${short(key.evrmore)}): show private key`,
+      'Savings: show recovery phrase',
+    ]);
+    expect(await sheet(0)).toBe('Recovery phrase of "Wallet 5" (EWEUJK…WeqP).');
+    expect(await sheet(1)).toBe(`Private key of "Wallet 5" (${short(key.evrmore)}).`);
+    expect(await sheet(2)).toBe('Recovery phrase of "Savings".');
+  });
+
+  it('the address is the Evrmore one, also where only the Ravencoin entry opens with no password', async () => {
+    const [evrmore, ravencoin] = withCopy(3, 'Main', ABANDON);
+    seed([...withCopy(1, 'Main', LETTER), { ...evrmore, passwordless: false }, ravencoin]);
+    render(<LiveForceAppPassword />);
+    expect(buttons()).toEqual(['Main (EWEUJK…WeqP): show recovery phrase', 'Main (EMc6Ld…D9Ew): show recovery phrase']);
+    expect(await sheet(1)).toBe('Recovery phrase of "Main" (EMc6Ld…D9Ew).');
+    expect(state().revealPasswordlessBackup).toHaveBeenLastCalledWith('w-4');
+  });
+
+  it('a name a wallet shares only with its own Ravencoin entry shows no address', async () => {
+    const [evrmore, ravencoin] = withCopy(1, 'Main', LETTER);
+    seed([evrmore, { ...ravencoin, name: 'Main' }, ...withCopy(3, 'Savings', ABANDON)]);
+    render(<LiveForceAppPassword />);
+    expect(buttons()).toEqual(['Main: show recovery phrase', 'Savings: show recovery phrase']);
+    expect(await sheet(0)).toBe('Recovery phrase of "Main".');
+  });
+
+  it('a name shared with a wallet that is not listed shows no address', () => {
+    seed([...withCopy(1, 'Main', LETTER), ...withCopy(3, 'Main', ABANDON, { passwordless: false }), wallet({ id: 'w-5', name: 'Savings', passwordless: true })]);
+    render(<LiveForceAppPassword />);
+    expect(buttons()).toEqual(['Main: show recovery phrase', 'Savings: show recovery phrase']);
+  });
+
+  it('a wallet whose address is not known yet stands with its name alone, no empty brackets', () => {
+    seed([...withCopy(1, 'Main', LETTER), wallet({ id: 'w-3', name: 'Main', kind: 'pk', address: '', passwordless: true })]);
+    render(<LiveForceAppPassword />);
+    expect(buttons()).toEqual(['Main (EWEUJK…WeqP): show recovery phrase', 'Main: show private key']);
   });
 
   it('a wallet whose every entry has a password of its own is counted once among those not changed', () => {
