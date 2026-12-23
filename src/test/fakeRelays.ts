@@ -22,16 +22,21 @@ export const fakeRelays = {
   latest: Infinity,
   /** Each answer waits for this. */
   hold: Promise.resolve() as Promise<unknown>,
+  /** Each answer to what is written waits for this too. */
+  holdWrites: Promise.resolve() as Promise<unknown>,
   calls: [] as ({ publish: Note[] } | { read: Query })[],
   /** What another relay, one that is behind, still holds: a read gives these beside the others. */
   behind: [] as Note[],
+  /** The relay that holds the notes answers no read, and still hears what is written. The other one, which
+   *  holds [behind], answers, and takes what is written too. */
+  silent: false,
   notes: (): Note[] => [...held.values()],
   lose(note: Note) {
     if (held.get(under(note))?.id === note.id) held.delete(under(note));
   },
   reset() {
     held.clear();
-    Object.assign(fakeRelays, { down: false, refusing: false, latest: Infinity, hold: Promise.resolve(), calls: [], behind: [] });
+    Object.assign(fakeRelays, { down: false, refusing: false, latest: Infinity, hold: Promise.resolve(), holdWrites: Promise.resolve(), calls: [], behind: [], silent: false });
   },
 };
 
@@ -44,9 +49,17 @@ function takeBack(deletion: Note) {
   }
 }
 
+/** Whether the other relay, the one that answers while the first is silent, takes it. */
+function otherTakes(note: Note): boolean {
+  const was = fakeRelays.behind.find((n) => under(n) === under(note));
+  if (!fakeRelays.silent || (was && was.created_at >= note.created_at)) return false;
+  fakeRelays.behind = [...fakeRelays.behind.filter((n) => n !== was), note];
+  return true;
+}
+
 export async function publish(notes: readonly Note[]): Promise<void> {
   fakeRelays.calls.push({ publish: [...notes] });
-  await fakeRelays.hold;
+  await Promise.all([fakeRelays.hold, fakeRelays.holdWrites]);
   if (fakeRelays.down) throw new NostrError('unreachable');
   if (fakeRelays.refusing || notes.some((note) => note.created_at > fakeRelays.latest)) throw new NostrError('refused');
   let older = false;
@@ -55,8 +68,9 @@ export async function publish(notes: readonly Note[]): Promise<void> {
       takeBack(note);
       continue;
     }
+    const other = otherTakes(note);
     const was = held.get(under(note));
-    if (was && was.created_at > note.created_at) older = true;
+    if (was && was.created_at > note.created_at) older ||= !other;
     // Of two of one time, the lower id stays (NIP-01).
     else if (!was || was.created_at < note.created_at || note.id < was.id) held.set(under(note), note);
   }
@@ -71,7 +85,7 @@ export async function readNotes(query: Query): Promise<Note[]> {
   const kinds: readonly number[] = query.kinds;
   const to = query.to?.map(nameOnRelays);
   const from = query.from?.map(nameOnRelays);
-  const all = new Map([...fakeRelays.notes(), ...fakeRelays.behind].map((n) => [n.id, n]));
+  const all = new Map([...(fakeRelays.silent ? [] : fakeRelays.notes()), ...fakeRelays.behind].map((n) => [n.id, n]));
   return [...all.values()]
     .filter((n) => kinds.includes(n.kind) && (!to || to.includes(tag(n, 'p') ?? '')) && (!from || from.includes(n.pubkey)) && !!readNote(n))
     .sort((a, b) => b.created_at - a.created_at);

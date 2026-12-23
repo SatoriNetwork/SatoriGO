@@ -129,10 +129,10 @@ function held(): Note {
 /** A note saying `content` of the channel at `address`, from the payer to the receiver. */
 const written = (address: string, content: object, at?: number): Note =>
   sealNote({ kind: KIND.CHANNEL_PAYMENT, name: address, to: keyOf(receiver), content: JSON.stringify(content), at }, payer.deriveKey(0).privateKey);
-/** The next answers of the relays wait for what is returned. */
+/** What is written to the relays from now on is answered once the function returned is called. */
 function heldUp(): () => void {
   let release = () => {};
-  fakeRelays.hold = new Promise<void>((done) => (release = done));
+  fakeRelays.holdWrites = new Promise<void>((done) => (release = done));
   return release;
 }
 const HOUR = 3600;
@@ -775,6 +775,8 @@ describe('MONEY: an older payment never takes the place of a newer one, whatever
 
 describe('MONEY: each note is dated after the one before, so that no clock hides a payment', () => {
   const NOW = 1_800_000_000;
+  // The channels are opened the day before, whatever day it is.
+  beforeEach(() => phoneClock(NOW - DAY));
   const dates = () => given().map((note) => note.created_at);
 
   it('the clock set back an hour between two payments', async () => {
@@ -869,7 +871,32 @@ describe('MONEY: each note is dated after the one before, so that no clock hides
     fakeRelays.refusing = false;
     phoneClock(NOW + HOUR);
     expect(await publishAgain(address)).toEqual({ ok: true });
-    expect(dates()).toEqual([NOW, NOW + 365 * DAY, NOW + HOUR]);
+    expect(dates()).toEqual([NOW, NOW + 365 * DAY, NOW + 1]);
+  });
+
+  it('a new payment takes the time of the phone, and one told again only the second after the last', async () => {
+    const address = await opened();
+    phoneClock(NOW);
+    await paid(address, COIN);
+    phoneClock(NOW + HOUR);
+    await publishAgain(address);
+    fakeRelays.lose(held());
+    await view(payer, address);
+    expect(dates()).toEqual([NOW, NOW + 1, NOW + 2]);
+    await paid(address, COIN);
+    expect(dates().slice(3)).toEqual([NOW + HOUR]);
+  });
+
+  it('where nothing was ever told, one told again takes the time of the phone too', async () => {
+    fakeRelays.refusing = true;
+    const address = await opened();
+    await paid(address, COIN);
+    expect((await kept(payer))[0].lastNote).toBeUndefined();
+    fakeRelays.refusing = false;
+    fakeRelays.calls = [];
+    phoneClock(NOW);
+    expect(await publishAgain(address)).toEqual({ ok: true });
+    expect(dates()).toEqual([NOW]);
   });
 });
 
@@ -882,17 +909,6 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
   async function fresh(who: LiveWalletService, address: string) {
     await wipe(who);
     return view(who, address);
-  }
-  /** The relays' answers wait from when the chain is next asked: a look has read them by then, and tells them after. */
-  function writesHeldUp(): () => void {
-    let release = () => {};
-    const ask = chain.client.request;
-    chain.client.request = ((method: string, params?: unknown[]) => {
-      chain.client.request = ask;
-      release = heldUp();
-      return ask(method, params);
-    }) as typeof ask;
-    return () => release();
   }
   /** All of it goes to the receiver, who claims what was paid. */
   async function claimed(address: string) {
@@ -947,6 +963,135 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       fakeRelays.lose(more);
       await view(payer, address);
       expect(says(held())).toEqual(says(more));
+    });
+
+    describe('the larger only on a relay that is silent when this phone looks', () => {
+      const NOW = 1_800_000_000;
+      /** Opened yesterday; 1 signed here two hours ago, which no relay took; 3 paid by the other phone an hour ago. */
+      async function onSilent() {
+        phoneClock(NOW - DAY);
+        const address = await opened();
+        const other = await phone();
+        phoneClock(NOW - 2 * HOUR);
+        fakeRelays.down = true;
+        await paid(address, COIN);
+        fakeRelays.down = false;
+        const here = await phone();
+        await nowOn(other);
+        phoneClock(NOW - HOUR);
+        await paid(address, 3n * COIN);
+        await nowOn(here);
+        phoneClock(NOW);
+        fakeRelays.calls = [];
+        fakeRelays.silent = true;
+        return { address, more: held() };
+      }
+      const tellAgain: [string, (address: string) => Promise<unknown>][] = [
+        ['a look tells the smaller again', (address) => view(payer, address)],
+        ['the smaller is sent again by hand', (address) => publishAgain(address)],
+      ];
+
+      it.each(tellAgain)('%s: when it is back, the larger still stands there, and the receiver reads it', async (_, again) => {
+        const { address, more } = await onSilent();
+        await again(address);
+        const [smaller] = await signedHere();
+        expect(tellsOf()).toEqual([smaller]);
+        // The relay that answers has taken it.
+        expect(fakeRelays.behind.map((note) => says(note).partialTxHex)).toEqual([smaller]);
+        fakeRelays.silent = false;
+        expect(held()).toEqual(more);
+        expect((await fresh(receiver, address)).paid).toEqual(money(3n * COIN));
+        expect(await view(payer, address)).toMatchObject({ paid: money(3n * COIN), unpublished: false });
+        expect(given()).toHaveLength(1);
+      });
+
+      it.each(tellAgain)('%s, and every relay refuses it for the larger: once a look has read that, nothing is shown as not there', async (_, again) => {
+        const { address, more } = await onSilent();
+        // The one that answers holds a later note too, one this phone cannot read.
+        fakeRelays.behind = [written(address, { v: 1 }, more.created_at)];
+        await again(address);
+        expect(given()).toHaveLength(1);
+        expect((await channelsOf(payer, false))[0].unpublished).toBe(true);
+        fakeRelays.silent = false;
+        expect(await view(payer, address)).toMatchObject({ paid: money(3n * COIN), unpublished: false });
+        expect(held()).toEqual(more);
+        expect(given()).toHaveLength(1);
+      });
+    });
+
+    describe('a new payment asks the relays first', () => {
+      /** This phone knows of 5 paid, and has drawn 1 more; the other phone has paid up to 8 since. */
+      async function oneMoreDrawn() {
+        const address = await opened();
+        await paid(address, 5n * COIN);
+        const here = await phone();
+        await paid(address, 3n * COIN);
+        const eight = held();
+        await nowOn(here);
+        const draft = await payment(address, COIN);
+        expect(draft.total).toEqual(money(6n * COIN));
+        fakeRelays.calls = [];
+        payer.allowBroadcast = true;
+        return { address, eight, draft };
+      }
+
+      it('they hold more than this phone knew was paid: nothing is signed, it is told why, and 1 more is then on top of that', async () => {
+        const { address, eight, draft } = await oneMoreDrawn();
+        expect(await pay(draft)).toEqual({
+          ok: false,
+          changed: true,
+          message: 'More was already paid on this channel than this phone knew, so nothing was paid now. Look at the channel again.',
+        });
+        expect(payer.allowBroadcast).toBe(false);
+        expect(given()).toEqual([]);
+        expect(held()).toEqual(eight);
+        // The 5 it knew and the 8 it has read, and none of its own beside them.
+        expect(await signedHere()).toHaveLength(2);
+        expect((await channelsOf(payer, false))[0]).toMatchObject({ paid: money(8n * COIN), unpublished: false });
+
+        expect(await paid(address, COIN)).toMatchObject({ ok: true, published: true });
+        expect((await channelsOf(payer, false))[0].paid).toEqual(money(9n * COIN));
+        expect((await fresh(receiver, address)).paid).toEqual(money(9n * COIN));
+      });
+
+      it('nor is a payment of this phone that waited for them shown as not there any more, once they hold more', async () => {
+        const { address } = await otherPaidMore();
+        expect((await channelsOf(payer, false))[0].unpublished).toBe(true);
+        expect(await paid(address, COIN)).toMatchObject({ ok: false, changed: true });
+        expect((await channelsOf(payer, false))[0]).toMatchObject({ paid: money(3n * COIN), unpublished: false });
+      });
+
+      it('what one relay says counts when another is silent', async () => {
+        const { eight, draft } = await oneMoreDrawn();
+        fakeRelays.silent = true;
+        fakeRelays.behind = [eight];
+        expect(await pay(draft)).toMatchObject({ ok: false, changed: true });
+        expect(given()).toEqual([]);
+      });
+
+      it('with every relay silent it pays, as far as this phone knows', async () => {
+        const { address, draft } = await oneMoreDrawn();
+        fakeRelays.down = true;
+        expect(await pay(draft)).toMatchObject({ ok: true, published: false });
+        expect(tellsOf()).toEqual([(await signedHere())[0]]);
+        expect((await channelsOf(payer, false))[0]).toMatchObject({ paid: money(6n * COIN), unpublished: true });
+        // The 8 is there all the same, and the next look finds it.
+        fakeRelays.down = false;
+        expect(await view(payer, address)).toMatchObject({ paid: money(8n * COIN), unpublished: false });
+      });
+
+      it('nor is it stopped by what this phone knows already, or by a smaller one it did not know', async () => {
+        const address = await opened();
+        await paid(address, COIN);
+        const smaller = held();
+        await paid(address, 2n * COIN);
+        const rows = await phone();
+        rows[0].commitments = (rows[0].commitments as unknown[]).slice(0, 1);
+        await nowOn(rows);
+        fakeRelays.behind = [smaller];
+        expect(await paid(address, COIN)).toMatchObject({ ok: true, published: true });
+        expect((await fresh(receiver, address)).paid).toEqual(money(4n * COIN));
+      });
     });
 
     it('a channel opened again to the same person for as many days is the same one: its script never takes the place of a payment', async () => {
@@ -1044,7 +1189,7 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       fakeRelays.lose(held());
       fakeRelays.calls = [];
       as(payer);
-      const older = writesHeldUp();
+      const older = heldUp();
       const look = loadChannels();
       await vi.waitFor(() => expect(given()).toHaveLength(1));
       const draft = await payment(address, 2n * COIN);
@@ -1075,7 +1220,7 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       await paid(address, COIN);
       const lost = held();
       fakeRelays.lose(lost);
-      const release = writesHeldUp();
+      const release = heldUp();
       expect(await view(payer, address)).toMatchObject({ paid: money(COIN), unpublished: true });
       expect(fakeRelays.notes()).toEqual([]);
       release();
@@ -1279,7 +1424,7 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       payer.allowBroadcast = true;
       const paying = pay(draft);
       await vi.waitFor(() => expect(given()).toHaveLength(2));
-      fakeRelays.hold = Promise.resolve();
+      fakeRelays.holdWrites = Promise.resolve();
       older();
       await again;
       newer();

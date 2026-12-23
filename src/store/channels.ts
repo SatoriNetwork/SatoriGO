@@ -166,6 +166,7 @@ const CHAIN_UNREAD = 'The network did not answer. Try again.';
 const CHAIN_STALE = 'The network did not answer just now. This is what the phone last saw.';
 const NOT_KEPT = 'The phone could not save it, so nothing was sent.';
 const CHANGED = 'The channel has changed since this was drawn. Look at it again.';
+const PAID_MORE = 'More was already paid on this channel than this phone knew, so nothing was paid now. Look at the channel again.';
 const NO_MORE = 'No more can be paid on this channel. When its lock ends, take back what is left, and open a new one to go on paying.';
 const TOO_MANY = 'This channel holds too many separate amounts for one payment. When its lock ends, take back what is left, and open a new one to go on paying.';
 const LEAST = 'With the payments already made on this channel, the least that can be paid now is more than that.';
@@ -670,7 +671,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
     return all;
   });
   if (untold.length > 0) {
-    await forAMoment(Promise.all(untold.map((address) => tell(me, address, true))));
+    await forAMoment(Promise.all(untold.map((address) => tell(me, address, { orScript: true }))));
     rows = await readRows(me.rows);
   }
   const channels: ChannelView[] = [];
@@ -867,7 +868,7 @@ async function tellFunded(draft: FundDraft): Promise<void> {
   const me = await who();
   if (!me || !drawnHere(me, draft)) return;
   const { brought, whole } = await fromRelays(me, []);
-  if (whole && !brought.some((b) => b.script === draft.script)) await tell(me, draft.address, true);
+  if (whole && !brought.some((b) => b.script === draft.script)) await tell(me, draft.address, { orScript: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -954,6 +955,10 @@ export async function quotePay(address: string, add: Amounts): Promise<PayQuoted
  * Signs a reviewed payment and hands it to the relays. It is signed only if it is still exactly what
  * was drawn, one payment after another on a channel, and it is on the phone before it leaves. Once
  * signed it counts as given whatever the relays answer.
+ *
+ * The relays are asked first: another phone with the same words may have paid more since, and the one
+ * who is paid claims the most there is, so that a payment short of it would pay nothing. When they do
+ * not answer, it goes by what this phone knows.
  */
 export async function pay(draft: PayDraft): Promise<Paid> {
   const svc = liveService();
@@ -962,6 +967,7 @@ export async function pay(draft: PayDraft): Promise<Paid> {
     const me = await who();
     if (!me) return no(NOT_OPEN);
     if (!drawnHere(me, draft)) return no(OTHER_WALLET, true);
+    const { brought } = await fromRelays(me, []);
     let coins: Coin[];
     try {
       const now = await refreshed(me, draft.address);
@@ -976,6 +982,14 @@ export async function pay(draft: PayDraft): Promise<Paid> {
         const at = rowAt(me, rows, draft.address);
         if (!at || at.known.role !== 'payer') return no(NO_CHANNEL);
         if (at.row.noMore) return no(NO_MORE);
+        const had = [...at.row.commitments];
+        for (const b of brought) if (b.script === at.row.script) takeCommitment(at.known, at.row, b);
+        const most = at.row.commitments.length > had.length && best(at.known, at.row, coins);
+        if (most && !had.includes(most.commitment)) {
+          // The relays have it: nothing of this phone's waits for them.
+          delete at.row.unpublished;
+          return no(PAID_MORE, true);
+        }
         const { total, gives, fee, offer } = nextPayment(at.known, at.row, coins, draft.add);
         // A payment made since it was drawn, a second tap included, has moved the total.
         if (!sameAmounts(total, draft.total) || !sameAmounts(gives, draft.gives) || fee !== draft.fee) return no(CHANGED, true);
@@ -988,7 +1002,7 @@ export async function pay(draft: PayDraft): Promise<Paid> {
       return say(e, NOT_KEPT);
     }
     if (refused) return refused;
-    return { ok: true, ...(await tell(me, draft.address)) };
+    return { ok: true, ...(await tell(me, draft.address, { isNew: true })) };
   } finally {
     svc.allowBroadcast = false;
   }
@@ -1007,9 +1021,11 @@ async function forAMoment(work: Promise<unknown>): Promise<void> {
  * coins that are there now; with none, and `orScript`, the script alone. Never throws.
  *
  * Each try is chosen and dated in one write, before it leaves: so a later date is never on a smaller
- * payment, whatever the phone's clock says and however many tries run at once.
+ * payment, whatever the phone's clock says and however many tries run at once. Only a new payment
+ * (`isNew`) takes the phone's time. What is told again is dated just after the last: a relay that was
+ * silent may hold a later and larger one, from another phone with the same words, and keeps it.
  */
-async function tell(me: Me, address: string, orScript = false): Promise<{ published: boolean; note: string | null }> {
+async function tell(me: Me, address: string, { isNew = false, orScript = false } = {}): Promise<{ published: boolean; note: string | null }> {
   const now = Math.floor(Date.now() / 1000);
   try {
     const drawn = await changeRows(me.rows, (rows) => {
@@ -1020,7 +1036,8 @@ async function tell(me: Me, address: string, orScript = false): Promise<{ publis
       if (!payment) delete row.unpublished;
       if (!payment && !orScript) return null;
       const before = row.lastNote;
-      row.lastNote = Math.max(now, (before ?? 0) + 1);
+      const next = before === undefined ? now : before + 1;
+      row.lastNote = isNew ? Math.max(now, next) : next;
       const said: ChannelSaid = payment ? { script: row.script, ...payment } : { script: row.script };
       return { said, date: row.lastNote, before };
     });
