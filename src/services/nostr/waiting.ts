@@ -1,5 +1,4 @@
-// What waits, of the notes read for some keys: told from what stands in the clear, with no secret. In a file of its
-// own so that the relays in memory, which tests put in place of relays.ts, keep the same rule.
+// What waits, of the notes read for some keys: told from what stands in the clear, with no secret.
 
 import type { Kind } from './kinds';
 import { nameOnRelays, type Note } from './note';

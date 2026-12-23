@@ -7,7 +7,8 @@ import { NostrError } from './errors';
 import { DELETION, KIND, type Kind } from './kinds';
 import { deletionNote, nameOnRelays, sealNote, type Note } from './note';
 import type { Filter } from './relay';
-import { publish, readNotes, waitingFor, type Query, type RelayOptions } from './relays';
+import { publish, readNotes, type Query, type RelayOptions } from './relays';
+import { waitingFrom } from './waiting';
 import * as memory from '../../test/fakeRelays';
 
 const testSecret = (who: string) => sha256(utf8ToBytes(`relays test key of ${who}`));
@@ -190,7 +191,7 @@ describe('4. relays that do not hold the same', () => {
   });
 
   it('what waits is named once, by the newer time', async () => {
-    expect(await waitingFor([publicKey(BOB)], through(LONG, a, b, c))).toStrictEqual([
+    expect(waitingFrom((await readNotes(TO_BOB, through(LONG, a, b, c))).notes, TO_BOB.to)).toStrictEqual([
       { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 100, d: dOf(fresh) },
     ]);
   });
@@ -199,8 +200,9 @@ describe('4. relays that do not hold the same', () => {
 describe('5. things under one `d`', () => {
   const D = 'f'.repeat(64);
   const E = 'e'.repeat(64);
+  const ALL = { kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE, KIND.SHARED_NO], to: [publicKey(BOB)] };
   const named = async () =>
-    (await waitingFor([publicKey(BOB)], through(LONG, a, b, c))).map(({ kind, writer, at, d }) => `${kind} ${writer} ${NOW - at} ${d}`).sort();
+    waitingFrom((await readNotes(ALL, through(LONG, a, b, c))).notes, ALL.to).map(({ kind, writer, at, d }) => `${kind} ${writer} ${NOW - at} ${d}`).sort();
 
   it('a payment, a signature and a no of one writer are three', async () => {
     a.put(byHand(D, { at: NOW - 1 }));
@@ -220,7 +222,7 @@ describe('5. things under one `d`', () => {
 
   it('a note with no `d` tag has an empty one', async () => {
     a.put(byHand(null, { at: NOW - 1 }));
-    expect(await waitingFor([publicKey(BOB)], through(LONG, a))).toStrictEqual([
+    expect(waitingFrom((await readNotes(TO_BOB, through(LONG, a))).notes, TO_BOB.to)).toStrictEqual([
       { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 1, d: '' },
     ]);
   });
@@ -284,7 +286,6 @@ describe('6. what is asked', () => {
     a.put(letter('one'));
     expect(await readNotes({ ...TO_BOB, to: [] }, through(LONG, a))).toStrictEqual({ notes: [], whole: true });
     expect(await readNotes({ ...TO_BOB, from: [] }, through(LONG, a))).toStrictEqual({ notes: [], whole: true });
-    expect(await waitingFor([], through(LONG, a))).toStrictEqual([]);
     expect(a.visits()).toBe(0);
   });
 });
@@ -309,7 +310,8 @@ describe('8. what waits', () => {
       letter('bob asks carol', { from: BOB, to: CAROL }),
       letter('not for them', { to: ALICE }),
     );
-    expect(await waitingFor([publicKey(BOB), publicKey(CAROL)], through(LONG, a))).toStrictEqual([
+    const mine = [publicKey(BOB), publicKey(CAROL)];
+    expect(waitingFrom((await readNotes({ ...TO_BOB, to: mine }, through(LONG, a))).notes, mine)).toStrictEqual([
       { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 1, d: dOf(asked) },
     ]);
   });
@@ -414,24 +416,24 @@ describe('10. the relays in memory, which other tests put in place of these', ()
     const newer = letter('one', { at: NOW - 100 });
     await memory.publish([letter('one', { at: NOW - 200 })]);
     memory.fakeRelays.behind.push(newer);
-    expect(await memory.waitingFor([publicKey(BOB)])).toStrictEqual([
+    expect(waitingFrom((await memory.readNotes(TO_BOB)).notes, TO_BOB.to)).toStrictEqual([
       { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 100, d: dOf(newer) },
     ]);
   });
 
   it('throw when none answers, and wait when held', async () => {
     memory.fakeRelays.down = true;
-    expect(await failure(memory.waitingFor([publicKey(BOB)]))).toBe('unreachable');
+    expect(await failure(memory.readNotes(TO_BOB))).toBe('unreachable');
     memory.fakeRelays.down = false;
     let release = () => {};
     memory.fakeRelays.hold = new Promise<void>((resolve) => (release = resolve));
     let got: unknown;
-    const waiting = memory.waitingFor([publicKey(BOB)]).then((things) => (got = things));
+    const reading = memory.readNotes(TO_BOB).then((read) => (got = read));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(got).toBeUndefined();
     release();
-    await waiting;
-    expect(got).toStrictEqual([]);
+    await reading;
+    expect(got).toStrictEqual({ notes: [], whole: true });
   });
 
   it('give a read that is whole, and one that is not while the relay that holds the notes is silent', async () => {
@@ -543,7 +545,6 @@ describe('12. the relays in memory', () => {
       expect(await memory.readNotes(query)).toStrictEqual({ notes: [], whole: true });
       expect(await readNotes(query, through(WAITS, down))).toStrictEqual({ notes: [], whole: true });
     }
-    expect(await memory.waitingFor([])).toStrictEqual([]);
   });
 
   it('take an older note when one that is behind takes it, as one of several real relays would', async () => {

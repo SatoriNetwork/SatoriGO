@@ -3,10 +3,8 @@
 
 import { NostrError } from './errors';
 import { filtersOf, type Query } from './filters';
-import { KINDS } from './kinds';
 import type { Note } from './note';
 import { ask, tell } from './relay';
-import { waitingFrom, type Waiting } from './waiting';
 
 /** Ours. Used with the network's own list, and alone when Central does not answer. */
 export const BUILT_IN_RELAYS: readonly string[] = ['wss://relay.satorinet.io', 'wss://nostr.satorinet.io'];
@@ -115,10 +113,4 @@ export async function readNotes(query: Query, options?: RelayOptions): Promise<N
   };
 }
 
-export type { Query, Waiting };
-
-/** What waits for these keys (66 or 64 hex), read by public key alone, with no secret: for the page
- *  that only says that something waits. Told as [waitingFrom] tells it. Throws as [readNotes]. */
-export async function waitingFor(keys: readonly string[], options?: RelayOptions): Promise<Waiting[]> {
-  return waitingFrom((await readNotes({ kinds: KINDS, to: keys }, options)).notes, keys);
-}
+export type { Query };

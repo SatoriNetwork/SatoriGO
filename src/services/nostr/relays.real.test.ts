@@ -8,7 +8,8 @@ import { RELAYS } from '../../test/realRelays';
 import { NostrError } from './errors';
 import { DELETION, KIND, KINDS, type Kind } from './kinds';
 import { deletionNote, MAX_NOTE_BYTES, nameOnRelays, openNote, sealNote, type Note } from './note';
-import { publish, readNotes, waitingFor, type Query } from './relays';
+import { publish, readNotes, type Query } from './relays';
+import { waitingFrom } from './waiting';
 
 const key = () => secp256k1.utils.randomPrivateKey();
 const publicKey = (secret: Uint8Array) => bytesToHex(secp256k1.getPublicKey(secret, true));
@@ -98,8 +99,9 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
       byHand(alice, kind, [['d', d], ['p', nameOf(bob)]], 'sealed', at - i),
     );
     await toEach(notes);
-    expect(await each({ kinds: KINDS, to: [publicKey(bob)] })).toStrictEqual([notes, notes]);
-    expect(await waitingFor([publicKey(bob)], BOTH)).toStrictEqual(
+    const all = { kinds: KINDS, to: [publicKey(bob)] };
+    expect(await each(all)).toStrictEqual([notes, notes]);
+    expect(waitingFrom((await readNotes(all, BOTH)).notes, all.to)).toStrictEqual(
       notes.map((note) => ({ kind: note.kind, writer: nameOf(alice), at: note.created_at, d })),
     );
   });
@@ -116,7 +118,7 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
 
     await toEach([deletionNote([note], alice)]);
     expect(await each(to(bob))).toStrictEqual([[], []]);
-    expect(await waitingFor([publicKey(bob)], BOTH)).toStrictEqual([]);
+    expect(await readNotes(to(bob), BOTH)).toStrictEqual({ notes: [], whole: true });
   });
 
   it('d. after a deletion a newer note of the name is taken; the same one, or one no newer, is refused', async () => {
@@ -221,7 +223,7 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
     const [read, took] = await timed(() => readNotes(to(bob), through([dead, A, B], 5000)));
     expect(read).toStrictEqual({ notes: [fresh, old], whole: false });
     expect(took).toBeLessThan(SOON);
-    expect(await waitingFor([publicKey(bob)], through([dead, A, B], 5000))).toStrictEqual([
+    expect(waitingFrom(read.notes, [publicKey(bob)])).toStrictEqual([
       { kind: KIND.SHARED_PAYMENT, writer: nameOf(alice), at: fresh.created_at, d: dOf(fresh) },
     ]);
   });
