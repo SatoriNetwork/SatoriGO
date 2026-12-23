@@ -48,7 +48,7 @@ import {
   type RelayCommitment,
 } from '../services/chain/satoriRelay';
 import { DUST_THRESHOLD_SATS, type SignableUtxo } from '../services/chain/txBuilder';
-import { CoinSendHeldError } from '../services/chain/unansweredSend';
+import { CoinSendHeldError, isCleanBroadcastRejection } from '../services/chain/unansweredSend';
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
 import { getStorage } from '../services/storage';
 import { liveService } from './liveStore';
@@ -185,7 +185,7 @@ function say(error: unknown, otherwise: string): Failed {
   if (error instanceof CoinSendHeldError) return no(error.message);
   const text = error instanceof Error ? error.message : String(error);
   if (/non-BIP68-final/i.test(text)) return no(NOT_YET);
-  if (/rejected by network rules/i.test(text)) return no('The network did not take it. Look at the channel again.', true);
+  if (isCleanBroadcastRejection(error)) return no('The network did not take it. Look at the channel again.', true);
   return no(WORDS[text] ?? otherwise);
 }
 
