@@ -497,6 +497,113 @@ describe('moving them into the real wallet service', () => {
     expect((await svc.listWallets()).map((w) => w.name)).toEqual(left);
   }, 120_000);
 
+  describe('the wallet left open', () => {
+    const two = () => planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) }).items;
+    /** A later open: the person was told something and went on. */
+    const note = { in: [], told: 'before' };
+    const inUse = async (svc: LiveWalletService) => (await svc.listWallets()).find((w) => w.active)!;
+    /** A store that refuses every write while [full] says so. */
+    class Full extends MemoryStorageAdapter {
+      full = false;
+      async set(key: string, value: unknown) {
+        if (this.full) throw new Error('no space left');
+        await super.set(key, value);
+      }
+    }
+
+    it("is Magic's first on a later look with no wallet in use", async () => {
+      const svc = new LiveWalletService(offline());
+      expect(Object.values(await runMagicImport(svc, two(), undefined, note))).toEqual(['moved', 'moved']);
+      expect((await inUse(new LiveWalletService(offline()))).address).toBe(evrmoreAddressOfWords(LETTER));
+    }, 120_000);
+
+    it.each([
+      ['first', 'does not open', null, async () => ({ ciphertext: 'A'.repeat(44) })],
+      ['first', 'opens to another key', null, () => createVault(LEGAL, '')],
+      ['later', 'does not open', note, async () => ({ ciphertext: 'A'.repeat(44) })],
+      ['later', 'opens to another key', note, () => createVault(LEGAL, '')],
+    ])("on a %s look is the good wallet, not one at the key's address that %s", async (_look, _how, told, spoiled) => {
+      const svc = new LiveWalletService(offline());
+      // The only wallet there, so the one in use.
+      await svc.import(LETTER, '', 'mainnet', 'Broken');
+      const store = (await getStorage().get<{ wallets: { vault: object }[] }>('liveWallets'))!;
+      store.wallets[0].vault = { ...store.wallets[0].vault, ...(await spoiled()) };
+      await getStorage().set('liveWallets', store);
+      const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+      expect(await runMagicImport(new LiveWalletService(offline()), items, undefined, told)).toEqual({ 'words-0': 'moved' });
+      const later = new LiveWalletService(offline());
+      expect((await inUse(later)).name).toBe('Wallet 1');
+      expect(await later.unlock('')).toBe(true);
+      expect(later.getAddress()).toBe(items[0].address);
+    }, 120_000);
+
+    it("is Magic's first on a first look, whatever wallet of the person's was in use", async () => {
+      const svc = new LiveWalletService(offline());
+      await svc.import(LEGAL, '', 'mainnet', 'Mine');
+      await runMagicImport(svc, two());
+      expect((await inUse(new LiveWalletService(offline()))).address).toBe(evrmoreAddressOfWords(LETTER));
+    }, 120_000);
+
+    it('stays the one in use on a later look, where that one opens', async () => {
+      const svc = new LiveWalletService(offline());
+      // Magic's second key, brought over by hand.
+      await svc.importPrivateKey(WIF, '', 'mainnet', 'By hand');
+      expect(await runMagicImport(svc, two(), undefined, note)).toEqual({ 'words-0': 'moved', 'wif-0': 'already' });
+      expect((await inUse(new LiveWalletService(offline()))).name).toBe('By hand');
+    }, 120_000);
+
+    it('stays one that opens, though it could not be put under the app password', async () => {
+      const store = new Full();
+      setStorageForTests(store);
+      const svc = new LiveWalletService(offline());
+      await svc.import(LEGAL, 'its own password', 'mainnet', 'Mine');
+      expect(await svc.setAppPassword('the app password')).toBe(true);
+      // Magic's second key, already under the app password; its first, not yet, and in use.
+      await svc.importPrivateKey(WIF, '', 'mainnet', 'Under it');
+      expect(await svc.unlock('')).toBe(true);
+      await svc.import(LETTER, '', 'mainnet', 'In use');
+      store.full = true;
+      expect(await runMagicImport(svc, two(), undefined, note)).toEqual({ 'words-0': 'not-moved', 'wif-0': 'already' });
+      expect((await inUse(svc)).name).toBe('In use');
+    }, 120_000);
+
+    it.each([
+      ['there before it', false],
+      ['that came after it', true],
+    ])('is not a broken Ravencoin wallet %s, and the record kept is of the good one, by its id', async (_when, after) => {
+      const svc = new LiveWalletService(offline());
+      const real = svc.import.bind(svc);
+      /** LETTER's Ravencoin wallet, brought in by someone else, its stored record broken. */
+      const broken = async () => {
+        await real(LETTER, '', 'ravencoin-mainnet', 'Broken');
+        const store = (await getStorage().get<{ wallets: { name: string; vault: object }[] }>('liveWallets'))!;
+        const entry = store.wallets.find((w) => w.name === 'Broken')!;
+        entry.vault = { ...entry.vault, ciphertext: 'A'.repeat(44) };
+        await getStorage().set('liveWallets', store);
+      };
+      if (!after) await broken();
+      else {
+        vi.spyOn(svc, 'import').mockImplementation(async (...args) => {
+          await real(...args);
+          if (args[2] === 'ravencoin-mainnet') await broken();
+        });
+      }
+      const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+      await runMagicImport(svc, items, undefined, note);
+      const good = (await svc.listWallets()).find((w) => w.name === 'Wallet 1 (Ravencoin)')!;
+      expect((await getStorage().get<{ id: string }[]>('magicRavencoin'))!.map((e) => e.id)).toEqual([good.id]);
+      expect((await inUse(new LiveWalletService(offline()))).name).toBe('Wallet 1');
+    }, 120_000);
+
+    it('tells each key that is in as in when the disk refuses every write', async () => {
+      const store = new Full();
+      setStorageForTests(store);
+      expect(Object.values(await runMagicImport(new LiveWalletService(offline()), two()))).toEqual(['moved', 'moved']);
+      store.full = true;
+      expect(await runMagicImport(new LiveWalletService(offline()), two())).toEqual({ 'words-0': 'already', 'wif-0': 'already' });
+    }, 120_000);
+  });
+
   it('takes every key Magic takes: 12 to 24 words, each WIF, and a hex key', async () => {
     // The 15 and 21 words and the keys were made for this test (BIP39 publishes no vectors of those lengths);
     // every address is another library's (bip_utils).

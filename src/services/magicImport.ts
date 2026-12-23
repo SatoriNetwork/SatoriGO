@@ -254,21 +254,28 @@ function lookAt(svc: MagicTarget, id: string): void {
 
 /** Is this wallet, as it is on the disk, the key? unlock reads the stored secret back and opens it (under
  *  the app password it moves the wallet there first), and the key it gave must give Magic's address. False
- *  is that it is not; it throws when the wallet could not be looked at. */
-async function checked(svc: MagicTarget, id: string, item: MagicItem): Promise<boolean> {
+ *  is that it is not; it throws when the wallet could not be looked at. One that does not open to the key is
+ *  noted in `shut`; one that only could not be put under the app password is not. */
+async function checked(svc: MagicTarget, id: string, item: MagicItem, shut: Set<string>): Promise<boolean> {
   const read = async () => (await svc.listWallets()).find((w) => w.id === id)!;
   lookAt(svc, id);
   if (hasOwnPassword(await read())) return true;
-  if (!(await svc.unlock('').catch(() => false))) return false;
-  if ((await svc.hasAppPassword()) && !(await read()).appProtected) return false;
-  return item.address !== null && sameAddress(svc.getAddress(), item.address);
+  const opens = (await svc.unlock('').catch(() => false)) && item.address !== null && sameAddress(svc.getAddress(), item.address);
+  if (!opens) {
+    shut.add(id);
+    return false;
+  }
+  return !(await svc.hasAppPassword()) || !!(await read()).appProtected;
 }
 
-async function moveOne(svc: MagicTarget, item: MagicItem, network: LiveNetworkId = 'mainnet'): Promise<MagicResult> {
-  if (!usable(item)) return 'not-moved';
+/** What came of a key, and where it is in, the id of the wallet that passed the check. */
+type MoveEnd = { result: 'moved' | 'already'; id: string } | { result: 'not-moved'; id?: never };
+
+async function moveOne(svc: MagicTarget, item: MagicItem, shut: Set<string>, network: LiveNetworkId = 'mainnet'): Promise<MoveEnd> {
+  if (!usable(item)) return { result: 'not-moved' };
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
   for (const wallet of (await svc.listWallets()).filter((w) => holds(w, item))) {
-    if (await checked(svc, wallet.id, item).catch(() => false)) return 'already';
+    if (await checked(svc, wallet.id, item, shut).catch(() => false)) return { result: 'already', id: wallet.id };
   }
   // The wallet this import saved, by the id the service gives for it: the one wallet that may be taken away
   // again. Never one found as new in the list: the person makes wallets too, whose words may be nowhere else.
@@ -288,19 +295,19 @@ async function moveOne(svc: MagicTarget, item: MagicItem, network: LiveNetworkId
     whole = false;
   }
   // No word of a saved wallet: nothing is taken away. If one is there, the next run finds it and checks it.
-  if (made === undefined) return 'not-moved';
+  if (made === undefined) return { result: 'not-moved' };
   const id = made;
   const look = async () => {
     const wallet = (await svc.listWallets()).find((w) => w.id === id);
-    return !!wallet && holds(wallet, item) && (await checked(svc, id, item));
+    return !!wallet && holds(wallet, item) && (await checked(svc, id, item, shut));
   };
   // What a failed import saved goes. A look that fails says nothing about the wallet: once more, and failing
   // that it stays, for the next run to check.
   const good = whole ? await look().catch(look).catch(() => undefined) : false;
-  if (good) return 'moved';
+  if (good) return { result: 'moved', id };
   // One that cannot be taken away stays, and is reported as not moved all the same.
   if (good === false) await svc.removeWallet(id).catch(() => undefined);
-  return 'not-moved';
+  return { result: 'not-moved' };
 }
 
 /** Magic showed every wallet of words and every single key on Ravencoin too (its wallets.dart, one wallet
@@ -325,36 +332,40 @@ async function moveAll(
 ): Promise<Record<string, MagicResult>> {
   const results: Record<string, MagicResult> = {};
   const inUse = (await svc.listWallets()).find((w) => w.active)?.id;
+  /** The wallets this run found not to open to their key. */
+  const shut = new Set<string>();
+  /** The wallet that passed the check for the first of Magic's keys this run found in. */
+  let first: string | undefined;
   for (const item of items) {
     const left = note?.in.includes(item.key);
-    results[item.key] = left ? 'already' : await moveOne(svc, item);
+    const end = left ? undefined : await moveOne(svc, item, shut);
+    results[item.key] = end ? end.result : 'already';
+    first ??= end?.id;
     onResult(item.key, results[item.key]);
     // Its Ravencoin wallet, made here so that the coins Magic showed there are a wallet to open and not a
     // chain to know of. No server is asked: that wallet's own scan finds them when it is opened. Whatever
     // comes of it, the key is in: one that cannot be made is taken away and the list of chains still offers it.
     if (magicShowedOnRavencoin(item) && !left && isIn(results[item.key])) {
       const there = onRavencoin(item);
-      const made = await moveOne(svc, there, 'ravencoin-mainnet').catch(() => undefined);
+      const made = await moveOne(svc, there, shut, 'ravencoin-mainnet').catch(() => undefined);
       // For home to tell of coins there (magicRavencoin.ts), kept now, while the words are at hand.
-      if (made === 'moved') {
+      if (made?.result === 'moved') {
         try {
-          const wallet = (await svc.listWallets()).filter((w) => holds(w, there)).pop()!;
-          await recordMagicRavencoin(wallet.id, wallet.address, item.kind === 'words' ? squash(item.secret) : undefined);
+          await recordMagicRavencoin(made.id, there.address!, item.kind === 'words' ? squash(item.secret) : undefined);
         } catch {
           // Only that is lost: the wallets are there all the same.
         }
       }
     }
   }
-  const wallets = await svc.listWallets();
-  const first = items.find((item) => isIn(results[item.key]));
-  // The first look opens the first of Magic's; a later one hands back the wallet the person was on.
-  const open = (!note && first && wallets.find((w) => holds(w, first))) || wallets.find((w) => w.id === inUse);
+  // A later look hands back the wallet the person was on, unless this run found it not to open. Otherwise the
+  // first of Magic's is opened: the very wallet that passed, never one looked up by its address again.
+  const open = note && inUse && !shut.has(inUse) ? inUse : (first ?? inUse);
   // switchWallet would carry the network of the wallet looked at before over to this one: be on it first.
   // A full disk refuses the write; what got in is still in, and is what to say.
   if (open) {
-    lookAt(svc, open.id);
-    await svc.switchWallet(open.id).catch(() => undefined);
+    lookAt(svc, open);
+    await svc.switchWallet(open).catch(() => undefined);
   }
   return results;
 }
