@@ -73,6 +73,10 @@ function working(items: MagicItem[], results: Record<string, MagicResult>): stri
   return done < items.length ? `Still working. ${done} of ${wallets(items.length)} done.` : 'Still working. Finishing up.';
 }
 
+/** The one line above the rows: first that it is working, then the answer, in the same spot. */
+const LEAD = { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 14, flexShrink: 0 } as const;
+const PARA = { marginTop: 12 } as const;
+
 interface LiveMagicImportProps {
   keys: NativeMagicKeys;
   onDone: () => void;
@@ -197,135 +201,146 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
     <div className="live-scope">
       <div className="app-frame screen-enter" data-testid={`live-magic-import-${view.kind}`}>
         <ConstellationField variant="calm" />
-        <div className="lock-screen" style={{ justifyContent: 'flex-start', paddingTop: 22 }}>
-          <div className="lock-brand" style={{ marginBottom: 12 }}>
-            <BrandLogo slot="satori" size={56} alt="Satori Network" />
-            <span className="brand-title">{appName()}</span>
-          </div>
-          <h2 style={{ marginBottom: 14 }}>{heading}</h2>
+        <div className="lock-screen" style={{ justifyContent: 'flex-start', paddingTop: 22, ...(view.kind === 'found' && { overflow: 'hidden' }) }}>
+          {/* The send screens' pair: what there is to read scrolls, Continue stays at the bottom. */}
+          <div className={view.kind === 'found' ? 'send-scroll' : undefined} style={{ display: 'flex', flexDirection: 'column' }}>
+            <div className="lock-brand" style={{ marginBottom: 12 }}>
+              <BrandLogo slot="satori" size={56} alt="Satori Network" />
+              <span className="brand-title">{appName()}</span>
+            </div>
+            <h2 style={{ marginBottom: 14 }}>{heading}</h2>
 
-          {view.kind === 'found' && (
-            <>
-              {!view.finished && (
-                <p data-testid="live-magic-import-working">{working(view.items, view.results)}</p>
-              )}
-              {view.items.map((item) => {
-                const result = view.results[item.key];
-                return (
-                  <div className="card" key={item.key} data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0 }}>
-                    <strong style={{ overflowWrap: 'anywhere' }}>{item.name}</strong>
-                    {item.address && (
-                      <div className="mono text-dim" style={{ wordBreak: 'break-all' }}>
-                        {item.address}
-                      </div>
+            {view.kind === 'found' && (
+              <>
+                {view.finished ? (
+                  <p data-testid="live-magic-import-summary" style={LEAD}>{summary(view.items, view.results)}</p>
+                ) : (
+                  <p data-testid="live-magic-import-working" style={LEAD}>
+                    <span className="spinner" aria-hidden style={{ color: 'var(--accent)' }} />
+                    <span>{working(view.items, view.results)}</span>
+                  </p>
+                )}
+                {view.items.map((item) => {
+                  const result = view.results[item.key];
+                  return (
+                    <div className="card" key={item.key} data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0 }}>
+                      <strong style={{ overflowWrap: 'anywhere' }}>{item.name}</strong>
+                      {item.address && (
+                        <div className="mono text-dim" style={{ wordBreak: 'break-all' }}>
+                          {item.address}
+                        </div>
+                      )}
+                      {result === 'not-moved' ? (
+                        <div className="banner warning" style={{ marginTop: 6 }}>
+                          Not moved. It is still on your phone.
+                        </div>
+                      ) : (
+                        <div className="text-dim">{result ? 'Checked' : 'Checking…'}</div>
+                      )}
+                    </div>
+                  );
+                })}
+                {view.unreadable.length > 0 && (
+                  <p className="text-dim" data-testid="live-magic-import-more" style={PARA}>
+                    Magic held more that could not be read, so it is not listed here.
+                  </p>
+                )}
+                {view.finished && (
+                  <>
+                    {inNow(view.items, view.results).some((i) => i.kind === 'words') && (
+                      <p className="text-dim" data-testid="live-magic-import-ravencoin" style={PARA}>
+                        {RAVENCOIN_ROWS}
+                      </p>
                     )}
-                    {result === 'not-moved' ? (
-                      <div className="banner warning" style={{ marginTop: 6 }}>
-                        Not moved. It is still on your phone.
-                      </div>
-                    ) : (
-                      <div className="text-dim">{result ? 'Checked' : 'Checking…'}</div>
+                    {!magicIsOver(view.items, view.results, view.unreadable) && (
+                      <p className="text-dim" style={PARA}>
+                        {KEPT} The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can
+                        also add it yourself in the wallet.
+                      </p>
                     )}
-                  </div>
-                );
-              })}
-              {view.unreadable.length > 0 && (
-                <p className="text-dim" data-testid="live-magic-import-more">
-                  Magic held more that could not be read, so it is not listed here.
-                </p>
-              )}
-              {view.finished && (
-                <>
-                  <p data-testid="live-magic-import-summary">{summary(view.items, view.results)}</p>
-                  {inNow(view.items, view.results).some((i) => i.kind === 'words') && (
-                    <p className="text-dim" data-testid="live-magic-import-ravencoin">
-                      {RAVENCOIN_ROWS}
-                    </p>
-                  )}
-                  {!magicIsOver(view.items, view.results, view.unreadable) && (
-                    <p className="text-dim">
-                      {KEPT} The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can
-                      also add it yourself in the wallet.
-                    </p>
-                  )}
-                  <Button block style={{ marginTop: 10 }} disabled={busy} onClick={leave}>
-                    Continue
-                  </Button>
-                </>
-              )}
-            </>
-          )}
+                  </>
+                )}
+              </>
+            )}
 
-          {view.kind === 'password' && (
-            <form
-              className="lock-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setBusy(true);
-                void open(password).then((ok) => {
-                  setBusy(false);
-                  if (ok) void savePasswordFor(APP_SLOT, password);
-                  else setPassword('');
-                });
-              }}
-            >
-              <p className="text-dim" style={{ marginBottom: 12 }}>
-                {note.current && 'A wallet from Magic is still waiting to be moved in. '}
-                Your app password protects your wallets. Enter it and these are moved in under it.
-              </p>
-              <PasswordField
-                label="Password"
-                showLabel="Show password"
-                hideLabel="Hide password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                enterKeyHint="go"
-                testId="live-magic-password"
-                error={wrong ? 'Incorrect password. Try again.' : undefined}
-              />
-              <Button type="submit" block loading={busy} disabled={!password} style={{ marginTop: 16 }}>
-                Unlock
-              </Button>
-              <BiometricUnlockButton {...biometric} />
-              <Button type="button" block variant="secondary" style={{ marginTop: 10 }} onClick={onDone}>
-                Skip for now
-              </Button>
-              <p className="text-faint" style={{ fontSize: 11, marginTop: 8 }}>
-                If you skip, you are asked again the next time the app opens. {KEPT}
-              </p>
-            </form>
-          )}
-
-          {view.kind === 'lost' && (
-            <>
-              <p className="text-dim">Magic&apos;s keys are on this phone but cannot be opened, so no wallet was made from them.</p>
-              <p className="text-dim">{KEPT} The app looks again each time it opens.</p>
-              <p>If you wrote down your words or keys, that is the way back: add them yourself in the wallet.</p>
-              <Button block style={{ marginTop: 14 }} disabled={busy} onClick={leave}>
-                Continue
-              </Button>
-            </>
-          )}
-
-          {view.kind === 'failed' && (
-            <>
-              <p className="text-dim">
-                {KEPT} Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.
-              </p>
-              <Button
-                block
-                style={{ marginTop: 14 }}
-                onClick={() => {
-                  setView({ kind: 'reading' });
-                  void move();
+            {view.kind === 'password' && (
+              <form
+                className="lock-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setBusy(true);
+                  void open(password).then((ok) => {
+                    setBusy(false);
+                    if (ok) void savePasswordFor(APP_SLOT, password);
+                    else setPassword('');
+                  });
                 }}
               >
-                Try again
+                <p className="text-dim" style={{ marginBottom: 12 }}>
+                  {note.current && 'A wallet from Magic is still waiting to be moved in. '}
+                  Your app password protects your wallets. Enter it and these are moved in under it.
+                </p>
+                <PasswordField
+                  label="Password"
+                  showLabel="Show password"
+                  hideLabel="Hide password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  enterKeyHint="go"
+                  testId="live-magic-password"
+                  error={wrong ? 'Incorrect password. Try again.' : undefined}
+                />
+                <Button type="submit" block loading={busy} disabled={!password} style={{ marginTop: 16 }}>
+                  Unlock
+                </Button>
+                <BiometricUnlockButton {...biometric} />
+                <Button type="button" block variant="secondary" style={{ marginTop: 10 }} onClick={onDone}>
+                  Skip for now
+                </Button>
+                <p className="text-faint" style={{ fontSize: 11, marginTop: 8 }}>
+                  If you skip, you are asked again the next time the app opens. {KEPT}
+                </p>
+              </form>
+            )}
+
+            {view.kind === 'lost' && (
+              <>
+                <p className="text-dim">Magic&apos;s keys are on this phone but cannot be opened, so no wallet was made from them.</p>
+                <p className="text-dim" style={PARA}>{KEPT} The app looks again each time it opens.</p>
+                <p style={PARA}>If you wrote down your words or keys, that is the way back: add them yourself in the wallet.</p>
+                <Button block style={{ marginTop: 14 }} disabled={busy} onClick={leave}>
+                  Continue
+                </Button>
+              </>
+            )}
+
+            {view.kind === 'failed' && (
+              <>
+                <p className="text-dim">
+                  {KEPT} Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.
+                </p>
+                <Button
+                  block
+                  style={{ marginTop: 14 }}
+                  onClick={() => {
+                    setView({ kind: 'reading' });
+                    void move();
+                  }}
+                >
+                  Try again
+                </Button>
+                <Button block variant="secondary" style={{ marginTop: 8 }} disabled={busy} onClick={leave}>
+                  Skip for now
+                </Button>
+              </>
+            )}
+          </div>
+          {view.kind === 'found' && view.finished && (
+            <div className="send-cta">
+              <Button block disabled={busy} onClick={leave}>
+                Continue
               </Button>
-              <Button block variant="secondary" style={{ marginTop: 8 }} disabled={busy} onClick={leave}>
-                Skip for now
-              </Button>
-            </>
+            </div>
           )}
         </div>
       </div>

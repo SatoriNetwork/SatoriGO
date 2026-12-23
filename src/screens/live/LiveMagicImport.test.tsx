@@ -525,6 +525,32 @@ describe('says where the wallets are, once the move has ended', () => {
     expect(await summary()).toBe(words);
   });
 
+  /** Is the line above the first wallet's card: the answer is read before the list, not under it. */
+  const aboveTheCards = (testid: string) =>
+    !!(screen.getByTestId(testid).compareDocumentPosition(screen.getByTestId('live-magic-wallet-words-0')) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it.each([
+    ['all moved', found([LETTER, LEGAL]), []],
+    ['some not moved', found([LETTER, LEGAL]), [LEGAL]],
+    ['none moved', found([LETTER, LEGAL]), [LETTER, LEGAL]],
+    ['more that could not be read', found([LETTER, LEGAL], { unreadable: ['wifs'] }), []],
+  ])('the result stands above the cards: %s', async (_end, answer, failing) => {
+    show(keysAnswering(answer), walletService(failing).service);
+    await screen.findByTestId('live-magic-import-summary');
+    expect(aboveTheCards('live-magic-import-summary')).toBe(true);
+  });
+
+  it('something turns beside the line while it works, and not beside the result', async () => {
+    let go: () => void = () => undefined;
+    const { service } = walletService();
+    service.import.mockImplementation(() => new Promise<undefined>((done) => (go = () => done(undefined))));
+    show(keysAnswering(found([LETTER])), service);
+    const line = await screen.findByTestId('live-magic-import-working');
+    expect(line.querySelector('.spinner')).not.toBeNull();
+    await act(async () => go());
+    expect((await screen.findByTestId('live-magic-import-summary')).querySelector('.spinner')).toBeNull();
+  });
+
   it('some not moved: how many are in, and that the other is still on the phone and tried again', async () => {
     show(keysAnswering(found([LETTER, LEGAL, ZOO])), walletService([LEGAL]).service);
     expect(await summary()).toBe('2 of 3 wallets are now in Satori.');
