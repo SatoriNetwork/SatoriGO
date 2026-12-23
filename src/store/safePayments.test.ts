@@ -549,6 +549,96 @@ describe('signing', () => {
   });
 });
 
+describe('putting on Safe\'s list', () => {
+  const tx = pay();
+  const by = (key: Uint8Array) => signSafeTx(CHAIN, SAFE, tx, key);
+  /** The signatures the service's list holds for each payment on it. */
+  const onList = () => fake.rows.map((r) => (r.confirmations as Array<{ signature: string }>).map((c) => c.signature).sort());
+
+  /** Signatures taken in as text while the service is down: this phone does not know what the list holds. */
+  async function takenWhileDown(...keys: Uint8Array[]) {
+    fake.down = 500;
+    await state().open(ref);
+    for (const key of keys) await state().take(writeSafeShare('base', SAFE, tx, [by(key)]));
+    fake.down = null;
+  }
+
+  it('adds its signature to a payment the list turns out to have, and says nothing of the one it had already', async () => {
+    fake.wait(tx, [K2]);
+    await takenWhileDown(K2);
+    expect(await state().sign(draft(tx))).toEqual({ ok: true, hash: safeTxHash(CHAIN, SAFE, tx), note: null });
+    expect(onList()).toEqual([[by(K1), by(K2)].sort()]);
+    expect(state().payments).toMatchObject([{ onService: true }]);
+  });
+
+  it('proposes a payment the list does not have, and adds the other owners\' signatures to it', async () => {
+    await takenWhileDown(K2, K3);
+    expect(await state().putOnList(safeTxHash(CHAIN, SAFE, tx))).toMatchObject({ ok: true });
+    expect(onList()).toEqual([[by(K2), by(K3)].sort()]);
+  });
+
+  it('proposes again a payment the list no longer has', async () => {
+    fake.wait(tx, [K2]);
+    await state().open(ref);
+    fake.rows.length = 0;
+    expect(await state().sign(draft(tx))).toMatchObject({ ok: true, note: null });
+    expect(onList()).toEqual([[by(K1)]]);
+  });
+
+  it('says signed and posted when the list cannot be read back, and still shows what was on it', async () => {
+    fake.wait(tx, [K2]);
+    fake.wait(pay(1n), [K2]);
+    await state().open(ref);
+    const real = fetch;
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) =>
+      String(input).includes('api.safe.global') && !init?.body ? new Response('{}', { status: 500 }) : real(input, init)) as typeof fetch);
+    expect(await state().sign(draft(tx))).toMatchObject({ ok: true, note: null });
+    expect(onList()[0]).toEqual([by(K1), by(K2)].sort());
+    expect(state().payments).toHaveLength(2);
+    expect(state().payments[0].signed.sort()).toEqual([O1, O2].sort());
+    expect(state().serviceNote).toBeNull();
+  });
+
+  it('sends only the signature just made for a payment that is on the list already', async () => {
+    fake.wait(tx, [K2]);
+    await state().open(ref);
+    await state().take(writeSafeShare('base', SAFE, tx, [by(K3)]));
+    await state().sign(draft(tx));
+    expect(postedSignatures()).toEqual([by(K1)]);
+  });
+
+  it('puts nothing on the list with no shared wallet open, or for a payment that is not on the screen', async () => {
+    const changed = { ok: false, message: CHANGED };
+    expect(await state().putOnList(safeTxHash(CHAIN, SAFE, tx))).toEqual(changed);
+    await state().open(ref);
+    expect(await state().putOnList(safeTxHash(CHAIN, SAFE, tx))).toEqual(changed);
+    expect(fake.posted).toEqual([]);
+  });
+
+  it('puts nothing on the list that no owner has signed, and says so', async () => {
+    fake.wait(tx, [STRANGER_KEY]);
+    await state().open(ref);
+    expect(await state().putOnList(safeTxHash(CHAIN, SAFE, tx))).toEqual({ ok: false, message: 'No owner has signed it yet.' });
+    expect(fake.posted).toEqual([]);
+  });
+
+  it('says the service did not answer when putting on the list, keeps the payment, and puts it there later', async () => {
+    await takenWhileDown(K2);
+    fake.down = 500;
+    const hash = safeTxHash(CHAIN, SAFE, tx);
+    expect(await state().putOnList(hash)).toEqual({
+      ok: false,
+      message: "Safe's service did not answer. You can still pass the payment on as text or a QR code.",
+    });
+    expect(state().payments).toMatchObject([{ signed: [O2], onService: false }]);
+    expect(await kept()).toHaveLength(1);
+    fake.down = null;
+    expect(await state().putOnList(hash)).toEqual({ ok: true, hash, note: null });
+    expect(state().payments).toMatchObject([{ signed: [O2], onService: true }]);
+    expect(onList()).toEqual([[by(K2)]]);
+  });
+});
+
 describe('a node that does not answer', () => {
   const UNREACHED = 'Base could not be reached. Check your connection and try again.';
 

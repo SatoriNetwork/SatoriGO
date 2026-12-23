@@ -7,7 +7,7 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { privateKeyToEvmKey, toChecksumAddress } from '../services/chain/evm/keys';
 import { decodeSignedTx } from '../services/chain/evm/tx';
 import { selector } from '../services/chain/evm/erc20';
-import { SAFE_NEW, ZERO_ADDRESS, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
+import { SAFE_NEW, ZERO_ADDRESS, recoverSafeSigner, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
 
 const key = (name: string) => sha256(utf8ToBytes(`shared wallet test ${name}`));
 export const K1 = key('owner 1');
@@ -244,6 +244,9 @@ export function fakeSafe(): FakeSafe {
     }
   };
 
+  /** What Safe's own service answers to what it has already: nothing is added. */
+  const has409 = (detail: string) => new Response(JSON.stringify({ detail }), { status: 409 });
+
   const service = (url: URL, init: RequestInit | undefined): Response => {
     const method = init?.method ?? 'GET';
     fake.service.push({ method, url: url.pathname });
@@ -264,7 +267,13 @@ export function fakeSafe(): FakeSafe {
     if (hash) {
       const row = fake.rows.find((r) => r.safeTxHash === hash);
       if (!row) return new Response('{}', { status: 404 });
-      (row.confirmations as unknown[]).push(...confirmations);
+      const had = row.confirmations as Array<{ signature: string }>;
+      // By owner, not by its bytes.
+      const by = (signature: string) => recoverSafeSigner(hash, signature);
+      if (got.signatures.some((s) => had.some((c) => by(s) !== null && by(c.signature) === by(s)))) {
+        return has409('Confirmation for owner already exists.');
+      }
+      had.push(...confirmations);
       return new Response(JSON.stringify(confirmations.map((c) => ({ safeTxHash: hash, signature: c.signature }))), { status: 201 });
     }
     const tx: SafeTx = {
@@ -280,6 +289,8 @@ export function fakeSafe(): FakeSafe {
       nonce: BigInt(got.nonce),
     };
     const made = safeTxHash(CHAIN, SAFE, tx);
+    // Another owner's proposal of the same payment too: their signature is not added by it.
+    if (fake.rows.some((r) => r.safeTxHash === made)) return has409('MultisigTransaction with the same safeTxHash already exists.');
     fake.rows.push({ ...rowOf(tx, made, []), confirmations });
     return new Response(JSON.stringify({ safeTxHash: made }), { status: 201 });
   };
