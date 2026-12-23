@@ -23,6 +23,8 @@ const hoisted = vi.hoisted(() => ({
   wallets: [] as Array<{ id: string; name: string; passwordless: boolean; appProtected: boolean }>,
   activeId: '',
   opened: [] as string[],
+  /** The backup file waiting to be restored. */
+  file: { wallets: [] as Array<{ id: string; name: string; passwordless: boolean; appProtected: boolean }>, appPassword: null as string | null },
 }));
 
 vi.mock('#platform-native', async (importOriginal) => ({
@@ -137,6 +139,13 @@ vi.mock('../services/chain/liveWallet', () => {
       this.unlocked = true;
       return true;
     }
+    async applyRestore() {
+      hoisted.wallets = hoisted.file.wallets.map((w) => ({ ...w }));
+      hoisted.activeId = hoisted.wallets[0].id;
+      hoisted.appPassword = hoisted.file.appPassword;
+      this.lockApp();
+      return { ok: true as const, wallets: hoisted.wallets.length };
+    }
     async switchWallet(id: string) {
       hoisted.activeId = id;
       this.lock();
@@ -148,7 +157,7 @@ vi.mock('../services/chain/liveWallet', () => {
 vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
 import { useLiveStore } from './liveStore';
-import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 
 const state = () => useLiveStore.getState();
 
@@ -307,5 +316,59 @@ describe('Android: where an app password exists', () => {
     expect(await state().unlock('', { migrate: false })).toBe(false);
     expect(hoisted.opened).toEqual([]);
     expect(await state().unlock('', { migrate: false })).toBe(true);
+  });
+});
+
+describe('a backup file restored', () => {
+  /** A new phone: no wallet here yet. */
+  async function freshApp() {
+    wallets();
+    await openApp();
+    expect(state().phase).toBe('onboarding');
+  }
+  /** Restore a file; with no `appPassword` it is one from a phone that said "Not now". */
+  async function restore(appPassword: string | null = null) {
+    const appProtected = appPassword !== null;
+    hoisted.file = { wallets: [{ id: 'saved', name: 'saved', passwordless: !appProtected, appProtected }], appPassword };
+    expect((await state().applyRestore('replace')).ok).toBe(true);
+  }
+  const saidNotNowHere = () => getStorage().set('appPasswordOfferDeclined', true);
+
+  it('ends at the offer, and "Not now" opens the wallet behind the phone\'s lock', async () => {
+    await freshApp();
+    hoisted.phone = ['passed'];
+    await restore();
+    expect(state().phase).toBe('force-app-password');
+    expect(hoisted.opened).toEqual([]);
+
+    await state().declineAppPassword();
+    expect(state().phase).toBe('ready');
+    expect(hoisted.asked).toBe(1);
+  });
+
+  it('ends in the open wallet, after the phone\'s lock, on a phone that has said "Not now"', async () => {
+    await saidNotNowHere();
+    await freshApp();
+    hoisted.phone = ['passed'];
+    await restore();
+    expect(state().phase).toBe('ready');
+    expect(hoisted.asked).toBe(1);
+    expect(hoisted.opened).toEqual(['saved']);
+  });
+
+  it('with the phone\'s lock not passed: the lock screen says why, and nothing is read', async () => {
+    await saidNotNowHere();
+    await freshApp();
+    hoisted.phone = ['cancelled'];
+    await restore();
+    expect(state().phase).toBe('locked');
+    expect(state().error).toMatch(/asks your phone's lock first/);
+    expect(hoisted.opened).toEqual([]);
+  });
+
+  it('a file with an app password still ends where that password is asked', async () => {
+    await restore('the file app password');
+    expect(state().phase).toBe('app-locked');
+    expect(hoisted.asked).toBe(0);
   });
 });

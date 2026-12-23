@@ -26,6 +26,7 @@ import { EVM_NETWORK } from '../../services/chain/engine';
 import type { BackupPreview } from '../../services/chain/liveWallet';
 import type { RestoreKey } from '../../services/chain/restoreKey';
 import { inApp } from '../../platform/shell';
+import { opensByPhoneLock } from '../../services/phoneLock';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
  *  someone else may hold is the one place a short password is worst. */
@@ -70,7 +71,9 @@ export function RecoverySettings() {
           second way to the app's master key and the backup carries the record
           that key lives in, so both are offered only once one exists. Saying
           why beats hiding the section and leaving the user to wonder. */}
-      {!appPasswordSet ? (
+      {/* ANDROID is the exception: a person who said "Not now" to the app password has their wallets
+          behind the phone's lock, and the backup file is how those reach another phone. */}
+      {!appPasswordSet && !opensByPhoneLock ? (
         <div className="card" data-testid="live-rec-needs-app-password">
           <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.55 }}>
             Set an app password first. A recovery code and a backup file are both ways back to it.
@@ -78,6 +81,13 @@ export function RecoverySettings() {
         </div>
       ) : (
         <>
+          {opensByPhoneLock && !appPasswordSet ? (
+            <div className="card">
+              <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.55 }} data-testid="live-rec-code-needs-password">
+                A recovery code needs an app password. You can set one in Settings, Security.
+              </p>
+            </div>
+          ) : (
           <div className="card" data-testid="live-rec-code-card">
             <div className="list-row" style={{ padding: 0, border: 'none' }}>
               <span className="row-main">
@@ -108,6 +118,7 @@ export function RecoverySettings() {
             </Button>
             {panel === 'code' && <RecoveryCodePanel onDone={() => setPanel('none')} />}
           </div>
+          )}
 
           <div className="card" data-testid="live-rec-backup-card">
             <div className="list-row" style={{ padding: 0, border: 'none' }}>
@@ -149,15 +160,17 @@ export function RecoverySettings() {
 
       {/* The one route this release does not build, said out loud rather than
           left for someone to discover at the worst moment (§13.10). */}
-      <p
-        className="text-faint"
-        style={{ fontSize: 11, margin: '8px 2px 0', lineHeight: 1.5 }}
-        data-testid="live-rec-phrase-note"
-      >
-        With no code and no backup file, a forgotten password leaves only each wallet&apos;s
-        recovery phrase. Nothing about your password is stored anywhere but this device, so there
-        is no reset we could send you.
-      </p>
+      {(!opensByPhoneLock || appPasswordSet) && (
+        <p
+          className="text-faint"
+          style={{ fontSize: 11, margin: '8px 2px 0', lineHeight: 1.5 }}
+          data-testid="live-rec-phrase-note"
+        >
+          With no code and no backup file, a forgotten password leaves only each wallet&apos;s
+          recovery phrase. Nothing about your password is stored anywhere but this device, so there
+          is no reset we could send you.
+        </p>
+      )}
     </>
   );
 }
@@ -329,6 +342,7 @@ function RecoveryCodePanel({ onDone }: { onDone: () => void }) {
 
 function BackupPanel({ onDone }: { onDone: () => void }) {
   const exportBackup = useLiveStore((s) => s.exportBackup);
+  const appPasswordSet = useLiveStore((s) => s.appPasswordSet);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -389,8 +403,9 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
     <div style={{ marginTop: 11 }} data-testid="live-rec-backup-form">
       {/* NOT the app password, and the reason is the whole point of the file. */}
       <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 9px', lineHeight: 1.55 }}>
-        Choose a password for the file itself. It is deliberately not your app password: the file
-        exists so a forgotten app password is survivable.
+        {opensByPhoneLock && !appPasswordSet
+          ? 'Choose a password for the file itself. Anyone who has the file and this password has your wallets.'
+          : 'Choose a password for the file itself. It is deliberately not your app password: the file exists so a forgotten app password is survivable.'}
       </p>
       <PasswordField
         label="File password"
@@ -670,7 +685,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
         <div style={{ display: 'flex', gap: 9, marginTop: 11 }}>
           {/* Offered first when it is available, because it is the one that
               cannot lose anything. */}
-          {preview.canMerge && preview.gaining > 0 && (
+          {preview.canMerge && preview.gaining > 0 && !preview.deviceEmpty && (
             <Button
               block
               size="sm"

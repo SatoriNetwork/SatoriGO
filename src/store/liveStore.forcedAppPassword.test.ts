@@ -119,6 +119,10 @@ vi.mock('../services/chain/liveWallet', () => {
       hoisted.masterKeyHeld = true;
       return true;
     }
+    async applyRestore() {
+      this.lockApp();
+      return { ok: true as const, wallets: 1 };
+    }
     async migratePasswordlessWallets() {
       const migrated: string[] = [];
       const kept: string[] = [];
@@ -314,6 +318,15 @@ describe('liveStore: the iPhone, the extension and the web build keep the passwo
   // This file runs as the extension and the web build do, with no phone's lock to ask
   // (native.off.ts); the iPhone's app has none either (native.phoneLock.test.ts). The Android
   // app's own rules: liveStore.phoneLock.test.ts.
+  it('a restored file with no app password still ends on the lock screen, the forced setup left to the next launch', async () => {
+    seedWallets([{ id: 'w-1', name: 'Open', passwordless: true }]);
+    await state().init();
+    useLiveStore.setState({ phase: 'onboarding' });
+
+    expect((await state().applyRestore('replace')).ok).toBe(true);
+    expect(state().phase).toBe('locked');
+  });
+
   it('there is no "Not now": saying it, or one kept from elsewhere, changes nothing, and no wallet opens', async () => {
     const { opensByPhoneLock } = await import('../services/phoneLock');
     const { getStorage } = await import('../services/storage');

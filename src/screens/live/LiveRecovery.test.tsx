@@ -353,6 +353,13 @@ describe('recovery settings: restoring', () => {
     expect(screen.getByTestId('live-rec-restore-merge').textContent).toMatch(/Add 2 missing/);
   });
 
+  it('offers no merge where there is no wallet yet: adding there would land nowhere', async () => {
+    // Two files with no app password count as sharing a record, so the service allows the merge.
+    await openPreview(preview({ canMerge: true, gaining: 1, deviceEmpty: true, losing: [] }));
+    expect(screen.queryByTestId('live-rec-restore-merge')).toBeNull();
+    expect(screen.getByTestId('live-rec-restore-replace').textContent).toMatch(/^Restore$/);
+  });
+
   it('applies the mode that was clicked', async () => {
     await openPreview(preview({ canMerge: true, gaining: 1, deviceEmpty: false }));
     fireEvent.click(screen.getByTestId('live-rec-restore-merge'));

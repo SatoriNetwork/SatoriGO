@@ -348,7 +348,7 @@ const ANDROID_ONLY_MARKERS = [
   'AlertsBridge',
   'WalletAlerts',
   'live-force-app-pw-not-now',
-  "asks your phone's lock first",
+  "asks your phone's lock first", 'live-rec-code-needs-password',
 ];
 
 function assertAndroidOnly(dist, android) {

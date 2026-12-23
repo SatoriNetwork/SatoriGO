@@ -3041,6 +3041,23 @@ function enableChainNeedsPassword(set: LiveSet): { ok: false; error: string; nee
   return { ok: false, error: ENABLE_CHAIN_ENTER_PASSWORD, needsPassword: true };
 }
 
+/** The app password's screen stands at a launch: one is required, and "Not now" (Android) has not been said. */
+async function passwordOfferStands(): Promise<boolean> {
+  return (await svc.appPasswordRequired()) && !(await offerDeclined());
+}
+
+/** Where the app lands with no app password: that screen while it stands; else the wallet, opened with
+ *  nothing typed (on Android after the phone's lock); else its lock screen. */
+async function landWithNoAppPassword(): Promise<void> {
+  if (await passwordOfferStands()) {
+    useLiveStore.setState({ phase: 'force-app-password' });
+    return;
+  }
+  const { wallets, activeWalletId, unlock } = useLiveStore.getState();
+  const active = wallets.find((w) => w.id === activeWalletId);
+  if (!(active?.passwordless && (await unlock('')))) useLiveStore.setState({ phase: 'locked' });
+}
+
 export const useLiveStore = create<LiveState>((set, get) => ({
   // --- initial state --------------------------------------------------------
   phase: 'boot',
@@ -3251,7 +3268,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // on every install that has neither, and then nothing below this line
       // differs from what it has always done.
       // The Android app: an offer, not made again once "Not now" was said (services/phoneLock.ts).
-      const forceAppPassword = exists && (await svc.appPasswordRequired()) && !(await offerDeclined());
+      const forceAppPassword = exists && (await passwordOfferStands());
       if (!exists) {
         set({ phase: 'onboarding' });
       } else if (forceAppPassword) {
@@ -3287,12 +3304,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         // (§12). Opening the wallet as it has always opened is the right answer
         // there: the alternative is a lock screen for a password that does not
         // exist, which is the brick this whole flow is written to avoid.
-        const active = get().wallets.find((w) => w.id === get().activeWalletId);
-        if (active?.passwordless && (await get().unlock(''))) {
-          // unlock() already advanced to `ready` and kicked a refresh.
-        } else {
-          set({ phase: 'locked' });
-        }
+        await landWithNoAppPassword();
       }
     } catch (err) {
       set({ phase: 'onboarding', error: String(err) });
@@ -7532,12 +7544,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async declineAppPassword() {
-    if (!opensByPhoneLock || get().phase !== 'force-app-password') return;
+    if (!opensByPhoneLock) return;
     await declineOffer();
-    // What init() does where no password is asked for: the active wallet, if it is one of these,
-    // opens with nothing typed, past the phone's lock; shut, it waits on its lock screen.
-    const active = get().wallets.find((w) => w.id === get().activeWalletId);
-    if (!(active?.passwordless && (await get().unlock('')))) set({ phase: 'locked' });
+    await landWithNoAppPassword();
   },
 
   async unlockApp(password: string) {
@@ -7749,7 +7758,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // can no longer read. Opened with the file's own key, it goes where a
       // right app password goes from the lock screen.
       if (mode === 'replace' && svc.appUnlocked()) await get().openActiveWalletAfterAppUnlock();
-      else if (mode === 'replace') get().lock();
+      else if (mode === 'replace') {
+        get().lock();
+        // On Android a file with no app password leaves nothing to type: land as a launch does.
+        if (opensByPhoneLock && !appPasswordSet) await landWithNoAppPassword();
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };

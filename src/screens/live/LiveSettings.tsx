@@ -63,6 +63,7 @@ import { AccountAvatar } from '../../components/AccountAvatar';
 import { EmptyState } from '../../components/EmptyState';
 import { AccentSwatches } from '../settings/AppearanceSettings';
 import { RecoverySettings } from './LiveRecovery';
+import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSettingsStore } from '../../store/settingsStore';
 import {
   useLiveStore,
@@ -1151,7 +1152,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         title: 'Recovery',
         desc: recoveryCodeSet
           ? 'Recovery code is set · backup file'
-          : 'If you forget your password',
+          : opensByPhoneLock && !appPasswordSet ? 'Save a backup file' : 'If you forget your password',
         onClick: () => setSection('recovery'),
       },
       appearance: {
@@ -1920,11 +1921,11 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             data-testid="live-security-to-recovery"
           >
             <span className="row-main">
-              <span className="row-title">Forgot your password?</span>
+              <span className="row-title">{opensByPhoneLock && !appPasswordSet ? 'Backup file' : 'Forgot your password?'}</span>
               <span className="row-desc">
                 {recoveryCodeSet
                   ? 'A recovery code is set. You can also save a backup file.'
-                  : 'Make a recovery code, or save a backup file.'}
+                  : opensByPhoneLock && !appPasswordSet ? 'Save your wallets to a file.' : 'Make a recovery code, or save a backup file.'}
               </span>
             </span>
             <ChevronRight size={16} className="text-faint" />
