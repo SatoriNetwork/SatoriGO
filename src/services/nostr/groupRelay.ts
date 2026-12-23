@@ -28,12 +28,21 @@ const written = (key: Mine) => bytesToHex(key.publicKey);
 /** Those of `mine` that are among `members`, in the order of `mine`. */
 const among = (members: readonly string[], mine: readonly Mine[]) => mine.filter((key) => members.includes(written(key)));
 const sealed = (letters: readonly Draft[], by: Mine) => letters.map((letter) => sealNote(letter, by.privateKey));
+/** The name of the key a note is to. */
+const addressee = (note: Note) => note.tags.find((tag) => tag[0] === 'p')?.[1] ?? '';
+
+/** Writes `notes`, those to a key of `mine` last. */
+async function publishOwnLast(notes: readonly Note[], mine: readonly Mine[]): Promise<void> {
+  const own = new Set(mine.map((key) => nameOnRelays(written(key))));
+  // A phone reads only what is to itself: cut off before that went, it finds nothing of its own and tells all again.
+  await publish([...notes].sort((a, b) => Number(own.has(addressee(a))) - Number(own.has(addressee(b)))));
+}
 
 /** What each note says, opened with the key of `mine` it is to. */
 function opened(notes: readonly Note[], mine: readonly Mine[]): Opened[] {
   const keys = new Map(mine.map((key) => [nameOnRelays(written(key)), key.privateKey]));
   return notes.flatMap((note) => {
-    const key = keys.get(note.tags.find((tag) => tag[0] === 'p')?.[1] ?? '');
+    const key = keys.get(addressee(note));
     const content = key ? openNote(note, key) : null;
     return content === null ? [] : [{ kind: note.kind, writer: note.pubkey, createdAt: note.created_at, content }];
   });
@@ -45,7 +54,7 @@ export async function publishGroup(group: GroupRecord, mine: readonly Mine[]): P
   if (!record) throw new Error('not a shared wallet the relays may be given');
   const [writer] = among(record.participantPubkeys, mine);
   if (!writer) throw new Error(NOT_MEMBER);
-  await publish(sealed(walletLetters(record), writer));
+  await publishOwnLast(sealed(walletLetters(record), writer), mine);
 }
 
 export async function groupsFor(mine: readonly Mine[]): Promise<GroupRecord[]> {
@@ -61,11 +70,12 @@ export async function publishProposal(proposal: ProposalToPublish, mine: readonl
   const members = among(record.participantPubkeys, mine);
   if (!members.length) throw new Error(NOT_MEMBER);
   const teller = members.find((key) => written(key) === record.proposerPubkey) ?? members[0];
-  await publish([
+  const notes = [
     ...sealed(paymentLetters(record), teller),
     ...members.flatMap((key) => sealed(signatureLetters(record, written(key)), key)),
     ...members.filter((key) => no.includes(written(key))).flatMap((key) => sealed(noLetters(record.id, record.participantPubkeys, written(key)), key)),
-  ]);
+  ];
+  await publishOwnLast(notes, mine);
 }
 
 /** The payments of one shared wallet. Only its members are asked about, so that nothing a stranger writes can crowd

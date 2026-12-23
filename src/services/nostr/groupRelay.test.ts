@@ -75,6 +75,43 @@ describe('1. a shared wallet is found by its members, with their own keys alone'
   });
 });
 
+describe('what is to oneself is written last, so that a phone cut off while telling tells it all again', () => {
+  /** Who each note of the one write is to, in the order written. */
+  const toWhom = () => {
+    const [call, more] = fakeRelays.calls;
+    if (more || !('publish' in call)) throw new Error('one write');
+    return call.publish.map((note) => note.tags.find((tag) => tag[0] === 'p')![1]);
+  };
+  /** Every note to another comes before every one to a key of `mine`, and each member is written to. */
+  const othersFirst = (mine: FakeKey[], count: number) => {
+    const own = mine.map((key) => nameOnRelays(key.hex));
+    const order = toWhom().map((to) => own.includes(to));
+    expect(order).toHaveLength(count);
+    expect(order).toEqual([...order].sort((a, b) => Number(a) - Number(b)));
+    expect(new Set(toWhom())).toEqual(new Set(MEMBERS.map(nameOnRelays)));
+  };
+
+  // Each member in turn: whatever order the keys stand in, one of them is not last in it.
+  it.each([ANN, BOB, CAT])('a shared wallet, a payment, its signature and a no', async (me) => {
+    await publishGroup(WALLET, [me]);
+    othersFirst([me], 3);
+    fakeRelays.reset();
+    await publishProposal(signed(payment(), me), [me], [me.hex]);
+    othersFirst([me], 9);
+  });
+
+  it('two keys of mine: everything to either of them comes after everything to the third member', async () => {
+    for (const mine of [[ANN, BOB], [BOB, CAT], [CAT, ANN]]) {
+      fakeRelays.reset();
+      await publishProposal(signed(payment(), ...mine), mine, mine.map((key) => key.hex));
+      othersFirst(mine, 15);
+      fakeRelays.reset();
+      await publishGroup(WALLET, mine);
+      othersFirst(mine, 3);
+    }
+  });
+});
+
 describe('2. two members sign', () => {
   const ann = () => publishProposal(signed(payment(), ANN), [ANN], []);
   const bob = () => publishProposal(signed(payment(), BOB), [BOB], []);
