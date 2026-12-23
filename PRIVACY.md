@@ -37,7 +37,7 @@ and IndexedDB for the Monero scan) and never synced to a cloud by us:
 |---|---|
 | Recovery phrase / private key | **Encrypted only**: AES-256-GCM, key derived with scrypt (N=2¹⁷) from your password. The plaintext exists in memory only while the wallet is unlocked, and is wiped on lock. |
 | Your password | **Never stored**, in any form. It is used to derive the decryption key and then discarded. |
-| Wallet names, addresses, address book, settings, cached balances and transaction history | In plain form (this is not secret data), locally only. |
+| Wallet names, addresses, address book, shared wallets and their waiting payments, settings, cached balances and transaction history | In plain form (this is not secret data), locally only. |
 | Monero scan data (the payments found for your wallet) | **Encrypted**: AES-256-GCM, with a key derived from that wallet's own private key. Deleted with the wallet. |
 | Sites you have approved for dApp connect | Locally, as an `{origin, wallet}` pair. |
 
