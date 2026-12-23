@@ -18,8 +18,8 @@ class MagicAnswer(
  * moved or deleted: [MagicSecrets] reads the secure storage and [MagicPrefs] the plain preferences,
  * both only to read.
  *
- * Channels, multisigs and their half-signed transactions hold coins and have no place in the wallet
- * yet, so they are copied, sealed with the vault's key, into a folder of their own ([copies]); a copy
+ * Channels, multisigs and their half-signed transactions hold coins, so they are copied, sealed with
+ * the vault's key, into a folder of their own ([copies]), where [MagicRecords] reads them; a copy
  * that exists is never replaced. The keys do not wait for that copy: one that cannot be made is tried
  * again at the next [read]. The page asks for the keys in [read] and says it is finished with
  * [finish], which leaves a marker so the question is not asked again (no Keystore access after it).
@@ -37,7 +37,7 @@ class MagicKeys(
         return MagicAnswer(keys.status, keys.values, keys.unreadable, copied)
     }
 
-    /** The page has shown what it moved and the person went on: do not offer it again. */
+    /** Everything Magic held is in, whether or not the page had anything to show: do not offer the move again. */
     fun finish() = copies.write(DONE, "1".toByteArray())
 
     private fun copyPlainData() {

@@ -2,10 +2,8 @@
 // first open this screen stands before the wallet: it lists what Magic held, makes each wallet and
 // checks its address. On the screen Magic is "the old version": the app those people had called itself
 // Satori everywhere they saw it, and it is one app updated, so never "the old app". With nothing to move it is only the boot spinner. Magic's files are never
-// changed, so every way off this screen leaves the keys where they were. keys.finish, "never offer it
-// again", is written only when everything Magic held is in. Short of that, each open looks again and
-// shows this screen only when there is something new to tell. When an app password is set by then, it
-// is asked for first, so the moved wallets are under it.
+// changed, so every way off this screen leaves the keys where they were. A later open shows it only
+// when it has something new to tell. A set app password is asked first, so the wallets move under it.
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -280,7 +278,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
             {view.kind === 'password' && (
               <form
                 className="lock-form"
-                // The heading's own gap is enough: with the form's on top, a small phone lost the last lines below.
+                // The heading's own gap is enough, and a small phone has no room for the form's on top.
                 style={{ marginTop: 0 }}
                 onSubmit={(e) => {
                   e.preventDefault();

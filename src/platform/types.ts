@@ -74,8 +74,9 @@ export interface NativeCamera {
   openSettings(): Promise<void>;
 }
 
-/** Magic's keys on this phone, read once (platforms/android/.../MagicKeysPlugin.kt): the Android app is an
- *  update of Magic, so Magic's files and lock key are in its own storage. `values` are Magic's secure-storage
+/** Magic's keys on this phone, read at each open until the move is over
+ *  (platforms/android/.../MagicKeysPlugin.kt): the Android app is an update of Magic, so Magic's files
+ *  and lock key are in its own storage. `values` are Magic's secure-storage
  *  entries by Magic's key names; `unreadable` names the ones that were there and could not be opened.
  *  `copied: false`: the app's own copy of Magic's channels and multisigs is not all made yet (tried again
  *  at the next read), so the move is not over.
