@@ -10,6 +10,7 @@ import {
   p2shOutputScript,
   p2shScriptSig,
   readP2shCoins,
+  readP2shOutput,
   readP2shUtxos,
   signP2shInput,
   signedBytes,
@@ -278,6 +279,20 @@ describe('what is on the address', () => {
     const at = () => server([0, 1, 2], sent.rawHex, 7, sent.txid).client;
     expect(await readP2shUtxos(at(), group, EVRMORE_MAINNET)).toEqual(read);
     expect(await readP2shCoins(at(), group, EVRMORE_MAINNET)).toEqual({ coins: read, leftOut: [{ txid: sent.txid, vout: 1 }] });
+  });
+
+  it('an asset whose marker sits one byte later is read, as the node reads it', async () => {
+    // Evrmore's main chain, 533ff7b3caab0e5dfe161fdb56afe42902219d805da417e644dd4c6652804ebd output 3: 0.04 SATORI.
+    const real = 'c0141365767274065341544f524900093d000000000075';
+    const sent = funding([{ valueSats: 0n, scriptPubKey: concatBytes(p2shOutputScript(group), hexToBytes(real)) }]);
+    const held = { txid: sent.txid, vout: 0, valueSats: 4_000_000n, assetName: 'SATORI' };
+    expect(await readP2shCoins(server([0], sent.rawHex, 7, sent.txid).client, group, EVRMORE_MAINNET)).toEqual({
+      coins: [{ ...held, height: 7 }],
+      leftOut: [],
+    });
+    expect(readP2shOutput(sent.rawHex, sent.txid, 0, group, EVRMORE_MAINNET)).toEqual(held);
+    // Ravencoin reads no asset at a script address, however it is written.
+    expect((await readP2shCoins(server([0], sent.rawHex, 7, sent.txid).client, group, RAVENCOIN_MAINNET)).coins).toEqual([]);
   });
 
   it('so is one that does not pay this address, one with a coin value beside an asset, and one that is not there', async () => {

@@ -6,6 +6,7 @@ import {
   buildTransferAssetScriptFromHash160,
   buildTransferAssetScript,
   decodeAssetScript,
+  readAssetAfterLock,
 } from './assetScript';
 
 // ---------------------------------------------------------------------------
@@ -225,5 +226,94 @@ describe('Ravencoin marker family (rvn)', () => {
       name: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ.123',
       amount: 2_100_000_000_000_000_000n,
     });
+  });
+});
+
+// The node does not read the count after the asset opcode, nor ask for a byte
+// that closes it. It looks for the marker two bytes after the opcode, or three
+// when the byte there is not the marker's first letter, and reads the name and
+// the amount from there to the end of the script (script.cpp IsAssetScript,
+// assets.cpp ParseAssetScript). Each script below was given to an Evrmore v1.1
+// node's decodescript, which says of it what is expected here.
+describe('reads what the node reads, and nothing it refuses', () => {
+  const ADDRESS = '76a914111111111111111111111111111111111111111188ac';
+  const HASH = '11'.repeat(20);
+  const NAME = '065341544f5249'; // 6, "SATORI"
+  const AMOUNT = '00093d0000000000'; // 0.04
+  const EVRT = '65767274';
+  const satori = (kind: string, amount = 4_000_000n) => ({ kind, name: 'SATORI', amount });
+
+  // Evrmore's main chain, 533ff7b3caab0e5dfe161fdb56afe42902219d805da417e644dd4c6652804ebd output 3
+  // (height 1225402): 0.04 SATORI at a script address, with one more byte before "evrt".
+  const REAL_LOCK = 'a91488784d7ed1f337eb57d01162d0ab4014c6598c0a87';
+  const REAL_ASSET = 'c0141365767274065341544f524900093d000000000075';
+
+  it('the real output whose marker sits one byte later, at a script address and at an ordinary one', () => {
+    expect(readAssetAfterLock(hexToBytes(REAL_LOCK + REAL_ASSET), 23)).toEqual(satori('transfer'));
+    const ordinary = decodeAssetScript(ADDRESS + REAL_ASSET);
+    expect(ordinary?.transfer).toEqual(satori('transfer'));
+    expect(bytesToHex(ordinary!.p2pkhHash160)).toBe(HASH);
+    expect(ordinary!.markerPrefix).toBe('evr');
+  });
+
+  it('the same on Ravencoin, each chain reading only its own marker', () => {
+    const rvn = `${ADDRESS}c0141372766e74${NAME}${AMOUNT}75`;
+    expect(decodeAssetScript(rvn, 'rvn')?.transfer).toEqual(satori('transfer'));
+    expect(decodeAssetScript(rvn, 'evr')).toBeNull();
+    expect(decodeAssetScript(ADDRESS + REAL_ASSET, 'rvn')).toBeNull();
+  });
+
+  it.each([
+    ['a count that is not the length', `c000${EVRT}${NAME}${AMOUNT}75`, satori('transfer')],
+    ['no closing byte', `c013${EVRT}${NAME}${AMOUNT}`, satori('transfer')],
+    ['no closing byte, the marker one byte later', `c0ff00${EVRT}${NAME}${AMOUNT}`, satori('transfer')],
+    ['bytes after the closing byte', `c013${EVRT}${NAME}${AMOUNT}75deadbeef`, satori('transfer')],
+    ['a message', `c035${EVRT}${NAME}${AMOUNT}1220${'aa'.repeat(32)}75`, satori('transfer')],
+    ['a message 256 bytes long', `c035${EVRT}${NAME}${AMOUNT}12fd0001${'bb'.repeat(256)}75`, satori('transfer')],
+    ['32 bytes after the amount, too few for a message', `c035${EVRT}${NAME}${AMOUNT}${'ff'.repeat(32)}`, satori('transfer')],
+    ['a new asset', `c01665767271${NAME}${AMOUNT}08010075`, satori('issue')],
+    ['a new asset that says it has a picture and has none', `c01665767271${NAME}${AMOUNT}08010175`, satori('issue')],
+    ['more of an asset', `c01565767272${NAME}${AMOUNT}ff0175`, satori('reissue')],
+    ['more of an asset, none added', `c01565767272${NAME}0000000000000000ff0175`, satori('reissue', 0n)],
+    ['an owner token, the marker one byte later', 'c0140c6576726f075341544f52492175', { kind: 'owner', name: 'SATORI!', amount: 100_000_000n }],
+  ])('takes %s', (_what, asset, expected) => {
+    expect(decodeAssetScript(ADDRESS + asset)?.transfer).toEqual(expected);
+  });
+
+  it.each([
+    // "e" where the marker may start, and "evr" only after it: the node does not look further.
+    ['the marker after a byte that is its first letter', `c01465${EVRT}${NAME}${AMOUNT}75`],
+    ['the marker two bytes later', `c0141313${EVRT}${NAME}${AMOUNT}75`],
+    ['an amount of nothing', `c013${EVRT}${NAME}000000000000000075`],
+    ['an amount below nothing', `c013${EVRT}${NAME}000000000000008075`],
+    ['an amount above all there can be', `c013${EVRT}${NAME}010052acdfb2241d75`],
+    ['an amount cut short', `c013${EVRT}${NAME}00093d00000075`],
+    ['a name with no letters', `c013${EVRT}00${AMOUNT}75`],
+    ['a name longer than the script', `c013${EVRT}fd0001${AMOUNT}75`],
+    ['a name whose length is not written the shortest way', `c013${EVRT}fd0600${NAME.slice(2)}${AMOUNT}75`],
+    ['a message longer than the script', `c035${EVRT}${NAME}${AMOUNT}1240${'aa'.repeat(32)}75`],
+    ['a message whose length is not written the shortest way', `c035${EVRT}${NAME}${AMOUNT}12fd2000${'aa'.repeat(32)}75`],
+    ['33 bytes after the amount that are no message', `c035${EVRT}${NAME}${AMOUNT}${'ff'.repeat(33)}`],
+    ['a new asset cut short', `c01565767271${NAME}${AMOUNT}0801`],
+    ['more of an asset, cut short', `c01465767272${NAME}${AMOUNT}ff`],
+    ['more of an asset, all there can be', `c01565767272${NAME}000052acdfb2241dff0175`],
+    ['an owner token with no name', 'c0056576726f0075'],
+    ['a kind there is not', `c01365767278${NAME}${AMOUNT}75`],
+  ])('refuses %s', (_what, asset) => {
+    expect(decodeAssetScript(ADDRESS + asset)).toBeNull();
+  });
+
+  it('all there can be of an asset is read', () => {
+    const most = 2_100_000_000_000_000_000n;
+    expect(decodeAssetScript(`${ADDRESS}c013${EVRT}${NAME}000052acdfb2241d75`)?.transfer).toEqual(satori('transfer', most));
+  });
+
+  it('an asset only where the lock ends: an ordinary address is 25 bytes and nothing else', () => {
+    // The node reads these two as assets of some address; neither is an ordinary address paid here.
+    expect(decodeAssetScript(`00a914${HASH}8888c013${EVRT}${NAME}${AMOUNT}75`)).toBeNull();
+    expect(decodeAssetScript(`${REAL_LOCK}0000c013${EVRT}${NAME}${AMOUNT}75`)).toBeNull();
+    expect(readAssetAfterLock(hexToBytes(`${REAL_LOCK}0000c013${EVRT}${NAME}${AMOUNT}75`), 23)).toBeNull();
+    // A two-byte push of 0x65 bytes puts "e" where the marker may start: the node reads no asset.
+    expect(readAssetAfterLock(hexToBytes(`${REAL_LOCK}c04c65${EVRT}${NAME}${AMOUNT}75`), 23)).toBeNull();
   });
 });

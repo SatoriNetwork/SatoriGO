@@ -15,10 +15,9 @@ import { p2shAssetScript, p2shOutputScript } from '../services/chain/p2sh';
 import { SATORI_RELAY_URL } from '../services/chain/satoriRelay';
 import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
 
-/** What follows the address in an output on Evrmore's main chain (533ff7b3caab0e5dfe161fdb56afe42902219d805da417e644dd4c6652804ebd,
- *  output 3, height 1225402): 0.04 SATORI, with a second length byte before "evrt". The node counts it as SATORI;
- *  this wallet's decoder does not read it. */
-export const UNREADABLE_ASSET = 'c0141365767274065341544f524900093d000000000075';
+/** What follows the address in an output that says "asset" where no asset is read: the marker two bytes later
+ *  than its place, one further than the node looks. */
+export const UNREADABLE_ASSET = 'c014131365767274065341544f524900093d000000000075';
 
 export interface FakeKey {
   privateKey: Uint8Array;

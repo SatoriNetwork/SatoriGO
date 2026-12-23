@@ -50,6 +50,11 @@ function markerToKind(prefix: AssetMarkerPrefix): Record<string, AssetTransfer['
 
 const MAX_UINT64 = (1n << 64n) - 1n;
 
+/** One whole unit of an asset, or of the coin. Amounts always carry 8 places. */
+export const ASSET_SATS = 100_000_000n;
+/** The most there can be of one asset, and the most one output can hold. */
+export const MAX_ASSET_SATS = 21_000_000_000n * ASSET_SATS;
+
 export interface AssetTransfer {
   kind: 'transfer' | 'issue' | 'reissue' | 'owner';
   name: string;
@@ -202,18 +207,94 @@ export function buildTransferAssetScript(
 // decode
 // ---------------------------------------------------------------------------
 
+/** A count as the node writes one (CompactSize) at `at`: its value and where
+ *  what it counts starts. Null where the node's reader throws: cut short, or not
+ *  written the shortest way. */
+function readCount(bytes: Uint8Array, at: number): { count: number; next: number } | null {
+  const first = bytes[at];
+  if (first === undefined) return null;
+  if (first < 0xfd) return { count: first, next: at + 1 };
+  const width = first === 0xfd ? 2 : first === 0xfe ? 4 : 8;
+  if (at + 1 + width > bytes.length) return null;
+  let count = 0;
+  for (let i = width; i >= 1; i--) count = count * 256 + bytes[at + i];
+  const least = width === 2 ? 0xfd : width === 4 ? 0x10000 : 0x100000000;
+  return count < least ? null : { count, next: at + 1 + width };
+}
+
+/** Whether the node can read what may follow an amount: with 33 bytes or more
+ *  left it reads a message, one byte and a counted text, which must be there. */
+function messageReads(bytes: Uint8Array, at: number): boolean {
+  if (bytes.length - at < 33) return true;
+  const text = readCount(bytes, at + 1);
+  return text !== null && text.next + text.count <= bytes.length;
+}
+
 /**
- * Decode an asset scriptPubKey for ONE marker family.
+ * The asset the node reads in `script` behind a lock of `lockLength` bytes (25
+ * for an ordinary address, 23 for a script address), or null where it reads
+ * none. The caller says where the lock ends and checks whose it is.
  *
- * Parses the standard P2PKH prefix, locates OP_x_ASSET (0xc0), reads the push
- * length, the 4-byte marker, the asset name, and the 8-byte little-endian amount
- * (plus divisions/reissuable for reissue), and verifies the trailing OP_DROP.
+ * This is the node's own rule (script.cpp IsAssetScript, assets.cpp
+ * ParseAssetScript), the same on Evrmore and Ravencoin but for the marker:
+ *   - the asset opcode comes right after the lock;
+ *   - the marker starts two bytes after the opcode, or three when the byte two
+ *     after is not the marker's first letter. The node looks nowhere else, and
+ *     does not read the byte or two between as a length;
+ *   - the letter after the marker is the kind, and the name, the amount and what
+ *     the kind adds are read from there to the end of the script. No closing byte
+ *     is asked for, and bytes left over are not read.
+ * The node's two least sizes (31 bytes, 39 for a new asset) are below what these
+ * fields take, so they are not asked again.
+ *
+ * Of what the node refuses in a block, this refuses what would change the name
+ * or the amount read: a field cut short, a count not written the shortest way,
+ * an amount of nothing or over all there can be (a new asset or a transfer), and
+ * a name with no letters. How a name is spelled is not judged here: the caller
+ * holds it against the name it asked for.
+ */
+export function readAssetAfterLock(
+  script: Uint8Array,
+  lockLength: number,
+  markerPrefix: AssetMarkerPrefix = DEFAULT_MARKER_PREFIX,
+): AssetTransfer | null {
+  if (script[lockLength] !== OP_EVR_ASSET) return null;
+  const first = lockLength + 2;
+  const markerAt = script[first] === markerPrefix.charCodeAt(0) ? first : first + 1;
+  if (readAscii(script, markerAt, 3) !== markerPrefix) return null;
+  const kind = markerToKind(markerPrefix)[markerPrefix + String.fromCharCode(script[markerAt + 3])];
+  if (!kind) return null;
+
+  const nameAt = readCount(script, markerAt + 4);
+  if (!nameAt || nameAt.count < 1 || nameAt.next + nameAt.count > script.length) return null;
+  const name = readAscii(script, nameAt.next, nameAt.count);
+  // An owner token is its name alone. The chain counts it as exactly 1.
+  if (kind === 'owner') return { kind, name, amount: ASSET_SATS };
+
+  // The amount, then two bytes more for a reissue (units, reissuable) and three
+  // for a new asset (those and whether it has a picture, which only then follows).
+  const amountAt = nameAt.next + nameAt.count;
+  const fixedEnd = amountAt + 8 + (kind === 'issue' ? 3 : kind === 'reissue' ? 2 : 0);
+  if (fixedEnd > script.length) return null;
+  if ((kind !== 'issue' || script[fixedEnd - 1] === 1) && !messageReads(script, fixedEnd)) return null;
+
+  // The node reads the amount signed: one below nothing is, read here, over the most.
+  const amount = readAmountLE(script, amountAt);
+  const least = kind === 'reissue' ? 0n : 1n;
+  const most = kind === 'reissue' ? MAX_ASSET_SATS - 1n : MAX_ASSET_SATS;
+  if (amount < least || amount > most) return null;
+  return { kind, name, amount };
+}
+
+/**
+ * The asset an ordinary address (P2PKH) holds in `script`, as the node reads it
+ * (readAssetAfterLock), for ONE marker family.
  *
  * `markerPrefix` scopes which family is accepted (defaults to 'evr' so existing
- * callers are unchanged). A well-formed asset script whose marker belongs to a
- * DIFFERENT family (e.g. an "evrt" script decoded with prefix 'rvn') returns null
- * — this is the fail-closed hook the send path relies on to reject a prevout from
- * the wrong chain. Returns { p2pkhHash160, transfer, markerPrefix } or null if
+ * callers are unchanged). An asset script whose marker belongs to a DIFFERENT
+ * family (e.g. an "evrt" script decoded with prefix 'rvn') returns null: this is
+ * the fail-closed hook the send path relies on to reject a prevout from the
+ * wrong chain. Returns { p2pkhHash160, transfer, markerPrefix } or null if
  * `script` is not an asset script of this family (e.g. a plain P2PKH output).
  */
 export function decodeAssetScript(
@@ -221,77 +302,10 @@ export function decodeAssetScript(
   markerPrefix: AssetMarkerPrefix = DEFAULT_MARKER_PREFIX,
 ): DecodedAssetScript | null {
   const bytes = typeof script === 'string' ? hexToBytes(script.trim()) : script;
-  const markerToKindMap = markerToKind(markerPrefix);
-
-  // Must at least hold the 25-byte P2PKH prefix + OP_EVR_ASSET + pushlen.
-  if (bytes.length < 27) {
+  // Standard P2PKH lock: 76 a9 14 <20> 88 ac.
+  if (bytes[0] !== 0x76 || bytes[1] !== 0xa9 || bytes[2] !== 0x14 || bytes[23] !== 0x88 || bytes[24] !== 0xac) {
     return null;
   }
-
-  // Standard P2PKH prefix: 76 a9 14 <20> 88 ac.
-  if (
-    bytes[0] !== 0x76 ||
-    bytes[1] !== 0xa9 ||
-    bytes[2] !== 0x14 ||
-    bytes[23] !== 0x88 ||
-    bytes[24] !== 0xac
-  ) {
-    return null;
-  }
-  const p2pkhHash160 = bytes.slice(3, 23);
-
-  // OP_EVR_ASSET immediately follows the P2PKH script.
-  if (bytes[25] !== OP_EVR_ASSET) {
-    return null;
-  }
-
-  // Push length: the size of the asset blob (up to, not including, OP_DROP).
-  // A blob over 75 bytes (a long name with IPFS text) is pushed as 0x4c, length.
-  const long = bytes[26] === 0x4c;
-  const pushlen = long ? bytes[27] : bytes[26];
-  const blobStart = long ? 28 : 27;
-  const blobEnd = blobStart + pushlen;
-  // Blob + trailing OP_DROP must be present.
-  if (blobEnd >= bytes.length || bytes[blobEnd] !== OP_DROP) {
-    return null;
-  }
-
-  // Marker: 4 ASCII bytes.
-  if (pushlen < 5) {
-    return null;
-  }
-  const marker = readAscii(bytes, blobStart, 4);
-  const kind = markerToKindMap[marker];
-  if (!kind) {
-    return null;
-  }
-
-  // Owner assets carry only a name (no amount); everything else has name + amount.
-  let cursor = blobStart + 4;
-  const nameLen = bytes[cursor];
-  cursor += 1;
-  if (nameLen < 1 || cursor + nameLen > blobEnd) {
-    return null;
-  }
-  const name = readAscii(bytes, cursor, nameLen);
-  cursor += nameLen;
-
-  if (kind === 'owner') {
-    // Owner token: name only, no amount field. The chain counts it as exactly 1.
-    return { p2pkhHash160, transfer: { kind, name, amount: 100_000_000n }, markerPrefix };
-  }
-
-  // amount: 8 little-endian bytes.
-  if (cursor + 8 > blobEnd) {
-    return null;
-  }
-  const amount = readAmountLE(bytes, cursor);
-  cursor += 8;
-
-  // reissue additionally carries divisions(1) + reissuable(1); issue carries
-  // divisions(1) + reissuable(1) + hasIPFS(1) [+ 34-byte IPFS hash]. We only
-  // need the amount for the wallet, but we consumed the fields for correctness.
-  // Any trailing bytes up to blobEnd are the extra fields; we do not reject them.
-
-  return { p2pkhHash160, transfer: { kind, name, amount }, markerPrefix };
+  const transfer = readAssetAfterLock(bytes, 25, markerPrefix);
+  return transfer && { p2pkhHash160: bytes.slice(3, 23), transfer, markerPrefix };
 }

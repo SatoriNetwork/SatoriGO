@@ -8,7 +8,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { concatBytes, hexToBytes, bytesToHex } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
-import { buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
+import { buildTransferAssetScriptFromHash160, readAssetAfterLock } from './assetScript';
 import type { ChainNetwork } from './chainParams';
 import { electrumGetRawTx } from './electrumClient';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
@@ -87,9 +87,9 @@ export interface P2shCoins {
  * which outputs there are: each is read from its own transaction, whose bytes
  * must hash to its txid.
  *
- * Anyone can send any output to an address. One this wallet does not read (an
- * asset written another way, a coin value beside an asset, a script that does
- * not pay this address) is left out and named in `leftOut`: it never fails the
+ * Anyone can send any output to an address. One this wallet does not read
+ * (what says asset where the node reads none, a coin value beside an asset, a
+ * script that does not pay this address) is left out and named in `leftOut`: it never fails the
  * read. Only what cannot be fetched does: the list, or a transaction, and bytes
  * that do not hash to its txid are not that transaction (`input-verify-failed`).
  */
@@ -168,9 +168,8 @@ function outputOf(
   const out = prev.outputs[vout];
   if (out?.scriptHex === lockHex) return { txid: id, vout, valueSats: out.nValue };
   if (!holdsAssets(net) || !out?.scriptHex.startsWith(lockHex) || out.nValue !== 0n) return null;
-  const asP2pkh = concatBytes(p2pkhScript(lock.slice(2, 22)), hexToBytes(out.scriptHex).slice(lock.length));
-  const asset = decodeAssetScript(asP2pkh);
-  return asset && { txid: id, vout, valueSats: asset.transfer.amount, assetName: asset.transfer.name };
+  const asset = readAssetAfterLock(hexToBytes(out.scriptHex), lock.length);
+  return asset && { txid: id, vout, valueSats: asset.amount, assetName: asset.name };
 }
 
 /** A transaction someone else sent as hex (a proposal, a commitment). */

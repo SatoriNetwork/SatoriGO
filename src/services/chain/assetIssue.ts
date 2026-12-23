@@ -14,13 +14,11 @@
 
 import { concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { base58 } from '@scure/base';
-import { decodeAssetScript, OP_DROP, OP_EVR_ASSET, type AssetMarkerPrefix } from './assetScript';
+import { ASSET_SATS, MAX_ASSET_SATS, decodeAssetScript, OP_DROP, OP_EVR_ASSET, type AssetMarkerPrefix } from './assetScript';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
 import { DUST_THRESHOLD_SATS, signOwnOutputs, type BuiltTx, type SignableUtxo, type TxOut } from './txBuilder';
 
-/** One whole unit of an asset, or of the coin. Amounts always carry 8 places. */
-export const ASSET_SATS = 100_000_000n;
-export const MAX_ASSET_SATS = 21_000_000_000n * ASSET_SATS;
+export { ASSET_SATS, MAX_ASSET_SATS };
 
 export type IssueKind = 'root' | 'sub' | 'unique';
 

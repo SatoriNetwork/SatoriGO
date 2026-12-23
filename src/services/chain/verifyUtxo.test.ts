@@ -216,6 +216,26 @@ describe('verifyInputAmounts — ASSET inputs (nValue=0, amount in the script)',
     ).resolves.toEqual([assetScriptHex]);
   });
 
+  it('passes for an asset written the other way the node reads, and gives back the script the chain holds', async () => {
+    // As Evrmore's 533ff7b3caab0e5dfe161fdb56afe42902219d805da417e644dd4c6652804ebd output 3: one more
+    // byte before "evrt". Anyone can send one to an address, so it must not end every send of that asset.
+    const claimed = bytesToHex(buildTransferAssetScriptFromHash160(HASH160, 'SATORI', 4_000_000n));
+    const onChain = `${P2PKH}c0141365767274065341544f524900093d000000000075`;
+    const raw = rawTxOuts('c'.repeat(64), [{ value: 0n, scriptHex: onChain }]);
+    const id = computeTxid(raw);
+    const input = { txid: id, vout: 0, valueSats: 4_000_000n, scriptPubKeyHex: claimed, kind: 'asset' as const };
+    const client = () => txGetClient(new Map([[id, raw]]));
+    await expect(verifyInputAmounts(client(), [input])).resolves.toEqual([onChain]);
+    // The amount and the name are still the chain's: a server that says more, or another asset, is refused.
+    await expect(verifyInputAmounts(client(), [{ ...input, valueSats: 4_000_001n }])).rejects.toThrow('input-value-mismatch');
+    const more = bytesToHex(buildTransferAssetScriptFromHash160(HASH160, 'SATORI', 4_000_001n));
+    await expect(
+      verifyInputAmounts(client(), [{ ...input, valueSats: 4_000_001n, scriptPubKeyHex: more }]),
+    ).rejects.toThrow('input-value-mismatch');
+    const other = bytesToHex(buildTransferAssetScriptFromHash160(HASH160, 'SATORJ', 4_000_000n));
+    await expect(verifyInputAmounts(client(), [{ ...input, scriptPubKeyHex: other }])).rejects.toThrow('input-verify-failed');
+  });
+
   it('THROWS when the prevout script encodes a DIFFERENT amount than claimed (drain)', async () => {
     const raws = new Map<string, string>();
     // Authentic prevout really holds only 10 units...
