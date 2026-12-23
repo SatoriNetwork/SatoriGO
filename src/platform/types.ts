@@ -96,7 +96,7 @@ export interface NativeMagicKeys {
   finish(): Promise<void>;
 }
 
-/** What Magic kept of channels, multisigs and their waiting transactions, from the copies the first start sealed
+/** What Magic kept of channels, multisigs and their waiting transactions, from the sealed copies
  *  (platforms/android/.../MagicRecordsPlugin.kt): `values` is the JSON Magic wrote, by Magic's name for each list
  *  (`channels:<chain>`); `unreadable` names the lists it cannot give: a copy that would not open, or a list
  *  there is no copy of yet. A kind alone (`channels`) is that list of every chain. */

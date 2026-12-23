@@ -778,7 +778,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
           rejectorPubkeys,
           participantPubkeys: [],
         }));
-      const unread = records.unread.filter((u) => u.kind === 'transaction' && (u.chainId === now.chainId || u.chain === blockchain));
+      const unread = records.unread.filter((u) => u.kind === 'transaction' && u.chainId === now.chainId);
       set({ magicUnread: unread.length, magicFailed: false });
     } catch {
       if (turn === mine) set({ magicFailed: true });

@@ -1,6 +1,6 @@
 // What Magic kept of payment channels, multisigs and the multisigs' waiting transactions, as typed
 // records (the Android app is an update of Magic; platforms/android/.../MagicRecordsPlugin.kt gives
-// the copies the first start sealed). A backup file carries the copies as the phone gives them, and
+// the sealed copies). A backup file carries the copies as the phone gives them, and
 // a restore keeps them under BROUGHT_COPIES: they are read from both.
 //
 // The shapes are those of Magic's own toJson and fromJson. Each list is a JSON object, name to record:
@@ -70,15 +70,13 @@ export interface MagicMultisigTransaction {
 /** Something of Magic's that could not be read. */
 export interface MagicUnread {
   kind: 'channel' | 'multisig' | 'transaction';
-  /** Magic's name for the chain; `chainId` is null when this wallet has no such chain. */
-  chain: string;
+  /** Null when this wallet has no such chain. */
   chainId: ChainId | null;
   /** The record's address (a transaction's id); null when it is the whole list of this kind and chain. */
   name: string | null;
-  /** `locked`: the phone cannot give the list (its copy will not open, or it has none). `damaged`: not what Magic writes at all. `field`: one
-   *  field of the record is wrong. `chain`: a chain this wallet does not have. */
+  /** `locked`: the phone cannot give the list (its copy will not open, or it has none). `damaged`: not what Magic
+   *  writes at all. `field`: one field of the record is wrong. `chain`: a chain this wallet does not have. */
   why: 'locked' | 'damaged' | 'field' | 'chain';
-  field?: string;
 }
 
 export interface MagicRecords {
@@ -98,11 +96,8 @@ const CHAINS: Partial<Record<string, ChainId>> = {
 type Json = Record<string, unknown>;
 type Is<T> = (value: unknown) => value is T;
 
-class BadField extends Error {
-  constructor(readonly field: string) {
-    super(field);
-  }
-}
+/** A record with a field this app uses in the wrong shape. */
+class BadField extends Error {}
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string';
@@ -114,7 +109,7 @@ const isSignatures = (v: unknown): v is Record<string, string>[] =>
   isList(v) && v.every((input) => isObject(input) && Object.values(input).every(isText));
 function need<T>(record: Json, field: string, is: Is<T>): T {
   const value = record[field];
-  if (!is(value)) throw new BadField(field);
+  if (!is(value)) throw new BadField();
   return value;
 }
 
@@ -124,7 +119,7 @@ function may<T>(record: Json, field: string, is: Is<T>): T | null {
 }
 
 function utxo(value: unknown): MagicUtxo {
-  if (!isObject(value)) throw new BadField('utxos');
+  if (!isObject(value)) throw new BadField();
   return { txid: need(value, 'txid', isText), vout: need(value, 'vout', isCount) };
 }
 
@@ -190,8 +185,7 @@ export function parseMagicRecords({ values, unreadable }: MagicCopies): MagicRec
     const [prefix, chain] = store.split(':');
     const kind = KINDS[prefix];
     const chainId = CHAINS[chain] ?? null;
-    const unread = (name: string | null, why: MagicUnread['why'], field?: string) =>
-      out.unread.push({ kind, chain, chainId, name, why, ...(field === undefined ? {} : { field }) });
+    const unread = (name: string | null, why: MagicUnread['why']) => out.unread.push({ kind, chainId, name, why });
     return { kind, chain, chainId, unread };
   };
 
@@ -220,13 +214,13 @@ export function parseMagicRecords({ values, unreadable }: MagicCopies): MagicRec
       else {
         try {
           // Magic files a record under its own chain: one that says another is not to be trusted with either.
-          if (record.blockchain !== chain) throw new BadField('blockchain');
+          if (record.blockchain !== chain) throw new BadField();
           if (kind === 'channel') out.channels.push(channel(record, chainId, name));
           else if (kind === 'multisig') out.multisigs.push(multisig(record, chainId, name));
           else out.transactions.push(transaction(record, chainId));
         } catch (e) {
           if (!(e instanceof BadField)) throw e;
-          unread(name, 'field', e.field);
+          unread(name, 'field');
         }
       }
     }

@@ -254,9 +254,9 @@ describe("Magic's records", () => {
       [TRANSACTIONS]: list({ tx: transaction({ id: null }) }),
     });
     expect(records.unread).toEqual([
-      { kind: 'channel', chain: 'evrmore_mainnet', chainId: 'evrmore-mainnet', name: 'eChan', why: 'field', field: 'senderPubkey' },
-      { kind: 'multisig', chain: 'evrmore_mainnet', chainId: 'evrmore-mainnet', name: 'eShared', why: 'field', field: 'threshold' },
-      { kind: 'transaction', chain: 'evrmore_mainnet', chainId: 'evrmore-mainnet', name: 'tx', why: 'field', field: 'id' },
+      { kind: 'channel', chainId: 'evrmore-mainnet', name: 'eChan', why: 'field' },
+      { kind: 'multisig', chainId: 'evrmore-mainnet', name: 'eShared', why: 'field' },
+      { kind: 'transaction', chainId: 'evrmore-mainnet', name: 'tx', why: 'field' },
     ]);
   });
 
@@ -264,8 +264,8 @@ describe("Magic's records", () => {
     const records = parse({ [MULTISIGS]: list({ eShared: multisig() }) }, [CHANNELS, 'multisigTransactions:ravencoin_mainnet']);
     expect(records.multisigs).toHaveLength(1);
     expect(records.unread).toEqual([
-      { kind: 'channel', chain: 'evrmore_mainnet', chainId: 'evrmore-mainnet', name: null, why: 'locked' },
-      { kind: 'transaction', chain: 'ravencoin_mainnet', chainId: 'ravencoin-mainnet', name: null, why: 'locked' },
+      { kind: 'channel', chainId: 'evrmore-mainnet', name: null, why: 'locked' },
+      { kind: 'transaction', chainId: 'ravencoin-mainnet', name: null, why: 'locked' },
     ]);
   });
 
@@ -282,7 +282,7 @@ describe("Magic's records", () => {
   it.each(['{"eChan":', 'null', '[]', '"text"', '5'])('names a list whose text is %s as damaged, and reads the rest', (text) => {
     const records = parse({ [CHANNELS]: text, [MULTISIGS]: list({ eShared: multisig() }) });
     expect(records.multisigs).toHaveLength(1);
-    expect(records.unread).toEqual([{ kind: 'channel', chain: 'evrmore_mainnet', chainId: 'evrmore-mainnet', name: null, why: 'damaged' }]);
+    expect(records.unread).toEqual([{ kind: 'channel', chainId: 'evrmore-mainnet', name: null, why: 'damaged' }]);
   });
 
   it('names a record that is no record', () => {
@@ -297,7 +297,7 @@ describe("Magic's records", () => {
   it('names what is on a chain this wallet does not have', () => {
     const records = parse({ 'channels:ravencoin_testnet': list({ x: channel({ blockchain: 'ravencoin_testnet' }) }) });
     expect(records.channels).toEqual([]);
-    expect(records.unread).toEqual([{ kind: 'channel', chain: 'ravencoin_testnet', chainId: null, name: 'x', why: 'chain' }]);
+    expect(records.unread).toEqual([{ kind: 'channel', chainId: null, name: 'x', why: 'chain' }]);
   });
 
   it('finds nothing in an empty list or an empty store', () => {

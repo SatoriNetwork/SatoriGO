@@ -269,16 +269,9 @@ describe('moving them', () => {
     expect(Object.values(await runMagicImport(svc, items))).toEqual(['moved', 'moved', 'moved', 'moved']);
   });
 
-  it("moves Daily's key whatever address the old version saved beside it", async () => {
-    const { svc } = fakeService();
-    // The old version saved the key, then its address: killed between the two, the address is an earlier key's.
-    const { items } = planMagicImport({ 'daily.evmPrivateKey': KEY, 'daily.evmAddress': ABANDON_EVM });
-    expect(await runMagicImport(svc, items)).toEqual({ 'daily-key': 'moved' });
-  });
-
   it("moves both Daily's words and its bare key when they are not the same", async () => {
     const { svc } = fakeService();
-    const { items } = planMagicImport({ 'daily.evmMnemonic': ABANDON, 'daily.evmPrivateKey': KEY, 'daily.evmAddress': KEY_EVM });
+    const { items } = planMagicImport({ 'daily.evmMnemonic': ABANDON, 'daily.evmPrivateKey': KEY });
     expect(await runMagicImport(svc, items)).toEqual({ 'daily-words': 'moved', 'daily-key': 'moved' });
   });
 

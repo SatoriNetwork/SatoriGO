@@ -99,7 +99,6 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
         val file = asLoaded(named)
         if (!file.isFile) return null
         val factory = DocumentBuilderFactory.newInstance()
-        runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         val root = file.inputStream().use { factory.newDocumentBuilder().parse(it) }.documentElement
         val out = LinkedHashMap<String, String>()
         val children = root.childNodes
