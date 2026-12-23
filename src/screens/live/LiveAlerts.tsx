@@ -151,6 +151,9 @@ export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
       {alert}
 
       <p className="text-faint" style={NOTE}>
+        Open each of your wallets once after turning this on. Until then only its first address is watched.
+      </p>
+      <p className="text-faint" style={NOTE}>
         Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when
         Satori has not been opened for days.
       </p>

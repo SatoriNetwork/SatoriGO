@@ -24,6 +24,8 @@ const HOW_OFTEN =
   'Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when Satori has not been opened for days.';
 const MONERO = 'Monero is not watched: it cannot be read without its view key, which stays locked.';
 const NOTHING_WATCHED = 'Nothing is watched.';
+const FIRST_ADDRESS =
+  'Open each of your wallets once after turning this on. Until then only its first address is watched.';
 
 /** A phone whose prompt for notifications is answered as `asking` says. */
 function fakePhone(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refused' = 'allowed') {
@@ -188,6 +190,14 @@ describe('The alerts switch', () => {
     cleanup();
     await show({ on: true, allowed: true });
     expect(text()).toContain(HOW_OFTEN);
+  });
+
+  it('says that until each wallet is opened only its first address is watched, off and on', async () => {
+    await show();
+    expect(text()).toContain(FIRST_ADDRESS);
+    cleanup();
+    await show({ on: true, allowed: true });
+    expect(text()).toContain(FIRST_ADDRESS);
   });
 
   it('says that Monero is not watched, only to a person who has a Monero wallet', async () => {
