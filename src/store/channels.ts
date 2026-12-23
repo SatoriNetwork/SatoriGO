@@ -12,6 +12,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
 import {
+  NotEnoughError,
   assetStep,
   bestCommitment,
   buildClaim,
@@ -35,6 +36,7 @@ import {
   type ChannelCoin,
   type ChannelTerms,
   type Commitment,
+  type Short,
 } from '../services/chain/channel';
 import { chainClock, claimSoonFrom, type Tip } from '../services/chain/channelClock';
 import type { ChainId, ChainNetwork } from '../services/chain/chainParams';
@@ -170,6 +172,8 @@ export interface Failed {
   message: string;
   /** What it was drawn from is no longer so: draw it again. */
   changed?: boolean;
+  /** There is not enough: of what, and how much, where that is known. */
+  short?: Short;
 }
 
 export type Quoted<T> = { ok: true; draft: T } | Failed;
@@ -213,7 +217,7 @@ const strangersLeft = (count: number) =>
   `Many people say they opened a channel for you. The ${STRANGERS_AT_ONCE} newest were looked up, ${count} more ${count === 1 ? 'was' : 'were'} not.`;
 
 const WORDS: Record<string, string> = {
-  'bad-key': 'That is not a channel key. Ask the other person for theirs: 66 letters and numbers, not your own.',
+  'bad-key': 'That key cannot be paid. Ask the other person for theirs, not your own.',
   'bad-timeout': `The lock can be ${LOCK_DAYS.least} to ${LOCK_DAYS.most} days.`,
   'not-enough': 'There is not enough for that.',
   'nothing-to-pay': 'Enter an amount.',
@@ -933,14 +937,20 @@ async function assetCoins(me: Me, name: string, amount: bigint): Promise<Signabl
   }
   const chosen: SignableUtxo[] = [];
   let have = 0n;
+  let passedOver = false;
   for (const coin of all.sort(largestFirst)) {
     if (have >= amount) break;
     const [onChain] = await checked(me, [coin], 'asset');
     // One that has not moved since it was made lies in another script, which the funding does not sign.
-    if (onChain !== coin.scriptPubKeyHex) continue;
+    if (onChain !== coin.scriptPubKeyHex) {
+      passedOver = true;
+      continue;
+    }
     chosen.push(coin);
     have += coin.valueSats;
   }
+  // The wallet's balance counts those too: a sum without them would look wrong beside it, so none is said.
+  if (have < amount && passedOver) throw new Error('not-enough');
   return chosen;
 }
 
@@ -969,9 +979,11 @@ async function quoteFunding(me: Me, script: Uint8Array, pay: Amounts): Promise<Q
       const said = { receiverKey: bytesToHex(terms.receiverPubkey), lock: timeoutLength(terms.timeout) };
       return { ok: true, draft: { ...reviewed(me), script: bytesToHex(script), address: p2shAddress(script, me.net), ...said, pay, fee, rawHex, txid } };
     }
-    throw new Error('not-enough');
+    // With no coin at all the fee is not known.
+    throw pay.coin > 0n ? new NotEnoughError({ needs: pay.coin, have: 0n }) : new Error('need-coin');
   } catch (e) {
-    return say(e, CHAIN_UNREAD);
+    const refused = say(e, CHAIN_UNREAD);
+    return e instanceof NotEnoughError ? { ...refused, short: e.short } : refused;
   }
 }
 
@@ -1122,8 +1134,9 @@ function nextPayment(k: Known, row: Row, coins: readonly Coin[], add: Amounts) {
 export async function quotePay(address: string, add: Amounts): Promise<PayQuoted> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
+  let now: Awaited<ReturnType<typeof refreshed>> = null;
   try {
-    const now = await refreshed(me, address);
+    now = await refreshed(me, address);
     if (!now) return no(NO_CHANNEL);
     if (now.known.role !== 'payer') return no(NOT_PAYER);
     if (now.row.noMore) return no(NO_MORE);
@@ -1137,7 +1150,14 @@ export async function quotePay(address: string, add: Amounts): Promise<PayQuoted
     }
     return { ok: true, draft: { ...reviewed(me), address, add, total, gives, fee } };
   } catch (e) {
-    return say(e, CHAIN_UNREAD);
+    const refused = say(e, CHAIN_UNREAD);
+    if (!now || !(e instanceof NotEnoughError)) return refused;
+    // The engine counts all that was ever paid on the channel, and the whole fee: the payer is told of this payment,
+    // beside what the page says is left to pay.
+    const { asset, fee = 0n } = e.short;
+    const { left, heldBack } = viewOf(now.known, now.row, null, true);
+    if (asset !== undefined) return { ...refused, short: { asset, needs: add.assets[asset] ?? 0n, have: left.assets[asset] ?? 0n } };
+    return { ...refused, short: { needs: add.coin, ...(fee > heldBack ? { fee: fee - heldBack } : {}), have: left.coin } };
   }
 }
 

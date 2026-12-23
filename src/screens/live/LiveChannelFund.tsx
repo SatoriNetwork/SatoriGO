@@ -7,14 +7,19 @@ import { TextField } from '../../components/TextField';
 import { fund, LOCK_DAYS, quoteFund, quoteOpen, type ChannelView, type FundDraft } from '../../store/channels';
 import { useLiveStore } from '../../store/liveStore';
 import { AmountFields, Outcome, Review } from './channelParts';
-import { Header } from './pageParts';
-import { amountOf, amountWords, coinWords, lockWords, payAmount, shortKey } from './channelWords';
+import { amountOf, amountWords, coinWords, lockWords, payAmount, shortKey, shortWords } from './channelWords';
+import { keyProblem } from './group/groups';
 import { LiveNav } from './LiveNav';
+import { Header } from './pageParts';
 import { useSuccessHaptic } from './useSuccessHaptic';
+
+const OWN_KEY = 'This is your own key. Ask the person you will pay for theirs.';
 
 interface Props {
   /** The channel more money goes into; null to open a new one. */
   into: ChannelView | null;
+  /** This wallet's own key, which a new one cannot pay. */
+  myKey?: string;
   /** The coin's name on this network. */
   ticker: string;
   /** Whether a channel here can hold an asset as well as the coin. */
@@ -25,7 +30,7 @@ interface Props {
   onDone(): void;
 }
 
-export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: Props) {
+export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDone }: Props) {
   const assets = useLiveStore((s) => s.assets);
   // The assets this wallet holds, by name; none where a channel holds the coin only.
   const held = holdsAssets ? assets.filter((a) => !a.isNative && a.name !== ticker && a.amountBase > 0n).map((a) => a.name) : [];
@@ -42,7 +47,9 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
 
   const title = into ? 'Add money' : 'Open a channel';
   const amount = payAmount(amountText).sats ?? null;
-  const ready = amount !== null && (into !== null || (receiverKey.trim() !== '' && daysText !== ''));
+  const key = receiverKey.trim().toLowerCase();
+  const wrongKey = key === '' ? null : key === myKey ? OWN_KEY : keyProblem(key, []);
+  const ready = amount !== null && (into !== null || (key !== '' && !wrongKey && daysText !== ''));
 
   const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,7 +60,7 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
     try {
       const quoted = into ? await quoteFund(into.address, pay) : await quoteOpen(receiverKey, Number(daysText), pay);
       if (quoted.ok) setDraft(quoted.draft);
-      else setFormError(quoted.message);
+      else setFormError(quoted.short ? shortWords(quoted.short, ticker, 'wallet') : quoted.message);
     } finally {
       setBuilding(false);
     }
@@ -124,7 +131,7 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
               </div>
             ) : (
               <TextField
-                label="Their channel key"
+                label="Their key"
                 placeholder="Paste the key they gave you"
                 value={receiverKey}
                 onChange={(e) => {
@@ -136,7 +143,8 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
                 autoComplete="off"
                 spellCheck={false}
                 testId="live-channel-key"
-                hint="The person you will pay finds it on this page of their own wallet. It is not an address."
+                error={wrongKey ?? undefined}
+                hint='The person you will pay finds it on their Payment channels page, as "Your key". It is not an address.'
               />
             )}
             <AmountFields

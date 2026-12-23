@@ -191,8 +191,8 @@ describe('opening a channel', () => {
       expect(quoted.ok).toBe(false);
       return quoted.ok ? '' : quoted.message;
     };
-    expect(await bad('02' + '00'.repeat(32), 30, COIN)).toMatch(/channel key/);
-    expect(await bad(keyOf(payer), 30, COIN)).toMatch(/channel key/);
+    // The form says both under the field: this is for whatever comes past it.
+    for (const key of ['02' + '00'.repeat(32), 'not a key', keyOf(payer)]) expect(await bad(key, 30, COIN)).toBe('That key cannot be paid. Ask the other person for theirs, not your own.');
     expect(await bad(keyOf(receiver), 400, COIN)).toMatch(/388 days/);
     // The limits a form shows are the ones the script takes.
     for (const days of [LOCK_DAYS.least - 1, LOCK_DAYS.most + 1]) expect(await bad(keyOf(receiver), days, COIN)).toMatch(/1 to 388 days/);
@@ -455,6 +455,67 @@ describe('rule 3: a person says what to pay now, and the channel pays the total'
     // Drawn again, it goes on top.
     expect(await paid(address, COIN)).toMatchObject({ ok: true });
     expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+  });
+
+  describe('more than there is is said with how much was asked and how much there is', () => {
+    /** What was short, of a quote that was refused for it. */
+    const short = async (asked: ReturnType<typeof quotePay> | ReturnType<typeof quoteOpen>) => {
+      const quoted = await asked;
+      if (quoted.ok) throw new Error('there was enough');
+      expect(quoted.message).toBe('There is not enough for that.');
+      return quoted.short;
+    };
+
+    it('to open a channel and to add to one: all the coin of the wallet, and the fee', async () => {
+      const open = await short(quoteOpen(keyOf(receiver), 30, money(60n * COIN)));
+      expect(open).toEqual({ needs: 60n * COIN, fee: expect.any(BigInt), have: 50n * COIN });
+      // Its one coin less that fee is the most that goes in.
+      expect((await quoteOpen(keyOf(receiver), 30, money(50n * COIN - open!.fee!))).ok).toBe(true);
+      expect((await short(quoteOpen(keyOf(receiver), 30, money(50n * COIN - open!.fee! + 1n))))?.have).toBe(50n * COIN);
+      const address = await opened();
+      const left = sumOf(chain.unspent(lockOf(payer)));
+      as(payer);
+      expect(await short(quoteFund(address, money(60n * COIN)))).toMatchObject({ needs: 60n * COIN, have: left });
+    });
+
+    it('with no coin at all the fee is not known, and for an asset alone it is said that the fee is what is wanted', async () => {
+      chain.unspent(lockOf(payer)).forEach((coin) => (coin.spent = true));
+      expect(await short(quoteOpen(keyOf(receiver), 30, money(5n * COIN)))).toEqual({ needs: 5n * COIN, have: 0n });
+      chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(payer.deriveKey(0).address).hash, 'SATORI', 5n * COIN)), 0n);
+      expect(await quoteOpen(keyOf(receiver), 30, money(0n, { SATORI: COIN }))).toEqual({ ok: false, message: 'This wallet needs a little coin of its own for the fee.' });
+    });
+
+    it('of an asset, by its name', async () => {
+      const { hash } = addressToHash160(payer.deriveKey(0).address);
+      chain.give(bytesToHex(buildTransferAssetScriptFromHash160(hash, 'SATORI', 5n * COIN)), 0n);
+      expect(await short(quoteOpen(keyOf(receiver), 30, money(COIN, { SATORI: 6n * COIN })))).toEqual({ asset: 'SATORI', needs: 6n * COIN, have: 5n * COIN });
+    });
+
+    it('to pay: what this payment asks beside what is left to pay, as the page shows it, whatever was paid before', async () => {
+      const address = await opened();
+      as(payer);
+      expect(await short(quotePay(address, money(11n * COIN)))).toEqual({ needs: 11n * COIN, have: 10n * COIN });
+      // All of it: the fee of the claim is what is wanted.
+      const all = await short(quotePay(address, money(10n * COIN)));
+      expect(all).toEqual({ needs: 10n * COIN, fee: expect.any(BigInt), have: 10n * COIN });
+      expect((await quotePay(address, money(10n * COIN - all!.fee!))).ok).toBe(true);
+      await paid(address, 3n * COIN);
+      const { left } = await view(payer, address);
+      expect(await short(quotePay(address, money(8n * COIN)))).toEqual({ needs: 8n * COIN, have: left.coin });
+      expect(await short(quotePay(address, money(COIN, { SATORI: 2n })))).toEqual({ asset: 'SATORI', needs: 2n, have: 0n });
+      // Never less asked for than there is.
+      for (const over of [1n, 100n, 10_000n, 400_000n, 1_000_000n]) {
+        const said = await quotePay(address, money(left.coin + over));
+        if (!said.ok && said.short) expect(said.short.needs + (said.short.fee ?? 0n)).toBeGreaterThan(said.short.have);
+      }
+      // More coins in the channel make a larger claim: of its fee only what is not held back already is said.
+      chain.give(bytesToHex(p2shOutputScript(hexToBytes((await kept(payer))[0].script as string))), 5n * COIN);
+      chain.mine();
+      const two = await view(payer, address);
+      const grown = await short(quotePay(address, money(two.left.coin)));
+      expect((await quotePay(address, money(two.left.coin - grown!.fee!))).ok).toBe(true);
+      expect((await quotePay(address, money(two.left.coin - grown!.fee! + 1n))).ok).toBe(false);
+    });
   });
 
   it('says no to nothing, to more than the channel holds, and to the receiver', async () => {

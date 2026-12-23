@@ -98,7 +98,8 @@ import { KIND } from '../../services/nostr/kinds';
 import { flood } from '../../test/fakeGroups';
 import { fakeRelays } from '../../test/fakeRelays';
 import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../test/pressBack';
-import { amountWords, backDay, backWords, lockWords } from './channelWords';
+import { amountWords, backDay, backWords, lockWords, shortWords } from './channelWords';
+import { keyProblem } from './group/groups';
 import { NavProvider } from './LiveNav';
 
 class NoNetWebSocket {
@@ -833,7 +834,49 @@ describe('opening a channel', () => {
     }
   });
 
-  it('says the store own words for a key that is not one, a lock too long and more than there is', async () => {
+  it('says under the key what is wrong with it as it is typed, in the words a new shared wallet has, and of my own', async () => {
+    renderList();
+    await settled();
+    tap('live-channels-open');
+    type('live-channel-amount', '5');
+    const field = () => screen.getByTestId('live-channel-key').closest('.field')!;
+    const wrong = () => field().querySelector('.error')?.textContent ?? '';
+    const NOT_A_KEY = keyProblem('not a key', [])!;
+    expect(NOT_A_KEY).toMatch(/^This is not a key\./);
+    expect(wrong()).toBe('');
+    for (const [typed, words] of [
+      ['not a key', NOT_A_KEY],
+      [THEIR_KEY.slice(0, 65), NOT_A_KEY],
+      ['02' + '00'.repeat(32), NOT_A_KEY],
+      [`${THEIR_KEY} ${THEIR_KEY}`, NOT_A_KEY],
+      [` ${myKey().toUpperCase()} `, 'This is your own key. Ask the person you will pay for theirs.'],
+      [` ${THEIR_KEY.toUpperCase()} `, ''],
+      ['', ''],
+    ]) {
+      type('live-channel-key', typed);
+      expect([typed, wrong()]).toEqual([typed, words]);
+      expect((screen.getByTestId('live-channel-review-open') as HTMLButtonElement).disabled).toBe(words !== '' || typed === '');
+      expect(screen.queryByTestId('live-channel-form-error')).toBeNull();
+    }
+  });
+
+  it('has one name for the key: Your key and Copy your key here, Their key on the form, which says where they find it', async () => {
+    renderList();
+    await settled();
+    expect(screen.getByTestId('live-channels-key').closest('.card')!.querySelector('.section-label')!.textContent).toBe('Your key');
+    expect(screen.getByTestId('live-channels-key-copy')).toHaveTextContent('Copy your key');
+    expect(screen.getByTestId('live-channels-key-copy')).toHaveAccessibleName('Copy your key');
+    expect(screen.getByTestId('live-channels-empty')).toHaveTextContent('give your key to someone who will pay you');
+    expect(document.body.textContent).not.toMatch(/channel key/i);
+    tap('live-channels-open');
+    expect(screen.getByLabelText('Their key')).toBe(screen.getByTestId('live-channel-key'));
+    expect(screen.getByTestId('live-channel-key').closest('.field')).toHaveTextContent(
+      'The person you will pay finds it on their Payment channels page, as "Your key". It is not an address.',
+    );
+    expect(document.body.textContent).not.toMatch(/channel key/i);
+  });
+
+  it('says a lock too long in the store own words, and more than there is with how much', async () => {
     renderList();
     await settled();
     tap('live-channels-open');
@@ -842,15 +885,13 @@ describe('opening a channel', () => {
       expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent(words);
       expect(screen.queryByTestId('live-channel-review')).toBeNull();
     };
-    type('live-channel-key', 'not a key');
-    type('live-channel-amount', '5');
-    await refused(/That is not a channel key/);
     type('live-channel-key', THEIR_KEY);
+    type('live-channel-amount', '5');
     type('live-channel-days', '400');
     await refused(/The lock can be 1 to 388 days/);
     type('live-channel-days', '30');
     type('live-channel-amount', '60');
-    await refused(/There is not enough for that/);
+    await refused(/^Not enough EVR\. This needs 60\.00\d+ EVR: 60 EVR for the channel and a network fee of 0\.00\d+ EVR\. You have 50 EVR\.$/);
     type('live-channel-amount', 'five');
     expect(screen.getByTestId('live-channel-review-open')).toBeDisabled();
     expect(world.chain.sent).toEqual([]);
@@ -1402,8 +1443,29 @@ describe('paying on a channel', () => {
     expect(screen.getByTestId('live-channel-pay-form')).toHaveTextContent('Left to pay: 10 EVR');
     type('live-channel-amount', '11');
     tap('live-channel-review-open');
-    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('There is not enough for that.');
+    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent(/^Not enough EVR\. This needs 11 EVR\. 10 EVR is left to pay\.$/);
     expect(screen.queryByTestId('live-channel-review')).toBeNull();
+    // All that is left: the fee is what is wanted.
+    type('live-channel-amount', '10');
+    tap('live-channel-review-open');
+    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent(
+      /^Not enough EVR\. This needs 10\.00\d+ EVR: 10 EVR to pay and 0\.00\d+ EVR held back for the fee of closing\. 10 EVR is left to pay\.$/,
+    );
+  });
+});
+
+describe('more than there is, in words', () => {
+  const ASSET = { asset: 'SATORI', needs: 101n * COIN, have: 100n * COIN };
+  it.each([
+    ['wallet', { needs: 5n * COIN, fee: 220_000n, have: 3n * COIN }, 'Not enough EVR. This needs 5.0022 EVR: 5 EVR for the channel and a network fee of 0.0022 EVR. You have 3 EVR.'],
+    ['wallet', { needs: 0n, fee: 220_000n, have: 1n }, 'Not enough EVR. This needs 0.0022 EVR for the network fee. You have 0.00000001 EVR.'],
+    ['wallet', { needs: 5n * COIN, have: 0n }, 'Not enough EVR. This needs 5 EVR and a network fee. You have 0 EVR.'],
+    ['wallet', ASSET, 'Not enough SATORI. This needs 101 SATORI. You have 100 SATORI.'],
+    ['channel', { needs: 11n * COIN, have: 10n * COIN }, 'Not enough EVR. This needs 11 EVR. 10 EVR is left to pay.'],
+    ['channel', { needs: 7n * COIN, fee: 385_000n, have: 7n * COIN }, 'Not enough EVR. This needs 7.00385 EVR: 7 EVR to pay and 0.00385 EVR held back for the fee of closing. 7 EVR is left to pay.'],
+    ['channel', ASSET, 'Not enough SATORI. This needs 101 SATORI. 100 SATORI is left to pay.'],
+  ] as const)('of a %s, case %#', (of, short, words) => {
+    expect(shortWords(short, 'EVR', of)).toBe(words);
   });
 });
 

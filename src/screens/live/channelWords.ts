@@ -3,7 +3,7 @@
 // taken away on the way.
 
 import { formatAmount, readAmount, type ReadAmount } from '../../services/chain/amounts';
-import type { Amounts } from '../../services/chain/channel';
+import type { Amounts, Short } from '../../services/chain/channel';
 import { displaySymbol } from '../../services/displaySymbol';
 import type { ChannelView } from '../../store/channels';
 
@@ -18,6 +18,22 @@ export function amountWords(amounts: Amounts, ticker: string, none = 'Nothing'):
   const parts = amounts.coin > 0n ? [coinWords(amounts.coin, ticker)] : [];
   for (const [name, sats] of Object.entries(amounts.assets)) if (sats > 0n) parts.push(`${figure(sats)} ${displaySymbol(name)}`);
   return parts.length > 0 ? parts.join(' and ') : none;
+}
+
+/** That there is not enough, with how much: of the wallet's own, for what goes into a channel, or of what is left to pay
+ *  in one. */
+export function shortWords({ asset, needs, fee, have }: Short, ticker: string, of: 'wallet' | 'channel'): string {
+  const name = asset === undefined ? ticker : displaySymbol(asset);
+  const so = (sats: bigint) => `${figure(sats)} ${name}`;
+  let needed = so(needs);
+  if (of === 'channel') {
+    if (fee !== undefined) needed = `${so(needs + fee)}: ${needed} to pay and ${so(fee)} held back for the fee of closing`;
+    return `Not enough ${name}. This needs ${needed}. ${so(have)} is left to pay.`;
+  }
+  if (fee !== undefined) {
+    needed = needs > 0n ? `${so(needs + fee)}: ${needed} for the channel and a network fee of ${so(fee)}` : `${so(fee)} for the network fee`;
+  } else if (asset === undefined) needed += ' and a network fee';
+  return `Not enough ${name}. This needs ${needed}. You have ${so(have)}.`;
 }
 
 /** The amount typed to pay, in the chain's smallest unit; or why it is none. */

@@ -5,9 +5,9 @@ import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { pay, publishAgain, quotePay, type ChannelView, type PayDraft } from '../../store/channels';
 import { AmountFields, Outcome, Review } from './channelParts';
-import { Header } from './pageParts';
-import { amountOf, amountWords, coinWords, isNothing, payAmount } from './channelWords';
+import { amountOf, amountWords, coinWords, isNothing, payAmount, shortWords } from './channelWords';
 import { LiveNav } from './LiveNav';
+import { Header } from './pageParts';
 import { useSending } from './useSending';
 import { useSuccessHaptic } from './useSuccessHaptic';
 
@@ -45,6 +45,7 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
     try {
       const quoted = await quotePay(view.address, amountOf(amount, asset));
       if (quoted.ok) setDraft(quoted.draft);
+      else if (quoted.short) setFormError(shortWords(quoted.short, ticker, 'channel'));
       else setFormError(quoted.least ? `${quoted.message} The least now is ${amountWords(quoted.least, ticker)}.` : quoted.message);
     } finally {
       setBuilding(false);

@@ -543,6 +543,22 @@ export interface SignedPayment {
   fee: bigint;
 }
 
+/** Of what there is not enough: the coin, or the asset named. */
+export interface Short {
+  asset?: string;
+  /** What was asked for, the fee not in it. */
+  needs: bigint;
+  /** The fee on top of it, of the coin, where it was worked out. */
+  fee?: bigint;
+  have: bigint;
+}
+
+export class NotEnoughError extends Error {
+  constructor(readonly short: Short) {
+    super('not-enough');
+  }
+}
+
 interface Slot {
   coin: ChannelCoin;
   gives: bigint;
@@ -573,7 +589,7 @@ function layout(channel: Channel, payment: Omit<Payment, 'senderKey'>, floor: Ma
     let want = pay + (isCoin && group.length ? fee : 0n);
     if (isCoin && all) want = have;
     if (want > have) {
-      if (!isCoin || pay > have || group.length === 0) throw new Error('not-enough');
+      if (!isCoin || pay > have || group.length === 0) throw new NotEnoughError({ asset: name, needs: pay, have });
       // Short only for the fee. With no coin payment asked, the receiver brings the rest of it.
       short = pay > 0n;
       want = have;
@@ -668,7 +684,9 @@ function laidOut(channel: Channel, payment: Omit<Payment, 'senderKey'>) {
   // A commitment off an asset's step could never be claimed.
   if (reads.some((r) => !onStep(channel, r))) throw new Error('bad-amount');
   const paid = total(reads.filter((r) => r.to === 'receiver'));
-  if (paid.coin < pay.coin) throw new Error('not-enough');
+  if (paid.coin < pay.coin) {
+    throw new NotEnoughError({ needs: pay.coin, fee, have: sum(coins.filter((c) => c.assetName === undefined).map((c) => c.valueSats)) });
+  }
   return { tx, paid, fee };
 }
 
@@ -914,8 +932,9 @@ export function buildFunding(
   }
   if (outs.length === 0) throw new Error('nothing-to-pay');
   for (const name of Object.keys({ ...have.assets, ...pay.assets })) {
-    const left = (have.assets[name] ?? 0n) - (pay.assets[name] ?? 0n);
-    if (left < 0n) throw new Error('not-enough');
+    const [held, asked] = [have.assets[name] ?? 0n, pay.assets[name] ?? 0n];
+    const left = held - asked;
+    if (left < 0n) throw new NotEnoughError({ asset: name, needs: asked, have: held });
     if (left > 0n) outs.push(paysTo(senderPubkey, channel, left, name));
   }
   const sigs = funding.own.map(() => OWN_INPUT_PLACEHOLDER);
@@ -925,7 +944,7 @@ export function buildFunding(
   if (change >= DUST) outs.push(paysTo(senderPubkey, channel, change));
   else {
     fee = have.coin - pay.coin;
-    if (fee < feeOf(outs)) throw new Error('not-enough');
+    if (fee < feeOf(outs)) throw new NotEnoughError({ needs: pay.coin, fee: feeOf(outs), have: have.coin });
   }
   const tx = unsignedTx(funding.own, outs);
   signOwn(tx, 0, funding.own);

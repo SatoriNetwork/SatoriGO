@@ -75,6 +75,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
     return (
       <LiveChannelFund
         into={null}
+        myKey={loaded.key}
         ticker={ticker}
         holdsAssets={loaded.holdsAssets}
         onBack={toList}
@@ -134,14 +135,14 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
               </button>
             </div>
             <div className="card" style={{ marginBottom: 12 }}>
-              <div className="section-label" style={{ marginTop: 0 }}>Your channel key</div>
+              <div className="section-label" style={{ marginTop: 0 }}>Your key</div>
               <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '0 0 8px' }}>
                 Give this to someone who wants to pay you through a channel.
               </p>
               <div className="mono" style={{ fontSize: 11, wordBreak: 'break-all', marginBottom: 10 }} data-testid="live-channels-key">
                 {loaded.key}
               </div>
-              <CopyButton value={loaded.key} label="Copy your channel key" text="Copy key" size={14} testId="live-channels-key-copy" />
+              <CopyButton value={loaded.key} label="Copy your key" text="Copy your key" size={14} testId="live-channels-key-copy" />
             </div>
             {loaded.phoneNote && <Warning testId="live-channels-phone-note">{loaded.phoneNote}</Warning>}
             <OldVersionCards unread={loaded.unread} kind={OLD} />
@@ -161,7 +162,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
                 <EmptyState
                   icon={<ArrowUpRight size={22} />}
                   title={mayBeMore ? 'No channels shown' : 'No channels yet'}
-                  description="Open one to pay someone, or give your channel key to someone who will pay you."
+                  description="Open one to pay someone, or give your key to someone who will pay you."
                 />
               </div>
             )}

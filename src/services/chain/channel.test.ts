@@ -3,6 +3,7 @@ import * as secp256k1 from '@noble/secp256k1';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import {
   CHANNEL_FEE_RATE,
+  NotEnoughError,
   assetStep,
   bestCommitment,
   buildClaim,
@@ -704,6 +705,45 @@ describe('asked for nearly all of it', () => {
     const near = pay(money(3n * COIN - 400_000n), one);
     expect(near.paid.coin).toBe(3n * COIN - 385_000n);
     expect(() => pay(money(3n * COIN - 384_999n), one)).toThrow('not-enough');
+  });
+});
+
+describe('more than there is: how much was asked, the fee where it was worked out, and how much there is', () => {
+  const short = (work: () => unknown) => {
+    try {
+      work();
+    } catch (e) {
+      if (e instanceof NotEnoughError) return { message: e.message, ...e.short };
+      throw e;
+    }
+    throw new Error('there was enough');
+  };
+  const ownCoin = own(2n * COIN);
+
+  it('of a funding: the coin with the fee it was sized with, an asset by its name', () => {
+    const { needs, fee, have, asset, message } = short(() => buildFunding(channel, { pay: money(3n * COIN), own: [ownCoin] }));
+    expect({ needs, have, asset, message }).toEqual({ needs: 3n * COIN, have: 2n * COIN, asset: undefined, message: 'not-enough' });
+    // With so much and no more it goes through: the figure is no guess.
+    const enough = buildFunding(channel, { pay: money(3n * COIN), own: [{ ...ownCoin, valueSats: 3n * COIN + fee! }] });
+    expect(enough.fee).toBe(fee);
+    expect(() => buildFunding(channel, { pay: money(3n * COIN), own: [{ ...ownCoin, valueSats: 3n * COIN + fee! - 1n }] })).toThrow('not-enough');
+    expect(short(() => buildFunding(channel, { pay: money(0n, { SATORI: 5n * COIN }), own: [ownCoin] }))).toEqual({
+      message: 'not-enough', asset: 'SATORI', needs: 5n * COIN, have: 0n,
+    });
+  });
+
+  it('of a payment: with no fee where it is more than the channel holds, with it where only the fee is short', () => {
+    const coin = { txid: 'ab'.repeat(32), vout: 0, valueSats: 10n * COIN, height: 5 };
+    const asset = { txid: 'cd'.repeat(32), vout: 1, valueSats: 7n * COIN, height: 5, assetName: 'SATORI' };
+    const ask = (pay: ReturnType<typeof money>, coins: ChannelCoin[] = [coin]) => () => quoteCommitment(channel, { coins, known: [], pay });
+    expect(short(ask(money(11n * COIN)))).toEqual({ message: 'not-enough', asset: undefined, needs: 11n * COIN, have: 10n * COIN });
+    expect(short(ask(money(COIN, { SATORI: 1n })))).toEqual({ message: 'not-enough', asset: 'SATORI', needs: 1n, have: 0n });
+    const { fee, ...rest } = short(ask(money(10n * COIN)));
+    expect(rest).toEqual({ message: 'not-enough', needs: 10n * COIN, have: 10n * COIN });
+    expect(ask(money(10n * COIN - fee!))().paid.coin).toBe(10n * COIN - fee!);
+    expect(ask(money(10n * COIN - fee! + 1n))).toThrow('not-enough');
+    // What there is of an asset beside it is no coin.
+    expect(short(ask(money(10n * COIN), [coin, asset])).have).toBe(10n * COIN);
   });
 });
 
