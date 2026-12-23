@@ -501,7 +501,8 @@ function Payment({ payment, go, setNotice }: {
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  // A price can come after the person has left this payment's page: it then opens nothing over where they are now.
+  // A price, or what Safe's list said, can come after the person has left this payment's page: it then opens and says
+  // nothing over where they are now.
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -560,6 +561,7 @@ function Payment({ payment, go, setNotice }: {
     setError('');
     setBusy('post');
     const done = await putOnList(payment.hash);
+    if (!here.current) return;
     setBusy('');
     if (done.ok) {
       const text = payment.onService

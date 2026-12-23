@@ -1309,3 +1309,25 @@ describe('what a payment only approved on the chain offers', () => {
     gone('live-safe-post');
   });
 });
+
+describe('signatures being added to Safe’s list while the person goes on to another payment', () => {
+  it('says nothing of the first on the second one’s page', async () => {
+    fake.wait(pay(0n), [K2]);
+    fake.wait(pay(1n, PAYEE, ETH / 5n), [K2]);
+    await open();
+    tap('live-safe-take');
+    type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K3)]));
+    tap('live-safe-take-add');
+    await waitFor(() => expect(byId('live-safe-post')).toBeInTheDocument());
+    const posting = fake.hold('/signatures');
+    onTestFinished(posting.letGo);
+    tap('live-safe-post');
+    await waitFor(() => expect(posting.asked()).toBe(true));
+    tap('live-safe-back');
+    fireEvent.click(screen.getAllByTestId('live-safe-waiting')[1]);
+    posting.letGo();
+    await waitFor(() => expect(useSafePayments.getState().payments[0].unlisted).toBe(false));
+    await act(async () => {});
+    gone('live-safe-notice');
+  });
+});
