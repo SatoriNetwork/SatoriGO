@@ -32,7 +32,7 @@ import { ELECTRUM_CLOSED, ELECTRUM_NOT_CONNECTED } from '../../services/chain/el
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
-import { isFirstLoad } from './firstLoad';
+import { unreadAmount } from './firstLoad';
 import type { NativeTicker } from '../../services/chain/chainParams';
 import { normalizeAssetName } from '../../services/chain/assetName';
 
@@ -150,7 +150,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const addressBook = useLiveStore((s) => s.addressBook);
   const addContact = useLiveStore((s) => s.addContact);
   const assets = useLiveStore((s) => s.assets);
-  const unread = useLiveStore(isFirstLoad);
+  const unread = useLiveStore(unreadAmount);
   const pinnedAssets = useLiveStore((s) => s.pinnedAssets);
   const hiddenAssets = useLiveStore((s) => s.hiddenAssets);
   const estimateMaxEvr = useLiveStore((s) => s.estimateMaxEvr);
@@ -892,12 +892,11 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
           <div className="send-amount-meta">
             <span className="text-dim" data-testid="live-send-available">
               Available:{' '}
-              {unread
-                ? 'Loading…'
-                : formatAmount(availableBase, balanceScale, {
-                    grouping: true,
-                    maxFractionDigits: Math.max(0, Math.min(assetDecimals, balanceScale)),
-                  })}{' '}
+              {unread ??
+                formatAmount(availableBase, balanceScale, {
+                  grouping: true,
+                  maxFractionDigits: Math.max(0, Math.min(assetDecimals, balanceScale)),
+                })}{' '}
               {shownAsset}
             </span>
             {typedAmountFiat(amount, assetUnitFiat) && (

@@ -22,7 +22,7 @@ import { TextField } from '../../components/TextField';
 import { useLiveStore } from '../../store/liveStore';
 import { filterPools, paginatePools, POOLS_PER_PAGE, type PoolInfo } from '../../services/satoriPool';
 import { LiveNav } from './LiveNav';
-import { isFirstLoad } from './firstLoad';
+import { isUnread } from './firstLoad';
 
 interface LiveStakingProps {
   onBack(): void;
@@ -43,7 +43,7 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
   const joinPool = useLiveStore((s) => s.joinPool);
   const leavePool = useLiveStore((s) => s.leavePool);
   const assets = useLiveStore((s) => s.assets);
-  const unread = useLiveStore(isFirstLoad);
+  const unread = useLiveStore(isUnread);
 
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [query, setQuery] = useState('');

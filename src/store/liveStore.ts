@@ -5124,10 +5124,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       });
       if (!stillCurrent()) return;
       const ok = result.error === null;
+      // A failed scan of a wallet never scanned answers 0, which nobody has read.
+      const known = ok || result.balance.total > 0n;
       set((s) => ({
         loadingRefresh: false,
         offline: !ok,
-        assets: result.assets,
+        ...(known ? { assets: result.assets } : {}),
         network: {
           networkId: 'mainnet',
           state: ok ? 'connected' : 'offline',
@@ -5139,7 +5141,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         },
         monero: {
           ...s.monero,
-          balance: result.balance,
+          balance: known ? result.balance : s.monero.balance,
           sync: null,
           status: ok ? 'synced' : 'error',
           error: result.error,

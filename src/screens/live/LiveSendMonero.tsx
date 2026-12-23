@@ -616,7 +616,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
             />
 
             <div className="text-dim" data-testid="live-xmr-send-available" style={{ fontSize: 11.5, margin: '6px 2px 8px' }}>
-              Available (unlocked): {piconeroToText(unlockedPico)} XMR
+              Available (unlocked): {balance || unlockedPico > 0n ? piconeroToText(unlockedPico) : '-'} XMR
               {balance && balance.total > unlockedPico ? (
                 <span data-testid="live-xmr-send-locked">
                   {' '}

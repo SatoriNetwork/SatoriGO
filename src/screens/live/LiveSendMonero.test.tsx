@@ -110,6 +110,12 @@ describe('LiveSendMonero', () => {
   });
   afterEach(cleanup);
 
+  it('says "-", not 0, while no scan has answered', () => {
+    hoisted.state.monero.balance = null;
+    renderScreen();
+    expect(screen.getByTestId('live-xmr-send-available').textContent).toBe('Available (unlocked): - XMR');
+  });
+
   it('shows a closed banner when no Monero wallet is open', () => {
     hoisted.state.monero.host = null;
     renderScreen();

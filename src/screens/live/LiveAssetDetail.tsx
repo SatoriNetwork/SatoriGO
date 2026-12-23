@@ -18,7 +18,7 @@ import { displaySymbol } from '../../services/displaySymbol';
 import { ACTIVITY_PER_PAGE, paginate } from '../../services/activityFeed';
 import type { LiveAssetBalance, LiveTransaction } from '../../services/chain/electrumProvider';
 import { LiveNav } from './LiveNav';
-import { isFirstLoad } from './firstLoad';
+import { unreadAmount } from './firstLoad';
 import { Skeleton } from '../../components/Skeleton';
 import { useAssetFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
@@ -155,7 +155,8 @@ function AssetTxRow({
 export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, onStake, onRewards }: LiveAssetDetailProps) {
   const removeAsset = useLiveStore((s) => s.removeAsset);
   const txs = useLiveStore((s) => s.txs);
-  const unread = useLiveStore(isFirstLoad);
+  // The coin's row is made up, at 0, where the list is empty.
+  const unread = useLiveStore(unreadAmount);
   const stakingStatuses = useLiveStore((s) => s.staking.addressStatuses);
   // Validator names for a native-staking row below, from the same cache the
   // Stake screen fills. Undefined on every chain without it, and a row then
@@ -324,12 +325,12 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
             // An 18 decimal token would fill two lines of hero type, so the
             // figure stops at 8 places (truncated) and the rest is in the tooltip.
             const shown = formatAmount(asset.amountBase, asset.scale, { grouping: true, maxFractionDigits: Math.min(ownDigits, 8) });
-            if (unread) return <Skeleton width={160} height={36} style={{ margin: '4px auto' }} />;
+            if (unread === 'Loading…') return <Skeleton width={160} height={36} style={{ margin: '4px auto' }} />;
             return (
               <div
                 className="hero-value"
                 data-testid={`live-asset-detail-balance-${asset.name}`}
-                title={full === shown ? undefined : `${full} ${shownName}`}
+                title={unread || full === shown ? undefined : `${full} ${shownName}`}
                 style={{
                   marginTop: 4,
                   maxWidth: '100%',
@@ -339,7 +340,7 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
                   ...(shown.length > 16 ? { fontSize: 19 } : shown.length > 11 ? { fontSize: 23 } : {}),
                 }}
               >
-                {shown}
+                {unread ?? shown}
                 <span style={{ fontSize: 15, fontWeight: 500, marginLeft: 8, color: 'var(--text-dim)' }}>
                   {shownName}
                 </span>

@@ -300,6 +300,12 @@ describe('LiveSendTao', () => {
     expect(hoisted.state.buildTaoSend).not.toHaveBeenCalled();
   });
 
+  it('says "-", not 0, while the account has not been read', () => {
+    hoisted.state.tao.account = null;
+    renderScreen();
+    expect(screen.getByTestId('live-tao-send-available').textContent).toBe('Available: - TAO');
+  });
+
   it('shows Available from tao.account.spendable, not the store balance row', () => {
     hoisted.state.tao.account = { exists: true, info: null, spendable: 1_500_000_000n, finalizedHash: '', finalizedNumber: 0 } as unknown;
     renderScreen();

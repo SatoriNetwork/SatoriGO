@@ -71,7 +71,7 @@ import type { PriceMap, PriceQuote } from '../../services/prices';
 import { formatFiatValue, quoteInCurrency, sumFiat, type FiatValue } from '../../services/fiat';
 import { useFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
-import { isFirstLoad } from './firstLoad';
+import { isFirstLoad, isUnread } from './firstLoad';
 import { isOldPrice } from '../../services/priceAge';
 import { networkFor, isYoungChain } from '../../services/chain/chainParams';
 import { copyText } from '../../services/clipboard';
@@ -542,11 +542,14 @@ function BalanceRow({
   compact,
   edit,
   pricesLoaded,
+  unread,
 }: {
   /** Set on the SATORI row while staking rewards are waiting: a "Claim" button
    *  in the row's second line, beside the "staked" tag it belongs to. */
   onClaim?: () => void;
   asset: LiveAssetBalance;
+  /** No balance has been read: the row's amount is a "-". */
+  unread?: boolean;
   /** The price feed has answered for this wallet (some row is priced), so a
    *  row with no price is a token the feed does not carry, not one still
    *  loading. Only then does the row say "No price". */
@@ -574,7 +577,7 @@ function BalanceRow({
   compact?: boolean;
 }) {
   // Secondary fiat value for this row, only when a price exists for the asset.
-  const fiat: FiatValue | null = fiatPrice
+  const fiat: FiatValue | null = fiatPrice && !unread
     ? { value: amountToNumber(asset.amountBase, asset.scale) * fiatPrice.value, currency: fiatPrice.currency }
     : null;
   // The name as it is DRAWN. On an EVM chain `asset.name` IS the ERC-20's own
@@ -731,9 +734,9 @@ function BalanceRow({
           className="token-amount"
           style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
           data-testid={`live-balance-${asset.name}`}
-          title={masked ? undefined : `${fmtFull(asset.amountBase, asset.scale)} ${shownName}`}
+          title={masked || unread ? undefined : `${fmtFull(asset.amountBase, asset.scale)} ${shownName}`}
         >
-          {masked ? MASKED : fmtBase(asset.amountBase, asset.scale)}
+          {masked ? MASKED : unread ? '-' : fmtBase(asset.amountBase, asset.scale)}
         </span>
         {showSecondary && fiat != null && (
           <span className="text-dim token-meta" data-testid={`live-asset-usd-${asset.name}`}>
@@ -742,7 +745,7 @@ function BalanceRow({
         )}
         {/* An empty slot under the amount read as a row that had not finished
             loading. Said only once the feed has answered for something else. */}
-        {showSecondary && fiat == null && pricesLoaded && (
+        {showSecondary && fiat == null && pricesLoaded && !unread && (
           <span className="text-faint token-meta" data-testid={`live-asset-noprice-${asset.name}`}>
             No price
           </span>
@@ -1547,6 +1550,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   }, [assets, pinnedAssets, hiddenAssets, assetOrder, prices, nativeTicker, registryVersion]);
   const nativeRow = displayAssets.find((a) => a.isNative);
   const firstLoad = useLiveStore(isFirstLoad);
+  const unread = useLiveStore(isUnread);
   // A Monero wallet's own scan is what fills it in. While it runs the hero
   // shows what is known (nothing yet on a new wallet) instead of a grey
   // placeholder that would last as long as the scan does.
@@ -1559,7 +1563,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // would leave a chain-less blank list. The totals below deliberately keep
   // counting every displayed asset: what the wallet is worth cannot depend on
   // how the list is filtered.
-  const visibleAssets = hideZeroBalances
+  const visibleAssets = hideZeroBalances && !unread
     ? displayAssets.filter((a) => a.isNative || a.amountBase !== 0n)
     : displayAssets;
   const hiddenZeroCount = displayAssets.length - visibleAssets.length;
@@ -1990,7 +1994,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
 
   // The hero's two figures. With a price the total leads and the coin follows;
   // without one the coin's balance is the hero, as it always was.
-  const fiatFirst = !firstLoad && !moneroFirstScan && hasPrice;
+  const fiatFirst = !unread && !moneroFirstScan && hasPrice;
   // Monero's figure is the UNLOCKED balance, what can be spent now; the locked
   // remainder is named under it (the Monero engine design notes §10).
   const heroNativeText = hideBalances
@@ -1999,11 +2003,13 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
       ? fmtBase(moneroSlice.balance.unlocked, 12)
       : moneroFirstScan
         ? '\u2026'
-        : nativeRow
+        : unread
+          ? '-'
+          : nativeRow
         ? fmtBase(nativeRow.amountBase, nativeRow.scale)
         : '0';
   const heroNativeTitle =
-    hideBalances || !nativeRow ? undefined : `${fmtFull(nativeRow.amountBase, nativeRow.scale)} ${nativeTicker}`;
+    hideBalances || unread || !nativeRow ? undefined : `${fmtFull(nativeRow.amountBase, nativeRow.scale)} ${nativeTicker}`;
   // Privacy mode (MetaMask's eye): one tap masks every amount on Home (hero,
   // total, rows, activity); persisted. It rides inside the big figure's line,
   // so its box is kept under that line's height.
@@ -3034,6 +3040,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                   {listAssets.map((asset, i) => (
                     <BalanceRow
                       masked={hideBalances}
+                      unread={unread}
                       key={asset.name}
                       asset={asset}
                       fiatPrice={quoteInCurrency(quoteForAsset(asset, fiatCtx.quoteFor, officialSatori), fiatCtx.currency, fiatCtx.fx)}

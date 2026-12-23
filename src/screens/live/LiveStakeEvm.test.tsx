@@ -275,6 +275,14 @@ describe('3. forms: Delegate, and the unbonding warning on Unstake', () => {
     expect(screen.queryByTestId('live-stake-unbonding-note')).not.toBeInTheDocument();
   });
 
+  it('where the balance could not be read, neither says 0 is available: a "-"', () => {
+    useLiveStore.setState({ assets: [], network: null, offline: true, loadingRefresh: false });
+    render(<LiveStakeEvm onBack={() => {}} />);
+    expect(screen.getByText('Available to stake').parentElement).toHaveTextContent('- EPIX');
+    fireEvent.click(screen.getByTestId(`live-stake-validator-${VALOPER}`).querySelector('[data-testid="live-stake-delegate"]')!);
+    expect(screen.getByTestId('live-stake-available')).toHaveTextContent('Available: - EPIX');
+  });
+
   it('before the balance is read, neither the overview nor the form says 0 is available', () => {
     useLiveStore.setState({ assets: [], network: null, offline: false, loadingRefresh: false });
     render(<LiveStakeEvm onBack={() => {}} />);

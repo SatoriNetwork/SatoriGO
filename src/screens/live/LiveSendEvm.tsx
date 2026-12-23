@@ -36,7 +36,7 @@ import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
-import { isFirstLoad } from './firstLoad';
+import { unreadAmount } from './firstLoad';
 
 interface LiveSendEvmProps {
   onBack(): void;
@@ -77,7 +77,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
   const loadingEvmSend = useLiveStore((s) => s.loadingEvmSend);
   const storeError = useLiveStore((s) => s.error);
   const assets = useLiveStore((s) => s.assets);
-  const unread = useLiveStore(isFirstLoad);
+  const unread = useLiveStore(unreadAmount);
   const evmTokens = useLiveStore((s) => s.evmTokens);
   const wallets = useLiveStore((s) => s.wallets);
   const activeWalletId = useLiveStore((s) => s.activeWalletId);
@@ -673,7 +673,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
 
             <div className="send-amount-meta">
               <span className="text-dim" data-testid="live-send-available">
-                Available: {unread ? 'Loading…' : formatAmount(availableBase, availableDecimals, { grouping: true })} {shownSymbol}
+                Available: {unread ?? formatAmount(availableBase, availableDecimals, { grouping: true })} {shownSymbol}
               </span>
               {amountFiat && (
                 <span className="text-dim" data-testid="live-send-fiat" style={{ fontVariantNumeric: 'tabular-nums' }}>

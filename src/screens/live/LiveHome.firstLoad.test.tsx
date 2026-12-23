@@ -7,7 +7,8 @@
  * for only after its addresses are loaded. Until a saved balance or the first
  * answer is there, that list is no balance: Home shows its grey placeholder, not
  * 0, and so does what else draws from the same list. A read that answered says
- * what it answered, 0 too, and one that could not says what offline always said.
+ * what it answered, 0 too. Where it could not be made and nothing is saved, a
+ * still "-" stands for the amount, beside what offline always said.
  *
  * The real store and wallet service, with the reads held where each test wants
  * the screen. No network.
@@ -27,7 +28,9 @@ vi.mock('../../services/chain/engine', async (importOriginal) => ({
   loadEvmModules: async () => import('../../services/chain/evm'),
 }));
 
-import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { LiveWalletService } from '../../services/chain/liveWallet';
+import { saveBalanceCache } from '../../store/balanceCache';
 import type { LiveAssetBalance } from '../../services/chain/electrumProvider';
 import type { NetworkStatus } from '../../types/domain';
 import { NavProvider } from './LiveNav';
@@ -138,19 +141,148 @@ describe('Home after a read', () => {
     expect(screen.getByTestId('live-balance-hero')).toHaveTextContent('0');
   });
 
-  it('says what offline always said where nothing is saved', async () => {
-    await unlockedAndUnread();
-    storeMod.useLiveStore.setState({ assets: [], network: null, offline: true });
-    renderHome();
-    expect(screen.getByTestId('live-balance-hero')).toHaveTextContent('0');
-    expect(screen.getByText('Network unreachable. Data may be stale.')).toBeInTheDocument();
-  });
-
   it('keeps the placeholder while a refresh asked for by hand is on its way and nothing is shown', async () => {
     await unlockedAndUnread();
     storeMod.useLiveStore.setState({ assets: [], network: null, offline: true, loadingRefresh: true });
     renderHome();
     expectPlaceholder();
+  });
+});
+
+/** Unlocked, and the first read made: here it cannot be, the server answering nothing. */
+async function unlockedOffline(saved?: LiveAssetBalance[]) {
+  const refuses = async () => Promise.reject(new Error('the server did not answer'));
+  vi.spyOn(LiveWalletService.prototype, 'getProvider').mockReturnValue({
+    getNetworkStatus: refuses,
+    getAllAssetBalances: refuses,
+    getAddressHistory: refuses,
+    classifyTxHash: refuses,
+  } as never);
+  await state().importWallet(WORDS, PW, 'Words');
+  await waitFor(() => expect(state().offline).toBe(true));
+  const address = state().address;
+  state().lock();
+  if (saved) await saveBalanceCache('mainnet', address, saved);
+  expect(await state().unlock(PW)).toBe(true);
+  await waitFor(() => expect(state().offline).toBe(true));
+  if (saved) await waitFor(() => expect(state().assets).toHaveLength(saved.length));
+}
+
+describe('Home where the first read could not be made', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const offlineLine = () => expect(screen.getByText('Network unreachable. Data may be stale.')).toBeInTheDocument();
+
+  it('says "-" for a figure nobody has read, still, beside the offline line', async () => {
+    await unlockedOffline();
+    storeMod.useLiveStore.setState({ prices: { EVR: 2 } });
+    renderHome();
+    const hero = screen.getByTestId('live-balance-hero');
+    expect(hero).toHaveTextContent('-EVR');
+    expect(hero).not.toHaveTextContent('0');
+    expect(hero).not.toHaveAttribute('title');
+    expect(screen.queryByTestId('total-balance')).toBeNull();
+    expect(document.querySelector('.skeleton')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    offlineLine();
+  });
+
+  it('says "-" in the rows too, hides none as zero and calls none unpriced', async () => {
+    await unlockedOffline();
+    storeMod.useLiveStore.setState({ prices: { EVR: 2 }, pinnedAssets: ['SATORIEVR'], hideZeroBalances: true });
+    renderHome();
+    for (const name of ['EVR', 'SATORIEVR']) {
+      expect(screen.getByTestId(`live-balance-${name}`).textContent).toBe('-');
+      expect(screen.getByTestId(`live-balance-${name}`)).not.toHaveAttribute('title');
+      expect(screen.queryByTestId(`live-asset-usd-${name}`)).toBeNull();
+      expect(screen.queryByTestId(`live-asset-noprice-${name}`)).toBeNull();
+    }
+    expect(screen.queryByTestId('live-hidden-zero-note')).toBeNull();
+  });
+
+  it('says 0 for a wallet saved as empty', async () => {
+    await unlockedOffline([evr(0n)]);
+    renderHome();
+    expect(screen.getByTestId('live-balance-hero')).toHaveTextContent('0EVR');
+    expect(screen.getByTestId('live-balance-EVR').textContent).toBe('0');
+    offlineLine();
+  });
+
+  it("an asset's page, the coin's, says \"-\"", async () => {
+    await unlockedOffline();
+    const nothing = () => {};
+    const coin = storeMod.computeDisplayedAssets(state().assets, [], [])[0];
+    shown(<LiveAssetDetail asset={coin} onBack={nothing} onReceive={nothing} onSend={nothing} onSelectTx={nothing} />);
+    expect(screen.getByTestId('live-asset-detail-balance-EVR').textContent).toBe('-EVR');
+  });
+
+  it('Send says "-" is available, and nothing of a missing fee', async () => {
+    await unlockedOffline();
+    shown(<LiveSend asset="SATORI" onBack={() => {}} />);
+    expect(screen.getByTestId('live-send-available')).toHaveTextContent('Available: - SATORI');
+    expect(screen.queryByTestId('no-evr-gas-banner')).toBeNull();
+  });
+});
+
+// What a Monero scan found is never written in the clear (PRIVACY.md), so no
+// saved balance stands in for a scan here.
+describe('a Monero wallet whose scan could not be made', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const empty = { total: 0n, unlocked: 0n, height: 3_000_000, daemonHeight: 3_000_000 };
+  const fails = async () => Promise.reject(new Error('the node did not answer'));
+
+  /** The open wallet read as a Monero one, its host answering as each test says. */
+  async function refreshedBy(host: { sync: () => Promise<unknown>; balance: () => Promise<unknown> }) {
+    vi.spyOn(LiveWalletService.prototype, 'activeWalletFamily').mockReturnValue('monero');
+    const walletId = (await import('../../store/liveStore')).useLiveStore.getState().wallets.find((w) => w.active)!.id;
+    storeMod.useLiveStore.setState((s) => ({
+      openMoneroHost: async () => {},
+      assets: [],
+      network: null,
+      offline: false,
+      monero: { ...s.monero, balance: null, host: { walletId, ...host } as unknown as typeof s.monero.host },
+    }));
+    await state().refresh();
+  }
+
+  beforeEach(async () => {
+    storeMod.useLiveStore.setState({ loadAddresses: never });
+    await state().importWallet(WORDS, PW, 'Words');
+    await state().loadWallets();
+  });
+
+  it.each([
+    ['nothing answers', fails],
+    ['a wallet never scanned answers 0', async () => ({ ...empty, height: 0 })],
+  ])('says "-" where %s', async (_what, balance) => {
+    await refreshedBy({ sync: fails, balance });
+    expect(state()).toMatchObject({ offline: true, assets: [], monero: { balance: null } });
+    renderHome();
+    const hero = screen.getByTestId('live-balance-hero');
+    expect(hero).toHaveTextContent('-XMR');
+    expect(hero).not.toHaveTextContent('0');
+  });
+
+  const five = { ...empty, total: 5_000_000_000_000n, unlocked: 5_000_000_000_000n };
+
+  it.each([
+    ['0XMR', empty],
+    ['5XMR', five],
+  ])('goes on saying %s where a scan read it and a later one fails', async (shownText, found) => {
+    await refreshedBy({ sync: async () => found, balance: async () => found });
+    storeMod.useLiveStore.setState((s) => ({
+      monero: { ...s.monero, host: { ...s.monero.host!, sync: fails, balance: fails } },
+    }));
+    await state().refresh();
+    expect(state().offline).toBe(true);
+    renderHome();
+    expect(screen.getByTestId('live-balance-hero')).toHaveTextContent(shownText);
+  });
+
+  it('writes nothing of what a scan found to the saved balances', async () => {
+    await refreshedBy({ sync: async () => five, balance: async () => five });
+    // A save is not waited for.
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await getStorage().keys()).filter((key) => key.startsWith('balances:'))).toEqual([]);
   });
 });
 

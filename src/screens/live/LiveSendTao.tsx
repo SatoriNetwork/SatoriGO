@@ -558,7 +558,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
             )}
 
             <div className="text-dim" data-testid="live-tao-send-available" style={{ fontSize: 11.5, margin: '6px 2px 8px' }}>
-              Available: {formatRaoForDisplay(spendableRao)} TAO
+              Available: {account ? formatRaoForDisplay(spendableRao) : '-'} TAO
             </div>
 
             <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
