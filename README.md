@@ -143,7 +143,10 @@ first**. See the in‑app note under **Settings → About**.
   **encrypted backup file** carries the whole store under a password of its own.
   Nothing about any of them reaches a server, so a forgotten password has no
   reset anyone can send you: the code, the file and your recovery phrase are the
-  three ways back, and the wallet says so where you set the password.
+  three ways back, and the wallet says so where you set the password. An Android
+  phone updated from the old version (the Satori app) has one more, for the old
+  version's wallets only: **Forgot your password?** brings them in again, behind
+  the phone's own lock.
 - Mainnet transactions are built + signed locally and broadcast only from an
   explicit review step that shows the recipient, the amount and the fee; its
   confirm button sends. **Require password to send** (Settings, Locking; off by
@@ -186,7 +189,9 @@ first**. See the in‑app note under **Settings → About**.
   wallet, instead of a password each. With two ways back if you forget it: a
   **recovery code** that keeps working across any number of password changes, and
   an **encrypted backup file** that survives losing the computer. Neither involves
-  a server, because there is none to involve.
+  a server, because there is none to involve. An Android phone updated from the
+  old version has a third, for the old version's wallets only: the locked screen
+  brings them in again behind the phone's own lock.
 - **Dynamic assets (MetaMask‑style)** — auto‑detects the on‑chain assets you hold on
   a chain that has them, plus add any asset by name (validated on‑chain) and remove.
 - **ERC‑20 tokens** on the EVM networks — add by contract address, search the

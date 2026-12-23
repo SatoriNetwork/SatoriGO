@@ -85,6 +85,7 @@ export function RecoverySettings() {
   const [panel, setPanel] = useState<Panel>('none');
   // How many wallets a restore just done brought from its file: said where its form was.
   const [restored, setRestored] = useState(0);
+  const oldVersionKept = useOldVersionKept({ sure: true });
 
   const open = (next: Panel) => {
     setRestored(0);
@@ -207,9 +208,11 @@ export function RecoverySettings() {
           style={{ fontSize: 11, margin: '8px 2px 0', lineHeight: 1.5 }}
           data-testid="live-rec-phrase-note"
         >
-          With no code and no backup file, a forgotten password leaves only each wallet&apos;s
-          recovery phrase. Nothing about your password is stored anywhere but this device, so there
-          is no reset we could send you.
+          With no code and no backup file, a forgotten password{' '}
+          {oldVersionKept
+            ? "still lets you bring in the old version's wallets again on this phone. Any other wallet needs its recovery phrase."
+            : "leaves only each wallet's recovery phrase."}{' '}
+          Nothing about your password is stored anywhere but this device, so there is no reset we could send you.
         </p>
       )}
     </div>
@@ -956,6 +959,8 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   useSecureWindow(mode === 'code'); // the recovery code is typed here
   // Said until the phone answers that it never had it.
   const oldVersionKept = useOldVersionKept() !== false;
+  // Is the third way below there?
+  const threeWays = useOldVersionKept({ sure: true });
 
   const submit = async () => {
     setError('');
@@ -1097,7 +1102,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
       {/* The honest floor. Everything above needs something the user made in
           advance; this is what is left when they did not. */}
       <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }} data-testid="live-recover-floor">
-        With neither, your wallets can only be brought back from their {restoredFrom(wallets)}, on{' '}
+        With {threeWays ? 'none of these' : 'neither'}, your wallets can only be brought back from their {restoredFrom(wallets)}, on{' '}
         {oldVersionKept ? 'another phone' : 'a fresh install'}. Your password is not stored anywhere but this
         device, so there is nothing we can reset for you.
       </p>

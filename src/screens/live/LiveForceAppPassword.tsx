@@ -46,7 +46,9 @@ import { MIN_PASSWORD_LENGTH } from '../../services/constants';
 import { appName, inApp, isNativeShell } from '../../platform/shell';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
-import { backupNoun, restoredFrom } from './walletKindTag';
+import { backupNoun } from './walletKindTag';
+import { IfPasswordLost } from './IfPasswordLost';
+import { useOldVersionKept } from './useOldVersionKept';
 import { walletsBySecret } from './walletsBySecret';
 import { apartFromNamesake, nameList } from './walletGroups';
 import { useTypedInView } from './useTypedInView';
@@ -64,6 +66,7 @@ const quoted = ({ name, apart }: Said) => `"${name}"${apart}`;
 const listed = (all: Said[]) => nameList(all.map(({ name, apart }) => name + apart));
 
 export function LiveForceAppPassword() {
+  const oldVersionKept = useOldVersionKept({ sure: true });
   const wallets = useLiveStore((s) => s.wallets);
   const completeForcedAppPassword = useLiveStore((s) => s.completeForcedAppPassword);
   const finishForcedAppPassword = useLiveStore((s) => s.finishForcedAppPassword);
@@ -275,8 +278,11 @@ export function LiveForceAppPassword() {
         </div>
 
         <p className="text-dim force-pw-text">
-          An app password fixes that. It encrypts {them} on this device, and {appName()} asks for it
-          when it opens. Nothing about your coins, {unchanged} changes.
+          {/* Where the old version's keys can be brought in past it, an app password does not fix that. */}
+          {oldVersionKept
+            ? `With an app password, ${appName()} asks for it when it opens, and ${n === 1 ? 'this wallet is' : 'they are'} encrypted on this device. Whoever can unlock this phone can still bring in the old version's wallets again.`
+            : `An app password fixes that. It encrypts ${them} on this device, and ${appName()} asks for it when it opens.`}{' '}
+          Nothing about your coins, {unchanged} changes.
         </p>
 
         <p className="text-faint force-pw-text" data-testid="live-force-app-password-wallets">
@@ -368,8 +374,7 @@ export function LiveForceAppPassword() {
               One quiet note under the fields they are about, not a second
               amber box. */}
           <p className="text-dim force-pw-text force-pw-note" data-testid="live-force-app-password-warning">
-            If you lose this password, the wallets it protects can only be restored from their{' '}
-            {restoredFrom(unprotected)}. You can change it later in Settings, but you cannot take it off again.
+            <IfPasswordLost wallets={unprotected} /> You can change it later in Settings, but you cannot take it off again.
           </p>
 
           {error && (

@@ -102,7 +102,8 @@ import {
   memberLabel,
   apartFromNamesake,
 } from './walletGroups';
-import { restoredFrom, walletKindTag, type TaggableWallet } from './walletKindTag';
+import { walletKindTag, type TaggableWallet } from './walletKindTag';
+import { IfPasswordLost } from './IfPasswordLost';
 import { TokenIcon } from '../../components/BrandLogo';
 import { MIN_PASSWORD_LENGTH, getAppVersion } from '../../services/constants';
 import type { Currency, ThemeMode } from '../../services/settings';
@@ -1840,8 +1841,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                     >
                       <AlertTriangle size={14} />
                       <span>
-                        If you lose this password, the wallets it protects can only be restored from
-                        their {restoredFrom(wallets)}.
+                        <IfPasswordLost wallets={wallets} />
                       </span>
                     </div>
                     <p

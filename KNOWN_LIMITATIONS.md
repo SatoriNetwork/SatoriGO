@@ -643,6 +643,11 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       the wallet on that chain to see.
     - On a phone set up from a backup or copy of another, the old version's keys
       cannot be opened. Add the wallets with the words or keys you wrote down.
+    - The app password does not keep the old version's wallets from someone who
+      can unlock the phone: **Forgot your password?** brings them in again after
+      the phone's own lock, and a phone with no screen lock keeps them from
+      nobody. The old version's files are never deleted, so that no key can be
+      lost.
     - Not only after an update: the relays give at most 500 messages at once. When
       more than that has been sent to a wallet, a shared wallet somebody has just
       made with it may not be listed, nor a payment channel from a payer none of

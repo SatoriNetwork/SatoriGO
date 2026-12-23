@@ -199,6 +199,8 @@ describe('the way back past a forgotten app password, from the locked screen', (
     const answers: (() => Promise<MagicKeysAnswer>)[] = [
       async () => ({ status: 'none' }),
       async () => ({ status: 'failed' }),
+      // Kept, and never to be opened again: nothing can be brought in.
+      async () => ({ status: 'lost' }),
       async () => Promise.reject(new Error('no plugin')),
       () => new Promise<MagicKeysAnswer>(() => undefined),
     ];

@@ -863,6 +863,30 @@ describe('the old version, never "Magic": the app these people had called itself
       expect(text()).toContain("The old version's keys are on this phone but cannot be opened, so no wallet was made from them.");
   });
 
+  /** The keys were read: what failed is the moving, and the screen says no other. */
+  const moving = async () => {
+    await screen.findByTestId('live-magic-import-failed');
+    expect(heading()).toBe('The wallets could not be moved in right now');
+    expect(text()).toContain('Try again now, or skip: the app tries again each time it opens.');
+    expect(text()).not.toContain('once it can read them');
+  };
+
+  it('when the app password cannot be tried', async () => {
+    const service = locked();
+    service.unlockApp.mockRejectedValue(new Error('no'));
+    show(keysAnswering(found([LETTER, LEGAL])), service);
+    fireEvent.change(await screen.findByTestId('live-magic-password'), { target: { value: 'a password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await moving();
+  });
+
+  it('when the move itself fails', async () => {
+    const { service } = walletService();
+    service.listWallets.mockRejectedValue(new Error('no'));
+    show(keysAnswering(found([LETTER, LEGAL])), service);
+    await moving();
+  });
+
   const ASKS = "Your app password protects your wallets. Enter it to move the old version's wallets in under it.";
 
   it('at the app password, at the first look', async () => {

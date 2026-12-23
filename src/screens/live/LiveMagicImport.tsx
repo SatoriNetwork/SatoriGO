@@ -53,7 +53,8 @@ type View =
   | { kind: 'ask'; items: MagicItem[]; unreadable: string[]; left: WalletSummary[] }
   | { kind: 'back'; end: NotDone; items: MagicItem[]; results: Record<string, MagicResult> }
   | { kind: 'lost' }
-  | { kind: 'failed' };
+  /** `read`: the keys were read, so it is the moving that failed. */
+  | { kind: 'failed'; read: boolean };
 
 /** Said wherever something of Magic's is not in: it is all still there, and uninstalling is what would lose it. */
 const KEPT = "Nothing was deleted. Do not uninstall this app or clear its data: that would delete what the old version kept.";
@@ -201,14 +202,17 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     } else void settle(false, view.kind);
   };
   /** An end with no wallet to list: shown once, not at each open. */
-  const end = (kind: 'lost' | 'failed') => (!again && note.current?.told === kind ? onDone() : setView({ kind }));
+  const end = (kind: 'lost' | 'failed', read = false) =>
+    !again && note.current?.told === kind ? onDone() : setView(kind === 'lost' ? { kind } : { kind, read });
 
   const move = async () => {
+    let read = false;
     try {
       const answer = await keys.read(again);
       if (answer.status === 'none' || answer.status === 'done') return turnBack();
       note.current = await readMagicNote();
       if (answer.status !== 'found') return end(answer.status);
+      read = true;
       copied.current = answer.copied !== false;
       const { items, unreadable } = planMagicImport(answer.values, answer.unreadable);
       if (items.length === 0) {
@@ -225,7 +229,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
         return setView({ kind: 'password', items, unreadable });
       await run(items, unreadable);
     } catch {
-      end('failed');
+      end('failed', read);
     }
   };
 
@@ -261,7 +265,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
       }
       setView({ kind: 'found', items, unreadable, results, finished: true });
     } catch {
-      end('failed');
+      end('failed', true);
     }
   };
 
@@ -272,7 +276,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     try {
       ok = await target().unlockApp(entered);
     } catch {
-      setView({ kind: 'failed' });
+      setView({ kind: 'failed', read: true });
       return 'failed';
     }
     setWrong(!ok);
@@ -335,7 +339,9 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
         : 'The old version kept no wallets on this phone'
       : view.kind === 'lost'
         ? "The old version's keys cannot be opened"
-        : "The old version's keys could not be read right now";
+        : view.kind === 'failed' && view.read
+          ? 'The wallets could not be moved in right now'
+          : "The old version's keys could not be read right now";
 
   return (
     <div className="live-scope">
@@ -485,7 +491,9 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                     ? 'Try again now, or go back to the password.'
                     : again
                       ? 'Try again now, or cancel.'
-                      : 'Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.'}
+                      : view.read
+                        ? 'Try again now, or skip: the app tries again each time it opens.'
+                        : 'Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.'}
                 </p>
                 <Button block style={{ marginTop: 14 }} onClick={tryAgain}>
                   Try again
