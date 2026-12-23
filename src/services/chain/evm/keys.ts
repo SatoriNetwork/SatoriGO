@@ -182,19 +182,9 @@ export interface EvrmoreAddressAsEvm {
   pubKeyHash: string;
 }
 
-/**
- * `count` Evrmore addresses of one chain of an account, from `from` on, as
- * deriveEvrmoreKeyAsEvm has the first receive chain's. They come from the chain's own
- * node, not each from the seed: a sixth of the work. Every key on the way is
- * wiped before this returns.
- */
-export function evrmoreAddressesAsEvm(
-  seed: Uint8Array,
-  account: number,
-  change: 0 | 1,
-  from: number,
-  count: number,
-): EvrmoreAddressAsEvm[] {
+/** What `read` makes of the keys of one Evrmore chain. Every key on the way to them, and each of
+ *  them, is wiped before this returns. */
+function withEvrmoreChain<T>(seed: Uint8Array, account: number, change: number, read: (key: (index: number) => HDKey) => T): T {
   const nodes = [HDKey.fromMasterSeed(seed)];
   const child = (of: HDKey, index: number): HDKey => {
     const node = of.deriveChild(index);
@@ -203,17 +193,44 @@ export function evrmoreAddressesAsEvm(
   };
   try {
     const chain = [HARDENED_OFFSET + 44, HARDENED_OFFSET + 175, HARDENED_OFFSET + account, change].reduce(child, nodes[0]);
-    return Array.from({ length: count }, (_, i) => {
-      const { publicKey, pubKeyHash } = child(chain, from + i);
+    return read((index) => child(chain, index));
+  } finally {
+    for (const node of nodes) node.wipePrivateData();
+  }
+}
+
+/**
+ * `count` Evrmore addresses of one chain of an account, from `from` on, as
+ * deriveEvrmoreKeyAsEvm has the first receive chain's. They come from the chain's own
+ * node, not each from the seed: a sixth of the work.
+ */
+export function evrmoreAddressesAsEvm(
+  seed: Uint8Array,
+  account: number,
+  change: 0 | 1,
+  from: number,
+  count: number,
+): EvrmoreAddressAsEvm[] {
+  return withEvrmoreChain(seed, account, change, (key) =>
+    Array.from({ length: count }, (_, i) => {
+      const { publicKey, pubKeyHash } = key(from + i);
       return {
         path: evrmorePath(account, change, from + i),
         address: publicKeyToEvmAddress(publicKey!),
         pubKeyHash: bytesToHex(pubKeyHash!),
       };
-    });
-  } finally {
-    for (const node of nodes) node.wipePrivateData();
-  }
+    }),
+  );
+}
+
+const EVRMORE_PATH = /^m\/44'\/175'\/(\d+)'\/([01])\/(\d+)$/;
+
+/** The key at a path evrmoreAddressesAsEvm gave. The caller zeroes it. */
+export function evrmoreKeyAsEvmAt(seed: Uint8Array, path: string): EvmDerivedKey {
+  const [, account, change, index] = (EVRMORE_PATH.exec(path) ?? []).map(Number);
+  if (index === undefined) throw new Error(`not the path of an Evrmore address: ${path}`);
+  // A copy: the node's own bytes are wiped.
+  return withEvrmoreChain(seed, account, change, (key) => buildEvmKey(new Uint8Array(key(index).privateKey!), path, index));
 }
 
 /**

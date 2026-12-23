@@ -20,6 +20,7 @@ import type { SatoriClaimKind, SatoriLock } from '../services/chain/evm/satoriRe
 import type { LiveTransaction } from '../services/chain/electrumProvider';
 import type { EvmChainInfo } from './evmChains';
 import type { SatoriAllotments } from './satoriAllotments';
+import type { SatoriSweepState } from './satoriSweep';
 
 type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
 
@@ -69,6 +70,8 @@ export interface SatoriRewardsState {
   evrKey: SatoriEvrKeyAccount | null;
   /** Every Evrmore address of the words, `evrKey`'s among them. Null until first read. */
   allotments: SatoriAllotments | null;
+  /** Bringing all of that to the open account (satoriSweep.ts). */
+  sweep: SatoriSweepState;
   loading: boolean;
   plan: SatoriClaimPlan | null;
   planning: boolean;
@@ -79,6 +82,7 @@ export const EMPTY_SATORI_REWARDS: SatoriRewardsState = Object.freeze({
   snapshot: null,
   evrKey: null,
   allotments: null,
+  sweep: { plan: null, planning: false, sending: false, done: 0, error: null },
   loading: false,
   plan: null,
   planning: false,
@@ -185,6 +189,14 @@ async function contractsMoved(evm: EvmMods): Promise<boolean> {
     const named = config[name];
     return typeof named !== 'string' || named.toLowerCase() !== pins[name].toLowerCase();
   });
+}
+
+/** Throws when the server names other contracts, and when it does not answer. */
+export async function refuseMovedContracts(evm: EvmMods): Promise<void> {
+  const moved = await contractsMoved(evm).catch(() => {
+    throw new EvmSendError('quote-failed', 'The rewards could not be read right now. Try again.');
+  });
+  if (moved) throw new EvmSendError('unknown-asset', MOVED_TEXT);
 }
 
 async function readUint(evm: EvmMods, provider: EvmWalletDataProvider, to: string, data: string): Promise<bigint> {

@@ -139,6 +139,7 @@ import {
   type SatoriRewardsState,
 } from './satoriRewards';
 import { readSatoriAllotments } from './satoriAllotments';
+import { planSatoriSweep, runSatoriSweep, type SatoriSweepPlan, type SatoriSweepState } from './satoriSweep';
 import { withCallGasHeadroom, withEvmCallFeeLevel } from './evmCall';
 import {
   buildSwapApprovePlan,
@@ -1413,6 +1414,8 @@ export interface ServerStatus {
 let satoriClaimSending = false;
 /** Bumped by each new review and by leaving one: a slower one must not land. */
 let satoriPlanRun = 0;
+/** The same for the review of a sweep. */
+let satoriSweepRun = 0;
 /** Bumped by each ask for that review and by leaving it: only the latest ask's answer lands, and none once
  *  it was left. A Confirm empties the review only while its number stands: past that, it was left or is a newer one. */
 let evmSendRun = 0;
@@ -2519,6 +2522,12 @@ interface LiveState {
   /** Sign and broadcast the claim under review (requires arm(true)). */
   confirmSatoriClaim(): Promise<{ txid: string; explorerUrl: string; chainKey: string }>;
   clearSatoriClaim(): void;
+  /** Read and price bringing all SATORI of the Evrmore addresses to this account. Sets
+   *  `satoriRewards.sweep.plan`, or `.error`. */
+  planSatoriSweep(): Promise<SatoriSweepPlan | null>;
+  /** Carry it out. Stops at the first failure; the next review goes on from what the chain shows. */
+  confirmSatoriSweep(): Promise<void>;
+  clearSatoriSweep(): void;
   /** Read a token contract's own symbol and decimals from the chain, for a
    *  swap side picked by search or pasted address. Nothing is tracked. */
   resolveSwapToken(address: string): Promise<{ ok: true; token: SwapToken } | { ok: false; error: string }>;
@@ -7215,6 +7224,90 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   clearSatoriClaim() {
     satoriPlanRun++;
     set((s) => ({ satoriRewards: { ...s.satoriRewards, plan: null, planning: false, error: null } }));
+    svc.allowBroadcast = false;
+  },
+
+  // Every Evrmore address of the words at once, sent and paid by this account (satoriSweep.ts).
+  async planSatoriSweep() {
+    const run = ++satoriSweepRun;
+    svc.allowBroadcast = false;
+    const stillOpen = evmStillOpen(get);
+    const left = () => run !== satoriSweepRun || !stillOpen();
+    const tell = (sweep: Partial<SatoriSweepState>) =>
+      set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, ...sweep } } }));
+    tell({ plan: null, planning: true, error: null });
+    try {
+      if (satoriClaimSending) throw new EvmSendError('gated', 'This is already being sent.');
+      const chain = activeEvmChain(get());
+      const to = get().address;
+      const walletId = svc.activeWalletId();
+      if (!chain || !to || !walletId || activeFamily() !== 'evm' || !stakingSupported()) {
+        throw new EvmSendError('unknown-asset', 'Satori rewards can only be claimed on Base.');
+      }
+      const provider = await evmProviderFor(chain.key);
+      if (!provider) throw new EvmSendError('no-engine', 'This build of Satori GO has no EVM engine.');
+      const keys = await svc.satoriEvrKeyAddresses();
+      const plan = await planSatoriSweep({ provider, chain, walletId, to, keys, left });
+      if (!plan || left()) return null;
+      tell({ plan, planning: false, done: 0 });
+      return plan;
+    } catch (err) {
+      if (left()) return null;
+      tell({ planning: false, error: err instanceof Error ? err.message : String(err) });
+      return null;
+    }
+  },
+
+  async confirmSatoriSweep() {
+    const { plan } = get().satoriRewards.sweep;
+    const chain = activeEvmChain(get());
+    if (!plan || !chain) throw new EvmSendError('gated', 'Nothing to confirm.');
+    if (satoriClaimSending) throw new EvmSendError('gated', 'This is already being sent.');
+    if (plan.walletId !== svc.activeWalletId() || plan.to !== get().address || plan.chainKey !== chain.key) {
+      throw new EvmSendError('gated', 'The account changed since this was reviewed.');
+    }
+    // One Confirm arms this run and nothing after it: it can take minutes.
+    const { allowBroadcast } = svc;
+    svc.allowBroadcast = false;
+    const stillOpen = evmStillOpen(get);
+    const still = () => stillOpen() && svc.isUnlocked();
+    const tell = (sweep: Partial<SatoriSweepState>) => {
+      if (stillOpen()) set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, ...sweep } } }));
+    };
+    let done = 0;
+    satoriClaimSending = true;
+    tell({ sending: true, done, error: null });
+    try {
+      const provider = await evmProviderFor(chain.key);
+      const evm = await loadEvmModules();
+      if (!provider || !evm) throw new EvmSendError('no-engine', 'This build of Satori GO has no EVM engine.');
+      await runSatoriSweep({
+        provider,
+        chain,
+        plan,
+        nonces: liveEvmNonces(evm),
+        allowBroadcast,
+        sign: (request) => svc.signEvmTransaction(request),
+        signPermit: (path, permit) => svc.signSatoriPermit(path, permit),
+        still,
+        through: () => tell({ done: ++done }),
+      });
+      tell({ plan: null, sending: false, error: null });
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      const error = done > 0 ? `${done} of ${plan.transactions} transactions are through and stay so. ${why} Start again to bring the rest.` : why;
+      tell({ plan: null, sending: false, error });
+      throw new EvmSendError(err instanceof EvmSendError ? err.code : 'broadcast-failed', error);
+    } finally {
+      satoriClaimSending = false;
+      void get().refreshSatoriRewards();
+      void get().refresh({ silent: true });
+    }
+  },
+
+  clearSatoriSweep() {
+    satoriSweepRun++;
+    set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, plan: null, planning: false, error: null } } }));
     svc.allowBroadcast = false;
   },
 

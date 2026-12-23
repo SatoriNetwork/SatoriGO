@@ -40,7 +40,8 @@ const ADDRESSES_A_REQUEST = 50;
 /** The waits before each ask of what is still owed an answer. After them it is the next refresh's. */
 const ASKS_AFTER_MS: readonly number[] = [0, 2_000, 8_000];
 
-const owed = (p: SatoriAllotment) => p.claimableBase === null || p.heldBase === null || p.lock === null;
+/** Whether a part of it was not answered. */
+export const notRead = (p: SatoriAllotment): boolean => p.claimableBase === null || p.heldBase === null || p.lock === null;
 
 function allotment(
   key: SatoriEvrKey,
@@ -97,11 +98,11 @@ export async function readSatoriAllotments(
   let places = keys.map((key) => allotment(key, null, null, null));
   for (const wait of ASKS_AFTER_MS) {
     if (wait > 0) {
-      if (!places.some(owed)) return;
+      if (!places.some(notRead)) return;
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
     if (left()) return;
-    const answered = await ask(provider, places.filter(owed));
+    const answered = await ask(provider, places.filter(notRead));
     if (left()) return;
     places = places.map((place) => answered.get(place.path) ?? place);
     tell(places);

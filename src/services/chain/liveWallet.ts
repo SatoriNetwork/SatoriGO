@@ -4970,6 +4970,22 @@ export class LiveWalletService implements WalletEngine {
     }
   }
 
+  /** The permit by which the key at `path`, one of satoriEvrKeyAddresses', lets the open account take
+   *  `value` SATORI from its address. Who may take it, and the token's own domain, are filled in here:
+   *  no caller can have it signed for another. Derived for this one signature and zeroed. */
+  signSatoriPermit(path: string, permit: import('./evm').SatoriPermit): string {
+    if (this.activeFamily !== 'evm' || this.activeKind === 'pk') throw new Error('no-evrmore-key');
+    const evm = this.evmModules();
+    const spender = this.evmAddress();
+    const key = evm.evrmoreKeyAsEvmAt(this.requireSeed(), path);
+    try {
+      if (!evm.isSameEvmAddress(key.address, permit.owner)) throw new Error('The account changed since this was reviewed. Nothing was signed.');
+      return evm.signTypedData(evm.satoriPermitTypedData(spender, permit), key.privateKey);
+    } finally {
+      key.privateKey.fill(0);
+    }
+  }
+
   /** The active EVM account as a Satori pool signer: its address, and a signer
    *  that derives the key per call, signs EIP-191 and zeroes it. No key leaves
    *  this class. Requires an unlocked EVM wallet. */

@@ -24,6 +24,7 @@ export * from './tokenTrust';
 export * from './accountDiscovery';
 export * from './cosmosStaking';
 export * from './satoriRewards';
+export * from './satoriSweep';
 export * from './typedData';
 export * from './dappCall';
 export * from './multicall3';
