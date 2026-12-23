@@ -212,11 +212,11 @@ normal browser tab, where that site sees you as any visitor.
 
 ## Notifications (the Satori app for Android only)
 
-The Android app can tell you that money arrived, or that a payment of a shared
-wallet on an EVM network is waiting for your signature, also while Satori is
-closed. For that the phone looks by itself. This is off until you turn on "Notify
-me when money arrives" in Settings > Notifications and allow Android's
-notifications.
+The Android app can tell you that money arrived, that a payment of a shared wallet
+on an EVM network is waiting for your signature, or that another member signed a
+payment of a shared wallet on Evrmore, also while Satori is closed. For that the
+phone looks by itself. This is off until you turn on "Notify me when money
+arrives" in Settings > Notifications and allow Android's notifications.
 
 **When it looks.** About every 15 minutes, the shortest Android allows, whenever
 the phone has a network (mobile data too), with the app open, closed or locked,
@@ -231,27 +231,43 @@ kind: each wallet's first address, and the others it listed while it was open. F
 an EVM wallet: your address on every EVM network you have not hidden. For Zcash:
 the wallet's transparent addresses. For NEB and Bittensor: the wallet's address.
 For shared wallets on EVM networks: those you added that one of your wallets
-owns. Monero is not watched.
+owns. For shared wallets on Evrmore: those you keep and have not hidden, that one
+of your wallets is in; one that somebody else added you to counts once you keep it.
+Monero is not watched.
 
-**Who is asked, and what they see.** No new server: the ones in sections 1, 2 and
-4 above, and your own where you added some in Settings. They see those addresses,
-or identifiers derived from them, the transactions and tokens looked up, your IP
-address and the time. One look asks about all your wallets within a few minutes,
+**Who is asked, and what they see.** The servers in sections 1, 2 and 4 above,
+your own where you added some in Settings, and for shared wallets on Evrmore the
+Nostr relays (next paragraph). The servers see those addresses, or identifiers
+derived from them, the transactions and tokens looked up, your IP address and the
+time. One look asks about all your wallets within a few minutes,
 from the same IP address, so a server can tell that they belong together. Looking
 sends no transaction and signs nothing, and uses no password, recovery phrase or
 private key.
 
+**Shared wallets on Evrmore.** Their members tell each other things in sealed notes
+on Nostr relays: Satori's own (`relay.satorinet.io`, `nostr.satorinet.io`) and
+those the Satori network lists, which others may run. The phone asks
+`network.satorinet.io` for that list, then asks each relay for the signature notes
+the other members wrote to you. The question names your public keys that are in
+those shared wallets and the other members' public keys, so a relay learns that
+they belong together, with your IP address and the time. The phone reads who wrote
+a note, when, and its label. It does not open what the note says, which takes a
+private key, so it can say that a member signed, never that your signature is
+wanted.
+
 **What a notice shows.** The amount, the coin or token, the wallet's name and the
-network, with no amount or coin while balances are hidden. A shared wallet's
-notice gives its name and network. Where your phone hides private content on its
-lock screen, the notice there says only "New alert".
+network, with no amount or coin while balances are hidden. A notice of a shared
+wallet on an EVM network gives its name and network; one on Evrmore says that
+another member signed and names your wallet. Where your phone hides private
+content on its lock screen, the notice there says only "New alert".
 
 **What stays on the phone.** In the app's private storage, not encrypted: the list
 of what to watch (wallet names, public addresses, networks, the tokens and assets
 you show or removed, your own servers, your shared wallets' names and addresses,
-which of their payments you signed or sent, and whether balances are hidden); what
-has already been seen, so that each payment is told once (transaction ids and
-balances); and when it last looked. Never your recovery phrase, private keys or
+which of their payments you signed or sent, for shared wallets on Evrmore your
+public keys that are in one and the other members', and whether balances are
+hidden); what has already been seen, so that each thing is told once (transaction
+ids, balances, and a short fingerprint of each signature); and when it last looked. Never your recovery phrase, private keys or
 password. Cloud backup of the app is off.
 
 **Turning it off.** Turn the switch off: the looking stops and all of the above is
