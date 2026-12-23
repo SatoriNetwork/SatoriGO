@@ -1,0 +1,50 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * HOW THE SECRET'S BOX WRAPS, BY KIND.
+ *
+ * A recovery phrase is words a person copies onto paper: a word cut in two at
+ * the end of a line ("husba" / "nd") gets written down as two, and the phrase
+ * then restores nothing. A private key is one long string with no place to
+ * break, so it must break anywhere or it runs out of its box.
+ *
+ * jsdom lays out no text, so this holds the rule the layout follows (the
+ * style, by kind), not the lines themselves.
+ */
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { RevealSecretModal, type RevealKind } from './RevealSecretModal';
+
+// BIP39's own published test vectors, 12 and 24 words.
+const WORDS_12 = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const WORDS_24 =
+  'letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless';
+// Not a key of anything: sixty-four hex characters of filler.
+const KEY = '0123456789abcdef'.repeat(4);
+
+async function shownBox(kind: RevealKind, secret: string): Promise<HTMLElement> {
+  render(<RevealSecretModal kind={kind} noPassword reveal={async () => secret} onClose={() => {}} />);
+  await waitFor(() => expect(screen.getByTestId('live-reveal-output').textContent).toBe(secret));
+  return screen.getByTestId('live-reveal-output');
+}
+
+afterEach(cleanup);
+
+describe('the box a secret is shown in', () => {
+  it.each([
+    ['12 words', WORDS_12],
+    ['24 words', WORDS_24],
+  ])('breaks a recovery phrase of %s only between words', async (_name, words) => {
+    const box = await shownBox('seed', words);
+    // Nothing that lets a line end inside a word that fits on a line.
+    expect(['', 'normal']).toContain(box.style.wordBreak);
+    // And a string too long for any line still stays inside the box.
+    expect(box.style.overflowWrap).toBe('anywhere');
+  });
+
+  it('still breaks a private key anywhere, so it stays inside the box', async () => {
+    const box = await shownBox('key', KEY);
+    expect(box.style.wordBreak).toBe('break-all');
+  });
+});

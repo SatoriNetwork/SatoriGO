@@ -128,7 +128,10 @@ export function RevealSecretModal({
             data-testid="live-reveal-output"
             style={{
               fontSize: 12.5,
-              wordBreak: 'break-all',
+              // Words break only between words: one cut in two at a line's end
+              // is written down as two. A key is one long string with no place
+              // to break, so it breaks anywhere. Neither runs out of the box.
+              ...(kind === 'seed' ? { overflowWrap: 'anywhere' } : { wordBreak: 'break-all' }),
               lineHeight: 1.6,
               background: 'var(--bg-elev)',
               border: '1px solid var(--border-strong)',
