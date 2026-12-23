@@ -712,13 +712,13 @@ describe('recovery settings: restoring', () => {
     );
     cleanup();
 
-    // A file saved before backups held them: said, where a person would else
-    // see every wallet back and not know a channel or a shared wallet is gone.
+    // A file that holds no lists of them, from an earlier version or saved today by
+    // the extension: said, where a person would else see every wallet back and not
+    // know a channel or a shared wallet is gone. It does not say the file is old.
     await openPreview(preview({ deviceEmpty: true, records: 'before' }));
-    const old = screen.getByTestId('live-rec-restore-not-carried').textContent ?? '';
-    expect(old).toContain('The file holds your wallets only.');
-    expect(old).toContain('shared wallets and payment channels, so those are not in it');
-    expect(old).toMatch(/contacts/i);
+    expect(screen.getByTestId('live-rec-restore-not-carried').textContent).toBe(
+      'The file holds your wallets only. Shared wallets and payment channels are not in it. Nor are contacts, settings or anything else you added by hand, like a token.',
+    );
     cleanup();
 
     await openPreview(preview({ deviceEmpty: false }));

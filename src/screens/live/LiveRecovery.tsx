@@ -655,7 +655,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
                 }${addsLess && preview.oldVersion ? ' Nor do shared wallets of the old version that this app never listed.' : ''}`
               : preview.records === 'none'
                 ? 'The file holds your wallets only. Contacts, settings and anything else you added by hand, like a token, are not in it.'
-                : 'The file holds your wallets only. It was saved before a backup held shared wallets and payment channels, so those are not in it. Nor are contacts, settings or anything else you added by hand, like a token.'}
+                : 'The file holds your wallets only. Shared wallets and payment channels are not in it. Nor are contacts, settings or anything else you added by hand, like a token.'}
           </p>
         )}
 

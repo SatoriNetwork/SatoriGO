@@ -830,9 +830,9 @@ export interface BackupPreview {
   /** That app password has a recovery code. */
   hasRecoveryCode: boolean;
   /** The wallets' shared wallets and channels (backupRecords.ts) in the file:
-   *  it holds some, or none as there were none. 'before': it was saved before
-   *  a backup held them, so any there were are not in it, and the person is
-   *  told so. */
+   *  it holds some, or none as there were none. 'before': it has no list of
+   *  them (an earlier version's, or the extension's 1.9.1), so any there were
+   *  are not in it, and the person is told so. */
   records: 'some' | 'none' | 'before';
   /** Among them, the old version's own copies (services/magicRecords.ts). */
   oldVersion?: boolean;
