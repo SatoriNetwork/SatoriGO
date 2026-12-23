@@ -1219,6 +1219,16 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     expect((await c.look()).titles).toEqual([CHECK]);
   });
 
+  it("a stranger's many coins on the channel, each its own transaction: still warned, and none of them is fetched", async () => {
+    const c = channel();
+    c.account.claim!.spends = c.spends;
+    for (let salt = 1; salt <= 200; salt++) c.fund(salt % 2 ? 950 : 0, 1000n, salt);
+    c.at(c.soon() + HOUR);
+    const { titles, asked } = await c.look();
+    expect(titles).toEqual([CHECK]);
+    expect(asked).not.toContain('blockchain.transaction.get');
+  });
+
   // The median time of the block before the coin of block 900 is that of block 894.
   it.each([
     ['less than an hour', -HOUR + 1, 1],

@@ -432,11 +432,11 @@ Monero is not watched.
 
 **Payment channels to claim.** So that it can tell you to claim before a lock
 ends, the phone also asks the blockchain servers what is on the address of each
-of those channels: the coins there, the transactions that made them, the latest
-block and the headers of a few blocks. About once a day while the end is far,
-and every time it looks from when the claim is due soon. For a channel of the
-old version whose lock is counted in blocks, the latest block and a few headers
-are asked every time, and the channel's address about once a day until then.
+of those channels: the coins there, the latest block and the headers of a few
+blocks. About once a day while the end is far, and every time it looks from when
+the claim is due soon. For a channel of the old version whose lock is counted in
+blocks, the latest block and a few headers are asked every time, and the
+channel's address about once a day until then.
 
 **Working out those addresses.** The app does this while it is open and the
 switch is on, once for each wallet each time it is started. It does it only for a

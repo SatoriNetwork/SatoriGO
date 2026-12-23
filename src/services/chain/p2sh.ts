@@ -139,6 +139,21 @@ function coinsPaidBy(
   return read;
 }
 
+/** The outputs the server lists on the address of `redeemScript`, assets included where the chain has them: its word
+ *  alone, with no transaction read. */
+export async function listP2shUnspent(
+  client: ElectrumClient,
+  redeemScript: Uint8Array,
+  net: ChainNetwork,
+): Promise<ElectrumUtxo[]> {
+  const scripthash = scriptToElectrumScripthash(p2shOutputScript(redeemScript));
+  if (!client.isConnected()) await client.connect();
+  return client.request<ElectrumUtxo[]>(
+    ELECTRUM_METHODS.listUnspent,
+    holdsAssets(net) ? [scripthash, true] : [scripthash],
+  );
+}
+
 /**
  * The coins and assets on the address of `redeemScript`, as the server lists
  * them. The server only says which outputs there are: each is read from its own
@@ -155,13 +170,7 @@ export async function readP2shCoins(
   redeemScript: Uint8Array,
   net: ChainNetwork,
 ): Promise<P2shCoins> {
-  const lock = p2shOutputScript(redeemScript);
-  const scripthash = scriptToElectrumScripthash(lock);
-  if (!client.isConnected()) await client.connect();
-  const rows = await client.request<ElectrumUtxo[]>(
-    ELECTRUM_METHODS.listUnspent,
-    holdsAssets(net) ? [scripthash, true] : [scripthash],
-  );
+  const rows = await listP2shUnspent(client, redeemScript, net);
 
   const address = p2shAddress(redeemScript, net);
   const paid = new Map<string, ReadonlyMap<number, Readonly<P2shUtxo>>>();

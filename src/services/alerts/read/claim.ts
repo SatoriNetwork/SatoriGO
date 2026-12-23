@@ -8,7 +8,7 @@ import { claimDeadline, readChannelScript, timeoutLength } from '../../chain/cha
 import { chainClock, claimSoonFrom } from '../../chain/channelClock';
 import { networkFor, type ChainId } from '../../chain/chainParams';
 import type { ElectrumClient } from '../../chain/electrumTypes';
-import { readP2shCoins } from '../../chain/p2sh';
+import { listP2shUnspent } from '../../chain/p2sh';
 import { KIND } from '../../nostr/kinds';
 import type { readNotes } from '../../nostr/relays';
 import { waitingFrom } from '../../nostr/waiting';
@@ -47,8 +47,10 @@ export async function readClaim(
   const now = inTime ? tip.time : tip.height;
   if (!inTime && now < quietUntil) return null;
 
-  const { coins } = await readP2shCoins(client, script, net);
-  const heights = coins.flatMap((c) => (c.height === undefined ? [] : [c.height]));
+  // The list alone, no coin's own transaction: anyone can send small coins here, and fetching one for each would run
+  // the look out of its time.
+  const coins = await listP2shUnspent(client, script, net);
+  const heights = coins.flatMap((c) => (c.height > 0 ? [c.height] : []));
   const oldest = heights.length ? Math.min(...heights) : null;
   // Where the oldest coin's lock counts from. With none in a block, as if one were mined now.
   const since = oldest === null ? now : inTime ? await clock.medianTime(oldest - 1) : oldest;
@@ -62,7 +64,7 @@ export async function readClaim(
       () => [],
     );
     if (written.length) reading.note = Math.max(...written);
-    const listed = new Set(coins.map((c) => `${c.txid}:${c.vout}`));
+    const listed = new Set(coins.map((c) => `${c.tx_hash}:${c.tx_pos}`));
     const recorded = spends.length > 0 && spends.every((spent) => listed.has(spent));
     // A payment the phone has not taken in: written after the oldest coin there could have been paid on, which the
     // payer may do before it is in a block.
