@@ -175,7 +175,7 @@ import { nebSecretFromSeed, nebAccountFromSecret, parseNebSecretHex, nebSecretTo
 import { deleteNebSends } from './neb/sendLog';
 import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../gateway';
 import { bytesToHex } from '@noble/hashes/utils';
-import { derivedKeysOf, type SatoriDerivedKeys } from '../satoriPage/derivedKeys';
+import { derivedKeysOf, type SatoriDerivedKeys } from '#derived-keys';
 import { normalizeAssetName } from './assetName';
 
 // Stored per-wallet network id. 'mainnet'/'testnet' are the LEGACY Evrmore ids

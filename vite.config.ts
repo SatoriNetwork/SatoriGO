@@ -237,7 +237,13 @@ function fakePhone(): Plugin {
     name: 'satori-fake-phone',
     apply: 'serve',
     config: () => ({
-      resolve: { alias: [{ find: /^#platform-native$/, replacement: resolve(rootDir, 'src/platform/native.dev.ts') }] },
+      resolve: {
+        alias: [
+          { find: /^#platform-native$/, replacement: resolve(rootDir, 'src/platform/native.dev.ts') },
+          // The stand-in phone has the Satori page, which asks for its two keys.
+          { find: /^#derived-keys$/, replacement: resolve(rootDir, 'src/services/satoriPage/derivedKeys.ts') },
+        ],
+      },
     }),
   };
 }
@@ -333,6 +339,12 @@ export default defineConfig({
       {
         find: /^#platform-native$/,
         replacement: resolve(rootDir, native ? 'src/platform/native.ts' : 'src/platform/native.off.ts'),
+      },
+      // The two keys the Satori page asks the wallet for. The page is the Android app's alone and
+      // satoriPageGuard() refuses its folder anywhere else, so every other build gets a stub.
+      {
+        find: /^#derived-keys$/,
+        replacement: resolve(rootDir, target === 'android' ? 'src/services/satoriPage/derivedKeys.ts' : 'src/services/chain/derivedKeys.off.ts'),
       },
       ...(moneroEnabled
         ? [

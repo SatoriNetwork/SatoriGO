@@ -9,6 +9,7 @@ export default defineConfig({
       { find: /^#worker-evm$/, replacement: new URL('./src/background/workerEvm.ts', import.meta.url).pathname },
       // Tests are never a native app: the stub, as in every extension build.
       { find: /^#platform-native$/, replacement: new URL('./src/platform/native.off.ts', import.meta.url).pathname },
+      { find: /^#derived-keys$/, replacement: new URL('./src/services/satoriPage/derivedKeys.ts', import.meta.url).pathname },
     ],
   },
   // Mirror vite.config.ts: the EVM build flag defaults to OFF in tests too, so a
