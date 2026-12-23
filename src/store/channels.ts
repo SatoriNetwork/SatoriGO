@@ -19,6 +19,7 @@ import {
   buildReclaim,
   channelScript,
   claimDeadline,
+  isSameCommitment,
   keepCommitments,
   maturedCoins,
   passesAfterAsset,
@@ -590,16 +591,13 @@ async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise
   return { brought, answered, whole, note: notes.join(' ') || null };
 }
 
-/** The same payment under the same signatures: one kept with broken ones does not keep the signed one out. */
-const isSame = (a: Commitment, b: Commitment) => a.partialTxHex === b.partialTxHex && a.senderSigs.join() === b.senderSigs.join();
-
 /** Takes in a payment that was brought. True when the receiver has one it did not have. */
 function takeCommitment(k: Known, row: Row, { commitment, noMore, at }: Brought): boolean {
   // Before anything else: the relays may have brought that same payment first.
   if (k.role === 'payer' && noMore) row.noMore = true;
   // The payer's own payment, perhaps from another phone: the next is dated after it, and not after a script alone.
   if (k.role === 'payer' && commitment && at !== undefined && at > (row.lastNote ?? 0)) row.lastNote = at;
-  if (!commitment || row.commitments.some((c) => isSame(c, commitment))) return false;
+  if (!commitment || row.commitments.some((c) => isSameCommitment(c, commitment))) return false;
   if (k.role === 'payer') {
     // The payer's own, from a note or a record: known from now on, so that no coin is later offered
     // for less.

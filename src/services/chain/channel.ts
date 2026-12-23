@@ -89,6 +89,10 @@ export interface Commitment {
   senderSigs: string[];
 }
 
+/** The same payment under the same signatures: one kept with broken ones does not keep the signed one out. */
+export const isSameCommitment = (a: Commitment, b: Commitment) =>
+  a.partialTxHex === b.partialTxHex && a.senderSigs.join() === b.senderSigs.join();
+
 /** Sats of the chain's coin, and of each asset by name. */
 export type Amounts = CoinSums;
 

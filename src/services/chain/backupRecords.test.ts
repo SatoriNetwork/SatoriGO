@@ -244,6 +244,13 @@ describe('backup records: a channel that is on the phone and in the file', () =>
     expect(await storage.get(key)).toEqual([{ ...mine, commitments: [commitment(1), commitment(3), commitment(2)] }]);
   });
 
+  it('MONEY: a payment the phone has under broken signatures does not keep the signed one of the file out', async () => {
+    const broken = { ...commitment(2), senderSigs: [] };
+    const storage = await phoneWith({ [key]: [{ script: 's', commitments: [broken, commitment(1)] }] });
+    await putBackRecords(storage, { [key]: [{ script: 's', commitments: [commitment(2), commitment(1)] }] });
+    expect(await storage.get(key)).toEqual([{ script: 's', commitments: [broken, commitment(1), commitment(2)] }]);
+  });
+
   it('a payer told to sign no more stays told, from either side', async () => {
     const storage = await phoneWith({ [key]: [row({ commitments: [commitment(1)] }), row({ script: '63ef', noMore: true })] });
     await putBackRecords(storage, { [key]: [row({ commitments: [commitment(1)], noMore: true }), row({ script: '63ef' })] });

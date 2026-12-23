@@ -33,7 +33,7 @@ import type { MagicCopies } from '../../platform/types';
 import { BROUGHT_COPIES, copiesName } from '../magicRecords';
 import type { KeyValueStorage } from '../storage';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import { readChannelScript, signedByPayer } from './channel';
+import { isSameCommitment, readChannelScript, signedByPayer } from './channel';
 import { loadEvmModules } from './engine';
 
 /** A storage key and the list under it, as its store wrote it. */
@@ -82,7 +82,7 @@ const RECORDS: readonly RecordLine<unknown>[] = [
       ...here,
       commitments: [
         ...here.commitments,
-        ...file.commitments.filter((c) => !here.commitments.some((mine) => mine.partialTxHex === c.partialTxHex)),
+        ...file.commitments.filter((c) => !here.commitments.some((mine) => isSameCommitment(mine, c))),
       ],
       ...(file.noMore ? { noMore: true as const } : {}),
     }),

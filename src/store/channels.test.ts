@@ -26,6 +26,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { NostrError } from '../services/nostr/errors';
 import { KIND } from '../services/nostr/kinds';
 import { openNote, sealNote, type Note } from '../services/nostr/note';
+import { putBackRecords } from '../services/chain/backupRecords';
 import { fakeChain, type FakeChain } from '../test/fakeChannelWorld';
 import { fakeRelays } from '../test/fakeRelays';
 import {
@@ -685,6 +686,21 @@ describe('MONEY: a new payment takes the place of the earlier ones on exactly th
     expect(await payments()).toHaveLength(1);
     expect((await view(payer, address)).paid).toEqual(money(4n * COIN));
     expect((await view(receiver, address)).paid).toEqual(money(4n * COIN));
+  });
+});
+
+describe('MONEY: a backup put back on a phone that has a payment under broken signatures', () => {
+  it('its signed one counts: the channel shows it, and the next payment adds to it', async () => {
+    const address = await opened();
+    await paid(address, 5n * COIN);
+    const file = structuredClone(await kept(payer));
+    const [signed] = file[0].commitments as Commitment[];
+    // The phone has nothing else of it: the relays lost its note.
+    fakeRelays.lose(held());
+    await storage.set(nameOf(payer), [{ ...file[0], commitments: [{ ...signed, senderSigs: signed.senderSigs.map(() => '') }] }]);
+    await putBackRecords(storage, { [nameOf(payer)]: file });
+    expect((await channelsOf(payer, false))[0].paid).toEqual(money(5n * COIN));
+    expect((await payment(address, COIN)).total).toEqual(money(6n * COIN));
   });
 });
 
