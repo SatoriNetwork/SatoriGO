@@ -54,13 +54,19 @@ vi.mock('../services/chain/electrumClient', async (original) => ({
 
 vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
+// The app's Base engine, which Daily's key moves into.
+vi.mock('../services/chain/engine', async (original) => ({
+  ...(await original<typeof import('../services/chain/engine')>()),
+  loadEvmModules: async () => await import('../services/chain/evm'),
+}));
+
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { ripemd160 } from '@noble/hashes/ripemd160';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import { liveService, useLiveStore, walletOnChain } from './liveStore';
-import { evrmoreAddressOfWords, planMagicImport, runMagicImport } from '../services/magicImport';
+import { evmAddressOfKey, evrmoreAddressOfWords, planMagicImport, runMagicImport } from '../services/magicImport';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../services/chain/chainParams';
 import {
@@ -456,6 +462,18 @@ describe("a single key moved from Magic, and its Ravencoin wallet", () => {
       ['Keypair 1', 'pk', KEY_EVRMORE],
       ['Keypair 1 (Ravencoin)', 'pk', KEY_RAVENCOIN],
     ]);
+  }, 240_000);
+
+  it("Daily's bare hex key, which Magic kept for Base alone, gets none, and the single key beside it has its own", async () => {
+    // A key made up for this test, as Daily keeps its own: bare hex.
+    const daily = bytesToHex(Uint8Array.from({ length: 32 }, (_, i) => 0x23 + 5 * i));
+    await moveHeld({ wifs: JSON.stringify([WIF]), 'daily.evmPrivateKey': daily }, { 'wif-0': 'moved', 'daily-key': 'moved' });
+    expect(await shown()).toEqual([
+      ['Keypair 1', 'pk', KEY_EVRMORE],
+      ['Keypair 1 (Ravencoin)', 'pk', KEY_RAVENCOIN],
+      ['Satori Daily', 'pk', evmAddressOfKey(daily)],
+    ]);
+    await thereAndBack('pk', KEY_EVRMORE, KEY_RAVENCOIN);
   }, 240_000);
 
   it("is in all the same when its Ravencoin wallet cannot be made: no half of one is left, the words' is not opened for it, and it is offered", async () => {
