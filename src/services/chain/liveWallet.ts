@@ -114,7 +114,7 @@ import { ElectrumWalletDataProvider, hasHistory } from './electrumProvider';
 import { walkGap, type GapWalkResult } from './gapWalk';
 import { walkWatched, type WatchedAddresses, type WordsChains } from './watchedAddresses';
 import { phoneLockPassed } from '../phoneLock';
-import { findSeedIds, lacksSeedId, putSeedIds, seedIdOf, seedIdOfWords } from './seedId';
+import { findSeedIds, marksFromUnlock, putSeedIds, seedIdOf, seedIdOfHeld, seedIdOfKey, seedIdOfWords, type Held } from './seedId';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import {
   selectCoins,
@@ -343,9 +343,9 @@ export interface WalletEntry {
    *  which its further accounts share (walletGroups.ts groups them per chain,
    *  once there are two). */
   seedGroup?: string;
-  /** Which seed this entry's phrase makes (seedId.ts): on every entry whose
-   *  vault holds a BIP39 phrase, absent on one from before it until it is
-   *  opened. Public data that ties wallets together. */
+  /** Which seed this entry's phrase makes, or which single key it is of
+   *  (seedId.ts): absent on one from before it until its words or key are in
+   *  hand. Public data that ties wallets together. */
   seedId?: string;
   /** Monero only (the Monero engine design notes §6.6): the block height the
    *  wallet scans from. Public data. Tip minus 20 when "Add Monero" made the
@@ -583,6 +583,10 @@ export function decodeSeedSecret(secret: string): { mnemonic: string; passphrase
   return { mnemonic: secret, passphrase: '' };
 }
 
+/** What an entry's opened vault holds, as seedId.ts reads it. */
+const heldIn = (entry: Pick<WalletEntry, 'kind'>, secret: string): Held =>
+  entry.kind === 'pk' ? { key: secret } : { words: decodeSeedSecret(secret) };
+
 /** Persisted multi-wallet store (storage key `liveWallets`). */
 interface LiveWalletsStore {
   version: 1;
@@ -729,7 +733,7 @@ export interface WalletSummary {
   hdIndex?: number;
   /** Names the seed an account belongs to (WalletEntry.seedGroup). */
   seedGroup?: string;
-  /** Which seed the entry's phrase makes (WalletEntry.seedId). For this app's
+  /** Which seed or key the entry is of (WalletEntry.seedId). For this app's
    *  screens alone: never to a web page, a gateway or a log. */
   seedId?: string;
   /** UTXO seed entries past the first account only (WalletEntry.account). */
@@ -2017,6 +2021,7 @@ export class LiveWalletService implements WalletEngine {
         kind: 'pk',
         address: derived.address,
         passwordless,
+        seedId: seedIdOfKey(privateKey),
       };
       store.wallets.push(entry);
       store.activeId = id;
@@ -2067,6 +2072,7 @@ export class LiveWalletService implements WalletEngine {
         kind: 'pk',
         address: key.address,
         passwordless,
+        seedId: seedIdOfKey(privateKey),
         family: 'evm',
         evmChainKey: chainKey,
       };
@@ -3256,11 +3262,14 @@ export class LiveWalletService implements WalletEngine {
     // An EVM seed entry stored before accounts existed learns its group here.
     if (this.ensureSeedGroup(entry)) dirty = true;
     if (zcashWatch && keepZcashWatch(entry, zcashWatch)) dirty = true;
-    // An entry stored before `seedId` learns it here.
-    if (lacksSeedId(entry)) {
-      entry.seedId = await seedIdOfWords(decodeSeedSecret(secret));
-      if (entry.seedId) dirty = true;
-    }
+    // An entry stored before `seedId` learns it here, and so does every other
+    // entry these words or this key prove by its address.
+    const marks = await marksFromUnlock(store.wallets, entry, heldIn(entry, secret), {
+      net: (n) => this.netFor(this.utxoNetworkOf(n)),
+      evm: () => this.requireEvm(),
+    });
+    entry.seedId ??= marks.get(entry.id);
+    if (marks.size > 0) dirty = true;
     if (dirty) {
       // BY WALLET ID onto the store the write is based on, for the same reason
       // the migration below does it: `store` was read before ~300 ms of scrypt,
@@ -3271,7 +3280,6 @@ export class LiveWalletService implements WalletEngine {
         address: entry.address,
         hdIndex: entry.hdIndex,
         seedGroup: entry.seedGroup,
-        seedId: entry.seedId,
         zcashWatch,
       };
       try {
@@ -3291,10 +3299,7 @@ export class LiveWalletService implements WalletEngine {
             target.seedGroup = patch.seedGroup;
             touched = true;
           }
-          if (!target.seedId && patch.seedId) {
-            target.seedId = patch.seedId;
-            touched = true;
-          }
+          if (putSeedIds(fresh.wallets, marks)) touched = true;
           if (patch.zcashWatch && keepZcashWatch(target, patch.zcashWatch)) touched = true;
           // Another page may have backfilled the same fields already: writing
           // then would burn a revision (and a write) for nothing.
@@ -3315,6 +3320,7 @@ export class LiveWalletService implements WalletEngine {
     // memory is its secret, and a chain/family taken from another page's switch
     // would derive and sign on the wrong chain.
     this.activateEntry(entry);
+    if (marks.size > 0) this.onMarks?.();
     this.fillSeedIds();
     return true;
   }
@@ -3322,10 +3328,18 @@ export class LiveWalletService implements WalletEngine {
   /** The fill of seed ids under way, or the last one done. */
   private seedIds: Promise<unknown> = Promise.resolve();
 
+  /** Told when seed ids were written onto entries already listed. */
+  onMarks: (() => void) | null = null;
+
+  /** Settles once no fill of seed ids is under way. */
+  seedIdsSettled(): Promise<unknown> {
+    return this.seedIds;
+  }
+
   /** The vaults that gave the fill no id in this run of the app (findSeedIds). */
   private readonly seedIdFailed = new Set<string>();
 
-  /** The entries of a phrase that still lack a `seedId` get it where they open
+  /** The entries of a phrase or key that still lack a `seedId` get it where they open
    *  with nothing asked (seedId.ts): behind what opened them, not waited for,
    *  in one write. A lock stops it, and it says and throws nothing. One fill at
    *  a time, so none opens an entry another has done. */
@@ -3339,10 +3353,12 @@ export class LiveWalletService implements WalletEngine {
         if (!store) return;
         const open = async (w: WalletEntry) => {
           const secret = await this.secretWithNothingAsked(store, w);
-          return secret === null ? null : seedIdOfWords(decodeSeedSecret(secret));
+          return secret === null ? null : seedIdOfHeld(heldIn(w, secret));
         };
         const found = await findSeedIds(store.wallets, open, stopped, this.seedIdFailed);
-        if (found.size > 0) await this.updateStore((fresh) => (putSeedIds(fresh.wallets, found) ? true : NO_WRITE));
+        if (found.size === 0) return;
+        await this.updateStore((fresh) => (putSeedIds(fresh.wallets, found) ? true : NO_WRITE));
+        this.onMarks?.();
       })
       .catch(() => undefined);
   }

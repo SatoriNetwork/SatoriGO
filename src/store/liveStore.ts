@@ -209,6 +209,12 @@ import { normalizeAssetName } from '../services/chain/assetName';
 
 // Module-level singleton — one service, one connection.
 const svc = new LiveWalletService();
+// Seed ids written behind the screen: the list shows them without a tap.
+svc.onMarks = () =>
+  void svc
+    .listWallets()
+    .then((wallets) => useLiveStore.setState({ wallets }))
+    .catch(() => undefined);
 const UNLOCK_BEFORE_ADDING = 'Unlock this wallet before adding an account.';
 
 /** The page's one wallet service, for the dApp approval hosted in this page:
@@ -4192,6 +4198,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   //   * the reference is dropped in `finally` the moment the import returns.
   async enableChain(chainId: string, password: string, opts?: { moneroUsedBefore?: boolean; moneroRestoreHeight?: number }) {
     if (get().wallets.length === 0) await get().loadWallets();
+    // An old wallet's first unlock may still be marking its entries: whether the
+    // network is there is asked once it has, of the list as it then is, or this
+    // could make a second entry of one address.
+    await svc.seedIdsSettled();
+    set({ wallets: await svc.listWallets() });
     const wallets = get().wallets;
     const activeId = get().activeWalletId;
     const active = wallets.find((w) => w.id === activeId) ?? wallets.find((w) => w.active);

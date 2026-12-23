@@ -23,7 +23,7 @@ import {
   type MagicTarget,
 } from './magicImport';
 import { LiveWalletService, type WalletSummary } from './chain/liveWallet';
-import { seedIdOfWords } from './chain/seedId';
+import { seedIdOfKey, seedIdOfWords } from './chain/seedId';
 import { deriveAddress, encodeWif, mnemonicToSeed, parsePrivateKey, privateKeyToDerived } from './chain/keys';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
@@ -319,8 +319,9 @@ describe('moving them into the real wallet service', () => {
     const wallets = (await getStorage().get<{ wallets: { kind: string; seedId?: string }[] }>('liveWallets'))!.wallets;
     const of = (words: string) => seedIdOfWords({ mnemonic: words, passphrase: '' });
     const [letter, legal, abandon] = [await of(LETTER), await of(LEGAL), await of(ABANDON)];
+    const key = seedIdOfKey(parsePrivateKey(WIF).privateKey);
     // Each phrase with its Ravencoin entry, the single key with its own, and Daily's words on Base.
-    expect(wallets.map((w) => w.seedId)).toEqual([letter, letter, legal, legal, undefined, undefined, abandon]);
+    expect(wallets.map((w) => w.seedId)).toEqual([letter, letter, legal, legal, key, key, abandon]);
     expect(wallets.map((w) => w.kind)).toEqual(['seed', 'seed', 'seed', 'seed', 'pk', 'pk', 'seed']);
   });
 

@@ -44,6 +44,20 @@ vi.mock('./vault', async (importOriginal) => {
   };
 });
 
+/** Every private key parsed from its text, to see that none is left in memory. */
+const parsed = vi.hoisted(() => ({ keys: [] as Uint8Array[] }));
+vi.mock('./keys', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./keys')>();
+  return {
+    ...actual,
+    parsePrivateKey: (input: string) => {
+      const out = actual.parsePrivateKey(input);
+      parsed.keys.push(out.privateKey);
+      return out;
+    },
+  };
+});
+
 const phone = vi.hoisted(() => ({ passed: true }));
 vi.mock('../phoneLock', () => ({ phoneLockPassed: () => phone.passed }));
 
@@ -66,6 +80,9 @@ const A_TREZOR_ID = 'b4e3f5ed1943f062a2deb4be681c129f2ffb48fe';
 const WORDS_25 =
   'subtly emerge cucumber wield jester neutral echo guide problems hiding necklace tapestry offend tell erase ugly envy turnip click iguana pebbles idols listen nail cucumber';
 const KEY_HEX = '0'.repeat(63) + '1';
+// The same key as an uncompressed WIF, and hash160 of its compressed public key (BIP173's example).
+const KEY_WIF_UNCOMPRESSED = '5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreAnchuDf';
+const KEY_ID = '751e76e8199196d454941c45d1b3a323f1433bd6';
 const MARK = 'ab'.repeat(20);
 const PW = 'wallet-password-one';
 const APP_PW = 'one password for the whole wallet';
@@ -166,25 +183,23 @@ describe('only an entry of a BIP39 phrase has it', () => {
     expect(await seedIdOfWords({ mnemonic: secret, passphrase: '' })).toBeUndefined();
   });
 
-  it('a single key, a NEB key and a wallet of 25 Monero words are not asked for one', async () => {
+  it('a NEB key and a wallet of 25 Monero words are not asked for one', async () => {
     const svc = page();
-    await svc.importPrivateKey(KEY_HEX, PW);
-    await svc.importPrivateKey(KEY_HEX, PW, 'mainnet', undefined, { family: 'evm' });
     await svc.importNebKey(KEY_HEX, PW);
     await svc.importMoneroWallet(WORDS_25, 3_700_000, undefined, PW);
     const entries = (await stored()).wallets;
-    expect(entries.map((w) => 'seedId' in w)).toEqual([false, false, false, false]);
-    expect((await svc.listWallets()).map((w) => 'seedId' in w)).toEqual([false, false, false, false]);
-    expect(entries.map(lacksSeedId)).toEqual([false, false, false, false]);
+    expect(entries.map((w) => 'seedId' in w)).toEqual([false, false]);
+    expect((await svc.listWallets()).map((w) => 'seedId' in w)).toEqual([false, false]);
+    expect(entries.map(lacksSeedId)).toEqual([false, false]);
     // A Monero entry from before its source was recorded and with no seed group is one of 25 words.
-    expect(lacksSeedId({ ...entries[3], moneroKeySource: undefined })).toBe(false);
+    expect(lacksSeedId({ ...entries[1], moneroKeySource: undefined })).toBe(false);
     // Nor does an unlock of each, or the fill after it, write one.
     for (const w of entries) {
       await svc.switchWallet(w.id);
       expect(await svc.unlock(PW)).toBe(true);
     }
     await settled(svc);
-    expect((await stored()).wallets.map((w) => 'seedId' in w)).toEqual([false, false, false, false]);
+    expect((await stored()).wallets.map((w) => 'seedId' in w)).toEqual([false, false]);
   });
 });
 
@@ -383,9 +398,9 @@ describe('an entry already on the phone', () => {
     // Not waited for: the app is open before anything is written.
     expect(await ids()).toEqual([undefined, undefined, undefined, undefined, undefined]);
     await settled(svc);
-    expect(await ids()).toEqual([A_ID, await idOf(B), await idOf(C), undefined, undefined]);
+    expect(await ids()).toEqual([A_ID, await idOf(B), await idOf(C), KEY_ID, undefined]);
     expect((await stored()).rev).toBe(rev + 1);
-    expect(vault.opened).toHaveLength(3); // neither the key nor the one with its own password
+    expect(vault.opened).toHaveLength(4); // the three of words and the key, never the one with its own password
   });
 
   it('once ever: the next open of the app opens and writes nothing', async () => {
@@ -406,7 +421,7 @@ describe('an entry already on the phone', () => {
     await svc.switchWallet((await stored()).wallets[1].id);
     expect(await svc.unlock(APP_PW)).toBe(true);
     await settled(svc);
-    expect(await ids()).toEqual([A_ID, await idOf(B), await idOf(C), undefined, undefined]);
+    expect(await ids()).toEqual([A_ID, await idOf(B), await idOf(C), KEY_ID, undefined]);
   });
 
   it('comes back by itself where another version dropped it or added an entry without it, and no entry that can never have one is opened each time', async () => {
@@ -433,8 +448,8 @@ describe('an entry already on the phone', () => {
     await settled(app);
     const all = (await stored()).wallets;
     expect([all[1].seedId, all.at(-1)!.seedId]).toEqual([await idOf(B), await idOf(C)]);
-    // Still lacking: the key, A's own password wallet, the 25 words and the wrongly flagged one.
-    expect(all.filter((w) => !w.seedId)).toHaveLength(4);
+    // Still lacking: A's own password wallet, the 25 words and the wrongly flagged one.
+    expect(all.filter((w) => !w.seedId)).toHaveLength(3);
     // A third open: nothing is opened at all, and an unlock opens its own vault and no other.
     app.lockApp();
     vault.opened = [];
@@ -481,7 +496,7 @@ describe('an entry already on the phone', () => {
     else expect(await app.unlock('')).toBe(true);
     await settled(app);
     const [b, c] = [await idOf(B), await idOf(C)];
-    expect(await ids()).toEqual([A_ID, A_ID, b, b, c, undefined]);
+    expect(await ids()).toEqual([A_ID, A_ID, b, b, c, KEY_ID]);
   });
 
   it('does not hold an unlock up', async () => {
@@ -664,7 +679,7 @@ describe('an entry already on the phone', () => {
     const said = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')];
     expect(await svc.unlockApp(APP_PW)).toBe(true);
     await settled(svc);
-    expect(await ids()).toEqual([A_ID, undefined, await idOf(C), undefined, undefined]);
+    expect(await ids()).toEqual([A_ID, undefined, await idOf(C), KEY_ID, undefined]);
     for (const s of said) expect(s).not.toHaveBeenCalled();
   });
 
@@ -719,5 +734,160 @@ describe('an entry already on the phone', () => {
     expect((await forgot.unlockWithRecoveryCode(code.code, 'a new password')).ok).toBe(true);
     await settled(forgot);
     expect((await ids()).slice(0, 3)).toEqual([A_ID, await idOf(B), await idOf(C)]);
+  });
+});
+
+describe('the words or key in hand prove other entries', () => {
+  /** Every entry under a password of its own, stored before the mark: only an address can tell. */
+  async function ownPasswords() {
+    const svc = page(client('all'));
+    await svc.import(A, PW); // 0
+    expect(await svc.unlock(PW)).toBe(true);
+    const wif = (await svc.revealPrivateKeyWif(PW))!; // the words' first address on Evrmore
+    await svc.addUtxoAccount(); // 1: account 1
+    await svc.import(A, 'two', 'bitcoin-mainnet'); // 2
+    await svc.import(A, 'three', 'mainnet', undefined, '', { family: 'evm' }); // 3
+    await svc.addEvmAccount(); // 4: index 1
+    await svc.import(B, 'four', 'litecoin-mainnet'); // 5: other words
+    await svc.import(A, 'five', 'litecoin-mainnet', undefined, 'TREZOR'); // 6: a passphrase
+    await svc.importPrivateKey(wif, 'six'); // 7: a key at the words' own address
+    await settled(svc);
+    await asBefore();
+    vault.opened = [];
+    return (await stored()).wallets;
+  }
+  const rest = [undefined, undefined, undefined];
+
+  it.each([
+    ['its first entry', 0, PW],
+    ['its entry on Bitcoin', 2, 'two'],
+    ['its entry on Base', 3, 'three'],
+  ])('an unlock of %s marks every entry of the same words by its address, in one write, and no other', async (_label, at, password) => {
+    const wallets = await ownPasswords();
+    const app = page();
+    await app.switchWallet(wallets[at].id);
+    const rev = (await stored()).rev;
+    expect(await app.unlock(password)).toBe(true);
+    await settled(app);
+    expect(await ids()).toEqual([A_ID, A_ID, A_ID, A_ID, A_ID, ...rest]);
+    expect((await stored()).rev).toBe(rev + 1);
+    expect(vault.opened).toHaveLength(1);
+  });
+
+  it('the unlock of a sibling that kept no seed proves them too', async () => {
+    const svc = page();
+    await svc.import(A, PW);
+    await svc.addMoneroAccount((await stored()).wallets[0].id);
+    await svc.import(A, 'two', 'bitcoin-mainnet');
+    await asBefore();
+    const app = page();
+    await app.switchWallet((await stored()).wallets[1].id);
+    expect(await app.unlock(PW)).toBe(true);
+    await settled(app);
+    // The Evrmore entry has the same password but a vault of the same bytes as the Monero one.
+    expect((await ids()).slice(1)).toEqual([A_ID, A_ID]);
+  });
+
+  it('fails no unlock over an entry it cannot work out, and keeps no seed', async () => {
+    const wallets = await ownPasswords();
+    await asBefore((w) => (w[2].account = -1)); // no such account: deriving its address throws
+    const seeds: Uint8Array[] = [];
+    const real = HDKey.fromMasterSeed.bind(HDKey);
+    const spy = vi.spyOn(HDKey, 'fromMasterSeed').mockImplementation((seed, versions) => {
+      seeds.push(seed);
+      return real(seed, versions);
+    });
+    const app = page();
+    await app.switchWallet(wallets[0].id);
+    expect(await app.unlock(PW)).toBe(true);
+    await settled(app);
+    spy.mockRestore();
+    expect(await ids()).toEqual([A_ID, A_ID, undefined, A_ID, A_ID, ...rest]);
+    app.lockApp();
+    expect(seeds.length).toBeGreaterThan(1);
+    expect(seeds.filter((seed) => seed.some((byte) => byte !== 0))).toEqual([]);
+  });
+
+  it('tells its listener once they are written', async () => {
+    const wallets = await ownPasswords();
+    const app = page();
+    const told: (string | undefined)[][] = [];
+    app.onMarks = () => void ids().then((now) => told.push(now));
+    await app.switchWallet(wallets[0].id);
+    expect(await app.unlock(PW)).toBe(true);
+    await settled(app);
+    await vi.waitFor(() => expect(told[0]).toEqual([A_ID, A_ID, A_ID, A_ID, A_ID, ...rest]));
+  });
+});
+
+describe('a single key', () => {
+  it('is hash160 of its public key, compressed whatever the entry holds, on every entry made from it', async () => {
+    const svc = page();
+    await svc.importPrivateKey(KEY_HEX, PW);
+    await svc.importPrivateKey(KEY_WIF_UNCOMPRESSED, PW, 'dogecoin-mainnet');
+    await svc.importPrivateKey(KEY_HEX, PW, 'mainnet', undefined, { family: 'evm' });
+    expect(await ids()).toEqual([KEY_ID, KEY_ID, KEY_ID]);
+    expect((await svc.listWallets()).map((w) => w.seedId)).toEqual([KEY_ID, KEY_ID, KEY_ID]);
+  });
+
+  async function keys() {
+    const svc = page();
+    await svc.importPrivateKey(KEY_HEX, 'one'); // 0
+    await svc.importPrivateKey(KEY_WIF_UNCOMPRESSED, 'two', 'dogecoin-mainnet'); // 1
+    await svc.importPrivateKey(KEY_HEX, 'three', 'mainnet', undefined, { family: 'evm' }); // 2
+    await svc.importPrivateKey('0'.repeat(63) + '2', 'four', 'litecoin-mainnet'); // 3: another key
+    await asBefore();
+    return (await stored()).wallets;
+  }
+
+  it.each([
+    ['its coin entry', 0, 'one'],
+    ['its uncompressed entry', 1, 'two'],
+    ['its EVM entry', 2, 'three'],
+  ])('gets it at the unlock of %s, on every entry its address proves, and no other key', async (_label, at, password) => {
+    const wallets = await keys();
+    const app = page();
+    await app.switchWallet(wallets[at].id);
+    expect(await app.unlock(password)).toBe(true);
+    await settled(app);
+    expect(await ids()).toEqual([KEY_ID, KEY_ID, KEY_ID, undefined]);
+  });
+
+  it('gets it from the fill where it opens with nothing asked', async () => {
+    const svc = page();
+    await svc.importPrivateKey(KEY_HEX, '');
+    await svc.import(A, '');
+    await asBefore();
+    const app = page();
+    await app.switchWallet((await stored()).wallets[1].id);
+    expect(await app.unlock('')).toBe(true);
+    await settled(app);
+    expect(await ids()).toEqual([KEY_ID, A_ID]);
+  });
+
+  it('is left nowhere in memory, by an unlock or by the fill after it', async () => {
+    const svc = page();
+    await svc.importPrivateKey(KEY_HEX, '');
+    await svc.importPrivateKey('0'.repeat(63) + '2', '', 'bitcoin-mainnet');
+    await asBefore();
+    const app = page();
+    parsed.keys = [];
+    expect(await app.unlock('')).toBe(true);
+    await settled(app);
+    app.lockApp();
+    expect(await ids()).toHaveLength(2);
+    expect((await ids()).every(Boolean)).toBe(true);
+    expect(parsed.keys.length).toBeGreaterThan(1);
+    expect(parsed.keys.filter((key) => key.some((byte) => byte !== 0))).toEqual([]);
+  });
+
+  it('keeps it through a backup file', async () => {
+    await page().importPrivateKey(KEY_HEX, PW);
+    const file = await page().exportBackup('file password');
+    setStorageForTests(new MemoryStorageAdapter());
+    const app = page();
+    expect((await app.readBackupFile(file.text, 'file password')).ok).toBe(true);
+    await app.applyRestore('replace');
+    expect(await ids()).toEqual([KEY_ID]);
   });
 });
