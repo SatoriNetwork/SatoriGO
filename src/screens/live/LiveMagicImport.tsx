@@ -15,6 +15,7 @@ import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import type { NativeMagicKeys } from '../../platform/types';
 import {
+  isIn,
   magicIsOver,
   magicShowedOnRavencoin,
   magicTold,
@@ -52,7 +53,7 @@ const UNCOPIED = 'Your shared wallets and payment channels, if you have any, cou
 const wallets = (n: number) => `${n} ${n === 1 ? 'wallet' : 'wallets'}`;
 
 /** The wallets that are in: made and checked at this look, or found already there. */
-const inNow = (items: MagicItem[], results: Record<string, MagicResult>) => items.filter((i) => results[i.key] && results[i.key] !== 'not-moved');
+const inNow = (items: MagicItem[], results: Record<string, MagicResult>) => items.filter((i) => isIn(results[i.key]));
 
 /** Where the wallets are once the move has ended, saying only what is true of that end. `warned`: the warning
  *  under it says that nothing was deleted, so it is not said here too. */
@@ -113,7 +114,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   const leave = () => {
     if (view.kind === 'found') {
       const { items, unreadable, results } = view;
-      const moved = items.filter((i) => results[i.key] !== 'not-moved').map((i) => i.key);
+      const moved = inNow(items, results).map((i) => i.key);
       void settle(magicIsOver(items, results, unreadable, copied.current), magicTold(items, results, unreadable), moved);
     } else void settle(false, view.kind);
   };

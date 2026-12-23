@@ -176,7 +176,7 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
 
 export type MagicResult = 'moved' | 'already' | 'not-moved';
 
-const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already';
+export const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already';
 
 /** Is it over, for good? Only when everything Magic held is in: nothing short of that is ever final. */
 export const magicIsOver = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[], copied = true) =>
