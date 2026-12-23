@@ -65,12 +65,15 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
     setStep(next);
   };
 
-  /** What a review's act does with the store's answer: a refusal stays on the review, anything else leaves it. */
+  /** What a review's act does with the store's answer: a refusal stays on the review while the payment still waits,
+   *  anything else leaves it. */
   const act = async (press: () => Promise<GroupDone>, done: (note: string | null) => Came): Promise<string | null> => {
     acting.current = true;
     try {
       const answer = await press();
-      if (!answer.ok && !answer.changed) return answer.message;
+      // Asked of the store now: a sending that is refused may have drawn the list again first.
+      const stillWaits = useGroupPayments.getState().payments.some((p) => p.id === id && p.state === 'waiting');
+      if (!answer.ok && !answer.changed && stillWaits) return answer.message;
       if (answer.ok) setCame(done(answer.note));
       else setMessage(answer.message);
       setStep(null);
@@ -162,7 +165,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
             )}
             {waiting && review && payment.onPhone && !payment.shared && !loading && (
               <Banner tone="warning" testId="live-grouppay-one-unshared">
-                The other members do not see all of it yet. It is kept on this phone and given again when you open this.
+                The other members may not see all of it yet. It is kept on this phone and given again when you open this.
               </Banner>
             )}
             {review && (
