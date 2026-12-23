@@ -36,6 +36,7 @@ import { useBackdropClose } from '../../components/useBackdropClose';
 import { typedAmountFiat, useAssetFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
 import { useSending } from './useSending';
+import { prefersSearchAutofocus } from './prefersSearchAutofocus';
 
 interface LiveSwapProps {
   onBack(): void;
@@ -943,7 +944,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
               aria-label="Find a token"
               autoComplete="off"
               spellCheck={false}
-              autoFocus
+              autoFocus={prefersSearchAutofocus()}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);

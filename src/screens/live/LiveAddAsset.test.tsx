@@ -251,3 +251,31 @@ describe('LiveAddAsset on Evrmore', () => {
     expect(field.value).toBe('ABC');
   });
 });
+
+describe("LiveAddAsset and the phone's keyboard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const withImport = { evm: { chains: [{ ...BASE_INFO, alchemy: true }], activeChainKey: 'base' } };
+  const fieldHasKeys = () => {
+    render(<LiveAddAsset onClose={() => {}} />);
+    return screen.getByTestId('live-add-asset-input') === document.activeElement;
+  };
+
+  it('has the keys in its field in a browser, where there is an import too', () => {
+    setup('evm', withImport);
+    expect(fieldHasKeys()).toBe(true);
+  });
+
+  it('opens with the keyboard down in the app where there is also an import to press', () => {
+    vi.stubGlobal('__NATIVE__', true);
+    setup('evm', withImport);
+    expect(fieldHasKeys()).toBe(false);
+    expect(screen.getByTestId('live-import-trusted')).toBeInTheDocument();
+  });
+
+  it.each(['evm', 'utxo'] as const)('has the keys in the app too where typing is all there is to do (%s)', (family) => {
+    vi.stubGlobal('__NATIVE__', true);
+    setup(family);
+    expect(fieldHasKeys()).toBe(true);
+  });
+});

@@ -18,6 +18,7 @@ import { useLiveStore, nativeTickerFor, assetsSupported, chainDisplayName, activ
 import { shortAccountAddress } from './walletGroups';
 import { displaySymbol, displayTokenName } from '../../services/displaySymbol';
 import { normalizeAssetName } from '../../services/chain/assetName';
+import { prefersSearchAutofocus } from './prefersSearchAutofocus';
 
 interface LiveAddAssetProps {
   onClose(): void;
@@ -215,7 +216,8 @@ export function LiveAddAsset({ onClose }: LiveAddAssetProps) {
           autoComplete="off"
           autoCapitalize={isEvm ? 'off' : 'characters'}
           spellCheck={false}
-          autoFocus
+          // With an import under it the sheet is more than a field to type into.
+          autoFocus={!canImport || prefersSearchAutofocus()}
         />
 
         {/* Search results (EVM). A row is a shortcut to an address, so it adds

@@ -112,6 +112,7 @@ vi.mock('../../services/chain/liveWallet', async () => {
 });
 
 import { DappApproval } from './DappApproval';
+import { LiveWalletService } from '../../services/chain/liveWallet';
 import { resetUnansweredEvmSendsForTests } from '../../store/evmSend';
 
 beforeEach(() => {
@@ -165,6 +166,29 @@ describe("a website's transaction whose answer was lost", () => {
     expect(JSON.stringify(sent.find((m) => m.type === 'evr-dapp-approve-result'))).toContain(
       `0x${bytesToHex(keccak_256(hexToBytes(node.taken[0].slice(2))))}`,
     );
+  });
+});
+
+describe('the password asked at Confirm', () => {
+  // Review has just been pressed and the password is all that is left to do: a prompt, so the app has
+  // the keys in it too.
+  it('has the keys in the app, after Review', async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    pendingRequest = {
+      id: 'req-evm', tabId: 7, origin: 'https://dapp.example', method: 'eth_sendTransaction', family: 'evm', chainKey: 'base', walletId: 'a1',
+      params: [{ from: ME, to: TO, value: '0x38d7ea4c68000' }],
+    };
+    const session = {
+      service: new LiveWalletService(),
+      unlocked: true,
+      activeWalletId: 'a1',
+      sendNeedsPassword: true,
+      verifyPassword: async () => true,
+    };
+    render(<DappApproval requestId="req-evm" hosted session={session} />);
+    fireEvent.click(await screen.findByTestId('dapp-approve'));
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    expect(screen.getByTestId('dapp-password')).toBe(document.activeElement);
   });
 });
 

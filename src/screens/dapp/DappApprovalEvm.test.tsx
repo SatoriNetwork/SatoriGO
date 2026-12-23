@@ -138,6 +138,18 @@ describe('window.ethereum approval', () => {
     expect(settled()).toMatchObject({ result: '0xsig' });
   });
 
+  // In the app the request lies over the wallet, and a keyboard would lie over what is to be read.
+  it('has the keys in the password box as the request opens in a browser, not in the app', async () => {
+    pendingRequest = request('personal_sign', ['0x68656c6c6f', ADDR], 'a1');
+    render(<DappApproval requestId="req-evm" />);
+    expect(await screen.findByTestId('dapp-password')).toBe(document.activeElement);
+    cleanup();
+
+    vi.stubGlobal('__NATIVE__', true);
+    render(<DappApproval requestId="req-evm" />);
+    expect(await screen.findByTestId('dapp-password')).not.toBe(document.activeElement);
+  });
+
   it('refuses a signature from an account other than the connected one', async () => {
     signingAddress = ADDR2;
     pendingRequest = request('personal_sign', ['0x68656c6c6f', ADDR], 'a1');

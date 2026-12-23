@@ -13,7 +13,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage
 import { NavProvider } from './LiveNav';
 import type { SwapPlan, SwapQuote, SwapState, SwapToken } from '../../store/evmSwap';
 import type { EvmChainInfo } from '../../store/evmChains';
-import { pressEveryBack, pressEveryTab, unanswered } from '../../test/pressBack';
+import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../test/pressBack';
 
 class NoNetWebSocket {
   static readonly OPEN = 1;
@@ -192,6 +192,36 @@ describe("LiveSwap's token list under a finger", () => {
     fireEvent.click(row);
     expect(screen.queryByTestId('live-swap-sheet')).toBeNull();
     expect(screen.getByTestId('live-swap-token-out')).toHaveTextContent('USDC');
+  });
+});
+
+describe("LiveSwap's token list and the phone's keyboard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const openList = () => {
+    setup();
+    fireEvent.click(screen.getByTestId('live-swap-token-out'));
+    return screen.getByTestId('live-swap-search');
+  };
+
+  it('has the keys in its search in a browser', () => {
+    expect(openList()).toBe(document.activeElement);
+  });
+
+  it('opens with the keyboard down in the app, the list in full view', () => {
+    vi.stubGlobal('__NATIVE__', true);
+    expect(openList()).not.toBe(document.activeElement);
+  });
+
+  // With no field focused there is no Escape for the list: Back is the tap beside it.
+  it("in the app, is closed by one press of the phone's Back, scrolled or not", () => {
+    vi.stubGlobal('__NATIVE__', true);
+    openList();
+    const row = screen.getByTestId(`live-swap-option-${USDC_KEY}`);
+    fireEvent.pointerDown(row);
+    fireEvent.pointerCancel(row); // the scroll takes the finger: no click follows
+    pressPhoneBack();
+    expect(screen.queryByTestId('live-swap-sheet')).toBeNull();
   });
 });
 

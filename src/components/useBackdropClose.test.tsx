@@ -38,4 +38,12 @@ describe('a backdrop that closes its box', () => {
     fireEvent.click(backdrop);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('forgets a press that a scroll took, which has no click: the tap Back sends closes it', () => {
+    const { onClose, backdrop, inside } = open();
+    fireEvent.pointerDown(inside);
+    fireEvent.pointerCancel(inside);
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

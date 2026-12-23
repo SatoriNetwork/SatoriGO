@@ -523,7 +523,9 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         placeholder="Enter your wallet password"
-        autoFocus
+        // Not in the app as a request opens: the keyboard would lie over what is to be read.
+        // After Review the password is all that is left to do.
+        autoFocus={!__NATIVE__ || !!review}
         testId="dapp-password"
         enterClicks={['dapp-confirm', 'dapp-approve']}
       />

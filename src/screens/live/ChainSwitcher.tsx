@@ -46,6 +46,7 @@ import { isZcashChainTarget } from '../../store/zcashChain';
 import { isTaoChainTarget } from '../../store/taoChain';
 import { isNebChainTarget } from '../../store/nebChain';
 import { isEngineChainTarget, switcherChainOptionsFor, type SwitcherChainId } from './ChainPicker';
+import { prefersSearchAutofocus } from './prefersSearchAutofocus';
 
 /** The UTXO params for a chain id, or null for an EVM target (`evm:<key>`) or
  *  an engine target (Monero, Zcash, Bittensor). Centralises the family test so
@@ -69,17 +70,6 @@ function chainMarkId(desc: { id: string; family: string; ticker: string } | null
 function homepageHost(homepage: string | undefined): string {
   if (!homepage) return '';
   return homepage.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
-}
-
-/** Autofocus the search only where a keyboard is already in hand. On a phone
- *  (coarse pointer) focusing it would throw the on-screen keyboard over the
- *  very list the user opened the dropdown to look at. Never in the app: it is
- *  a phone whatever pointer it reports. Guarded: jsdom and a non-DOM context
- *  may have no matchMedia at all. */
-function prefersSearchAutofocus(): boolean {
-  if (__NATIVE__) return false;
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
-  return !window.matchMedia('(pointer: coarse)').matches;
 }
 
 /** One row of the chain list: what it is and whether it switches or adds. */
