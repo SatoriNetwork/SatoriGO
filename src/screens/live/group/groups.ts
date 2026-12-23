@@ -8,6 +8,7 @@ import { networkFor, type ChainId } from '../../../services/chain/chainParams';
 import { isPubkey, MAX_GROUP_KEYS } from '../../../services/chain/multisig';
 import type { GroupBalance } from '../../../store/groupList';
 import { activeChainTarget, activeFamily } from '../../../store/liveStore';
+import { shortAccountAddress } from '../walletGroups';
 
 /** The chains these shared wallets are on. */
 export const GROUP_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet'];
@@ -80,11 +81,9 @@ export function holdsWords(balance: GroupBalance | null, loading: boolean): stri
   return [`${amount(balance.coin)} EVR`, ...assets.map(([name, sats]) => `${amount(sats)} ${name}`)].join(', ');
 }
 
-/** The ends of an address: enough to tell one shared wallet from another, and not enough to pay into. */
-export const addressEnds = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
 /** What one of the person's own is called: its name, or the ends of its address where it has none. */
-export const nameOf = (row: { name: string | null; address: string }) => row.name ?? `Shared wallet ${addressEnds(row.address)}`;
+export const nameOf = (row: { name: string | null; address: string }) => row.name ?? `Shared wallet ${shortAccountAddress(row.address)}`;
 
 export const mustSignWords = (threshold: number, members: number) => `${threshold} of ${members} must sign`;
 

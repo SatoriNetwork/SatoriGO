@@ -11,8 +11,9 @@ import { unreadableWords, useGroupPayments, type GroupDone, type GroupDraft } fr
 import { Outcome, Review } from '../channelParts';
 import { Banner, Frame, Row } from '../safe/parts';
 import { useSuccessHaptic } from '../useSuccessHaptic';
+import { shortAccountAddress } from '../walletGroups';
 import { LiveGroupSigned } from './LiveGroupSigned';
-import { keyEnds, reviewRows, SEND_FINAL, SIGN_FINAL, SIGNING, standsWords, tickWords } from './paymentWords';
+import { reviewRows, SEND_FINAL, SIGN_FINAL, SIGNING, standsWords, tickWords } from './paymentWords';
 
 const TITLE = 'Payment';
 const NONE: readonly string[] = [];
@@ -190,7 +191,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
                 )}
                 {saidNo.length > 0 && (
                   <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '0 2px 12px' }} data-testid="live-grouppay-one-said-no">
-                    Said no: {saidNo.map((key) => (myKeys.includes(key) ? 'you' : `another member (${keyEnds(key)})`)).join(', ')}. A no
+                    Said no: {saidNo.map((key) => (myKeys.includes(key) ? 'you' : `another member (${shortAccountAddress(key)})`)).join(', ')}. A no
                     does not stop a payment.
                   </p>
                 )}

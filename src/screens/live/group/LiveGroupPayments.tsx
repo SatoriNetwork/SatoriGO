@@ -12,7 +12,7 @@ import type { Group } from '../../../services/chain/multisig';
 import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { Banner } from '../safe/parts';
-import { addressEnds } from './groups';
+import { shortAccountAddress } from '../walletGroups';
 import { LiveGroupPay } from './LiveGroupPay';
 import { LiveGroupPayment } from './LiveGroupPayment';
 import { amountWords, standsWords } from './paymentWords';
@@ -181,7 +181,7 @@ function PaymentRow({ payment, onOpen }: { payment: GroupPayment; onOpen(e: Mous
         <span className="row-main">
           {pays.map((o, i) => (
             <span key={i} className="row-title" style={title}>
-              {amountWords(o.valueSats, o.assetName)} to {addressEnds(o.address)}
+              {amountWords(o.valueSats, o.assetName)} to {shortAccountAddress(o.address)}
             </span>
           ))}
           {review && !pays.length && <span className="row-title" style={title}>Only the network fee leaves it</span>}

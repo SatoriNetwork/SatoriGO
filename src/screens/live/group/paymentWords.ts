@@ -15,9 +15,6 @@ export const SIGNING = 'Signing, and telling the other members. Keep this open.'
 export const amountWords = (sats: bigint, asset?: string) =>
   `${formatAmount(sats, 8, { grouping: true })} ${asset ? displaySymbol(asset, MAX_DISPLAY_ASSET_NAME_LENGTH) : 'EVR'}`;
 
-/** A member's key, short enough to read and long enough to tell from another's. */
-export const keyEnds = (key: string) => `${key.slice(0, 6)}…${key.slice(-4)}`;
-
 /** Where one payment stands, in a line, on its row and on its page; null for one that waits and cannot be read. */
 export function standsWords({ state, review, waits }: GroupPayment): string | null {
   if (state === 'maybe-sent') return 'The network has not answered yet. It may have gone through.';

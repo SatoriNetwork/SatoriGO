@@ -13,7 +13,9 @@ import type { ChainToolProps } from '../chainTools';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { Banner, Frame } from '../safe/parts';
 import { leftOutWords } from '../leftOut';
-import { addressEnds, groupsChain, holdsWords, mustSignWords, nameOf } from './groups';
+import { shortKey } from '../channelWords';
+import { shortAccountAddress } from '../walletGroups';
+import { groupsChain, holdsWords, mustSignWords, nameOf } from './groups';
 import { LiveGroup } from './LiveGroup';
 import { LiveNewGroup } from './LiveNewGroup';
 
@@ -27,7 +29,7 @@ const WAY_BACK =
 /** One thing of Magic's that is not on the list, said. It is named by the ends of its address, enough to know it
  *  by and not enough to pay into: no address is shown whole but the one to receive at. */
 function magicWords(u: MagicGroupUnread): string {
-  const name = u.name && addressEnds(u.name);
+  const name = u.name && shortAccountAddress(u.name);
   if (name === null) {
     return u.why === 'locked'
       ? `The old version kept shared wallets on this phone, and the phone could not open that copy. ${UNTOUCHED} ${WAY_BACK}`
@@ -41,7 +43,7 @@ function magicWords(u: MagicGroupUnread): string {
 
 /** One of Magic's that is another wallet's: by the name the person gave it, and in which wallet it is. */
 function elsewhereWords(u: MagicGroupUnread): string {
-  const what = u.label ? `${u.label}, a shared wallet of the old version,` : `A shared wallet of the old version (${addressEnds(u.name!)})`;
+  const what = u.label ? `${u.label}, a shared wallet of the old version,` : `A shared wallet of the old version (${shortAccountAddress(u.name!)})`;
   return u.wallet ? `${what} is in your wallet ${u.wallet}.` : `${what} was made with a key of another wallet.`;
 }
 
@@ -256,8 +258,6 @@ const OPEN = {
   cursor: 'pointer',
 } as const;
 
-const shortKey = (key: string) => `${key.slice(0, 8)}…${key.slice(-6)}`;
-
 function OwnRow({ row, loading, onOpen }: { row: GroupRow; loading: boolean; onOpen(): void }) {
   const title = nameOf(row);
   const leftOut = leftOutWords(row.balance?.leftOut.length ?? 0);
@@ -314,7 +314,7 @@ function HiddenRow({ row }: { row: GroupRow }) {
   return (
     <div className="token-row" data-testid="live-groups-hidden-row" style={{ alignItems: 'center', gap: 8 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div className="token-name">{row.mine ? nameOf(row) : `Not on your list ${addressEnds(row.address)}`}</div>
+        <div className="token-name">{row.mine ? nameOf(row) : `Not on your list ${shortAccountAddress(row.address)}`}</div>
         <div className="token-sub">{mustSignWords(row.threshold, row.pubkeys.length)}</div>
       </div>
       <Button size="sm" variant="secondary" onClick={() => void show(row.address)} data-testid="live-groups-show">Show again</Button>
