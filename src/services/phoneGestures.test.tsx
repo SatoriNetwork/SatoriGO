@@ -257,6 +257,25 @@ describe('installBackButton (Android Back, asked for by MainActivity)', () => {
     expect(covered).not.toHaveBeenCalled();
   });
 
+  it("a site's No is the first marked one that is shown: one out of sight before it is not pressed", () => {
+    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+      return (this.closest('[hidden]') ? [] : [{}]) as unknown as DOMRectList;
+    });
+    const outOfSight = vi.fn();
+    const no = vi.fn();
+    render(
+      <>
+        <div hidden>
+          <button type="button" data-phone-back onClick={outOfSight}>Reject</button>
+        </div>
+        <button type="button" data-phone-back onClick={no}>Reject</button>
+      </>,
+    );
+    expect(back()).toBe(true);
+    expect(no).toHaveBeenCalledTimes(1);
+    expect(outOfSight).not.toHaveBeenCalled();
+  });
+
   it('a dialog over a screen that holds its Back still closes', () => {
     onScreen();
     const closed = vi.fn();

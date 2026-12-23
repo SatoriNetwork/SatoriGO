@@ -293,6 +293,23 @@ describe('LiveSendNeb', () => {
     expect(hoisted.state.clearNebSend).toHaveBeenCalledTimes(1);
   });
 
+  it('Back from a refused send keeps what was sent, which cannot be sent again', async () => {
+    hoisted.state.confirmNebSend.mockImplementation(async () => {
+      hoisted.state.nebSend = null;
+      throw new Error('refused');
+    });
+    await toReview();
+    fireEvent.click(screen.getByTestId('live-neb-broadcast'));
+    await screen.findByTestId('live-neb-send-error');
+    fireEvent.click(screen.getByLabelText('Back'));
+
+    // The screen's copy shows only on a review the store holds no plan for, so this answer leaves none.
+    hoisted.state.buildNebSend.mockImplementation(async () => {});
+    fireEvent.click(screen.getByTestId('live-neb-send-submit'));
+    expect((await screen.findByTestId('live-neb-send-total')).textContent).toContain('1.0001');
+    expect(screen.getByTestId('live-neb-broadcast')).toBeDisabled();
+  });
+
   it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
     const node = unanswered<{ txid: string }>();
     // As the store does: the plan is let go as it leaves, so it cannot be sent twice.
