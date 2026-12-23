@@ -143,7 +143,8 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
   const saidNo = payment?.saidNo ?? NONE;
 
   return (
-    <Frame title={TITLE} onBack={() => !sayingNo.current && onBack()}>
+    // One step: the question about saying no goes first.
+    <Frame title={TITLE} onBack={() => !sayingNo.current && (step ? go(null) : onBack())}>
       <div data-testid="live-grouppay-one">
         {message && <Banner tone="warning" testId="live-grouppay-one-message">{message}</Banner>}
         {problem && <Banner tone="danger" testId="live-grouppay-one-problem">{problem}</Banner>}

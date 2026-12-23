@@ -42,7 +42,7 @@ import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTra
 import { readMagicRecords } from '../services/magicRecords';
 import { NostrError } from '../services/nostr/errors';
 import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
-import type { GroupAccess, GroupBalance } from './groupList';
+import { useGroupList, type GroupAccess, type GroupBalance } from './groupList';
 import { liveService } from './liveStore';
 
 /** Between two looks for a payment the network never answered, and how long after its sending they go on. */
@@ -501,6 +501,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       if (turn !== mine) return false;
       drawnFor = { wallet: now.wallet, chainId: now.chainId };
       set({ payments, holds, problem: null, relayLeftOut: older.size });
+      // The list and the wallet's page say what it holds by this later read, not by their own.
+      useGroupList.getState().holdsNow(group.address, holds);
       // One the network never answered is looked for, across a restart too.
       for (const { record, sent } of kept) {
         if (sent?.unsure && payments.some((p) => p.id === record.id && p.state === 'maybe-sent')) follow(mine, now, ref, record.id, sent);
@@ -793,6 +795,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         if (turn === mine) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? { ...p, state, txid, signer: null, waits: false } : p)) }));
         await changeKept(now.key, (rows) => keep(rows, review.record, { sent })).catch(() => undefined);
         if (turn === mine && sent.unsure) follow(mine, now, ref, id, sent);
+        // It holds less now: read again, and not waited for.
+        else if (turn === mine) void nowFor(ref).then((again) => gather(mine, again, ref), () => false);
         return { ok: true, id, note: sent.unsure ? MAYBE_SENT : null };
       } catch (err) {
         return failed(err);

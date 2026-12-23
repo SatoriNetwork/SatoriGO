@@ -13,6 +13,8 @@ import { networkFor, type ChainId } from '../../services/chain/chainParams';
 import { isAndroid } from '#platform-native';
 import { LiveMintAsset } from './LiveMintAsset';
 import { LiveSharedWallets } from './safe/LiveSharedWallets';
+import { GROUP_CHAINS } from './group/groups';
+import { LiveGroups } from './group/LiveGroups';
 import { MINT_CHAINS } from './mintAsset';
 
 export interface ChainToolProps {
@@ -35,6 +37,9 @@ export interface ChainTool {
   screen: ComponentType<ChainToolProps>;
 }
 
+/** What the row of a shared wallet says, whichever kind the chain has: one name on every chain. */
+const SHARED_WALLETS = { title: 'Shared wallets', desc: 'Several people must sign to spend', icon: Users };
+
 export const CHAIN_TOOLS: ChainTool[] = [
   {
     id: 'mint',
@@ -46,13 +51,18 @@ export const CHAIN_TOOLS: ChainTool[] = [
   },
   {
     id: 'safes',
-    title: 'Shared wallets',
-    desc: 'Several people must sign to spend',
-    icon: Users,
+    ...SHARED_WALLETS,
     chains: [],
     // The keys of SAFE_CHAINS (services/chain/evm/safe.ts), which a build without the EVM engine may not import: a test holds them equal.
     evmChains: ['base', 'ethereum', 'bsc', 'avalanche', 'robinhood'],
     screen: LiveSharedWallets,
+  },
+  {
+    id: 'groups',
+    ...SHARED_WALLETS,
+    chains: GROUP_CHAINS,
+    androidOnly: true,
+    screen: LiveGroups,
   },
 ];
 

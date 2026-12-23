@@ -38,7 +38,8 @@ export function LiveGroup({ row, onBack }: Props) {
   return (
     <Frame
       title={title}
-      onBack={onBack}
+      // One step: a name being typed, or the question about hiding, goes first.
+      onBack={mode === 'shown' ? onBack : () => setMode('shown')}
       right={
         row.mine ? (
           <button

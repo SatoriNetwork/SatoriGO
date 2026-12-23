@@ -4,9 +4,10 @@
 
 Satori GO is a non-custodial multi-chain wallet distributed as a browser extension.
 This policy describes exactly what data the extension handles, what leaves your
-device, and who can see it. It also covers two features only of the Satori app for
-Android, which holds the same wallet: [Notifications](#notifications-the-satori-app-for-android-only)
-and [Phone data](#phone-data-the-satori-app-for-android-only).
+device, and who can see it. It also covers what only the Satori app for Android
+does, which holds the same wallet: [shared wallets on Evrmore](#5-message-relays-only-for-shared-wallets-on-evrmore-in-the-android-app),
+[Notifications](#notifications-the-satori-app-for-android-only) and
+[Phone data](#phone-data-the-satori-app-for-android-only).
 
 Every statement below was checked against the source code, which is public at
 <https://github.com/SatoriNetwork/SatoriGO>. You can verify all of it yourself.
@@ -18,7 +19,9 @@ Every statement below was checked against the source code, which is public at
   We keep no database of its users and nothing you do in the wallet is tied to an
   identity. Phone data, in the Android app, is apart from the wallet: it sends your
   phone's location to your own neuron. It is off until you turn it on, and what our
-  servers keep for it is listed in its section.
+  servers keep for it is listed in its section. Shared wallets on Evrmore, in the
+  Android app, leave sealed notes on [message relays](#5-message-relays-only-for-shared-wallets-on-evrmore-in-the-android-app),
+  two of them ours.
 - **Your keys never leave your device.** Your recovery phrase and private keys are
   stored only on your own computer, only as AES-256-GCM ciphertext, and are never
   transmitted anywhere: not to us, not to a website, not even to the extension's
@@ -38,7 +41,7 @@ and IndexedDB for the Monero scan) and never synced to a cloud by us:
 |---|---|
 | Recovery phrase / private key | **Encrypted only**: AES-256-GCM, key derived with scrypt (N=2¹⁷) from your password. The plaintext exists in memory only while the wallet is unlocked, and is wiped on lock. |
 | Your password | **Never stored**, in any form. It is used to derive the decryption key and then discarded. |
-| Wallet names, addresses, address book, shared wallets and their waiting payments, settings, cached balances and transaction history | In plain form (this is not secret data), locally only. |
+| Wallet names, addresses, address book, shared wallets and their payments, settings, cached balances and transaction history | In plain form (this is not secret data), locally only. |
 | Monero scan data (the payments found for your wallet) | **Encrypted**: AES-256-GCM, with a key derived from that wallet's own private key. Deleted with the wallet. |
 | Sites you have approved for dApp connect | Locally, as an `{origin, wallet}` pair. |
 
@@ -61,6 +64,10 @@ It adds this, in the app's private storage:
 | A copy of the old version's shared wallets, their half-signed payments and payment channels | **Sealed** with a key in the Android Keystore. No recovery phrase or private key is in it. |
 | Which of the old version's keys have moved in, and what the screen last told you | In plain form. No recovery phrase or private key is in it. |
 | The Ravencoin addresses of the moved wallets, and whether anything was found there, until you open or remove that wallet or nothing is found | In plain form. No recovery phrase or private key is in it. |
+
+When you open Shared wallets, those of the old version that a key of the open
+wallet is in are also written into the app's own list, in plain form, with the
+names they had.
 
 Removing a wallet in the app does not touch the old version's files or that copy:
 its phrase or key stays on the phone. Removing an Evrmore wallet does not remove
@@ -180,10 +187,10 @@ used the same way.
   downloads Satori's public audit files for each day and works out your figures on
   your device. The request names a date, not your address.
 
-### 4. Safe's service (`api.safe.global`), only for shared wallets
+### 4. Safe's service (`api.safe.global`), only for shared wallets on EVM networks
 
-A shared wallet is one of [Safe's](https://safe.global), and its owners find each
-other's payments through a service Safe runs, not us.
+A shared wallet on an EVM network is one of [Safe's](https://safe.global), and its
+owners find each other's payments through a service Safe runs, not us.
 
 - **Opening your list of shared wallets** sends your account's address, to ask
   which shared wallets it owns.
@@ -197,7 +204,58 @@ other's payments through a service Safe runs, not us.
   while the app is closed.
 
 Safe sees these requests and your IP address. Nothing is sent to it unless you use
-shared wallets.
+shared wallets on those networks.
+
+### 5. Message relays, only for shared wallets on Evrmore in the Android app
+
+The members of a shared wallet on Evrmore find that wallet, its payments and each
+other's signatures through **message relays**: public servers that keep short notes
+and give them to whoever asks. They are not the gateway of section 1, which this
+policy also calls a relay, and they are not part of Phone data.
+
+**Which ones.** `relay.satorinet.io` and `nostr.satorinet.io`, which are ours, and,
+up to eight in all, relays on the Satori network's public list. The app asks
+`network.satorinet.io` for that list, in a request that says nothing about you.
+**Some of those relays may be run by other people.**
+
+**When.** Nothing is sent to a relay before you open Shared wallets (Home, Tools),
+with one exception: on a phone where you restored a backup that holds shared
+wallets, Notifications, while on, ask about those.
+
+- **Opening your list** sends the public keys of the open wallet, those of all its
+  addresses together, to ask which shared wallets name them. Each shared wallet of
+  yours that you have not hidden and that the relays do not have is then told to
+  them, those the old version kept on the phone among them.
+- **Opening one**, and refreshing it, asks for the notes about its payments. The
+  question itself names every member's public key, not only yours. A payment that
+  waits on your phone and that the relays do not show is written to them again.
+- **Making one, proposing a payment, signing it or saying no to it** writes notes,
+  one for every member, yourself included.
+- **[Notifications](#notifications-the-satori-app-for-android-only)**, while on,
+  ask the relays for new signatures in your shared wallets, naming your keys and
+  the other members', also while the app is closed. They ask about every 15
+  minutes, for each shared wallet of yours that you have not hidden, in any of your
+  wallets and not only the open one.
+
+**What a relay sees.** In the clear: which public key wrote to which, what kind of
+note it is (a shared wallet, a payment, a signature or a no), its size, when it was
+written, and your IP address. So a relay sees which keys share a wallet, and who
+has signed or said no. The rest is encrypted so that only the member it is for can
+read it: the shared wallet's address, how many must sign, the payment with its
+amounts and who is paid, the description you give it, and the signatures.
+**Anyone can ask a relay for the same notes and see the same.**
+
+**What can be worked out.** A public key gives away its address, and the members'
+keys together give away the shared wallet's address. Whoever puts them together can
+look up on the public chain what each holds and has paid.
+
+**The name you give a shared wallet stays on your phone.** No note carries it.
+
+**How long.** A note stays until the relay drops it. The app takes nothing back,
+and the notes of a payment that has been sent stay there.
+
+What a shared wallet holds is read from the blockchain servers of sections 1 and 2,
+as your own balance is.
 
 ### That is the whole list
 

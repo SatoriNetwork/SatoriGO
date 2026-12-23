@@ -656,6 +656,16 @@ describe('what came of it', () => {
     expect(buttons()).toEqual(['sign']);
   });
 
+  it('Back while a no is being asked takes the question away, one step, and leaves the payment open', async () => {
+    await open([B[0]]);
+    fireEvent.click(t('live-grouppay-no'));
+    fireEvent.click(t('live-safe-back'));
+    expect(q('live-grouppay-no-ask')).toBeNull();
+    expect(q('live-grouppay-one')).not.toBeNull();
+    fireEvent.click(t('live-safe-back'));
+    await waitFor(() => expect(q('live-grouppay-one')).toBeNull());
+  });
+
   it('11. the note that comes with a signature is shown', async () => {
     await open([B[0]]);
     relay.fault = 'down';

@@ -530,6 +530,36 @@ describe('one shared wallet', () => {
     expect(members.map((m) => m.replace(/^(You|Another member)/, ''))).toEqual(group.pubkeys);
   });
 
+  it('what it holds is what its payments read last, on its page and then in the list', async () => {
+    const group = makeGroup(2, [ANN, BOB, ME[0].hex], EVRMORE_MAINNET);
+    await show();
+    await made(2, [ANN, BOB, ME[0].hex], 'Family');
+    fireEvent.click(t('live-groups-open'));
+    await waitFor(() => expect(t('live-group-holds').textContent).toBe('0 EVR'));
+    await waitFor(() => expect((t('live-grouppay-refresh') as HTMLButtonElement).disabled).toBe(false));
+
+    // Paid into while its page is open.
+    chain.pay(group.script, 5n * EVR);
+    fireEvent.click(t('live-grouppay-refresh'));
+    await waitFor(() => expect(t('live-group-holds').textContent).toBe('5 EVR'));
+    fireEvent.click(t('live-safe-back'));
+    expect(t('live-groups-holds').textContent).toBe('5 EVR');
+  });
+
+  it('Back while a name is typed or a hiding asked takes that away, one step, and stays on its page', async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    fireEvent.click(t('live-groups-open'));
+    for (const [opens, asks] of [['live-group-rename', 'live-group-name-input'], ['live-group-hide', 'live-group-hide-yes']]) {
+      fireEvent.click(t(opens));
+      fireEvent.click(t('live-safe-back'));
+      expect(q(asks)).toBeNull();
+      expect(q('live-group')).not.toBeNull();
+    }
+    fireEvent.click(t('live-safe-back'));
+    expect(q('live-group')).toBeNull();
+  });
+
   it('a new name is kept and shown', async () => {
     await show();
     await made(2, [ANN, ME[0].hex], '');

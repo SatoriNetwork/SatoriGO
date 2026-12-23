@@ -473,6 +473,16 @@ describe('sending (rule 4)', () => {
     return p.record.id;
   }
 
+  it('reads again what it holds once a payment has left', async () => {
+    const id = await ready();
+    expect(state().holds?.coin).toBe(5n * EVR);
+    arm();
+    expect(await state().send(id)).toMatchObject({ ok: true });
+    // What is left is the change, back to the shared wallet.
+    const back = only().review!.outputs.find((o) => o.change)!.valueSats;
+    await vi.waitFor(() => expect(state().holds?.coin).toBe(back));
+  });
+
   it('sends the final transaction through the wallet own broadcast once enough have signed, and keeps it', async () => {
     const id = await ready();
     expect(await state().send(id)).toMatchObject({ ok: false, message: 'Confirm first.' });

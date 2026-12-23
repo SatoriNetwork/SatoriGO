@@ -126,6 +126,8 @@ interface GroupListState extends GroupListView {
   rename(address: string, name: string): Promise<void>;
   hide(address: string): Promise<void>;
   show(address: string): Promise<void>;
+  /** What a later read of one of them found it holds (store/groupPayments.ts): shown from then on. */
+  holdsNow(address: string, balance: GroupBalance): void;
   /** `pubkeys`: every member's, one of mine among them. `published` false: kept and usable, the relays not told yet. */
   make(threshold: number, pubkeys: readonly string[], name: string): Promise<Result<{ address: string; published: boolean }>>;
 }
@@ -494,6 +496,12 @@ export const useGroupList = create<GroupListState>((set, get) => {
     rename: (address, name) => change(address, (row) => ({ ...row, name: named(name) })),
     hide: (address) => change(address, (row) => ({ ...row, hidden: true })),
     show: (address) => change(address, (row) => ({ ...row, hidden: undefined })),
+
+    holdsNow(address, balance) {
+      if (!opened) return;
+      balances.set(address, balance);
+      void draw(turn);
+    },
 
     async make(threshold, pubkeys, name) {
       const list = opened;

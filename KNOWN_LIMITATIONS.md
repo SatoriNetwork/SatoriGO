@@ -580,9 +580,11 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 48. **Updating from the old version (the Satori app for Android) does not bring
     everything with it.**
     - Its address book is not brought over.
-    - Shared wallets and payment channels made in it cannot be opened in this app
-      yet, so coins in them cannot be spent from here. The old version's files are
-      not changed.
+    - Payment channels made in it cannot be opened in this app yet, so coins in
+      them cannot be spent from here. The old version's files are not changed.
+    - A member of a shared wallet who is still on the old version does not see what
+      is made or signed in this app, and this app does not see what they make or
+      sign there. Every member has to update.
     - Coins on a Receive address that comes after 20 or more unused ones in a row
       are not found by the scan (item 15). Each tap of New address on Receive
       reads one more address: tap until the one with the coins is reached.
