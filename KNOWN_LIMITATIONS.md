@@ -261,7 +261,8 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 25. **USD prices are third-party and incomplete.** They come from the Satori GO
     gateway, which reads CoinGecko and SafeTrade on its side; the wallet itself
     contacts no exchange. A ticker the gateway has no source configured for
-    still has no price, and a ticker missing from one answer keeps the value
+    still has no price (SATORIEVR, the old token on Evrmore, has no market and
+    shows no fiat value), and a ticker missing from one answer keeps the value
     already on screen rather than blanking. Balances are unaffected either way;
     only the fiat figure is missing. The gateway is a single point of failure
     for prices: while it is unreachable, no price refreshes.

@@ -515,7 +515,8 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
     // plain) returns ONLY the native coin.
     if (!this.isEvrmore) return [native];
 
-    const satPrice = this.prices['SATORI'] ?? { priceUsd: 0, change24hPct: 0 };
+    // The Evrmore SATORI asset has no market. A `SATORI` price in the injected
+    // map is the token on Base, a different asset, so it is never read here.
     return [
       {
         ...native,
@@ -531,8 +532,8 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
         name: 'SATORI',
         kind: 'evr-asset',
         decimals: SATORI_ASSET.decimals,
-        priceUsd: satPrice.priceUsd,
-        change24hPct: satPrice.change24hPct,
+        priceUsd: 0,
+        change24hPct: 0,
         description:
           'Native EVRmore Asset. Transfers are paid with EVR fees.',
       },

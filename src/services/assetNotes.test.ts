@@ -47,14 +47,21 @@ describe('isLegacyAsset', () => {
 });
 
 describe('pricedTickerFor', () => {
-  it('prices the Base SATORI token at the SATORIEVR quote only when it is the official contract', () => {
-    expect(pricedTickerFor('SATORI', false, true)).toBe('SATORIEVR');
+  it('prices the Base SATORI token at the SATORI quote only when it is the official contract', () => {
+    expect(pricedTickerFor('SATORI', false, true)).toBe('SATORI');
     expect(pricedTickerFor('SATORI', false, false)).toBeNull();
   });
 
-  it('keeps the chain coin and SATORIEVR, and never prices another token by name', () => {
+  it('gives the Evrmore assets SATORIEVR and SATORI no price', () => {
+    // On Evrmore officialSatori is false: no row there is the Base contract.
+    expect(pricedTickerFor('SATORIEVR', false, false)).toBeNull();
+    expect(pricedTickerFor('SATORIEVR', false, true)).toBeNull();
+    expect(pricedTickerFor('SATORI', false, false)).toBeNull();
+  });
+
+  it('prices the chain coin by its ticker and never another token by name', () => {
     expect(pricedTickerFor('ETH', true, false)).toBe('ETH');
-    expect(pricedTickerFor('SATORIEVR', false, false)).toBe('SATORIEVR');
+    expect(pricedTickerFor('EVR', true, false)).toBe('EVR');
     expect(pricedTickerFor('BTC', false, true)).toBeNull();
   });
 });

@@ -9,6 +9,25 @@ and release commits.
 
 ---
 
+## 1.9.1
+
+### Prices
+
+- SATORI on Base now shows its own price from the Satori GO gateway.
+- SATORIEVR, the old Satori token on Evrmore, no longer shows a fiat value,
+  because it has no market left.
+
+### Recovery phrase
+
+- Show recovery phrase no longer splits a word across two lines, which could
+  make a 12-word phrase look like 13 words when copied by hand.
+
+### Import
+
+- Import private key is no longer labelled as Satori only.
+
+---
+
 ## 1.9.0
 
 ### NEB

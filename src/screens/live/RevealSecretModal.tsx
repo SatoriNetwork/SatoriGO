@@ -128,7 +128,10 @@ export function RevealSecretModal({
             data-testid="live-reveal-output"
             style={{
               fontSize: 12.5,
-              wordBreak: 'break-all',
+              // A phrase wraps between words only: breaking inside a word
+              // ("ord" / "inary") reads as one word too many and the phrase
+              // no longer imports. A key has no spaces and may break anywhere.
+              ...(/\s/.test(secret) ? { wordBreak: 'normal', overflowWrap: 'anywhere' } : { wordBreak: 'break-all' }),
               lineHeight: 1.6,
               background: 'var(--bg-elev)',
               border: '1px solid var(--border-strong)',

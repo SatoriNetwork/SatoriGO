@@ -240,8 +240,8 @@ function fmtChange(percent: number): string {
  *
  *  NOT a hardcoded ticker list: the row that IS the chain's own coin is priced
  *  by its ticker (so a chain added later is priced the moment the gateway
- *  publishes that ticker, with no change here), plus SATORIEVR, which is an
- *  issued asset rather than anyone's native coin.
+ *  publishes that ticker, with no change here), plus the official SATORI on
+ *  Base, recognised by its contract. SATORIEVR has no market and no price.
  *
  *  It takes the ROW, not just a name, because `isNative` is the only
  *  trustworthy answer to "is this the chain's coin". An issued asset or an
@@ -258,7 +258,7 @@ function priceForAsset(
 
 /** The full quote (every currency the source published) for one displayed row,
  *  under exactly the same rule as priceForAsset: the chain's own coin and
- *  SATORIEVR, never a name collision. */
+ *  the official SATORI on Base, never a name collision. */
 function quoteForAsset(
   asset: Pick<LiveAssetBalance, 'name' | 'isNative'>,
   quoteFor: (ticker: string) => PriceQuote | undefined,
@@ -266,6 +266,17 @@ function quoteForAsset(
 ): PriceQuote | undefined {
   const ticker = pricedTickerFor(asset.name, asset.isNative, officialSatori);
   return ticker === null ? undefined : quoteFor(ticker);
+}
+
+/** The 24h move for one displayed row, under the same rule as priceForAsset:
+ *  an unpriced row shows no move, even when the feed carries a key of its name. */
+function changeForAsset(
+  asset: Pick<LiveAssetBalance, 'name' | 'isNative'>,
+  changes: Partial<Record<string, number>>,
+  officialSatori: boolean,
+): number | undefined {
+  const ticker = pricedTickerFor(asset.name, asset.isNative, officialSatori);
+  return ticker === null ? undefined : changes[ticker];
 }
 
 /** Compact activity timestamp with the exact time, e.g. "12 Jul, 14:30:05". */
@@ -1776,7 +1787,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const tightList = canHoldAssets && shortViewport && visibleAssets.length >= TIGHT_LIST_ROWS;
 
   // Total portfolio USD = sum of (amount × price) over the priced displayed
-  // assets (the chain's own coin, plus SATORIEVR on Evrmore). `hasPrice` gates
+  // assets (the chain's own coin, plus the official SATORI on Base). `hasPrice` gates
   // whether we show it at all — with no prices loaded yet we render nothing
   // rather than a bogus $0.00.
   // In the display currency (Settings, Appearance); sumFiat drops to USD, and
@@ -2936,7 +2947,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                       key={asset.name}
                       asset={asset}
                       fiatPrice={quoteInCurrency(quoteForAsset(asset, fiatCtx.quoteFor, officialSatori), fiatCtx.currency, fiatCtx.fx)}
-                      change24h={priceChanges24h[pricedTickerFor(asset.name, asset.isNative, officialSatori) ?? asset.name]}
+                      change24h={changeForAsset(asset, priceChanges24h, officialSatori)}
                       onSelect={onSelectAsset}
                       nativeTicker={nativeTicker}
                       compact={tightList}

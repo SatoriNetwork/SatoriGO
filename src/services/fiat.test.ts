@@ -22,7 +22,7 @@ const TABLE: Record<string, PriceQuote> = {
   BTC: { usd: 80000, eur: 68800, pln: 296000, change24h: 1.5, source: 'coingecko' },
   EVR: { usd: 0.01, eur: 0.0086, pln: 0.037, source: 'coingecko' },
   WJK: { usd: 0.5, eur: 0.43, pln: 1.85, source: 'custom' },
-  SATORIEVR: { usd: 0.2, change24h: 3, source: 'satorinet' },
+  SATORI: { usd: 0.2, change24h: 3, source: 'safetrade' },
 };
 
 describe('the currency list', () => {
@@ -69,13 +69,13 @@ describe('deriveFxRates', () => {
   });
 
   it('falls back to any multi-currency row when no CoinGecko row has one', () => {
-    const fx = deriveFxRates({ WJK: TABLE.WJK, SATORIEVR: TABLE.SATORIEVR });
+    const fx = deriveFxRates({ WJK: TABLE.WJK, SATORI: TABLE.SATORI });
     expect(fx.EUR).toBeCloseTo(0.86, 6);
     expect(fx.PLN).toBeCloseTo(3.7, 6);
   });
 
   it('is empty when nothing carries a second currency (the dev path)', () => {
-    expect(deriveFxRates({ SATORIEVR: TABLE.SATORIEVR, RVN: { usd: 0.02 } })).toEqual({});
+    expect(deriveFxRates({ SATORI: TABLE.SATORI, RVN: { usd: 0.02 } })).toEqual({});
     expect(deriveFxRates({})).toEqual({});
   });
 });
@@ -90,17 +90,17 @@ describe('quoteInCurrency', () => {
   });
 
   it('converts a USD-only quote with the cross rate', () => {
-    const eur = quoteInCurrency(TABLE.SATORIEVR, 'EUR', fx);
+    const eur = quoteInCurrency(TABLE.SATORI, 'EUR', fx);
     expect(eur?.currency).toBe('EUR');
     expect(eur?.value).toBeCloseTo(0.172, 9);
-    const pln = quoteInCurrency(TABLE.SATORIEVR, 'PLN', fx);
+    const pln = quoteInCurrency(TABLE.SATORI, 'PLN', fx);
     expect(pln?.currency).toBe('PLN');
     expect(pln?.value).toBeCloseTo(0.74, 9);
   });
 
   it('stays in USD, and says so, when no rate is known', () => {
-    expect(quoteInCurrency(TABLE.SATORIEVR, 'EUR', {})).toEqual({ value: 0.2, currency: 'USD' });
-    expect(quoteInCurrency(TABLE.SATORIEVR, 'PLN', { EUR: 0.9 })).toEqual({ value: 0.2, currency: 'USD' });
+    expect(quoteInCurrency(TABLE.SATORI, 'EUR', {})).toEqual({ value: 0.2, currency: 'USD' });
+    expect(quoteInCurrency(TABLE.SATORI, 'PLN', { EUR: 0.9 })).toEqual({ value: 0.2, currency: 'USD' });
   });
 
   it('is undefined for a missing or empty quote', () => {
@@ -124,7 +124,7 @@ describe('sumFiat', () => {
     const total = sumFiat(
       [
         { amount: 100, quote: TABLE.EVR },
-        { amount: 10, quote: TABLE.SATORIEVR },
+        { amount: 10, quote: TABLE.SATORI },
         { amount: 5, quote: undefined },
       ],
       'EUR',
@@ -138,7 +138,7 @@ describe('sumFiat', () => {
     const total = sumFiat(
       [
         { amount: 100, quote: TABLE.EVR },
-        { amount: 10, quote: TABLE.SATORIEVR },
+        { amount: 10, quote: TABLE.SATORI },
       ],
       'EUR',
       {},

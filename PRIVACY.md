@@ -124,11 +124,8 @@ used the same way.
 
 ### 3. Satori Network (`satorinet.io`, `network.satorinet.io`)
 
-- **The SATORIEVR price.** When the gateway's price table does not include
-  SATORIEVR, the wallet asks `satorinet.io` for it directly. The request says
-  nothing about you.
 - **The Network tab.** Opening it fetches the public Satori network statistics
-  (predictions, holders, distribution). Nothing about you is sent, and nothing is
+  (predictions, price, holders, distribution). Nothing about you is sent, and nothing is
   fetched unless you open that tab.
 - **Your Satori rewards (`network.satorinet.io`), whenever you open Base.** To show
   whether you have rewards to claim, the wallet asks this server for your reward
@@ -183,7 +180,7 @@ You can revoke any site at any time in **Settings > Connected sites**.
 | `alarms` | To run the optional check for incoming funds. While it is on, the wallet contacts the blockchain bridge about once a minute even with the window closed. It is off-switchable. |
 | `notifications` | To show a desktop notification when funds arrive (on by default, off-switchable). |
 | Access to `network.satorigo.app` | The gateway described above: prices, notices, the blockchain bridge, and everything the wallet reads and broadcasts on the other networks. |
-| Access to `satorinet.io` and `network.satorinet.io` | The SATORIEVR price, the Satori network statistics on the Network tab, your Satori rewards and pool staking on Base, and the rewards history. These sites do not send the headers a web page would need to read them, so an extension host permission is the only way. |
+| Access to `satorinet.io` and `network.satorinet.io` | The Satori network statistics on the Network tab, your Satori rewards and pool staking on Base, and the rewards history. These sites do not send the headers a web page would need to read them, so an extension host permission is the only way. |
 | Access to all websites (content script) | Required so the wallet can offer the `window.evrmore` and `window.ethereum` providers to any page that wants to connect, the same mechanism every browser wallet uses. The injected script only relays connection requests; **it does not read page content, and it does not run any code on your behalf.** It also stamps each request with the site's true origin, so a malicious page cannot pretend to be another site. |
 
 ## Children

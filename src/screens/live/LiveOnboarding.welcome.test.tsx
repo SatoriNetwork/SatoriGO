@@ -73,10 +73,10 @@ describe('first-run welcome step', () => {
     expect(labels).toEqual([
       'Create new wallet',
       'Import recovery phrase',
-      'Import private key (Satori)',
+      'Import private key',
     ]);
     // The private-key action is the one the smoke reaches by testid.
-    expect(screen.getByTestId('live-choose-pk')).toHaveTextContent('Import private key (Satori)');
+    expect(screen.getByTestId('live-choose-pk')).toHaveTextContent('Import private key');
   });
 
   it('leads with the product name and the brand line, naming no chain', () => {

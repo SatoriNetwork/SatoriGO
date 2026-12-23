@@ -41,7 +41,7 @@ describe('loadPrices', () => {
     fetchPricesMock.mockResolvedValue(
       result({
         EVR: { usd: 0.0142, eur: 0.0131, pln: 0.056, change24h: 1.2, source: 'coingecko' },
-        SATORIEVR: { usd: 0.23, change24h: 5.56, source: 'safetrade' },
+        SATORI: { usd: 0.23, change24h: 5.56, source: 'safetrade' },
         RVN: { usd: 0.003884, change24h: -2.9 },
         LTC: { usd: 92.5 },
         BTC: { usd: 62752 },
@@ -55,7 +55,7 @@ describe('loadPrices', () => {
     const s = useLiveStore.getState();
     expect(s.prices).toEqual({
       EVR: 0.0142,
-      SATORIEVR: 0.23,
+      SATORI: 0.23,
       RVN: 0.003884,
       LTC: 92.5,
       BTC: 62752,
@@ -64,7 +64,7 @@ describe('loadPrices', () => {
       BNB: 585.2,
       EPIX: 0.0042,
     });
-    expect(s.priceChanges24h).toEqual({ EVR: 1.2, SATORIEVR: 5.56, RVN: -2.9, ETH: 2.05 });
+    expect(s.priceChanges24h).toEqual({ EVR: 1.2, SATORI: 5.56, RVN: -2.9, ETH: 2.05 });
     // The whole quote survives, not just the USD number the UI reads today.
     expect(s.priceTable.EVR).toEqual({ usd: 0.0142, eur: 0.0131, pln: 0.056, change24h: 1.2, source: 'coingecko' });
   });
@@ -116,7 +116,7 @@ describe('loadPrices', () => {
   });
 
   it('asks for exactly ONE fetch, and tells it which optional ticker the active chain needs', async () => {
-    fetchPricesMock.mockResolvedValue(result({ SATORIEVR: { usd: 0.23 } }));
+    fetchPricesMock.mockResolvedValue(result({ SATORI: { usd: 0.23 } }));
     await useLiveStore.getState().loadPrices();
     expect(fetchPricesMock).toHaveBeenCalledTimes(1);
     // The default chain is Evrmore, so none of the CoinEx-only markets are

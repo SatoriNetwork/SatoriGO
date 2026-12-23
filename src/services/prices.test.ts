@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchDirectPrices,
   fetchGatewayPrices,
-  SATORINET_PRICE_URL,
   fetchPrices,
   parseCoinexTicker,
   parseGatewayPrices,
@@ -19,14 +18,6 @@ function ok(body: unknown) {
 }
 
 // Verified live shapes.
-// satorinet.io/api/satori-price (PRIMARY) — change_percent is a DECORATED STRING
-// ("+5.56%"), verified live 2026-08-19, not the bare number the name suggests.
-const SATORINET_BODY = { price: 0.23, source: 'safetrade', change_percent: '+5.56%' };
-// Catch-all body the stubs answer to any OTHER request with (the old SafeTrade
-// ticker shape). No code path reads it any more: the dev path's SafeTrade
-// fallback went with the `safe.trade` host permission (2026-08-21).
-const SAT_BODY = { at: '1700000000', ticker: { last: '0.23' } };
-
 // CoinEx v2 shape (verified live 2026-07-21; open/period added 2026-08-19 —
 // the API carries no percent field, so the 24h move is derived from open/last).
 const RVN_BODY = {
@@ -35,13 +26,16 @@ const RVN_BODY = {
 };
 
 const isCoinex = (url: unknown) => String(url).includes('coinex');
-const isSatorinet = (url: unknown) => String(url).includes('satori-price');
+const isSatorinet = (url: unknown) => String(url).includes('satorinet');
 const isRvnTicker = (url: unknown) => isCoinex(url) && String(url).includes('RVNUSDT');
 // Any request that looks like an EVR market on any host. EVR HAS NO SOURCE on
 // the DIRECT path: CoinEx delisted it (the API answers "market EVRMOREUSDT not
 // found"), so the wallet must not poll for it there. (The gateway path does
 // quote EVR, via CoinGecko server-side.)
-const looksLikeEvrTicker = (url: unknown) => /EVR/i.test(String(url)) && !isSatorinet(url);
+const looksLikeEvrTicker = (url: unknown) => /EVR/i.test(String(url));
+/** Any host but CoinEx answers like a dead endpoint: the direct path reads no
+ *  other source. */
+const notFound = () => ({ ok: false, json: async () => ({}) }) as unknown as Response;
 
 beforeEach(() => {
   __resetPricesCacheForTests();
@@ -64,7 +58,7 @@ const GATEWAY_BODY = {
   prices: {
     EVR: { usd: 0.0142, eur: 0.0131, pln: 0.056, change24h: 1.2 },
     RVN: { usd: 0.003884, eur: 0.0036, pln: 0.0154, change24h: -2.9 },
-    SATORIEVR: { usd: 0.23, eur: 0.21, pln: 0.9, change24h: 5.56 },
+    SATORI: { usd: 0.23, eur: 0.21, pln: 0.9, change24h: 5.56, source: 'safetrade' },
     LTC: { usd: 92.5, eur: 85.1, pln: 362.4, change24h: 0.4 },
     BTC: { usd: 62752, eur: 57800, pln: 246000, change24h: null },
     DOGE: { usd: 0.069897, eur: 0.064, pln: 0.274, change24h: -1.1 },
@@ -74,7 +68,7 @@ const GATEWAY_BODY = {
   },
   sources: {
     coingecko: { ok: true, at: 1_755_000_000_000, error: null },
-    satori: { ok: true, at: 1_755_000_000_000, source: 'safetrade', error: null },
+    safetrade: { ok: true, at: 1_755_000_000_000, error: null },
   },
 };
 
@@ -98,7 +92,7 @@ describe('gateway prices (the release shape: one host, every build)', () => {
     const p = await fetchGatewayPrices(GATEWAY);
     expect(p.EVR).toBeCloseTo(0.0142, 10);
     expect(p.RVN).toBeCloseTo(0.003884, 10);
-    expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
+    expect(p.SATORI).toBeCloseTo(0.23, 10);
     expect(p.LTC).toBeCloseTo(92.5, 10);
     expect(p.BTC).toBeCloseTo(62752, 10);
     expect(p.DOGE).toBeCloseTo(0.069897, 10);
@@ -106,7 +100,7 @@ describe('gateway prices (the release shape: one host, every build)', () => {
     expect(p.ETH).toBeCloseTo(3120.5, 10);
     expect(p.BNB).toBeCloseTo(585.2, 10);
     expect(p.EPIX).toBeCloseTo(0.0042, 10);
-    expect(p.changes24h.SATORIEVR).toBeCloseTo(5.56, 10);
+    expect(p.changes24h.SATORI).toBeCloseTo(5.56, 10);
     expect(p.changes24h.RVN).toBeCloseTo(-2.9, 10);
     expect(p.changes24h.ETH).toBeCloseTo(2.05, 10);
     expect(p.fetchedAt).toBeGreaterThan(0);
@@ -148,7 +142,7 @@ describe('gateway prices (the release shape: one host, every build)', () => {
     const p = parseGatewayPrices({ prices: { EVR: { usd: 0.0142 } } }, 1);
     expect(p.EVR).toBeCloseTo(0.0142, 10);
     expect(p.RVN).toBeUndefined();
-    expect(p.SATORIEVR).toBeUndefined();
+    expect(p.SATORI).toBeUndefined();
     expect(p.quotes.RVN).toBeUndefined();
   });
 
@@ -195,52 +189,45 @@ describe('gateway prices (the release shape: one host, every build)', () => {
       expect(p.quotes).toEqual({});
       expect(p.changes24h).toEqual({});
       expect(p.EVR).toBeUndefined();
-      expect(p.SATORIEVR).toBeUndefined();
+      expect(p.SATORI).toBeUndefined();
       vi.unstubAllGlobals();
     }
   });
 
-  it('SATORIEVR fallback: when the gateway answer carries no SATORIEVR, reads satorinet.io directly for that ONE ticker', async () => {
-    // The gateway fetches from a datacenter egress that SafeTrade's and
-    // satorinet.io's Cloudflare edges answer with 403 (2026-08-21); the wallet on
-    // the user's IP gets through. satorinet.io is a host every manifest keeps.
-    const { SATORIEVR: _omitted, ...withoutSatori } = GATEWAY_BODY.prices;
+  it('an answer without SATORI leaves SATORI unpriced and sends no request to satorinet.io', async () => {
+    const { SATORI: _omitted, ...withoutSatori } = GATEWAY_BODY.prices;
     void _omitted;
-    const spy = vi.fn(async (url: unknown) =>
-      isSatorinet(url) ? ok(SATORINET_BODY) : ok({ ...GATEWAY_BODY, prices: withoutSatori }),
-    );
+    const spy = vi.fn(async () => ok({ ...GATEWAY_BODY, prices: withoutSatori }));
     vi.stubGlobal('fetch', spy);
     const p = await fetchGatewayPrices(GATEWAY);
-    expect(spy).toHaveBeenCalledTimes(2);
-    expect(String((spy.mock.calls[1] as unknown[])[0])).toBe(SATORINET_PRICE_URL);
-    expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
-    expect(p.changes24h.SATORIEVR).toBeCloseTo(5.56, 6);
-    expect(p.quotes.SATORIEVR?.source).toBe('satorinet');
-    // Nothing else was touched by the fallback.
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls.some((c) => isSatorinet((c as unknown[])[0]))).toBe(false);
+    expect(p.SATORI).toBeUndefined();
     expect(p.EVR).toBeCloseTo(0.0142, 10);
-    expect(p.BTC).toBe(62752);
   });
 
-  it('SATORIEVR fallback: runs when the gateway itself is unreachable, and is the ONLY thing that does', async () => {
-    const spy = vi.fn(async (url: unknown) => {
-      if (isSatorinet(url)) return ok(SATORINET_BODY);
+  it('an unreachable gateway gives an empty result after that one request, with no other host tried', async () => {
+    const spy = vi.fn(async () => {
       throw new Error('gateway unreachable');
     });
     vi.stubGlobal('fetch', spy);
     const p = await fetchGatewayPrices(GATEWAY);
-    expect(spy).toHaveBeenCalledTimes(2);
-    expect(Object.keys(p.quotes)).toEqual(['SATORIEVR']);
-    expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
-    expect(p.EVR).toBeUndefined();
-    expect(spy.mock.calls.map((c) => String((c as unknown[])[0]))).not.toContainEqual(expect.stringMatching(/coinex|safe\.trade|safetrade\.com/));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(String((spy.mock.calls[0] as unknown[])[0])).toBe(`${GATEWAY}/prices`);
+    expect(p.quotes).toEqual({});
   });
 
-  it('SATORIEVR fallback: NOT taken when the gateway already carries SATORIEVR (one request, as the release shape promises)', async () => {
-    const spy = vi.fn(async () => ok(GATEWAY_BODY));
+  it('an older gateway answer that still carries SATORIEVR is kept as published and does not stand in for SATORI', async () => {
+    // The parser stays generic; whether a row is priced by that key is decided
+    // by pricedTickerFor, which never reads SATORIEVR (see assetNotes.test.ts).
+    const { SATORI: _omitted, ...rest } = GATEWAY_BODY.prices;
+    void _omitted;
+    const spy = vi.fn(async () => ok({ ...GATEWAY_BODY, prices: { ...rest, SATORIEVR: { usd: 0.2 } } }));
     vi.stubGlobal('fetch', spy);
     const p = await fetchGatewayPrices(GATEWAY);
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(p.quotes.SATORIEVR?.source).toBeUndefined();
+    expect(p.SATORI).toBeUndefined();
+    expect(p.quotes.SATORIEVR?.usd).toBe(0.2);
   });
 
   it('this test run builds the DEV shape, so fetchPrices() takes the direct path', () => {
@@ -256,13 +243,13 @@ describe('gateway prices (the release shape: one host, every build)', () => {
 // ---------------------------------------------------------------------------
 
 describe('fetchPrices (direct sources: no gateway configured)', () => {
-  it('parses SATORIEVR from the satorinet.io primary', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: unknown) => (isSatorinet(url) ? ok(SATORINET_BODY) : ok(SAT_BODY))),
-    );
+  it('requests nothing by default: no SATORI source and no satorinet.io request', async () => {
+    const spy = vi.fn(async () => notFound());
+    vi.stubGlobal('fetch', spy);
     const p = await fetchPrices();
-    expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
+    expect(spy).not.toHaveBeenCalled();
+    expect(p.SATORI).toBeUndefined();
+    expect(p.quotes).toEqual({});
     expect(p.fetchedAt).toBeGreaterThan(0);
   });
 
@@ -270,43 +257,32 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
   // minute forever. If a future EVR source is added, this test is the place to
   // say so deliberately rather than let a URL creep back in.
   it('never requests an EVR ticker, and never reports an EVR price', async () => {
-    const spy = vi.fn(async (url: unknown) => (isSatorinet(url) ? ok(SATORINET_BODY) : ok(SAT_BODY)));
+    const spy = vi.fn(async (url: unknown) => (isRvnTicker(url) ? ok(RVN_BODY) : notFound()));
     vi.stubGlobal('fetch', spy);
     const p = await fetchPrices({ includeRvn: true });
     expect(p.EVR).toBeUndefined();
+    expect(spy.mock.calls.some(([u]) => isSatorinet(u))).toBe(false);
     expect(spy.mock.calls.some(([u]) => looksLikeEvrTicker(u))).toBe(false);
   });
 
-  it('omits SATORIEVR when satorinet.io fails (no SafeTrade fallback since the safe.trade host permission went, 2026-08-21); never throws', async () => {
+  it('ignores a failed or malformed response; never throws', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
         throw new Error('blocked');
       }),
     );
-    const p = await fetchPrices();
-    expect(p.SATORIEVR).toBeUndefined();
-    expect(p.EVR).toBeUndefined();
-  });
-
-  it('ignores a non-OK / malformed response', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: unknown) =>
-        isSatorinet(url) ? ok({ price: 'not-a-number' }) : ok({ ticker: { last: 'not-a-number' } }),
-      ),
-    );
-    const p = await fetchPrices();
-    expect(p.SATORIEVR).toBeUndefined();
+    expect((await fetchPrices({ includeRvn: true })).RVN).toBeUndefined();
+    __resetPricesCacheForTests();
+    vi.stubGlobal('fetch', vi.fn(async () => ok({ code: 0, data: [{ last: 'not-a-number' }] })));
+    expect((await fetchPrices({ includeRvn: true })).RVN).toBeUndefined();
   });
 
   it('caches a successful result and does not refetch within the window', async () => {
-    const spy = vi.fn(async (url: unknown) => (isSatorinet(url) ? ok(SATORINET_BODY) : ok(SAT_BODY)));
+    const spy = vi.fn(async (url: unknown) => (isRvnTicker(url) ? ok(RVN_BODY) : notFound()));
     vi.stubGlobal('fetch', spy);
-    await fetchPrices();
-    await fetchPrices();
-    // First call hits satorinet only (primary succeeds, so no SafeTrade fallback
-    // and no EVR ticker); the second is served from cache -> exactly 1 fetch.
+    await fetchPrices({ includeRvn: true });
+    await fetchPrices({ includeRvn: true });
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
@@ -322,33 +298,12 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
 
   // --- 24h change ------------------------------------------------------------
   describe('24h change', () => {
-    it("parses the aggregator's decorated change_percent for SATORIEVR", async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async (url: unknown) => (isSatorinet(url) ? ok(SATORINET_BODY) : ok(SAT_BODY))),
-      );
-      const p = await fetchPrices();
-      expect(p.changes24h.SATORIEVR).toBeCloseTo(5.56, 10);
-    });
-
-    it('reports NO change when the aggregator omits it (never a 0 standing in for unknown)', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async (url: unknown) => (isSatorinet(url) ? ok({ price: 0.23 }) : ok(SAT_BODY))),
-      );
-      const p = await fetchPrices();
-      expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
-      expect(p.changes24h.SATORIEVR).toBeUndefined();
-    });
-
-
     it('derives the RVN change from the CoinEx open/last pair', async () => {
       vi.stubGlobal(
         'fetch',
         vi.fn(async (url: unknown) => {
           if (isRvnTicker(url)) return ok(RVN_BODY);
-          if (isSatorinet(url)) return ok(SATORINET_BODY);
-          return ok(SAT_BODY);
+          return notFound();
         }),
       );
       const p = await fetchPrices({ includeRvn: true });
@@ -392,7 +347,7 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
     const marketOf = (url: unknown) => /market=([A-Z]+)USDT/.exec(String(url))?.[1];
 
     it('fetches NONE of them by default (a user who never touches them requests no ticker)', async () => {
-      const spy = vi.fn(async (url: unknown) => (isSatorinet(url) ? ok(SATORINET_BODY) : ok(SAT_BODY)));
+      const spy = vi.fn(async (_url: unknown) => notFound());
       vi.stubGlobal('fetch', spy);
       const p = await fetchPrices();
       expect(p.RVN).toBeUndefined();
@@ -406,8 +361,7 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
       const spy = vi.fn(async (url: unknown) => {
         const m = marketOf(url);
         if (m) return ok(coinexBody(`${m}USDT`, '1.5'));
-        if (isSatorinet(url)) return ok(SATORINET_BODY);
-        return ok(SAT_BODY);
+        return notFound();
       });
       vi.stubGlobal('fetch', spy);
       const p = await fetchPrices({ includeLtc: true });
@@ -417,18 +371,18 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
       expect(markets).toEqual(['LTC']);
     });
 
-    it('omits a ticker whose fetch fails or errors; never throws, SATORIEVR unaffected', async () => {
+    it('omits a ticker whose fetch fails or errors; never throws, the other tickers unaffected', async () => {
       vi.stubGlobal(
         'fetch',
         vi.fn(async (url: unknown) => {
           if (isRvnTicker(url)) throw new Error('rvn ticker blocked');
-          if (isSatorinet(url)) return ok(SATORINET_BODY);
-          return ok(SAT_BODY);
+          const m = marketOf(url);
+          return m ? ok(coinexBody(`${m}USDT`, '92.5')) : notFound();
         }),
       );
-      const p = await fetchPrices({ includeRvn: true });
+      const p = await fetchPrices({ includeRvn: true, includeLtc: true });
       expect(p.RVN).toBeUndefined();
-      expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
+      expect(p.LTC).toBeCloseTo(92.5, 10);
 
       __resetPricesCacheForTests();
       vi.unstubAllGlobals();
@@ -436,8 +390,7 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
         'fetch',
         vi.fn(async (url: unknown) => {
           if (isRvnTicker(url)) return ok({ code: 3008, data: [], message: 'market not found' });
-          if (isSatorinet(url)) return ok(SATORINET_BODY);
-          return ok(SAT_BODY);
+          return notFound();
         }),
       );
       expect((await fetchPrices({ includeRvn: true })).RVN).toBeUndefined();
@@ -447,8 +400,7 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
       const spy = vi.fn(async (url: unknown) => {
         const m = marketOf(url);
         if (m) return ok(coinexBody(`${m}USDT`, m === 'BTC' ? '62752' : '92.5'));
-        if (isSatorinet(url)) return ok(SATORINET_BODY);
-        return ok(SAT_BODY);
+        return notFound();
       });
       vi.stubGlobal('fetch', spy);
       const first = await fetchPrices({ includeLtc: true });
@@ -463,12 +415,9 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
   });
 
   it('fetchDirectPrices is what fetchPrices delegates to in a build with no gateway', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: unknown) => (isSatorinet(url) ? ok(SATORINET_BODY) : ok(SAT_BODY))),
-    );
-    const p = await fetchDirectPrices();
-    expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
-    expect(p.quotes.SATORIEVR).toEqual({ usd: 0.23, change24h: 5.56 });
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => (isRvnTicker(url) ? ok(RVN_BODY) : notFound())));
+    const p = await fetchDirectPrices({ includeRvn: true });
+    expect(p.RVN).toBeCloseTo(0.003884, 10);
+    expect(Object.keys(p.quotes)).toEqual(['RVN']);
   });
 });

@@ -479,13 +479,13 @@ try {
   const predictions = await statNumber('predictions');
   const neurons = await statNumber('neurons');
   const holders = await statNumber('wallet-holders');
-  const price = await statNumber('satorievr-token');
+  const price = await statNumber('satori-token');
   const stakeCost = await statNumber('stake-a-neuron');
 
   check(predictions > 0, `predictions fetched live -> ${predictions}`);
   check(neurons > 0, `connected neurons fetched live -> ${neurons}`);
   check(holders > 0, `wallet holders fetched live -> ${holders}`);
-  check(price > 0, `SATORIEVR price fetched live -> $${price}`);
+  check(price > 0, `SATORI price fetched live -> $${price}`);
   // satorinet.io derives the stake cost as 250 x price. Cross-check ours against the
   // price we just read, and require both to be real numbers so this cannot pass on
   // two empty tiles.
@@ -581,15 +581,21 @@ try {
     'remove-asset: an ordinary asset still removes cleanly (from its detail screen)',
   );
 
-  // With SATORIEVR now in the list, its USD price should load: through the
-  // gateway in a gateway build (SafeTrade/satorinet behind it), directly from
-  // satorinet.io otherwise. Tolerant: poll ~12s.
-  let satUsd = false;
+  // SATORIEVR, the old token, has no market: its row must never carry a fiat
+  // value, whatever the price feed holds. The native coin's price is the proof
+  // that prices did load, so the absence below is not just a slow feed.
+  let evrUsd = false;
   for (let i = 0; i < 24; i++) {
-    if ((await byId('live-asset-usd-SATORIEVR').count()) === 1) { satUsd = true; break; }
+    if ((await byId('live-asset-usd-EVR').count()) === 1) { evrUsd = true; break; }
     await page.waitForTimeout(500);
   }
-  check(satUsd, `SATORIEVR USD price loaded (${gateway ? `${gateway}/prices` : 'satorinet.io/SafeTrade'} reachable from the extension)`);
+  check(evrUsd, `EVR fiat price loaded (${gateway ? `${gateway}/prices` : 'no gateway in this build'} reachable from the extension)`);
+  check(
+    (await page.locator('[data-testid="live-balance-SATORIEVR"]').count()) === 1 &&
+      (await byId('live-asset-usd-SATORIEVR').count()) === 0 &&
+      (await byId('live-asset-change-SATORIEVR').count()) === 0,
+    'SATORIEVR row shows no fiat value and no 24h move',
+  );
 
   // Add-asset validation: a bogus name must be rejected with an inline error.
   await byId('live-add-asset').click({ timeout: 10_000 });
@@ -1472,7 +1478,7 @@ try {
   check(filledTo === RECIPIENT, `address book: picking a contact fills the recipient (${filledTo})`);
   await backToHome();
 
-  // Import private key: add a Satori single-address wallet from a known WIF.
+  // Import private key: add a single-address wallet from a known WIF.
   await byId('live-wallet-switcher').click({ timeout: 10_000 });
   await byId('live-add-wallet').click({ timeout: 10_000 });
   await byId('live-onboarding').waitFor({ timeout: 10_000 });

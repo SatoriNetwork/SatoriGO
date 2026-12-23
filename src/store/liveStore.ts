@@ -2770,7 +2770,7 @@ function emptyAddressScan(): AddressScanState {
   return { scanning: false, scanned: 0, result: null, error: null };
 }
 
-// PRICES: every ticker (EVR, SATORIEVR, RVN, LTC, BTC, DOGE, the EVM natives,
+// PRICES: every ticker (EVR, SATORI, RVN, LTC, BTC, DOGE, the EVM natives,
 // and whatever else the gateway is configured to publish) comes from ONE call
 // in services/prices.ts. The LTC/BTC/DOGE CoinEx fetchers that used to live
 // here went with it: a store build now talks to the Satori GO gateway like

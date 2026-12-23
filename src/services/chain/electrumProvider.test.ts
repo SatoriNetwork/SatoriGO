@@ -198,7 +198,7 @@ describe('ElectrumWalletDataProvider', () => {
 
   // Test 2 — getAssets returns correct shapes with injected prices
   describe('getAssets', () => {
-    it('returns EVR (native) and SATORI (evr-asset) with injected prices', async () => {
+    it('returns EVR (native) and SATORI (evr-asset); only EVR takes an injected price', async () => {
       const client = makeFakeClient(() => { throw new Error('not called'); });
       const provider = new ElectrumWalletDataProvider(client, {
         prices: {
@@ -224,8 +224,9 @@ describe('ElectrumWalletDataProvider', () => {
       expect(satori?.kind).toBe('evr-asset');
       expect(satori?.decimals).toBe(8);
       expect(satori?.symbol).toBe('SATORI');
-      expect(satori?.priceUsd).toBe(0.92);
-      expect(satori?.change24hPct).toBe(-1.27);
+      // A SATORI quote is the token on Base; the Evrmore asset has no market.
+      expect(satori?.priceUsd).toBe(0);
+      expect(satori?.change24hPct).toBe(0);
     });
 
     it('defaults prices to 0 when not injected', async () => {
