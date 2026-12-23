@@ -1351,13 +1351,17 @@ describe('the one review', () => {
 
   it('an act that answered what stopped it is run again by the next press', async () => {
     state().setRequirePasswordToSend(false);
-    const went = vi.fn<() => Promise<string | null>>(async () => null).mockResolvedValueOnce('The network said no.');
+    const second = unanswered<string | null>();
+    const went = vi.fn<() => Promise<string | null>>().mockResolvedValueOnce('The network said no.').mockReturnValueOnce(second.answer);
     render(<Review warning={null} rows={[]} agree="" notice="" action="Pay" onBack={() => {}} act={went} />);
     await act(async () => tap('live-channel-send'));
     expect(await screen.findByTestId('live-channel-send-error')).toHaveTextContent('The network said no.');
     await waitFor(() => expect(screen.getByTestId('live-channel-send')).not.toBeDisabled());
     await act(async () => tap('live-channel-send'));
     expect(went).toHaveBeenCalledTimes(2);
+    // While that try is out, the words of the last one are gone: they would be read as this one's.
+    expect(screen.queryByTestId('live-channel-send-error')).toBeNull();
+    await act(async () => second.sent(null));
   });
 
   it('MONEY: an act that throws leaves the wallet disarmed, and what it threw is not swallowed', async () => {
