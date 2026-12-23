@@ -282,6 +282,7 @@ describe('reads what the node reads, and nothing it refuses', () => {
 
   it.each([
     // "e" where the marker may start, and "evr" only after it: the node does not look further.
+    ['another byte where the asset opcode is', `c113${EVRT}${NAME}${AMOUNT}75`],
     ['the marker after a byte that is its first letter', `c01465${EVRT}${NAME}${AMOUNT}75`],
     ['the marker two bytes later', `c0141313${EVRT}${NAME}${AMOUNT}75`],
     ['an amount of nothing', `c013${EVRT}${NAME}000000000000000075`],
@@ -298,6 +299,7 @@ describe('reads what the node reads, and nothing it refuses', () => {
     ['more of an asset, cut short', `c01465767272${NAME}${AMOUNT}ff`],
     ['more of an asset, all there can be', `c01565767272${NAME}000052acdfb2241dff0175`],
     ['an owner token with no name', 'c0056576726f0075'],
+    ['an owner token whose name is cut short', 'c00d6576726f085341544f524921'],
     ['a kind there is not', `c01365767278${NAME}${AMOUNT}75`],
   ])('refuses %s', (_what, asset) => {
     expect(decodeAssetScript(ADDRESS + asset)).toBeNull();
