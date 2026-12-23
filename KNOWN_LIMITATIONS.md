@@ -669,6 +669,16 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - On Ravencoin a channel holds RVN only. An asset sent to a channel's address
       there is lost.
 
+52. **Safe's service takes only so many requests from one internet address
+    (shared wallets on EVM networks).**
+    - It takes 5,000 in 30 days. While notifications are on, the Android app asks
+      it about a shared wallet as often as every 3 hours, which is 240 in 30
+      days, and the shared wallet screens ask as well.
+    - Phones on one mobile carrier can share an address. About 20 shared wallets
+      with notifications on, one counted for each phone that watches it, can use
+      the 5,000 up between them. The screens then say that Safe's service is taking
+      no more requests from this internet connection for now.
+
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
 QR-code scanning, 24 h price change, an in-wallet asset explorer,

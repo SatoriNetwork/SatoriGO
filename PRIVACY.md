@@ -110,7 +110,7 @@ on the internet, your IP address and the time you asked.
 | Featured staking pools | When the Satori staking screen opens or is refreshed | Nothing about you. It is the same list for every user and carries no address. |
 | Pictures inside a notice | When a notice with a picture is shown | Which notice was displayed. See the correction below. |
 | Blockchain bridge for Evrmore, Ravencoin, Bitcoin, Litecoin, Dogecoin, Bitcoin Gold S, Wojak, Neoxa, Bitcoin BLAKE2b, X Coin and Block Zero | Whenever balances or history are read, when you broadcast a transaction, and, on Evrmore, while you type a name for an asset you want to create and when you open one under "Yours to change" in Create an asset. Also once a minute in the background if you leave "notify me about incoming funds" on | Identifiers derived from your wallet addresses, the asset names you hold, a name you type for a new asset (it is asked whether the name is free, before anything is created), transaction ids, and the signed transactions you confirmed. |
-| EVM networks (Base, BNB Chain, Ethereum, Epix, Avalanche, Robinhood Chain), if you have an account on one | Balance and history refreshes, and while you fill in a send form | Your address; the recipient address you type, because the wallet checks whether it is a contract before you send; and the signed transaction. |
+| EVM networks (Base, BNB Chain, Ethereum, Epix, Avalanche, Robinhood Chain), if you have an account on one | Balance and history refreshes, and while you fill in a send form | Your address; the recipient address you type, because the wallet checks whether it is a contract before you send; and the signed transaction. On Base, from a wallet made from a recovery phrase, also addresses made from its Evrmore keys (below the table). |
 | Token swaps on EVM networks | While you fill in a swap, and when you confirm it | The two tokens, the amount and your address, and the signed transaction. |
 | Monero, if you have a Monero wallet | While the wallet window is open and scanning, and when you send | The block height your scan starts from, the blocks being downloaded, the set of outputs a payment is built from (yours mixed with other people's), and the signed transaction. **Not your address and not your view key**: the wallet downloads the blocks and looks for your payments on your device. |
 | Zcash, if you have a Zcash wallet | Balance and history refreshes, and when you send | Your wallet's transparent addresses, asked about together, so the gateway can see that they belong to one wallet; transaction ids; and the signed transaction. |
@@ -119,6 +119,15 @@ on the internet, your IP address and the time you asked.
 | Staking information on Epix | Only on the staking screen | Your Epix account address. |
 | The token list behind "search for a token" | Once a day per network, when you use the search | Which network's list it wants. **What you type never leaves your device**: the search runs locally over the downloaded list. |
 | Token pictures | Once per token the wallet shows | The token's contract address. Not yours. |
+
+The key of an Evrmore address has an address on Base too. On a Base account made
+from a recovery phrase, the gateway is also sent those Base addresses: one for
+every Evrmore receive and change address the app keeps for the same words, and
+always the one for the Evrmore key that goes with the account. It is asked how
+much SATORI each can claim or already holds, each time your rewards are read:
+when you open Base, about every five minutes while Home stays open, and when you
+open Rewards. So the gateway can see that they belong together, and with your
+Base address.
 
 After an update from the old version (Android), Home also asks Evrmore and
 Ravencoin, through the blockchain bridge, whether the moved wallets' first receive
@@ -322,8 +331,10 @@ The Satori tab shows the Satori website, `https://app.satorinet.io`, itself, in 
 web view of its own inside the app. It is a website we run, apart from the
 wallet's code, so what it does can change when we update the site. Nothing of it
 is loaded until you open the tab. Once loaded it stays while the app runs, and may
-go on working while you are on another tab. A link to anywhere else opens in your
-browser.
+go on working while you are on another tab, with the app behind another or with
+the screen off, until Android stops the app. Going back or to the home screen
+does not end it. Swiping Satori away from your recent apps, or a force stop in
+Android's settings, does. A link to anywhere else opens in your browser.
 
 **What the site connects to.** It is loaded from `app.satorinet.io`. Until you
 connect it to your wallet, or set up a wallet inside the site, it registers
@@ -338,6 +349,9 @@ nothing and opens no relay. From then on it is your Satori neuron, and talks to:
   can read and copy it.
 - **Other neurons**, over direct links (WebRTC) that pass streams along. The other
   end of such a link sees your IP address.
+- **Address-finding (STUN) servers**, listed by the Satori Service, today one of
+  ours and Google's (`stun.l.google.com`). A direct link asks them what address
+  the internet sees your phone at. That question carries nothing of your wallet.
 - **Base**, through a public server (`mainnet.base.org` or
   `base-rpc.publicnode.com`), to read balances and the Satori contract, and once
   you stake, to send the alias's daily calls, which are public like any
@@ -415,7 +429,11 @@ wallet made from a recovery phrase that it can open without asking you anything:
 A wallet with its own password gets this only while you have it open. The phrase
 stays on the phone: the public addresses are made from it first, and the servers
 are then asked only which of those addresses have ever been used, one wallet
-after another. Where a server does not answer, it is asked again later. With the
+after another. Finding the last one used means asking about unused ones too: the
+first 20 change addresses even where none was ever used, and, on a network where
+wallets made from a phrase also had an older kind of address, the first 20
+receive addresses of that kind. Where a server does not answer, it is asked again
+later. With the
 switch off, or with notifications blocked, no wallet is opened and no server is
 asked for this.
 
