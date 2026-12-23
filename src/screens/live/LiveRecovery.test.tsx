@@ -67,7 +67,9 @@ vi.mock('../../services/prices', () => ({
 
 import { RecoverySettings, AppRecoverPanel, backupFileAccept } from './LiveRecovery';
 import { useLiveStore } from '../../store/liveStore';
-import type { BackupPreview } from '../../services/chain/liveWallet';
+import type { BackupPreview, WalletSummary } from '../../services/chain/liveWallet';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
+import { privateKeyToDerived } from '../../services/chain/keys';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import * as saveFile from '../../services/saveFile';
 
@@ -85,12 +87,28 @@ const realActions = {
   cancelRestore: state().cancelRestore,
 };
 
+/** An entry of the wallet list, as the preview names it: the file's, or this device's. */
+function entry(id: string, over: Partial<WalletSummary> = {}): WalletSummary {
+  return {
+    id,
+    name: id,
+    network: 'mainnet',
+    createdAt: 1,
+    active: false,
+    kind: 'seed',
+    address: '',
+    passwordless: true,
+    family: 'utxo',
+    ...over,
+  };
+}
+
 function preview(over: Partial<BackupPreview> = {}): BackupPreview {
   return {
     createdAt: '2026-08-26T10:00:00.000Z',
-    wallets: [{ id: 'w-1', name: 'My savings', network: 'mainnet', address: 'E1' }],
+    wallets: [entry('w-1', { name: 'My savings' })],
     losing: [],
-    gaining: 1,
+    gaining: [entry('w-1', { name: 'My savings' })],
     canMerge: false,
     deviceEmpty: true,
     hasAppPassword: false,
@@ -322,10 +340,7 @@ describe('recovery settings: restoring', () => {
     await openPreview(
       preview({
         deviceEmpty: false,
-        losing: [
-          { id: 'w-9', name: 'Only here', network: 'mainnet' },
-          { id: 'w-8', name: 'Also only here', network: 'mainnet' },
-        ],
+        losing: [entry('w-9', { name: 'Only here' }), entry('w-8', { name: 'Also only here' })],
       }),
     );
     const warning = screen.getByTestId('live-rec-restore-losing').textContent ?? '';
@@ -341,7 +356,8 @@ describe('recovery settings: restoring', () => {
   });
 
   it('offers merge only when the service says the two sides share a record', async () => {
-    await openPreview(preview({ canMerge: false, gaining: 2, deviceEmpty: false }));
+    const two = [entry('w-2', { name: 'Two' }), entry('w-3', { name: 'Three' })];
+    await openPreview(preview({ canMerge: false, gaining: two, deviceEmpty: false }));
     expect(screen.queryByTestId('live-rec-restore-merge')).toBeNull();
     // And explains the refusal rather than leaving one button unexplained.
     expect(screen.getByTestId('live-rec-restore-preview').textContent).toMatch(
@@ -349,21 +365,87 @@ describe('recovery settings: restoring', () => {
     );
     cleanup();
 
-    await openPreview(preview({ canMerge: true, gaining: 2, deviceEmpty: false }));
+    await openPreview(preview({ canMerge: true, gaining: two, deviceEmpty: false }));
     expect(screen.getByTestId('live-rec-restore-merge').textContent).toMatch(/Add 2 missing/);
   });
 
   it('offers no merge where there is no wallet yet: adding there would land nowhere', async () => {
     // Two files with no app password count as sharing a record, so the service allows the merge.
-    await openPreview(preview({ canMerge: true, gaining: 1, deviceEmpty: true, losing: [] }));
+    await openPreview(preview({ canMerge: true, deviceEmpty: true, losing: [] }));
     expect(screen.queryByTestId('live-rec-restore-merge')).toBeNull();
     expect(screen.getByTestId('live-rec-restore-replace').textContent).toMatch(/^Restore$/);
   });
 
   it('applies the mode that was clicked', async () => {
-    await openPreview(preview({ canMerge: true, gaining: 1, deviceEmpty: false }));
+    await openPreview(preview({ canMerge: true, deviceEmpty: false }));
     fireEvent.click(screen.getByTestId('live-rec-restore-merge'));
     await waitFor(() => expect(state().applyRestore).toHaveBeenCalledWith('merge'));
+  });
+
+  // A WALLET IS COUNTED AS THE PERSON COUNTS IT, as on the app password screen (walletsBySecret.ts):
+  // the move from Magic gives each phrase and key a second entry, on Ravencoin.
+  // A phrase of BIP39's own test vectors, and a key made up for tests: each one's address on Evrmore
+  // and on Ravencoin.
+  const PHRASE = ['EWEUJKE86ckaDtogr2HMirk9hDdjGvWeqP', 'RNMktFGuGVGEJba2WMGxpF6PgqbCT7Ajp6'];
+  const OTHER = ['EMc6LdHEHRtTLRZgPQEJoEtUonJbX2D9Ew', 'RDjNvZL1TJQ7R8L23jDutdEioQG4eTC38V'];
+  const key = Uint8Array.from({ length: 32 }, (_, i) => 0x51 + 3 * i);
+  const KEY = [EVRMORE_MAINNET, RAVENCOIN_MAINNET].map((chain) => privateKeyToDerived(key, chain, true).address);
+  const withCopy = (id: string, name: string, [evrmore, ravencoin]: string[], over: Partial<WalletSummary> = {}) => [
+    entry(id, { name, address: evrmore, ...over }),
+    entry(`${id}-rvn`, { name: `${name} (Ravencoin)`, network: 'ravencoin-mainnet', address: ravencoin, ...over }),
+  ];
+  const rows = () => screen.getAllByTestId('live-rec-restore-wallet').map((r) => [...r.childNodes].map((n) => n.textContent));
+  const said = () => screen.getByTestId('live-rec-restore-preview').textContent ?? '';
+
+  it('a phrase and a single key, each with its Ravencoin entry, are two wallets, a row each with both networks', async () => {
+    await openPreview(preview({ wallets: [...withCopy('w-1', 'Wallet 1', PHRASE), ...withCopy('w-3', 'Key', KEY, { kind: 'pk' })] }));
+    expect(said()).toContain('This backup holds 2 wallets:');
+    expect(rows()).toEqual([
+      ['Wallet 1', 'Evrmore, Ravencoin'],
+      ['Key', 'Evrmore, Ravencoin'],
+    ]);
+  });
+
+  it('keeps every name the person gave: an entry renamed since, and a second account of the same phrase', async () => {
+    const [evrmore, ravencoin] = withCopy('w-1', 'Wallet 1', PHRASE);
+    await openPreview(preview({ wallets: [evrmore, { ...ravencoin, name: 'Spending' }] }));
+    expect(said()).toContain('This backup holds 1 wallet:');
+    expect(rows()).toEqual([['Wallet 1, Spending', 'Evrmore, Ravencoin']]);
+    cleanup();
+
+    const account = (id: string, name: string, address: string) =>
+      entry(id, { name, address, network: 'evm', family: 'evm', seedGroup: '0x3e27BD2d6aA596E118b2fBb12A381513Ac044841' });
+    await openPreview(
+      preview({
+        wallets: [
+          account('w-1', 'Savings', '0x3e27BD2d6aA596E118b2fBb12A381513Ac044841'),
+          account('w-2', 'Account 2', '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'),
+        ],
+      }),
+    );
+    expect(rows()).toEqual([['Savings, Account 2', 'EVM']]);
+  });
+
+  it('counts what it would add by wallet too', async () => {
+    const both = withCopy('w-1', 'Wallet 1', PHRASE);
+    await openPreview(preview({ canMerge: true, deviceEmpty: false, wallets: both, gaining: both }));
+    expect(screen.getByTestId('live-rec-restore-merge').textContent).toBe('Add 1 missing');
+  });
+
+  it('names what a replace removes by wallet, and an entry that goes alone by its own name', async () => {
+    const warning = () => screen.getByTestId('live-rec-restore-losing').textContent ?? '';
+    await openPreview(preview({ deviceEmpty: false, losing: withCopy('w-3', 'Wallet 2', OTHER) }));
+    expect(warning()).toContain('Replacing removes this wallet from this device: Wallet 2. ');
+    expect(warning()).toContain('if you cannot re-import it ');
+    cleanup();
+
+    await openPreview(preview({ deviceEmpty: false, losing: [...withCopy('w-1', 'Wallet 1', PHRASE), ...withCopy('w-3', 'Wallet 2', OTHER)] }));
+    expect(warning()).toContain('Replacing removes these wallets from this device: Wallet 1, Wallet 2. ');
+    cleanup();
+
+    // Only the Ravencoin entry goes: Wallet 1 itself stays, so it is not the one named.
+    await openPreview(preview({ deviceEmpty: false, losing: [withCopy('w-1', 'Wallet 1', PHRASE)[1]] }));
+    expect(warning()).toContain('this device: Wallet 1 (Ravencoin). ');
   });
 
   // WHERE THERE IS NO WALLET (the first screen). Nothing can be lost and there
@@ -634,9 +716,9 @@ describe('recovery settings: restore preview names the chains', () => {
         ok: true as const,
         preview: preview({
           wallets: [
-            { id: 'w-1', name: 'My savings', network: 'mainnet', address: 'E1' },
-            { id: 'w-2', name: 'My XMR', network: 'xmr:mainnet', address: '4x' },
-            { id: 'w-3', name: 'Accounts', network: 'evm', address: '0x1' },
+            entry('w-1', { name: 'My savings', address: 'E1' }),
+            entry('w-2', { name: 'My XMR', network: 'xmr:mainnet', family: 'monero', address: '4x' }),
+            entry('w-3', { name: 'Accounts', network: 'evm', family: 'evm', address: '0x1' }),
           ],
         }),
       })),

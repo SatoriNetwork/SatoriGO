@@ -796,12 +796,12 @@ export interface BackupPreview {
   /** When the file was written (ISO 8601, from the envelope). */
   createdAt: string;
   /** The wallets inside it. */
-  wallets: Array<{ id: string; name: string; network: string; address: string }>;
+  wallets: WalletSummary[];
   /** Wallets on THIS device that the file does not have. A replace destroys
    *  exactly these, which is why they are named on the confirmation. */
-  losing: Array<{ id: string; name: string; network: string }>;
+  losing: WalletSummary[];
   /** Wallets in the file that this device does not have. */
-  gaining: number;
+  gaining: WalletSummary[];
   /**
    * True when the file's app-key record is the one on this device, so every v2
    * wallet inside it opens under the master key already here and merging is
@@ -2595,17 +2595,10 @@ export class LiveWalletService implements WalletEngine {
     const records = recordsOf(opened.records);
     const preview: BackupPreview = {
       createdAt: opened.createdAt,
-      wallets: restored.wallets.map((w) => ({
-        id: w.id,
-        name: w.name,
-        network: w.network,
-        address: w.address ?? '',
-      })),
+      wallets: restored.wallets.map((w) => this.summaryOf(w, null)),
       // What a REPLACE destroys, named so the confirmation can name it.
-      losing: current.wallets
-        .filter((w) => !inFile.has(w.id))
-        .map((w) => ({ id: w.id, name: w.name, network: w.network })),
-      gaining: restored.wallets.filter((w) => !here.has(w.id)).length,
+      losing: current.wallets.filter((w) => !inFile.has(w.id)).map((w) => this.summaryOf(w, null)),
+      gaining: restored.wallets.filter((w) => !here.has(w.id)).map((w) => this.summaryOf(w, null)),
       canMerge: sameAppKeyLineage(current.appKey, restored.appKey),
       deviceEmpty: current.wallets.length === 0,
       hasAppPassword: !!restored.appKey,

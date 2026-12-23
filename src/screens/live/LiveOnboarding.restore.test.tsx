@@ -94,9 +94,11 @@ describe('first screen: restore from a backup file', () => {
   it('has one way back with a file open, and it leaves nothing held', async () => {
     const preview = {
       createdAt: '2026-08-26T10:00:00.000Z',
-      wallets: [{ id: 'a', name: 'Savings', network: 'mainnet', address: 'EXaddr' }],
+      wallets: [
+        { id: 'a', name: 'Savings', network: 'mainnet', createdAt: 1, active: false, kind: 'seed' as const, address: 'EXaddr', passwordless: false, family: 'utxo' as const },
+      ],
       losing: [],
-      gaining: 1,
+      gaining: [],
       canMerge: false,
       deviceEmpty: true,
       hasAppPassword: false,

@@ -539,7 +539,12 @@ describe('backup file: exporting and restoring', () => {
     const read = await other.readBackupFile(exported.text, FILE_PW);
     if (!read.ok) throw new Error('expected the file to open');
     expect(read.preview.losing.map((w) => w.name)).toEqual(['Only here']);
-    expect(read.preview.gaining).toBe(1);
+    expect(read.preview.gaining.map((w) => w.name)).toEqual(['In the file']);
+    // Each is said with what it is and where its key sits, so the screen can tell which entries are
+    // one wallet's (walletsBySecret.ts).
+    expect(read.preview.wallets[0]).toMatchObject({ kind: 'seed', family: 'utxo' });
+    expect(read.preview.losing[0]).toMatchObject({ kind: 'seed', family: 'utxo' });
+    expect(JSON.stringify(read.preview)).not.toMatch(/vault|ciphertext|abandon/);
     expect(read.preview.deviceEmpty).toBe(false);
     // Neither side has an app record here, so every wallet on both sides opens
     // with its own password and merging cannot strand any of them: it IS

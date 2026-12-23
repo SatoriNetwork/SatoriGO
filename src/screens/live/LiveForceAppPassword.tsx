@@ -41,14 +41,13 @@ import { PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
-import { belongsToSeedGroup, sameSeed, useLiveStore } from '../../store/liveStore';
-import type { WalletSummary } from '../../services/chain/liveWallet';
-import { sameSecretByAddress } from '../../services/chain/siblings';
+import { useLiveStore } from '../../store/liveStore';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
 import { appName, inApp, isNativeShell } from '../../platform/shell';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
 import { backupNoun, restoredFrom } from './walletKindTag';
+import { walletsBySecret } from './walletsBySecret';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
  *  and a wallet list is small by nature. */
@@ -61,28 +60,6 @@ function count(n: number): string {
 function nameList(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
-/** The list's entries gathered into wallets AS THE PERSON COUNTS THEM. A wallet of words, and a
- *  single key, has an entry on each chain it is used on (the move from Magic makes
- *  "<name> (Ravencoin)" beside each of its wallets), and those are one wallet with one thing to write
- *  down. Which entries are of the same words is the store's to say (sameSeed). Two single keys are
- *  one only where their addresses prove it, never by a name: a key left out of the count is a key
- *  nobody wrote down. A phrase and a single key are never one, and Monero from its own 25 words is
- *  of no other entry's (belongsToSeedGroup). In the list's order, each wallet led by its first
- *  entry. */
-function bySecret(wallets: WalletSummary[]): WalletSummary[][] {
-  const gathered: WalletSummary[][] = [];
-  for (const w of wallets) {
-    const same = gathered.find(([first]) =>
-      belongsToSeedGroup(w)
-        ? belongsToSeedGroup(first) && sameSeed(wallets, first, w)
-        : sameSecretByAddress(first, w) === true,
-    );
-    if (same) same.push(w);
-    else gathered.push([w]);
-  }
-  return gathered;
 }
 
 export function LiveForceAppPassword() {
@@ -131,11 +108,11 @@ export function LiveForceAppPassword() {
     if (error && isNativeShell()) errorLine.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
-  // WHAT IS SAID IS BY WALLET, NOT BY ENTRY (bySecret): counted once, under its first entry's
+  // WHAT IS SAID IS BY WALLET, NOT BY ENTRY (walletsBySecret): counted once, under its first entry's
   // name, with one backup to show, the one of an entry that opens with nothing typed (`id`).
   // Setting the password still moves every entry. No wallet is app-protected while this screen is up,
   // so each is one this screen exists for (`unprotected`) or one it leaves alone (`ownPassword`).
-  const counted = bySecret(wallets).map((entries) => {
+  const counted = walletsBySecret(wallets).map((entries) => {
     const open = entries.filter((w) => w.passwordless);
     return { id: (open[0] ?? entries[0]).id, name: entries[0].name, kind: entries[0].kind, open };
   });

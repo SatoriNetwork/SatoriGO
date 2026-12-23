@@ -21,14 +21,15 @@ import { AlertTriangle, Download, KeyRound, Upload } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
 import { CopyButton } from '../../components/CopyButton';
-import { useLiveStore, chainDisplayName } from '../../store/liveStore';
+import { useLiveStore, chainDisplayName, headerWalletName } from '../../store/liveStore';
 import { EVM_NETWORK } from '../../services/chain/engine';
-import type { BackupPreview } from '../../services/chain/liveWallet';
+import type { BackupPreview, WalletSummary } from '../../services/chain/liveWallet';
 import type { RestoreKey } from '../../services/chain/restoreKey';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
 import { restoredFrom } from './walletKindTag';
+import { walletsBySecret } from './walletsBySecret';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
  *  someone else may hold is the one place a short password is worst. */
@@ -54,6 +55,13 @@ export function backupNetworkLabel(network: string): string {
   } catch {
     return network;
   }
+}
+
+/** What one wallet's entries are called: the first's name, and any other that is more than that name
+ *  with its network's tag (an entry renamed since, a second account), so no name is ever left out. */
+function namesOf([first, ...others]: WalletSummary[]): string {
+  const more = others.filter((w) => headerWalletName(w) !== headerWalletName(first));
+  return [first, ...more].map((w) => w.name).join(', ');
 }
 
 type Panel = 'none' | 'code' | 'backup' | 'restore';
@@ -556,19 +564,20 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
   // Step 2: the file is open. Say what is in it and what it costs BEFORE
   // offering the button that does it (§13.8).
   if (preview) {
+    // Counted and listed by wallet, not by entry: one phrase or key with its copy is one wallet.
+    const held = walletsBySecret(preview.wallets);
+    const lost = walletsBySecret(preview.losing);
     return (
       <div style={{ marginTop: 11 }} data-testid="live-rec-restore-preview">
         <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 8px', lineHeight: 1.55 }}>
-          {preview.wallets.length === 1
-            ? 'This backup holds 1 wallet:'
-            : `This backup holds ${preview.wallets.length} wallets:`}
+          {held.length === 1 ? 'This backup holds 1 wallet:' : `This backup holds ${held.length} wallets:`}
         </p>
         <div className="card" style={{ padding: '8px 10px' }}>
-          {preview.wallets.map((w) => (
-            <div key={w.id} style={{ fontSize: 12, lineHeight: 1.7 }}>
-              {w.name}
-              <span className="text-faint" style={{ marginLeft: 6, fontSize: 11 }} data-testid={`live-rec-restore-net-${w.id}`}>
-                {backupNetworkLabel(w.network)}
+          {held.map((entries) => (
+            <div key={entries[0].id} style={{ fontSize: 12, lineHeight: 1.7 }} data-testid="live-rec-restore-wallet">
+              {namesOf(entries)}
+              <span className="text-faint" style={{ marginLeft: 6, fontSize: 11 }} data-testid={`live-rec-restore-net-${entries[0].id}`}>
+                {[...new Set(entries.map((w) => backupNetworkLabel(w.network)))].join(', ')}
               </span>
             </div>
           ))}
@@ -607,9 +616,9 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
           >
             <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 2 }} />
             <span>
-              Replacing removes {preview.losing.length === 1 ? 'this wallet' : 'these wallets'} from
-              this device: <strong>{preview.losing.map((w) => w.name).join(', ')}</strong>. Save a
-              backup first if you cannot re-import {preview.losing.length === 1 ? 'it' : 'them'}{' '}
+              Replacing removes {lost.length === 1 ? 'this wallet' : 'these wallets'} from
+              this device: <strong>{lost.map(namesOf).join(', ')}</strong>. Save a
+              backup first if you cannot re-import {lost.length === 1 ? 'it' : 'them'}{' '}
               from a recovery phrase.
             </span>
           </p>
@@ -692,7 +701,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
         <div style={{ display: 'flex', gap: 9, marginTop: 11 }}>
           {/* Offered first when it is available, because it is the one that
               cannot lose anything. */}
-          {preview.canMerge && preview.gaining > 0 && !preview.deviceEmpty && (
+          {preview.canMerge && preview.gaining.length > 0 && !preview.deviceEmpty && (
             <Button
               block
               size="sm"
@@ -700,7 +709,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
               onClick={() => void apply('merge')}
               data-testid="live-rec-restore-merge"
             >
-              Add {preview.gaining} missing
+              Add {walletsBySecret(preview.gaining).length} missing
             </Button>
           )}
           <Button

@@ -327,9 +327,11 @@ describe('the recovery code', () => {
         ok: true as const,
         preview: {
           createdAt: '2026-08-26T10:00:00.000Z',
-          wallets: [{ id: 'w-1', name: 'My savings', network: 'mainnet', address: 'E1' }],
+          wallets: [
+            { id: 'w-1', name: 'My savings', network: 'mainnet', createdAt: 1, active: false, kind: 'seed' as const, address: 'E1', passwordless: false, family: 'utxo' as const },
+          ],
           losing: [],
-          gaining: 1,
+          gaining: [],
           canMerge: false,
           deviceEmpty: true,
           hasAppPassword: true,
