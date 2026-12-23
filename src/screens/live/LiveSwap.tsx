@@ -32,6 +32,7 @@ import {
 } from '../../store/evmSwap';
 import type { EvmFeeLevel } from '../../services/chain/evm/fees';
 import { LiveNav } from './LiveNav';
+import { useBackdropClose } from '../../components/useBackdropClose';
 import { typedAmountFiat, useAssetFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
 
@@ -126,6 +127,8 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
   const [confirmError, setConfirmError] = useState('');
   // Which side's token list is open, the folded details, the slippage panel.
   const [sheet, setSheet] = useState<'in' | 'out' | null>(null);
+  const listBackdrop = useBackdropClose(() => setSheet(null));
+  const permitBackdrop = useBackdropClose(() => clearSwapPlan());
   const [showDetails, setShowDetails] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [waitingApproval, setWaitingApproval] = useState(false);
@@ -903,9 +906,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
       {swap.permitAsk && quote && (
         <div
           className="overlay sheet-host"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) clearSwapPlan();
-          }}
+          {...permitBackdrop}
           onKeyDown={(e) => {
             if (e.key !== 'Escape') return;
             e.preventDefault();
@@ -933,9 +934,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
       {sheet && (
         <div
           className="overlay sheet-host"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSheet(null);
-          }}
+          {...listBackdrop}
           onKeyDown={(e) => {
             if (e.key !== 'Escape') return;
             e.preventDefault();

@@ -179,6 +179,21 @@ afterEach(() => {
   cleanup();
 });
 
+describe("LiveSwap's token list under a finger", () => {
+  it('stays open when a press on a row is released outside it, and the next tap chooses', () => {
+    setup();
+    fireEvent.click(screen.getByTestId('live-swap-token-out'));
+    const row = screen.getByTestId(`live-swap-option-${USDC_KEY}`);
+    const backdrop = screen.getByTestId('live-swap-sheet').parentElement!;
+    fireEvent.pointerDown(row);
+    fireEvent.click(backdrop);
+    expect(screen.getByTestId('live-swap-sheet')).toBeTruthy();
+    fireEvent.click(row);
+    expect(screen.queryByTestId('live-swap-sheet')).toBeNull();
+    expect(screen.getByTestId('live-swap-token-out')).toHaveTextContent('USDC');
+  });
+});
+
 describe('LiveSwap and a price that is old', () => {
   const DAY = 86_400_000;
   const prices = (ethAge: number, satAge: number) =>

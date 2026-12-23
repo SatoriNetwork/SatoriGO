@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button } from './Button';
+import { useBackdropClose } from './useBackdropClose';
 
 interface ModalProps {
   title: string;
@@ -10,13 +11,9 @@ interface ModalProps {
 }
 
 export function Modal({ title, children, onClose, actions, testId }: ModalProps) {
+  const backdrop = useBackdropClose(onClose);
   return (
-    <div
-      className="overlay"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <div className="overlay" {...backdrop}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} data-testid={testId}>
         <h3>{title}</h3>
         <div className="modal-body">{children}</div>
