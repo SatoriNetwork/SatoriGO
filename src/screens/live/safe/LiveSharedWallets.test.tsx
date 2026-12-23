@@ -304,6 +304,16 @@ describe('the list of shared wallets', () => {
     expect(name).toHaveStyle({ overflowWrap: 'anywhere' });
   });
 
+  it('breaks a name that is one long word in the question before it is taken off, inside its card', async () => {
+    const long = 'W'.repeat(40);
+    await open();
+    await addByAddress(SAFE, long);
+    tap('live-safes-remove');
+    const ask = byId('live-safes-remove-ask');
+    expect(ask).toHaveTextContent(`Take ${long} off the list?`);
+    expect(ask).toHaveStyle({ overflowWrap: 'anywhere' });
+  });
+
   it('takes one off the list only after asking, and says it only stops being shown', async () => {
     fake.owned = [SAFE];
     await open();

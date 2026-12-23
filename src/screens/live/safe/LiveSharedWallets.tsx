@@ -294,7 +294,7 @@ function RemoveAsk({ row, onDone }: { row: SafeRow; onDone(): void }) {
   const remove = useSafeList((s) => s.remove);
   const what = row.name ?? shortAccountAddress(row.address);
   return (
-    <div className="card" data-testid="live-safes-remove-ask" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+    <div className="card" data-testid="live-safes-remove-ask" style={{ fontSize: 12.5, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
       {row.added
         ? `Take ${what} off the list? It only stops being shown here: the shared wallet and what it holds are untouched. You can add it again by its address.`
         : `Stop showing ${what}? It is not on your list. It only stops being shown here: the shared wallet and what it holds are untouched. You can add it by its address.`}
