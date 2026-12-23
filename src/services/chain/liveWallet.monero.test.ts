@@ -310,6 +310,13 @@ describe('LiveWalletService: Monero', () => {
     expect(svc.getAddress(0)).toBe(VECTOR_ADDRESS);
   });
 
+  it('the default name of a wallet from 25 words is not one that is taken', async () => {
+    const [first] = await svc.listWallets();
+    await svc.renameWallet(first.id, 'Monero wallet');
+    const summary = await svc.importMoneroWallet(VECTOR_WORDS, 3_790_000, undefined, 'import-pw-1');
+    expect(summary.name).toBe('Monero wallet 2');
+  });
+
   it('importMoneroWallet stores the normalized 25 words under the given password and opens the same wallet', async () => {
     // Prefix-typed words (Monero accepts 3-letter prefixes) are stored whole.
     const typed = VECTOR_WORDS.split(' ')

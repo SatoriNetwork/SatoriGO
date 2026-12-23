@@ -57,7 +57,7 @@ import {
 import { signMessageWithKey } from './message';
 import { StoreWriteFailedError, isStoreWriteFailed } from './storeWrite';
 import { evrmoreAddressesOfWords, type SatoriEvrKeys } from './satoriEvrKeys';
-import { siblingName } from './siblings';
+import { defaultName, siblingName } from './siblings';
 import { verifyInputAmounts, parseTx } from './verifyUtxo';
 import { assetOnChain, planIssue, type AssetOnChain, type IssuePlan, type IssueRequest } from './assetIssuePlan';
 import {
@@ -1874,7 +1874,7 @@ export class LiveWalletService implements WalletEngine {
       entry = await this.updateStore(async (store) => {
       const vault: StoredVaultRecord = v1Vault ?? (await this.sealUnderSessionKey(store, secretText));
       const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
-      const walletName = name?.trim() || `Wallet ${store.wallets.length + 1}`;
+      const walletName = name?.trim() || defaultName(store.wallets, store.wallets.length + 1, (n) => `Wallet ${n}`);
       let created: WalletEntry;
       if (evm) {
         const chainKey =
@@ -2015,7 +2015,7 @@ export class LiveWalletService implements WalletEngine {
     const created = await this.updateStore(async (store) => {
       const vault: StoredVaultRecord = v1Vault ?? (await this.sealUnderSessionKey(store, derived.wif));
       const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
-      const walletName = name?.trim() || `Satori wallet ${store.wallets.length + 1}`;
+      const walletName = name?.trim() || defaultName(store.wallets, store.wallets.length + 1, (n) => `Satori wallet ${n}`);
       const entry: WalletEntry = {
         id,
         name: walletName,
@@ -2066,7 +2066,7 @@ export class LiveWalletService implements WalletEngine {
     const entry = await this.updateStore(async (store) => {
       const vault: StoredVaultRecord = v1Vault ?? (await this.sealUnderSessionKey(store, keyHex));
       const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
-      const walletName = name?.trim() || `Wallet ${store.wallets.length + 1}`;
+      const walletName = name?.trim() || defaultName(store.wallets, store.wallets.length + 1, (n) => `Wallet ${n}`);
       const created: WalletEntry = {
         id,
         name: walletName,
@@ -4176,7 +4176,7 @@ export class LiveWalletService implements WalletEngine {
         }
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
         const count = fresh.wallets.filter((w) => (w.family ?? 'utxo') === 'monero').length;
-        const walletName = name?.trim() || (count === 0 ? 'Monero wallet' : `Monero wallet ${count + 1}`);
+        const walletName = name?.trim() || defaultName(fresh.wallets, count + 1, (n) => (n === 1 ? 'Monero wallet' : `Monero wallet ${n}`));
         const entry: WalletEntry = {
           id,
           name: walletName,
@@ -4539,9 +4539,10 @@ export class LiveWalletService implements WalletEngine {
       const created = await this.updateStore((store) => {
         if (store.wallets.some((w) => (w.family ?? 'utxo') === 'neb' && w.address === address)) throw new Error('already-added');
         const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
+        const nebs = store.wallets.filter((w) => (w.family ?? 'utxo') === 'neb').length;
         const entry: WalletEntry = {
           id,
-          name: name?.trim() || `NEB wallet ${store.wallets.filter((w) => (w.family ?? 'utxo') === 'neb').length + 1}`,
+          name: name?.trim() || defaultName(store.wallets, nebs + 1, (n) => `NEB wallet ${n}`),
           network: NEB_NETWORK,
           vault,
           createdAt: Date.now(),

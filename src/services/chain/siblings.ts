@@ -1,8 +1,9 @@
 // Wallets of the same words, or of the same single key, on other chains: how one
-// is named, and how two are known to be the same by their addresses alone.
+// is named, and how two are known to be the same by their addresses alone. The
+// name a wallet gets when it is given none is here too: it heeds those names.
 
 import { bytesToHex } from '@noble/hashes/utils';
-import { derivationPath, networkFor, type ChainId } from './chainParams';
+import { CHAIN_FEE_POLICIES, derivationPath, networkFor, type ChainId } from './chainParams';
 import { walletFamily, type WalletFamily } from './engine';
 import { addressToHash160, addressToScript, decodeSegwitAddress } from './keys';
 
@@ -21,6 +22,24 @@ export function withoutChainTag(name: string, chains: readonly string[]): string
     }
   }
   return name;
+}
+
+/** Every chain a sibling is named after. */
+const SIBLING_CHAINS = [
+  ...(Object.keys(CHAIN_FEE_POLICIES) as ChainId[]).map((id) => networkFor(id).displayName),
+  'EVM',
+  'Monero',
+  'Zcash',
+  'Bittensor',
+  'NEB',
+];
+
+/** The name of a wallet the person gave none: `named(n)` for the number `n` its count gives, or for the
+ *  next one that no wallet has, alone or with a chain behind it. */
+export function defaultName(wallets: ReadonlyArray<{ name: string }>, n: number, named: (n: number) => string): string {
+  const taken = new Set(wallets.map((w) => withoutChainTag(w.name.trim(), SIBLING_CHAINS).toLowerCase()));
+  while (taken.has(named(n).toLowerCase())) n++;
+  return named(n);
 }
 
 interface Addressed {
