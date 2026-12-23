@@ -22,10 +22,8 @@ import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmCha
 import { broadcastEvmPlan, EvmSendError } from './evmSend';
 import { followEvmBroadcast, liveEvmNonces, liveService } from './liveStore';
 import { safeSigner, sameAddress } from './safePayments';
+import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, writeQueue } from './writeAndFollow';
 
-/** Between two looks for a new wallet's receipt, and how long they go on. */
-const FOLLOW_EVERY_MS = 3_000;
-const FOLLOW_FOR_MS = 5 * 60_000;
 /** Shared wallets read from the network at once. */
 const READ_AT_ONCE = 4;
 const MAX_NAME = 40;
@@ -168,8 +166,7 @@ export interface Pending {
 export const listKey = (chainKey: string) => `safeList:${chainKey}`;
 const PENDING_KEY = 'safeNew';
 
-// One write after another: each reads what the one before wrote.
-let writing: Promise<unknown> = Promise.resolve();
+const inTurn = writeQueue();
 
 export async function readRows<T>(key: string): Promise<T[]> {
   const rows = await getStorage().get<T[]>(key);
@@ -177,13 +174,11 @@ export async function readRows<T>(key: string): Promise<T[]> {
 }
 
 function changeRows<T>(key: string, change: (rows: T[]) => T[]): Promise<void> {
-  const done = writing.then(async () => {
+  return inTurn(async () => {
     const next = change(await readRows<T>(key));
     if (next.length) await getStorage().set(key, next);
     else await getStorage().remove(key);
   });
-  writing = done.catch(() => undefined);
-  return done;
 }
 
 const readList = async (chainKey: string) =>
@@ -241,8 +236,6 @@ const PROBLEMS = {
 
 /** Said of 0x and 40 letters and numbers whose capitals do not add up. */
 export const ADDRESS_TYPO = 'That address has a typo: its capital letters do not add up. Copy it again.';
-
-const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err));
 
 export const useSafeList = create<SafeListState>((set, get) => {
   /** The rows, from what is kept and what the chain said this time. */

@@ -47,6 +47,7 @@ import { fits, paymentsFor, publishPayment, type ChannelSaid } from '../services
 import { NostrError } from '../services/nostr/errors';
 import { getStorage } from '../services/storage';
 import { liveService } from './liveStore';
+import { writeQueue } from './writeAndFollow';
 
 /** The chains a channel can be on. */
 const CHAINS: readonly string[] = ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'];
@@ -134,17 +135,15 @@ export async function keptChannelLists(): Promise<{ chainId: string; firstKey: s
 
 // One write after another, each over what the one before wrote. `change` alters the rows it is given
 // and they are written when it returns; when it throws, nothing is.
-let writing: Promise<unknown> = Promise.resolve();
+const inTurn = writeQueue();
 
 function changeRows<T>(key: string, change: (rows: Row[]) => T): Promise<T> {
-  const done = writing.then(async () => {
+  return inTurn(async () => {
     const rows = await readRows(key);
     const result = change(rows);
     await getStorage().set(key, rows);
     return result;
   });
-  writing = done.catch(() => undefined);
-  return done;
 }
 
 // ---------------------------------------------------------------------------

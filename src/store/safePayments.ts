@@ -27,10 +27,7 @@ import {
   useLiveStore,
   walletEvmTokens,
 } from './liveStore';
-
-/** Between two looks for a sent payment's receipt, and how long after it was sent they go on. */
-const FOLLOW_EVERY_MS = 3_000;
-const FOLLOW_FOR_MS = 5 * 60_000;
+import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, writeQueue } from './writeAndFollow';
 
 export interface SafeRef {
   chainKey: string;
@@ -283,11 +280,10 @@ async function readKept(evm: Evm, ref: SafeRef): Promise<KeptPayment[]> {
   });
 }
 
-// One write after another: each reads what the one before wrote.
-let writing: Promise<unknown> = Promise.resolve();
+const inTurn = writeQueue();
 
 function changeKept(evm: Evm, ref: SafeRef, change: (kept: KeptPayment[]) => KeptPayment[]): Promise<KeptPayment[]> {
-  const done = writing.then(async () => {
+  return inTurn(async () => {
     const next = change(await readKept(evm, ref));
     const rows: Kept[] = next.map((p) => ({
       share: evm.writeSafeShare(ref.chainKey, ref.address, p.tx, p.signatures),
@@ -297,8 +293,6 @@ function changeKept(evm: Evm, ref: SafeRef, change: (kept: KeptPayment[]) => Kep
     else await getStorage().remove(keptKey(ref));
     return next;
   });
-  writing = done.catch(() => undefined);
-  return done;
 }
 
 /** `kept` with these signatures on the payment `hash`, added if it is not there. */
@@ -623,7 +617,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       const network = get().chain?.displayName ?? 'The network';
       return { ok: false, message: `${network} could not be reached. Check your connection and try again.` };
     }
-    return { ok: false, message: err instanceof Error && err.message ? err.message : String(err) };
+    return { ok: false, message: messageOf(err) };
   };
 
   /** Put a signed payment on Safe's list. Null when it is there, or why not. */

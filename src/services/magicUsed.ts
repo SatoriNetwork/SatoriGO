@@ -11,6 +11,7 @@ import type { WalletSummary } from './chain/liveWallet';
 import { applyStoredElectrumServers } from './chain/network';
 import { getStorage } from './storage';
 import { liveService } from '../store/liveStore';
+import { writeQueue } from '../store/writeAndFollow';
 
 const RECORD_KEY = 'magicUsed';
 /** In the order they are told of. */
@@ -29,19 +30,17 @@ async function read(): Promise<Entry[]> {
   return Array.isArray(entries) ? entries : [];
 }
 
-let writing: Promise<unknown> = Promise.resolve();
+const inTurn = writeQueue();
 
 /** One change at a time, each to the record as it is then: answers come in together, and a wallet taken
  *  off while a server was being asked stays off. Nothing is written where nothing changes. */
 function change(edit: (entries: Entry[]) => Entry[]): Promise<void> {
-  const written = writing.then(async () => {
+  return inTurn(async () => {
     const entries = await read();
     const next = edit(entries);
     if (next.length === entries.length && next.every((e, i) => e === entries[i])) return;
     await getStorage().set(RECORD_KEY, next);
   });
-  writing = written.catch(() => undefined);
-  return written;
 }
 
 /** `address` is the wallet's first. Of its `words`, Magic could leave a send's change on a wallet that

@@ -39,6 +39,7 @@ import { readP2shCoins, sumCoins, type CoinSums, type P2shCoins } from '../servi
 import { groupsFor, publishGroup, type Mine } from '../services/nostr/groupRelay';
 import { readMagicRecords, type MagicUnread } from '../services/magicRecords';
 import { liveService, useLiveStore } from './liveStore';
+import { writeQueue } from './writeAndFollow';
 
 /** How many of those somebody added me to are drawn at first, and by each more(). */
 export const GROUP_PAGE = 50;
@@ -183,8 +184,7 @@ export async function keptLists(): Promise<{ chainId: string; firstKey: string; 
   return Promise.all(lists.map(async ({ key, chainId, firstKey }) => ({ chainId, firstKey, rows: await readList(key) })));
 }
 
-// One write after another: each reads what the one before wrote.
-let writing: Promise<unknown> = Promise.resolve();
+const inTurn = writeQueue();
 
 async function readList(key: string): Promise<Kept[]> {
   const rows = await getStorage().get<Kept[]>(key);
@@ -192,12 +192,10 @@ async function readList(key: string): Promise<Kept[]> {
 }
 
 function changeRows(key: string, change: (rows: Kept[]) => Kept[]): Promise<void> {
-  const done = writing.then(async () => {
+  return inTurn(async () => {
     const next = change(await readList(key));
     if (next.length) await getStorage().set(key, next);
   });
-  writing = done.catch(() => undefined);
-  return done;
 }
 
 const hexOf = (keys: readonly Mine[]) => keys.map((key) => bytesToHex(key.publicKey));

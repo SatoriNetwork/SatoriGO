@@ -43,10 +43,8 @@ import { NostrError } from '../services/nostr/errors';
 import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
 import { useGroupList, type GroupAccess, type GroupBalance } from './groupList';
 import { liveService } from './liveStore';
+import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, writeQueue } from './writeAndFollow';
 
-/** Between two looks for a payment the network never answered, and how long after its sending they go on. */
-const FOLLOW_EVERY_MS = 3_000;
-const FOLLOW_FOR_MS = 5 * 60_000;
 /** The most payments only the relays name that are read at an open: the newest. */
 export const RELAY_PAYMENTS_READ = 50;
 
@@ -237,16 +235,13 @@ async function readKept(key: string): Promise<Kept[]> {
   });
 }
 
-// One write after another: each reads what the one before wrote.
-let writing: Promise<unknown> = Promise.resolve();
+const inTurn = writeQueue();
 
 function changeKept(key: string, change: (rows: Kept[]) => Kept[]): Promise<void> {
-  const done = writing.then(async () => {
+  return inTurn(async () => {
     const next = change(await readKept(key));
     if (next.length) await getStorage().set(key, next);
   });
-  writing = done.catch(() => undefined);
-  return done;
 }
 
 /** `rows` with this payment's record, and what else is new of it; added when it is not there. */
@@ -341,7 +336,6 @@ function forget() {
   following.clear();
 }
 
-const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err));
 const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string').map((v) => v.toLowerCase()) : []);
 
 /** `review` with no signature: what another copy's signatures are counted on. */
