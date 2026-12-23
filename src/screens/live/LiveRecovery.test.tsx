@@ -385,6 +385,12 @@ describe('recovery settings: restoring', () => {
     expect(screen.getByTestId('live-rec-restore-replace').textContent).toMatch(/^Restore$/);
   });
 
+  it('offers no Add where the file holds no wallet the phone lacks', async () => {
+    await openPreview(preview({ canMerge: true, gaining: [], deviceEmpty: false }));
+    expect(screen.queryByTestId('live-rec-restore-merge')).toBeNull();
+    expect(screen.getByTestId('live-rec-restore-replace').textContent).toBe('Replace everything');
+  });
+
   it('applies the mode that was clicked', async () => {
     await openPreview(preview({ canMerge: true, deviceEmpty: false }));
     fireEvent.click(screen.getByTestId('live-rec-restore-merge'));

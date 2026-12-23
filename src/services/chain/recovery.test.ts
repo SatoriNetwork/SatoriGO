@@ -552,6 +552,17 @@ describe('backup file: exporting and restoring', () => {
     expect(read.preview.canMerge).toBe(true);
   }, 300_000);
 
+  it('counts no wallet the phone already holds as one the file would add', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    await svc.import(VECTOR_MNEMONIC, WALLET_PW, 'mainnet', 'Held');
+    const exported = await svc.exportBackup(FILE_PW);
+
+    const read = await svc.readBackupFile(exported.text, FILE_PW);
+    if (!read.ok) throw new Error('expected the file to open');
+    expect(read.preview.wallets.map((w) => w.name)).toEqual(['Held']);
+    expect(read.preview.gaining).toEqual([]);
+  }, 300_000);
+
   it('offers merge only when the file and the device share an app record', async () => {
     const svc = new LiveWalletService(offlineClient);
     await svc.import(VECTOR_MNEMONIC, WALLET_PW, 'mainnet', 'Shared');
