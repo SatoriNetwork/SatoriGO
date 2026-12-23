@@ -79,7 +79,8 @@ describe('A notice of money received', () => {
     expect(screen).toContain(`"${name}" with them.`);
   });
 
-  it('taps through to its own wallet', () => {
-    expect(notices).toContain('Uri.fromParts(TAP_SCHEME, alert.walletId, null)');
+  it('taps through to its own wallet, and to the place in it that the notice names', () => {
+    expect(notices).toContain('Uri.fromParts(TAP_SCHEME, alert.walletId, alert.to)');
+    expect(alerts('AlertsPlugin.kt')).toContain('tappedTo = data.fragment');
   });
 });
