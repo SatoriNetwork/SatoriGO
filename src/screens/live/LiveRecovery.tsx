@@ -408,9 +408,10 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
     <div style={{ marginTop: 11 }} data-testid="live-rec-backup-form">
       {/* NOT the app password, and the reason is the whole point of the file. */}
       <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 9px', lineHeight: 1.55 }}>
+        Choose a password for the file itself.{' '}
         {opensByPhoneLock && !appPasswordSet
-          ? 'Choose a password for the file itself. Anyone who has the file and this password has your wallets.'
-          : 'Choose a password for the file itself. It is deliberately not your app password: the file exists so a forgotten app password is survivable.'}
+          ? 'Anyone who has the file and this password has your wallets.'
+          : 'It is deliberately not your app password: the file exists so a forgotten app password is survivable.'}
       </p>
       <PasswordField
         label="File password"
