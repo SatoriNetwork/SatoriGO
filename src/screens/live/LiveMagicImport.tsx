@@ -49,7 +49,8 @@ function summary(items: MagicItem[], results: Record<string, MagicResult>): stri
   const n = items.length;
   const checked = items.filter((i) => results[i.key] && results[i.key] !== 'not-moved').length;
   if (checked < n) return `${checked} of ${n} checked.`;
-  return n === 1 ? "Checked. Magic's copy stays on your phone." : `All ${n} checked. Magic's copies stay on your phone.`;
+  if (n === 1) return "Checked. Magic's copy stays on your phone.";
+  return `${n === 2 ? 'Both' : `All ${n}`} checked. Magic's copies stay on your phone.`;
 }
 
 interface LiveMagicImportProps {

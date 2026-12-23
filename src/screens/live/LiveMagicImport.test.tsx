@@ -18,7 +18,13 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage
 
 const LETTER = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const LEGAL = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
-const ADDRESSES: Record<string, string> = { [LETTER]: evrmoreAddressOfWords(LETTER), [LEGAL]: evrmoreAddressOfWords(LEGAL) };
+// A third of BIP39's own vectors, for the count of three.
+const ZOO = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
+const ADDRESSES: Record<string, string> = {
+  [LETTER]: evrmoreAddressOfWords(LETTER),
+  [LEGAL]: evrmoreAddressOfWords(LEGAL),
+  [ZOO]: evrmoreAddressOfWords(ZOO),
+};
 
 const found = (phrases: string[], extra: Partial<Extract<MagicKeysAnswer, { status: 'found' }>> = {}): MagicKeysAnswer => ({
   status: 'found',
@@ -87,6 +93,12 @@ describe('LiveMagicImport', () => {
     expect(screen.getByTestId('live-magic-import-reading')).toBeTruthy();
   });
 
+  it('says "All 3 checked" of three: only two are "Both"', async () => {
+    show(keysAnswering(found([LETTER, LEGAL, ZOO])));
+    await screen.findByText("All 3 checked. Magic's copies stay on your phone.");
+    expect(text()).not.toContain('Both checked');
+  });
+
   it('lists what Magic held, moves it once, and Continue says it is over', async () => {
     const keys = keysAnswering(found([LETTER, LEGAL]));
     const { service } = walletService();
@@ -102,7 +114,7 @@ describe('LiveMagicImport', () => {
     await screen.findByText('Checked');
     expect(screen.queryByText('Continue')).toBeNull();
     release();
-    await screen.findByText("All 2 checked. Magic's copies stay on your phone.");
+    await screen.findByText("Both checked. Magic's copies stay on your phone.");
     expect(text()).toContain('We found 2 wallets from Magic');
     for (const part of ['Wallet 1', 'Wallet 2', ADDRESSES[LETTER], ADDRESSES[LEGAL]]) expect(text()).toContain(part);
     expect(text()).not.toContain('winner');
@@ -243,7 +255,7 @@ describe('over only when everything Magic held is in', () => {
     failing.length = 0; // room on the disk again
     at = await open(keys, service);
     expect(at.seen).toBe('found');
-    expect(text()).toContain('All 2 checked.');
+    expect(text()).toContain('Both checked.');
     expect(wallets.map((w) => w.address)).toEqual([ADDRESSES[LETTER], ADDRESSES[LEGAL]]);
     await at.leave('Continue');
     expect(keys.finish).toHaveBeenCalledTimes(1);
