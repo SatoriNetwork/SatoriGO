@@ -1023,7 +1023,7 @@ describe('writeWatch: the shared wallets (multisig) of each wallet', () => {
     expect(await look()).toEqual([]);
     await signs(B, '33'.repeat(32));
     expect(await look()).toEqual([
-      { walletId: named('Savings').id, title: 'Another member signed a shared wallet payment', text: 'Open Savings to see if it needs you.' },
+      { walletId: named('Savings').id, title: 'Another member signed a shared wallet payment', text: 'Open Shared wallets in Savings to see if it needs you.' },
     ]);
   });
 });
