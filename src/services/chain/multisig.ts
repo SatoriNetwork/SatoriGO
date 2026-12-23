@@ -508,8 +508,7 @@ function withSignatures(review: Omit<Review, 'signers' | 'enough'>, signatures: 
 
 /** The key of `myKeys` a payment of `group` still waits for: a member's that has
  *  neither signed it nor said no to it. Null when there is none, or it has the
- *  signatures it needs. The one rule behind the screen's "waits for you" and the
- *  notice given while the app is closed. */
+ *  signatures it needs. The rule behind the screen's "waits for you". */
 export function waitsForKey(
   group: Pick<Group, 'threshold' | 'pubkeys'>,
   signers: readonly string[],
