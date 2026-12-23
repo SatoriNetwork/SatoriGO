@@ -209,6 +209,11 @@ first**. See the in‑app note under **Settings → About**.
   with the Satori server, and rewards are claimed on Base, with a history per day.
   In the Android app, Rewards also brings the SATORI that lies on Base for your
   Evrmore addresses to your account. The account pays the fees in ETH.
+- **Shared wallets, payment channels and assets of your own** (the Android app): on an Evrmore or
+  Ravencoin wallet, Tools on the home screen opens them. Shared wallets (Evrmore): 15 members at most,
+  and a payment can be sent once as many as were agreed have signed it. Payment channels (Evrmore; RVN
+  alone on Ravencoin). Creating an asset and changing one you own (Evrmore). Members, and the two sides
+  of a channel, reach each other by sealed notes through [message relays](PRIVACY.md#5-message-relays-only-for-shared-wallets-on-evrmore-and-for-payment-channels-in-the-android-app).
 - **Side panel** — on Chrome and Edge the wallet docks beside the page you are on and
   stays open while you browse. That is the default; the toolbar popup is one toggle
   away in Settings.
@@ -479,12 +484,16 @@ window.ethereum.on('chainChanged', (chainId) => console.log('now on', chainId));
   SIGHASH_ALL, RFC6979 low‑S, DER), `assetScript` (OP_EVR_ASSET/OP_RVN_ASSET),
   `electrumClient`/`electrumProvider` (wss, per-chain server pool), `txCache`,
   and `liveWallet` (the keystone service; each wallet carries its own chain id).
+  By script: `p2sh` (spending from a script's address), `multisig` (shared wallets),
+  `channel` (payment channels), `assetIssue` (creating and changing assets).
   All pure‑JS, CSP‑safe.
 - **`src/services/chain/evm/`** — the EVM engine, behind a build flag: JSON‑RPC,
   RLP and transaction signing, the chain registry, ERC‑20, fee models per network,
   address‑history indexers, and the cosmos/evm staking precompiles. One account
   spans every EVM network, so `engine.ts` is the seam that decides which family a
   wallet belongs to.
+- **`src/services/nostr/`**: the notes shared wallets and channels send each other, their
+  sealing (`seal`, NIP-44) and the relays that carry them (`relays`).
 - **`src/store/liveStore.ts`** — zustand state for the wallet UI.
 - **`src/screens/live/`** — the wallet UI; **`src/screens/dapp/DappApproval.tsx`** —
   the approval window.
