@@ -2,25 +2,29 @@
  * @vitest-environment jsdom
  *
  * Settings > Notifications: the browser's own everywhere but in the Android app, where it holds the
- * alerts' switch (LiveAlerts.test.tsx is the switch itself), and only while LiveAlerts.tsx's one line
- * says Settings shows it.
+ * alerts' switch (LiveAlerts.test.tsx is the switch itself), under LiveAlerts.tsx's one line that
+ * says whether Settings shows it.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-const native = vi.hoisted(() => ({ alerts: null as unknown, shown: false }));
+/** `shown` null: the line as the build ships it. */
+const native = vi.hoisted(() => ({ alerts: null as unknown, shown: null as boolean | null }));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   get nativeAlerts() {
     return native.alerts;
   },
 }));
-vi.mock('./LiveAlerts', async (original) => ({
-  ...(await original<Record<string, unknown>>()),
-  get ALERTS_IN_SETTINGS() {
-    return native.shown;
-  },
-}));
+vi.mock('./LiveAlerts', async (original) => {
+  const real = await original<typeof import('./LiveAlerts')>();
+  return {
+    ...real,
+    get ALERTS_IN_SETTINGS() {
+      return native.shown ?? real.ALERTS_IN_SETTINGS;
+    },
+  };
+});
 vi.mock('../../services/alerts/app', () => ({ writeWatch: async () => undefined }));
 vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
@@ -72,7 +76,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   native.alerts = null;
-  native.shown = false;
+  native.shown = null;
 });
 
 describe('Settings > Notifications', () => {
@@ -84,8 +88,15 @@ describe('Settings > Notifications', () => {
     expect(screen.queryByTestId('live-alerts')).toBeNull();
   });
 
+  it('is there in the Android app as the build ships', () => {
+    native.alerts = phone;
+    show('basic');
+    expect(row()).not.toBeNull();
+  });
+
   it('is not there in the Android app while the line is off', () => {
     native.alerts = phone;
+    native.shown = false;
     show('expert');
     expect(row()).toBeNull();
   });
