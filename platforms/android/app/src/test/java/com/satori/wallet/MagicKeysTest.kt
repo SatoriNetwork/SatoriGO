@@ -150,4 +150,18 @@ class MagicKeysTest {
         assertEquals("done", keys(noKeystore).read().status)
         assertTrue(BlobFiles(copyFolder).has("channels:evrmore"))
     }
+
+    @Test
+    fun askedForAgainItIsReadThoughTheMoveIsOverAndTheMarkerStays() {
+        fixture.write(secrets)
+        writeDataStore(mapOf("channels:evrmore" to "[]"))
+        keys().finish()
+        val before = MagicFixture.snapshot(magicDir)
+        val answer = keys().read(again = true)
+        assertEquals("found", answer.status)
+        assertEquals(secrets, answer.values)
+        assertEquals(before, MagicFixture.snapshot(magicDir))
+        // Still over: an ordinary read touches no Keystore.
+        assertEquals("done", keys(noKeystore).read().status)
+    }
 }

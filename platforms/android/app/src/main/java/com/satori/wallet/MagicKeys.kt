@@ -22,7 +22,8 @@ class MagicAnswer(
  * the vault's key, into a folder of their own ([copies]), where [MagicRecords] reads them; a copy
  * that exists is never replaced. The keys do not wait for that copy: one that cannot be made is tried
  * again at the next [read], and until it is made [MagicRecords] names its list as one it cannot give. The page asks for the keys in [read] and says it is finished with
- * [finish], which leaves a marker so the question is not asked again (no Keystore access after it).
+ * [finish], which leaves a marker so the question is not asked again (no Keystore access after it),
+ * until the person asks for the keys once more.
  */
 class MagicKeys(
     private val dataDir: File,
@@ -30,8 +31,9 @@ class MagicKeys(
     private val crypto: VaultCrypto,
     private val unwrap: (ByteArray) -> SecretKey,
 ) {
-    fun read(): MagicAnswer {
-        if (copies.has(DONE)) return MagicAnswer("done")
+    /** [again]: the person asked for them once more, so the marker does not end it. It stays. */
+    fun read(again: Boolean = false): MagicAnswer {
+        if (!again && copies.has(DONE)) return MagicAnswer("done")
         val copied = runCatching { copyPlainData() }.getOrDefault(false)
         val keys = MagicSecrets(File(dataDir, "shared_prefs"), unwrap).read()
         return MagicAnswer(keys.status, keys.values, keys.unreadable, copied)

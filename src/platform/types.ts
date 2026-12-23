@@ -91,7 +91,8 @@ export type MagicKeysAnswer =
   | { status: 'found'; values: Record<string, string>; unreadable: string[]; copied?: boolean };
 
 export interface NativeMagicKeys {
-  read(): Promise<MagicKeysAnswer>;
+  /** `again`: the person asked for them once more, so they are read though the move is over. */
+  read(again?: boolean): Promise<MagicKeysAnswer>;
   /** The moving is over: do not offer it again. */
   finish(): Promise<void>;
 }

@@ -27,11 +27,11 @@ class MagicKeysPlugin : Plugin() {
         )
     }
 
-    /** `{status: none | done | found | lost | failed, values?, unreadable?, copied?}`. */
+    /** `{again?}` in; `{status: none | done | found | lost | failed, values?, unreadable?, copied?}` out. */
     @PluginMethod
     fun read(call: PluginCall) {
         val answer = try {
-            keys.read()
+            keys.read(call.getBoolean("again", false) == true)
         } catch (e: Exception) {
             return call.resolve(JSObject().put("status", "failed"))
         }
