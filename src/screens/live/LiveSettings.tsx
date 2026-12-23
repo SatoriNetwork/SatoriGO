@@ -864,7 +864,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 its siblings share the chain, so the chain does not tell them
                 apart and the address does. The seed is named once, by the
                 group heading, so its accounts do not repeat the kind. */}
-            <span className="row-desc" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="desc-whole">
               {w.id === activeWalletId && <span style={{ color: 'var(--success)', fontWeight: 600 }}>{'active · '}</span>}
               <span className={nested && w.address ? 'mono' : undefined}>
                 {nested && w.address ? shortAccountAddress(w.address) : chainDisplayName(w.network)}
@@ -1681,7 +1681,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           <div className="list-row">
             <span className="row-main">
               <span className="row-title">Require password to send</span>
-              <span className="row-desc">
+              <span className="desc-whole">
                 {sendPasswordExempt && requirePasswordToSend
                   ? `On for your other wallets. ${activeWallet?.name ?? 'This wallet'} is set to send with nothing typed, so it asks only for the confirmation tick.`
                   : 'Ask for your password and a confirmation tick before every send.'}
@@ -1719,7 +1719,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             <div className="list-row" data-testid="live-biometric-row">
               <span className="row-main">
                 <span className="row-title">Unlock with {biometryLabel(biometry)}</span>
-                <span className="row-desc">
+                <span className="desc-whole">
                   {biometricOn
                     ? `On. The lock screen opens the wallet with ${biometryLabel(biometry)}.`
                     : `Open the wallet with ${biometryLabel(biometry)} instead of typing your password. The password stays on this phone, readable only after ${biometryLabel(biometry)}.`}
@@ -1781,9 +1781,9 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 "...its curre…" is exactly what a user must not be asked to
                 decide from. */}
             <p
-              className="text-dim"
+              className="desc-whole"
               data-testid="live-app-password-state"
-              style={{ fontSize: 11.5, margin: '3px 0 0', lineHeight: 1.55 }}
+              style={{ marginTop: 3, lineHeight: 1.55 }}
             >
               {appPasswordSet
                 ? 'Set. It opens every wallet that has moved over.'

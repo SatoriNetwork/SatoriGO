@@ -1123,6 +1123,8 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   max-width: 100%;
 }
 .list-row .row-end { text-align: right; flex-shrink: 0; }
+/* A sentence a person has to read whole, so not a `.row-desc`: its size and colour, with no clamp. */
+.desc-whole { display: block; margin: 1px 0 0; font-size: 11.5px; color: var(--text-dim); overflow-wrap: anywhere; }
 
 .row-icon {
   width: 34px;

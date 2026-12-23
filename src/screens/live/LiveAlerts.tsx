@@ -125,7 +125,7 @@ export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
       <div className="list-row" style={{ padding: 'var(--row-pad) 0', border: 0 }}>
         <span className="row-main">
           <span className="row-title" style={{ whiteSpace: 'normal' }}>{SWITCH}</span>
-          <span className="row-desc">{WHAT_IS_TOLD}</span>
+          <span className="desc-whole">{WHAT_IS_TOLD}</span>
         </span>
         <Toggle checked={on} onChange={onSwitch} label={SWITCH} disabled={busy} />
       </div>

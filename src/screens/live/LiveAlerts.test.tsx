@@ -181,7 +181,9 @@ describe('The alerts switch', () => {
   it('says under it what it tells of', async () => {
     await show();
     const row = screen.getByText(SWITCH).closest<HTMLElement>('.list-row')!;
-    expect(row.querySelector('.row-desc')!.textContent).toBe(WHAT_IS_TOLD);
+    // Whole: `.row-desc` would cut it at two lines, and its last sentence went with that.
+    expect(row.querySelector('.desc-whole')!.textContent).toBe(WHAT_IS_TOLD);
+    expect(row.querySelector('.row-desc')).toBeNull();
   });
 
   it('stands in line with the words under it: its row has no room at its sides and no frame', async () => {
