@@ -22,8 +22,9 @@ import { classifyPrivateKeyOrigin, wifVersionByte } from '../../services/chain/k
 import { isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
 import { NEB_TARGET } from '../../store/nebChain';
+import { RestorePanel } from './LiveRecovery';
 
-type Step = 'choose' | 'create-form' | 'mnemonic' | 'import-form' | 'pk-form' | 'xmr-import-form';
+type Step = 'choose' | 'create-form' | 'mnemonic' | 'import-form' | 'pk-form' | 'xmr-import-form' | 'restore-form';
 
 // "Import Monero wallet" (25 words plus a restore height) is lazy and only
 // behind the flag: the screen imports VALUES from src/services/chain/monero/,
@@ -1358,6 +1359,7 @@ export function LiveOnboarding() {
   // (LiveImportMonero asks when no app password is set).
   const moneroChain = useLiveStore((s) => s.monero?.chain ?? null);
   const openAddedMoneroWallet = useLiveStore((s) => s.openAddedMoneroWallet);
+  const cancelRestore = useLiveStore((s) => s.cancelRestore);
   const [step, setStep] = useState<Step>('choose');
 
   // If wallet was just created and mnemonic is pending, show it.
@@ -1445,6 +1447,21 @@ export function LiveOnboarding() {
                 </Button>
               )}
 
+              {/* The quiet way in: a new phone and the backup file saved from the
+                  old one. An app that has wallets restores from Settings. */}
+              {!addingWallet && (
+                <Button
+                  block
+                  variant="ghost"
+                  onClick={() => setStep('restore-form')}
+                  data-testid="live-choose-restore"
+                  className="wow-in"
+                  style={{ animationDelay: '510ms' }}
+                >
+                  Restore from a backup file
+                </Button>
+              )}
+
               {addingWallet && (
                 <Button
                   block
@@ -1466,6 +1483,31 @@ export function LiveOnboarding() {
         {step === 'create-form' && <CreateForm onBack={() => setStep('choose')} />}
         {step === 'import-form' && <ImportForm onBack={() => setStep('choose')} />}
         {step === 'pk-form' && <PkImportForm onBack={() => setStep('choose')} />}
+        {step === 'restore-form' && (
+          // The panel Settings and the lock screen restore with, under a heading.
+          <div data-testid="live-restore-file">
+            <h3 style={{ marginBottom: 4 }}>Restore from a backup file</h3>
+            <p className="text-dim" style={{ fontSize: 12, marginBottom: 5 }}>
+              Choose the backup file you saved from Satori GO. You will need the password you gave
+              that file.
+            </p>
+            <RestorePanel onDone={() => setStep('choose')} />
+            <Button
+              type="button"
+              variant="secondary"
+              block
+              style={{ marginTop: 9 }}
+              onClick={() => {
+                // A file opened and then left is not kept.
+                cancelRestore();
+                setStep('choose');
+              }}
+              data-testid="live-restore-file-back"
+            >
+              Back
+            </Button>
+          </div>
+        )}
         {step === 'xmr-import-form' && LiveImportMonero && (
           <Suspense fallback={<span className="spinner lg" style={{ color: 'var(--accent)' }} />}>
             <LiveImportMonero

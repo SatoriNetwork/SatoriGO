@@ -64,7 +64,7 @@ afterEach(() => {
 });
 
 describe('first-run welcome step', () => {
-  it('offers the three actions, in order, with their labels and testids', () => {
+  it('offers the three actions, in order, with their labels and testids, and after them the way back in from a backup file', () => {
     render(<LiveOnboarding />);
     const labels = screen
       .getAllByRole('button')
@@ -74,6 +74,7 @@ describe('first-run welcome step', () => {
       'Create new wallet',
       'Import recovery phrase',
       'Import private key (Satori)',
+      'Restore from a backup file',
     ]);
     // The private-key action is the one the smoke reaches by testid.
     expect(screen.getByTestId('live-choose-pk')).toHaveTextContent('Import private key (Satori)');
@@ -140,8 +141,8 @@ describe('first-run welcome step', () => {
     fireEvent.animationEnd(root.querySelector('.welcome-mark')!);
     expect(root.querySelector('.welcome-mark')?.className).not.toContain('welcome-mark-arrive');
     const risers = Array.from(root.querySelectorAll<HTMLElement>('.wow-in'));
-    // Title, sub-line and the three buttons.
-    expect(risers).toHaveLength(5);
+    // Title, sub-line, the three buttons and the quiet restore after them.
+    expect(risers).toHaveLength(6);
     const delays = risers.map((el) => parseInt(el.style.animationDelay, 10));
     // Strictly increasing, so the block arrives as one movement.
     expect(delays).toEqual([...delays].sort((a, b) => a - b));
