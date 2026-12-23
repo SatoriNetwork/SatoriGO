@@ -30,7 +30,14 @@ export interface PhoneAnswer {
   body: string;
 }
 
-export type PhoneHttp = (request: PhoneRequest) => Promise<PhoneAnswer>;
+/** One request by the phone. With a signal, the phone's own request ends when it aborts, wherever it has got to. */
+export type PhoneHttp = (request: PhoneRequest, signal?: AbortSignal) => Promise<PhoneAnswer>;
+
+/** The shell's plugin (PhoneHttpPlugin.kt): each request under a name the page gives it, by which it is ended. */
+export interface PhonePlugin {
+  request(options: PhoneRequest & { id: string }): Promise<PhoneAnswer>;
+  cancel(options: { id: string }): Promise<void>;
+}
 
 /** The phone gives up on a silent gateway after this, whatever the page's own deadline is. */
 const NATIVE_TIMEOUT_MS = 30_000;
@@ -63,8 +70,24 @@ function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
 }
 
-/** Rejects as `fetch` does when the page's own deadline (an AbortSignal) passes first. The phone's
- *  request is not cancelled, only no longer waited for; its own timeout ends it. */
+/** The phone's HTTP for this page. A request whose signal aborts is ended on the phone too, so
+ *  megabytes nobody waits for are neither fetched nor kept; its promise then rejects as the phone says. */
+export function phoneHttp(plugin: PhonePlugin): PhoneHttp {
+  let last = 0;
+  return (request, signal) => {
+    if (signal?.aborted) return Promise.reject(abortReason(signal));
+    const id = String(++last);
+    const work = plugin.request({ ...request, id });
+    if (!signal) return work;
+    // A phone that cannot end it changes nothing: the request runs to its own end.
+    const end = () => void plugin.cancel({ id }).catch(() => undefined);
+    signal.addEventListener('abort', end, { once: true });
+    return work.finally(() => signal.removeEventListener('abort', end));
+  };
+}
+
+/** Rejects as `fetch` does when the page's own deadline (an AbortSignal) passes first, without
+ *  waiting for the phone to say that its request has ended. */
 function until<T>(work: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
   if (!signal) return work;
   return new Promise<T>((resolve, reject) => {
@@ -92,7 +115,8 @@ export function gatewayFetch(gatewayUrl: string, webFetch: typeof fetch, http: P
     // As fetch: a POST or PUT with nothing in it still sends a body, of no length; any other sends none.
     const body = bytes.length > 0 || request.method === 'POST' || request.method === 'PUT' ? toBase64(bytes) : undefined;
     if (signal?.aborted) throw abortReason(signal);
-    const res = await until(http({ url, method: request.method, headers, body, timeoutMs: NATIVE_TIMEOUT_MS }), signal);
+    const asked: PhoneRequest = { url, method: request.method, headers, body, timeoutMs: NATIVE_TIMEOUT_MS };
+    const res = await until(signal ? http(asked, signal) : http(asked), signal);
     return new Response(NO_BODY.has(res.status) ? null : fromBase64(res.body), { status: res.status, headers: res.headers });
   };
 }

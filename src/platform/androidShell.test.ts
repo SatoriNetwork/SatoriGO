@@ -160,8 +160,19 @@ describe("The app's own requests on Android", () => {
   // up the vault's.
   it('are each made on a thread of their own, off the one all plugins share', () => {
     expect(httpPlugin).toMatch(/private val requests = Executors\.newCachedThreadPool\(\)/);
-    expect(httpPlugin).toMatch(/fun request\(call: PluginCall\) \{\s*try \{\s*requests\.execute \{ answer\(call\) \}/);
+    expect(httpPlugin).toMatch(/fun request\(call: PluginCall\) \{[^}]*try \{\s*requests\.execute \{\s*try \{\s*answer\(call, cancel\)/);
     expect(httpPlugin.match(/PhoneHttp\.request\(/g)).toHaveLength(1);
+  });
+
+  // A lock, or a deadline of the page's own: what is still on its way is neither waited for nor kept.
+  it('can each be ended while out, by the name the page gave it, and are forgotten once over', () => {
+    // Closing a line can take the HTTP time: as with a request, not on the thread all plugins share.
+    expect(httpPlugin).toMatch(/fun cancel\(call: PluginCall\) \{[^}]*out\[call\.getString\("id"\) \?: ""\]\?\.let \{ requests\.execute\(it::now\) \}/);
+    expect(httpPlugin).not.toMatch(/\?\.now\(\)/);
+    // Named before it is handed to its thread, so that no cancel can come first.
+    expect(httpPlugin).toMatch(/out\[id\] = cancel\s*try \{\s*requests\.execute/);
+    expect(httpPlugin).toMatch(/answer\(call, cancel\)\s*\} finally \{\s*out\.remove\(id, cancel\)/);
+    expect(httpPlugin).toMatch(/MAX_ANSWER_BYTES,\s*cancel,\s*\)/);
   });
 });
 

@@ -10,7 +10,10 @@ import org.junit.Test
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** The real HTTP, against a server that reads each request whole and answers it with the bytes it was told. */
@@ -20,13 +23,16 @@ class PhoneHttpTest {
     private val server = ServerSocket(0, 10, InetAddress.getLoopbackAddress())
     private val url = "http://${server.inetAddress.hostAddress}:${server.localPort}/rpc/base?a=1"
     private val asked = mutableListOf<Asked>()
-    private val held = mutableListOf<java.net.Socket>()
+    private val held = LinkedBlockingQueue<Socket>()
 
     @After
     fun close() = server.close()
 
-    /** Answers the next requests, one connection each, with [answers] as they are; `null` says nothing and holds the line. */
-    private fun answer(vararg answers: ByteArray?) {
+    /**
+     * Answers the next requests, one connection each, with [answers] as they are; `null` says nothing and holds the
+     * line, and with [thenHolds] every line is held once its answer is written.
+     */
+    private fun answer(vararg answers: ByteArray?, thenHolds: Boolean = false) {
         thread(isDaemon = true) {
             for (bytes in answers) {
                 val socket = server.accept()
@@ -35,13 +41,33 @@ class PhoneHttpTest {
                 while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
                 val length = Regex("(?i)content-length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
                 asked.add(Asked(head.toString(), input.readNBytes(length)))
-                if (bytes == null) {
-                    held.add(socket)
-                    continue
-                }
-                socket.getOutputStream().write(bytes)
-                socket.close()
+                if (bytes != null) socket.getOutputStream().apply { write(bytes); flush() }
+                if (bytes == null || thenHolds) held.add(socket) else socket.close()
             }
+        }
+    }
+
+    /** A request on a thread of its own, as the plugin makes it: what it came to, an answer or what was thrown. */
+    private fun asking(cancel: Cancel): LinkedBlockingQueue<Result<HttpAnswer>> {
+        val ended = LinkedBlockingQueue<Result<HttpAnswer>>()
+        thread(isDaemon = true) {
+            ended.add(runCatching { PhoneHttp.request(url, "GET", emptyMap(), null, 60_000, MAX_ANSWER_BYTES, cancel) })
+        }
+        return ended
+    }
+
+    /** The line the server holds, once the request on it has been read whole (and what there is of an answer written). */
+    private fun heldLine() = held.poll(10, TimeUnit.SECONDS) ?: throw AssertionError("no request came")
+
+    /** Whether the far end of [line] is closed: nothing more to read from it, or the line reset. */
+    private fun closedByThePhone(line: Socket): Boolean {
+        line.soTimeout = 10_000
+        return try {
+            line.getInputStream().read() < 0
+        } catch (e: SocketTimeoutException) {
+            false
+        } catch (e: IOException) {
+            true
         }
     }
 
@@ -151,6 +177,59 @@ class PhoneHttpTest {
             assertTrue((System.nanoTime() - started) / 1_000_000 in 250..5_000)
         }
         assertEquals("asked once, not again", 1, asked.size)
+    }
+
+    // A lock ends the wallet's worker: megabytes of blocks still on their way are neither waited for nor kept.
+    @Test(timeout = 30_000)
+    fun aRequestEndedFromAnotherThreadStopsAtOnceAndItsLineIsClosed() {
+        answer(null)
+        val cancel = Cancel()
+        val ended = asking(cancel)
+        val line = heldLine()
+        val started = System.nanoTime()
+        cancel.now()
+        val result = ended.poll(10, TimeUnit.SECONDS) ?: throw AssertionError("still waiting, long after it was ended")
+        assertTrue("no answer, and no other failure than none", result.exceptionOrNull() is IOException)
+        assertTrue("well under its 60 s", (System.nanoTime() - started) / 1_000_000 < 5_000)
+        assertTrue(closedByThePhone(line))
+    }
+
+    // The JVM's HTTP, unlike Android's, lets go of a line only between two reads of its answer: so the rest of the
+    // answer may still come in after the end, and must not make an answer of it.
+    @Test(timeout = 30_000)
+    fun aRequestEndedWhileItsAnswerComesGivesNoneThoughTheRestArrives() {
+        answer("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf".toByteArray(), thenHolds = true)
+        val cancel = Cancel()
+        val ended = asking(cancel)
+        val line = heldLine()
+        Thread.sleep(300) // the phone is now reading the answer
+        thread(isDaemon = true) { cancel.now() } // as the plugin does: on a thread it can hold up
+        Thread.sleep(300)
+        line.getOutputStream().apply { write(ByteArray(96)); flush() }
+        line.close()
+        val result = ended.poll(10, TimeUnit.SECONDS) ?: throw AssertionError("still waiting, long after it was ended")
+        assertTrue("no answer: ${result.getOrNull()?.body?.size} bytes", result.exceptionOrNull() is IOException)
+    }
+
+    @Test(timeout = 30_000)
+    fun aRequestEndedBeforeItBeginsIsNeverSent() {
+        answer(http("200 OK", "[]".toByteArray()))
+        val cancel = Cancel()
+        cancel.now()
+        cancel.now() // twice is once
+        val result = asking(cancel).poll(10, TimeUnit.SECONDS) ?: throw AssertionError("still waiting")
+        assertTrue(result.exceptionOrNull() is IOException)
+        assertEquals(0, asked.size)
+    }
+
+    // Ended after its answer came, nothing is undone and nothing fails.
+    @Test
+    fun endingARequestThatIsOverDoesNothing() {
+        answer(http("200 OK", "[]".toByteArray()))
+        val cancel = Cancel()
+        val answer = PhoneHttp.request(url, "GET", emptyMap(), null, 5_000, MAX_ANSWER_BYTES, cancel)
+        cancel.now()
+        assertEquals("[]", String(answer.body))
     }
 
     // Half an answer is none: a block list cut short must not be taken for the whole of it.

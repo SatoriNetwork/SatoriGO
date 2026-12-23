@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { gatewayFetch, type PhoneAnswer, type PhoneHttp, type PhoneRequest } from './nativeFetch';
+import { gatewayFetch, phoneHttp, type PhoneAnswer, type PhoneHttp, type PhoneRequest } from './nativeFetch';
 import { fetchTokenLogo } from '../services/chain/evm/tokenLogos';
 
 const GATEWAY = 'https://network.satorigo.app';
@@ -16,7 +16,7 @@ const answers = (status: number, body: string | Uint8Array = '', headers: Record
 
 function setup(answer: PhoneAnswer = answers(200, '{"ok":true}', { 'content-type': 'application/json' })) {
   const web = vi.fn(async () => new Response('from the page'));
-  const http = vi.fn<(r: PhoneRequest) => ReturnType<PhoneHttp>>(async () => answer);
+  const http = vi.fn<PhoneHttp>(async () => answer);
   return { web, http, fetch: gatewayFetch(GATEWAY, web as unknown as typeof fetch, http) };
 }
 
@@ -192,6 +192,18 @@ describe('gatewayFetch', () => {
     await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
   });
 
+  // Megabytes of blocks, or a request a lock has made pointless: the phone's own request ends too.
+  it('hands its signal on, so that the phone ends its own request when the page stops waiting', async () => {
+    const { http, fetch } = setup();
+    const ctrl = new AbortController();
+    await fetch(`${GATEWAY}/a`, { signal: ctrl.signal });
+    expect(http.mock.calls[0][1]).toBe(ctrl.signal);
+    await fetch(new Request(`${GATEWAY}/a`, { signal: ctrl.signal }));
+    expect(http.mock.calls[1][1]).toBeInstanceOf(AbortSignal);
+    await fetch(`${GATEWAY}/a`);
+    expect(http.mock.calls[2][1]).toBeUndefined();
+  });
+
   it('a finished request leaves no listener on the signal', async () => {
     const { fetch } = setup();
     const ctrl = new AbortController();
@@ -199,5 +211,100 @@ describe('gatewayFetch', () => {
     await fetch(`${GATEWAY}/a`, { signal: ctrl.signal });
     await Promise.resolve();
     expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+});
+
+describe('phoneHttp', () => {
+  const request: PhoneRequest = { url: `${GATEWAY}/a`, method: 'GET', headers: {}, timeoutMs: 30_000 };
+
+  /** The shell's plugin, each request answered when the test says so. */
+  function plugin() {
+    const out = new Map<string, { resolve: (a: PhoneAnswer) => void; reject: (e: Error) => void }>();
+    const sent: Array<PhoneRequest & { id: string }> = [];
+    const cancelled: string[] = [];
+    return {
+      out,
+      sent,
+      cancelled,
+      request: (options: PhoneRequest & { id: string }) =>
+        new Promise<PhoneAnswer>((resolve, reject) => {
+          sent.push(options);
+          out.set(options.id, { resolve, reject });
+        }),
+      cancel: async ({ id }: { id: string }) => {
+        cancelled.push(id);
+        out.get(id)?.reject(new Error('cancelled'));
+      },
+    };
+  }
+
+  it('sends each request under a name of its own, and answers what the phone answered', async () => {
+    const phone = plugin();
+    const http = phoneHttp(phone);
+    const first = http(request);
+    const second = http({ ...request, method: 'POST', body: 'aGk=' });
+    expect(phone.sent).toHaveLength(2);
+    expect(phone.sent[0]).toMatchObject(request);
+    expect(phone.sent[1]).toMatchObject({ method: 'POST', body: 'aGk=' });
+    expect(phone.sent[0].id).not.toBe(phone.sent[1].id);
+    phone.out.get(phone.sent[1].id)!.resolve(answers(201, 'two'));
+    phone.out.get(phone.sent[0].id)!.resolve(answers(200, 'one'));
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(201);
+    expect(phone.cancelled).toEqual([]);
+  });
+
+  it("ends the phone's own request when its signal aborts, that one and no other", async () => {
+    const phone = plugin();
+    const http = phoneHttp(phone);
+    const ctrl = new AbortController();
+    const stays = http(request, new AbortController().signal);
+    const ended = http(request, ctrl.signal);
+    ctrl.abort();
+    expect(phone.cancelled).toEqual([phone.sent[1].id]);
+    await expect(ended).rejects.toThrow('cancelled');
+    phone.out.get(phone.sent[0].id)!.resolve(answers(200));
+    expect((await stays).status).toBe(200);
+  });
+
+  it('ends nothing once the request is over, answered or not, and leaves no listener', async () => {
+    const phone = plugin();
+    const http = phoneHttp(phone);
+    const ctrl = new AbortController();
+    const remove = vi.spyOn(ctrl.signal, 'removeEventListener');
+    const answered = http(request, ctrl.signal);
+    phone.out.get(phone.sent[0].id)!.resolve(answers(200));
+    await answered;
+    const failed = http(request, ctrl.signal);
+    phone.out.get(phone.sent[1].id)!.reject(new Error('Unable to resolve host'));
+    await expect(failed).rejects.toThrow('Unable to resolve host');
+    expect(remove).toHaveBeenCalledTimes(2);
+    ctrl.abort();
+    expect(phone.cancelled).toEqual([]);
+  });
+
+  it('sends nothing for a signal that has already aborted', async () => {
+    const phone = plugin();
+    const ctrl = new AbortController();
+    ctrl.abort();
+    await expect(phoneHttp(phone)(request, ctrl.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(phone.sent).toEqual([]);
+  });
+
+  it('a cancel the phone refuses is nobody\'s error', async () => {
+    const phone = plugin();
+    phone.cancel = async () => {
+      throw new Error('no such plugin method');
+    };
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const ctrl = new AbortController();
+    const pending = phoneHttp(phone)(request, ctrl.signal);
+    ctrl.abort();
+    phone.out.get(phone.sent[0].id)!.resolve(answers(200));
+    expect((await pending).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 0));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 });

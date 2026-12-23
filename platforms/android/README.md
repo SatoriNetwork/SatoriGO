@@ -89,7 +89,8 @@ behind it (`src/platform/native.dev.ts`, the states listed there).
 - The gateway (network.satorigo.app) lists the iPhone app's origin, not Android's
   (`https://localhost`), so the app reaches it through the phone's own HTTP (`src/platform/nativeFetch.ts`,
   `PhoneHttpPlugin`): a body goes out and an answer comes back as the bytes they are, on a thread
-  of its own, and a redirect is not followed.
+  of its own, and a redirect is not followed. A request the page stops waiting for is ended on the
+  phone too, its line closed.
   The Monero engine's worker still goes through the web view and is refused until the gateway
   lists `https://localhost`.
 - The token swap (Base, Ethereum, BNB Chain, Avalanche) is in the Android app, the same code as the
