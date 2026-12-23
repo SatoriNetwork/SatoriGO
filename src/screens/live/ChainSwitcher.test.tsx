@@ -1161,6 +1161,22 @@ describe('search', () => {
       window.matchMedia = saved;
     }
   });
+
+  // A phone that does not report a finger's pointer had the keyboard up over half the list.
+  it('never focuses the search in the app, whatever pointer the phone reports', () => {
+    const saved = window.matchMedia;
+    try {
+      vi.stubGlobal('__NATIVE__', true);
+      window.matchMedia = ((q: string) => ({ matches: false, media: q }) as MediaQueryList) as typeof window.matchMedia;
+      setup();
+      renderSwitcher();
+      openSwitcher();
+      expect(document.activeElement).not.toBe(screen.getByTestId('live-chain-search'));
+    } finally {
+      window.matchMedia = saved;
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('Add Monero: "First used around" date', () => {
