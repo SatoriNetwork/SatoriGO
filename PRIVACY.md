@@ -296,23 +296,22 @@ Monero is not watched.
 
 **Who is asked, and what they see.** The servers in sections 1, 2 and 4 above,
 your own where you added some in Settings, and for shared wallets on Evrmore the
-Nostr relays (next paragraph). The servers see those addresses, or identifiers
-derived from them, the transactions and tokens looked up, your IP address and the
-time. One look asks about all your wallets within a few minutes,
+message relays of section 5 (next paragraph). The servers see those addresses, or
+identifiers derived from them, the transactions and tokens looked up, your IP
+address and the time. One look asks about all your wallets within a few minutes,
 from the same IP address, so a server can tell that they belong together. Looking
 sends no transaction and signs nothing, and uses no password, recovery phrase or
 private key.
 
-**Shared wallets on Evrmore.** Their members tell each other things in sealed notes
-on Nostr relays: Satori's own (`relay.satorinet.io`, `nostr.satorinet.io`) and
-those the Satori network lists, which others may run. The phone asks
-`network.satorinet.io` for that list, then asks each relay for the signature notes
-the other members wrote to you. The question names your public keys that are in
-those shared wallets and the other members' public keys, so a relay learns that
-they belong together, with your IP address and the time. The phone reads who wrote
-a note, when, and its label. It does not open what the note says, which takes a
-private key, so it can say that a member signed, never that your signature is
-wanted.
+**Shared wallets on Evrmore.** Their members tell each other things in sealed
+notes on [message
+relays](#5-message-relays-only-for-shared-wallets-on-evrmore-in-the-android-app).
+The phone asks each relay for the signature notes the other members wrote to you.
+The question names your public keys that are in those shared wallets and the other
+members' public keys, so a relay learns that they belong together, with your IP
+address and the time. The phone reads who wrote a note, when, and its label. It
+does not open what the note says, which takes a private key, so it can say that a
+member signed, never that your signature is wanted.
 
 **What a notice shows.** The amount, the coin or token, the wallet's name and the
 network, with no amount or coin while balances are hidden. A notice of a shared
