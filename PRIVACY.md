@@ -276,9 +276,13 @@ For payment channels:
 - **Paying, each time, and sending a payment again** asks first whether more was
   paid from another phone with the same words, then writes a note to the one you
   pay.
-- **Claiming** asks first for payments made since, on all your channels. Neither a
-  claim nor taking the money back writes a note. After each of these acts your list
-  is read again, which asks as opening it does.
+- **Claiming** asks first for payments made since on that channel, naming the payer's
+  key too. Neither a claim nor taking the money back writes a note. After each of
+  these acts your list is read again, which asks as opening it does.
+
+Opening a channel, adding money to it, paying, sending a payment again and claiming
+each ask about the key of yours that the channel is on and the one of the wallet's
+first address, and about no other key of yours.
 
 **[Notifications](#notifications-the-satori-app-for-android-only)**, while on, ask
 the relays for new signatures in your shared wallets, naming your keys and the

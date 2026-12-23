@@ -245,6 +245,22 @@ describe('a payment of the old version', () => {
     expect(sumOf(chain.unspent(lockOf(mine.deriveKey(5))))).toBe(4n * COIN);
   });
 
+  it('MONEY: paid to such a key, more was paid since: the claim asks for it by that key, and brings it', async () => {
+    const mine = await walletOf(MY_PHRASE);
+    const channel = made(THEM, mine.deriveKey(5), 10n * COIN);
+    keeps(record(channel, signed(channel, THEM, 4n * COIN)));
+    await look(mine);
+    fakeRelays.given([note(channel, THEM, signed(channel, THEM, 7n * COIN))]);
+    fakeRelays.calls = [];
+    const quoted = await quoteClaim(channel.address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    expect(quoted.draft).toMatchObject({ paid: money(7n * COIN), note: null });
+    expect(fakeRelays.calls).toContainEqual({ read: { kinds: [KIND.CHANNEL_PAYMENT], to: [hexOf(mine.deriveKey(5))], from: [hexOf(THEM)] } });
+    mine.allowBroadcast = true;
+    expect(await claim(quoted.draft)).toMatchObject({ ok: true });
+    expect(sumOf(chain.unspent(lockOf(mine.deriveKey(5))))).toBe(7n * COIN);
+  });
+
   it('MONEY: counts only as the engine reads it: one the payer did not sign pays nothing, and the signed one still counts when it comes', async () => {
     const channel = made(THEM, me.deriveKey(0), 10n * COIN);
     const good = signed(channel, THEM, 4n * COIN);

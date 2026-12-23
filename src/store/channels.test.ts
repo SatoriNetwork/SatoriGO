@@ -1952,6 +1952,36 @@ describe('MONEY: a channel on another of the wallet\'s keys than its first', () 
     expect(chain.unspent(lockOf(to))).toEqual([]);
   });
 
+  it('a claim asks of its own channel alone: no key that only another channel is on, and nobody who pays only another', async () => {
+    const other = secp256k1.getPublicKey(sha256(new TextEncoder().encode('somebody else who pays')), true);
+    const [first, later] = [keyOf(to), hexOf(to, LATER)];
+    const own = [first, later].map((key) => scriptOf(payer.deriveKey(0).publicKey, key));
+    own.forEach(filled);
+    const [near, far] = [await keeps(to, own[0], first), await keeps(to, own[1], later)];
+    for (const key of [first, later, hexOf(to, 1)]) await keeps(to, scriptOf(other, key), key);
+    await keeps(to, scriptOf(to.deriveKey(2).publicKey, bytesToHex(other)), hexOf(to, 2));
+    for (const script of own) await paid(await keeps(payer, script), COIN);
+    fakeRelays.calls = [];
+    expect(await channelsOf(to)).toHaveLength(6);
+    expect(askedWith()).toEqual(new Set([first, later, hexOf(to, 1), hexOf(to, 2), keyOf(payer), bytesToHex(other)]));
+
+    const kinds = [KIND.CHANNEL_PAYMENT];
+    const anyone = (key: string) => [{ read: { kinds, to: [key] } }, { read: { kinds, from: [key] } }];
+    const paidTo = (key: string) => [{ read: { kinds, to: [key], from: [keyOf(payer)] } }, ...anyone(key)];
+    // The first key is asked for whatever channel it is, as before a payment.
+    const claims: [string, unknown[]][] = [
+      [near, paidTo(first)],
+      [far, [...anyone(first), ...paidTo(later)]],
+    ];
+    for (const [address, questions] of claims) {
+      fakeRelays.calls = [];
+      as(to);
+      expect(await quoteClaim(address)).toMatchObject({ ok: true, draft: { paid: money(COIN), note: null } });
+      expect(fakeRelays.calls).toHaveLength(questions.length);
+      expect(fakeRelays.calls).toEqual(expect.arrayContaining(questions));
+    }
+  });
+
   it('paid from a later one: it is paid on, told and taken back with that key', async () => {
     const address = await paidFromLater();
     expect(await channelsOf(from)).toMatchObject([{ address, role: 'payer', holds: money(10n * COIN) }]);
@@ -2454,6 +2484,20 @@ describe('claiming', () => {
 
     it('so that a payment made since the last look is the one claimed, with nothing to say when all of them answered', async () => {
       const { address } = await paidSince();
+      const draft = await claimDrawn(address);
+      expect(draft).toMatchObject({ paid: money(5n * COIN), note: null });
+      expect(await claimed(draft)).toBe(5n * COIN);
+    });
+
+    it.each(['the first', 'the second'])('all answering, and only %s with the payment made since: that one is claimed, with nothing to say', async (which) => {
+      const { address, older } = await paidSince();
+      const newer = held();
+      if (which === 'the first') fakeRelays.behind = [older];
+      else {
+        fakeRelays.lose(newer);
+        fakeRelays.given([older]);
+        fakeRelays.behind = [newer];
+      }
       const draft = await claimDrawn(address);
       expect(draft).toMatchObject({ paid: money(5n * COIN), note: null });
       expect(await claimed(draft)).toBe(5n * COIN);

@@ -1310,14 +1310,14 @@ export interface ClaimDraft extends Reviewed {
 
 /**
  * The claim of the best payment there is on a channel this wallet is paid from. A claim spends the coins every
- * other payment was made from, so the relays are asked first for one made since the last look. When not all of
+ * other payment was made from, so the relays are asked first for one made on it since the last look. When not all of
  * them answer it is drawn all the same, and says so: once the lock has ended the payer can take everything back.
  */
 export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
   try {
-    const { brought, whole } = await fromRelays(me, await readRows(me.rows));
+    const { brought, whole } = await fromRelays(me, await keptAt(me, address));
     const now = await refreshed(me, address, { brought });
     if (!now) return no(NO_CHANNEL);
     if (now.known.role !== 'receiver') return no(NOT_RECEIVER);
