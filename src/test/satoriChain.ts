@@ -14,6 +14,8 @@ const PERMIT_TYPE = 'Permit(address owner,address spender,uint256 value,uint256 
 const TOKEN = SATORI_BASE_TOKEN.toLowerCase();
 const AIRDROP = SATORI_REWARD_CONTRACTS.airdrop.toLowerCase();
 const DAY = 86_400n;
+/** What the token's hook adds for each side that has staked or predicted, at the dearest read on Base: one that delegates. */
+const HOOK_GAS = 140_000n;
 
 const word = (v: bigint | number) => BigInt(v).toString(16).padStart(64, '0');
 const wordsOf = (data: string): string[] => data.slice(10).match(/.{64}/g) ?? [];
@@ -43,18 +45,24 @@ export type SweepTx =
   | { kind: 'other'; from: string };
 
 export class SatoriChain {
-  /** Accounts that have staked or predicted: a move to one costs more. */
+  /** Accounts that have staked or predicted: a claim or a move to one costs more, and a move from one. */
   told = new Set<string>();
+  /** The token runs its hook for them, and says they have not. */
+  toldUnsaid = false;
   now: Ledger = { owed: new Map(), held: new Map(), allowed: new Map(), nonces: new Map(), lockedUntil: new Map() };
   private before: Ledger = copy(this.now);
   eth = 10n ** 18n;
   baseFee = 5_000_000n;
+  /** The L1 part of each transaction's fee. */
+  l1Fee = 1_000n;
+  /** The contracts the Satori server names. */
+  server: 'ours' | 'others' | 'silent' = 'ours';
   /** The chain's clock, which need not be the phone's. */
   time = BigInt(Math.floor(Date.now() / 1000)) + 7_200n;
   /** Every transaction mined, in order, and what it cost. */
   mined: SweepTx[] = [];
   spent = 0n;
-  private receipts = new Map<string, '0x1' | '0x0'>();
+  private receipts = new Map<string, Record<string, string>>();
   private waiting: string[] = [];
   /** Takes transactions and mines none until mine(). */
   holdsBack = false;
@@ -89,11 +97,12 @@ export class SatoriChain {
     const w = wordsOf(data);
     if (to === AIRDROP && selector === '0xe4174832') {
       const users = w.slice(2, 2 + Number(num(w[1]))).map(addr);
+      const hooks = users.filter((u) => this.told.has(u) && (l.owed.get(u) ?? 0n) > 0n).length;
       for (const u of users) {
         l.held.set(u, (l.held.get(u) ?? 0n) + (l.owed.get(u) ?? 0n));
         l.owed.set(u, 0n);
       }
-      return { tx: { kind: 'claim', from, users }, gas: 40_000n + 57_000n * BigInt(users.length) };
+      return { tx: { kind: 'claim', from, users }, gas: 40_000n + 57_000n * BigInt(users.length) + HOOK_GAS * BigInt(hooks) };
     }
     if (to === TOKEN && selector === '0xd505accf') {
       const [owner, spender] = [addr(w[0]), addr(w[1])];
@@ -118,7 +127,7 @@ export class SatoriChain {
       l.allowed.set(`${owner}>${from}`, allowed - value);
       l.held.set(owner, l.held.get(owner)! - value);
       l.held.set(dest, (l.held.get(dest) ?? 0n) + value);
-      return { tx: { kind: 'move', from, owner, to: dest, value }, gas: this.told.has(dest) ? 136_000n : 64_000n };
+      return { tx: { kind: 'move', from, owner, to: dest, value }, gas: 64_000n + HOOK_GAS * BigInt([owner, dest].filter((a) => this.told.has(a)).length) };
     }
     return { tx: { kind: 'other', from }, gas: 25_000n };
   }
@@ -139,15 +148,17 @@ export class SatoriChain {
       /* mined, and reverted */
     }
     this.revertNext = false;
-    this.eth -= gas * this.baseFee;
-    this.spent += gas * this.baseFee;
+    const cost = gas * this.baseFee + this.l1Fee;
+    this.eth -= cost;
+    this.spent += cost;
     if (status === '0x1') {
       this.before = this.now;
       this.now = next;
       this.stale = this.behind;
       this.fresh = this.freshFirst;
     }
-    this.receipts.set(hashOf(raw), status);
+    const hex = (v: bigint) => `0x${v.toString(16)}`;
+    this.receipts.set(hashOf(raw), { status, gasUsed: hex(gas), effectiveGasPrice: hex(this.baseFee), l1Fee: hex(this.l1Fee) });
     this.time += 2n;
     this.mined.push(done);
     this.onMined(done, this.mined.length);
@@ -169,7 +180,7 @@ export class SatoriChain {
     if (to === TOKEN && selector === '0x70a08231') return ok(l.held.get(a));
     if (to === TOKEN && selector === '0xdd62ed3e') return ok(l.allowed.get(`${a}>${addr(w[1])}`));
     if (to === TOKEN && selector === '0x7ecebe00') return ok(l.nonces.get(a));
-    if (to === TOKEN && selector === '0xb4fb3ee3') return ok(this.told.has(a) ? 1n : 0n);
+    if (to === TOKEN && selector === '0xb4fb3ee3') return ok(this.told.has(a) && !this.toldUnsaid ? 1n : 0n);
     if (to === TOKEN && selector === '0x481d7b10') return ok(l.lockedUntil.get(a));
     if (selector === '0x60d8fdd8') return `0x${word(0)}${word(1)}`;
     return ok(0n);
@@ -205,11 +216,11 @@ export class SatoriChain {
         return hashOf(raw);
       }
       case 'eth_getTransactionReceipt': {
-        const status = this.receipts.get(String(params[0]).toLowerCase());
-        return status ? { status, transactionHash: params[0] } : null;
+        const receipt = this.receipts.get(String(params[0]).toLowerCase());
+        return receipt ? { ...receipt, transactionHash: params[0] } : null;
       }
       case 'eth_call': {
-        if (to.toLowerCase() === '0x420000000000000000000000000000000000000f') return `0x${word(1_000)}`;
+        if (to.toLowerCase() === '0x420000000000000000000000000000000000000f') return `0x${word(this.l1Fee)}`;
         const late = this.fresh === 0 && this.stale > 0;
         const l = late ? this.before : this.now;
         if (this.fresh > 0) this.fresh--;
@@ -227,7 +238,11 @@ export class SatoriChain {
   }
 
   fetch = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    if (String(url).includes('/api/v1/base/config')) return new Response(JSON.stringify(SATORI_REWARD_CONTRACTS), { status: 200 });
+    if (String(url).includes('/api/v1/base/config')) {
+      if (this.server === 'silent') throw new TypeError('Failed to fetch');
+      const airdrop = this.server === 'others' ? `0x${'22'.repeat(20)}` : SATORI_REWARD_CONTRACTS.airdrop;
+      return new Response(JSON.stringify({ ...SATORI_REWARD_CONTRACTS, airdrop }), { status: 200 });
+    }
     if (init?.method !== 'POST') return new Response('{}', { status: 404 });
     const one = ({ id, method, params }: { id: number; method: string; params: unknown[] }) => {
       try {

@@ -58,6 +58,12 @@ export async function openSweepWallet() {
   const store = (await storage.get<{ wallets: WalletEntry[] }>('liveWallets'))!;
   Object.assign(store.wallets[0], { addressCount: 4, changeCount: 2 });
   await storage.set('liveWallets', store);
+  /** How many receive addresses the Evrmore wallet has used. */
+  const useAddresses = async (addressCount: number) => {
+    const now = (await storage.get<{ wallets: WalletEntry[] }>('liveWallets'))!;
+    Object.assign(now.wallets[0], { addressCount });
+    await storage.set('liveWallets', now);
+  };
   await state().importWallet(words, '', 'Base', 'evm:base');
   await until(() => expect(state().evm.activeChainKey).toBe('base'));
   state().stopAutoRefresh();
@@ -68,6 +74,7 @@ export async function openSweepWallet() {
     state,
     until,
     storage,
+    useAddresses,
     newChain: () => {
       state().clearSatoriSweep();
       newChain();

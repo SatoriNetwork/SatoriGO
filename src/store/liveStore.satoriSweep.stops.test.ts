@@ -188,6 +188,56 @@ describe('what stops it', () => {
   });
 });
 
+describe('the fee reviewed is the most a run may cost', () => {
+  let most: bigint;
+  /** Reviewed with every side having predicted: each move then costs near what the plan allows for one. */
+  async function reviewed() {
+    for (const who of [me, t.key('0/0'), t.key('0/2')]) chain.told.add(who);
+    most = (await quickly(t.state().planSatoriSweep()))!.maxFeeBase;
+    t.state().arm(true);
+  }
+  const confirm = () => quickly(t.state().confirmSatoriSweep());
+  afterEach(() => expect(chain.spent).toBeLessThanOrEqual(most));
+
+  it('the price up by half since: what is through counts as what it cost, and the run ends whole', async () => {
+    await reviewed();
+    chain.baseFee = (chain.baseFee * 3n) / 2n;
+    await confirm();
+    allOnce();
+  });
+
+  it('a step with no receipt to go by counts as the most it could cost', async () => {
+    await reviewed();
+    chain.baseFee = (chain.baseFee * 3n) / 2n;
+    chain.onMined = () => (chain.refuseAfterMining = 'nonce too low');
+    await expect(confirm()).rejects.toThrow(/^3 of 5 .* fee rose above/);
+    expect(chain.mined).toHaveLength(3);
+  });
+
+  it('up far more in the middle: it stops before the signature that could pass it, and the next review goes on', async () => {
+    await reviewed();
+    chain.onMined = (_tx, n) => {
+      if (n === 2) chain.baseFee *= 4n;
+    };
+    const sign = vi.spyOn(t.svc, 'signEvmTransaction');
+    await expect(confirm()).rejects.toThrow(/^2 of 5 .* fee rose above/);
+    expect(sign).toHaveBeenCalledTimes(2);
+    const { spent } = chain;
+    most = spent + (await t.press()).maxFeeBase;
+    allOnce();
+  });
+
+  it('the L1 part of what is through counts too', async () => {
+    chain.l1Fee = 10n ** 14n;
+    await reviewed();
+    chain.onMined = (_tx, n) => {
+      if (n === 1) chain.l1Fee *= 3n;
+    };
+    await expect(confirm()).rejects.toThrow(/^2 of 5 .* fee rose above/);
+    expect(chain.mined).toHaveLength(2);
+  });
+});
+
 // Last: these leave the wallet they were given.
 describe('the wallet left', () => {
   it('another account opened while the plan was read: its answer is dropped', async () => {

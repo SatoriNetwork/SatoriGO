@@ -11,7 +11,9 @@ import { SATORI_BASE_TOKEN } from '../services/assetNotes';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
 import type { SatoriLock } from '../services/chain/evm/satoriRewards';
 import type { SatoriEvrKey } from '../services/chain/satoriEvrKeys';
-import { decoded, readTogether } from './evmReads';
+import { chainClock, decoded, readTogether } from './evmReads';
+
+type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
 
 export interface SatoriAllotment extends SatoriEvrKey {
   /** The airdrop still to claim there. Null when not answered, as each part below. */
@@ -39,6 +41,10 @@ export interface SatoriAllotments {
 const ADDRESSES_A_REQUEST = 50;
 /** The waits before each ask of what is still owed an answer. After them it is the next refresh's. */
 const ASKS_AFTER_MS: readonly number[] = [0, 2_000, 8_000];
+
+/** The lock that `lockedUntil` is by the chain's clock, or null when either was not answered. */
+export const satoriLockAt = (evm: EvmMods, lockedUntil: bigint | null, chainTime: bigint | null): SatoriLock | null =>
+  lockedUntil === null || chainTime === null ? null : evm.satoriLockOf(lockedUntil, Number(chainTime) * 1000);
 
 /** Whether a part of it was not answered. */
 export const notRead = (p: SatoriAllotment): boolean => p.claimableBase === null || p.heldBase === null || p.lock === null;
@@ -72,13 +78,14 @@ async function ask(provider: EvmWalletDataProvider, keys: readonly SatoriEvrKey[
     ]);
     let answers: Array<string | null> | null;
     try {
-      answers = await readTogether(evm, (calls) => provider.rpc.batch(calls), reads);
+      answers = await readTogether(evm, (calls) => provider.rpc.batch(calls), [...reads, chainClock(evm)]);
     } catch {
       break;
     }
+    const chainTime = decoded(answers?.[reads.length], evm.decodeUint256);
     some.forEach((key, i) => {
       const [claimable, held, until] = [0, 1, 2].map((part) => decoded(answers?.[i * 3 + part], evm.decodeUint256));
-      answered.set(key.path, allotment(key, claimable, held, until === null ? null : evm.satoriLockOf(until, Date.now())));
+      answered.set(key.path, allotment(key, claimable, held, satoriLockAt(evm, until, chainTime)));
     });
   }
   return answered;

@@ -54,6 +54,7 @@ const key = (rest: string) => at(evr(rest)).toLowerCase();
 function innerRead(to: string, data: string, request: { address: string; part: Part }[]): string | null {
   const address = `0x${data.slice(-40)}`.toLowerCase();
   const contract = to.toLowerCase();
+  if (contract === MULTICALL3.toLowerCase()) return `0x${word(Math.floor(Date.now() / 1000))}`; // the chain's clock
   const part: Part | null =
     contract === SATORI_REWARD_CONTRACTS.airdrop.toLowerCase() && data.startsWith(SATORI_REWARD_SELECTORS.claimableAirdrop)
       ? 'airdrop'

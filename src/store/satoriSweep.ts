@@ -23,9 +23,9 @@ import type { EvmTxRequest, SignedEvmTx } from '../services/chain/evm/tx';
 import type { SatoriEvrKey } from '../services/chain/satoriEvrKeys';
 import { planEvmCall } from './evmCall';
 import type { EvmChainInfo } from './evmChains';
-import { decoded, readTogether } from './evmReads';
+import { chainClock, decoded, readTogether } from './evmReads';
 import { EvmSendError, EvmUnansweredSendError, broadcastEvmPlan, satoriLockText, settleUnansweredEvmSend } from './evmSend';
-import { notRead, readSatoriAllotments, type SatoriAllotment } from './satoriAllotments';
+import { notRead, readSatoriAllotments, satoriLockAt, type SatoriAllotment } from './satoriAllotments';
 import { refuseMovedContracts } from './satoriRewards';
 
 type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
@@ -48,6 +48,9 @@ export interface SatoriSweepPlan {
   locked: (SatoriSweepKey & { lock: SatoriLock })[];
   /** Not answered in full, so counted nowhere above. Never "nothing there". */
   unread: SatoriEvrKey[];
+  /** The lock on `to` itself: it holds what lands there too. It stops nothing. Null when it could not
+   *  be read, which is not "free". */
+  toLock: SatoriLock | null;
   /** What lands on `to`. */
   amountBase: bigint;
   transactions: number;
@@ -70,10 +73,11 @@ export interface SatoriSweepState {
 
 /** Addresses in one claim: about 5.7 million gas, where Base takes no transaction over 16.7. */
 const OWED_A_CLAIM = 100;
-/** Gas a step may need, its headroom in it. A step cannot be simulated before the one it follows
- *  is through, so the plan counts with these, measured on a fork of Base (satoriSweep.fork.test.ts).
- *  `moveTold` is a move into an account that has staked or predicted: the token tells the hub. */
-const GAS = { claim: 55_000n, claimEach: 75_000n, permit: 100_000n, move: 85_000n, moveTold: 300_000n };
+/** Gas a step may need, its headroom in it. A permit or a move cannot be simulated before the step it
+ *  follows is through, so the plan counts with these, measured on Base and on a fork of it. The token
+ *  tells the hub of a move when EITHER side has staked or predicted, so `move` is by how many have:
+ *  64,321 for none, up to 236,764 for one and 343,667 for both, where they delegate. */
+const GAS = { permit: 100_000n, move: [85_000n, 300_000n, 450_000n] } as const;
 const PERMIT_BYTES = 228;
 /** Holds no code, so any calldata can be priced against it. Nothing is ever sent there. */
 const NOBODY = '0x000000000000000000000000000000000000dEaD';
@@ -137,13 +141,18 @@ function shortfallOf(chain: EvmChainInfo, maxFeeBase: bigint, balance: bigint): 
   };
 }
 
-/** Reads of the token, each a number. Null for one not answered. */
-async function askToken(evm: EvmMods, provider: EvmWalletDataProvider, calls: readonly string[]): Promise<Array<bigint | null>> {
+const ofToken = (data: string) => ({ to: SATORI_BASE_TOKEN, data });
+
+/** Reads whose answers are numbers. Null for one not answered. */
+async function askNumbers(
+  evm: EvmMods,
+  provider: EvmWalletDataProvider,
+  reads: ReadonlyArray<{ to: string; data: string }>,
+): Promise<Array<bigint | null>> {
   const out: Array<bigint | null> = [];
-  for (let from = 0; from < calls.length; from += READS_A_REQUEST) {
-    const some = calls.slice(from, from + READS_A_REQUEST);
-    const reads = some.map((data) => ({ to: SATORI_BASE_TOKEN, data }));
-    const answers = await readTogether(evm, (batch) => provider.rpc.batch(batch), reads).catch(() => null);
+  for (let from = 0; from < reads.length; from += READS_A_REQUEST) {
+    const some = reads.slice(from, from + READS_A_REQUEST);
+    const answers = await readTogether(evm, (batch) => provider.rpc.batch(batch), some).catch(() => null);
     some.forEach((_, i) => out.push(decoded(answers?.[i], evm.decodeUint256)));
   }
   return out;
@@ -151,7 +160,8 @@ async function askToken(evm: EvmMods, provider: EvmWalletDataProvider, calls: re
 
 function nothingToBring(places: number, locked: SatoriSweepPlan['locked'], unread: number): EvmSendError {
   if (unread > 0) return new EvmSendError('quote-failed', `${unread} of your ${places} Evrmore addresses could not be read right now. Try again.`);
-  const text = locked.length > 0 ? satoriLockText(locked[0].lock) : null;
+  // The chain's clock has judged it: the phone's, which may be ahead, is not asked.
+  const text = locked.length > 0 ? satoriLockText(locked[0].lock, 0) : null;
   return text ? new EvmSendError('locked', text) : new EvmSendError('invalid-amount', 'There is no SATORI on your Evrmore addresses.');
 }
 
@@ -187,36 +197,43 @@ export async function planSatoriSweep(args: {
   if (keys.length === 0) throw nothingToBring(places.length, locked, unread.length);
   if (owed.length > 0) await refuseMovedContracts(evm);
 
-  const price = async (data: Uint8Array): Promise<EvmFeeQuote> => {
-    const priced = await planEvmCall({ provider, chain, from: to, input: { to: NOBODY, data, value: 0n, description: '' } });
+  const price = async (callee: string, data: Uint8Array): Promise<EvmFeeQuote> => {
+    const priced = await planEvmCall({ provider, chain, from: to, input: { to: callee, data, value: 0n, description: '' } });
     if (priced.capRefusal) throw new EvmSendError('fee-cap', priced.capRefusal);
     return priced.quote;
   };
   let feeBase = 0n;
   let maxFeeBase = 0n;
-  const count = (quote: EvmFeeQuote, gas: bigint, times: number) => {
-    const [likely, most] =
-      quote.fee.type === 'eip1559'
-        ? [(quote.baseFeePerGas ?? 0n) + quote.fee.maxPriorityFeePerGas, quote.fee.maxFeePerGas]
-        : [quote.fee.gasPrice, quote.fee.gasPrice];
-    feeBase += (gas * likely + quote.l1DataFee) * BigInt(times);
-    maxFeeBase += (gas * most + quote.l1DataFee) * BigInt(times);
-  };
-  const claims = Math.ceil(owed.length / OWED_A_CLAIM);
-  if (claims > 0) {
-    const quote = await price(evm.encodeClaimAirdropForMany(owed.slice(0, OWED_A_CLAIM)));
-    count(quote, GAS.claim + GAS.claimEach * BigInt(Math.min(owed.length, OWED_A_CLAIM)), claims);
+  let claims = 0;
+  // A claim follows nothing, so it is simulated as it is: one to a key that has predicted costs more.
+  for (let from = 0; from < owed.length; from += OWED_A_CLAIM) {
+    const quote = await price(evm.SATORI_REWARD_CONTRACTS.airdrop, evm.encodeClaimAirdropForMany(owed.slice(from, from + OWED_A_CLAIM)));
+    feeBase += quote.estimatedTotal;
+    maxFeeBase += quote.maxTotal;
+    claims++;
   }
-  // Not answered: counted as the dearer of the two.
-  const [told, ...standing] = await askToken(evm, provider, [
-    evm.encodeHasParticipated(to),
-    ...keys.map((key) => evm.encodeAllowance(key.address, to)),
+  const [lockedUntil, chainTime, toTold, ...ofKeys] = await askNumbers(evm, provider, [
+    ofToken(evm.encodeTransferLockedUntil(to)),
+    chainClock(evm),
+    ofToken(evm.encodeHasParticipated(to)),
+    ...keys.map((key) => ofToken(evm.encodeHasParticipated(key.address))),
+    ...keys.map((key) => ofToken(evm.encodeAllowance(key.address, to))),
   ]);
-  const permits = keys.filter((key, i) => (standing[i] ?? 0n) < key.amountBase).length;
+  // Not answered: counted as the dearer of the two.
+  const sidesTold = (i: number) => [toTold, ofKeys[i]].filter((said) => said !== 0n).length;
+  const moveGas = keys.reduce((sum, _, i) => sum + GAS.move[sidesTold(i)], 0n);
+  const permits = keys.filter((key, i) => (ofKeys[keys.length + i] ?? 0n) < key.amountBase).length;
   // Bytes no compression shortens: never less than the real ones cost.
-  const quote = await price(crypto.getRandomValues(new Uint8Array(PERMIT_BYTES)));
-  count(quote, GAS.permit, permits);
-  count(quote, told === 0n ? GAS.move : GAS.moveTold, keys.length);
+  const quote = await price(NOBODY, crypto.getRandomValues(new Uint8Array(PERMIT_BYTES)));
+  const [likely, most] =
+    quote.fee.type === 'eip1559'
+      ? [(quote.baseFeePerGas ?? 0n) + quote.fee.maxPriorityFeePerGas, quote.fee.maxFeePerGas]
+      : [quote.fee.gasPrice, quote.fee.gasPrice];
+  const permitGas = GAS.permit * BigInt(permits);
+  const l1 = quote.l1DataFee * BigInt(permits + keys.length);
+  feeBase += (permitGas + moveGas) * likely + l1;
+  // The most goes by no flag: one misread would stop the run at the same key on every press.
+  maxFeeBase += (permitGas + GAS.move[2] * BigInt(keys.length)) * most + l1;
 
   return {
     chainKey: chain.key,
@@ -226,6 +243,7 @@ export async function planSatoriSweep(args: {
     keys,
     locked,
     unread,
+    toLock: satoriLockAt(evm, lockedUntil, chainTime),
     amountBase: keys.reduce((sum, key) => sum + key.amountBase, 0n),
     transactions: claims + permits + keys.length,
     feeBase,
@@ -248,16 +266,27 @@ interface KeyNow {
 async function keyNow(evm: EvmMods, provider: EvmWalletDataProvider, address: string, spender: string): Promise<KeyNow | null> {
   const answers = await readTogether(evm, (calls) => provider.rpc.batch(calls), [
     { to: evm.SATORI_REWARD_CONTRACTS.airdrop, data: evm.encodeClaimableAirdrop(address) },
-    { to: SATORI_BASE_TOKEN, data: evm.encodeBalanceOf(address) },
-    { to: SATORI_BASE_TOKEN, data: evm.encodeAllowance(address, spender) },
-    { to: SATORI_BASE_TOKEN, data: evm.encodePermitNonces(address) },
-    { to: SATORI_BASE_TOKEN, data: evm.encodeTransferLockedUntil(address) },
-    { to: evm.MULTICALL3, data: evm.SATORI_SWEEP_SELECTORS.getCurrentBlockTimestamp },
+    ofToken(evm.encodeBalanceOf(address)),
+    ofToken(evm.encodeAllowance(address, spender)),
+    ofToken(evm.encodePermitNonces(address)),
+    ofToken(evm.encodeTransferLockedUntil(address)),
+    chainClock(evm),
   ]);
   const values = (answers ?? []).map((answer) => decoded(answer, evm.decodeUint256));
   if (values.length === 0 || values.includes(null)) return null;
   const [owed, held, allowed, nonce, until, chainTime] = values as bigint[];
   return { owed, held, allowed, nonce, lock: evm.satoriLockOf(until, Number(chainTime) * 1000), chainTime };
+}
+
+type Receipt = { status?: string; gasUsed?: string; effectiveGasPrice?: string; l1Fee?: string };
+
+/** What a transaction has cost, its L1 part with it, or null when its receipt does not say. */
+function costOf(evm: EvmMods, { gasUsed, effectiveGasPrice, l1Fee }: Receipt): bigint | null {
+  try {
+    return evm.fromQuantity(gasUsed) * evm.fromQuantity(effectiveGasPrice) + evm.fromQuantity(l1Fee);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -288,7 +317,8 @@ export async function runSatoriSweep(args: {
   const { shortfall } = shortfallOf(chain, plan.maxFeeBase, await payerBalance(provider, chain, to));
   if (shortfall) throw new EvmSendError('insufficient', shortfall);
 
-  let committed = 0n;
+  /** What the steps so far have cost. One with no receipt to go by counts as the most it could. */
+  let spent = 0n;
   /** One transaction, seen through. `happened` asks the chain for what it is to bring about: before
    *  a failure is told, and after a success, since a node can be behind its own receipt. */
   const send = async (call: { to: string; data: Uint8Array; description: string }, happened: () => Promise<boolean>) => {
@@ -305,8 +335,9 @@ export async function runSatoriSweep(args: {
       if (await didHappen()) return through();
       throw refusal;
     }
-    committed += planned.quote.maxTotal;
-    if (committed > plan.maxFeeBase) throw new EvmSendError('fee-cap', 'The network fee rose above the one you reviewed.');
+    const most = planned.quote.maxTotal;
+    if (spent + most > plan.maxFeeBase) throw new EvmSendError('fee-cap', 'The network fee rose above the one you reviewed.');
+    spent += most;
     let txid: string;
     try {
       ({ txid } = await broadcastEvmPlan({
@@ -334,13 +365,14 @@ export async function runSatoriSweep(args: {
         throw fate === null ? err : new EvmSendError('broadcast-failed', `${chain.displayName} did not take the transaction.`);
       }
     }
-    const status = await until(MINED_WITHIN_MS, async () => {
-      const receipt = await provider.rpc.call<{ status?: string } | null>('eth_getTransactionReceipt', [txid]);
-      return receipt?.status ?? null;
+    const receipt = await until(MINED_WITHIN_MS, async () => {
+      const said = await provider.rpc.call<Receipt | null>('eth_getTransactionReceipt', [txid]);
+      return said?.status ? said : null;
     });
-    if (status !== '0x1') {
+    if (receipt) spent += (costOf(evm, receipt) ?? most) - most;
+    if (receipt?.status !== '0x1') {
       if (await didHappen()) return through();
-      throw status === null
+      throw receipt === null
         ? new EvmSendError('maybe-sent', `${chain.displayName} has not confirmed the transaction yet.`)
         : new EvmSendError('broadcast-failed', `${chain.displayName} refused the transaction.`);
     }
