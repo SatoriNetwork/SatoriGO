@@ -35,7 +35,7 @@ import { useBiometricUnlock } from './useBiometricUnlock';
 const APP_SLOT = passwordSlot('app');
 
 type View =
-  | { kind: 'reading' }
+  | { kind: 'reading'; again?: boolean }
   | { kind: 'password'; items: MagicItem[]; unreadable: string[] }
   | { kind: 'found'; items: MagicItem[]; unreadable: string[]; results: Record<string, MagicResult>; finished: boolean }
   | { kind: 'lost' }
@@ -66,6 +66,12 @@ const RAVENCOIN_ROWS =
   `In Magic one wallet showed both ${EVRMORE_MAINNET.displayName} and ${RAVENCOIN_MAINNET.displayName}. ` +
   `The addresses listed here are the ${EVRMORE_MAINNET.displayName} ones. To see your ${RAVENCOIN_MAINNET.displayName} wallet, ` +
   `tap ${EVRMORE_MAINNET.displayName} at the top of the home screen, then tap ${RAVENCOIN_MAINNET.displayName}.`;
+
+/** Said while the move runs, which can take a minute: a screen of "Checked" rows alone reads as stopped. */
+function working(items: MagicItem[], results: Record<string, MagicResult>): string {
+  const done = Object.keys(results).length;
+  return done < items.length ? `Still working. ${done} of ${wallets(items.length)} done.` : 'Still working. Finishing up.';
+}
 
 interface LiveMagicImportProps {
   keys: NativeMagicKeys;
@@ -127,7 +133,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
     try {
       // A later open works behind the spinner until it has something new. No button stays to press:
       // a second run beside this one would take away what it had just made.
-      setView(before ? { kind: 'reading' } : { kind: 'found', items, unreadable, results: {}, finished: false });
+      setView(before ? { kind: 'reading', again: true } : { kind: 'found', items, unreadable, results: {}, finished: false });
       const results = await runMagicImport(
         target(),
         items,
@@ -174,6 +180,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
       <div className="app-frame" data-testid="live-magic-import-reading">
         <div className="result-screen">
           <span className="spinner lg" style={{ color: 'var(--accent)' }} />
+          {view.again && <p className="text-dim">Looking for your Magic wallets again.</p>}
         </div>
       </div>
     );
@@ -199,6 +206,9 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
 
           {view.kind === 'found' && (
             <>
+              {!view.finished && (
+                <p data-testid="live-magic-import-working">{working(view.items, view.results)}</p>
+              )}
               {view.items.map((item) => {
                 const result = view.results[item.key];
                 return (

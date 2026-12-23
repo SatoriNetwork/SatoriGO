@@ -7,9 +7,9 @@
 
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveMagicImport } from './LiveMagicImport';
-import { evrmoreAddressOfWif, evrmoreAddressOfWords, type MagicTarget } from '../../services/magicImport';
+import { evrmoreAddressOfWif, evrmoreAddressOfWords, writeMagicNote, type MagicTarget } from '../../services/magicImport';
 import { deriveAddress, encodeWif, mnemonicToSeed } from '../../services/chain/keys';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import type { MagicKeysAnswer } from '../../platform/types';
@@ -443,6 +443,61 @@ describe('what each end says', () => {
     show(keysAnswering(found([LETTER])));
     await screen.findByTestId('live-magic-import-summary');
     expect(text()).not.toContain('uninstall');
+  });
+});
+
+describe('says it is working while it works', () => {
+  /** A stand-in whose imports wait to be let through, one at a time. */
+  const held = () => {
+    const { service } = walletService();
+    const make = service.import.getMockImplementation()!;
+    const waiting: (() => void)[] = [];
+    service.import.mockImplementation(async (...args) => {
+      await new Promise<void>((go) => waiting.push(go));
+      await make(...args);
+    });
+    const next = async () => {
+      await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+      await act(async () => waiting.shift()!());
+    };
+    return { service, waiting, next };
+  };
+  const working = () => screen.queryByTestId('live-magic-import-working')?.textContent ?? null;
+
+  it('counts the wallets above the rows, then says it is finishing, then nothing', async () => {
+    const { service, next } = held();
+    show(keysAnswering(found([LETTER, LEGAL])), service);
+    await waitFor(() => expect(working()).toBe('Still working. 0 of 2 wallets done.'));
+    const firstRow = screen.getByTestId('live-magic-wallet-words-0');
+    expect(screen.getByTestId('live-magic-import-working').compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await next();
+    await waitFor(() => expect(working()).toBe('Still working. 1 of 2 wallets done.'));
+    await next(); // the first one's Ravencoin wallet
+    await next(); // the second wallet: every row has its result, its Ravencoin one is still to make
+    await waitFor(() => expect(working()).toBe('Still working. Finishing up.'));
+    await next();
+    await screen.findByTestId('live-magic-import-summary');
+    expect(working()).toBeNull();
+  });
+
+  it('a later open says under the spinner that it is looking again', async () => {
+    await writeMagicNote({ in: ['words-0'], told: 'something else' });
+    const { service, waiting, next } = held();
+    show(keysAnswering(found([LETTER, LEGAL])), service);
+    await waitFor(() => expect(waiting.length).toBe(1));
+    expect(screen.getByTestId('live-magic-import-reading').textContent).toBe('Looking for your Magic wallets again.');
+    await next();
+    await next();
+    await screen.findByTestId('live-magic-import-summary');
+    expect(text()).not.toContain('again.');
+  });
+
+  it('not a word before anything is known: every new person starts on this spinner', async () => {
+    const keys = keysAnswering({ status: 'none' });
+    keys.read.mockImplementation(() => new Promise<MagicKeysAnswer>(() => undefined));
+    show(keys);
+    await waitFor(() => expect(keys.read).toHaveBeenCalled());
+    expect(screen.getByTestId('live-magic-import-reading').textContent).toBe('');
   });
 });
 
