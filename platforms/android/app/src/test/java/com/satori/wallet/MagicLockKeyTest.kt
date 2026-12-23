@@ -25,10 +25,10 @@ class MagicLockKeyTest {
     private val prefs by lazy { File(tmp.root, "shared_prefs") }
     private val secrets = mapOf("wifs" to """["a key"]""")
 
-    /** A key store holding what [aliases] names, whose getKey does [give]. */
-    private fun keystore(aliases: Set<String>, give: () -> Key?): KeyStore {
+    /** A key store holding what [aliases] names, whose getKey does [give]; [contains] is what its containsAlias says. */
+    private fun keystore(aliases: Set<String>, contains: (String) -> Boolean = { it in aliases }, give: () -> Key?): KeyStore {
         val spi = object : KeyStoreSpi() {
-            override fun engineContainsAlias(alias: String) = alias in aliases
+            override fun engineContainsAlias(alias: String) = contains(alias)
             override fun engineGetKey(alias: String, password: CharArray?): Key? = if (alias in aliases) give() else null
             override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
             override fun engineGetCertificateChain(alias: String) = null
@@ -49,23 +49,32 @@ class MagicLockKeyTest {
         return object : KeyStore(spi, null, "test") {}.apply { load(null) }
     }
 
+    private val there = setOf("com.satori.wallet.FlutterSecureStoragePluginKey")
+
     private fun status(store: KeyStore) = MagicSecrets(prefs, MagicKeystore.unwrapper("com.satori.wallet") { store }).read().status
 
     @Test
-    fun lostIsWhenThereIsNoEntryUnderMagicsAlias() {
+    fun lostIsWhenGetKeyGivesNothingUnderMagicsAlias() {
         MagicFixture(prefs).write(secrets)
         assertEquals("lost", status(keystore(emptySet()) { null }))
+        // getKey is the one that says it, whatever containsAlias answers.
+        assertEquals("lost", status(keystore(there) { null }))
     }
 
     @Test
     fun anEntryThatIsThereAndNotGivenIsFailed() {
         val fixture = MagicFixture(prefs)
         fixture.write(secrets)
-        val there = setOf("com.satori.wallet.FlutterSecureStoragePluginKey")
         assertEquals("failed", status(keystore(there) { throw UnrecoverableKeyException("busy") }))
-        assertEquals("failed", status(keystore(there) { null }))
         // Given, and the cipher for it does not come: here the JVM has no provider of that name.
         assertEquals("failed", status(keystore(there) { fixture.rsa.private }))
+    }
+
+    /** Android 12 and up: a key store in trouble answers containsAlias with false, and its getKey throws. */
+    @Test
+    fun aKeyStoreInTroubleThatSaysTheAliasIsNotThereIsFailed() {
+        MagicFixture(prefs).write(secrets)
+        assertEquals("failed", status(keystore(there, contains = { false }) { throw UnrecoverableKeyException("busy") }))
     }
 
     @Test

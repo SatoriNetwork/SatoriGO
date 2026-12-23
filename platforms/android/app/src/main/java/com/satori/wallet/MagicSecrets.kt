@@ -128,10 +128,15 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
     }
 }
 
-/** The key Magic locked its data with is not on this phone: there is no entry under its alias. */
+/** The key Magic locked its data with is not on this phone: the key store gives nothing under its alias. */
 class NoLockKey : GeneralSecurityException("the key Magic locked its data with is not on this phone")
 
-/** Magic's lock key on the phone: the Keystore's RSA key under the alias the plugin made for this app id. */
+/**
+ * Magic's lock key on the phone: the Keystore's RSA key under the alias the plugin made for this app id.
+ *
+ * Not there is getKey giving nothing. containsAlias is not asked: from Android 12 it also answers false for a
+ * key store that did not answer, where getKey throws, and that is `failed`, to be tried again.
+ */
 object MagicKeystore {
     fun unwrapper(
         applicationId: String,
@@ -139,8 +144,8 @@ object MagicKeystore {
     ): (ByteArray) -> SecretKey = { wrapped ->
         val store = keystore()
         val alias = "$applicationId.FlutterSecureStoragePluginKey"
-        if (!store.containsAlias(alias)) throw NoLockKey()
-        val key = store.getKey(alias, null) as? PrivateKey ?: throw GeneralSecurityException("the key store did not give the key")
+        val entry = store.getKey(alias, null) ?: throw NoLockKey()
+        val key = entry as? PrivateKey ?: throw GeneralSecurityException("the key under Magic's alias is not a private key")
         // The same call as the plugin's (RSACipher18Implementation.unwrap).
         val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding", "AndroidKeyStoreBCWorkaround")
         cipher.init(Cipher.UNWRAP_MODE, key)
