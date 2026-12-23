@@ -119,6 +119,36 @@ describe('a wallet of the file that is already here under another id', () => {
     expect(after[1]).toEqual(onlyHere);
   });
 
+  it('one address on two networks is two entries, and the one that is gone here is added', async () => {
+    // Bitcoin BLAKE2b has Bitcoin's keys and addresses.
+    const file = await backupOf((svc) => svc.import(ONE, PW, 'bitcoin-mainnet', 'Wallet A'));
+    const svc = newPhone();
+    await svc.import(ONE, PW, 'bitcoinblake2b-mainnet', 'Typed');
+
+    expect(await open(svc, file)).toEqual({ gaining: ['Wallet A'], losing: [], alreadyHere: ['Wallet A'] });
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 1 });
+    expect(await onPhone(svc)).toEqual(['Typed', 'Wallet A']);
+  });
+
+  it('entries with no address kept are not all one: each is known by its id alone', async () => {
+    const forget = async () => {
+      const store = (await getStorage().get<{ wallets: { address?: string }[] }>('liveWallets'))!;
+      for (const w of store.wallets) delete w.address;
+      await getStorage().set('liveWallets', store);
+    };
+    const file = await backupOf(async (svc) => {
+      await svc.import(ONE, PW, 'mainnet', 'Wallet A');
+      await forget();
+    });
+    const svc = newPhone();
+    await svc.import(TWO, PW, 'mainnet', 'Only here');
+    await forget();
+
+    expect(await open(svc, file)).toEqual({ gaining: ['Wallet A'], losing: ['Only here'], alreadyHere: [] });
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 1 });
+    expect(await onPhone(svc)).toEqual(['Only here', 'Wallet A']);
+  });
+
   it('a single key is not the phrase whose first address it holds', async () => {
     const first = deriveAddress(await mnemonicToSeed(ONE), EVRMORE_MAINNET, 0, 0, 0);
     const file = await backupOf((svc) => svc.import(ONE, PW, 'mainnet', 'Wallet A'));
