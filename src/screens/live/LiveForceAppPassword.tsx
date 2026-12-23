@@ -49,6 +49,7 @@ import { RevealSecretModal } from './RevealSecretModal';
 import { backupNoun, restoredFrom } from './walletKindTag';
 import { walletsBySecret } from './walletsBySecret';
 import { apartFromNamesake } from './walletGroups';
+import { useTypedInView } from './useTypedInView';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
  *  and a wallet list is small by nature. */
@@ -86,29 +87,8 @@ export function LiveForceAppPassword() {
   /** Set once the password is in place: what moved, and what still asks. */
   const [done, setDone] = useState<{ migrated: Said[]; kept: Said[]; own: Said[] } | null>(null);
 
-  // THE PHONE'S KEYBOARD covers the lower half of the screen. The block typed in (a field and the
-  // line under it) is kept in view, at the focus and again each time the page's room changes as the
-  // keys come up, and a refusal is brought into view.
-  const typedIn = useRef<HTMLElement | null>(null);
-  // Optional call: jsdom (unit tests) has no scrollIntoView.
-  const showTypedIn = () => typedIn.current?.scrollIntoView?.({ block: 'center' });
-  const whileTyping = {
-    onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
-      // The field's focus, never its eye's: scrolled then, the eye moves from under the finger and the press is lost.
-      if (!(e.target instanceof HTMLInputElement)) return;
-      typedIn.current = isNativeShell() ? e.currentTarget : null;
-      showTypedIn();
-    },
-    onBlur: () => {
-      typedIn.current = null;
-    },
-  };
-  useEffect(() => {
-    // It reads a ref alone, so the first render's function serves for as long as the screen is up.
-    const rooms = [window, window.visualViewport];
-    rooms.forEach((room) => room?.addEventListener('resize', showTypedIn));
-    return () => rooms.forEach((room) => room?.removeEventListener('resize', showTypedIn));
-  }, []);
+  // Each block typed in (a field and the line under it) stays above the keys, and a refusal is brought into view.
+  const whileTyping = useTypedInView();
   const errorLine = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (error && isNativeShell()) errorLine.current?.scrollIntoView?.({ block: 'nearest' });

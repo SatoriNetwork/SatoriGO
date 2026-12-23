@@ -33,6 +33,7 @@ import { useSecureWindow } from '../../services/secureWindow';
 import { BACKUP_NOT_SAVED, backupAnswered, backupAsked } from '../../store/backupMark';
 import { backupNoun, restoredFrom } from './walletKindTag';
 import { walletsBySecret } from './walletsBySecret';
+import { useTypedInView } from './useTypedInView';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
  *  someone else may hold is the one place a short password is worst. */
@@ -376,6 +377,8 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
     };
   }, []);
 
+  const whileTyping = useTypedInView();
+
   const save = async () => {
     setError('');
     setFailed('');
@@ -451,28 +454,32 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
           ? 'Anyone who has the file and this password has your wallets.'
           : 'It is deliberately not your app password: the file exists so a forgotten app password is survivable.'}
       </p>
-      <PasswordField
-        label="File password"
-        showLabel="Show password"
-        hideLabel="Hide password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        placeholder={`At least ${MIN_PASSWORD} characters`}
-        testId="live-rec-backup-pw"
-        enterClicks="live-rec-backup-save"
-      />
+      <div {...whileTyping}>
+        <PasswordField
+          label="File password"
+          showLabel="Show password"
+          hideLabel="Hide password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={`At least ${MIN_PASSWORD} characters`}
+          testId="live-rec-backup-pw"
+          enterClicks="live-rec-backup-save"
+        />
+      </div>
       <div style={{ height: 9 }} />
-      <PasswordField
-        label="Repeat it"
-        showLabel="Show password"
-        hideLabel="Hide password"
-        value={confirm}
-        onChange={(e) => setConfirm(e.target.value)}
-        placeholder="The same password"
-        testId="live-rec-backup-pw2"
-        enterClicks="live-rec-backup-save"
-        error={error || undefined}
-      />
+      <div {...whileTyping}>
+        <PasswordField
+          label="Repeat it"
+          showLabel="Show password"
+          hideLabel="Hide password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          placeholder="The same password"
+          testId="live-rec-backup-pw2"
+          enterClicks="live-rec-backup-save"
+          error={error || undefined}
+        />
+      </div>
       {failed && (
         <p className="text-danger" role="alert" style={{ fontSize: 11.5, margin: '9px 0 0', lineHeight: 1.55 }}>
           {failed}
