@@ -54,6 +54,8 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
   const [came, setCame] = useState<Came>(null);
   const [message, setMessage] = useState('');
   const [noError, setNoError] = useState('');
+  // What came of a no. It stands where the question did, where the press was: the page may be long.
+  const [noAnswer, setNoAnswer] = useState('');
   const no = useSending();
   // A sending of this screen's own that is out: the store shows its end before it answers.
   const acting = useRef(false);
@@ -79,6 +81,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
   const go = (next: Step) => {
     setMessage('');
     setNoError('');
+    setNoAnswer('');
     setStep(next);
   };
 
@@ -108,7 +111,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
       const done = await useGroupPayments.getState().sayNo(id);
       if (!done.ok && !done.changed) return setNoError(done.message);
       setStep(null);
-      setMessage(done.ok ? (done.note ?? '') : done.message);
+      setNoAnswer(done.ok ? (done.note ?? '') : done.message);
     });
 
   if (came?.name === 'signed') {
@@ -228,6 +231,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
                 )}
               </>
             )}
+            {noAnswer && <Banner tone="warning" testId="live-grouppay-no-answer">{noAnswer}</Banner>}
             {waiting && review && step?.name === 'no' && (
               <div className="card" style={{ fontSize: 12.5, lineHeight: 1.5 }} data-testid="live-grouppay-no-ask">
                 Say no to this payment? The other members see that you did. It does not stop it: if enough of them sign, it can

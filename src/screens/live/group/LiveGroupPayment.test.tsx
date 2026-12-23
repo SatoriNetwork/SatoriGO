@@ -749,12 +749,15 @@ describe('what came of it', () => {
     expect(t('live-grouppay-signed-note').textContent).toContain('The relays could not be reached');
   });
 
-  it('11. the note that comes with a no is shown', async () => {
+  it('11. the note that comes with a no is shown, where the question stood: under the payment', async () => {
     await open([B[0]]);
     relay.fault = 'down';
     sayNo();
-    await here('live-grouppay-one-message');
-    expect(t('live-grouppay-one-message').textContent).toContain('The relays could not be reached');
+    await here('live-grouppay-no-answer');
+    expect(t('live-grouppay-no-answer').textContent).toContain('The relays could not be reached');
+    expect(q('live-grouppay-no-ask')).toBeNull();
+    // At the foot, where the button that was pressed is: on a long page what is drawn over the lines is out of sight.
+    expect(t('live-grouppay-one-rows').compareDocumentPosition(t('live-grouppay-no-answer')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('a no refused is said where it was asked, to try again', async () => {
