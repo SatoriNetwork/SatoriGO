@@ -38,7 +38,7 @@ import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToElectrumScripthash, addressToHash160, type DerivedKey } from '../services/chain/keys';
 import { BroadcastGatedError, type LiveWalletService } from '../services/chain/liveWallet';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shAddress, readP2shCoins, txFromHex } from '../services/chain/p2sh';
+import { holdsAssets, p2shAddress, readP2shCoins, txFromHex } from '../services/chain/p2sh';
 import {
   RelayError,
   commitmentOf,
@@ -59,6 +59,9 @@ const CHAINS: readonly string[] = ['evrmore-mainnet', 'evrmore-testnet', 'ravenc
  *  quarter of the lock before when that is longer. */
 const CLAIM_SOON_SECONDS = 3 * 86_400;
 const CLAIM_SOON_BLOCKS = 3 * 1440;
+
+/** The lock of a new channel in days: the least and the most the script can say, and what a form starts on. */
+export const LOCK_DAYS = { least: 1, most: 388, usual: 90 } as const;
 
 export type ChannelSource = 'here' | 'magic' | 'relay' | 'file';
 
@@ -167,7 +170,7 @@ const RELAY_UNREAD = 'The relay did not answer, so a payment made to you since t
 
 const WORDS: Record<string, string> = {
   'bad-key': 'That is not a channel key. Ask the other person for theirs: 66 letters and numbers, not your own.',
-  'bad-timeout': 'The lock can be 1 to 388 days.',
+  'bad-timeout': `The lock can be ${LOCK_DAYS.least} to ${LOCK_DAYS.most} days.`,
   'not-enough': 'There is not enough for that.',
   'nothing-to-pay': 'Enter an amount.',
   'too-small': 'That amount is too small to send.',
@@ -525,6 +528,9 @@ export interface ChannelView {
   leftOut: number;
   /** What the best payment kept gives the receiver, read from its transaction and those coins. */
   paid: Amounts;
+  /** What that payment leaves in the channel: what it holds, less all the payment lets the receiver
+   *  take, the fee of the claim too. */
+  left: Amounts;
   /** Coin of their own the receiver has to bring to claim it. */
   needsCoin: bigint;
   /** False while a coin the payment spends is in no block: the payer could still move it away. */
@@ -549,6 +555,8 @@ export type ChannelsLoaded =
       ok: true;
       /** This wallet's channel key, for the other side to pay to. */
       key: string;
+      /** Whether a channel on this network can hold an asset as well as the coin. */
+      holdsAssets: boolean;
       channels: ChannelView[];
       /** Why what is shown may be old, when the chain did not answer. */
       chainNote: string | null;
@@ -566,6 +574,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   const payment = best(k, row, coins);
   const paid = payment?.read.paid ?? { coin: 0n, assets: {} };
   const pays = paid.coin > 0n || Object.values(paid.assets).some((amount) => amount > 0n);
+  const held = holds(coins);
   const takeBackFrom = claimDeadline(k.channel, coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
   const now = tip && nowFor(k, tip);
   const soon = 'seconds' in lock ? Math.max(CLAIM_SOON_SECONDS, lock.seconds / 4) : Math.max(CLAIM_SOON_BLOCKS, lock.blocks / 4);
@@ -576,10 +585,11 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     hidden: row.hidden,
     otherKey: bytesToHex(k.role === 'payer' ? k.terms.receiverPubkey : k.terms.senderPubkey),
     lock,
-    holds: holds(coins),
+    holds: held,
     leftOut: row.leftOut ?? 0,
     // Below zero is a fee the receiver brings: said in needsCoin.
     paid: { coin: paid.coin > 0n ? paid.coin : 0n, assets: paid.assets },
+    left: payment ? combined(held, payment.read.gives, -1n) : held,
     needsCoin: payment?.read.needsCoin ?? 0n,
     paidConfirmed: payment?.read.confirmed ?? false,
     takeBackFrom,
@@ -649,7 +659,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
     stale ||= ask && !fresh;
     channels.push(viewOf(k, row, tip, fresh));
   }
-  return { ok: true, key: me.key, channels, chainNote: stale ? CHAIN_STALE : null, relayNote: found.note };
+  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, chainNote: stale ? CHAIN_STALE : null, relayNote: found.note };
 }
 
 /** Hides a channel from the list, or shows it again. It stays on the phone either way, and new
@@ -673,6 +683,9 @@ export interface FundDraft extends Reviewed {
   /** The channel's script, hex. */
   script: string;
   address: string;
+  /** Who is paid from the channel and how long its lock runs, as the script says them. */
+  receiverKey: string;
+  lock: { seconds: number } | { blocks: number };
   /** What goes into the channel. */
   pay: Amounts;
   fee: bigint;
@@ -742,7 +755,10 @@ async function quoteFunding(me: Me, script: Uint8Array, pay: Amounts): Promise<Q
       }
       await checked(me, own, 'evr');
       const { rawHex, txid, fee } = built;
-      return { ok: true, draft: { ...reviewed(me), script: bytesToHex(script), address: p2shAddress(script, me.net), pay, fee, rawHex, txid } };
+      const terms = readChannelScript(script);
+      if (!terms) throw new Error('bad-key');
+      const said = { receiverKey: bytesToHex(terms.receiverPubkey), lock: timeoutLength(terms.timeout) };
+      return { ok: true, draft: { ...reviewed(me), script: bytesToHex(script), address: p2shAddress(script, me.net), ...said, pay, fee, rawHex, txid } };
     }
     throw new Error('not-enough');
   } catch (e) {

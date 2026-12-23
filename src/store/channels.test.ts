@@ -21,6 +21,7 @@ import {
   fund,
   hideChannel,
   loadChannels,
+  LOCK_DAYS,
   pay,
   publishAgain,
   quoteClaim,
@@ -135,6 +136,9 @@ describe('opening a channel', () => {
     expect(draft.pay).toEqual(money(10n * COIN));
     expect(draft.fee).toBeGreaterThan(0n);
     expect(draft.key).toBe(keyOf(payer));
+    // Who is paid and for how long, read back from the script that is signed for.
+    expect(draft.receiverKey).toBe(keyOf(receiver));
+    expect(draft.lock).toEqual({ seconds: Math.ceil((30 * DAY) / 512) * 512 });
     // Nothing is kept, and nothing sent, for a review.
     expect(await kept(payer)).toEqual([]);
     expect(chain.sent).toEqual([]);
@@ -158,6 +162,9 @@ describe('opening a channel', () => {
     expect(await bad('02' + '00'.repeat(32), 30, COIN)).toMatch(/channel key/);
     expect(await bad(keyOf(payer), 30, COIN)).toMatch(/channel key/);
     expect(await bad(keyOf(receiver), 400, COIN)).toMatch(/388 days/);
+    // The limits a form shows are the ones the script takes.
+    for (const days of [LOCK_DAYS.least - 1, LOCK_DAYS.most + 1]) expect(await bad(keyOf(receiver), days, COIN)).toMatch(/1 to 388 days/);
+    for (const days of [LOCK_DAYS.least, LOCK_DAYS.usual, LOCK_DAYS.most]) expect((await quoteOpen(keyOf(receiver), days, money(COIN))).ok).toBe(true);
     expect(await bad(keyOf(receiver), 30, 60n * COIN)).toMatch(/not enough/i);
     expect(chain.sent).toEqual([]);
   });
@@ -511,6 +518,25 @@ describe('rule 4: paid is what the payment and the chain say', () => {
     expect(theirs.holds).toEqual(money(10n * COIN));
   });
 
+  it('and what is left is what the channel holds less all the payment lets the receiver take, its fee too', async () => {
+    const address = await opened();
+    expect((await view(payer, address)).left).toEqual(money(10n * COIN));
+    const draft = await payment(address, 3n * COIN);
+    payer.allowBroadcast = true;
+    await pay(draft);
+    as(payer);
+    const more = await quoteFund(address, money(5n * COIN));
+    if (!more.ok) throw new Error(more.message);
+    payer.allowBroadcast = true;
+    await fund(more.draft);
+    for (const who of [payer, receiver]) {
+      const { holds, left } = await view(who, address);
+      expect(holds).toEqual(money(15n * COIN));
+      expect(left).toEqual(money(12n * COIN - draft.fee));
+    }
+    expect(draft.fee).toBeGreaterThan(0n);
+  });
+
   it('not what is written beside the payment', async () => {
     const address = await opened();
     await paid(address, COIN);
@@ -607,6 +633,16 @@ describe('rule 9: the relay down, or lying', () => {
 describe('an asset in a channel', () => {
   const whole = (who: LiveWalletService, amount: bigint) =>
     bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(who.deriveKey(0).address).hash, 'WHOLE', amount));
+
+  it('is said to be possible on Evrmore, and not on Ravencoin, where one sent to a script is lost', async () => {
+    const loaded = await loadChannels(false);
+    expect(loaded.ok && loaded.holdsAssets).toBe(true);
+    const raven = new LiveWalletService(chain.client, { broadcastPollDelaysMs: [] });
+    await raven.import(PAYER_PHRASE, 'pw', 'ravencoin-mainnet');
+    as(raven);
+    expect(await loadChannels(false)).toMatchObject({ ok: true, holdsAssets: false });
+    as(payer);
+  });
 
   it('is funded, paid and read in the steps its divisions allow, and not read at all while they are not known', async () => {
     chain.divisions.WHOLE = 0;

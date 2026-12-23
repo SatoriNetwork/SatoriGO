@@ -118,6 +118,20 @@ export function fakeChain() {
                 ...(holds ? { asset: holds.name } : {}),
               }));
           }
+          // What the wallet's own sync asks: a lock's balance in the coin or in one asset, and its past.
+          if (method === ELECTRUM_METHODS.getBalance) {
+            const [scripthash, asset] = params as [string, string | undefined];
+            const sum = (confirmed: boolean) =>
+              held
+                .filter((coin) => !coin.spent && coin.height > 0 === confirmed)
+                .filter((coin) => scriptToElectrumScripthash(hexToBytes(bare(coin.scriptHex))) === scripthash)
+                .map((coin) => ({ coin, holds: assetOf(coin.scriptHex) }))
+                .filter(({ holds }) => (asset === undefined ? !holds : holds?.name === asset))
+                .reduce((total, { coin, holds }) => total + Number(holds ? holds.amount : coin.value), 0);
+            return { confirmed: sum(true), unconfirmed: sum(false) };
+          }
+          if (method === ELECTRUM_METHODS.getHistory) return [];
+          if (method === ELECTRUM_METHODS.features) return {};
           if (method === ELECTRUM_METHODS.txGet) {
             const raw = raws.get(params[0] as string);
             if (!raw) throw new Error('No such mempool or blockchain transaction');

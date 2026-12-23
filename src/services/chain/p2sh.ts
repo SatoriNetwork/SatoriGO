@@ -47,7 +47,7 @@ export function p2shAddress(redeemScript: Uint8Array, net: ChainNetwork): string
 
 /** Only Evrmore reads an asset at a script address. Ravencoin looks for one at a
  *  fixed place, behind an ordinary address: sent to a script, it is lost. */
-function holdsAssets(net: ChainNetwork): boolean {
+export function holdsAssets(net: ChainNetwork): boolean {
   return net.assetMarkerPrefix === 'evr';
 }
 
