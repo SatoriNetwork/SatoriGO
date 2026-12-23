@@ -2,7 +2,7 @@
 // or lying there, brought to that account. It sends and pays every transaction, so no key needs ETH.
 //
 //   PLAN  read afresh, before anything is signed: what lands, in how many transactions, for what
-//         fee; what is locked; which addresses were not read.
+//         fee; which addresses were not read.
 //   RUN   claimAirdropForMany for what is owed, then for each key a permit it signs and a
 //         transferFrom. planEvmCall simulates and prices each, broadcastEvmPlan signs and sends it.
 //
@@ -17,15 +17,14 @@ import { lastSendUnknownText } from '../services/chain/unansweredSend';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
 import type { EvmFeeQuote } from '../services/chain/evm/fees';
 import type { EvmNonceTracker } from '../services/chain/evm/nonce';
-import type { SatoriLock } from '../services/chain/evm/satoriRewards';
 import type { SatoriPermit } from '../services/chain/evm/satoriSweep';
 import type { EvmTxRequest, SignedEvmTx } from '../services/chain/evm/tx';
 import type { SatoriEvrKey } from '../services/chain/satoriEvrKeys';
 import { planEvmCall } from './evmCall';
 import type { EvmChainInfo } from './evmChains';
-import { chainClock, decoded, readTogether } from './evmReads';
-import { EvmSendError, EvmUnansweredSendError, broadcastEvmPlan, satoriLockText, settleUnansweredEvmSend } from './evmSend';
-import { notRead, readSatoriAllotments, satoriLockAt, type SatoriAllotment } from './satoriAllotments';
+import { decoded, readTogether } from './evmReads';
+import { EvmSendError, EvmUnansweredSendError, broadcastEvmPlan, settleUnansweredEvmSend } from './evmSend';
+import { notRead, readSatoriAllotments, type SatoriAllotment } from './satoriAllotments';
 import { refuseMovedContracts } from './satoriRewards';
 
 type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
@@ -40,17 +39,12 @@ export interface SatoriSweepPlan {
   walletId: string;
   /** The open account: it pays, and everything lands on it. */
   to: string;
-  /** Whom the airdrop still owes. It mints to each of them, a locked one too. */
+  /** Whom the airdrop still owes: it mints to each of them. */
   owed: string[];
   /** The keys brought in. */
   keys: SatoriSweepKey[];
-  /** Said, not tried: the token refuses any transfer from these. */
-  locked: (SatoriSweepKey & { lock: SatoriLock })[];
   /** Not answered in full, so counted nowhere above. Never "nothing there". */
   unread: SatoriEvrKey[];
-  /** The lock on `to` itself: it holds what lands there too. It stops nothing. Null when it could not
-   *  be read, which is not "free". */
-  toLock: SatoriLock | null;
   /** What lands on `to`. */
   amountBase: bigint;
   transactions: number;
@@ -141,28 +135,21 @@ function shortfallOf(chain: EvmChainInfo, maxFeeBase: bigint, balance: bigint): 
   };
 }
 
-const ofToken = (data: string) => ({ to: SATORI_BASE_TOKEN, data });
-
-/** Reads whose answers are numbers. Null for one not answered. */
-async function askNumbers(
-  evm: EvmMods,
-  provider: EvmWalletDataProvider,
-  reads: ReadonlyArray<{ to: string; data: string }>,
-): Promise<Array<bigint | null>> {
+/** Reads of the token, each a number. Null for one not answered. */
+async function askToken(evm: EvmMods, provider: EvmWalletDataProvider, calls: readonly string[]): Promise<Array<bigint | null>> {
   const out: Array<bigint | null> = [];
-  for (let from = 0; from < reads.length; from += READS_A_REQUEST) {
-    const some = reads.slice(from, from + READS_A_REQUEST);
-    const answers = await readTogether(evm, (batch) => provider.rpc.batch(batch), some).catch(() => null);
+  for (let from = 0; from < calls.length; from += READS_A_REQUEST) {
+    const some = calls.slice(from, from + READS_A_REQUEST);
+    const reads = some.map((data) => ({ to: SATORI_BASE_TOKEN, data }));
+    const answers = await readTogether(evm, (batch) => provider.rpc.batch(batch), reads).catch(() => null);
     some.forEach((_, i) => out.push(decoded(answers?.[i], evm.decodeUint256)));
   }
   return out;
 }
 
-function nothingToBring(places: number, locked: SatoriSweepPlan['locked'], unread: number): EvmSendError {
+function nothingToBring(places: number, unread: number): EvmSendError {
   if (unread > 0) return new EvmSendError('quote-failed', `${unread} of your ${places} Evrmore addresses could not be read right now. Try again.`);
-  // The chain's clock has judged it: the phone's, which may be ahead, is not asked.
-  const text = locked.length > 0 ? satoriLockText(locked[0].lock, 0) : null;
-  return text ? new EvmSendError('locked', text) : new EvmSendError('invalid-amount', 'There is no SATORI on your Evrmore addresses.');
+  return new EvmSendError('invalid-amount', 'There is no SATORI on your Evrmore addresses.');
 }
 
 /** Null once `left` says the answer is no longer wanted. Throws EvmSendError, whose words are shown. */
@@ -185,16 +172,14 @@ export async function planSatoriSweep(args: {
   const unread = places.filter(notRead).map(({ path, address }) => ({ path, address }));
   const owed: string[] = [];
   const keys: SatoriSweepKey[] = [];
-  const locked: SatoriSweepPlan['locked'] = [];
-  for (const { path, address, claimableBase, heldBase, lock } of places) {
-    if (claimableBase === null || heldBase === null || lock === null) continue;
+  for (const { path, address, claimableBase, heldBase } of places) {
+    if (claimableBase === null || heldBase === null) continue;
     const amountBase = claimableBase + heldBase;
     if (amountBase === 0n) continue;
     if (claimableBase > 0n) owed.push(address);
-    if (lock.kind === 'free') keys.push({ path, address, amountBase });
-    else locked.push({ path, address, amountBase, lock });
+    keys.push({ path, address, amountBase });
   }
-  if (keys.length === 0) throw nothingToBring(places.length, locked, unread.length);
+  if (keys.length === 0) throw nothingToBring(places.length, unread.length);
   if (owed.length > 0) await refuseMovedContracts(evm);
 
   const price = async (callee: string, data: Uint8Array): Promise<EvmFeeQuote> => {
@@ -212,12 +197,10 @@ export async function planSatoriSweep(args: {
     maxFeeBase += quote.maxTotal;
     claims++;
   }
-  const [lockedUntil, chainTime, toTold, ...ofKeys] = await askNumbers(evm, provider, [
-    ofToken(evm.encodeTransferLockedUntil(to)),
-    chainClock(evm),
-    ofToken(evm.encodeHasParticipated(to)),
-    ...keys.map((key) => ofToken(evm.encodeHasParticipated(key.address))),
-    ...keys.map((key) => ofToken(evm.encodeAllowance(key.address, to))),
+  const [toTold, ...ofKeys] = await askToken(evm, provider, [
+    evm.encodeHasParticipated(to),
+    ...keys.map((key) => evm.encodeHasParticipated(key.address)),
+    ...keys.map((key) => evm.encodeAllowance(key.address, to)),
   ]);
   // Not answered: counted as the dearer of the two.
   const sidesTold = (i: number) => [toTold, ofKeys[i]].filter((said) => said !== 0n).length;
@@ -241,9 +224,7 @@ export async function planSatoriSweep(args: {
     to,
     owed,
     keys,
-    locked,
     unread,
-    toLock: satoriLockAt(evm, lockedUntil, chainTime),
     amountBase: keys.reduce((sum, key) => sum + key.amountBase, 0n),
     transactions: claims + permits + keys.length,
     feeBase,
@@ -257,7 +238,6 @@ interface KeyNow {
   held: bigint;
   allowed: bigint;
   nonce: bigint;
-  lock: SatoriLock;
   /** Seconds, by the chain's clock. */
   chainTime: bigint;
 }
@@ -266,16 +246,15 @@ interface KeyNow {
 async function keyNow(evm: EvmMods, provider: EvmWalletDataProvider, address: string, spender: string): Promise<KeyNow | null> {
   const answers = await readTogether(evm, (calls) => provider.rpc.batch(calls), [
     { to: evm.SATORI_REWARD_CONTRACTS.airdrop, data: evm.encodeClaimableAirdrop(address) },
-    ofToken(evm.encodeBalanceOf(address)),
-    ofToken(evm.encodeAllowance(address, spender)),
-    ofToken(evm.encodePermitNonces(address)),
-    ofToken(evm.encodeTransferLockedUntil(address)),
-    chainClock(evm),
+    { to: SATORI_BASE_TOKEN, data: evm.encodeBalanceOf(address) },
+    { to: SATORI_BASE_TOKEN, data: evm.encodeAllowance(address, spender) },
+    { to: SATORI_BASE_TOKEN, data: evm.encodePermitNonces(address) },
+    { to: evm.MULTICALL3, data: evm.SATORI_SWEEP_SELECTORS.getCurrentBlockTimestamp },
   ]);
   const values = (answers ?? []).map((answer) => decoded(answer, evm.decodeUint256));
   if (values.length === 0 || values.includes(null)) return null;
-  const [owed, held, allowed, nonce, until, chainTime] = values as bigint[];
-  return { owed, held, allowed, nonce, lock: evm.satoriLockOf(until, Number(chainTime) * 1000), chainTime };
+  const [owed, held, allowed, nonce, chainTime] = values as bigint[];
+  return { owed, held, allowed, nonce, chainTime };
 }
 
 type Receipt = { status?: string; gasUsed?: string; effectiveGasPrice?: string; l1Fee?: string };
@@ -415,8 +394,6 @@ export async function runSatoriSweep(args: {
     if (!now) throw unreadable();
     const value = now.held;
     if (value === 0n) continue;
-    const lockText = satoriLockText(now.lock, Number(now.chainTime) * 1000);
-    if (lockText) throw new EvmSendError('locked', lockText);
     if (now.allowed < value) {
       const permit: SatoriPermit = { owner: address, value, nonce: now.nonce, deadline: now.chainTime + PERMIT_SECONDS };
       mustBeOpen();

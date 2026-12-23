@@ -48,8 +48,8 @@ describe.skipIf(!FORK)('the sweep on a fork of Base (SATORI_SWEEP_FORK)', () => 
   const { rpc } = createEvmProvider(evmChainByKey('base')!, { rpc: { endpoints: [FORK ?? ''] } });
   let mod: typeof import('./liveStore');
   let me = '';
-  /** The keys of the test: owed; owed and holding; owed and locked. */
-  let owed = '', holding = '', locked = '';
+  /** The keys of the test: owed; owed and holding. */
+  let owed = '', holding = '';
   const state = () => mod.useLiveStore.getState();
   const read = async (to: string, data: string) => decodeUint256(await rpc.call<string>('eth_call', [{ to, data }, 'latest']));
   const held = (who: string) => read(SATORI_BASE_TOKEN, encodeBalanceOf(who));
@@ -80,7 +80,7 @@ describe.skipIf(!FORK)('the sweep on a fork of Base (SATORI_SWEEP_FORK)', () => 
 
   async function table(when: string) {
     log(when);
-    for (const [name, who] of [['open account', me], ['owed', owed], ['owed + holding', holding], ['owed + locked', locked]] as const) {
+    for (const [name, who] of [['open account', me], ['owed', owed], ['owed + holding', holding]] as const) {
       log(`   ${name.padEnd(15)} owed ${sat(await claimable(who)).padEnd(6)} held ${sat(await held(who)).padEnd(6)} ETH ${Number(await eth(who)) / 1e18}`);
     }
   }
@@ -102,7 +102,7 @@ describe.skipIf(!FORK)('the sweep on a fork of Base (SATORI_SWEEP_FORK)', () => 
     const words = generateMnemonic(wordlist);
     const root = HDKey.fromMasterSeed(mnemonicToSeedSync(words));
     const at = (rest: string) => publicKeyToEvmAddress(root.derive(`m/44'/175'/0'/${rest}`).publicKey!);
-    [owed, holding, locked] = [at('0/0'), at('0/3'), at('1/1')];
+    [owed, holding] = [at('0/0'), at('1/1')];
     const storage = new MemoryStorageAdapter();
     setStorageForTests(storage);
     resetEvmProvidersForTests();
@@ -140,23 +140,21 @@ describe.skipIf(!FORK)('the sweep on a fork of Base (SATORI_SWEEP_FORK)', () => 
 
     await allot(owed, 5n * ONE);
     await allot(holding, 7n * ONE);
-    await allot(locked, 3n * ONE);
-    const [accrue, mint, lock] = ['accrueRewards(uint256)', 'rewardMint(address,uint256)', 'setLock(address,uint8,uint24)'].map(selector);
+    const [accrue, mint] = ['accrueRewards(uint256)', 'rewardMint(address,uint256)'].map(selector);
     await as(HUB, SATORI_BASE_TOKEN, `${accrue}${word(ONE)}`);
     await as(HUB, SATORI_BASE_TOKEN, `${mint}${word(holding)}${word(ONE)}`);
-    await as(HUB, SATORI_BASE_TOKEN, `${lock}${word(locked)}${word(0n)}${word(BigInt(Math.floor(Date.now() / 86_400_000)) + 3n)}`);
   }, 60_000);
 
   let sent = 0;
   let cutAfter = 0;
   let offline = false;
 
-  it('three keys owed, one of them holding, one locked', async () => {
+  it('two keys owed, one of them holding', async () => {
     await table('BEFORE');
     const start = await eth(me);
     const plan = await press();
     await table('AFTER');
-    log(`plan: ${plan.transactions} transactions, ${sat(plan.amountBase)} SATORI, fee ${Number(plan.feeBase) / 1e18} to ${Number(plan.maxFeeBase) / 1e18} ETH, locked ${sat(plan.locked[0].amountBase)}`);
+    log(`plan: ${plan.transactions} transactions, ${sat(plan.amountBase)} SATORI, fee ${Number(plan.feeBase) / 1e18} to ${Number(plan.maxFeeBase) / 1e18} ETH`);
     const nonce = fromQuantity(await rpc.call('eth_getTransactionCount', [me, 'latest']));
     log(`sent ${nonce} transactions, ETH spent ${Number(start - (await eth(me))) / 1e18}`);
     let gas = 0n;
@@ -177,10 +175,8 @@ describe.skipIf(!FORK)('the sweep on a fork of Base (SATORI_SWEEP_FORK)', () => 
     expect(nonce).toBe(5n);
     expect(await held(me)).toBe(13n * ONE);
     expect([await held(owed), await held(holding), await claimable(owed), await claimable(holding)]).toEqual([0n, 0n, 0n, 0n]);
-    // Claimed to itself, and there until the lock ends.
-    expect(await held(locked)).toBe(3n * ONE);
     expect(await read(SATORI_REWARD_CONTRACTS.airdrop, encodeAirdropAllocation(owed))).toBe(5n * ONE);
-    expect(await Promise.all([owed, holding, locked].map(eth))).toEqual([0n, 0n, 0n]);
+    expect(await Promise.all([owed, holding].map(eth))).toEqual([0n, 0n]);
     expect(start - (await eth(me))).toBeLessThanOrEqual(plan.feeBase);
   }, 60_000);
 

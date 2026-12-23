@@ -23,7 +23,7 @@ import { resetEvmIndexersForTests } from './evmHistory';
 const ONE = 10n ** 18n;
 const word = (value: bigint | number) => BigInt(value).toString(16).padStart(64, '0');
 const BALANCE_OF = '0x70a08231';
-type Part = 'airdrop' | 'held' | 'lock';
+type Part = 'airdrop' | 'held';
 
 interface Req {
   id: number;
@@ -36,7 +36,6 @@ let storage: MemoryStorageAdapter;
 /** What the chain holds, by lowercased address. */
 let claimable: Map<string, bigint>;
 let held: Map<string, bigint>;
-let lockedUntil: Map<string, bigint>;
 /** What the node does to one inner read: undefined answers it. */
 let spoil: (address: string, part: Part) => 'reverts' | 'garbage' | undefined;
 /** What it does to a whole request for many reads. */
@@ -54,21 +53,18 @@ const key = (rest: string) => at(evr(rest)).toLowerCase();
 function innerRead(to: string, data: string, request: { address: string; part: Part }[]): string | null {
   const address = `0x${data.slice(-40)}`.toLowerCase();
   const contract = to.toLowerCase();
-  if (contract === MULTICALL3.toLowerCase()) return `0x${word(Math.floor(Date.now() / 1000))}`; // the chain's clock
   const part: Part | null =
     contract === SATORI_REWARD_CONTRACTS.airdrop.toLowerCase() && data.startsWith(SATORI_REWARD_SELECTORS.claimableAirdrop)
       ? 'airdrop'
       : contract === SATORI_BASE_TOKEN.toLowerCase() && data.startsWith(BALANCE_OF)
         ? 'held'
-        : contract === SATORI_BASE_TOKEN.toLowerCase() && data.startsWith(SATORI_REWARD_SELECTORS.transferLockedUntil)
-          ? 'lock'
-          : null;
+        : null;
   if (!part) return null;
   request.push({ address, part });
   const harm = spoil(address, part);
   if (harm === 'reverts') return null;
   if (harm === 'garbage') return '0x';
-  const from = { airdrop: claimable, held, lock: lockedUntil }[part];
+  const from = { airdrop: claimable, held }[part];
   return `0x${word(from.get(address) ?? 0n)}`;
 }
 
@@ -141,7 +137,6 @@ beforeEach(async () => {
   words = generateMnemonic(wordlist);
   claimable = new Map();
   held = new Map();
-  lockedUntil = new Map();
   spoil = () => undefined;
   manyReads = 'answers';
   asked = [];
@@ -176,7 +171,6 @@ describe('what lies on the Evrmore addresses of the open Base account', () => {
       address: at(evr('0/3')),
       claimableBase: 40n * ONE,
       heldBase: 0n,
-      lock: { kind: 'free' },
       outcome: 'something',
     });
     expect(place('1/1')).toMatchObject({ claimableBase: 0n, heldBase: 100n * ONE, outcome: 'something' });
@@ -190,18 +184,6 @@ describe('what lies on the Evrmore addresses of the open Base account', () => {
     expect(place('0/0')).toMatchObject({ heldBase: 3n * ONE, outcome: 'something' });
     expect(state().satoriRewards.evrKey!.address).toBe(at(evr('0/0')));
     expect(state().satoriRewards.snapshot!.address).toBe(state().address);
-  });
-
-  it('says what the token holds locked there', async () => {
-    held.set(key('0/1'), 5n * ONE);
-    held.set(key('0/2'), 6n * ONE);
-    lockedUntil.set(key('0/1'), 0xffffffn);
-    const today = BigInt(Math.floor(Date.now() / 86_400_000));
-    lockedUntil.set(key('0/2'), today + 3n);
-    await openWith({ addressCount: 3 });
-    await read();
-    expect(place('0/1').lock).toEqual({ kind: 'delegated' });
-    expect(place('0/2').lock).toEqual({ kind: 'until', freeAtMs: (Number(today) + 4) * 86_400_000 });
   });
 
   it('is nothing new for a single key: no address, no question', async () => {
@@ -247,12 +229,12 @@ describe('an address that was not answered', () => {
     held.set(key('0/1'), 2n * ONE);
     await openWith({ addressCount: 2 });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    spoil = (address, part) => (address === key('0/1') && part !== 'held' ? 'reverts' : undefined);
+    spoil = (address, part) => (address === key('0/1') && part === 'airdrop' ? 'reverts' : undefined);
     await read();
-    expect(place('0/1')).toMatchObject({ claimableBase: null, heldBase: 2n * ONE, lock: null, outcome: 'something' });
+    expect(place('0/1')).toMatchObject({ claimableBase: null, heldBase: 2n * ONE, outcome: 'something' });
     spoil = () => undefined;
     await wait(2_100);
-    await until(() => expect(place('0/1')).toMatchObject({ claimableBase: 0n, lock: { kind: 'free' } }));
+    await until(() => expect(place('0/1')).toMatchObject({ claimableBase: 0n }));
   });
 
   it.each(['silent', 'refuses', 'garbage'] as const)('is every address of a node that %s: none is nothing', async (how) => {

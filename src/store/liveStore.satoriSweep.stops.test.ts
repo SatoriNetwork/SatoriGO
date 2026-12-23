@@ -149,14 +149,6 @@ describe('what stops it', () => {
     expect(chain.mined).toHaveLength(count - 1);
   });
 
-  it('SATORI locked since the review, by the chain\'s clock: no permit is signed for it', async () => {
-    await t.state().planSatoriSweep();
-    chain.lock(t.key('0/2'), 0n);
-    t.state().arm(true);
-    await expect(quickly(t.state().confirmSatoriSweep())).rejects.toThrow(/^3 of 5 .* locked until/);
-    expect(chain.of('permit').map((tx) => tx.owner)).toEqual([t.key('0/0')]);
-  });
-
   it('a fee above the one reviewed', async () => {
     await t.state().planSatoriSweep();
     chain.baseFee *= 20n;

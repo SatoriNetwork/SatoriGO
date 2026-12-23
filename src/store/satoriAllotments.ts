@@ -9,19 +9,14 @@
 import { loadEvmModules } from '../services/chain/engine';
 import { SATORI_BASE_TOKEN } from '../services/assetNotes';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
-import type { SatoriLock } from '../services/chain/evm/satoriRewards';
 import type { SatoriEvrKey } from '../services/chain/satoriEvrKeys';
-import { chainClock, decoded, readTogether } from './evmReads';
-
-type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
+import { decoded, readTogether } from './evmReads';
 
 export interface SatoriAllotment extends SatoriEvrKey {
   /** The airdrop still to claim there. Null when not answered, as each part below. */
   claimableBase: bigint | null;
   /** SATORI lying there: claimed or received, and not moved. */
   heldBase: bigint | null;
-  /** The token's transfer lock. It covers all of `heldBase` or none of it. */
-  lock: SatoriLock | null;
   /** 'something' as soon as one amount is known to be more than 0; 'nothing' only when both
    *  were answered, and are 0. */
   outcome: 'something' | 'nothing' | 'unanswered';
@@ -36,32 +31,23 @@ export interface SatoriAllotments {
   readAt: number;
 }
 
-/** Addresses in one request, three reads each: about 65 KB. A node may refuse a request over
+/** Addresses in one request, two reads each: about 45 KB. A node may refuse a request over
  *  100 KB, and where one gateway answers for the chain nobody else is asked. */
 const ADDRESSES_A_REQUEST = 50;
 /** The waits before each ask of what is still owed an answer. After them it is the next refresh's. */
 const ASKS_AFTER_MS: readonly number[] = [0, 2_000, 8_000];
 
-/** The lock that `lockedUntil` is by the chain's clock, or null when either was not answered. */
-export const satoriLockAt = (evm: EvmMods, lockedUntil: bigint | null, chainTime: bigint | null): SatoriLock | null =>
-  lockedUntil === null || chainTime === null ? null : evm.satoriLockOf(lockedUntil, Number(chainTime) * 1000);
-
 /** Whether a part of it was not answered. */
-export const notRead = (p: SatoriAllotment): boolean => p.claimableBase === null || p.heldBase === null || p.lock === null;
+export const notRead = (p: SatoriAllotment): boolean => p.claimableBase === null || p.heldBase === null;
 
-function allotment(
-  key: SatoriEvrKey,
-  claimableBase: bigint | null,
-  heldBase: bigint | null,
-  lock: SatoriLock | null,
-): SatoriAllotment {
+function allotment(key: SatoriEvrKey, claimableBase: bigint | null, heldBase: bigint | null): SatoriAllotment {
   const outcome =
     (claimableBase ?? 0n) > 0n || (heldBase ?? 0n) > 0n
       ? 'something'
       : claimableBase === null || heldBase === null
         ? 'unanswered'
         : 'nothing';
-  return { path: key.path, address: key.address, claimableBase, heldBase, lock, outcome };
+  return { path: key.path, address: key.address, claimableBase, heldBase, outcome };
 }
 
 /** One ask about `keys`, fifty to a request. A node out of reach ends it there. */
@@ -74,18 +60,16 @@ async function ask(provider: EvmWalletDataProvider, keys: readonly SatoriEvrKey[
     const reads = some.flatMap(({ address }) => [
       { to: evm.SATORI_REWARD_CONTRACTS.airdrop, data: evm.encodeClaimableAirdrop(address) },
       { to: SATORI_BASE_TOKEN, data: evm.encodeBalanceOf(address) },
-      { to: SATORI_BASE_TOKEN, data: evm.encodeTransferLockedUntil(address) },
     ]);
     let answers: Array<string | null> | null;
     try {
-      answers = await readTogether(evm, (calls) => provider.rpc.batch(calls), [...reads, chainClock(evm)]);
+      answers = await readTogether(evm, (calls) => provider.rpc.batch(calls), reads);
     } catch {
       break;
     }
-    const chainTime = decoded(answers?.[reads.length], evm.decodeUint256);
     some.forEach((key, i) => {
-      const [claimable, held, until] = [0, 1, 2].map((part) => decoded(answers?.[i * 3 + part], evm.decodeUint256));
-      answered.set(key.path, allotment(key, claimable, held, satoriLockAt(evm, until, chainTime)));
+      const [claimable, held] = [0, 1].map((part) => decoded(answers?.[i * 2 + part], evm.decodeUint256));
+      answered.set(key.path, allotment(key, claimable, held));
     });
   }
   return answered;
@@ -102,7 +86,7 @@ export async function readSatoriAllotments(
   left: () => boolean,
   tell: (places: SatoriAllotment[]) => void,
 ): Promise<void> {
-  let places = keys.map((key) => allotment(key, null, null, null));
+  let places = keys.map((key) => allotment(key, null, null));
   for (const wait of ASKS_AFTER_MS) {
     if (wait > 0) {
       if (!places.some(notRead)) return;

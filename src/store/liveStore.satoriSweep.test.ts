@@ -29,13 +29,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The phone's clock, so many hours from the chain's. */
-const phoneIs = (hours: number) => vi.setSystemTime((Number(chain.time) + hours * 3_600) * 1000);
-const PHONES = [
-  [2, 'ahead of'],
-  [-2, 'behind'],
-] as const;
-
 describe('what the sweep brings', () => {
   it('everything on every key, owed or lying there, the first key among them, lands on the open account; it sends and pays all of it', async () => {
     chain.owe(t.key('0/0'), 5n * ONE);
@@ -65,8 +58,11 @@ describe('what the sweep brings', () => {
     expect(chain.held(me)).toBe(9n * ONE);
   });
 
-  it.each(PHONES)('a permit lets the open account alone take exactly what is moved, for minutes, by the token\'s own count, domain and clock: the phone %i hours %s the chain', async (hours) => {
-    phoneIs(hours);
+  it.each([
+    [2, 'ahead of'],
+    [-2, 'behind'],
+  ])('a permit lets the open account alone take exactly what is moved, for minutes, by the token\'s own count, domain and clock: the phone %i hours %s the chain', async (hours) => {
+    vi.setSystemTime((Number(chain.time) + hours * 3_600) * 1000);
     chain.owe(t.key('0/1'), 3n * ONE);
     chain.hold(t.key('0/1'), 1n);
     chain.now.nonces.set(t.key('0/1'), 4n);
@@ -105,17 +101,15 @@ describe('what the sweep brings', () => {
   it('101 addresses owed are two claims: all of them are minted, and the plan counts both', async () => {
     const keys = Array.from({ length: 101 }, (_, i) => t.key(`0/${i}`));
     for (const key of keys) chain.owe(key, ONE);
-    // A locked key is claimed for all the same, and not moved: the test is about the claims.
-    for (const key of keys.slice(1)) chain.lock(key, 3n);
+    // The first permit reverts, which ends the run there: the test is about the claims.
+    chain.onMined = (_tx, n) => {
+      if (n === 2) chain.revertNext = true;
+    };
     await t.useAddresses(101);
-    const plan = await t.press().finally(() => t.useAddresses(4));
-    expect(chain.mined.map((tx) => tx.kind)).toEqual(['claim', 'claim', 'permit', 'move']);
+    await expect(t.press().finally(() => t.useAddresses(4))).rejects.toThrow(/^2 of 204 transactions are through/);
     expect(chain.of('claim').map((tx) => tx.users.length)).toEqual([100, 1]);
     expect(keys.map((key) => chain.owed(key))).toEqual(keys.map(() => 0n));
-    expect([me, ...keys.slice(1)].map((who) => chain.held(who))).toEqual(keys.map(() => ONE));
-    expect(plan).toMatchObject({ transactions: 4, amountBase: ONE });
-    expect([plan.owed.length, plan.locked.length]).toEqual([101, 100]);
-    expect(chain.spent).toBeLessThanOrEqual(plan.feeBase);
+    expect(keys.map((key) => chain.held(key))).toEqual(keys.map(() => ONE));
   });
 });
 
@@ -125,7 +119,7 @@ describe('the plan, before anything is signed', () => {
     chain.owe(t.key('1/0'), 6n * ONE);
     const signs = [vi.spyOn(t.svc, 'signSatoriPermit'), vi.spyOn(t.svc, 'signEvmTransaction')];
     const plan = (await quickly(t.state().planSatoriSweep()))!;
-    expect(plan).toMatchObject({ to: t.me, amountBase: 11n * ONE, transactions: 5, shortfall: null, missingBase: 0n, locked: [], unread: [], toLock: { kind: 'free' } });
+    expect(plan).toMatchObject({ to: t.me, amountBase: 11n * ONE, transactions: 5, shortfall: null, missingBase: 0n, unread: [] });
     expect(plan.feeBase).toBeGreaterThan(0n);
     expect(plan.maxFeeBase).toBeGreaterThan(plan.feeBase);
     for (const sign of signs) expect(sign).not.toHaveBeenCalled();
@@ -145,57 +139,6 @@ describe('the plan, before anything is signed', () => {
     expect(told.feeBase).toBeGreaterThan(plain.feeBase);
     expect(chain.spent).toBeLessThanOrEqual(told.feeBase);
     expect(chain.held(me)).toBe(ONE);
-  });
-
-  it('SATORI locked on a key is said with its amount, and not tried', async () => {
-    chain.hold(t.key('0/1'), 4n * ONE);
-    chain.lock(t.key('0/1'), 3n);
-    chain.hold(t.key('0/2'), 1n * ONE);
-    const plan = await t.press();
-    expect(plan.locked).toEqual([expect.objectContaining({ amountBase: 4n * ONE, lock: expect.objectContaining({ kind: 'until' }) })]);
-    expect(plan.amountBase).toBe(1n * ONE);
-    expect(chain.of('permit').map((tx) => tx.owner)).toEqual([t.key('0/2')]);
-    expect(chain.held(t.key('0/1'))).toBe(4n * ONE);
-
-    // With nothing else there is no plan, and the lock is the reason.
-    expect(await quickly(t.state().planSatoriSweep())).toBeNull();
-    expect(t.sweep().error).toMatch(/locked until/);
-  });
-
-  it('a lock on the open account itself is said: what lands there is held by it too. It stops nothing', async () => {
-    chain.hold(t.key('0/0'), ONE);
-    chain.lock(me, 3n);
-    const freeAtMs = Number(chain.time / 86_400n + 4n) * 86_400_000;
-    const plan = await t.press();
-    expect(plan.toLock).toEqual({ kind: 'until', freeAtMs });
-    expect(chain.held(me)).toBe(ONE);
-  });
-
-  it('a lock on the open account that was not read is not known, never free', async () => {
-    chain.hold(t.key('0/0'), ONE);
-    chain.spoil = (address, selector) => address === me && selector === '0x481d7b10';
-    const plan = await t.press();
-    expect(plan.toLock).toBeNull();
-    expect(chain.held(me)).toBe(ONE);
-  });
-
-  it.each(PHONES)('a lock is judged by the chain\'s clock, near the end of a round: the phone %i hours %s the chain', async (hours) => {
-    // The phone is in the next round already, or in the last one still. The chain's word: locked, or free again.
-    const locked = hours > 0;
-    const round = chain.time / 86_400n + 1n;
-    chain.time = locked ? (round + 1n) * 86_400n - 3_600n : round * 86_400n + 3_600n;
-    phoneIs(hours);
-    chain.hold(t.key('0/0'), 4n * ONE);
-    chain.hold(t.key('0/2'), ONE);
-    for (const who of [t.key('0/0'), me]) chain.lock(who, locked ? 0n : -1n);
-    const plan = await t.press();
-    expect(plan.locked.map((key) => key.amountBase)).toEqual(locked ? [4n * ONE] : []);
-    expect(plan.toLock!.kind).toBe(locked ? 'until' : 'free');
-    expect(chain.held(me)).toBe(locked ? ONE : 5n * ONE);
-
-    // With the locked one alone left, the lock is still the reason said.
-    expect(await quickly(t.state().planSatoriSweep())).toBeNull();
-    expect(t.sweep().error).toMatch(locked ? /locked until/ : /There is no SATORI/);
   });
 
   it.each([

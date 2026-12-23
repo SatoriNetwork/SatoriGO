@@ -13,7 +13,6 @@ const DOMAIN_SEPARATOR = '151fc158fd83db778d21740b9d22f4a1e8e456748539875ddd72f7
 const PERMIT_TYPE = 'Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)';
 const TOKEN = SATORI_BASE_TOKEN.toLowerCase();
 const AIRDROP = SATORI_REWARD_CONTRACTS.airdrop.toLowerCase();
-const DAY = 86_400n;
 /** What the token's hook adds for each side that has staked or predicted, at the dearest read on Base: one that delegates. */
 const HOOK_GAS = 140_000n;
 
@@ -28,14 +27,12 @@ interface Ledger {
   held: Map<string, bigint>;
   allowed: Map<string, bigint>;
   nonces: Map<string, bigint>;
-  lockedUntil: Map<string, bigint>;
 }
 const copy = (l: Ledger): Ledger => ({
   owed: new Map(l.owed),
   held: new Map(l.held),
   allowed: new Map(l.allowed),
   nonces: new Map(l.nonces),
-  lockedUntil: new Map(l.lockedUntil),
 });
 
 export type SweepTx =
@@ -49,7 +46,7 @@ export class SatoriChain {
   told = new Set<string>();
   /** The token runs its hook for them, and says they have not. */
   toldUnsaid = false;
-  now: Ledger = { owed: new Map(), held: new Map(), allowed: new Map(), nonces: new Map(), lockedUntil: new Map() };
+  now: Ledger = { owed: new Map(), held: new Map(), allowed: new Map(), nonces: new Map() };
   private before: Ledger = copy(this.now);
   eth = 10n ** 18n;
   baseFee = 5_000_000n;
@@ -85,7 +82,6 @@ export class SatoriChain {
 
   owe = (a: string, v: bigint) => this.now.owed.set(a.toLowerCase(), v);
   hold = (a: string, v: bigint) => this.now.held.set(a.toLowerCase(), v);
-  lock = (a: string, rounds: bigint) => this.now.lockedUntil.set(a.toLowerCase(), this.time / DAY + rounds);
   held = (a: string) => this.now.held.get(a.toLowerCase()) ?? 0n;
   owed = (a: string) => this.now.owed.get(a.toLowerCase()) ?? 0n;
   allowance = (owner: string, spender: string) => this.now.allowed.get(`${owner}>${spender}`.toLowerCase()) ?? 0n;
@@ -121,8 +117,6 @@ export class SatoriChain {
       const [owner, dest, value] = [addr(w[0]), addr(w[1]), num(w[2])];
       const allowed = l.allowed.get(`${owner}>${from}`) ?? 0n;
       if (allowed < value) throw new Error('ERC20InsufficientAllowance');
-      const until = l.lockedUntil.get(owner) ?? 0n;
-      if (until !== 0n && until >= this.time / DAY) throw new Error('Locked()');
       if ((l.held.get(owner) ?? 0n) < value) throw new Error('ERC20InsufficientBalance');
       l.allowed.set(`${owner}>${from}`, allowed - value);
       l.held.set(owner, l.held.get(owner)! - value);
@@ -181,7 +175,6 @@ export class SatoriChain {
     if (to === TOKEN && selector === '0xdd62ed3e') return ok(l.allowed.get(`${a}>${addr(w[1])}`));
     if (to === TOKEN && selector === '0x7ecebe00') return ok(l.nonces.get(a));
     if (to === TOKEN && selector === '0xb4fb3ee3') return ok(this.told.has(a) && !this.toldUnsaid ? 1n : 0n);
-    if (to === TOKEN && selector === '0x481d7b10') return ok(l.lockedUntil.get(a));
     if (selector === '0x60d8fdd8') return `0x${word(0)}${word(1)}`;
     return ok(0n);
   }

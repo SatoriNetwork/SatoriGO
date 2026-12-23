@@ -8,9 +8,6 @@ type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
 
 export const ethCall = (to: string, data: string): EvmRpcCall => ({ method: 'eth_call', params: [{ to, data }, 'latest'] });
 
-/** The chain's own clock, in seconds: read beside what is judged by it. A phone's can be hours off. */
-export const chainClock = (evm: EvmMods) => ({ to: evm.MULTICALL3, data: evm.SATORI_SWEEP_SELECTORS.getCurrentBlockTimestamp });
-
 /** Each read's return data in order, or null for one that failed inside. Null for all of
  *  them when the node refused the request or its answer does not decode. What `batch`
  *  throws, a node out of reach, is the caller's. */
