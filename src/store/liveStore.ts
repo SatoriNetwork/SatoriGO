@@ -7834,6 +7834,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       if (mode === 'replace') await get().closeMoneroHost();
       const result = await svc.applyRestore(mode, key);
       if (!result.ok) {
+        // Nothing was written: the wallet that is open gets its worker back.
+        if (mode === 'replace') void get().openMoneroHost();
         return {
           ok: false,
           error:

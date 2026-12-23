@@ -475,6 +475,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
   const readBackupFile = useLiveStore((s) => s.readBackupFile);
   const applyRestore = useLiveStore((s) => s.applyRestore);
   const cancelRestore = useLiveStore((s) => s.cancelRestore);
+  const appPasswordSet = useLiveStore((s) => s.appPasswordSet);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState('');
@@ -483,17 +484,17 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<BackupPreview | null>(null);
-  // WHERE THERE IS NO WALLET there is nothing a restore can lose and no lock
-  // screen to try a password at afterwards, so what the file's wallets open
-  // with is asked here, proved before anything is written, and the restore
-  // ends in the open wallet: the app password they were saved under, or its
-  // recovery code with a new password, as on the lock screen.
+  // A restore that replaces writes the file's app password over the one here.
+  // So what the file's wallets open with is asked here, proved before anything
+  // is written, and the restore ends in the open wallet: the app password they
+  // were saved under, or its recovery code with a new password, as on the lock
+  // screen.
   const [appPassword, setAppPassword] = useState('');
   const [useCode, setUseCode] = useState(false);
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const asksKey = !!preview && preview.deviceEmpty && preview.hasAppPassword;
+  const asksKey = !!preview && preview.hasAppPassword;
   // Whether the wallets the file has and this phone lacks can be added to those here.
   const adds = !!preview && preview.canMerge && preview.gaining.length > 0 && !preview.deviceEmpty;
   // With no app password on the file nothing shows whose it is, and Add takes less of it (backupRecords.ts).
@@ -539,7 +540,9 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
   const apply = async (mode: 'replace' | 'merge') => {
     setError('');
     let key: RestoreKey | null = null;
-    if (asksKey && useCode) {
+    // Add is offered only under this phone's own app password, so only a replace takes the file's.
+    const needsKey = asksKey && mode === 'replace';
+    if (needsKey && useCode) {
       if (newPassword.length < MIN_PASSWORD) {
         setError(`Use at least ${MIN_PASSWORD} characters for the new password.`);
         return;
@@ -549,7 +552,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
         return;
       }
       key = { code, newPassword };
-    } else if (asksKey) {
+    } else if (needsKey) {
       key = { password: appPassword };
     }
     setBusy(true);
@@ -631,12 +634,25 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
           </p>
         )}
 
+        {/* A file with no app password leaves none: said before the button, where there is one to lose. */}
+        {!preview.deviceEmpty && !preview.hasAppPassword && appPasswordSet && (
+          <p style={{ color: 'var(--warning)', fontSize: 11.5, margin: '10px 0 0', lineHeight: 1.55 }}>
+            This backup has no app password, so replacing takes yours away: after it, the app opens without one.
+          </p>
+        )}
+
         {asksKey && (
           <div style={{ marginTop: 11 }} data-testid="live-rec-restore-key">
             <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 9px', lineHeight: 1.55 }}>
-              {useCode
-                ? 'Type the recovery code of these wallets, and choose a new app password for them.'
-                : 'These wallets open with the app password you had when you saved this backup. It is not the file password.'}
+              {preview.deviceEmpty
+                ? useCode
+                  ? 'Type the recovery code of these wallets, and choose a new app password for them.'
+                  : 'These wallets open with the app password you had when you saved this backup. It is not the file password.'
+                : useCode
+                  ? 'To replace, type the recovery code of these wallets, and choose a new app password. After replacing, the app opens with the new password.'
+                  : `To replace, type the app password you had when you saved this backup. It is not the file password. After replacing, the app opens with it${
+                      appPasswordSet && !preview.canMerge ? ', not with the one you use now' : ''
+                    }.`}
             </p>
             {useCode ? (
               <>
@@ -737,8 +753,9 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
         </div>
         {!preview.canMerge && !preview.deviceEmpty && (
           <p className="text-faint" style={{ fontSize: 11, margin: '9px 0 0', lineHeight: 1.5 }}>
-            These wallets were protected by a different app password, so they cannot be added
-            alongside the ones already here.
+            {preview.hasAppPassword
+              ? 'These wallets were protected by a different app password, so they cannot be added alongside the ones already here.'
+              : 'With no app password on the backup, its wallets cannot be added alongside the ones already here.'}
           </p>
         )}
         {error && (

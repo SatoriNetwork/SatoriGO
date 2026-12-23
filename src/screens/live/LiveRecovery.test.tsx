@@ -65,7 +65,7 @@ vi.mock('../../services/prices', () => ({
   fetchPrices: async () => ({}),
 }));
 
-import { RecoverySettings, AppRecoverPanel, backupFileAccept } from './LiveRecovery';
+import { RecoverySettings, RestorePanel, AppRecoverPanel, backupFileAccept } from './LiveRecovery';
 import { useLiveStore } from '../../store/liveStore';
 import type { BackupPreview, WalletSummary } from '../../services/chain/liveWallet';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
@@ -332,8 +332,12 @@ describe('recovery settings: saving a backup', () => {
 describe('recovery settings: restoring', () => {
   async function openPreview(p: BackupPreview, over: Parameters<typeof seed>[0] = {}) {
     seed({ readBackupFile: vi.fn(async () => ({ ok: true as const, preview: p })), ...over });
-    render(<RecoverySettings />);
-    fireEvent.click(screen.getByTestId('live-rec-restore-open'));
+    // With no app password this build's Settings offers no restore, the phone app's does: the panel alone.
+    if (over.appPasswordSet === false) render(<RestorePanel onDone={() => {}} />);
+    else {
+      render(<RecoverySettings />);
+      fireEvent.click(screen.getByTestId('live-rec-restore-open'));
+    }
     const input = screen.getByTestId('live-rec-restore-file') as HTMLInputElement;
     const file = new File(['{}'], 'backup.json', { type: 'application/json' });
     // jsdom's File has no .text() in every version; give it one.
@@ -366,7 +370,8 @@ describe('recovery settings: restoring', () => {
 
   it('offers merge only when the service says the two sides share a record', async () => {
     const two = [entry('w-2', { name: 'Two' }), entry('w-3', { name: 'Three' })];
-    await openPreview(preview({ canMerge: false, gaining: two, deviceEmpty: false }));
+    // A different app password: the file has one, and it is not this phone's.
+    await openPreview(preview({ canMerge: false, gaining: two, deviceEmpty: false, hasAppPassword: true }));
     expect(screen.queryByTestId('live-rec-restore-merge')).toBeNull();
     // And explains the refusal rather than leaving one button unexplained.
     expect(screen.getByTestId('live-rec-restore-preview').textContent).toMatch(
@@ -617,11 +622,55 @@ describe('recovery settings: restoring', () => {
     expect(screen.getByTestId('live-rec-restore-not-carried').textContent).not.toMatch(/your list/);
   });
 
-  it('does not ask on a device that has wallets: a replace there ends at the lock, as before', async () => {
-    await openPreview(preview({ deviceEmpty: false, hasAppPassword: true, hasRecoveryCode: true }));
-    expect(screen.queryByTestId('live-rec-restore-key')).toBeNull();
-    fireEvent.click(screen.getByTestId('live-rec-restore-replace'));
-    await waitFor(() => expect(state().applyRestore).toHaveBeenCalledWith('replace'));
+  // A replace writes the file's app password over the one here, or takes it away. So on a phone with
+  // wallets too it is proved before the write, and what the app opens with after is said before the button.
+  it('asks for the app password of the backup before it replaces wallets that are here, and none before Add', async () => {
+    const both = preview({ deviceEmpty: false, canMerge: true, hasAppPassword: true, losing: [entry('w-9', { name: 'Only here' })] });
+    await openPreview(both);
+    const replace = () => screen.getByTestId('live-rec-restore-replace') as HTMLButtonElement;
+    expect(replace().disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('live-rec-restore-app-pw'), { target: { value: 'the-app-password' } });
+    fireEvent.click(replace());
+    await waitFor(() => expect(state().applyRestore).toHaveBeenCalledWith('replace', { password: 'the-app-password' }));
+    cleanup();
+
+    // Add is offered only under this phone's own app password: it takes none, typed or not.
+    await openPreview(both);
+    expect((screen.getByTestId('live-rec-restore-merge') as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(screen.getByTestId('live-rec-restore-app-pw'), { target: { value: 'half-typed' } });
+    fireEvent.click(screen.getByTestId('live-rec-restore-merge'));
+    await waitFor(() => expect(state().applyRestore).toHaveBeenCalledWith('merge'));
+  });
+
+  async function textBefore(p: Partial<BackupPreview>, appPasswordSet: boolean, useCode = false) {
+    await openPreview(preview({ deviceEmpty: false, ...p }), { appPasswordSet });
+    if (useCode) fireEvent.click(screen.getByTestId('live-rec-restore-use-code'));
+    const text = screen.getByTestId('live-rec-restore-preview').textContent ?? '';
+    cleanup();
+    return text;
+  }
+
+  it('says, before a replace, that the app will then open with the app password of the backup', async () => {
+    const file = { hasAppPassword: true, hasRecoveryCode: true };
+    expect(await textBefore(file, true)).toContain('After replacing, the app opens with it, not with the one you use now.');
+    // The same app password as here, or none here: there is no other to name.
+    for (const [same, here] of [[true, true], [false, false]]) {
+      const text = await textBefore({ ...file, canMerge: same }, here);
+      expect(text).toContain('After replacing, the app opens with it.');
+      expect(text).not.toContain('you use now');
+    }
+    expect(await textBefore(file, true, true)).toContain('After replacing, the app opens with the new password.');
+    // With no wallet here nothing is replaced.
+    expect(await textBefore({ ...file, deviceEmpty: true }, false)).not.toContain('replacing');
+  });
+
+  it('says, before a replace, that a backup with no app password takes away the one in use', async () => {
+    const gone = 'This backup has no app password, so replacing takes yours away: after it, the app opens without one.';
+    expect(await textBefore({ hasAppPassword: false }, true)).toContain(gone);
+    expect(await textBefore({ hasAppPassword: false }, false)).not.toContain(gone);
+    expect(await textBefore({ hasAppPassword: true }, true)).not.toContain(gone);
+    // Nor is such a file said to have a different one, where Add is not offered for it.
+    expect(await textBefore({ hasAppPassword: false, canMerge: false }, true)).not.toContain('a different app password');
   });
 
   it('says so when the picker is closed with nothing chosen, and keeps a file that was chosen before', async () => {

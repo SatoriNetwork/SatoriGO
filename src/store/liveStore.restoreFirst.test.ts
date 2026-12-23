@@ -227,3 +227,23 @@ describe('restoring a backup where there is no wallet: the app', () => {
     expect(state().phase).toBe('ready');
   }, 90_000);
 });
+
+describe('replacing the wallets that are here', () => {
+  it('writes nothing for a wrong app password, and gives the open Monero wallet its worker back', async () => {
+    const svc = new LiveWalletService();
+    await svc.import(WORDS, 'wallet-password-one', 'mainnet', 'Here');
+    const before = await stored();
+    const open = vi.fn(async () => {});
+    const real = useLiveStore.getState().openMoneroHost;
+    useLiveStore.setState({ openMoneroHost: open });
+    try {
+      expect((await useLiveStore.getState().readBackupFile(fixture.backup, passwords.file)).ok).toBe(true);
+      expect((await useLiveStore.getState().applyRestore('replace', { password: 'not-the-password' })).ok).toBe(false);
+      expect(await stored()).toEqual(before);
+      // The restore closed it first (a replace may drop that wallet).
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      useLiveStore.setState({ openMoneroHost: real });
+    }
+  }, 120_000);
+});
