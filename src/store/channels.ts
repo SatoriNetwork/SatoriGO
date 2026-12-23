@@ -616,7 +616,8 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
  * last saw it, and the relays not answering takes nothing away. Without, nothing is asked at all.
  *
  * What the relays turn out not to have of a channel this wallet pays into, and has money in, they are
- * told: its best payment, or with none the script, when no note names it.
+ * told: its best payment, when none has it or one still holds another, or with none the script, when no
+ * note names it.
  */
 export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   const me = await who();
@@ -662,10 +663,13 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
       for (const b of brought) if (takeCommitment(k, row, b)) row.hidden = false;
       if (k.role !== 'payer' || !chain) continue;
       const payment = best(k, row, chain.coins)?.commitment;
-      const told = brought.some((b) => !payment || b.commitment?.partialTxHex === payment.partialTxHex);
+      const hasIt = (b: Brought) => !payment || b.commitment?.partialTxHex === payment.partialTxHex;
+      const told = brought.some(hasIt);
       if (told || !payment) delete row.unpublished;
-      if (told || !found.whole || chain.coins.length === 0) continue;
-      if (payment) row.unpublished = true;
+      // Each relay gives its own note: with another beside the best, one of them is behind, and who reads that
+      // one alone would claim less than was paid.
+      if ((told && brought.every(hasIt)) || !found.whole || chain.coins.length === 0) continue;
+      if (!told && payment) row.unpublished = true;
       untold.push(k.address);
     }
     return all;

@@ -1001,8 +1001,9 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
         fakeRelays.silent = false;
         expect(held()).toEqual(more);
         expect((await fresh(receiver, address)).paid).toEqual(money(3n * COIN));
+        // And the one that was given the smaller is given the larger.
         expect(await view(payer, address)).toMatchObject({ paid: money(3n * COIN), unpublished: false });
-        expect(given()).toHaveLength(1);
+        expect(tellsOf()).toEqual([smaller, says(more).partialTxHex]);
       });
 
       it.each(tellAgain)('%s, and every relay refuses it for the larger: once a look has read that, nothing is shown as not there', async (_, again) => {
@@ -1135,6 +1136,35 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       fakeRelays.behind = [older];
       await view(payer, address);
       expect(says(held())).toEqual(says(newer));
+    });
+
+    it.each(['an older payment', 'the script alone'])('held by one relay while another still has %s: is told again, once, so that who reads that one alone has it too', async (what) => {
+      const address = await opened();
+      if (what === 'an older payment') await paid(address, COIN);
+      const older = held();
+      await paid(address, 2n * COIN);
+      const newer = held();
+      fakeRelays.behind = [older];
+      fakeRelays.calls = [];
+      expect((await view(payer, address)).unpublished).toBe(false);
+      expect(given().map(says)).toEqual([says(newer)]);
+      expect(held().created_at).toBeGreaterThan(newer.created_at);
+      fakeRelays.behind = [held()];
+      await view(payer, address);
+      expect(given()).toHaveLength(1);
+    });
+
+    it('nor is it shown as not there, when the one that is behind does not take it', async () => {
+      const address = await opened();
+      await paid(address, COIN);
+      const older = held();
+      await paid(address, 2n * COIN);
+      fakeRelays.behind = [older];
+      fakeRelays.refusing = true;
+      fakeRelays.calls = [];
+      expect((await view(payer, address)).unpublished).toBe(false);
+      expect(given()).toHaveLength(1);
+      expect((await channelsOf(payer, false))[0].unpublished).toBe(false);
     });
 
     it('and not taken, is shown as not there yet, till a look finds that it is', async () => {
