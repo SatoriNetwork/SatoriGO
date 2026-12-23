@@ -41,7 +41,8 @@ private class PhoneJobs(private val context: Context) : Jobs {
         scheduler.schedule(job(EVERY).setPeriodic(PERIOD_MS).build())
     }
 
-    // One asked for while the last is running takes its place: what it was run on has changed.
+    // Asked for again while it runs or waits, Android takes the old one back and starts this one: what it
+    // was asked for has changed. While the quarter hour's is running it waits its turn (Runs).
     override fun now() {
         scheduler.schedule(job(NOW).build())
     }

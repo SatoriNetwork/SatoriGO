@@ -12,9 +12,16 @@ import android.util.Log
 
 /** Android's JobScheduler runs the check here, whether the app is open or not. */
 class AlertsJob : JobService() {
-    override fun onStartJob(params: JobParameters): Boolean {
-        // One run at a time: the quarter hour's and the one asked for at once can come together.
-        if (current != null) return false
+    override fun onStartJob(params: JobParameters) = runs.start(params.jobId, this to params)
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        Log.i(TAG, "job ${params.jobId} stopped by Android, reason ${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.stopReason else -1}")
+        runs.stop(params.jobId)
+        return false
+    }
+
+    /** A run for the job, started, or null when there is nothing to run. */
+    private fun run(params: JobParameters): Run? {
         val handler = Handler(Looper.getMainLooper())
         // What the run costs, for the log: its time, and the app's bytes in it.
         val from = SystemClock.elapsedRealtime()
@@ -29,29 +36,21 @@ class AlertsJob : JobService() {
             { run, input -> CheckPage(applicationContext, run, input) },
             {
                 Log.i(TAG, "run ended: ${cost()}")
-                current = null
-                jobFinished(params, false)
+                runs.ended(params.jobId)
             },
         )
-        if (!run.start()) return false
-        current = run to params.jobId
+        if (!run.start()) return null
         Log.i(TAG, "run started, job ${params.jobId}")
-        return true
-    }
-
-    override fun onStopJob(params: JobParameters): Boolean {
-        current?.takeIf { it.second == params.jobId }?.let { (run, _) ->
-            Log.i(TAG, "run stopped by Android, reason ${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.stopReason else -1}")
-            run.stop()
-            current = null
-        }
-        return false
+        return run
     }
 
     private companion object {
         const val TAG = "Alerts"
 
-        /** The run going and its job, on the main thread only. */
-        var current: Pair<Run, Int>? = null
+        /** The runs of the process, on the main thread only: each job with the service Android started it on. */
+        val runs = Runs<Pair<AlertsJob, JobParameters>>(
+            { _, (service, params) -> service.run(params) },
+            { (service, params) -> service.jobFinished(params, false) },
+        )
     }
 }
