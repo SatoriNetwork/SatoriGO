@@ -487,6 +487,14 @@ function Payment({ payment, go, setNotice }: {
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  // A price can come after the person has left this payment's page: it then opens nothing over where they are now.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   if (!safe || !chain) return null;
 
   const { tx, meaning } = payment;
@@ -527,6 +535,7 @@ function Payment({ payment, go, setNotice }: {
     setError('');
     setBusy('send');
     const quoted = await quoteSend(payment.hash);
+    if (!here.current) return;
     setBusy('');
     if (quoted.ok) go({ name: 'send', quote: quoted.quote, back: { name: 'payment', hash: payment.hash } });
     else setError(quoted.message);

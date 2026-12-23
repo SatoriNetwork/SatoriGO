@@ -735,6 +735,27 @@ describe('sending', () => {
     await waitFor(() => expect(useSafePayments.getState().sent).toMatchObject([{ kind: 'pending' }]));
   });
 
+  it('opens no review of one payment over another, when its price comes late', async () => {
+    fake.wait(pay(), [K2]);
+    fake.wait(pay(0n, O3), [K2]);
+    const real = useSafePayments.getState().quoteSend;
+    const quoting = vi.fn(real);
+    useSafePayments.setState({ quoteSend: quoting });
+    onTestFinished(() => useSafePayments.setState({ quoteSend: real }));
+    await openPayment(0);
+    const price = fake.hold('eth_estimateGas');
+    onTestFinished(price.letGo);
+    tap('live-safe-send');
+    await waitFor(() => expect(price.asked()).toBe(true));
+    // Nothing is signed for a price, so Back is free.
+    pressPhoneBack();
+    fireEvent.click(screen.getAllByTestId('live-safe-waiting')[1]);
+    price.letGo();
+    await act(async () => expect(await quoting.mock.results[0].value).toMatchObject({ ok: true }));
+    expect(byId('live-safe-payment')).toHaveTextContent(O3);
+    gone('live-safe-review');
+  });
+
   const SAFE_AGAIN =
     /Nothing has been paid so far\. You can send this same payment again: the shared wallet pays it only once\. Do not make a new one: that could pay a second time\./;
 
