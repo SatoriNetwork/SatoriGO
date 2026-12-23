@@ -34,7 +34,7 @@ import {
   type ChannelTerms,
   type Commitment,
 } from '../services/chain/channel';
-import type { ChainNetwork } from '../services/chain/chainParams';
+import type { ChainId, ChainNetwork } from '../services/chain/chainParams';
 import { electrumListUnspent } from '../services/chain/electrumClient';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToElectrumScripthash, addressToHash160, type DerivedKey } from '../services/chain/keys';
@@ -53,7 +53,7 @@ import { otherWallets, type MagicNotShown } from './oldVersion';
 import { writeQueue } from './writeAndFollow';
 
 /** The chains a channel can be on. */
-const CHAINS: readonly string[] = ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'];
+export const CHANNEL_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'];
 /** The receiver is told to claim from this long before the payer can take the money back, or from a
  *  quarter of the lock before when that is longer. */
 const CLAIM_SOON_SECONDS = 3 * 86_400;
@@ -267,7 +267,7 @@ async function who(): Promise<Me | null> {
   const svc = liveService();
   try {
     const { client, net, keys, coins, reach } = await svc.channelAccess();
-    if (!CHAINS.includes(net.chainId)) return null;
+    if (!CHANNEL_CHAINS.includes(net.chainId)) return null;
     const [first] = keys;
     const key = bytesToHex(first.publicKey);
     return { svc, client, net, first, keys: byPublicKey(keys), reach, ownCoins: coins, chainId: net.chainId, key, rows: rowsKey(net.chainId, key) };

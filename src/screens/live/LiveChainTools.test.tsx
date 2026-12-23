@@ -39,6 +39,9 @@ vi.mock('#platform-native', async (importOriginal) => ({
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { fakeRelays } from '../../test/fakeRelays';
 import { SAFE_CHAINS } from '../../services/chain/evm/safe';
+import type { LiveNetworkId } from '../../services/chain/liveWallet';
+import type { EvmChainTarget } from '../../store/evmChains';
+import { CHANNEL_CHAINS } from '../../store/channels';
 import { NavProvider } from './LiveNav';
 
 class NoNetWebSocket {
@@ -302,8 +305,8 @@ describe('Shared wallets, on the networks Safe is on', () => {
   });
 });
 
-describe('Shared wallets, on Evrmore', () => {
-  /** Every socket and every address fetched since the test began. */
+/** The Android app with its whole list and no network. Gives the relays it reaches for, by socket or by address. */
+function inTheAndroidApp() {
   let reached: string[];
 
   beforeEach(() => {
@@ -328,18 +331,26 @@ describe('Shared wallets, on Evrmore', () => {
     vi.unstubAllGlobals();
   });
 
-  const renderTools = () =>
-    render(
-      <NavProvider value={NAV}>
-        <LiveChainTools onBack={() => {}} />
-      </NavProvider>,
-    );
+  return () => reached.filter((url) => /relay\.satorinet|nostr\.satorinet|peer\/relays/.test(url));
+}
+
+const settled = () => new Promise((r) => setTimeout(r, 100));
+
+const renderToolsPage = () =>
+  render(
+    <NavProvider value={NAV}>
+      <LiveChainTools onBack={() => {}} />
+    </NavProvider>,
+  );
+
+describe('Shared wallets, on Evrmore', () => {
+  const relays = inTheAndroidApp();
   const row = () => screen.queryByTestId('live-chain-tool-groups');
   const named = () => tools.activeChainTools().filter((t) => t.title === 'Shared wallets').map((t) => t.id);
 
   it.each(['mainnet', 'testnet'] as const)('is on the tools page of an Evrmore wallet (%s), in the words of the row Safe has', async (chain) => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', chain);
-    renderTools();
+    renderToolsPage();
     expect(row()).toHaveTextContent('Shared wallets');
     expect(row()).toHaveTextContent('Several people must sign to spend');
     expect(named()).toEqual(['groups']);
@@ -356,7 +367,7 @@ describe('Shared wallets, on Evrmore', () => {
       await state().init();
       await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', chain);
       expect(named(), chain).toEqual([]);
-      renderTools();
+      renderToolsPage();
       expect(row(), chain).toBeNull();
       cleanup();
     }
@@ -376,22 +387,20 @@ describe('Shared wallets, on Evrmore', () => {
   it('is the Android app alone: not the extension, not the iPhone app', async () => {
     app.isAndroid = false;
     await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', 'mainnet');
-    renderTools();
+    renderToolsPage();
     expect(screen.getByTestId('live-chain-tool-mint')).toBeInTheDocument();
     expect(row()).toBeNull();
   });
 
   it('asks no relay and writes nothing for them until the row is tapped, which opens the list', async () => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', 'mainnet');
-    const relays = () => reached.filter((url) => /relay\.satorinet|nostr\.satorinet|peer\/relays/.test(url));
     const kept = async () => (await getStorage().keys()).filter((key) => key.startsWith('group'));
-    const settled = () => new Promise((r) => setTimeout(r, 100));
 
     renderHome();
     await settled();
     expect(screen.getByTestId('live-chain-tools-open')).toBeInTheDocument();
     cleanup();
-    renderTools();
+    renderToolsPage();
     await settled();
     expect(row()).toBeInTheDocument();
     expect(fakeRelays.calls).toEqual([]);
@@ -403,6 +412,94 @@ describe('Shared wallets, on Evrmore', () => {
     await waitFor(() => expect(fakeRelays.calls.some((call) => 'read' in call)).toBe(true));
     expect(await screen.findByTestId('live-groups-empty')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('live-safe-back'));
+    expect(row()).toBeInTheDocument();
+  });
+});
+
+describe('Payment channels, on Evrmore and Ravencoin', () => {
+  const relays = inTheAndroidApp();
+  const row = () => screen.queryByTestId('live-chain-tool-channels');
+  const offered = () => tools.activeChainTools().map((tool) => tool.id);
+
+  /** A wallet of the vector phrase on this network, as the only one. */
+  async function on(network: LiveNetworkId | EvmChainTarget) {
+    await state().resetLiveWallet();
+    await state().init();
+    if (network.startsWith('evm:')) for (let i = 0; i < 50 && state().evm.chains.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', network);
+    await state().loadWallets();
+  }
+
+  it.each<[LiveNetworkId, string[]]>([
+    ['mainnet', ['mint', 'groups', 'channels']],
+    ['testnet', ['mint', 'groups', 'channels']],
+    // Its page has this one row: no asset is made there and no shared wallet.
+    ['ravencoin-mainnet', ['channels']],
+  ])('on %s, Home leads to the tools and the row is among them, in plain words', async (network, all) => {
+    await on(network);
+    const onTools = vi.fn();
+    renderHome(onTools);
+    fireEvent.click(screen.getByTestId('live-chain-tools-open'));
+    expect(onTools).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderToolsPage();
+    expect(offered()).toEqual(all);
+    expect(row()).toHaveTextContent('Payment channels');
+    expect(row()!.textContent).not.toMatch(/multisig|commitment|p2sh|script|magic/i);
+  });
+
+  it('is on no chain but those the store opens channels on', () => {
+    expect(tools.CHAIN_TOOLS.find((tool) => tool.id === 'channels')!.chains).toBe(CHANNEL_CHAINS);
+  });
+
+  it('is not on Bitcoin, which has no tools, nor on any EVM network', async () => {
+    await on('bitcoin-mainnet');
+    expect(offered()).toEqual([]);
+    renderHome();
+    expect(screen.queryByTestId('live-chain-tools-open')).toBeNull();
+    cleanup();
+    await on('evm:base');
+    for (const { key } of state().evm.chains) {
+      await on(`evm:${key}`);
+      expect(offered(), key).not.toContain('channels');
+    }
+  }, 60_000);
+
+  it('is the Android app alone: not the extension, not the iPhone app, where Ravencoin has no tools', async () => {
+    app.isAndroid = false;
+    await on('mainnet');
+    renderToolsPage();
+    expect(screen.getByTestId('live-chain-tool-mint')).toBeInTheDocument();
+    expect(row()).toBeNull();
+    cleanup();
+    await on('ravencoin-mainnet');
+    expect(offered()).toEqual([]);
+    renderHome();
+    expect(screen.queryByTestId('live-chain-tools-open')).toBeNull();
+  });
+
+  it.each<LiveNetworkId>(['mainnet', 'ravencoin-mainnet'])('on %s, asks no relay and writes nothing for them until the row is tapped, which opens the list', async (network) => {
+    await on(network);
+    const kept = async () => (await getStorage().keys()).filter((key) => key.startsWith('channels'));
+
+    renderHome();
+    await settled();
+    expect(screen.getByTestId('live-chain-tools-open')).toBeInTheDocument();
+    cleanup();
+    renderToolsPage();
+    await settled();
+    expect(row()).toBeInTheDocument();
+    expect(fakeRelays.calls).toEqual([]);
+    expect(relays()).toEqual([]);
+    expect(await kept()).toEqual([]);
+
+    fireEvent.click(row()!);
+    expect(screen.getByRole('heading', { name: 'Payment channels' })).toBeInTheDocument();
+    await waitFor(() => expect(fakeRelays.calls.some((call) => 'read' in call)).toBe(true));
+    expect(await screen.findByTestId('live-channels-empty')).toBeInTheDocument();
+    // An empty list is told to nobody.
+    expect(fakeRelays.calls.some((call) => 'publish' in call)).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(row()).toBeInTheDocument();
   });
 });

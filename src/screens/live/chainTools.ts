@@ -6,11 +6,13 @@
 // To add a tool: write its screen, then add its row to CHAIN_TOOLS.
 
 import type { ComponentType } from 'react';
-import { Coins, Users, type LucideIcon } from 'lucide-react';
+import { Coins, HandCoins, Users, type LucideIcon } from 'lucide-react';
+import { CHANNEL_CHAINS } from '../../store/channels';
 import { activeChainTarget, activeFamily } from '../../store/liveStore';
 import { evmChainKeyOf } from '../../store/evmChains';
 import { networkFor, type ChainId } from '../../services/chain/chainParams';
 import { isAndroid } from '#platform-native';
+import { LiveChannels } from './LiveChannels';
 import { LiveMintAsset } from './LiveMintAsset';
 import { LiveSharedWallets } from './safe/LiveSharedWallets';
 import { GROUP_CHAINS } from './group/groups';
@@ -63,6 +65,15 @@ export const CHAIN_TOOLS: ChainTool[] = [
     chains: GROUP_CHAINS,
     androidOnly: true,
     screen: LiveGroups,
+  },
+  {
+    id: 'channels',
+    title: 'Payment channels',
+    desc: 'Pay someone a little at a time, or be paid that way',
+    icon: HandCoins,
+    chains: CHANNEL_CHAINS,
+    androidOnly: true,
+    screen: LiveChannels,
   },
 ];
 
