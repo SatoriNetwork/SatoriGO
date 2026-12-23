@@ -638,10 +638,11 @@ describe('wallets are counted by their words or key, not by entry', () => {
     expect(await sheet(0)).toBe('Recovery phrase of "Main".');
   });
 
-  it('a name shared with a wallet that is not listed shows no address', () => {
+  it('a name shared with a wallet that is not listed shows its address too, on the button and on the sheet', async () => {
     seed([...withCopy(1, 'Main', LETTER), ...withCopy(3, 'Main', ABANDON, { passwordless: false }), wallet({ id: 'w-5', name: 'Savings', passwordless: true })]);
     render(<LiveForceAppPassword />);
-    expect(buttons()).toEqual(['Main: show recovery phrase', 'Savings: show recovery phrase']);
+    expect(buttons()).toEqual(['Main (EWEUJK…WeqP): show recovery phrase', 'Savings: show recovery phrase']);
+    expect(await sheet(0)).toBe('Recovery phrase of "Main" (EWEUJK…WeqP).');
   });
 
   it('a wallet whose address is not known yet stands with its name alone, no empty brackets', () => {
@@ -673,6 +674,82 @@ describe('wallets are counted by their words or key, not by entry', () => {
     expect(screen.getByTestId('live-force-app-password-kept')).toHaveTextContent(
       '"Wallet 1 (Ravencoin)" could not be moved and still opens with no password.',
     );
+  });
+
+  // One name twice on this screen reads as a fault, and says nothing of which wallet is meant: in one sentence,
+  // or in two that then seem to contradict each other. A name two of its wallets have never stands bare.
+  const said = (part: string) => screen.getByTestId(`live-force-app-password-${part}`).textContent;
+  /** The password is set, and the move could not take the entries `kept`. */
+  const afterTheMove = async (wallets: WalletSummary[], kept: string[] = []) => {
+    const migrated = wallets.filter((w) => w.passwordless && !kept.includes(w.id)).map((w) => w.id);
+    seed(wallets, { completeForcedAppPassword: vi.fn(async () => ({ ok: true, migrated, kept })) });
+    render(<LiveForceAppPassword />);
+    await setIt();
+    await screen.findByTestId('live-force-app-password-done');
+  };
+  /** A wallet that opens with nothing and one that keeps its own password, both "Wallet 5". */
+  const oneOfEach = () => [...withCopy(1, 'Wallet 5', LETTER), ...withCopy(3, 'Wallet 5', ABANDON, { passwordless: false })];
+
+  it('the sentence above the card tells two wallets of one name apart, and no other name', () => {
+    seed([...withCopy(1, 'Wallet 5', LETTER), ...withCopy(3, 'Wallet 5', ABANDON), wallet({ id: 'w-5', name: 'Savings', passwordless: true })]);
+    render(<LiveForceAppPassword />);
+    expect(said('wallets')).toBe('Wallets with no password: Wallet 5 (EWEUJK…WeqP), Wallet 5 (EMc6Ld…D9Ew) and Savings.');
+  });
+
+  it('above the card: a wallet that keeps its own password and its namesake each show their address', () => {
+    seed(oneOfEach());
+    render(<LiveForceAppPassword />);
+    expect(said('wallets')).toBe(
+      'Wallet with no password: Wallet 5 (EWEUJK…WeqP). "Wallet 5" (EMc6Ld…D9Ew) already has its own password and is not changed here.',
+    );
+  });
+
+  it('after the password: the one protected and its namesake that keeps its own password each show their address', async () => {
+    await afterTheMove(oneOfEach());
+    expect(said('protected')).toBe('"Wallet 5" (EWEUJK…WeqP) is protected by it now.');
+    expect(said('still-own')).toContain('"Wallet 5" (EMc6Ld…D9Ew) still has its own password.');
+  });
+
+  it('after the password: of two wallets of one name, the one that moved and the one that did not each show their address', async () => {
+    await afterTheMove([...withCopy(1, 'Wallet 5', LETTER), ...withCopy(3, 'Wallet 5', ABANDON)], ['w-1']);
+    expect(said('protected')).toBe('"Wallet 5" (EMc6Ld…D9Ew) is protected by it now.');
+    expect(said('kept')).toContain('"Wallet 5" (EWEUJK…WeqP) could not be moved and still opens with no password.');
+  });
+
+  it('after the password: the wallets said to be protected are told apart where two have one name', async () => {
+    await afterTheMove([...withCopy(1, 'Wallet 5', LETTER), ...withCopy(3, 'Wallet 5', ABANDON), wallet({ id: 'w-5', name: 'Savings', passwordless: true })]);
+    expect(said('protected')).toBe(
+      'Three wallets are protected by it now: Wallet 5 (EWEUJK…WeqP), Wallet 5 (EMc6Ld…D9Ew) and Savings.',
+    );
+  });
+
+  it('after the password: so are those that keep a password of their own', async () => {
+    await afterTheMove([
+      wallet({ id: 'w-1', name: 'Open', passwordless: true }),
+      ...withCopy(2, 'Main', LETTER, { passwordless: false }),
+      ...withCopy(4, 'Main', ABANDON, { passwordless: false }),
+      wallet({ id: 'w-6', name: 'Spare' }),
+    ]);
+    expect(said('still-own')).toContain(
+      'Three wallets still have their own password: Main (EWEUJK…WeqP), Main (EMc6Ld…D9Ew) and Spare.',
+    );
+  });
+
+  it('after the password: two wallets of one name that could not be moved are told apart, each by the address its button showed', async () => {
+    // It is the Ravencoin entry of each that stayed: the address is the wallet's, as on its button.
+    await afterTheMove(
+      [...withCopy(1, 'Wallet 5', LETTER), ...withCopy(3, 'Wallet 5', ABANDON), wallet({ id: 'w-5', name: 'Savings', passwordless: true })],
+      ['w-2', 'w-4', 'w-5'],
+    );
+    expect(said('kept')).toContain(
+      'Three wallets could not be moved and still open with no password: Wallet 5 (Ravencoin) (EWEUJK…WeqP), Wallet 5 (Ravencoin) (EMc6Ld…D9Ew) and Savings.',
+    );
+  });
+
+  it("after the password: a wallet's own Ravencoin entry of the same name is not another wallet", async () => {
+    const [evrmore, ravencoin] = withCopy(1, 'Main', LETTER);
+    await afterTheMove([evrmore, { ...ravencoin, name: 'Main' }], ['w-1', 'w-2']);
+    expect(said('kept')).toContain('still open with no password: Main and Main.');
   });
 });
 

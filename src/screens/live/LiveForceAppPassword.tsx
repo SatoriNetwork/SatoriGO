@@ -57,6 +57,11 @@ function count(n: number): string {
   return n < WORDS.length ? WORDS[n] : String(n);
 }
 
+/** A name as a sentence says it, and what tells it from another wallet of that name ('' where none). */
+type Said = { name: string; apart: string };
+const quoted = ({ name, apart }: Said) => `"${name}"${apart}`;
+const listed = (all: Said[]) => nameList(all.map(({ name, apart }) => name + apart));
+
 /** "A", "A and B", "A, B and C". */
 function nameList(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
@@ -79,9 +84,7 @@ export function LiveForceAppPassword() {
   /** Which wallet's backup is on screen, if any. */
   const [revealId, setRevealId] = useState<string | null>(null);
   /** Set once the password is in place: what moved, and what still asks. */
-  const [done, setDone] = useState<{ migrated: string[]; kept: string[]; own: string[] } | null>(
-    null,
-  );
+  const [done, setDone] = useState<{ migrated: Said[]; kept: Said[]; own: Said[] } | null>(null);
 
   // THE PHONE'S KEYBOARD covers the lower half of the screen. The block typed in (a field and the
   // line under it) is kept in view, at the focus and again each time the page's room changes as the
@@ -124,10 +127,11 @@ export function LiveForceAppPassword() {
   const ownPassword = counted.filter((c) => c.open.length === 0);
   const revealTarget = unprotected.find((w) => w.id === revealId) ?? null;
   // Magic let two wallets have one name, and two buttons that read alike can have one phrase written down
-  // twice and the other never. Where listed wallets share a name, the address the move listed (the first
-  // entry's) stands beside it, on the button and on the sheet.
+  // twice and the other never. Where two of the wallets counted here share a name, the address the move listed
+  // (the first entry's) stands beside it, in every sentence, on the button and on the sheet.
   const apart = ({ id, name, address }: (typeof counted)[number]) =>
-    address && unprotected.some((o) => o.id !== id && o.name === name) ? ` (${shortAccountAddress(address)})` : '';
+    address && counted.some((o) => o.id !== id && o.name === name) ? ` (${shortAccountAddress(address)})` : '';
+  const said = (c: (typeof counted)[number], name = c.name): Said => ({ name, apart: apart(c) });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,7 +147,7 @@ export function LiveForceAppPassword() {
     }
     // Named BEFORE the move: afterwards these are ordinary app-protected wallets
     // and nothing on the entry says which ones this screen just protected.
-    const ownNames = ownPassword.map((w) => w.name);
+    const ownNames = ownPassword.map((c) => said(c));
     setBusy(true);
     const result = await completeForcedAppPassword(password);
     setBusy(false);
@@ -161,8 +165,8 @@ export function LiveForceAppPassword() {
     }
     // A wallet is protected once every entry of it that opened with no password has moved. An entry
     // that could not be moved is named by itself.
-    const migrated = unprotected.filter((c) => c.open.every((w) => result.migrated.includes(w.id))).map((c) => c.name);
-    const kept = wallets.filter((w) => result.kept.includes(w.id)).map((w) => w.name);
+    const migrated = unprotected.filter((c) => c.open.every((w) => result.migrated.includes(w.id))).map((c) => said(c));
+    const kept = unprotected.flatMap((c) => c.open.filter((w) => result.kept.includes(w.id)).map((w) => said(c, w.name)));
     setDone({ migrated, kept, own: ownNames });
   };
 
@@ -200,16 +204,16 @@ export function LiveForceAppPassword() {
           {done.migrated.length > 0 && (
             <p className="text-dim force-pw-text" data-testid="live-force-app-password-protected">
               {done.migrated.length === 1
-                ? `"${done.migrated[0]}" is protected by it now.`
-                : `${count(done.migrated.length).replace(/^./, (c) => c.toUpperCase())} wallets are protected by it now: ${nameList(done.migrated)}.`}
+                ? `${quoted(done.migrated[0])} is protected by it now.`
+                : `${count(done.migrated.length).replace(/^./, (c) => c.toUpperCase())} wallets are protected by it now: ${listed(done.migrated)}.`}
             </p>
           )}
 
           {done.own.length > 0 && (
             <p className="text-dim force-pw-text" data-testid="live-force-app-password-still-own">
               {done.own.length === 1
-                ? `"${done.own[0]}" still has its own password. It asks for it once, the next time you open it, and then it moves to your app password too.`
-                : `${count(done.own.length).replace(/^./, (c) => c.toUpperCase())} wallets still have their own password: ${nameList(done.own)}. Each one asks for its own password once, the next time you open it, and then it moves to your app password too.`}
+                ? `${quoted(done.own[0])} still has its own password. It asks for it once, the next time you open it, and then it moves to your app password too.`
+                : `${count(done.own.length).replace(/^./, (c) => c.toUpperCase())} wallets still have their own password: ${listed(done.own)}. Each one asks for its own password once, the next time you open it, and then it moves to your app password too.`}
             </p>
           )}
 
@@ -237,8 +241,8 @@ export function LiveForceAppPassword() {
               <AlertTriangle size={14} />
               <span>
                 {done.kept.length === 1
-                  ? `"${done.kept[0]}" could not be moved and still opens with no password.`
-                  : `${count(done.kept.length).replace(/^./, (c) => c.toUpperCase())} wallets could not be moved and still open with no password: ${nameList(done.kept)}.`}{' '}
+                  ? `${quoted(done.kept[0])} could not be moved and still opens with no password.`
+                  : `${count(done.kept.length).replace(/^./, (c) => c.toUpperCase())} wallets could not be moved and still open with no password: ${listed(done.kept)}.`}{' '}
                 {appName()} offers to move {done.kept.length === 1 ? 'it' : 'them'} again the next
                 time {done.kept.length === 1 ? 'it is' : 'they are'} opened.
               </span>
@@ -304,12 +308,12 @@ export function LiveForceAppPassword() {
 
         <p className="text-faint force-pw-text" data-testid="live-force-app-password-wallets">
           {n === 1 ? 'Wallet with no password: ' : 'Wallets with no password: '}
-          {nameList(unprotected.map((w) => w.name))}.
+          {listed(unprotected.map((c) => said(c)))}.
           {mixed && (
             <>
               {' '}
               {ownPassword.length === 1
-                ? `"${ownPassword[0].name}" already has its own password and is not changed here.`
+                ? `${quoted(said(ownPassword[0]))} already has its own password and is not changed here.`
                 : `${count(ownPassword.length).replace(/^./, (c) => c.toUpperCase())} wallets already have their own passwords and are not changed here.`}
             </>
           )}
