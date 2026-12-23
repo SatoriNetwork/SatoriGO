@@ -527,10 +527,16 @@ describe('making one', () => {
     expect(state().making).toMatchObject([{ kind: 'pending', late: true }]);
   });
 
+  /** One that was sent and kept, so that only the list follows it. */
+  async function keepOne() {
+    const txid = `0x${'1'.repeat(64)}`;
+    await getStorage().set('safeNew', [{ chainKey: 'base', txid, address: THIRD, owners: [O1, O2], threshold: 2, at: Date.now() }]);
+    return txid;
+  }
+
   it('asks the node nothing more about a new one once the list is closed', async () => {
     vi.useFakeTimers();
-    // One that was sent and kept, so that only the list follows it.
-    await getStorage().set('safeNew', [{ chainKey: 'base', txid: `0x${'1'.repeat(64)}`, address: THIRD, owners: [O1, O2], threshold: 2, at: Date.now() }]);
+    await keepOne();
     await state().open('base');
     await vi.advanceTimersByTimeAsync(100);
     expect(state().making).toMatchObject([{ kind: 'pending', late: false }]);
@@ -545,6 +551,37 @@ describe('making one', () => {
     resetEvmProvidersForTests();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(asked).toEqual([]);
+  });
+
+  it('does not bring back one that was dismissed before the next look', async () => {
+    vi.useFakeTimers();
+    const txid = await keepOne();
+    await state().open('base');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: false }]);
+    await state().dismiss(txid);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state().making).toEqual([]);
+  });
+
+  it('does not bring back one that was dismissed while the node was still answering', async () => {
+    vi.useFakeTimers();
+    const txid = await keepOne();
+    const real = fetch;
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      await held;
+      return real(input, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    void state().open('base');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: false }]);
+    await state().dismiss(txid);
+    answer();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state().making).toEqual([]);
   });
 
   it('times the one transaction from its first sending when the same one is asked for again', async () => {
