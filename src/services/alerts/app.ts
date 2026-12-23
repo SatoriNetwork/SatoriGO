@@ -101,6 +101,18 @@ const SHOWN_MAX = 200;
 
 const sameSymbol = (a: string | undefined, b: string) => a?.toUpperCase() === b.toUpperCase();
 
+/** The block each balance row was read at. An answer that could not ask about
+ *  every token keeps the rows it missed, the same objects, at their last
+ *  figure and sets its new block beside them: a row counts only at the block
+ *  it came with. */
+const readAt = new WeakMap<object, number>();
+
+function noteRead(s: State, prev: State): void {
+  if (!s.network || s.network === prev.network || s.assets === prev.assets) return;
+  const before = new Set<object>(prev.assets);
+  for (const row of s.assets) if (!before.has(row)) readAt.set(row, s.network.blockHeight);
+}
+
 /** What is in front of the person of the open wallet, and the account it is of. */
 function shownNow(s: State, front: InFront): { key: string; shown: Shown } | null {
   if (s.phase !== 'ready' || s.syncing === 'switching') return null;
@@ -136,6 +148,7 @@ function shownNow(s: State, front: InFront): { key: string; shown: Shown } | nul
     );
     const shown: Shown = { block: s.network.blockHeight, balances: [] };
     for (const row of s.assets) {
+      if (readAt.get(row) !== s.network.blockHeight) continue;
       const contracts = [...tokens].filter(([, symbol]) => sameSymbol(symbol, row.name)).map(([address]) => address);
       if (row.isNative) shown.balances!.push({ asset: '', base: row.amountBase.toString() });
       else if (contracts.length === 1) shown.balances!.push({ asset: contracts[0], base: row.amountBase.toString() });
@@ -184,6 +197,7 @@ export function joinAlerts(): () => void {
   void writeWatch();
   look();
   const leave = useLiveStore.subscribe((s, prev) => {
+    noteRead(s, prev);
     if (WATCHED.some((k) => s[k] !== prev[k])) void writeWatch();
     if (SHOWN.some((k) => s[k] !== prev[k])) look();
   });

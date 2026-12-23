@@ -13,6 +13,7 @@ import { addressToElectrumScripthash, privateKeyToDerived } from '../chain/keys'
 import type { WalletEntry, WalletSummary } from '../chain/liveWallet';
 import { electrumServersStorageKey } from '../chain/network';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
+import { mergeBalanceRows } from '../../store/balanceCache';
 import { runCheck, type CheckState, type Servers } from './run';
 import { makeTx, Server } from './testing/electrum';
 import type { Watch } from './watch';
@@ -423,17 +424,19 @@ describe('what the app has shown the person', () => {
     const state: Partial<State> = {
       evm: { chains: [{ key: 'base', defaultTokens: [token(1, 'USDC')] }] as never, activeChainKey: 'base' },
       evmTokens: { tracked: [token(2, 'MINE'), token(3, 'TWIN')], discovered: [token(4, 'TWIN', true), token(5, 'SPAM', false)] } as never,
-      assets: [balance('ETH', 5n, true), balance('USDC', 7n), balance('MINE', 9n), balance('TWIN', 1n), balance('SPAM', 2n), balance('ODD', 3n)],
     };
+    const rows = () => [balance('ETH', 5n, true), balance('USDC', 7n), balance('MINE', 9n), balance('TWIN', 1n), balance('SPAM', 2n), balance('ODD', 3n)];
     // What is on the screen before the first answer is a copy kept from before.
-    at(coins, state);
+    at(coins, { ...state, assets: rows() });
     join();
-    store.useLiveStore.setState({ ...connected(1234), lastSyncAt: null });
-    store.useLiveStore.setState({ ...connected(1234), offline: true });
-    store.useLiveStore.setState({ network: { ...connected(1234).network!, state: 'offline' }, offline: false });
-    store.useLiveStore.setState(connected(0));
-    expect(p.alerts.shown).not.toHaveBeenCalled();
     store.useLiveStore.setState(connected(1234));
+    // An answer sets its rows and its block in one go. None of these is a whole one.
+    store.useLiveStore.setState({ ...connected(1234), assets: rows(), lastSyncAt: null });
+    store.useLiveStore.setState({ ...connected(1234), assets: rows(), offline: true });
+    store.useLiveStore.setState({ network: { ...connected(1234).network!, state: 'offline' }, assets: rows(), offline: false });
+    store.useLiveStore.setState({ ...connected(0), assets: rows() });
+    expect(p.alerts.shown).not.toHaveBeenCalled();
+    store.useLiveStore.setState({ ...connected(1234), assets: rows() });
     expect(Object.keys(p.kept.shown)).toEqual([keyOf(coins, 'base')]);
     expect(shownOf(p, keyOf(coins, 'base'))).toEqual({
       block: 1234,
@@ -447,6 +450,32 @@ describe('what the app has shown the person', () => {
     app.inFront('activity');
     store.useLiveStore.setState({ ...connected(1300), assets: [balance('ETH', 6n, true)] });
     expect(shownOf(p, keyOf(coins, 'base')).block).toBe(1234);
+  });
+
+  it('notes a balance only at the block it was read at: a row kept from an earlier answer is left out', async () => {
+    const p = phone();
+    const coins = named('Coins');
+    const usdc = { address: `0x${'c'.repeat(40)}`, symbol: 'USDC', decimals: 6 };
+    const mine = { address: `0x${'d'.repeat(40)}`, symbol: 'MINE', decimals: 6 };
+    const balance = (name: string, amountBase: bigint, isNative = false) => ({ name, amountBase, scale: 6, decimals: 6, isNative });
+    at(coins, { evm: { chains: [{ key: 'base', defaultTokens: [usdc] }] as never, activeChainKey: 'base' }, evmTokens: { tracked: [mine], discovered: [] } as never });
+    join();
+    store.useLiveStore.setState({ ...connected(100), assets: [balance('ETH', 5n, true), balance('USDC', 7n), balance('MINE', 9n)] });
+    expect(shownOf(p, keyOf(coins, 'base')).balances).toHaveLength(3);
+    // One token did not answer: the store keeps its row as it was and sets the new block beside it.
+    const kept = mergeBalanceRows(store.useLiveStore.getState().assets, [balance('ETH', 6n, true), balance('USDC', 7n)], false);
+    expect(kept.map((r) => r.name)).toEqual(['ETH', 'USDC', 'MINE']);
+    store.useLiveStore.setState({ ...connected(101), assets: kept });
+    expect(shownOf(p, keyOf(coins, 'base'))).toEqual({
+      block: 101,
+      balances: [
+        { asset: '', base: '6' },
+        { asset: usdc.address, base: '7' },
+      ],
+    });
+    // Nothing answered but the block: no balance is noted at it.
+    store.useLiveStore.setState(connected(102));
+    expect(shownOf(p, keyOf(coins, 'base')).block).toBe(101);
   });
 
   it('notes a Bittensor balance as the check counts it: free and reserved, at the finalized block', async () => {
