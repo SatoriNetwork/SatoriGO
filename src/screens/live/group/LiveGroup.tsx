@@ -83,7 +83,7 @@ export function LiveGroup({ row, onBack }: Props) {
                 if (e.key === 'Escape') { e.preventDefault(); setMode('shown'); }
               }}
             />
-            <div style={{ display: 'flex', gap: 9 }}>
+            <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
               <Button size="sm" variant="secondary" onClick={() => setMode('shown')} data-testid="live-group-name-cancel">Cancel</Button>
               <Button size="sm" onClick={save} data-testid="live-group-name-save">Save name</Button>
             </div>
