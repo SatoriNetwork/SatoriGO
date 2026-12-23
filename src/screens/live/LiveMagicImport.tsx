@@ -4,6 +4,8 @@
 // Satori everywhere they saw it, and it is one app updated, so never "the old app". With nothing to move it is only the boot spinner. Magic's files are never
 // changed, so every way off this screen leaves the keys where they were. A later open shows it only
 // when it has something new to tell. A set app password is asked first, so the wallets move under it.
+// Asked for again (`again`), it goes through all of them once more and always says what it found; no later
+// open follows from that, so it promises none.
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -33,6 +35,7 @@ import {
 import { liveService } from '../../store/liveStore';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock, type Opened } from './useBiometricUnlock';
+import { BRING_AGAIN } from './useOldVersionKept';
 
 const APP_SLOT = passwordSlot('app');
 
@@ -115,9 +118,11 @@ interface LiveMagicImportProps {
   keys: NativeMagicKeys;
   onDone: () => void;
   service?: MagicTarget;
+  /** The person asked for the old version's wallets once more: what was moved or told before is set aside. */
+  again?: boolean;
 }
 
-export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps) {
+export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMagicImportProps) {
   const [view, setView] = useState<View>({ kind: 'reading' });
   const [busy, setBusy] = useState(false);
   /** The first run is under way: two at once would make every wallet twice. */
@@ -148,18 +153,22 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
     } else void settle(false, view.kind);
   };
   /** An end with no wallet to list: shown once, not at each open. */
-  const end = (kind: 'lost' | 'failed') => (note.current?.told === kind ? onDone() : setView({ kind }));
+  const end = (kind: 'lost' | 'failed') => (!again && note.current?.told === kind ? onDone() : setView({ kind }));
 
   const move = async () => {
     try {
-      const answer = await keys.read();
+      const answer = await keys.read(again);
       if (answer.status === 'none' || answer.status === 'done') return onDone();
       note.current = await readMagicNote();
       if (answer.status !== 'found') return end(answer.status);
       copied.current = answer.copied !== false;
       const { items, unreadable } = planMagicImport(answer.values, answer.unreadable);
-      if (items.length === 0) return unreadable.length > 0 ? end('lost') : await settle(copied.current, '');
-      if ((await target().hasAppPassword()) && !target().appUnlocked() && (!note.current || (await magicWaits(target(), items, note.current))))
+      if (items.length === 0) {
+        if (unreadable.length > 0) return end('lost');
+        // Asked for, it is answered; else there is nothing to say.
+        return again ? setView({ kind: 'found', items, unreadable, results: {}, finished: true }) : await settle(copied.current, '');
+      }
+      if ((await target().hasAppPassword()) && !target().appUnlocked() && (again || !note.current || (await magicWaits(target(), items, note.current))))
         return setView({ kind: 'password', items, unreadable });
       await run(items, unreadable);
     } catch {
@@ -168,7 +177,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   };
 
   const run = async (items: MagicItem[], unreadable: string[]) => {
-    const before = note.current;
+    const before = again ? null : note.current;
     try {
       // A later open works behind the spinner until it has something new. No button stays to press:
       // a second run beside this one would take away what it had just made.
@@ -178,6 +187,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
         items,
         (key, result) => setView((v) => (v.kind === 'found' ? { ...v, results: { ...v.results, [key]: result } } : v)),
         before,
+        again,
       );
       const told = magicTold(items, results, unreadable);
       // A wallet removed while its Ravencoin one was owed: a removal too, and no news.
@@ -234,9 +244,13 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   const notOver = view.kind === 'found' && view.finished && !magicIsOver(view.items, view.results, view.unreadable, copied.current);
   /** A wallet of Magic's is not in, or may not even be listed. */
   const missing = view.kind === 'found' && (view.unreadable.length > 0 || inNow(view.items, view.results).length < view.items.length);
+  const listed = view.kind === 'found' || view.kind === 'password' ? view.items.length : 0;
+  const retry = `To try again, add a wallet, then tap “${BRING_AGAIN}”.`;
   const heading =
     view.kind === 'found' || view.kind === 'password'
-      ? `We found ${wallets(view.items.length)} from the old version`
+      ? listed > 0
+        ? `We found ${wallets(listed)} from the old version`
+        : 'The old version kept no wallets on this phone'
       : view.kind === 'lost'
         ? "The old version's keys cannot be opened"
         : "The old version's keys could not be read right now";
@@ -257,7 +271,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
             {view.kind === 'found' && (
               <>
                 {view.finished ? (
-                  <p data-testid="live-magic-import-summary" style={LEAD}>{summary(view.items, view.results, notOver)}</p>
+                  listed > 0 && <p data-testid="live-magic-import-summary" style={LEAD}>{summary(view.items, view.results, notOver)}</p>
                 ) : (
                   <p data-testid="live-magic-import-working" style={LEAD}>
                     <span className="spinner" aria-hidden style={{ color: 'var(--accent)' }} />
@@ -301,7 +315,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                     )}
                     {notOver && (
                       <p className="text-dim" style={PARA}>
-                        The app tries again each time it opens.
+                        {again ? retry : 'The app tries again each time it opens.'}
                         {missing && ' If you wrote down the words or key of one that is missing, you can also add it yourself in the wallet.'}
                       </p>
                     )}
@@ -326,7 +340,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 }}
               >
                 <p className="text-dim" style={{ marginBottom: 12 }}>
-                  {note.current && 'Not everything from the old version is in yet. '}
+                  {!again && note.current && 'Not everything from the old version is in yet. '}
                   Your app password protects your wallets. Enter it to move the old version&apos;s wallets in under it.
                 </p>
                 <PasswordField
@@ -344,10 +358,11 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 </Button>
                 <BiometricUnlockButton {...biometric} />
                 <Button type="button" block variant="secondary" style={{ marginTop: 10 }} onClick={onDone}>
-                  Skip for now
+                  {again ? 'Cancel' : 'Skip for now'}
                 </Button>
                 <p className="text-faint" style={{ fontSize: 11, marginTop: 8 }}>
-                  If you skip, you are asked again the next time the app opens. {KEPT}
+                  {!again && 'If you skip, you are asked again the next time the app opens. '}
+                  {KEPT}
                 </p>
               </form>
             )}
@@ -355,7 +370,9 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
             {view.kind === 'lost' && (
               <>
                 <p className="text-dim">The old version&apos;s keys are on this phone but cannot be opened, so no wallet was made from them.</p>
-                <p className="text-dim" style={PARA}>{KEPT} The app looks again each time it opens.</p>
+                <p className="text-dim" style={PARA}>
+                  {KEPT} {again ? retry : 'The app looks again each time it opens.'}
+                </p>
                 <p style={PARA}>If you wrote down your words or keys, that is the way back: add them yourself in the wallet.</p>
                 <Button block style={{ marginTop: 14 }} disabled={busy} onClick={leave}>
                   Continue
@@ -366,7 +383,8 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
             {view.kind === 'failed' && (
               <>
                 <p className="text-dim">
-                  {KEPT} Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.
+                  {KEPT}{' '}
+                  {again ? 'Try again now, or cancel.' : 'Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.'}
                 </p>
                 <Button
                   block
@@ -379,7 +397,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                   Try again
                 </Button>
                 <Button block variant="secondary" style={{ marginTop: 8 }} disabled={busy} onClick={leave}>
-                  Skip for now
+                  {again ? 'Cancel' : 'Skip for now'}
                 </Button>
               </>
             )}

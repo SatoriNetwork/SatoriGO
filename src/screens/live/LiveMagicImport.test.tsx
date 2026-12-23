@@ -874,3 +874,114 @@ describe('the old version, never "Magic": the app these people had called itself
     expect(screen.getByText(`Not everything from the old version is in yet. ${ASKS}`)).toBeTruthy();
   });
 });
+
+describe('asked for again (the button where a wallet is added)', () => {
+  const offline = () => ({ connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} }) as unknown as ElectrumClient;
+  const real = () => new LiveWalletService(offline());
+  /** The phone's plugin: once marked over, it reads only when asked again. */
+  function phone(...answers: MagicKeysAnswer[]) {
+    const keys = keysAnswering(...answers);
+    const read = keys.read;
+    let over = false;
+    return {
+      read: vi.fn(async (again?: boolean): Promise<MagicKeysAnswer> => (over && !again ? { status: 'done' } : read())),
+      finish: vi.fn(async () => {
+        over = true;
+      }),
+    };
+  }
+  /** One showing of the screen, until it asks something of the person or leaves by itself. */
+  async function visit(keys: ReturnType<typeof phone>, again: boolean, service: MagicTarget = real()) {
+    cleanup();
+    const onDone = vi.fn();
+    render(<LiveMagicImport keys={keys} onDone={onDone} service={service} again={again} />);
+    await waitFor(() => expect(onDone.mock.calls.length > 0 || screen.queryByText('Continue') || screen.queryByText('Try again') || screen.queryByTestId('live-magic-password')).toBeTruthy(), { timeout: 60_000 });
+    const seen = screen.queryByTestId(/^live-magic-import-(found|lost|failed|password)$/)?.getAttribute('data-testid')?.replace('live-magic-import-', '') ?? 'nothing';
+    const leave = async (button = 'Continue') => {
+      fireEvent.click(screen.getByText(button));
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+    };
+    return { seen, leave };
+  }
+  const names = async () => (await real().listWallets()).map((w) => w.name);
+  const remove = async (name: string) => real().removeWallet((await real().listWallets()).find((w) => w.name === name)!.id);
+  const ALL = ['Wallet 1', 'Wallet 1 (Ravencoin)', 'Wallet 2', 'Wallet 2 (Ravencoin)'];
+  const LEFT = ['Wallet 1', 'Wallet 1 (Ravencoin)'];
+  const removeSecond = async () => {
+    await remove('Wallet 2');
+    await remove('Wallet 2 (Ravencoin)');
+  };
+
+  it('reads though the move is over, brings a removed wallet back, and after it an ordinary open brings back nothing', async () => {
+    const keys = phone(found([LETTER, LEGAL]));
+    await (await visit(keys, false)).leave();
+    await removeSecond();
+    expect((await visit(keys, false)).seen).toBe('nothing');
+    expect(await names()).toEqual(LEFT);
+    const back = await visit(keys, true);
+    expect(back.seen).toBe('found');
+    expect(text()).toContain("Both wallets are now in the new version. The old version's copies stay on your phone.");
+    expect(await names()).toEqual(ALL);
+    await back.leave();
+    expect(keys.read.mock.calls.map(([again]) => !!again)).toEqual([false, false, true]);
+    await removeSecond();
+    expect((await visit(keys, false)).seen).toBe('nothing');
+    expect(await names()).toEqual(LEFT);
+  }, 180_000);
+
+  it('brings back also where the move is not over and was told of, and what is removed after stays removed', async () => {
+    // The app's copy of the channels is never made, so the move is never over.
+    const keys = phone(found([LETTER, LEGAL], { copied: false }));
+    await (await visit(keys, false)).leave();
+    await removeSecond();
+    const back = await visit(keys, true);
+    expect(back.seen).toBe('found');
+    expect(await names()).toEqual(ALL);
+    await back.leave();
+    await removeSecond();
+    expect((await visit(keys, false)).seen).toBe('nothing');
+    expect(await names()).toEqual(LEFT);
+    expect(keys.finish).not.toHaveBeenCalled();
+  }, 180_000);
+
+  it('asks the app password where the app is not unlocked, though an ordinary open would have nothing to ask for', async () => {
+    const { service } = walletService();
+    service.hasAppPassword.mockResolvedValue(true);
+    await writeMagicNote({ in: ['words-0'], told: 'before' });
+    const keys = phone(found([LETTER]));
+    service.listWallets.mockResolvedValue([{ id: 'w0', kind: 'seed', family: 'utxo', address: ADDRESSES[LETTER], passwordless: false, appProtected: false, active: true } as WalletSummary]);
+    const at = await visit(keys, true, service);
+    expect(at.seen).toBe('password');
+    expect(text()).not.toContain('Not everything from the old version is in yet.');
+    expect(text()).not.toContain('next time the app opens');
+    expect(text()).toContain('Nothing was deleted.');
+    await at.leave('Cancel');
+    expect(service.import).not.toHaveBeenCalled();
+    expect(keys.finish).not.toHaveBeenCalled();
+  });
+
+  it.each(['lost', 'failed'] as const)('says "%s" though an earlier open said it, and promises no later try', async (status) => {
+    await writeMagicNote({ in: [], told: status });
+    const at = await visit(phone({ status }), true);
+    expect(at.seen).toBe(status);
+    expect(text()).not.toMatch(/each time it opens/);
+    if (status === 'lost') return at.leave();
+    await at.leave('Cancel');
+  });
+
+  it('with a wallet not moved, says to press the button again, not that the app tries by itself', async () => {
+    const { service } = walletService([LEGAL]);
+    await visit(phone(found([LETTER, LEGAL])), true, service);
+    expect(text()).toContain("To try again, add a wallet, then tap “Bring in the old version's wallets again”.");
+    expect(text()).not.toContain('each time it opens');
+  });
+
+  it('says so where the old version kept no wallet', async () => {
+    const keys = phone(found([]));
+    const at = await visit(keys, true);
+    expect(at.seen).toBe('found');
+    expect(screen.getByRole('heading').textContent).toBe('The old version kept no wallets on this phone');
+    expect(screen.queryByTestId('live-magic-import-summary')).toBeNull();
+    await at.leave();
+  });
+});
