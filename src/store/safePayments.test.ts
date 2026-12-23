@@ -223,7 +223,7 @@ describe('opening a shared wallet', () => {
     fake.down = 429;
     await state().open(ref);
     expect(state().safe).not.toBeNull();
-    expect(state().serviceNote).toMatch(/no more requests.*text or a QR code/);
+    expect(state().serviceNote).toMatch(/no more requests.*may be missing here.*text or QR code/);
   });
 });
 

@@ -58,6 +58,8 @@ const SAYS: Record<SafeServiceWhy, string> = {
 };
 const BY_TEXT = 'You can still pass the payment on as text or a QR code.';
 const BY_ADDRESS = 'You can still add a shared wallet by its address.';
+const MISSING_HERE =
+  'Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with the button below.';
 
 function failed(why: SafeServiceWhy, otherWay: string): SafeServiceFailure {
   const settled = why === 'input' || why === 'already';
@@ -225,11 +227,11 @@ export async function waitingOnSafe(
   options: SafeServiceOptions = {},
 ): Promise<{ ok: true; waiting: SafeWaiting[]; leftOut: number; more: boolean } | SafeServiceFailure> {
   const chainId = safeChainId(chainKey);
-  if (chainId === null || !isAddress(safe)) return failed('input', BY_TEXT);
+  if (chainId === null || !isAddress(safe)) return failed('input', MISSING_HERE);
   const address = normalizeEvmAddress(safe);
   const query = `safes=${address}%3A${chainId}&nonceOrder=asc&limit=${MAX_WAITING}`;
   const got = await rowsOf(`/queue/api/v1/multisig-transactions/queue?${query}`, MAX_WAITING, options);
-  if ('why' in got) return failed(got.why, BY_TEXT);
+  if ('why' in got) return failed(got.why, MISSING_HERE);
   // `listed`: what the service shows as signatures of each, once however many rows.
   const byHash = new Map<string, { tx: SafeTx; listed: Map<string, unknown>; hashDiffers: boolean }>();
   let leftOut = got.beyond;
@@ -319,7 +321,8 @@ async function write(
     return sent;
   }
   const list = await waitingOnSafe(to.chainKey, to.address, options);
-  if (!list.ok) return list;
+  // Said of the payment being posted, not of the list it was looked for in.
+  if (!list.ok) return failed(list.why, BY_TEXT);
   const listed = list.waiting.some((p) => p.hash === to.hash && (added === null || p.signatures.includes(added)));
   return listed ? sent : failed('answer', BY_TEXT);
 }

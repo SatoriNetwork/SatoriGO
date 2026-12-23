@@ -161,8 +161,22 @@ describe('the shared wallet', () => {
   it('says when the service does not answer and leaves the text way open', async () => {
     fake.down = 429;
     await open();
-    expect(byId('live-safe-service')).toHaveTextContent(/no more requests.*text or a QR code/);
+    expect(byId('live-safe-service')).toHaveTextContent(/no more requests.*may be missing here.*text or QR code/);
     expect(byId('live-safe-take')).toBeEnabled();
+  });
+
+  it('says with the service down that the others’ payments may be missing and how to get one, never that nothing waits', async () => {
+    fake.down = 503;
+    await open();
+    expect(byId('live-safe-service').textContent).toBe(
+      "Safe's service did not answer. Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with the button below.",
+    );
+    expect(screen.queryByText('Nothing is waiting to be signed.')).not.toBeInTheDocument();
+    // Once the service answers, with nothing on its list, that is known and said.
+    fake.down = null;
+    tap('live-safe-refresh');
+    await waitFor(() => expect(screen.getByText('Nothing is waiting to be signed.')).toBeInTheDocument());
+    gone('live-safe-service');
   });
 
   it('says when rows were left out or could not be checked', async () => {

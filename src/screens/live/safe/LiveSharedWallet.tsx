@@ -372,7 +372,10 @@ function Main({ go }: { go(view: View): void }) {
           {more && <Banner tone="warning">More payments wait than are shown here.</Banner>}
         </div>
       )}
-      {!payments.length && <p className="text-dim" style={{ fontSize: 12.5 }}>{loading ? 'Looking…' : 'Nothing is waiting to be signed.'}</p>}
+      {/* With the service not answering, an empty list is not known to be all there is. */}
+      {!payments.length && (loading || !serviceNote) && (
+        <p className="text-dim" style={{ fontSize: 12.5 }}>{loading ? 'Looking…' : 'Nothing is waiting to be signed.'}</p>
+      )}
       {payments.map((p) => {
         const said = describe(p.meaning, p.tx.nonce, words);
         return (

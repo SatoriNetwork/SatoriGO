@@ -187,6 +187,16 @@ describe('the Safes an address owns', () => {
 });
 
 describe('what waits on a Safe', () => {
+  it('says when the service did not answer that the others’ payments may be missing, and how to get one', async () => {
+    says(503, { detail: 'x' });
+    expect(await waiting()).toEqual({
+      ok: false,
+      why: 'unreachable',
+      message:
+        "Safe's service did not answer. Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with the button below.",
+    });
+  });
+
   it('asks for this Safe on this chain', async () => {
     says(200, page([]));
     expect(await ok(waitingOnSafe('base', SAFE.toLowerCase(), opts()))).toEqual({ ok: true, waiting: [], leftOut: 0, more: false });
@@ -465,6 +475,16 @@ describe('adding a signature', () => {
     expect(seen.map((r) => r.method)).toEqual(['POST', 'GET', 'POST', 'GET']);
   });
 
+  it('says of a signature it cannot find out about that the payment can still be passed on', async () => {
+    saysBoth([200, {}], [503, { detail: 'x' }]);
+    expect(await add()).toEqual({
+      ok: false,
+      why: 'unreachable',
+      message: "Safe's service did not answer. You can still pass the payment on as text or a QR code.",
+    });
+    expect(seen.map((r) => r.method)).toEqual(['POST', 'GET']);
+  });
+
   it.each<[string, number, unknown, string]>([
     ['not there yet', 404, { detail: 'MultisigTransaction not found.' }, 'missing'],
     ['signed already', 409, { detail: 'x' }, 'already'],
@@ -486,11 +506,19 @@ describe('a service that does not behave', () => {
     }
   });
 
-  it.each(calls)('%s: 429 is said in plain words, once, with another way', async (_name, call) => {
+  const OTHER_WAY: Record<string, RegExp> = {
+    owned: /add a shared wallet by its address/,
+    waiting: /may be missing here.*text or QR code/,
+    propose: /pass the payment on as text or a QR code/,
+    add: /pass the payment on as text or a QR code/,
+  };
+
+  it.each(calls)('%s: 429 is said in plain words, once, with another way', async (name, call) => {
     says(429, '<html>rate limited</html>');
     const got = await call();
     expect(got).toMatchObject({ ok: false, why: 'limit' });
-    expect(!got.ok && got.message).toMatch(/no more requests from this internet connection.*(text or a QR code|add a shared wallet by its address)/);
+    expect(!got.ok && got.message).toMatch(/no more requests from this internet connection/);
+    expect(!got.ok && got.message).toMatch(OTHER_WAY[name]);
     expect(seen).toHaveLength(1);
   });
 
