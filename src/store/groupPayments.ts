@@ -892,11 +892,10 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
           if (ref.neverPayInto.includes(target)) return NEVER_PAY;
           if (asset !== undefined && amount !== 'all') {
             // An asset moves in steps of its own, as the wallet's own send holds it to.
-            const meta = await now.chain.request<{ divisions?: unknown }>(ELECTRUM_METHODS.assetGetMeta, [asset]);
-            const divisions = meta?.divisions;
-            if (typeof divisions !== 'number' || !Number.isInteger(divisions) || divisions < 0 || divisions > 8) return UNREAD;
-            if (amount % 10n ** BigInt(8 - divisions) !== 0n) {
-              return divisions ? `${asset} has ${divisions} decimal places at most.` : `${asset} moves in whole numbers only.`;
+            const units = (await assetOnChain(now.chain, asset))?.units;
+            if (units === undefined) return UNREAD;
+            if (amount % 10n ** BigInt(8 - units) !== 0n) {
+              return units ? `${asset} has ${units} decimal places at most.` : `${asset} moves in whole numbers only.`;
             }
           }
           const spend = { ...(await from()), to: target, asset, amount, description: description?.trim() || undefined };

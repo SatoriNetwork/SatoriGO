@@ -909,6 +909,29 @@ describe('a new payment (rule 7)', () => {
     expect(await state().propose({ to: payee, asset: 'WHOLE', amount: 2n * EVR })).toMatchObject({ ok: false });
     expect(await state().propose({ to: payee, amount: 50n * EVR })).toMatchObject({ ok: false, message: expect.stringMatching(/does not hold enough/) });
   });
+
+  it('makes no payment of an asset where the server does not say its decimal places', async () => {
+    chain.pay(group.script, EVR, { CENTS: 5n * EVR });
+    chain.divisions = { CENTS: 2 };
+    await state().open(ref);
+    // A whole amount: any step taken for the asset would let it through.
+    const ask = () => state().propose({ to: payee, asset: 'CENTS', amount: 2n * EVR });
+    const unread = { ok: false, message: expect.stringMatching(/could not be read/) };
+    const rest = { sats_in_circulation: 1, reissuable: 0, has_ipfs: 0 };
+    for (const answer of [{}, null, [], { ...rest, divisions: 9 }, { ...rest, divisions: '2' }]) {
+      chain.assets.CENTS = answer;
+      expect(await ask(), JSON.stringify(answer)).toEqual(unread);
+    }
+    delete chain.assets.CENTS;
+    chain.before = (method) => {
+      if (method === ELECTRUM_METHODS.assetGetMeta) throw new Error('request timeout');
+    };
+    expect(await ask(), 'no answer').toEqual(unread);
+    expect(await kept()).toEqual([]);
+    expect(relay.posts()).toEqual([]);
+    chain.before = () => undefined;
+    expect(await ask()).toMatchObject({ ok: true });
+  });
 });
 
 describe('the relay down, or lying (rule 9)', () => {
