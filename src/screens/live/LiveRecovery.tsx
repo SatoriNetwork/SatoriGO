@@ -16,6 +16,7 @@
 // everything here is one feature with one design doc behind it.
 
 import { saveTextFile } from '../../services/saveFile';
+import type { SavedFile } from '../../platform/types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Download, KeyRound, Upload } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -25,7 +26,7 @@ import { useLiveStore, chainDisplayName, headerWalletName } from '../../store/li
 import { EVM_NETWORK } from '../../services/chain/engine';
 import type { BackupPreview, WalletSummary } from '../../services/chain/liveWallet';
 import type { RestoreKey } from '../../services/chain/restoreKey';
-import { nativeMagicKeys } from '#platform-native';
+import { isAndroid, nativeMagicKeys } from '#platform-native';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
@@ -359,7 +360,7 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState('');
+  const [saved, setSaved] = useState<SavedFile>(false);
   // The file was saved without all the old version kept on this phone.
   const [oldMissed, setOldMissed] = useState(false);
 
@@ -382,28 +383,34 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
       setError(result.error);
       return;
     }
-    let handedOff = false;
+    let file: SavedFile = false;
     try {
-      handedOff = await saveTextFile(result.fileName, result.text, 'application/json');
+      file = await saveTextFile(result.fileName, result.text, 'application/json');
     } catch {
-      handedOff = false;
+      file = false;
     }
-    if (!handedOff) {
+    if (!file) {
       // Closed without saving, or it could not be written.
       setError('The backup file was not saved. Make it again and choose where to keep it.');
       return;
     }
     setOldMissed(!!result.oldVersionMissed);
-    setSaved(result.fileName);
+    setSaved(file);
   };
 
   if (saved) {
     return (
       <div style={{ marginTop: 11 }} data-testid="live-rec-backup-saved">
         <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.55 }}>
-          Saved as <strong>{saved}</strong>
-          {/* A phone lets the name be changed as the file is saved. */}
-          {__NATIVE__ && ', or the name you gave it'}. Keep it somewhere other than this{' '}
+          Saved
+          {saved.name && (
+            <>
+              {' '}
+              as <strong>{saved.name}</strong>
+            </>
+          )}
+          {/* The iPhone's sheet lets the name be changed, and does not say to what. */}
+          {__NATIVE__ && !isAndroid && ', or the name you gave it'}. Keep it somewhere other than this{' '}
           {__NATIVE__ ? 'phone' : 'computer'}, and remember the password you just chose: without it the file cannot be
           opened by anyone, including us.
         </p>

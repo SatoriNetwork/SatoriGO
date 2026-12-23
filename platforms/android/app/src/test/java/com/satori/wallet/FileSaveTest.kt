@@ -6,6 +6,7 @@ import java.io.OutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,10 +22,17 @@ class FileSaveTest {
         var deleted = false
         var saysNoSize = false
         var failsToSaySize = false
+        var called: String? = null
+        var failsToSayName = false
 
         override fun size(): Long? {
             if (failsToSaySize) throw IOException("no answer")
             return if (saysNoSize) null else held.size.toLong()
+        }
+
+        override fun name(): String? {
+            if (failsToSayName) throw IOException("no answer")
+            return called
         }
 
         override fun open(): OutputStream {
@@ -153,6 +161,23 @@ class FileSaveTest {
             notSaved(chosen, text = null)
             assertFalse(chosen.deleted)
         }
+    }
+
+    // Android's dialog makes "backup (1).json" beside a "backup.json" already there, without asking.
+    @Test
+    fun aSavedFileIsCalledWhatThePlaceCallsIt() {
+        val chosen = Chosen().apply { called = "satori-go-backup-2026-12-23 (1).json" }
+        assertEquals("satori-go-backup-2026-12-23 (1).json", FileSave.nameOf(chosen))
+    }
+
+    @Test
+    fun aPlaceThatDoesNotSayTheNameLeavesItUnsaid() {
+        val places = listOf(
+            Chosen(),
+            Chosen().apply { called = " " },
+            Chosen().apply { failsToSayName = true },
+        )
+        for (chosen in places) assertNull(FileSave.nameOf(chosen))
     }
 
     @Test

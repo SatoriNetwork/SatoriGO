@@ -3,6 +3,7 @@ package com.satori.wallet
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -54,8 +55,12 @@ class FileSavePlugin : Plugin() {
         // Off the main thread: a place like Drive can take its time.
         bridge.execute {
             try {
-                val completed = FileSave.finish(uri?.let(::document), text)
-                call?.resolve(JSObject().put("completed", completed))
+                val chosen = uri?.let(::document)
+                val completed = FileSave.finish(chosen, text)
+                val answer = JSObject().put("completed", completed)
+                // Left out of the answer when null.
+                if (completed) answer.put("name", chosen?.let(FileSave::nameOf))
+                call?.resolve(answer)
             } catch (e: Exception) {
                 call?.reject("Could not write the file: ${e.message}")
             }
@@ -65,9 +70,15 @@ class FileSavePlugin : Plugin() {
     private fun document(uri: Uri) = object : FileSave.Document {
         private val resolver = context.contentResolver
 
-        override fun size(): Long? = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
-        }
+        override fun size(): Long? = said(OpenableColumns.SIZE) { it.getLong(0) }
+
+        override fun name(): String? = said(OpenableColumns.DISPLAY_NAME) { it.getString(0) }
+
+        /** One thing the place says of the document, or null when it does not say. */
+        private fun <T> said(column: String, read: (Cursor) -> T): T? =
+            resolver.query(uri, arrayOf(column), null, null, null)?.use {
+                if (it.moveToFirst() && !it.isNull(0)) read(it) else null
+            }
 
         // "wt": a plain "w" may leave the end of a longer file that is being replaced.
         override fun open(): OutputStream =

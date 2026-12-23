@@ -146,9 +146,13 @@ const SecureWindow = /* @__PURE__ */ registerPlugin<{ set(options: { on: boolean
 export const nativeSecureWindow: NativeSecureWindow | null = isAndroid ? (on) => SecureWindow.set({ on }) : null;
 
 /** FileSharePlugin.swift, FileSavePlugin.kt: a web view cannot download. */
-const FileShare = registerPlugin<{ share(options: { fileName: string; text: string }): Promise<{ completed: boolean }> }>('FileShare');
+const FileShare = registerPlugin<{ share(options: { fileName: string; text: string }): Promise<{ completed: boolean; name?: string }> }>('FileShare');
 
-export const nativeShareFile: NativeShareFile = async (fileName, text) => (await FileShare.share({ fileName, text })).completed;
+export const nativeShareFile: NativeShareFile = async (fileName, text) => {
+  const { completed, name } = await FileShare.share({ fileName, text });
+  // Android may save it under another name than asked (FileSave.kt): only what it answers is true.
+  return completed && { name: isAndroid ? (name ?? null) : fileName };
+};
 
 const WalletClipboard = registerPlugin<{
   copy(options: { text: string; clearAfterSeconds: number }): Promise<void>;

@@ -336,7 +336,7 @@ describe('recovery settings: saving a backup', () => {
   });
 
   it("says when the old version's shared wallets may not be in the file, and only then", async () => {
-    vi.spyOn(saveFile, 'saveTextFile').mockResolvedValue(true);
+    vi.spyOn(saveFile, 'saveTextFile').mockResolvedValue({ name: 'backup.json' });
     const save = async (oldVersionMissed: boolean) => {
       seed({
         exportBackup: vi.fn(async () => ({ ok: true as const, text: '{}', fileName: 'backup.json', oldVersionMissed })),
@@ -356,9 +356,29 @@ describe('recovery settings: saving a backup', () => {
     expect(await save(false)).toBeNull();
   });
 
+  it.each([
+    ['in the extension', false, 'Saved as backup.json. Keep it somewhere other than this computer,'],
+    ['on the iPhone, whose sheet lets the name be changed', true, 'Saved as backup.json, or the name you gave it. Keep it somewhere other than this phone,'],
+  ])('names the file %s', async (_, native, sentence) => {
+    vi.spyOn(saveFile, 'saveTextFile').mockResolvedValue({ name: 'backup.json' });
+    seed();
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-backup-open'));
+    fireEvent.change(screen.getByTestId('live-rec-backup-pw'), { target: { value: 'a good file password' } });
+    fireEvent.change(screen.getByTestId('live-rec-backup-pw2'), { target: { value: 'a good file password' } });
+    vi.stubGlobal('__NATIVE__', native);
+    try {
+      fireEvent.click(screen.getByTestId('live-rec-backup-save'));
+      await waitFor(() => expect(screen.getByTestId('live-rec-backup-saved')).toBeTruthy());
+      expect(screen.getByTestId('live-rec-backup-saved').textContent).toContain(sentence);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // The apps' two other answers (saveFile.ts): the sheet or the dialog closed, and a write that failed.
   it.each([
-    ['closed without saving', () => Promise.resolve(false)],
+    ['closed without saving', () => Promise.resolve(false as const)],
     ['not written', () => Promise.reject(new Error('disk full'))],
   ])('never says saved for a file %s', async (_, answer) => {
     const save = vi.spyOn(saveFile, 'saveTextFile').mockImplementation(answer);

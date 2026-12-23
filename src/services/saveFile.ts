@@ -4,11 +4,10 @@
 // dialog.
 
 import { nativeShareFile } from '#platform-native';
+import type { SavedFile } from '../platform/types';
 
-/** Answers true when the file was saved (the iPhone: or sent), false when the user
- *  closed the share sheet or save dialog instead. Throws when it could not be
- *  written or offered. */
-export async function saveTextFile(fileName: string, text: string, type: string): Promise<boolean> {
+/** Throws when the file could not be written or offered. */
+export async function saveTextFile(fileName: string, text: string, type: string): Promise<SavedFile> {
   if (__NATIVE__) return nativeShareFile(fileName, text);
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
@@ -18,5 +17,5 @@ export async function saveTextFile(fileName: string, text: string, type: string)
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  return true;
+  return { name: fileName };
 }

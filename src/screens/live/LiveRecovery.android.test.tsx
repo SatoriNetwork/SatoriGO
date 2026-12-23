@@ -12,8 +12,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 /** What the shell answers about the old version's files on this phone. */
 const magic = vi.hoisted(() => ({ read: vi.fn<() => Promise<{ status: string }>>(async () => ({ status: 'none' })) }));
 
+/** What the phone's save answers (saveFile.ts). */
+const share = vi.hoisted(() => vi.fn<() => Promise<false | { name: string | null }>>());
+
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
+  isAndroid: true,
+  nativeShareFile: share,
   nativePhoneLock: async () => 'passed',
   nativeMagicKeys: { read: magic.read, finish: async () => {} },
 }));
@@ -21,7 +26,10 @@ vi.mock('#platform-native', async (importOriginal) => ({
 import { AppRecoverPanel, RecoverySettings } from './LiveRecovery';
 import { useLiveStore } from '../../store/liveStore';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('recovery with no app password', () => {
   it('offers the backup file, and says the code needs an app password', () => {
@@ -69,6 +77,36 @@ describe('recovery with no app password', () => {
     expect(first.parentElement!.className).toBe('stack');
     expect(first.nextElementSibling).toBe(backup);
     expect([first.getAttribute('style'), backup.getAttribute('style')]).toEqual([null, null]);
+  });
+});
+
+describe('the saved backup, by name', () => {
+  /** Saves a backup in the app, and reads what the screen says of it. */
+  const saved = async (answer: { name: string | null }) => {
+    vi.stubGlobal('__NATIVE__', true);
+    share.mockResolvedValue(answer);
+    const exportBackup = vi.fn(async () => ({ ok: true as const, text: '{}', fileName: 'satori-go-backup-2026-08-26.json' }));
+    useLiveStore.setState({ appPasswordSet: false, exportBackup });
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-backup-open'));
+    fireEvent.change(screen.getByTestId('live-rec-backup-pw'), { target: { value: 'a long enough password' } });
+    fireEvent.change(screen.getByTestId('live-rec-backup-pw2'), { target: { value: 'a long enough password' } });
+    fireEvent.click(screen.getByTestId('live-rec-backup-save'));
+    await waitFor(() => expect(screen.getByTestId('live-rec-backup-saved')).toBeTruthy());
+    return screen.getByTestId('live-rec-backup-saved').querySelector('p')!.textContent;
+  };
+  const REST =
+    ' Keep it somewhere other than this phone, and remember the password you just chose: without it the file cannot be opened by anyone, including us.';
+
+  it('is the name Android saved it under, and only that one', async () => {
+    // A file of the name asked was there already: Android made a second one.
+    expect(await saved({ name: 'satori-go-backup-2026-08-26 (1).json' })).toBe(
+      `Saved as satori-go-backup-2026-08-26 (1).json.${REST}`,
+    );
+  });
+
+  it('is left out where Android does not say it', async () => {
+    expect(await saved({ name: null })).toBe(`Saved.${REST}`);
   });
 });
 

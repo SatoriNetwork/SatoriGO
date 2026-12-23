@@ -13,6 +13,9 @@ object FileSave {
         /** Its size, or null when the place does not say. */
         fun size(): Long?
 
+        /** What the place calls it, or null when it does not say. */
+        fun name(): String?
+
         /** A stream that replaces what it has in it. */
         fun open(): OutputStream
 
@@ -45,6 +48,13 @@ object FileSave {
             throw e
         }
     }
+
+    /**
+     * The name to tell the person a saved file by, which need not be the one asked: the dialog makes
+     * "backup (1).json" beside a "backup.json" already there, and they can type their own. Null when
+     * the place does not say, or cannot be asked: the file is saved all the same.
+     */
+    fun nameOf(saved: Document): String? = runCatching { saved.name() }.getOrNull()?.takeIf { it.isNotBlank() }
 
     fun mimeType(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase()) {
         "json" -> "application/json"
