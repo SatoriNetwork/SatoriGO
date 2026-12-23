@@ -26,8 +26,10 @@ import {
   p2shScriptSig,
   signP2shInput,
   signedBytes,
+  sumCoins,
   txFromHex,
   verifyP2shSignature,
+  type CoinSums,
   type P2shUtxo,
 } from './p2sh';
 import {
@@ -87,10 +89,7 @@ export interface Commitment {
 }
 
 /** Sats of the chain's coin, and of each asset by name. */
-export interface Amounts {
-  coin: bigint;
-  assets: Record<string, bigint>;
-}
+export type Amounts = CoinSums;
 
 const same = (a: Uint8Array, b: Uint8Array) => bytesToHex(a) === bytesToHex(b);
 const outpoint = (x: { txid: string; vout: number }) => `${x.txid}:${x.vout}`;
@@ -231,14 +230,8 @@ function onStep(channel: Channel, { asset, amount }: { asset?: string; amount: b
   return step > 0n && amount % step === 0n;
 }
 
-function total(entries: { asset?: string; amount: bigint }[]): Amounts {
-  const amounts: Amounts = { coin: 0n, assets: {} };
-  for (const { asset, amount } of entries) {
-    if (asset === undefined) amounts.coin += amount;
-    else amounts.assets[asset] = (amounts.assets[asset] ?? 0n) + amount;
-  }
-  return amounts;
-}
+const total = (entries: { asset?: string; amount: bigint }[]): Amounts =>
+  sumCoins(entries.map(({ asset, amount }) => ({ assetName: asset, valueSats: amount })));
 
 // ---------------------------------------------------------------------------
 // Signatures
@@ -322,7 +315,7 @@ function planClaim(channel: Channel, tx: Tx, coins: readonly ChannelCoin[], feeR
     if (dust && i < n) throw new Error('dust');
     return { ...read, out, dust, signed: i < n };
   });
-  const inputs = total(spent.map((c) => ({ asset: c.assetName, amount: c.valueSats })));
+  const inputs = sumCoins(spent);
   const toReceiver = (entries: ReadOutput[]) => total(entries.filter((r) => r.to === 'receiver'));
   const read = (paid: Amounts, needsCoin: bigint): CommitmentRead => ({
     paid,
@@ -774,7 +767,7 @@ export function buildReclaim(
   if (!same(publicKey, terms.senderPubkey)) throw new Error('not-my-channel');
   const coins = inOrder(reclaim.coins);
   if (coins.length === 0) throw new Error('not-enough');
-  const held = total(coins.map((c) => ({ asset: c.assetName, amount: c.valueSats })));
+  const held = sumCoins(coins);
   const outs = Object.entries(held.assets).map(([name, amount]) => paysTo(publicKey, channel, amount, name));
   const locked = coins.map((c) => ({ txid: c.txid, vout: c.vout, sequence: terms.timeout }));
   const placeholder = p2shScriptSig([SIGNATURE_PLACEHOLDER, EMPTY], channel.script);

@@ -38,7 +38,7 @@ import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToElectrumScripthash, addressToHash160, type DerivedKey } from '../services/chain/keys';
 import { BroadcastGatedError, type LiveWalletService } from '../services/chain/liveWallet';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { holdsAssets, p2shAddress, readP2shCoins } from '../services/chain/p2sh';
+import { holdsAssets, p2shAddress, readP2shCoins, sumCoins } from '../services/chain/p2sh';
 import { DUST_THRESHOLD_SATS, type SignableUtxo } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason } from '../services/chain/unansweredSend';
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
@@ -314,15 +314,6 @@ const keptOf = (c: Coin): KeptCoin => ({
 
 const unspent = (row: Row): Coin[] => row.coins.filter((k) => !k.spent).map(coinOf);
 
-function holds(coins: readonly ChannelCoin[]): Amounts {
-  const amounts: Amounts = { coin: 0n, assets: {} };
-  for (const c of coins) {
-    if (c.assetName === undefined) amounts.coin += c.valueSats;
-    else amounts.assets[c.assetName] = (amounts.assets[c.assetName] ?? 0n) + c.valueSats;
-  }
-  return amounts;
-}
-
 /** The chain's own clock, by which a lock in time is counted: a block's median time is that of the
  *  eleven blocks ending with it. Each block is asked for once. */
 function chainClock(client: ElectrumClient) {
@@ -589,7 +580,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   // Below zero is a fee the receiver brings: said in needsCoin.
   const paidCoin = paid.coin > 0n ? paid.coin : 0n;
   const canClaim = k.role === 'receiver' && (paidCoin > 0n || Object.values(paid.assets).some((amount) => amount > 0n));
-  const held = holds(coins);
+  const held = sumCoins(coins);
   const takeBackFrom = claimDeadline(k.channel, coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
   const now = tip && nowFor(k, tip);
   const soon = 'seconds' in lock ? Math.max(CLAIM_SOON_SECONDS, lock.seconds / 4) : Math.max(CLAIM_SOON_BLOCKS, lock.blocks / 4);
@@ -1238,7 +1229,7 @@ export async function quoteTakeBack(address: string): Promise<TakeBackQuoted> {
       built = buildReclaim(now.known.channel, { ...reclaim, own: await ownPlain(me, 2_000_000n) });
     }
     const { rawHex, txid, fee } = built;
-    const back = holds(ready);
+    const back = sumCoins(ready);
     const net = back.coin - fee;
     const arrives = { coin: net > 0n ? net : 0n, assets: back.assets };
     return { ok: true, draft: { ...reviewed(me), address, back, arrives, needsCoin: net < 0n ? -net : 0n, fee, rawHex, txid } };
