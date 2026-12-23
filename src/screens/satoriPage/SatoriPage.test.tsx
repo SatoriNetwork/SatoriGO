@@ -49,8 +49,8 @@ function fakePage() {
     /** Whether the wallet has the page out of its way now. */
     covered: () => covered.at(-1) === true,
     listening: () => listener !== null,
-    says: (id: string, method: string, params?: unknown) =>
-      act(async () => listener?.(JSON.stringify({ id, method, params }), ORIGIN)),
+    says: (id: string, method: string, params?: unknown, origin = ORIGIN) =>
+      act(async () => listener?.(JSON.stringify({ id, method, params }), origin)),
     sends: (text: string) => act(async () => listener?.(text, ORIGIN)),
   };
 }
@@ -164,6 +164,18 @@ describe('the page itself', () => {
     show(false);
     await page.says('c', 'eth_requestAccounts');
     expect(page.covered()).toBe(false);
+  });
+});
+
+describe('the web view’s word on who spoke', () => {
+  it('is what the wallet goes by: another origin is refused under its own name, though the site is connected', async () => {
+    await getStorage().set('dappEvmApprovedOrigins', [{ origin: ORIGIN, walletId: 'w1', chainKey: 'base' }]);
+    show();
+    await page.says('s', 'personal_sign', [LINK, ADDR], 'https://evil.example');
+    await waitFor(() => expect(page.heard).toEqual([{ id: 's', error: expect.objectContaining({ code: 4100 }) }]));
+    expect(approval()).toBeNull();
+    expect(page.covered()).toBe(false);
+    expect(sign).not.toHaveBeenCalled();
   });
 });
 
