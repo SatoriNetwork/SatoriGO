@@ -71,6 +71,10 @@ export interface FakeSafe {
   approved: string[];
   balance: bigint;
   tokenBalance: bigint;
+  /** A token beside USDC that the Safe holds as much of, and whose decimals() does not answer. */
+  bareToken: string | null;
+  /** What any other address holds of the coin: what an account pays fees from. */
+  accountBalance: bigint;
   /** What execTransaction gives back when tried. */
   exec: boolean;
   /** What a sent transaction's receipt will say; null is none yet. */
@@ -157,7 +161,9 @@ export function fakeSafe(): FakeSafe {
       return `0x${word(fake.approved.some((a) => a.toLowerCase() === owner) ? 1 : 0)}`;
     }
     if (is('balanceOf(address)') && fake.balanceFails) throw new Refusal('execution reverted');
-    if (is('balanceOf(address)')) return `0x${word(to.toLowerCase() === USDC.toLowerCase() ? fake.tokenBalance : 0n)}`;
+    const bare = to.toLowerCase() === fake.bareToken?.toLowerCase();
+    if (is('balanceOf(address)')) return `0x${word(bare || to.toLowerCase() === USDC.toLowerCase() ? fake.tokenBalance : 0n)}`;
+    if (is('decimals()') && bare) throw new Refusal('execution reverted');
     if (is('decimals()')) return `0x${word(6)}`;
     if (is('execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)')) {
       return `0x${word(fake.exec ? 1 : 0)}`;
@@ -197,7 +203,7 @@ export function fakeSafe(): FakeSafe {
         return `0x${addr(safe.singleton!)}`;
       }
       case 'eth_getBalance':
-        return quantity(String(params[0]).toLowerCase() === SAFE.toLowerCase() ? fake.balance : 10n ** 17n);
+        return quantity(String(params[0]).toLowerCase() === SAFE.toLowerCase() ? fake.balance : fake.accountBalance);
       case 'eth_call': {
         const c = params[0] as { data: string; to: string };
         return call(c.data, c.to);
@@ -298,6 +304,8 @@ export function fakeSafe(): FakeSafe {
     madeAs: {},
     balance: 10n ** 18n,
     tokenBalance: 5_000_000n,
+    bareToken: null,
+    accountBalance: 10n ** 17n,
     exec: true,
     receipt: null,
     down: null,

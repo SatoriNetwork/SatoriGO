@@ -52,7 +52,7 @@ import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../s
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { safePayment, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
-import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, type FakeSafe } from '../../../test/fakeSafe';
+import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
 
 const ETH = 10n ** 18n;
 let fake: FakeSafe;
@@ -343,6 +343,45 @@ describe('a waiting payment', () => {
   });
 });
 
+/** The last thing read before a signature or a sending: each rule here is looked for on that step itself. */
+describe.each([
+  { step: 'sign', button: 'live-safe-sign', heading: 'Check and sign' },
+  { step: 'send', button: 'live-safe-send', heading: 'Check and send' },
+])('the step before a $step', ({ button, heading }) => {
+  /** Put `tx`, signed by one other owner, on the list and go on to the confirm step. */
+  async function review(tx: SafeTx) {
+    fake.wait(tx, [K2]);
+    await openPayment();
+    tap(button);
+    await waitFor(() => expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument());
+  }
+  /** What the step says in its row `label`; null when it has no such row. */
+  const row = (label: string) =>
+    within(byId('live-safe-review')).queryByText(label, { selector: '.sum-key' })?.nextElementSibling?.textContent ?? null;
+
+  it('warns of an address that only looks like one of yours', async () => {
+    await review(pay(0n, `${O1.slice(0, 6)}${'0'.repeat(32)}${O1.slice(-4)}`.toLowerCase()));
+    expect(within(byId('live-safe-review')).getByTestId('live-send-lookalike')).toBeInTheDocument();
+  });
+
+  it('shows the whole address that is paid', async () => {
+    await review(pay());
+    expect(row('To')).toBe(PAYEE);
+  });
+
+  it('shows which token is paid, by its address', async () => {
+    await review(safeTokenPayment(USDC, PAYEE, 2_500_000n, 0n));
+    expect(row('What')).toBe('Send 2.5 USDC');
+    expect(row('Token')).toBe(USDC);
+  });
+
+  it('counts a token whose decimals are not known in units, never as if it had 18', async () => {
+    fake.bareToken = O3;
+    await review(safeTokenPayment(O3, PAYEE, 2_500_000n, 0n));
+    expect(row('What')).toBe(`Send 2500000 units of token ${O3}`);
+  });
+});
+
 describe('paying out of it', () => {
   async function form() {
     await open();
@@ -401,6 +440,17 @@ describe('paying out of it', () => {
 });
 
 describe('sending', () => {
+  it('cannot be confirmed by an account that cannot pay the fee', async () => {
+    fake.accountBalance = 0n;
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toHaveTextContent(/Not enough ETH/));
+    tap('live-safe-arm');
+    type('live-safe-password', 'right');
+    expect(byId('live-safe-confirm')).toBeDisabled();
+  });
+
   it('says who pays the fee and that sending signs, then says paid only once the wallet says so', async () => {
     fake.wait(pay(), [K2]);
     fake.receipt = 'success';
