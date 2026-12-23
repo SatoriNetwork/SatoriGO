@@ -139,7 +139,7 @@ export function RecoverySettings() {
             </div>
             <p className="text-dim" style={{ fontSize: 11.5, margin: '3px 0 0', lineHeight: 1.55 }}>
               One encrypted file with every wallet on this device. Kept somewhere else, it survives
-              losing {inApp('this device', 'this computer')}. So does a recovery phrase you wrote down.
+              losing {inApp('this device', 'this computer')}. A recovery phrase brings back one wallet.
             </p>
             <div style={{ display: 'flex', gap: 9, marginTop: 9 }}>
               <Button

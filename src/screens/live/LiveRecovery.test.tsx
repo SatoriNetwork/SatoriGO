@@ -190,12 +190,14 @@ describe('recovery settings: what is offered', () => {
     expect(note).toMatch(/no reset we could send/i);
   });
 
-  it('does not call the backup file the only thing that survives losing the device: a written phrase does too', () => {
+  // A wallet of one key, a shared wallet's records and a payment channel come back by the file alone.
+  it('does not call the backup file the only thing that survives losing the device, nor a phrase its equal: a phrase brings back one wallet', () => {
     seed();
     render(<RecoverySettings />);
     const card = screen.getByTestId('live-rec-backup-card').textContent ?? '';
     expect(card).not.toMatch(/only thing/i);
-    expect(card).toContain('So does a recovery phrase you wrote down.');
+    expect(card).not.toMatch(/so does/i);
+    expect(card).toContain('A recovery phrase brings back one wallet.');
   });
 
   it('reads Off before a code exists and On after', () => {
