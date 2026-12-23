@@ -74,8 +74,13 @@ export function RecoverySettings() {
   const recoveryCodeSet = useLiveStore((s) => s.recoveryCodeSet);
   const appPasswordSet = useLiveStore((s) => s.appPasswordSet);
   const [panel, setPanel] = useState<Panel>('none');
+  // How many wallets a restore just done brought from its file: said where its form was.
+  const [restored, setRestored] = useState(0);
 
-  const open = (next: Panel) => setPanel((p) => (p === next ? 'none' : next));
+  const open = (next: Panel) => {
+    setRestored(0);
+    setPanel((p) => (p === next ? 'none' : next));
+  };
 
   return (
     // `.stack`: the one gap between the screen's cards, in every state.
@@ -168,7 +173,19 @@ export function RecoverySettings() {
               </Button>
             </div>
             {panel === 'backup' && <BackupPanel onDone={() => setPanel('none')} />}
-            {panel === 'restore' && <RestorePanel onDone={() => setPanel('none')} />}
+            {panel === 'restore' && (
+              <RestorePanel
+                onDone={(wallets = 0) => {
+                  setPanel('none');
+                  setRestored(wallets);
+                }}
+              />
+            )}
+            {restored > 0 && (
+              <p role="status" style={{ color: 'var(--success)', fontSize: 11.5, margin: '9px 0 0', lineHeight: 1.55 }} data-testid="live-rec-restored">
+                Restored: {restored === 1 ? '1 wallet from the file is' : `${restored} wallets from the file are`} now on this device.
+              </p>
+            )}
           </div>
         </>
       )}
@@ -512,8 +529,9 @@ export function backupFileAccept(native: boolean): string | undefined {
 }
 
 /** `cancel` false: the screen around it has its own way back, which drops the
- *  opened file too, so the panel shows none of its own. */
-export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; cancel?: boolean }) {
+ *  opened file too, so the panel shows none of its own. `onDone` is told how many
+ *  wallets of the file a restore put here; a restore left tells it nothing. */
+export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: number) => void; cancel?: boolean }) {
   const readBackupFile = useLiveStore((s) => s.readBackupFile);
   const applyRestore = useLiveStore((s) => s.applyRestore);
   const cancelRestore = useLiveStore((s) => s.cancelRestore);
@@ -607,7 +625,8 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
       setError(result.error ?? 'Could not restore.');
       return;
     }
-    onDone();
+    // Counted as the list above the button counted them.
+    onDone(preview ? walletsBySecret(preview.wallets).length : 0);
   };
 
   // Step 2: the file is open. Say what is in it and what it costs BEFORE

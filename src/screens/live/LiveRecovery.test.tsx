@@ -585,6 +585,29 @@ describe('recovery settings: restoring', () => {
     expect(screen.getByTestId('live-rec-restore-merge').textContent).toBe('Add what is missing');
   });
 
+  it('says where the form was, once a restore is done, how many wallets from the file are on this device', async () => {
+    // Two wallets in three entries: counted as the preview above the button counts them.
+    const wallets = [...withCopy('w-1', 'Wallet 1', PHRASE), entry('w-3', { name: 'Key', kind: 'pk', address: KEY[0] })];
+    const done = () => screen.queryByTestId('live-rec-restored');
+    for (const button of ['live-rec-restore-replace', 'live-rec-restore-merge']) {
+      await openPreview(preview({ wallets, gaining: wallets, canMerge: true, deviceEmpty: false }));
+      fireEvent.click(screen.getByTestId(button));
+      await waitFor(() => expect(done()?.textContent).toBe('Restored: 2 wallets from the file are now on this device.'));
+      cleanup();
+    }
+    // Nothing is said of a restore left.
+    await openPreview(preview({ deviceEmpty: false }));
+    fireEvent.click(screen.getByTestId('live-rec-restore-cancel'));
+    expect(done()).toBeNull();
+    cleanup();
+    // One wallet is said as one, and the line goes when a form is opened again.
+    await openPreview(preview({ deviceEmpty: false }));
+    fireEvent.click(screen.getByTestId('live-rec-restore-replace'));
+    await waitFor(() => expect(done()?.textContent).toBe('Restored: 1 wallet from the file is now on this device.'));
+    fireEvent.click(screen.getByTestId('live-rec-backup-open'));
+    expect(done()).toBeNull();
+  });
+
   it('names what a replace removes by wallet, and an entry that goes alone by its own name', async () => {
     const warning = () => screen.getByTestId('live-rec-restore-losing').textContent ?? '';
     await openPreview(preview({ deviceEmpty: false, losing: withCopy('w-3', 'Wallet 2', OTHER) }));
