@@ -1,5 +1,5 @@
 // A shared wallet (M of N) on Evrmore, as Magic keeps one: the group, a payment
-// it proposes, and the signatures on it. Pure: plain records in and out, no
+// or an asset it proposes, and the signatures on it. Pure: plain records in and out, no
 // screen and no relay. What the records say is never taken on trust: a group is
 // the one its own keys work out to, what a coin holds is read from the
 // transaction that made it, and a signature counts once it verifies.
@@ -8,11 +8,13 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
+import { issueChainFor, issueOutputs, ownerTokenSpent, issueBurnSats, type Issue } from './assetIssue';
 import { buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
-import { feePolicyFor, type ChainNetwork } from './chainParams';
+import { feePolicyFor, type ChainFeePolicy, type ChainNetwork } from './chainParams';
 import type { ElectrumClient } from './electrumTypes';
 import { assertFeeSane, clampFeeRate } from './feePolicy';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
+import { readIssue, type ReadIssue } from './multisigIssue';
 import {
   p2shAddress,
   p2shAssetScript,
@@ -229,21 +231,81 @@ function magicInputBytes(group: Group): bigint {
   return BigInt(40 + 1 + group.threshold * 73 + 2 + (1 + group.pubkeys.length * 34 + 2));
 }
 
-export interface SpendRequest {
+/** What every proposal is made from. */
+interface Proposing {
   group: Group;
   /** Every coin and asset on the group's address, from readP2shUtxos, which
    *  reads each amount from the transaction that made it. */
   coins: readonly P2shUtxo[];
-  to: string;
-  /** Left out for the coin. */
-  asset?: string;
-  /** 'all' of the coin is what is left after the fee. */
-  amount: bigint | 'all';
   satPerByte: bigint;
   proposerPubkey: string;
   description?: string;
   createdAt: Date;
   net: ChainNetwork;
+}
+
+export interface SpendRequest extends Proposing {
+  to: string;
+  /** Left out for the coin. */
+  asset?: string;
+  /** 'all' of the coin is what is left after the fee. */
+  amount: bigint | 'all';
+}
+
+export interface IssueRequest extends Proposing {
+  /** A new asset, or a change of one the group holds the owner token of. */
+  issue: Issue;
+}
+
+/** The rate asked, held to what the network takes: half the ceiling at most, since a fee also holds the change too
+ *  small to keep, and must still be one reviewProposal accepts. */
+function rateFor(satPerByte: bigint, policy: ChainFeePolicy): bigint {
+  const halfCeiling = policy.ceilingSatPerByte / 2n;
+  const clamped = clampFeeRate(satPerByte, policy);
+  return clamped < halfCeiling ? clamped : halfCeiling;
+}
+
+/** A proposal's fee. It depends on which coins are spent, which depends on the fee: `draw` picks the coins for a
+ *  fee and writes the transaction those make, its amounts any. Magic's estimate, and never under `floor` a byte. */
+function settleFee(group: Group, rate: bigint, floor: bigint, draw: (fee: bigint) => Tx): bigint {
+  let fee = (magicInputBytes(group) + 68n + 10n) * rate;
+  for (let pass = 0; pass < 4; pass++) {
+    const draft = draw(fee);
+    const estimate =
+      (BigInt(draft.inputs.length) * magicInputBytes(group) + BigInt(draft.outputs.length) * 34n + 10n) * rate;
+    // Magic's estimate is short for long asset names.
+    const least = BigInt(fullBytes(draft, group)) * floor;
+    const next = estimate > least ? estimate : least;
+    if (next === fee) break;
+    fee = next;
+  }
+  return fee;
+}
+
+/** The change to give back: none when it is too small to spend, which then goes to the fee. Throws for a fee no one
+ *  should pay. */
+function changeKept(change: bigint, fee: bigint, policy: ChainFeePolicy): bigint {
+  const kept = change < DUST_THRESHOLD_SATS ? 0n : change;
+  assertFeeSane(fee + change - kept, policy);
+  return kept;
+}
+
+/** The record of an unsigned transaction, ready to sign and send round. */
+function recordFor(tx: Tx, { group, net, proposerPubkey, description, createdAt }: Proposing): ProposalRecord {
+  const partialTxHex = serializeSignedTx(tx).rawHex;
+  return {
+    id: bodyId(partialTxHex),
+    p2shAddress: group.address,
+    blockchain: relayChain(net),
+    partialTxHex,
+    proposerPubkey,
+    description: description ?? null,
+    signatures: tx.inputs.map(() => ({})),
+    threshold: group.threshold,
+    createdAt: createdAt.toISOString(),
+    rejectorPubkeys: [],
+    participantPubkeys: [...group.pubkeys],
+  };
 }
 
 /**
@@ -254,13 +316,9 @@ export interface SpendRequest {
  */
 export function proposeSpend(request: SpendRequest): ProposalRecord {
   const { group, asset, net } = request;
-  const chain = relayChain(net);
+  relayChain(net);
   const policy = feePolicyFor(net);
-  // Half the ceiling at most: a fee also holds the change too small to keep, and
-  // must still be one reviewProposal accepts.
-  const halfCeiling = policy.ceilingSatPerByte / 2n;
-  const clamped = clampFeeRate(request.satPerByte, policy);
-  const rate = clamped < halfCeiling ? clamped : halfCeiling;
+  const rate = rateFor(request.satPerByte, policy);
 
   const groupLock = p2shOutputScript(group.script);
   const toLock = lockFor(request.to, net);
@@ -289,12 +347,10 @@ export function proposeSpend(request: SpendRequest): ProposalRecord {
     return unsignedTx([...assetIn, ...coinsIn], outputs);
   };
 
-  // The fee depends on which coins are spent, which depends on the fee.
   const total = sum(coins);
-  let fee = (magicInputBytes(group) + 68n + 10n) * rate;
   let coinsIn: readonly P2shUtxo[] = [];
   let sent = amount;
-  for (let pass = 0; pass < 4; pass++) {
+  const fee = settleFee(group, rate, policy.floorSatPerByte, (fee) => {
     const target = asset === undefined ? amount + fee : fee;
     const picked = pick(coins, target);
     if (sum(picked) >= target) {
@@ -309,41 +365,45 @@ export function proposeSpend(request: SpendRequest): ProposalRecord {
       sent = total - fee;
     }
     const change = sum(coinsIn) - (asset === undefined ? sent : 0n) - fee;
-    const draft = build(coinsIn, 1n, change > 0n ? 1n : 0n);
-    const estimate =
-      (BigInt(draft.inputs.length) * magicInputBytes(group) + BigInt(draft.outputs.length) * 34n + 10n) * rate;
-    // Magic's estimate is short for long asset names.
-    const least = BigInt(fullBytes(draft, group)) * policy.floorSatPerByte;
-    const next = estimate > least ? estimate : least;
-    if (next === fee) break;
-    fee = next;
-  }
+    return build(coinsIn, 1n, change > 0n ? 1n : 0n);
+  });
 
   if (asset === undefined && all) sent = total - fee;
   if (asset === undefined && !all && sent !== amount) throw new Error('insufficient-funds');
-  let change = sum(coinsIn) - (asset === undefined ? sent : 0n) - fee;
-  if (change < 0n) throw new Error(asset === undefined ? 'insufficient-funds' : 'insufficient-evr-for-fee');
-  if (change < DUST_THRESHOLD_SATS) {
-    fee += change;
-    change = 0n;
-  }
+  const left = sum(coinsIn) - (asset === undefined ? sent : 0n) - fee;
+  if (left < 0n) throw new Error(asset === undefined ? 'insufficient-funds' : 'insufficient-evr-for-fee');
   if (asset === undefined && sent < DUST_THRESHOLD_SATS) throw new Error('amount-too-small');
-  assertFeeSane(fee, policy);
+  return recordFor(build(coinsIn, sent, changeKept(left, fee, policy)), request);
+}
 
-  const partialTxHex = serializeSignedTx(build(coinsIn, sent, change)).rawHex;
-  return {
-    id: bodyId(partialTxHex),
-    p2shAddress: group.address,
-    blockchain: chain,
-    partialTxHex,
-    proposerPubkey: request.proposerPubkey,
-    description: request.description ?? null,
-    signatures: [...assetIn, ...coinsIn].map(() => ({})),
-    threshold: group.threshold,
-    createdAt: request.createdAt.toISOString(),
-    rejectorPubkeys: [],
-    participantPubkeys: [...group.pubkeys],
-  };
+/**
+ * An unsigned proposal that makes an asset, or changes one the group made, its record as a payment's. All of it
+ * stays with the group: what is made, the owner token and the change. The owner token it needs is spent first, then
+ * the group's plain coins, picked and charged a fee by the rules of a payment. Throws `no-owner-token`,
+ * `insufficient-evr-for-burn` (the burn and the fee), or issueOutputs' words for what the chain would refuse.
+ */
+export function proposeIssue(request: IssueRequest): ProposalRecord {
+  const { group, issue, net } = request;
+  relayChain(net);
+  const chain = issueChainFor(net)!;
+  const policy = feePolicyFor(net);
+  const outputsWith = (changeSats: bigint) =>
+    issueOutputs(chain, issue, { to: group.address, changeAddress: group.address, changeSats });
+  outputsWith(0n); // What is wrong with the asset is said before any coin is looked at.
+  const owner = ownerTokenSpent(issue);
+  const token = request.coins.filter((c) => owner !== null && c.assetName === owner).slice(0, 1);
+  if (owner !== null && !token.length) throw new Error('no-owner-token');
+  const coins = request.coins.filter((c) => c.assetName === undefined);
+  const burn = issueBurnSats(chain, issue);
+
+  let coinsIn: readonly P2shUtxo[] = [];
+  const fee = settleFee(group, rateFor(request.satPerByte, policy), policy.floorSatPerByte, (fee) => {
+    coinsIn = pick(coins, burn + fee);
+    return unsignedTx([...token, ...coinsIn], outputsWith(sum(coinsIn) > burn + fee ? 1n : 0n));
+  });
+  const left = sum(coinsIn) - burn - fee;
+  if (left < 0n) throw new Error('insufficient-evr-for-burn');
+  return recordFor(unsignedTx([...token, ...coinsIn], outputsWith(changeKept(left, fee, policy))), request);
 }
 
 /** A record's transaction, its input scripts emptied, and those bytes: what is
@@ -390,7 +450,8 @@ function readOutput(out: TxOut, group: Group, net: ChainNetwork): ProposalOutput
   let amount: bigint;
   try {
     // Written again as a transfer, it must be these bytes: that also refuses a
-    // new asset, more of one, its owner token and a transfer with a message.
+    // transfer with a message, and a new asset, more of one and its owner token,
+    // which only readIssue reads, and only as part of the whole it writes.
     ({ name, amount } = decodeAssetScript(concatBytes(p2pkhScript(hash), script.slice(lock.length)))!.transfer);
     if (bytesToHex(assetScriptFor(lock, name, amount)) !== bytesToHex(script)) throw new Error('unreadable');
   } catch {
@@ -429,6 +490,10 @@ export interface Review {
   inputs: P2shUtxo[];
   outputs: ProposalOutput[];
   feeSats: bigint;
+  /** What is made or changed of an asset, read from the bytes; absent from a payment. */
+  issue?: ReadIssue;
+  /** The coin destroyed for it: an output of the transaction, and no part of the fee. */
+  burn?: { address: string; sats: bigint };
   /** The members who have signed every input, in the keys' order. */
   signers: string[];
   enough: boolean;
@@ -497,10 +562,17 @@ export function reviewProposal(
     if (!raw) throw new Error('input-verify-failed');
     return readP2shOutput(raw, input.txid, input.vout, group.script, net);
   });
-  const outputs = tx.outputs.map((out) => readOutput(out, group, net));
+  const issued = readIssue(tx.outputs, group, net);
+  const made = issued?.made ?? [];
+  const outputs: ProposalOutput[] = [
+    ...tx.outputs.slice(0, tx.outputs.length - made.length).map((out) => readOutput(out, group, net)),
+    // What is made stays with the group.
+    ...made.map((m) => ({ ...m, address: group.address, change: true })),
+  ];
 
-  // What goes in of each asset comes out; what is left of the coin is the fee.
+  // What goes in of each asset, and what is made of it, comes out; what is left of the coin is the fee.
   const left = new Map<string | undefined, bigint>([[undefined, 0n]]);
+  for (const m of made) left.set(m.assetName, m.valueSats);
   for (const c of inputs) left.set(c.assetName, (left.get(c.assetName) ?? 0n) + c.valueSats);
   for (const o of outputs) left.set(o.assetName, (left.get(o.assetName) ?? 0n) - o.valueSats);
   const feeSats = left.get(undefined)!;
@@ -533,6 +605,7 @@ export function reviewProposal(
       inputs,
       outputs,
       feeSats,
+      ...(issued ? { issue: issued.issue, burn: issued.burn } : {}),
     },
     goodSignatures(tx, group, [given.signatures]),
   );

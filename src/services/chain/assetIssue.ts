@@ -230,7 +230,8 @@ export function ownerTokenSpent(issue: Issue): string | null {
   return parent === null ? null : `${parent}!`;
 }
 
-function burnOf(chain: IssueChain, issue: Issue): { address: string; sats: bigint } {
+/** Where the coin destroyed for `issue` goes, and how much. */
+export function burnOf(chain: IssueChain, issue: Issue): { address: string; sats: bigint } {
   return chain.burn[issue.type === 'reissue' ? 'reissue' : issueKindOf(issue.name)];
 }
 

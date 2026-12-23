@@ -29,6 +29,7 @@ import { pubkeyToP2pkhAddress, scriptToElectrumScripthash } from '../services/ch
 import {
   finalTransaction,
   makeGroup,
+  proposeIssue,
   proposeSpend,
   reviewProposal,
   signProposal,
@@ -167,6 +168,24 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(await state().send(foreign.record.id)).toMatchObject({ ok: false });
     expect(broadcasts()).toEqual([]);
     expect(await kept()).toEqual([]);
+  });
+
+  // Its screens say a payment only: shown as one, the burn would be what is paid and the new asset what comes back.
+  it('lists one that makes an asset as one it cannot read, while no screen says what is made', async () => {
+    chain.pay(group.script, 600n * EVR);
+    const record = proposeIssue({
+      group,
+      coins: await readP2shUtxos(chain.client, group.script, NET),
+      issue: { type: 'new', name: 'NEW', amountSats: EVR, units: 0, reissuable: false },
+      satPerByte: 1100n,
+      proposerPubkey: B[0].hex,
+      createdAt: new Date('2026-05-06T07:08:09Z'),
+      net: NET,
+    });
+    relay.post(record);
+    await state().open(ref);
+    expect(only()).toMatchObject({ review: null, unreadable: 'unreadable' });
+    expect(state().draft(record.id)).toBeNull();
   });
 
   it('looks up no more of a payment once one coin it spends is not this shared wallet own', async () => {

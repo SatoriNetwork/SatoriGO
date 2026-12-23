@@ -382,7 +382,13 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
 
   /** What the engine reads of `record`, the transactions it spends read from the chain. Throws the engine's
    *  reason, or ChainUnread. */
-  const read = (now: Now, group: Group, record: unknown) => reviewFromChain(group, record, (txid) => rawOf(now.chain, txid), now.access.net);
+  const read = async (now: Now, group: Group, record: unknown) => {
+    const review = await reviewFromChain(group, record, (txid) => rawOf(now.chain, txid), now.access.net);
+    // The screens say a payment. Shown as one, an asset being made would have its burn as what is paid and the asset
+    // as what comes back: refused here while no screen says what is made.
+    if (review.issue) throw new Error('unreadable');
+    return review;
+  };
 
   /** The transaction that spent `coin`, looked for in the shared wallet's own history, and the payment it is. */
   async function spenderOf(now: Now, group: Group, coin: P2shUtxo): Promise<{ txid: string; id: string | null } | null> {
