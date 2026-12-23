@@ -150,9 +150,9 @@ describe('create form: the EVM chain row', () => {
     fireEvent.click(baseOption);
     expect(baseOption.getAttribute('aria-pressed')).toBe('true');
 
-    // Selecting it surfaces the one-EVM-account note, not the Ravencoin
+    // Selecting it surfaces the one-address note, not the Ravencoin
     // shared-derivation privacy note.
-    expect(byId('live-create-chain-evm-note').textContent).toMatch(/one evm account works on every evm chain/i);
+    expect(byId('live-create-chain-evm-note').textContent).toMatch(/one address works on Base, Ethereum/);
     expect(screen.queryByTestId('live-create-chain-privacy-note')).toBeNull();
 
     fireEvent.change(byId('live-wallet-name'), { target: { value: 'My Base wallet' } });

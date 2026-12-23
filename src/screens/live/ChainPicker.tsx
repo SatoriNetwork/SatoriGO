@@ -342,7 +342,8 @@ export function ChainPicker({
         >
           <Info size={14} />
           <span>
-            One EVM account works on every EVM chain; you can switch chains later without a new phrase.
+            {"This wallet's one address works on Base, Ethereum and networks like them. You can switch later with the same "}
+            {secretKind === 'key' ? 'private key.' : 'recovery phrase.'}
           </span>
         </div>
       )}

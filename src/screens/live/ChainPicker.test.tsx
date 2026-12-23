@@ -285,18 +285,27 @@ describe('EVM chains', () => {
     expect(screen.getByTestId('test-chain-evm:base').getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('shows the one-EVM-account note only once an EVM row is selected', () => {
+  it('shows the one-address note, in plain words, only once an EVM row is selected', () => {
     render(<Harness evmChains={EVM_CHAINS} />);
     expect(screen.queryByTestId('test-chain-evm-note')).toBeNull();
 
     fireEvent.click(screen.getByTestId('test-chain-evm:base'));
     const note = screen.getByTestId('test-chain-evm-note');
-    expect(note.textContent).toMatch(/one evm account works on every evm chain/i);
-    expect(note.textContent).not.toContain('—');
+    expect(note.textContent).toBe(
+      "This wallet's one address works on Base, Ethereum and networks like them. You can switch later with the same recovery phrase.",
+    );
 
     // Switching back to a UTXO chain drops the note.
     fireEvent.click(screen.getByTestId('test-chain-mainnet'));
     expect(screen.queryByTestId('test-chain-evm-note')).toBeNull();
+  });
+
+  it('speaks of the private key, not a recovery phrase, where a key is what is brought in', () => {
+    render(<Harness evmChains={EVM_CHAINS} secretKind="key" />);
+    fireEvent.click(screen.getByTestId('test-chain-evm:base'));
+    expect(screen.getByTestId('test-chain-evm-note').textContent).toBe(
+      "This wallet's one address works on Base, Ethereum and networks like them. You can switch later with the same private key.",
+    );
   });
 
   it('never filters an EVM row out of the hidden list (hidden is UTXO-only)', () => {
