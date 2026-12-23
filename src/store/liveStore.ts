@@ -731,80 +731,27 @@ export function contactsForChain<T extends { address: string }>(
   return addressBook.filter((c) => isValidContactAddress(c.address, chainId, moneroValid));
 }
 
-/** Whether a wallet is a member of a SEED GROUP: one recovery phrase whose
- *  chains are siblings of each other ("Wallet 1", "Wallet 1 (Ravencoin)",
- *  "Wallet 1 (EVM)", "Wallet 1 (Monero)"). The chain switcher acts on that
- *  group (the chain-scoping rule): it never jumps from one phrase's
- *  wallet to another phrase's. A single imported key and a Monero wallet
- *  imported from its 25 words derive no siblings and belong to no group. */
-export function belongsToSeedGroup(w: Pick<WalletSummary, 'kind'> & { moneroKeySource?: string }): boolean {
-  return w.kind === 'seed' && w.moneroKeySource !== 'words';
+/** Whether `a` and `b` are of the same words, or of the same single key. Never by their names: two
+ *  sets of words can be called alike. Their marks decide where both have one (WalletSummary.seedId);
+ *  else their addresses where those can tell (sameSecretByAddress); else one seed group, which is an
+ *  address of the words (a sibling and its source, the accounts of one seed). */
+export function sameSeed(a: WalletSummary, b: WalletSummary): boolean {
+  if (a.seedId && b.seedId) return a.seedId === b.seedId;
+  return sameSecretByAddress(a, b) ?? (!!a.seedGroup && a.seedGroup === b.seedGroup);
 }
 
-/** Whether `a` and `b` are wallets of the SAME recovery phrase, or of the same
- *  single key: their addresses say so where they can (sameSecretByAddress);
- *  otherwise they share a
- *  `seedGroup` when both carry one (a Monero sibling and its source, the
- *  accounts of one EVM seed), or the same seed-group base name (enableChain
- *  names a sibling `<base> (<chain>)`, and siblingBaseName roots a renamed
- *  member at its group's first wallet). A UTXO source and its EVM account
- *  carry DIFFERENT group ids (each is keyed by its own index-0 address), so
- *  the name rule is what joins the families. */
-export function sameSeed(wallets: WalletSummary[], a: WalletSummary, b: WalletSummary): boolean {
-  // Where the two addresses can tell (sameSecretByAddress: a phrase on Evrmore
-  // and Ravencoin, a single key on any two chains of coins), they are the
-  // proof, and neither a group nor a name is asked: two phrases or keys named
-  // alike are never joined there, with or without a group.
-  const told = sameSecretByAddress(a, b);
-  if (told !== null) return told;
-  // Seed groups live in TWO namespaces: a group keyed by a UTXO address (a
-  // UTXO seed wallet and the engine siblings added FROM it) and a group keyed
-  // by the EVM account-0 address (the EVM accounts of one seed, and the
-  // engine siblings added from one of THEM: a vault-copy sibling always
-  // carries its source's group, which is what lets changePassword move the
-  // whole group in one write). Inside ONE namespace a group is the proof,
-  // and the name must never override it: two DIFFERENT phrases the user
-  // happened to name alike ('Main' and 'Main') were joined by the name rule
-  // below, which sent the switcher to the other phrase's wallet (verified in
-  // the extension, 2026-09-28). Across namespaces the groups are ALWAYS
-  // different for the same phrase (a UTXO wallet next to its EVM account; a
-  // Zcash sibling added from the EVM account next to a Bittensor sibling
-  // added from the Evrmore wallet), so only the name can pair them. The
-  // namespace is read off the id itself, never off the entry's family: an
-  // engine sibling of an EVM account is a non-EVM entry carrying an
-  // EVM-namespace id.
-  if (a.seedGroup && b.seedGroup && seedGroupNamespace(a) === seedGroupNamespace(b)) {
-    return a.seedGroup === b.seedGroup;
-  }
-  // A wallet stored without a seed group (an older entry), or a pair across
-  // the two namespaces, falls back to the chain-tag-stripped name.
-  const base = siblingBaseName(wallets, a).toLowerCase();
-  return !!base && siblingBaseName(wallets, b).toLowerCase() === base;
+/** `of`'s own among `candidates`, or undefined: the first of the same words or key (sameSeed). A single
+ *  key's other form has its mark and is not its own: it pays to another address. */
+export function ownOf(candidates: WalletSummary[], of: WalletSummary): WalletSummary | undefined {
+  return candidates.find((c) => sameSeed(of, c) && !(of.kind === 'pk' && sameSecretByAddress(of, c) === false));
 }
 
-/** Which namespace a wallet's seed-group id belongs to: an EVM account's is
- *  always the EVM one (its account-0 address); any other entry's is told by
- *  the id itself, since a vault-copy sibling of an EVM account carries that
- *  0x address while no UTXO address ever starts with "0x". */
-function seedGroupNamespace(w: Pick<WalletSummary, 'seedGroup' | 'family' | 'kind'>): 'evm' | 'utxo' {
-  if (walletFamily(w) === 'evm') return 'evm';
-  return /^0x/i.test(w.seedGroup ?? '') ? 'evm' : 'utxo';
-}
-
-/** The wallet the chain switcher should switch to for `chainId`, or null when
- *  the ACTIVE wallet's seed group has no wallet there yet (the UI then offers
- *  enableChain, even if another phrase already has that chain).
+/** The wallet the chain switcher should switch to for `chainId`, or null where no wallet there is
+ *  proven to be of the words or key on screen (the UI then offers enableChain, whoever else has that
+ *  chain): nobody's wallet opens for somebody else's.
  *
- *  Selection is DETERMINISTIC and input-order stable: among the wallets on
- *  that chain, the SIBLING of the currently active wallet (sameSeed: shared
- *  seed group, or the chain-tag-stripped name enableChain gave it). A seed
- *  wallet with no sibling there gets null: the chain-scoping rule
- *  says the switcher acts on the active wallet's own phrase, so picking
- *  another phrase's Monero or Bitcoin wallet was the X01/X02 bug. A wallet
- *  outside any seed group (an imported key, a Monero wallet from 25 words)
- *  keeps the old rule and falls back to the FIRST wallet on the chain, but
- *  never to one its address says is another's (sameSecretByAddress): a single
- *  key on a chain of coins gets its own wallet on another, or null. */
+ *  Selection is deterministic and stable in the list's order: the wallet on screen where it is on
+ *  that chain, else the one of the same words or key (ownOf). */
 export function walletOnChain(wallets: WalletSummary[], chainId: string): WalletSummary | null {
   const candidates = walletsOnChain(wallets, chainId);
   if (candidates.length === 0) return null;
@@ -813,12 +760,9 @@ export function walletOnChain(wallets: WalletSummary[], chainId: string): Wallet
   const active = wallets.find((w) => w.active);
   if (!active) return candidates[0];
   // Switching to an EVM chain while an EVM account is active stays on THAT
-  // account (the address is the same on every EVM chain); otherwise the
-  // sibling rule below picks the EVM account derived from the active seed.
+  // account (the address is the same on every EVM chain).
   if (isEvmChainTarget(chainId) && walletFamily(active) === 'evm') return active;
-  const sibling = candidates.find((c) => c.id === active.id) ?? candidates.find((c) => sameSeed(wallets, active, c));
-  if (sibling) return sibling;
-  return belongsToSeedGroup(active) ? null : (candidates.find((c) => sameSecretByAddress(active, c) !== false) ?? null);
+  return candidates.find((c) => c.id === active.id) ?? ownOf(candidates, active) ?? null;
 }
 
 /** Whether Satori pool staking applies on this chain: the chain that lists the
@@ -3154,6 +3098,21 @@ async function landSeedImport(set: LiveSet, get: LiveGet, evmKey: string | null,
   }
 }
 
+/** "Add" met an entry of the address it would make (the service's 'already-added' carries it): it is
+ *  marked and opened in place of a second one. False where the error is another. */
+async function openAlreadyAdded(get: LiveGet, chainId: string, err: unknown): Promise<boolean> {
+  const { walletId, seedId } = err as { walletId?: string; seedId?: string };
+  if (!walletId) return false;
+  if (seedId) await svc.markEntry(walletId, seedId);
+  await openThere(get, chainId, walletId);
+  return true;
+}
+
+async function openThere(get: LiveGet, chainId: string, walletId: string): Promise<void> {
+  await get().loadWallets();
+  await get().openWalletOnChain(walletId, chainId);
+}
+
 /** The private-key twin of landSeedImport (importPrivateKeyWallet's landing). */
 async function landPkImport(set: LiveSet, get: LiveGet, doImport: () => Promise<void>) {
   set({ error: null });
@@ -4079,8 +4038,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       return;
     }
     // Monero: one target, one family. Switching there is switching to the
-    // Monero wallet derived from the active seed (or the first one); creating
-    // one is enableChain's job. Guarded BEFORE sameChain, which would feed the
+    // Monero wallet derived from the active seed; creating one is
+    // enableChain's job. Guarded BEFORE sameChain, which would feed the
     // Monero id to networkFor().
     if (chainId === MONERO_NETWORK) {
       if (activeFamily() === 'monero') return;
@@ -4198,11 +4157,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   //   * the reference is dropped in `finally` the moment the import returns.
   async enableChain(chainId: string, password: string, opts?: { moneroUsedBefore?: boolean; moneroRestoreHeight?: number }) {
     if (get().wallets.length === 0) await get().loadWallets();
-    // An old wallet's first unlock may still be marking its entries: whether the
-    // network is there is asked once it has, of the list as it then is, or this
-    // could make a second entry of one address.
-    await svc.seedIdsSettled();
-    set({ wallets: await svc.listWallets() });
     const wallets = get().wallets;
     const activeId = get().activeWalletId;
     const active = wallets.find((w) => w.id === activeId) ?? wallets.find((w) => w.active);
@@ -4293,6 +4247,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (await openAlreadyAdded(get, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Monero.'
@@ -4328,6 +4283,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
+        if (await openAlreadyAdded(get, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Zcash.'
@@ -4362,6 +4318,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
+        if (await openAlreadyAdded(get, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Bittensor.'
@@ -4395,6 +4352,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
+        if (await openAlreadyAdded(get, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding NEB.'
@@ -4430,6 +4388,19 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         const msg = err instanceof Error ? err.message : String(err);
         if (msg === SESSION_KEY_UNAVAILABLE) return enableChainNeedsPassword(set);
         return { ok: false, error: msg };
+      }
+      // Neither mark nor address may have told that it is there (walletOnChain, above): the words or
+      // key are in hand now.
+      try {
+        const there = await prepared.there(evmKey !== null ? 'evm' : network);
+        if (there) {
+          prepared.discard();
+          await openThere(get, chainId, there);
+          return { ok: true };
+        }
+      } catch (err) {
+        prepared.discard();
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
       const doImport = () => prepared.commit(network, name.trim() || undefined, family);
       try {
@@ -4477,6 +4448,17 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         seedPassphrase = revealed ? revealed.passphrase : '';
       }
       if (!secret) return { ok: false, error: 'Incorrect password.' };
+
+      // Neither mark nor address may have told that it is there (walletOnChain, above): the words or
+      // key are in hand now.
+      const there = await svc.openEntryMadeBy(
+        active.kind === 'pk' ? { key: secret } : { words: { mnemonic: secret, passphrase: seedPassphrase } },
+        evmChainKeyOf(chainId) !== null ? 'evm' : (chainId as LiveNetworkId),
+      );
+      if (there) {
+        await openThere(get, chainId, there);
+        return { ok: true };
+      }
 
       // Reuse the normal import actions so the new chain's wallet goes through
       // exactly the same, already-tested path (encrypt vault, become active +

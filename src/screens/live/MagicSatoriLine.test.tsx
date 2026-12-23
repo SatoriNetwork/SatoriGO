@@ -91,13 +91,10 @@ import { resetMagicUsedLineForTests } from './MagicUsedLine';
 /** Phrases BIP39 publishes among its test vectors, never to be funded. */
 const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const OTHER_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
-const APART_WORDS = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const APP_PASSWORD = 'one password for the whole wallet';
 const WIF = base58check(sha256).encode(Uint8Array.from([0x80, ...new Uint8Array(32).fill(0x2a), 1]));
 const ONE = 10n ** 18n;
 const SAYS = 'Some of your SATORI is waiting on Base.See it';
-const NAME_TAKEN =
-  'Some of your SATORI is waiting on Base. Another account already has this wallet’s name. Give this wallet another name, then tap See it.See it';
 
 const state = () => useLiveStore.getState();
 const line = () => screen.queryByTestId('live-satori-on-base');
@@ -443,68 +440,63 @@ describe('See it', () => {
     expect(baseAccounts()).toHaveLength(1);
   }, 120_000);
 
-  it('never opens the Base account of other words, even one named like this wallet’s', async () => {
+  it('never opens the Base account of other words, even one named like this wallet’s, and makes this one’s', async () => {
+    base.owe(evrmore(0, 0).base, 5n * ONE);
+    await install();
+    await says();
+    await act(async () => state().importWallet(OTHER_WORDS, '', 'Wallet 1 (EVM)', 'evm:base'));
+    const other = inUse().id;
+    await toWallet(state().wallets.find((w) => w.name === 'Wallet 1')!.id);
+    await says();
+    await press();
+    await onRewards();
+    expect(inUse().id).not.toBe(other);
+    expect(inUse().address).toBe(evmAddressOfWords(WORDS));
+    expect(baseAccounts()).toHaveLength(2);
+  }, 120_000);
+
+  it.each(['seedGroup', 'seedId'] as const)('opens the Base account of these words stored without its %s, as an older version stored it, and makes no second', async (field) => {
     base.owe(evrmore(0, 0).base, 5n * ONE);
     await install();
     await says();
     const mine = inUse().id;
-    await act(async () => state().importWallet(OTHER_WORDS, '', 'Wallet 1 (EVM)', 'evm:base'));
+    await press();
+    await onRewards();
+    const account = inUse().id;
+    await back();
     await toWallet(mine);
     await says();
+    const store = (await getStorage().get<{ wallets: { id: string; seedGroup?: string; seedId?: string }[]; rev: number }>('liveWallets'))!;
+    delete store.wallets.find((w) => w.id === account)![field];
+    await getStorage().set('liveWallets', { ...store, rev: store.rev + 1 });
+    await act(async () => state().loadWallets());
     await press();
-    await settle();
-    expect(line()?.textContent).toBe(NAME_TAKEN);
-    expect(screen.queryByTestId('live-rewards')).toBeNull();
-    expect(inUse().id).toBe(mine);
-    expect(await ofBase()).toHaveLength(1);
+    await onRewards();
+    expect(inUse().id).toBe(account);
+    expect(baseAccounts()).toHaveLength(1);
   }, 120_000);
 
-  it('two wallets of one name: the second is told to take another, and that opens the Base account of its words', async () => {
+  it('two wallets of one name: each is given the Base account of its own words, with no renaming', async () => {
     base.owe(evrmore(0, 0).base, 5n * ONE);
     base.owe(evrmore(0, 0, OTHER_WORDS).base, 5n * ONE);
     await install([WORDS, OTHER_WORDS], { walletNames: JSON.stringify({ [WORDS]: 'Savings', [OTHER_WORDS]: 'Savings' }) });
     const [first, second] = state().wallets.filter((w) => w.name === 'Savings');
-    const accounts = () => baseAccounts().map((w) => ({ id: w.id, name: w.name, address: w.address }));
+    const accounts = () => baseAccounts().map((w) => ({ id: w.id, address: w.address }));
     await says();
     expect(inUse().id).toBe(first.id);
     await press();
     await onRewards();
-    expect(inUse()).toMatchObject({ name: 'Savings (EVM)', address: evmAddressOfWords(WORDS) });
+    expect(inUse().address).toBe(evmAddressOfWords(WORDS));
     const ofFirst = accounts();
     await back();
 
     await toWallet(second.id);
     await says();
     await press();
-    await settle();
-    expect(line()?.textContent).toBe(NAME_TAKEN);
-    expect(screen.queryByTestId('live-rewards')).toBeNull();
-    expect(inUse().id).toBe(second.id);
-    expect(accounts()).toEqual(ofFirst);
-
-    // The way out it names. Its Ravencoin wallet stands beside it, under the old name still.
-    await act(async () => state().renameWallet(second.id, 'Holiday'));
-    expect(state().wallets.filter((w) => w.name === 'Savings (Ravencoin)')).toHaveLength(2);
-    await press();
     await onRewards();
-    expect(inUse()).toMatchObject({ name: 'Holiday (EVM)', address: evmAddressOfWords(OTHER_WORDS) });
-    expect(accounts()).toEqual([...ofFirst, { id: inUse().id, name: 'Holiday (EVM)', address: evmAddressOfWords(OTHER_WORDS) }]);
+    expect(inUse().address).toBe(evmAddressOfWords(OTHER_WORDS));
+    expect(accounts()).toEqual([...ofFirst, { id: inUse().id, address: evmAddressOfWords(OTHER_WORDS) }]);
     await cardShown();
-  }, 180_000);
-
-  it('says nothing of the name on the next wallet opened', async () => {
-    base.owe(evrmore(0, 0).base, 5n * ONE);
-    base.owe(evrmore(0, 0, OTHER_WORDS).base, 5n * ONE);
-    await install([WORDS, OTHER_WORDS]);
-    await act(async () => state().importWallet(APART_WORDS, '', 'Wallet 1 (EVM)', 'evm:base'));
-    const [one, two] = ['Wallet 1', 'Wallet 2'].map((name) => state().wallets.find((w) => w.name === name)!.id);
-    await toWallet(one);
-    await says();
-    await press();
-    await settle();
-    expect(line()?.textContent).toBe(NAME_TAKEN);
-    await toWallet(two);
-    await says();
   }, 180_000);
 
   it('after "Not now" to the app password, asks for none: the Base account has none either', async () => {
@@ -531,7 +523,7 @@ describe('See it', () => {
     await vi.waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull(), { timeout: 30_000 });
   }, 120_000);
 
-  it('with a password of its own and its name taken, is told the same, and the other account is not opened', async () => {
+  it('with a password of its own and its name taken, asks for that password, and the other account is not opened', async () => {
     base.owe(evrmore(0, 0).base, 5n * ONE);
     const own = 'a password of this wallet alone';
     await installNotNow(() => liveService().import(WORDS, own, 'mainnet', 'Mine'), 'own');
@@ -545,8 +537,7 @@ describe('See it', () => {
     });
     await says();
     await press();
-    await settle();
-    expect(line()?.textContent).toBe(NAME_TAKEN);
+    await vi.waitFor(() => expect(document.querySelector('input[type="password"]')).not.toBeNull(), { timeout: 30_000 });
     expect(inUse().id).toBe(mine);
   }, 120_000);
 

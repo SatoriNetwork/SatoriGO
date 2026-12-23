@@ -104,13 +104,13 @@ describe('liveStore chain helpers: Monero', () => {
     expect(chainsWithWallets([wallet({ id: 'u', network: 'mainnet' })]).has(MONERO_TARGET)).toBe(false);
   });
 
-  it('walletOnChain prefers the SIBLING of the active wallet ("Name (Monero)"), both ways', () => {
-    const a = wallet({ id: 'a', network: 'mainnet', name: 'Savings', active: true });
-    const aXmr = wallet({ id: 'ax', network: MONERO_TARGET, family: 'monero', name: 'Savings (Monero)' });
-    const bXmr = wallet({ id: 'bx', network: MONERO_TARGET, family: 'monero', name: 'Other (Monero)' });
+  it('walletOnChain prefers the SIBLING of the active wallet, by its mark, both ways', () => {
+    const a = wallet({ id: 'a', network: 'mainnet', name: 'Savings', active: true, seedId: 'aa' });
+    const aXmr = wallet({ id: 'ax', network: MONERO_TARGET, family: 'monero', name: 'Savings (Monero)', seedId: 'aa' });
+    const bXmr = wallet({ id: 'bx', network: MONERO_TARGET, family: 'monero', name: 'Other (Monero)', seedId: 'bb' });
     expect(walletOnChain([bXmr, a, aXmr], MONERO_TARGET)?.id).toBe('ax');
     // From the Monero wallet back to its UTXO sibling.
-    const bUtxo = wallet({ id: 'b', network: 'mainnet', name: 'Other' });
+    const bUtxo = wallet({ id: 'b', network: 'mainnet', name: 'Other', seedId: 'bb' });
     const aXmrActive = { ...aXmr, active: true };
     expect(walletOnChain([bUtxo, { ...a, active: false }, aXmrActive], 'mainnet')?.id).toBe('a');
     // No Monero wallet at all: null, so the switcher offers Add.
@@ -121,13 +121,13 @@ describe('liveStore chain helpers: Monero', () => {
     // The verifier's case: Wallet 1 (Evrmore) active, the only Monero wallet is
     // "My XMR", a renamed sibling of a different phrase. The switcher must
     // offer Add for Wallet 1's phrase, not jump into the other one's wallet.
-    const wallet1 = wallet({ id: 'w1', network: 'mainnet', name: 'Wallet 1', active: true, createdAt: 1 });
-    const wallet2 = wallet({ id: 'w2', network: 'mainnet', name: 'Wallet 2', seedGroup: 'w2addr', createdAt: 2 });
-    const myXmr = wallet({ id: 'x2', network: MONERO_TARGET, family: 'monero', name: 'My XMR', seedGroup: 'w2addr', createdAt: 3 });
+    const wallet1 = wallet({ id: 'w1', network: 'mainnet', name: 'Wallet 1', active: true, createdAt: 1, seedId: 'one' });
+    const wallet2 = wallet({ id: 'w2', network: 'mainnet', name: 'Wallet 2', seedGroup: 'w2addr', createdAt: 2, seedId: 'two' });
+    const myXmr = wallet({ id: 'x2', network: MONERO_TARGET, family: 'monero', name: 'My XMR', seedGroup: 'w2addr', createdAt: 3, seedId: 'two' });
     expect(walletOnChain([wallet1, wallet2, myXmr], MONERO_TARGET)).toBe(null);
     // Same for a UTXO chain and for an EVM account of the other phrase.
-    const btc2 = wallet({ id: 'b2', network: 'bitcoin-mainnet', name: 'Wallet 2 (Bitcoin)', createdAt: 4 });
-    const evm2 = wallet({ id: 'e2', network: 'evm', family: 'evm', name: 'Wallet 2 (EVM)', seedGroup: '0xw2', createdAt: 5 });
+    const btc2 = wallet({ id: 'b2', network: 'bitcoin-mainnet', name: 'Wallet 2 (Bitcoin)', createdAt: 4, seedId: 'two' });
+    const evm2 = wallet({ id: 'e2', network: 'evm', family: 'evm', name: 'Wallet 2 (EVM)', seedGroup: '0xw2', createdAt: 5, seedId: 'two' });
     expect(walletOnChain([wallet1, wallet2, btc2, evm2], 'bitcoin-mainnet')).toBe(null);
     expect(walletOnChain([wallet1, wallet2, btc2, evm2], 'evm:base')).toBe(null);
     // From Wallet 2 the same rows switch to its own siblings.
@@ -150,9 +150,9 @@ describe('liveStore chain helpers: Monero', () => {
     expect(walletOnChain([{ ...mainA, active: false }, mainB, xmrBActive], 'mainnet')?.id).toBe('b');
   });
 
-  it('walletOnChain from a 25-word Monero import (no seed group) keeps the any-wallet rule', () => {
+  it('walletOnChain from a 25-word Monero import opens nothing on another chain', () => {
     const imported = wallet({ id: 'i', network: MONERO_TARGET, family: 'monero', name: 'Monero wallet', active: true, moneroKeySource: 'words' });
     const wallet1 = wallet({ id: 'w1', network: 'mainnet', name: 'Wallet 1' });
-    expect(walletOnChain([imported, wallet1], 'mainnet')?.id).toBe('w1');
+    expect(walletOnChain([imported, wallet1], 'mainnet')).toBe(null);
   });
 });

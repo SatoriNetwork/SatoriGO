@@ -456,6 +456,19 @@ describe("a single key moved from Magic, and its Ravencoin wallet", () => {
     await coinsShown(900_000_000n);
   }, 240_000);
 
+  it("one form's Ravencoin wallet gone: that form is offered Add, not the other form's wallet, and Add makes its own", async () => {
+    const [evrmore, ravencoin] = [addressOf(false, EVRMORE), addressOf(false, RAVENCOIN)];
+    await moveHeld({ wifs: JSON.stringify([wifOf(false), WIF]) }, { 'wif-0': 'moved', 'wif-1': 'moved' });
+    await state().removeWallet(state().wallets.find((w) => w.address === ravencoin)!.id);
+    await open('pk', evrmore);
+    expect(walletOnChain(state().wallets, 'ravencoin-mainnet')).toBe(null);
+
+    expect(await state().enableChain('ravencoin-mainnet', '')).toEqual({ ok: true });
+    expect(inUse()).toEqual(['pk', ravencoin]);
+    await thereAndBack('pk', evrmore, ravencoin);
+    await thereAndBack('pk', KEY_EVRMORE, KEY_RAVENCOIN);
+  }, 240_000);
+
   it('a key Magic holds twice, under both version bytes it takes, gets one wallet on each chain', async () => {
     await moveHeld({ wifs: JSON.stringify([WIF, WIF, wifOf(true, 0xef)]) }, { 'wif-0': 'moved', 'wif-2': 'already' });
     expect(await shown()).toEqual([

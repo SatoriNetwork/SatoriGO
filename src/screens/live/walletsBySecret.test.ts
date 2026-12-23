@@ -37,3 +37,24 @@ describe('a long list counted', () => {
     expect((spent.user + spent.system) / 1e6).toBeLessThan(10);
   });
 });
+
+describe('a single key held in both forms', () => {
+  // Both forms have the key's one mark, and each is written down as its own WIF.
+  it('is two wallets to write down, whichever entry stands first', () => {
+    const [one, two] = [33, 65].map((bytes) => {
+      const key = new Uint8Array(bytes).fill(1); // stands for the public key in that form
+      return [EVRMORE_MAINNET, RAVENCOIN_MAINNET].map((net): WalletSummary => ({
+        ...onBoth(1)[0],
+        id: `${bytes} ${net.displayName}`,
+        network: net === EVRMORE_MAINNET ? 'mainnet' : 'ravencoin-mainnet',
+        kind: 'pk',
+        seedId: 'kk',
+        address: pubkeyToP2pkhAddress(key, net),
+      }));
+    });
+    const evm: WalletSummary = { ...one[0], id: 'evm', family: 'evm', network: 'evm', address: '0x' + '1'.repeat(40) };
+    const ids = (wallets: WalletSummary[]) => walletsBySecret(wallets).map((entries) => entries.map((w) => w.id));
+    expect(ids([...one, ...two])).toEqual([['33 Evrmore', '33 Ravencoin'], ['65 Evrmore', '65 Ravencoin']]);
+    expect(ids([evm, ...two, ...one])).toEqual([['evm', '65 Evrmore', '65 Ravencoin'], ['33 Evrmore', '33 Ravencoin']]);
+  });
+});

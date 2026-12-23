@@ -161,31 +161,29 @@ describe('walletOnChain', () => {
 
   it('returns the only wallet on that chain when it is the active phrase\'s sibling', () => {
     const wallets = [
-      summary({ id: 'a', network: 'mainnet', active: true }),
-      summary({ id: 'r', name: 'a (Ravencoin)', network: 'ravencoin-mainnet' }),
+      summary({ id: 'a', network: 'mainnet', active: true, seedId: 'aa' }),
+      summary({ id: 'r', name: 'a (Ravencoin)', network: 'ravencoin-mainnet', seedId: 'aa' }),
     ];
     expect(mod.walletOnChain(wallets, 'ravencoin-mainnet')?.id).toBe('r');
     // An unrelated wallet there is not "the wallet for this chain": null, so
     // the switcher offers Add for the active phrase.
-    expect(mod.walletOnChain([wallets[0], summary({ id: 'z', network: 'ravencoin-mainnet' })], 'ravencoin-mainnet')).toBe(null);
+    expect(mod.walletOnChain([wallets[0], summary({ id: 'z', network: 'ravencoin-mainnet', seedId: 'zz' })], 'ravencoin-mainnet')).toBe(null);
   });
 
-  it('prefers the ACTIVE wallet sibling (same base name) over the first match', () => {
+  it('prefers the ACTIVE wallet sibling, by its mark, over the first match and whatever it is called', () => {
     const wallets = [
-      summary({ id: 'e1', network: 'mainnet', name: 'Savings', active: true }),
-      summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Trading (Ravencoin)' }),
-      summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Savings (Ravencoin)' }),
+      summary({ id: 'e1', network: 'mainnet', name: 'Savings', active: true, seedId: 'aa' }),
+      summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Savings (Ravencoin)', seedId: 'bb' }),
+      summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Trading (Ravencoin)', seedId: 'aa' }),
     ];
     expect(mod.walletOnChain(wallets, 'ravencoin-mainnet')?.id).toBe('r2');
   });
 
-  it('strips the ACTIVE wallet OWN chain tag before matching siblings', () => {
-    // Active is itself a derived sibling ("Savings (Ravencoin)"); hopping on to a
-    // third chain must still recognise "Savings (Litecoin)" as the same family.
+  it('from a sibling, a third chain is found by the mark, not by the names', () => {
     const wallets = [
-      summary({ id: 'l1', network: 'litecoin-mainnet', name: 'Other (Litecoin)' }),
-      summary({ id: 'l2', network: 'litecoin-mainnet', name: 'Savings (Litecoin)' }),
-      summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Savings (Ravencoin)', active: true }),
+      summary({ id: 'l1', network: 'litecoin-mainnet', name: 'Savings (Litecoin)', seedId: 'bb' }),
+      summary({ id: 'l2', network: 'litecoin-mainnet', name: 'Other (Litecoin)', seedId: 'aa' }),
+      summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Savings (Ravencoin)', active: true, seedId: 'aa' }),
     ];
     expect(mod.walletOnChain(wallets, 'litecoin-mainnet')?.id).toBe('l2');
   });
@@ -216,22 +214,19 @@ describe('walletOnChain', () => {
     expect(mod.walletOnChain([key, phrase], 'ravencoin-mainnet')).toBe(null);
   });
 
-  it('a single key whose address was never kept keeps the old rule among single keys: its name, then the FIRST', () => {
+  it('a single key whose address was never kept is given its own by the mark alone, else none', () => {
     const wallets = [
       summary({ id: 'p1', network: 'mainnet', name: 'Satori key', kind: 'pk', active: true }),
       summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Alpha', kind: 'pk' }),
-      summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Beta', kind: 'pk' }),
+      summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Satori key (Ravencoin)', kind: 'pk' }),
     ];
-    expect(mod.walletOnChain(wallets, 'ravencoin-mainnet')?.id).toBe('r1');
-    // ...and "first" means first in the given order, with no hidden sort.
-    const reversed = [wallets[0], wallets[2], wallets[1]];
-    expect(mod.walletOnChain(reversed, 'ravencoin-mainnet')?.id).toBe('r2');
-    // Its own enableChain sibling still wins over "first".
-    const withSibling = [wallets[0], wallets[1], summary({ id: 'r3', network: 'ravencoin-mainnet', name: 'Satori key (Ravencoin)', kind: 'pk' })];
-    expect(mod.walletOnChain(withSibling, 'ravencoin-mainnet')?.id).toBe('r3');
+    // Neither first in the list nor alike in name is proof.
+    expect(mod.walletOnChain(wallets, 'ravencoin-mainnet')).toBe(null);
+    const marked = [{ ...wallets[0], seedId: 'kk' }, wallets[2], { ...wallets[1], seedId: 'kk' }];
+    expect(mod.walletOnChain(marked, 'ravencoin-mainnet')?.id).toBe('r1');
   });
 
-  it('a Monero wallet imported from 25 words is outside every seed group: FIRST wallet on the chain', () => {
+  it('a Monero wallet imported from 25 words has nothing on another chain: none, whoever has a wallet there', () => {
     const words = summary({
       id: 'x1',
       network: 'xmr:mainnet',
@@ -240,11 +235,8 @@ describe('walletOnChain', () => {
       active: true,
       moneroKeySource: 'words',
     });
-    const wallets = [words, summary({ id: 'a', network: 'mainnet', name: 'Alpha' }), summary({ id: 'b', network: 'mainnet', name: 'Beta' })];
-    expect(mod.walletOnChain(wallets, 'mainnet')?.id).toBe('a');
-    // The same wallet as a phrase-derived sibling would get null instead.
-    const phrase = { ...words, moneroKeySource: 'phrase' as const };
-    expect(mod.walletOnChain([phrase, wallets[1], wallets[2]], 'mainnet')).toBe(null);
+    const wallets = [words, summary({ id: 'a', network: 'mainnet', name: 'Alpha', seedId: 'aa' }), summary({ id: 'b', network: 'mainnet', name: 'Beta' })];
+    expect(mod.walletOnChain(wallets, 'mainnet')).toBe(null);
   });
 
   it('siblings whose groups live in DIFFERENT namespaces (one added from the EVM account, one from the Evrmore wallet) are still one phrase', () => {
@@ -257,10 +249,11 @@ describe('walletOnChain', () => {
     // (which created a DUPLICATE Evrmore wallet).
     const evmGroup = '0x' + 'ab'.repeat(20);
     const utxoGroup = 'eqfvlzzqxbq7zvkwz5umxhpmdxqhlhp4w3';
-    const evr = summary({ id: 'evr', network: 'mainnet', name: 'Wallet 1', seedGroup: utxoGroup, createdAt: 1 });
-    const evm = summary({ id: 'evm', network: 'evm', family: 'evm', name: 'Wallet 1 (EVM)', seedGroup: evmGroup, createdAt: 2 });
-    const zec = summary({ id: 'zec', network: 'zec:mainnet', family: 'zcash', name: 'Wallet 1 (Zcash)', seedGroup: evmGroup, createdAt: 3 });
-    const tao = summary({ id: 'tao', network: 'tao:mainnet', family: 'substrate', name: 'Wallet 1 (Bittensor)', seedGroup: utxoGroup, createdAt: 4 });
+    // Their one mark says they are one phrase's.
+    const evr = summary({ id: 'evr', network: 'mainnet', name: 'Wallet 1', seedGroup: utxoGroup, createdAt: 1, seedId: 'aa' });
+    const evm = summary({ id: 'evm', network: 'evm', family: 'evm', name: 'Wallet 1 (EVM)', seedGroup: evmGroup, createdAt: 2, seedId: 'aa' });
+    const zec = summary({ id: 'zec', network: 'zec:mainnet', family: 'zcash', name: 'Wallet 1 (Zcash)', seedGroup: evmGroup, createdAt: 3, seedId: 'aa' });
+    const tao = summary({ id: 'tao', network: 'tao:mainnet', family: 'substrate', name: 'Wallet 1 (Bittensor)', seedGroup: utxoGroup, createdAt: 4, seedId: 'aa' });
     const withActive = (id: string) => [evr, evm, zec, tao].map((w) => ({ ...w, active: w.id === id }));
 
     expect(mod.walletOnChain(withActive('evr'), 'zec:mainnet')?.id).toBe('zec');
@@ -275,38 +268,31 @@ describe('walletOnChain', () => {
     // Zcash wallet that happens to share the name is never picked.
     const otherZec = summary({ id: 'zec2', network: 'zec:mainnet', family: 'zcash', name: 'Wallet 1 (Zcash)', seedGroup: '0x' + 'cd'.repeat(20), createdAt: 5 });
     expect(mod.walletOnChain([...withActive('evm'), otherZec], 'zec:mainnet')?.id).toBe('zec');
-    expect(mod.walletOnChain([{ ...evm, active: true, seedGroup: '0x' + 'cd'.repeat(20) }, zec, tao], 'zec:mainnet')).toBe(null);
+    expect(mod.walletOnChain([{ ...evm, active: true, seedId: 'cc', seedGroup: '0x' + 'cd'.repeat(20) }, zec, tao], 'zec:mainnet')).toBe(null);
   });
 
   it('siblings are joined by a shared seedGroup even after one was renamed', () => {
     // "My XMR" was "Wallet 1 (Monero)" once; the group id (backfilled onto the
     // source by Add Monero) still says they are one phrase, both ways.
-    const source = summary({ id: 'w1', network: 'mainnet', name: 'Wallet 1', seedGroup: 'eaddr', createdAt: 1 });
-    const xmr = summary({ id: 'x1', network: 'xmr:mainnet', family: 'monero', name: 'My XMR', seedGroup: 'eaddr', createdAt: 2 });
+    const source = summary({ id: 'w1', network: 'mainnet', name: 'Wallet 1', seedGroup: 'eaddr', createdAt: 1, seedId: 'aa' });
+    const xmr = summary({ id: 'x1', network: 'xmr:mainnet', family: 'monero', name: 'My XMR', seedGroup: 'eaddr', createdAt: 2, seedId: 'aa' });
     const other = summary({ id: 'w2', network: 'mainnet', name: 'Wallet 2', createdAt: 0 });
     expect(mod.walletOnChain([other, { ...source, active: true }, xmr], 'xmr:mainnet')?.id).toBe('x1');
     expect(mod.walletOnChain([other, source, { ...xmr, active: true }], 'mainnet')?.id).toBe('w1');
-    // ...and the renamed sibling still finds the group's name-tagged Ravencoin
-    // wallet (made before the group existed, so it carries no seedGroup).
-    const rvn = summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Wallet 1 (Ravencoin)', createdAt: 3 });
+    // ...and the renamed sibling still finds the Ravencoin wallet made before
+    // the group existed (no seedGroup), by its mark.
+    const rvn = summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Wallet 1 (Ravencoin)', createdAt: 3, seedId: 'aa' });
     expect(mod.walletOnChain([rvn, source, { ...xmr, active: true }], 'ravencoin-mainnet')?.id).toBe('r1');
     // Wallet 2 has none of this: Add, not a jump into Wallet 1's group.
     expect(mod.walletOnChain([{ ...other, active: true }, source, xmr, rvn], 'xmr:mainnet')).toBe(null);
     expect(mod.walletOnChain([{ ...other, active: true }, source, xmr, rvn], 'ravencoin-mainnet')).toBe(null);
   });
 
-  it('belongsToSeedGroup: a phrase wallet yes, an imported key and a 25-word Monero import no', () => {
-    expect(mod.belongsToSeedGroup(summary({ id: 'a', network: 'mainnet' }))).toBe(true);
-    expect(mod.belongsToSeedGroup(summary({ id: 'a', network: 'mainnet', kind: 'pk' }))).toBe(false);
-    expect(mod.belongsToSeedGroup({ kind: 'seed', moneroKeySource: 'phrase' })).toBe(true);
-    expect(mod.belongsToSeedGroup({ kind: 'seed', moneroKeySource: 'words' })).toBe(false);
-  });
-
   it('is deterministic: repeated calls on identical input agree', () => {
     const wallets = [
-      summary({ id: 'e1', network: 'mainnet', name: 'Savings', active: true }),
-      summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Savings (Ravencoin)' }),
-      summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Savings (Ravencoin)' }),
+      summary({ id: 'e1', network: 'mainnet', name: 'Savings', active: true, seedId: 'aa' }),
+      summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Savings (Ravencoin)', seedId: 'aa' }),
+      summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Savings (Ravencoin)', seedId: 'aa' }),
     ];
     const picks = [0, 1, 2, 3].map(() => mod.walletOnChain(wallets, 'ravencoin-mainnet')?.id);
     expect(new Set(picks)).toEqual(new Set(['r1']));
@@ -344,9 +330,9 @@ describe('wallet family (EVM engine seam, family absent = utxo)', () => {
 
   it('walletOnChain from an ACTIVE EVM seed account lands only on ITS phrase\'s UTXO sibling', () => {
     const wallets = [
-      summary({ ...evm(), name: 'Mine (EVM)', active: true }),
-      summary({ id: 'x', name: 'Other (Ravencoin)', network: 'ravencoin-mainnet' }),
-      summary({ id: 'y', name: 'Mine (Ravencoin)', network: 'ravencoin-mainnet' }),
+      summary({ ...evm(), name: 'Mine (EVM)', active: true, seedId: 'aa' }),
+      summary({ id: 'x', name: 'Other (Ravencoin)', network: 'ravencoin-mainnet', seedId: 'bb' }),
+      summary({ id: 'y', name: 'Mine (Ravencoin)', network: 'ravencoin-mainnet', seedId: 'aa' }),
     ];
     expect(mod.walletOnChain(wallets, 'ravencoin-mainnet')?.id).toBe('y');
     // No sibling of this phrase there: null (the switcher offers Add), never

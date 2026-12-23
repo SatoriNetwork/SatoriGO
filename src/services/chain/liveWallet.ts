@@ -114,7 +114,7 @@ import { ElectrumWalletDataProvider, hasHistory } from './electrumProvider';
 import { walkGap, type GapWalkResult } from './gapWalk';
 import { walkWatched, type WatchedAddresses, type WordsChains } from './watchedAddresses';
 import { phoneLockPassed } from '../phoneLock';
-import { findSeedIds, marksFromUnlock, putSeedIds, seedIdOf, seedIdOfHeld, seedIdOfKey, seedIdOfWords, type Held } from './seedId';
+import { entryMadeBy, findSeedIds, marksFromUnlock, putSeedIds, seedIdOf, seedIdOfHeld, seedIdOfKey, seedIdOfWords, type Held } from './seedId';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import {
   selectCoins,
@@ -582,6 +582,10 @@ export function decodeSeedSecret(secret: string): { mnemonic: string; passphrase
   }
   return { mnemonic: secret, passphrase: '' };
 }
+
+/** "Add" met an entry of the address it would make: the store opens that one. */
+const alreadyAdded = (walletId: string, seedId: string | undefined) =>
+  Object.assign(new Error('already-added'), { walletId, seedId });
 
 /** What an entry's opened vault holds, as seedId.ts reads it. */
 const heldIn = (entry: Pick<WalletEntry, 'kind'>, secret: string): Held =>
@@ -3264,10 +3268,7 @@ export class LiveWalletService implements WalletEngine {
     if (zcashWatch && keepZcashWatch(entry, zcashWatch)) dirty = true;
     // An entry stored before `seedId` learns it here, and so does every other
     // entry these words or this key prove by its address.
-    const marks = await marksFromUnlock(store.wallets, entry, heldIn(entry, secret), {
-      net: (n) => this.netFor(this.utxoNetworkOf(n)),
-      evm: () => this.requireEvm(),
-    });
+    const marks = await marksFromUnlock(store.wallets, entry, heldIn(entry, secret), this.derivers());
     entry.seedId ??= marks.get(entry.id);
     if (marks.size > 0) dirty = true;
     if (dirty) {
@@ -3328,13 +3329,33 @@ export class LiveWalletService implements WalletEngine {
   /** The fill of seed ids under way, or the last one done. */
   private seedIds: Promise<unknown> = Promise.resolve();
 
+  /** How seedId.ts works out the address an entry would have. */
+  private derivers() {
+    return { net: (n: StoredNetworkId) => this.netFor(this.utxoNetworkOf(n)), evm: () => this.requireEvm() };
+  }
+
+  /** The entry on `network` (an EVM target: any EVM account) that these words or this key would make,
+   *  marked; null where there is none. "Add" has them in hand and must never make a second one. */
+  async openEntryMadeBy(held: Held, network: LiveNetworkId | 'evm'): Promise<string | null> {
+    const found = await entryMadeBy((await this.loadStore()).wallets, held, network, this.derivers());
+    if (!found) return null;
+    await this.markEntry(found.id, found.seedId);
+    return found.id;
+  }
+
+  /** Writes a seed id that was proven onto the entry, where it lacks one. A store that cannot be written
+   *  leaves it to a later unlock: it never stops what asked for it. */
+  async markEntry(walletId: string, seedId: string): Promise<void> {
+    try {
+      await this.updateStore((fresh) => (putSeedIds(fresh.wallets, new Map([[walletId, seedId]])) ? true : NO_WRITE));
+    } catch {
+      return;
+    }
+    this.onMarks?.();
+  }
+
   /** Told when seed ids were written onto entries already listed. */
   onMarks: (() => void) | null = null;
-
-  /** Settles once no fill of seed ids is under way. */
-  seedIdsSettled(): Promise<unknown> {
-    return this.seedIds;
-  }
 
   /** The vaults that gave the fill no id in this run of the app (findSeedIds). */
   private readonly seedIdFailed = new Set<string>();
@@ -4063,9 +4084,8 @@ export class LiveWalletService implements WalletEngine {
       const created = await this.updateStore((fresh) => {
         const src = fresh.wallets.find((w) => w.id === sourceWalletId);
         if (!src) throw new Error('unknown-wallet');
-        if (fresh.wallets.some((w) => (w.family ?? 'utxo') === 'monero' && w.address === address)) {
-          throw new Error('already-added');
-        }
+        const there = fresh.wallets.find((w) => (w.family ?? 'utxo') === 'monero' && w.address === address);
+        if (there) throw alreadyAdded(there.id, src.seedId ?? seedId);
         // The group id: the source's own, or (a UTXO seed wallet, which never
         // had one) its lowercased primary address, public and deterministic.
         const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
@@ -4254,9 +4274,8 @@ export class LiveWalletService implements WalletEngine {
       const created = await this.updateStore((fresh) => {
         const src = fresh.wallets.find((w) => w.id === sourceWalletId);
         if (!src) throw new Error('unknown-wallet');
-        if (fresh.wallets.some((w) => (w.family ?? 'utxo') === 'zcash' && w.address === address)) {
-          throw new Error('already-added');
-        }
+        const there = fresh.wallets.find((w) => (w.family ?? 'utxo') === 'zcash' && w.address === address);
+        if (there) throw alreadyAdded(there.id, src.seedId ?? seedId);
         const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
         if (!src.seedGroup) src.seedGroup = seedGroup;
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
@@ -4346,9 +4365,8 @@ export class LiveWalletService implements WalletEngine {
       const created = await this.updateStore((fresh) => {
         const src = fresh.wallets.find((w) => w.id === sourceWalletId);
         if (!src) throw new Error('unknown-wallet');
-        if (fresh.wallets.some((w) => (w.family ?? 'utxo') === 'substrate' && w.address === address)) {
-          throw new Error('already-added');
-        }
+        const there = fresh.wallets.find((w) => (w.family ?? 'utxo') === 'substrate' && w.address === address);
+        if (there) throw alreadyAdded(there.id, src.seedId ?? seedId);
         const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
         if (!src.seedGroup) src.seedGroup = seedGroup;
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
@@ -4457,9 +4475,8 @@ export class LiveWalletService implements WalletEngine {
       const created = await this.updateStore((fresh) => {
         const src = fresh.wallets.find((w) => w.id === sourceWalletId);
         if (!src) throw new Error('unknown-wallet');
-        if (fresh.wallets.some((w) => (w.family ?? 'utxo') === 'neb' && w.address === address)) {
-          throw new Error('already-added');
-        }
+        const there = fresh.wallets.find((w) => (w.family ?? 'utxo') === 'neb' && w.address === address);
+        if (there) throw alreadyAdded(there.id, src.seedId ?? seedId);
         const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
         if (!src.seedGroup) src.seedGroup = seedGroup;
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
@@ -4616,6 +4633,7 @@ export class LiveWalletService implements WalletEngine {
    */
   async prepareSiblingWithSessionKey(expectedId: string | null): Promise<{
     commit(network: LiveNetworkId, name: string | undefined, family?: { family?: WalletFamily; evmChainKey?: string }): Promise<void>;
+    there(network: LiveNetworkId | 'evm'): Promise<string | null>;
     discard(): void;
   }> {
     const store = await this.loadStore();
@@ -4643,6 +4661,8 @@ export class LiveWalletService implements WalletEngine {
     }
     const sourceId = entry.id;
     return {
+      there: async (network) =>
+        secret === null ? null : this.openEntryMadeBy(isPk ? { key: secret } : { words: decodeSeedSecret(secret) }, network),
       commit: async (network, name, family) => {
         const held = secret;
         secret = null;

@@ -1,0 +1,144 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Two sets of words under one name, through the store and the screens that count wallets: the password
+ * screen's cards, what a Replace of a backup says goes, adding it back, and removing.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+
+vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
+vi.mock('../../services/chain/engine', async (original) => ({
+  ...(await original<typeof import('../../services/chain/engine')>()),
+  loadEvmModules: async () => await import('../../services/chain/evm'),
+}));
+
+import { add, enable, fresh, to, WORDS_A, WORDS_B, WORDS_C } from '../../test/wordsStore';
+import { walletsBySecret } from './walletsBySecret';
+import { shortAccountAddress } from './walletGroups';
+import { LiveForceAppPassword } from './LiveForceAppPassword';
+import { RestorePanel } from './LiveRecovery';
+
+afterEach(cleanup);
+
+const names = (groups: { name: string }[][]) => groups.map((g) => g.map((w) => w.name).join(', '));
+
+/** B made first, A second, both "Savings"; A then adds Bitcoin. `bPassword` is B's own. */
+async function bThenA(bPassword = '') {
+  const s = await fresh();
+  await s().importWallet(WORDS_B, bPassword, 'Savings', 'mainnet');
+  await s().loadWallets();
+  const b = s().activeWalletId;
+  const a = await add(s, WORDS_A, 'Savings');
+  const aBtc = await enable(s, a, 'bitcoin-mainnet');
+  return { s, b, a, aBtc };
+}
+
+describe('how wallets are counted (Settings, password screen, backup list)', () => {
+  it('B first in the list: A\'s Bitcoin is counted with A, not with B', async () => {
+    const { s } = await bThenA();
+    expect(names(walletsBySecret(s().wallets))).toEqual(['Savings', 'Savings, Savings (Bitcoin)']);
+  }, 120_000);
+
+  it('A kept on Base only and B on Evrmore are two wallets, each with its own words to show', async () => {
+    const s = await fresh();
+    await add(s, WORDS_B, 'Savings');
+    await add(s, WORDS_A, 'Savings', 'evm:base');
+    await s().loadWallets();
+    await onScreen(s);
+    render(<LiveForceAppPassword />);
+    expect(screen.queryAllByTestId(/^live-force-app-password-reveal-/), 'one button to show words for each set').toHaveLength(2);
+    const shownBy = async (i: number) => {
+      cleanup();
+      render(<LiveForceAppPassword />);
+      fireEvent.click(screen.getAllByTestId(/^live-force-app-password-reveal-/)[i]);
+      return (await screen.findByTestId('live-reveal-output')).textContent ?? '';
+    };
+    const shown = [await shownBy(0), await shownBy(1)];
+    expect([shown.some((t) => t.includes('abandon')), shown.some((t) => t.includes('legal'))]).toEqual([true, true]);
+  }, 120_000);
+
+  it('with a password on B\'s and none on A\'s, the one button shows A\'s words, on a sheet that names A by its address', async () => {
+    const { s, a } = await bThenA('b has its own password');
+    await onScreen(s);
+    render(<LiveForceAppPassword />);
+    const buttons = screen.getAllByTestId(/^live-force-app-password-reveal-/);
+    expect(buttons.map((x) => x.textContent)).toEqual(['Show my recovery phrase first']);
+    fireEvent.click(buttons[0]);
+    const shown = (await screen.findByTestId('live-reveal-output')).textContent ?? '';
+    expect([shown.includes('abandon'), shown.includes('legal')]).toEqual([true, false]);
+    const address = shortAccountAddress(s().wallets.find((w) => w.id === a)!.address);
+    expect(document.body.textContent).toContain(`Recovery phrase of "Savings" (${address}). Write it down`);
+  }, 120_000);
+});
+
+async function onScreen(s: Awaited<ReturnType<typeof fresh>>) {
+  const { useLiveStore } = await import('../../store/liveStore');
+  useLiveStore.setState({ phase: 'force-app-password', wallets: s().wallets });
+}
+
+describe('the backup file', () => {
+  it('Replace says on the screen that two wallets go, and names both', async () => {
+    const s = await fresh();
+    await add(s, WORDS_C, 'Kept');
+    const file = await s().exportBackup('file password');
+    if (!file.ok) throw new Error(file.error);
+    await add(s, WORDS_B, 'Savings');
+    await add(s, WORDS_A, 'Savings', 'evm:base');
+    render(<RestorePanel onDone={() => {}} />);
+    const picked = new File([file.text], 'backup.json', { type: 'application/json' });
+    Object.defineProperty(picked, 'text', { value: async () => file.text });
+    fireEvent.change(screen.getByTestId('live-rec-restore-file'), { target: { files: [picked] } });
+    fireEvent.change(await screen.findByTestId('live-rec-restore-pw'), { target: { value: 'file password' } });
+    fireEvent.click(screen.getByTestId('live-rec-restore-read'));
+    const losing = await screen.findByTestId('live-rec-restore-losing', undefined, { timeout: 60_000 });
+    expect(losing.textContent).toContain('these wallets');
+    expect(losing.textContent).toContain('Savings, Savings');
+  }, 120_000);
+
+  it('Replace names what goes as two wallets when two go', async () => {
+    const s = await fresh();
+    await add(s, WORDS_C, 'Kept');
+    const file = await s().exportBackup('file password');
+    if (!file.ok) throw new Error(file.error);
+    await add(s, WORDS_B, 'Savings');
+    await add(s, WORDS_A, 'Savings', 'evm:base');
+    const read = await s().readBackupFile(file.text, 'file password');
+    if (!read.ok) throw new Error('not read');
+    expect(names(walletsBySecret(read.preview.losing))).toEqual(['Savings', 'Savings']);
+  }, 120_000);
+
+  it('Add puts back every entry of both, by id and address, whatever the names', async () => {
+    const { s, b, a, aBtc } = await bThenA();
+    const file = await s().exportBackup('file password');
+    if (!file.ok) throw new Error(file.error);
+    await s().removeWallet(aBtc);
+    await s().loadWallets();
+    const read = await s().readBackupFile(file.text, 'file password');
+    if (!read.ok) throw new Error('not read');
+    expect(read.preview.gaining.map((w) => w.id)).toEqual([aBtc]);
+    expect((await s().applyRestore('merge')).ok).toBe(true);
+    await s().loadWallets();
+    expect(s().wallets.map((w) => w.id).sort()).toEqual([a, aBtc, b].sort());
+  }, 120_000);
+});
+
+describe('removing', () => {
+  it('removing B takes B\'s entry and no other', async () => {
+    const { s, b, a, aBtc } = await bThenA();
+    await to(s, b);
+    await s().removeWallet(b);
+    await s().loadWallets();
+    expect(s().wallets.map((w) => w.id).sort()).toEqual([a, aBtc].sort());
+  }, 120_000);
+
+  it('A\'s Evrmore removed: A\'s Bitcoin is still not counted with B', async () => {
+    const s = await fresh();
+    const a = await add(s, WORDS_A, 'Savings');
+    await enable(s, a, 'bitcoin-mainnet');
+    await add(s, WORDS_B, 'Savings');
+    await s().removeWallet(a);
+    await s().loadWallets();
+    expect(walletsBySecret(s().wallets)).toHaveLength(2);
+  }, 120_000);
+});

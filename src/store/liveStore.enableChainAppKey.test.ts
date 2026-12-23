@@ -354,6 +354,7 @@ describe('review fixes: ordering, binding, and a lock during the write', () => {
       const prepared = await realPrepare.call(this, id);
       return {
         discard: prepared.discard,
+        there: prepared.there,
         commit: async (...args: Parameters<typeof prepared.commit>) => {
           await prepared.commit(...args);
           state().lock(); // the user presses Lock as the write lands

@@ -34,6 +34,12 @@ export async function store() {
   return (await import('../store/liveStore'));
 }
 
+/** A fill still running would write back the marks a test is about to take off: waits it out. */
+export async function filled() {
+  const { liveService } = await store();
+  await (liveService() as unknown as { seedIds: Promise<unknown> }).seedIds;
+}
+
 export async function fresh() {
   const { useLiveStore } = await store();
   setStorageForTests(new MemoryStorageAdapter());

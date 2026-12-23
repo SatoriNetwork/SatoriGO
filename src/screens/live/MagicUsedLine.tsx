@@ -8,7 +8,7 @@ import { EVRMORE_MAINNET, networkFor, RAVENCOIN_MAINNET } from '../../services/c
 import type { LiveNetworkId, WalletSummary } from '../../services/chain/liveWallet';
 import { withoutChainTag } from '../../services/chain/siblings';
 import { forgetMagicUsed, lookUpMagicUsed, magicUsedFound } from '../../services/magicUsed';
-import { sameSeed, useLiveStore, walletsOnChain } from '../../store/liveStore';
+import { ownOf, useLiveStore, walletsOnChain } from '../../store/liveStore';
 import { useNav } from './LiveNav';
 import { apartFromNamesake } from './walletGroups';
 
@@ -50,7 +50,7 @@ export function MagicUsedLine() {
   if (!there) return null;
   const chain = networkFor(there.network as LiveNetworkId).displayName;
   // A Ravencoin wallet is called by the name its Evrmore one has now.
-  const onEvrmore = evrmore.find((w) => w.id === there.id) ?? evrmore.find((w) => sameSeed(wallets, there, w));
+  const onEvrmore = evrmore.find((w) => w.id === there.id) ?? ownOf(evrmore, there);
   const named = onEvrmore ?? { ...there, name: withoutChainTag(there.name, [RAVENCOIN_MAINNET.displayName]) };
 
   const open = () => {
