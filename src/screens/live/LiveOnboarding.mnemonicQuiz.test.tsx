@@ -394,7 +394,7 @@ describe('recovery-phrase quiz: where it must NOT appear', () => {
     // friction with nothing behind it.
     render(<LiveOnboarding />);
     fireEvent.click(screen.getByText('Import recovery phrase'));
-    fireEvent.change(byId('live-import-input'), { target: { value: PHRASE } });
+    fireEvent.change(byId('live-import-input'), { target: { value: VECTOR } });
     fireEvent.change(byId('live-password'), { target: { value: 'password123' } });
     fireEvent.change(byId('live-password-confirm'), { target: { value: 'password123' } });
     fireEvent.click(byId('live-import-submit'));

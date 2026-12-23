@@ -276,20 +276,55 @@ describe('private-key import: what a failed import says', () => {
   });
 });
 
-describe('recovery-phrase import: what a failed import leaves behind', () => {
-  it('nothing on New wallet, opened after it', async () => {
-    // The store's own action, over a service that refuses.
-    vi.spyOn(LiveWalletService.prototype, 'import').mockRejectedValue(new Error('invalid mnemonic checksum'));
+describe('recovery-phrase import: what a failed import says', () => {
+  /** BIP39's own first vector: a phrase that checks. */
+  const GOOD = `${Array(11).fill('abandon').join(' ')} about`;
+  const NOT_IMPORTED = 'The wallet was not imported and nothing was changed. Try again.';
+
+  /** The store's own action runs, over this service. */
+  function submitPhrase(phrase: string) {
     render(<LiveOnboarding />);
     fireEvent.click(screen.getByRole('button', { name: 'Import recovery phrase' }));
-    fireEvent.change(byId('live-import-input'), { target: { value: Array(12).fill('abandon').join(' ') } });
+    fireEvent.change(byId('live-import-input'), { target: { value: phrase } });
     fireEvent.change(byId('live-password'), { target: { value: 'password123' } });
     fireEvent.change(byId('live-password-confirm'), { target: { value: 'password123' } });
     fireEvent.click(byId('live-import-submit'));
-    await screen.findByText('invalid mnemonic checksum');
+  }
+
+  it('a phrase that does not check is refused by the form, before the import is asked', async () => {
+    const asked = vi.spyOn(LiveWalletService.prototype, 'import');
+    submitPhrase(Array(12).fill('abandon').join(' '));
+    expect((await screen.findByRole('alert')).textContent).toBe('Invalid recovery phrase');
+    expect(byId('live-import-input').getAttribute('aria-invalid')).toBe('true');
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('a good phrase whose import failed is not called a bad one', async () => {
+    vi.spyOn(LiveWalletService.prototype, 'import').mockRejectedValue(new Error("Failed to execute 'setItem' on 'Storage'"));
+    submitPhrase(GOOD);
+    expect((await screen.findByRole('alert')).textContent).toBe(NOT_IMPORTED);
+    expect(byId('live-import-input').getAttribute('aria-invalid')).toBe('false');
+    expect(document.body.textContent).not.toMatch(/setItem/);
+  });
+
+  it.each([
+    ['a write that lost to another', new StoreWriteFailedError()],
+    ['stored data that did not read', new Error('The stored wallet data under "liveWallets" could not be read. Nothing was changed.')],
+    ['a NEB wallet that is here already', new Error('You already have a NEB wallet for this recovery phrase.')],
+  ])('%s keeps its own words, and not under the phrase', async (_, err) => {
+    vi.spyOn(LiveWalletService.prototype, 'import').mockRejectedValue(err);
+    submitPhrase(GOOD);
+    expect((await screen.findByRole('alert')).textContent).toBe(err.message);
+    expect(byId('live-import-input').getAttribute('aria-invalid')).toBe('false');
+  });
+
+  it("nor does the failure's own line turn up on New wallet, opened after it", async () => {
+    vi.spyOn(LiveWalletService.prototype, 'import').mockRejectedValue(new Error("Failed to execute 'setItem' on 'Storage'"));
+    submitPhrase(GOOD);
+    await screen.findByRole('alert');
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create new wallet' }));
-    expect(byId('live-create').textContent).not.toMatch(/invalid mnemonic/);
+    expect(byId('live-create').textContent).not.toMatch(/setItem/);
   });
 });

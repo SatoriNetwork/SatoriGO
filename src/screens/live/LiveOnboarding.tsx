@@ -19,7 +19,7 @@ import {
   type QuizChoice,
 } from '../../services/mnemonicQuiz';
 import { networkFor, type EvrmoreNetwork } from '../../services/chain/chainParams';
-import { classifyPrivateKeyOrigin, parsePrivateKey, wifVersionByte } from '../../services/chain/keys';
+import { classifyPrivateKeyOrigin, parsePrivateKey, validateMnemonic, wifVersionByte } from '../../services/chain/keys';
 import { isStoreWriteFailed } from '../../services/chain/storeWrite';
 import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
@@ -58,13 +58,15 @@ function pkReads(input: string): boolean {
   }
 }
 
-/** What the private-key form says when the import of a key that reads fails. The messages that are true of
- *  what happened and written for a person keep their words, each by name: a key this chain cannot use, a
- *  write that lost to another, stored data that did not read. Anything else is a library's or a developer's. */
-function mapPkError(err: unknown): string {
+/** What an import form says when the import of a key or a phrase that reads fails. The messages that are
+ *  true of what happened and written for a person keep their words, each by name: a key this chain cannot
+ *  use, a NEB wallet that is here already, a write that lost to another, stored data that did not read.
+ *  Anything else is a library's or a developer's. */
+function mapImportError(err: unknown, what: 'key' | 'wallet'): string {
   const msg = err instanceof Error ? err.message : '';
-  if (isStoreWriteFailed(err) || /uncompressed private key|^The stored wallet data /.test(msg)) return msg;
-  return 'The key was not imported and nothing was changed. Try again.';
+  const forAPerson = /uncompressed private key|^You already have a NEB wallet |^The stored wallet data /;
+  if (isStoreWriteFailed(err) || forAPerson.test(msg)) return msg;
+  return `The ${what} was not imported and nothing was changed. Try again.`;
 }
 
 /** The chains a user can actually PICK, as network params, read from the picker's
@@ -990,13 +992,15 @@ function ImportForm({ onBack }: { onBack(): void }) {
   const [confirm, setConfirm] = useState('');
   const [noPassword, setNoPassword] = useState(false);
   const [ack, setAck] = useState(false);
-  // Two error slots, routed to the field each is ABOUT: phrase-shape/import
-  // errors under the Recovery phrase textarea, password errors on the password
-  // pair. One shared slot used to paint "Recovery phrase must be 12 or 24
+  // Error slots, routed to what each is ABOUT: errors in the phrase itself
+  // under the Recovery phrase textarea, password errors on the password pair,
+  // and a failed import above the buttons, where it blames neither. One shared
+  // slot used to paint "Recovery phrase must be 12 or 24
   // words." under Confirm password and redden the wrong field.
   const [passphrase, setPassphrase] = useState('');
   const [phraseError, setPhraseError] = useState('');
   const [localError, setLocalError] = useState('');
+  const [importError, setImportError] = useState('');
   const [loading, setLoading] = useState(false);
   useSecureWindow(); // a phrase is typed here
 
@@ -1004,6 +1008,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
     e.preventDefault();
     setLocalError('');
     setPhraseError('');
+    setImportError('');
     const trimmed = phrase.trim().replace(/\s+/g, ' ');
     const wordCount = trimmed.split(' ').length;
     // BIP39 defines FIVE lengths (128 to 256 bits of entropy). The core accepts
@@ -1011,6 +1016,10 @@ function ImportForm({ onBack }: { onBack(): void }) {
     // 21-word phrase could not be imported at all.
     if (!BIP39_WORD_COUNTS.includes(wordCount)) {
       setPhraseError('Recovery phrase must be 12, 15, 18, 21 or 24 words.');
+      return;
+    }
+    if (!validateMnemonic(trimmed)) {
+      setPhraseError('Invalid recovery phrase');
       return;
     }
     if (!noPassword) {
@@ -1030,8 +1039,8 @@ function ImportForm({ onBack }: { onBack(): void }) {
     try {
       await importWallet(trimmed, noPassword ? '' : password, name, network, passphrase);
     } catch (err) {
-      setPhraseError(err instanceof Error ? err.message : 'Import failed');
-      // The action keeps the message too, and the New wallet form draws whatever stands there.
+      setImportError(mapImportError(err, 'wallet'));
+      // The action keeps the raw message too, and the New wallet form draws whatever stands there.
       useLiveStore.setState({ error: null });
     }
     setLoading(false);
@@ -1134,6 +1143,12 @@ function ImportForm({ onBack }: { onBack(): void }) {
         </span>
       )}
 
+      {importError && (
+        <span role="alert" style={{ fontSize: 11.5, color: 'var(--danger)', display: 'block', marginTop: 2 }}>
+          {importError}
+        </span>
+      )}
+
       <div style={{ display: 'flex', gap: 9, marginTop: 20 }}>
         <Button type="button" variant="secondary" onClick={onBack}>Back</Button>
         <Button type="submit" block loading={loading} data-testid="live-import-submit">
@@ -1219,7 +1234,7 @@ function PkImportForm({ onBack }: { onBack(): void }) {
           ? msg === 'already-added'
             ? 'This NEB key is already in the wallet.'
             : 'That is not a valid NEB secret key. Paste the 64 hexadecimal characters.'
-          : mapPkError(err),
+          : mapImportError(err, 'key'),
       );
       // The action keeps the raw message too, and the New wallet form draws whatever stands there.
       useLiveStore.setState({ error: null });
