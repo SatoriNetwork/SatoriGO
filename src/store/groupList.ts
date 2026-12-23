@@ -2,9 +2,9 @@
 // are not here.
 //
 // A shared wallet is found in three places: what this phone keeps, what Magic kept (services/magicRecords.ts), and
-// the relays (services/nostr/groupRelay.ts), asked once an open with every key of this wallet. Whatever names one, it counts only as the engine
-// reads it with this wallet's keys (chain/multisig.ts readGroupRecord): its address and script are the engine's
-// answer, never the record's own words.
+// the relays (services/nostr/groupRelay.ts), asked once an open with every key of this wallet. Whatever names one,
+// it counts only as the engine reads it with this wallet's keys (chain/multisig.ts readGroupRecord): its address
+// and script are the engine's answer, never the record's own words.
 //
 // Anyone can make one with a key of mine in it. So one the relays alone name is listed apart, as one somebody
 // added me to, and gives no address to receive at until the person keeps it. All the relays name are read and held

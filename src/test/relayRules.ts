@@ -11,10 +11,8 @@ const addressOf = (note: Note) => `${note.kind}:${note.pubkey}:${note.tags.find(
 
 function matches(filter: Filter, note: Note): boolean {
   return Object.entries(filter).every(([key, value]) => {
-    if (key === 'since') return note.created_at >= (value as number);
     if (key === 'until') return note.created_at <= (value as number);
     const want = value as unknown[];
-    if (key === 'ids') return want.includes(note.id);
     if (key === 'authors') return want.includes(note.pubkey);
     if (key === 'kinds') return want.includes(note.kind);
     return key[0] !== '#' || note.tags.some((tag) => tag[0] === key[1] && want.includes(tag[1]));

@@ -6,10 +6,8 @@ import { readNote, type Note } from './note';
 
 /** NIP-01: a note fits when every field given holds of it; of a list, one of them. */
 export interface Filter {
-  ids?: readonly string[];
   authors?: readonly string[];
   kinds?: readonly number[];
-  since?: number;
   until?: number;
   limit?: number;
   /** `#p`, `#d`: the note has a tag of that name with one of these. */
@@ -93,11 +91,10 @@ function partsOf(data: unknown): unknown[] {
 }
 
 function fits(filter: Filter, note: Note): boolean {
-  const { ids, authors, kinds, since = 0, until = Infinity } = filter;
-  if (ids && !ids.includes(note.id)) return false;
+  const { authors, kinds, until = Infinity } = filter;
   if (authors && !authors.includes(note.pubkey)) return false;
   if (kinds && !kinds.includes(note.kind)) return false;
-  if (note.created_at < since || note.created_at > until) return false;
+  if (note.created_at > until) return false;
   return Object.entries(filter).every(
     ([key, want]) =>
       !key.startsWith('#') || !want || note.tags.some(([name, value]) => name === key.slice(1) && (want as string[]).includes(value)),

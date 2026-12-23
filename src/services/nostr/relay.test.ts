@@ -234,12 +234,10 @@ describe('4. what comes out of an answer', () => {
 
   const asked = letter('asked');
   it.each<[string, Filter, Note]>([
-    ['another id', { ids: [asked.id] }, letter('other')],
     ['another writer', { authors: [nameOf(ALICE)] }, letter('other', { from: CAROL })],
     ['another kind', { kinds: [KIND.SHARED_PAYMENT] }, letter('other', { kind: KIND.SHARED_NO })],
     ['to another', { '#p': [nameOf(BOB)] }, letter('other', { to: CAROL })],
     ['another record', { '#d': [asked.tags[0][1]] }, letter('other')],
-    ['a second too old', { since: asked.created_at }, letter('other', { at: asked.created_at - 1 })],
     ['a second too new', { until: asked.created_at }, letter('other', { at: asked.created_at + 1 })],
   ])('never holds what was not asked: %s', async (_, filter, other) => {
     relay.put(asked);
@@ -250,7 +248,7 @@ describe('4. what comes out of an answer', () => {
   it('asks nothing of a field a filter leaves undefined', async () => {
     const note = letter('one');
     relay.put(note);
-    const filter: Filter = { authors: [nameOf(ALICE)], '#p': undefined, ids: undefined };
+    const filter: Filter = { authors: [nameOf(ALICE)], '#p': undefined, kinds: undefined };
     expect(await ask(relay.url, [filter], LONG)).toEqual({ answered: true, notes: [note] });
   });
 
