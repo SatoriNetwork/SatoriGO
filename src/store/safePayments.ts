@@ -306,6 +306,8 @@ const NOT_SAFE = {
 const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
 const CHANGED = 'Something changed since this was drawn. Check it again.';
+const NOT_SIGNED =
+  'No owner of this shared wallet has signed this payment, so it was not added. It may have been changed on the way: ask for it again.';
 
 export const useSafePayments = create<SafePaymentsState>((set, get) => {
   /** The waiting payments: the service's and this phone's, each once, without those whose number is used. */
@@ -586,12 +588,17 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       if (!ref || !safe || !chain) return { ok: false, message: 'Wait for the shared wallet to be read first.' };
       const mine = turn;
       try {
-        const { evm } = await engine(ref);
+        const { evm, rpc } = await engine(ref);
         const read = evm.readSafeShare(text.trim(), { chainKey: ref.chainKey, safe: ref.address });
         if (!read.ok) return { ok: false, message: read.message };
         if (read.tx.nonce < safe.nonce) {
           return { ok: false, message: `Payment number ${read.tx.nonce} is already used, so this one can no longer happen.` };
         }
+        // Anyone can write a text, and one changed on the way carries signatures of something else. Kept, it would
+        // wait here to be signed until its number is used, and it cannot be put away.
+        const signed = await evm.safeSignatures(rpc, safe, read.tx, read.signatures).catch(() => null);
+        if (!signed) return { ok: false, message: UNREAD };
+        if (!signed.length) return { ok: false, message: NOT_SIGNED };
         await changeKept(evm, ref, (rows) => withSignatures(rows, read.tx, read.hash, read.signatures));
         await gather(evm, ref, safe, mine);
         await holdings(ref, safe, chain, mine);

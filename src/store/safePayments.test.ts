@@ -48,6 +48,7 @@ import { SAFE_NEW, safePayment, safeRejection, safeTxHash, signSafeTx, type Safe
 import { writeSafeShare } from '../services/chain/evm/safeShare';
 import { privateKeyToEvmKey } from '../services/chain/evm';
 import { decodeSignedTx } from '../services/chain/evm/tx';
+import { selector } from '../services/chain/evm/erc20';
 
 const CHAIN = 8453;
 const ETH = 10n ** 18n;
@@ -457,6 +458,44 @@ describe('taking a payment in as text', () => {
     expect(await state().take(other)).toMatchObject({ ok: false, message: expect.stringMatching(/another shared wallet/) });
     expect(await state().take(writeSafeShare('base', SAFE, pay(1n), []))).toMatchObject({ ok: false, message: expect.stringMatching(/already used/) });
     expect(await state().take('hello')).toMatchObject({ ok: false });
+    expect(state().payments).toEqual([]);
+  });
+
+  const NOT_SIGNED =
+    'No owner of this shared wallet has signed this payment, so it was not added. It may have been changed on the way: ask for it again.';
+  const fromO2 = signSafeTx(CHAIN, SAFE, pay(), K2);
+  it.each<[string, SafeTx, string[]]>([
+    ['whose amount was changed under a signature', pay(0n, (ETH * 95n) / 100n), [fromO2]],
+    ['whose payee was changed under a signature', safePayment(OTHER, ETH / 10n, 0n), [fromO2]],
+    ['with no signature', pay(), []],
+    ['signed only by a stranger', pay(), [signSafeTx(CHAIN, SAFE, pay(), STRANGER_KEY)]],
+  ])('keeps nothing of one %s', async (_, tx, signatures) => {
+    fake.down = 500;
+    await state().open(ref);
+    expect(await state().take(writeSafeShare('base', SAFE, tx, signatures))).toEqual({ ok: false, message: NOT_SIGNED });
+    expect(await kept()).toBeUndefined();
+    expect(state().payments).toEqual([]);
+  });
+
+  it('takes one an owner approved on the chain, though its text carries no signature', async () => {
+    fake.down = 500;
+    await state().open(ref);
+    fake.approved.push(O2);
+    expect(await state().take(writeSafeShare('base', SAFE, pay(), []))).toMatchObject({ ok: true });
+    expect(state().payments).toMatchObject([{ signed: [O2] }]);
+    expect(await kept()).toHaveLength(1);
+  });
+
+  it('keeps nothing, and says so, when the node does not say who approved it', async () => {
+    fake.down = 500;
+    await state().open(ref);
+    deafTo((body) => body.includes(selector('approvedHashes(address,bytes32)').slice(2)));
+    const text = writeSafeShare('base', SAFE, pay(), [fromO2]);
+    expect(await state().take(text)).toEqual({
+      ok: false,
+      message: 'The shared wallet could not be read from the network. Check your connection and try again.',
+    });
+    expect(await kept()).toBeUndefined();
     expect(state().payments).toEqual([]);
   });
 });
