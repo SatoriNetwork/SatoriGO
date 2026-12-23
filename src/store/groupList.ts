@@ -35,7 +35,8 @@ import {
   type ReadGroup,
 } from '../services/chain/multisig';
 import { readP2shCoins, sumCoins, type CoinSums, type P2shCoins } from '../services/chain/p2sh';
-import { groupsFor, publishGroup, type Mine } from '../services/nostr/groupRelay';
+import { groupsFor, publishGroup } from '../services/nostr/groupRelay';
+import type { Mine } from '../services/nostr/note';
 import { readMagicRecords } from '../services/magicRecords';
 import { liveService } from './liveStore';
 import { otherWallets, type MagicNotShown } from './oldVersion';

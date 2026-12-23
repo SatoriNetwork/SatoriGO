@@ -30,6 +30,15 @@ export interface Note {
 /** The most a note may take, as JSON in UTF-8: what our relays take. */
 export const MAX_NOTE_BYTES = 65_536;
 
+/** A key of the open wallet, handed in for the one call and kept nowhere. */
+export interface Mine {
+  publicKey: Uint8Array;
+  privateKey: Uint8Array;
+}
+
+/** DER at its longest, then the hash type: what a signature not yet made is counted as, to see that a note will take it. */
+export const LONGEST_SIGNATURE = '00'.repeat(73);
+
 const now = () => Math.floor(Date.now() / 1000);
 const sizeOf = (note: Note) => utf8ToBytes(JSON.stringify(note)).length;
 /** NIP-01: the hash of what the note says, and of who says it. */

@@ -12,10 +12,10 @@ import { fakeRelays, publish } from '../../test/fakeRelays';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET } from '../chain/chainParams';
 import { channelScript, signCommitment, timeoutOfDays, type ChannelCoin } from '../chain/channel';
 import { p2shAddress } from '../chain/p2sh';
-import { fits, paymentsFor, publishPayment, type ChannelPayment, type Mine } from './channelRelay';
+import { fits, paymentsFor, publishPayment, type ChannelPayment } from './channelRelay';
 import { NostrError } from './errors';
 import { KIND } from './kinds';
-import { openNote, sealNote } from './note';
+import { openNote, sealNote, type Mine } from './note';
 
 const COIN = 100_000_000n;
 const NET = EVRMORE_MAINNET;

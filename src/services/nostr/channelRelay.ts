@@ -16,14 +16,8 @@ import { readChannelScript, type Commitment } from '../chain/channel';
 import { p2shAddress, txFromHex } from '../chain/p2sh';
 import { NostrError } from './errors';
 import { KIND } from './kinds';
-import { nameOnRelays, noteOpener, sealNote, type Note } from './note';
+import { LONGEST_SIGNATURE, nameOnRelays, noteOpener, sealNote, type Mine, type Note } from './note';
 import { publish, readNotes } from './relays';
-
-/** The channel key of the open wallet, handed in for the one call and kept nowhere. */
-export interface Mine {
-  publicKey: Uint8Array;
-  privateKey: Uint8Array;
-}
 
 export interface ChannelPayment extends Commitment {
   /** The channel's redeem script, hex. */
@@ -42,8 +36,6 @@ export type SaidRead = ChannelSaid & {
 };
 
 const VERSION = 1;
-/** DER at its longest, then the hash type. */
-const LONGEST_SIGNATURE = '00'.repeat(73);
 const HEX = /^(?:[0-9a-f]{2})+$/;
 const isHex = (value: unknown): value is string => typeof value === 'string' && HEX.test(value);
 

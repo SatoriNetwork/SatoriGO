@@ -11,18 +11,10 @@ import { NostrError } from './errors';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetters, walletsFrom, type Opened } from './groupNotes';
 import { readGroup, readProposal, type ProposalToPublish } from './groupShapes';
 import { KIND } from './kinds';
-import { nameOnRelays, noteOpener, sealNote, type Draft, type Note } from './note';
+import { LONGEST_SIGNATURE, nameOnRelays, noteOpener, sealNote, type Draft, type Mine, type Note } from './note';
 import { publish, readAllNotes, readNotes } from './relays';
 
-/** A key of the open wallet. */
-export interface Mine {
-  publicKey: Uint8Array;
-  privateKey: Uint8Array;
-}
-
 const NOT_MEMBER = 'not a member of this shared wallet';
-/** DER at its longest, then the hash type. */
-const LONGEST_SIGNATURE = '00'.repeat(73);
 
 const written = (key: Mine) => bytesToHex(key.publicKey);
 /** Those of `mine` that are among `members`, in the order of `mine`. */
