@@ -7,15 +7,22 @@
 //   2. no to the connection, and no to the link: the site is told, nothing is bound, it can ask again;
 //   3. yes to both: the site has the Base account and shows its neuron; the link is all that is signed;
 //   4. a signature asked while locked waits likewise;
-//   5. both pages reloaded: nothing is asked.
+//   5. both pages reloaded: nothing is asked;
+//   6. the site's storage cleared, then Connect with the wallet locked, or on another account: the site
+//      says so and connects nothing.
+// And at 3, the site's alias and Nostr key are the two the wallet makes from the account's private key.
 // A fresh phrase each run, never funded; nothing is sent on any chain. The Satori Service and the
 // relays are cut off, so a run registers no neuron and publishes nothing.
 //
 //   node scripts/satori-page-smoke.mjs          SHOTS=<folder> also saves the two approval screens
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { generateMnemonic } from '@scure/bip39';
+import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
+import { HDKey } from '@scure/bip32';
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
+import { keccak_256 } from '@noble/hashes/sha3';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -27,6 +34,8 @@ const SERVICE = 'https://network.satorinet.io/**';
 const RDNS = 'io.satorinet.go';
 const PASSWORD = 'satori-page-pass-1';
 const DECLINED = 'Declined in the wallet app.';
+// The site's sentence (its src/keys/connect.js), from where it no longer depends on what it calls the wallet.
+const NO_KEYS = 'did not give the keys, so nothing was connected. Unlock it, with the same account open';
 const SHOTS = process.env.SHOTS;
 const SLOW = 180_000; // the site's engine is a large first download, and the box may be busy
 
@@ -48,6 +57,15 @@ const server = await createServer({
 });
 await server.listen();
 const WALLET = `http://127.0.0.1:${server.httpServer.address().port}/?native=36,24`;
+
+// The test's phrase, its first account's private key, and what the site should show for that key: the
+// address of the alias and the public Nostr key of the pair derivedKeysOf gives.
+const PHRASE = generateMnemonic(wordlist);
+const ACCOUNT_KEY = HDKey.fromMasterSeed(mnemonicToSeedSync(PHRASE)).derive("m/44'/60'/0'/0/0").privateKey;
+const addressOf = (key) => `0x${bytesToHex(keccak_256(secp256k1.getPublicKey(key, false).slice(1)).slice(-20))}`;
+const { derivedKeysOf } = await server.ssrLoadModule('/src/services/satoriPage/derivedKeys.ts');
+const pair = derivedKeysOf(ACCOUNT_KEY);
+const EXPECTED = { alias: addressOf(hexToBytes(pair.alias)), nostr: bytesToHex(schnorr.getPublicKey(pair.nostr)) };
 
 const browser = await chromium.launch({ channel: 'chromium' });
 const phone = { viewport: { width: 411, height: 869 } };
@@ -137,6 +155,45 @@ const shoot = async (name) => {
   await wallet.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
 };
 
+/**
+ * Connect on a cleared site while the wallet cannot give the keys: `before` makes it so, `after` undoes it.
+ * A site that goes on to ask for the link instead is given it, as a person would, so that the second check
+ * says what it is then left with.
+ */
+const lockedOrElsewhere = async (when, { before, after }) => {
+  await site.goto('about:blank');
+  const cdp = await siteContext.newCDPSession(site);
+  await cdp.send('Storage.clearDataForOrigin', { origin: SITE, storageTypes: 'file_systems,indexeddb,local_storage' }); // its database is in OPFS
+  await cdp.detach();
+  await site.goto(SITE, { timeout: SLOW });
+  await siteLoaded('setup');
+  await site.locator('[data-test=connect-wallet]').click();
+  await connectButton.waitFor({ timeout: 30_000 });
+  await before();
+
+  const from = asked.length;
+  const linkAsked = () => asked.slice(from).some((r) => r.method === 'personal_sign');
+  const sentence = site.locator('[data-test=connect-step] p.error', { hasText: NO_KEYS });
+  await connectButton.click();
+  for (let i = 0; i < 300 && !linkAsked() && !(await sentence.isVisible()); i++) await sleep(100);
+  check(await sentence.isVisible(), `${when}: the site says it was not given the keys`);
+  await after?.();
+  if (linkAsked()) {
+    // With another account open the approval asks for the password.
+    await approval.waitFor({ timeout: 30_000 });
+    const password = on(wallet, 'dapp-password');
+    if (await password.count()) await password.fill(PASSWORD);
+    await on(wallet, 'dapp-approve').click();
+    await siteLoaded('home').catch(() => {});
+  }
+  const left = await siteStatus();
+  check(
+    left.screen === 'setup' && !left.wallet && !left.keysFrom,
+    `${when}: nothing is connected, never random keys (screen: ${left.screen}, keysFrom: ${left.keysFrom})`,
+  );
+  if (await overlay.count()) await on(wallet, 'dapp-reject').click();
+};
+
 try {
   // A fresh wallet on Base.
   await wallet.goto(WALLET, { timeout: SLOW });
@@ -144,13 +201,14 @@ try {
   await wallet.getByRole('button', { name: /Import recovery phrase/i }).click();
   await on(wallet, 'toggle-live-import-chain').click();
   await on(wallet, 'live-import-chain-evm:base').click();
-  await on(wallet, 'live-import-input').fill(generateMnemonic(wordlist));
+  await on(wallet, 'live-import-input').fill(PHRASE);
   await on(wallet, 'live-password').fill(PASSWORD);
   if (await on(wallet, 'live-password-confirm').count()) await on(wallet, 'live-password-confirm').fill(PASSWORD);
   await on(wallet, 'live-import-submit').click();
   await on(wallet, 'live-home').waitFor({ timeout: SLOW });
   const address = (await on(wallet, 'live-address').getAttribute('title')).split(' ').pop(); // the line shows it cut
   check(/^0x[0-9a-fA-F]{40}$/.test(address), 'a fresh Base account in the wallet');
+  if (address.toLowerCase() !== addressOf(ACCOUNT_KEY)) throw new Error("the test's key is not this account's");
 
   // The site, new: Setup.
   await site.goto(SITE, { timeout: SLOW });
@@ -204,6 +262,9 @@ try {
   const made = await siteStatus();
   check(made.wallet === address && made.walletKind === 'connected', 'yes to the link: the site shows its neuron, on this account');
   check(made.connected?.found === true, 'and finds the wallet');
+  check(made.keysFrom === 'wallet', `the site's two keys are from the wallet (keysFrom: ${made.keysFrom})`);
+  check(made.alias?.toLowerCase() === EXPECTED.alias, "its alias is the one made from this account's key");
+  check(made.nostr?.pubkey === EXPECTED.nostr, 'and so is its Nostr key');
   check((await overlay.count()) === 0, 'and the approval is gone');
 
   // 4. A signature while locked.
@@ -239,6 +300,23 @@ try {
     'all the run: the link twice (no, yes) and the one asked here, no transaction',
   );
   check(errors.length === 0, `no error in the wallet's page${errors.length ? `: ${errors.join('; ')}` : ''}`);
+
+  // 6. The site's storage cleared, as after an uninstall: Setup again, the wallet still connected to it.
+  await lockedOrElsewhere('locked at Connect', { before: lock, after: unlock });
+  await lockedOrElsewhere('another account open at Connect', {
+    before: async () => {
+      await on(wallet, 'live-wallet-switcher').click();
+      await on(wallet, 'live-add-account').click();
+      await wallet.waitForFunction(
+        (first) => {
+          const title = document.querySelector('[data-testid="live-address"]')?.getAttribute('title');
+          return !!title && !title.endsWith(first);
+        },
+        address,
+        { timeout: SLOW },
+      );
+    },
+  });
 } catch (e) {
   failed += 1;
   console.log(`✗ stopped: ${e.message.split('\n')[0]}`);
