@@ -150,6 +150,11 @@ vi.mock('../services/chain/liveWallet', () => {
       hoisted.activeId = id;
       this.lock();
     }
+    /** The file holds every wallet's vault: with no password, one that opens with nothing. */
+    async exportBackup() {
+      hoisted.opened.push(...hoisted.wallets.filter((w) => w.passwordless).map((w) => `${w.id} into a file`));
+      return { text: '{}', fileName: 'backup.json' };
+    }
   }
   return { LiveWalletService, BroadcastGatedError, EVM_NETWORK: 'evm' };
 });
@@ -294,6 +299,64 @@ describe('Android: a wallet with no password, after "Not now"', () => {
     expect(hoisted.asked).toBe(1);
     expect(state().phase).toBe('locked');
     expect(hoisted.opened).toEqual(['own-pw']);
+  });
+});
+
+// The person at an open wallet knows that wallet's password at most, and has passed no phone lock.
+describe('Android: a wallet with no password while one with a password of its own is open', () => {
+  beforeEach(async () => {
+    wallets({ id: 'own-pw' }, { id: 'magic-1', passwordless: true });
+    await openApp();
+    expect(await state().unlock('wallet-pw')).toBe(true);
+    hoisted.asked = 0;
+    hoisted.opened = [];
+  });
+
+  it("does not open under an app password just chosen in Settings without the phone's lock", async () => {
+    hoisted.phone = ['cancelled', 'cancelled'];
+    const result = await state().setAppPassword('chosen at the open wallet');
+    await state().switchWallet('magic-1');
+    await state().unlock('');
+    expect(hoisted.opened).toEqual([]);
+    expect(state().phase).toBe('locked');
+    expect(hoisted.appPassword).toBeNull();
+    expect(result).toEqual({ ok: false, error: expect.stringContaining("asks your phone's lock first") });
+  });
+
+  it("is not saved to a backup file without the phone's lock", async () => {
+    hoisted.phone = ['cancelled'];
+    const result = await state().exportBackup('a file password');
+    expect(hoisted.opened).toEqual([]);
+    expect(result).toEqual({ ok: false, error: expect.stringContaining("asks your phone's lock first") });
+  });
+
+  it('takes the password and the file once the lock is passed, asked once', async () => {
+    hoisted.phone = ['passed'];
+    expect((await state().exportBackup('a file password')).ok).toBe(true);
+    expect((await state().setAppPassword('a new app password')).ok).toBe(true);
+    expect(hoisted.asked).toBe(1);
+  });
+
+  it('asks nothing for either where every wallet has a password', async () => {
+    wallets({ id: 'own-pw' });
+    await state().loadWallets();
+    expect((await state().exportBackup('a file password')).ok).toBe(true);
+    expect((await state().setAppPassword('a new app password')).ok).toBe(true);
+    expect(hoisted.asked).toBe(0);
+  });
+});
+
+// "No lock" is what the phone said then, not for as long as the app stays in memory.
+describe('Android: a phone given a lock after the app saw none', () => {
+  it('is asked at the next wallet with no password that is opened', async () => {
+    hoisted.phone = ['none'];
+    await state().declineAppPassword();
+    expect(state().phase).toBe('ready');
+    hoisted.opened = [];
+    hoisted.phone = ['cancelled'];
+    await state().switchWallet('made-here');
+    expect(hoisted.opened).toEqual([]);
+    expect(state().phase).toBe('locked');
   });
 });
 

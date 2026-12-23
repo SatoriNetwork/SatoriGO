@@ -40,7 +40,9 @@ async function ask(lock: NonNullable<typeof nativePhoneLock>): Promise<boolean> 
 /** May a wallet with no password open? Asks the phone's lock unless this session passed it already.
  *  False keeps the wallet shut; it can be asked again. Always true outside the Android app. */
 export function passPhoneLock(): Promise<boolean> {
-  if (!nativePhoneLock || session) return Promise.resolve(true);
+  // 'none' is asked again each time: the phone may have been given a lock since, and one with none
+  // answers with nothing shown.
+  if (!nativePhoneLock || session === 'passed') return Promise.resolve(true);
   asking ??= ask(nativePhoneLock).finally(() => {
     asking = null;
   });

@@ -3067,6 +3067,12 @@ async function passwordOfferStands(): Promise<boolean> {
   return (await svc.appPasswordRequired()) && !(await offerDeclined());
 }
 
+/** The Android app: what copies a wallet with no password into a file, or puts it under a password just
+ *  chosen, passes the phone's lock first, also while a wallet with a password of its own is the open one. */
+async function passPhoneLockForNoPasswordWallets(): Promise<boolean> {
+  return !useLiveStore.getState().wallets.some((w) => w.passwordless) || passPhoneLock();
+}
+
 /** Where the app lands with no app password: that screen while it stands; else the wallet, opened with
  *  nothing typed (on Android after the phone's lock); else its lock screen. */
 async function landWithNoAppPassword(): Promise<void> {
@@ -7590,6 +7596,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   async setAppPassword(password: string) {
     try {
       if (!password) return { ok: false, error: 'Enter an app password.' };
+      if (!(await passPhoneLockForNoPasswordWallets())) return { ok: false, error: phoneLockRefusal() ?? undefined };
       const ok = await svc.setAppPassword(password);
       if (!ok) {
         // Two reasons the service refuses, and they need different answers.
@@ -7714,6 +7721,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   async exportBackup(filePassword: string) {
     try {
+      if (!(await passPhoneLockForNoPasswordWallets())) return { ok: false as const, error: phoneLockRefusal() ?? '' };
       const { text, fileName } = await svc.exportBackup(filePassword);
       return { ok: true as const, text, fileName };
     } catch (err) {
