@@ -80,7 +80,7 @@ import { useUiStore } from '../../store/uiStore';
 import { useT } from '../../i18n/useT';
 import { PULL_TRIGGER, usePullToRefresh } from './usePullToRefresh';
 import { getAppVersion } from '../../services/constants';
-import { appName, isNativeShell } from '../../platform/shell';
+import { appName, inApp, isNativeShell } from '../../platform/shell';
 import { isLegacyAsset, getAssetNote, pricedTickerFor } from '../../services/assetNotes';
 import { allPendingSatoriRewards, satoriClaimRowTitle, satoriRowIsOfficial, SATORI_REWARDS_MAX_AGE_MS } from '../../store/satoriRewards';
 import type { LiveAssetBalance, LiveTransaction } from '../../services/chain/electrumProvider';
@@ -2707,7 +2707,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                     : moneroSlice.status === 'syncing'
                       ? moneroSlice.sync
                         ? <MoneroSyncProgress sync={moneroSlice.sync} />
-                        : 'Syncing with the Monero network. Keep this window open.'
+                        : `Syncing with the Monero network. ${inApp('Keep the app open.', 'Keep this window open.')}`
                       : moneroSlice.status === 'synced'
                         ? `Synced to block ${(moneroSlice.balance?.height ?? 0).toLocaleString()}.`
                         : moneroSlice.status === 'busy' || moneroSlice.status === 'error'

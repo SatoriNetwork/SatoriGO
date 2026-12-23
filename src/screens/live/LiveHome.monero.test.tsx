@@ -142,3 +142,19 @@ describe('Monero home once synced is unchanged', () => {
     expect(screen.getByTestId('live-xmr-sync')).toHaveTextContent('Synced to block 3,200,000.');
   });
 });
+
+describe('the line under the balance before the first progress report', () => {
+  it.each([
+    ['the phone app', true, 'Keep the app open.'],
+    ['the extension', false, 'Keep this window open.'],
+  ])('in %s', (_, phone, words) => {
+    if (phone) document.documentElement.dataset.native = 'true';
+    setMonero(
+      { status: 'syncing', balance: null, sync: null },
+      { loadingRefresh: true, assets: [], network: null, offline: false, lastSyncAt: null },
+    );
+    renderHome();
+    expect(screen.getByTestId('live-xmr-sync').textContent).toBe(`Syncing with the Monero network. ${words}`);
+    delete document.documentElement.dataset.native;
+  });
+});

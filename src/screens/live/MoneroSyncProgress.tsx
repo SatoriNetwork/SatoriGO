@@ -7,6 +7,7 @@
  */
 import { useState } from 'react';
 import type { MoneroSyncProgress as MoneroSyncProgressData } from '../../services/chain/monero/scanner';
+import { inApp } from '../../platform/shell';
 import {
   estimateSecondsLeft,
   estimateSyncRate,
@@ -69,7 +70,7 @@ export function MoneroSyncProgress({ sync, now = Date.now }: Props) {
       </div>
       <div data-testid="live-xmr-sync-line">{formatSyncProgressLine(sync)}</div>
       <div data-testid="live-xmr-sync-eta">
-        {eta ? `${eta[0].toUpperCase()}${eta.slice(1)}. ` : ''}Keep this window open.
+        {eta ? `${eta[0].toUpperCase()}${eta.slice(1)}. ` : ''}{inApp('Keep the app open.', 'Keep this window open.')}
       </div>
     </div>
   );

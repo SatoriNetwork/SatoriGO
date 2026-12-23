@@ -54,4 +54,15 @@ describe('MoneroSyncProgress', () => {
     expect(screen.getByTestId('live-xmr-sync-eta').textContent).toBe('Keep this window open.');
     expect(screen.getByTestId('live-xmr-sync-progress').getAttribute('data-percent')).toBe('0');
   });
+
+  it('in the phone app says to keep the app open, with a time left and without', () => {
+    document.documentElement.dataset.native = 'true';
+    let t = 0;
+    const { rerender } = render(<MoneroSyncProgress sync={at(100_000)} now={() => t} />);
+    expect(screen.getByTestId('live-xmr-sync-eta').textContent).toBe('Keep the app open.');
+    t = 10_000;
+    rerender(<MoneroSyncProgress sync={at(101_000)} now={() => t} />);
+    expect(screen.getByTestId('live-xmr-sync-eta').textContent).toBe('About 2 min left. Keep the app open.');
+    delete document.documentElement.dataset.native;
+  });
 });
