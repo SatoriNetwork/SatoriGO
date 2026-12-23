@@ -150,8 +150,10 @@ class SecureVaultPlugin : Plugin() {
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                 .setConfirmationRequired(false)
                 .build()
-            BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback)
-                .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+            BiometricAnswers.ask(host.supportFragmentManager.isStateSaved, { answer("failed") }) {
+                BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback)
+                    .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+            }
         }
     }
 
@@ -169,8 +171,6 @@ class SecureVaultPlugin : Plugin() {
         if (!hasLock()) return answer("none")
         val host = activity as? FragmentActivity ?: return answer("failed")
         host.runOnUiThread {
-            // BiometricPrompt drops a request made once the activity has saved its state, and calls nothing back.
-            if (host.supportFragmentManager.isStateSaved) return@runOnUiThread answer("failed")
             val callback = object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = answer("passed")
 
@@ -182,10 +182,8 @@ class SecureVaultPlugin : Plugin() {
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
                 .setConfirmationRequired(false)
                 .build()
-            try {
+            BiometricAnswers.ask(host.supportFragmentManager.isStateSaved, { answer("failed") }) {
                 BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback).authenticate(info)
-            } catch (e: Exception) {
-                answer("failed")
             }
         }
     }

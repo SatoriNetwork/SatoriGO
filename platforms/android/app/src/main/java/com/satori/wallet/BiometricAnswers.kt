@@ -44,4 +44,18 @@ object BiometricAnswers {
         outcome(errorCode) == "cancelled" -> "cancelled"
         else -> "failed"
     }
+
+    /**
+     * Shows a prompt, or calls [unshown] where none can be shown: BiometricPrompt drops a request made
+     * once the activity has saved its state and calls nothing back, and asking can throw. The page waits
+     * on every prompt to answer, so each is shown through here.
+     */
+    fun ask(stateSaved: Boolean, unshown: () -> Unit, show: () -> Unit) {
+        if (stateSaved) return unshown()
+        try {
+            show()
+        } catch (e: Exception) {
+            unshown()
+        }
+    }
 }

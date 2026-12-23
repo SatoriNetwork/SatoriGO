@@ -57,6 +57,16 @@ class BiometricAnswersTest {
     }
 
     @Test
+    fun aPromptThatCannotBeShownIsStillAnswered() {
+        val said = mutableListOf<String>()
+        val unshown = { said.add("unshown"); Unit }
+        BiometricAnswers.ask(stateSaved = true, unshown = unshown) { said.add("shown") }
+        BiometricAnswers.ask(stateSaved = false, unshown = unshown) { throw IllegalStateException("no prompt") }
+        BiometricAnswers.ask(stateSaved = false, unshown = unshown) { said.add("shown") }
+        assertEquals(listOf("unshown", "unshown", "shown"), said)
+    }
+
+    @Test
     fun closingThePhoneLockPromptIsCancelled() {
         for (code in listOf(BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED)) {
             assertEquals("cancelled", BiometricAnswers.phoneLock(hasLock = true, errorCode = code))
