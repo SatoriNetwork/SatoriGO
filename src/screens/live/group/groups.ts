@@ -80,15 +80,6 @@ export function holdsWords(balance: GroupBalance | null, loading: boolean): stri
   return [`${amount(balance.coin)} EVR`, ...assets.map(([name, sats]) => `${amount(sats)} ${name}`)].join(', ');
 }
 
-/** How many amounts on its address were left out of what it holds, or null when none were. */
-export function leftOutWords(balance: GroupBalance | null): string | null {
-  const count = balance?.leftOut.length ?? 0;
-  if (!count) return null;
-  return count === 1
-    ? '1 amount paid into it cannot be read by this app. It is not counted, and cannot be spent from here.'
-    : `${count} amounts paid into it cannot be read by this app. They are not counted, and cannot be spent from here.`;
-}
-
 /** The ends of an address: enough to tell one shared wallet from another, and not enough to pay into. */
 export const addressEnds = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 

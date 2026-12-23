@@ -12,7 +12,8 @@ import { useGroupList, type GroupRow, type MagicGroupUnread } from '../../../sto
 import type { ChainToolProps } from '../chainTools';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { Banner, Frame } from '../safe/parts';
-import { addressEnds, groupsChain, holdsWords, leftOutWords, mustSignWords, nameOf } from './groups';
+import { leftOutWords } from '../leftOut';
+import { addressEnds, groupsChain, holdsWords, mustSignWords, nameOf } from './groups';
 import { LiveGroup, type PaymentsOf } from './LiveGroup';
 import { LiveNewGroup } from './LiveNewGroup';
 
@@ -230,7 +231,7 @@ const shortKey = (key: string) => `${key.slice(0, 8)}…${key.slice(-6)}`;
 
 function OwnRow({ row, loading, onOpen }: { row: GroupRow; loading: boolean; onOpen(): void }) {
   const title = nameOf(row);
-  const leftOut = leftOutWords(row.balance);
+  const leftOut = leftOutWords(row.balance?.leftOut.length ?? 0);
   return (
     <div className="token-row" data-testid="live-groups-row" style={{ alignItems: 'flex-start', gap: 8 }}>
       <button type="button" onClick={onOpen} data-testid="live-groups-open" aria-label={`Open ${title}`} style={OPEN}>
