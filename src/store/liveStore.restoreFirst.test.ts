@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A server slow with histories: while `held`, what is asked of one waits here unanswered. */
 const slow = vi.hoisted(() => ({ held: false, waiting: [] as ((rows: unknown[]) => void)[] }));
+/** While on, the server holds one coin at every address asked about. */
+const funds = vi.hoisted(() => ({ coinAtEach: false }));
 vi.mock('../services/chain/electrumClient', async (original) => ({
   ...(await original<typeof import('../services/chain/electrumClient')>()),
   createElectrumClient: () => ({
@@ -19,6 +21,9 @@ vi.mock('../services/chain/electrumClient', async (original) => ({
     close: () => {},
     request: async (method: string) => {
       if (slow.held && method.endsWith('get_history')) return new Promise((answer) => slow.waiting.push(answer));
+      if (funds.coinAtEach && method.endsWith('listunspent')) {
+        return [{ tx_hash: 'ab'.repeat(32), tx_pos: 0, height: 1, value: 100_000_000 }];
+      }
       return method.endsWith('get_balance') ? { confirmed: 0, unconfirmed: 0 } : [];
     },
   }),
@@ -368,19 +373,28 @@ describe('adding to the wallets that are here', () => {
     await state().init();
     expect(await state().unlock('wallet-password-one')).toBe(true);
     expect(state().addresses).toHaveLength(1);
+    // The open's own reads are over: what is read from here on is the Add's.
+    await vi.waitFor(
+      () => {
+        expect(state().lastSyncAt).not.toBeNull();
+        expect(state().addressScan).toMatchObject({ scanning: false, owed: undefined });
+      },
+      { timeout: 30_000 },
+    );
+    const shown = () => state().assets.find((a) => a.name === 'EVR')?.amountBase;
+    expect(shown()).toBe(0n);
 
-    const { refresh } = state();
-    const read = vi.fn(async () => {});
-    useLiveStore.setState({ refresh: read });
+    funds.coinAtEach = true;
     try {
       expect((await state().readBackupFile(text, 'file-password-1')).ok).toBe(true);
       expect(await state().applyRestore('merge')).toEqual({ ok: true });
 
       expect(state().phase).toBe('ready');
       expect(state().addresses).toHaveLength(3);
-      expect(read).toHaveBeenCalled();
+      // One coin at each of the three.
+      await vi.waitFor(() => expect(shown()).toBe(300_000_000n), { timeout: 10_000 });
     } finally {
-      useLiveStore.setState({ refresh });
+      funds.coinAtEach = false;
     }
   }, 120_000);
 });
