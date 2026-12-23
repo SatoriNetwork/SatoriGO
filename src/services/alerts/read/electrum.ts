@@ -13,11 +13,12 @@ import { addressToElectrumScripthash, p2pkhScript, scriptToElectrumScripthash } 
 import { ELECTRUM_METHODS } from '../../chain/network';
 import { txid as txidOf } from '../../chain/txBuilder';
 import { parseTx, type ParsedTx, type TxOutput } from '../../chain/verifyUtxo';
-import { unknownTxids, type AccountState, type Gain, type PaymentsReading, type ReadTx } from '../rule';
+import { sameList, short, unknownTxids, type AccountState, type Gain, type PaymentsReading, type ReadTx } from '../rule';
 import type { WatchAccount } from '../watch';
 import type { Read, ReadContext } from './types';
 
 const TXID = /^[0-9a-f]{64}$/;
+const SUBSCRIBE = 'blockchain.scripthash.subscribe';
 const AT_ONCE = 6;
 /** Asked together: the gateway answers lone requests about one a second, and
  *  many sent together in one. */
@@ -84,11 +85,27 @@ export async function readElectrum(
     }
     read.push(under);
   };
+  // Only what is new is fetched: the server's status of an address changes
+  // whenever its list does, the unconfirmed part too. It is asked before the
+  // list, so a list that changes in between is read again by the next run. A
+  // server that gives none is asked for the list, as is one in any doubt.
+  const status: Record<string, string | null> = {};
+  const same: string[] = [];
+  const changed = async (under: string, hash: string, list: () => Promise<ElectrumHistoryItem[]>) => {
+    const now = await client.request<unknown>(SUBSCRIBE, [hash]).catch(() => undefined);
+    if (sameList(state, under, now)) {
+      same.push(under);
+      return null;
+    }
+    const history = await list();
+    if (now === null || (typeof now === 'string' && TXID.test(now))) status[under] = now;
+    return history;
+  };
   let refused = false;
   let unread = false;
   const histories = await together(account.addresses, ctx, async (address) => {
     try {
-      return await provider.getAddressHistory(address);
+      return await changed(address, addressToElectrumScripthash(address), () => provider.getAddressHistory(address));
     } catch (err) {
       // Not read: the other addresses still are. Only too much history is for
       // good; a busy server, or one that hung up on this list, may answer later.
@@ -99,9 +116,9 @@ export async function readElectrum(
   });
   histories.forEach((history, i) => history && add(account.addresses[i], history));
   const rewards = account.rewardScripthashes ?? [];
-  const rewarded = await together(rewards, ctx, (hash) => electrumGetHistory(client, hash));
-  rewarded.forEach((history, i) => add(rewards[i], history));
-  if (read.length === 0) throw new Error('the server gave no address');
+  const rewarded = await together(rewards, ctx, (hash) => changed(hash, hash, () => electrumGetHistory(client, hash)));
+  rewarded.forEach((history, i) => history && add(rewards[i], history));
+  if (read.length + same.length === 0) throw new Error('the server gave no address');
 
   const mine = new Set([...account.addresses.map((a) => addressToElectrumScripthash(a)), ...(account.rewardScripthashes ?? [])]);
   const hashOf = (scriptHex: string) => scriptToElectrumScripthash(hexToBytes(scriptHex));
@@ -115,6 +132,7 @@ export async function readElectrum(
     return { asset: name, base: kind === 'owner' ? 100_000_000n : amount, decimals: 8 };
   };
 
+  const before = new Set(state?.kind === 'payments' ? state.seen : []);
   const parsed = new Map<string, Promise<ParsedTx>>();
   const bytesOf = (id: string) => {
     let p = parsed.get(id);
@@ -161,18 +179,19 @@ export async function readElectrum(
       if (g) sums.set(g.asset, { ...g, base: (sums.get(g.asset)?.base ?? 0n) + sign * g.base });
     };
     for (const out of tx.outputs) count(paysMe(out), 1n);
-    // A coin of the account was made by a transaction in its own history. With
-    // an address refused that history has holes, and every input is looked at.
+    // A coin of the account was made by a transaction in its own history: one
+    // listed now, or one seen before, in a list not read again. With an address
+    // refused that history has holes, and every input is looked at.
     const inputs = spentBy(tx.strippedHex).filter((s) => !/^0+$/.test(s.txid));
     for (const spent of inputs) {
-      if (!(refused || txs.has(spent.txid))) continue;
+      if (!(refused || txs.has(spent.txid) || before.has(short(spent.txid)))) continue;
       const out = (await bytesOf(spent.txid)).outputs[spent.vout];
       if (out) count(paysMe(out), -1n);
     }
     return { gains: [...sums.values()].filter((g) => g.base > 0n), spends: inputs.map((s) => `${s.txid}:${s.vout}`) };
   };
 
-  const reading: PaymentsReading = { kind: 'payments', tip: tip as number, addresses: read, txs: [...txs.values()], unread };
+  const reading: PaymentsReading = { kind: 'payments', tip: tip as number, addresses: read, txs: [...txs.values()], unread, status, same };
   const wanted = unknownTxids(state, reading);
   const next = async () => {
     for (let id = wanted.shift(); id !== undefined; id = wanted.shift()) {

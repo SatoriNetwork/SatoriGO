@@ -1,6 +1,7 @@
 // A stand-in Electrum server for the tests: real serialized transactions, the
 // answers the reader asks for, and nothing from the network.
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { buildTransferAssetScript } from '../../chain/assetScript';
 import type { ElectrumClient } from '../../chain/electrumTypes';
 import { addressToElectrumScripthash, addressToScript } from '../../chain/keys';
@@ -35,7 +36,14 @@ export class Server {
   private out = 0;
   most = 0;
   waves = 0;
+  /** How long the server takes to work out an address's list, at the first
+   *  question about it on a connection: its status is made of the same list. */
   historyMs = 0;
+  /** Statuses asked, and the error given in place of one. */
+  statuses = 0;
+  noStatus?: string;
+  /** Told each question as it comes in: a test changes the chain between two. */
+  onAsk?: (method: string, params: unknown[]) => void;
   broken: Record<string, unknown> = {};
   chain: { tx: Tx; height: number }[] = [];
   all = new Map<string, Tx>();
@@ -51,20 +59,35 @@ export class Server {
       return prev !== undefined && addressToElectrumScripthash(prev.to) === hash;
     });
   }
+  private history(hash: string) {
+    if (this.refuses.has(hash)) throw new Error('Electrum error: history too large');
+    return this.chain.filter((e) => this.touches(e.tx, hash)).map((e) => ({ tx_hash: e.tx.id, height: e.height }));
+  }
   client(): ElectrumClient {
+    const worked = new Set<string>();
+    const work = (hash: string) => new Promise((r) => setTimeout(r, worked.has(hash) ? 0 : (worked.add(hash), this.historyMs)));
     const request = async (method: string, params: unknown[] = []) => {
+      this.onAsk?.(method, params);
       if (method in this.broken) return this.broken[method];
+      if (method === 'blockchain.scripthash.subscribe') {
+        // The status as the protocol makes it: the hash of the list, null for none.
+        this.statuses++;
+        if (this.noStatus) throw new Error(this.noStatus);
+        const list = this.history(params[0] as string);
+        await work(params[0] as string);
+        return list.length ? bytesToHex(sha256(utf8ToBytes(list.map((h) => `${h.tx_hash}:${h.height}:`).join('')))) : null;
+      }
       if (method === 'blockchain.headers.subscribe') return { height: this.tip };
       if (method === 'blockchain.scripthash.get_history') {
         this.asked++;
         if (this.out++ === 0) this.waves++;
         this.most = Math.max(this.most, this.out);
-        await new Promise((r) => setTimeout(r, this.historyMs));
+        await work(params[0] as string);
         this.out--;
-        if (this.refuses.has(params[0] as string)) throw new Error('Electrum error: history too large');
+        const list = this.history(params[0] as string);
         const failure = this.fails.get(params[0] as string);
         if (failure) throw new Error(failure);
-        return this.chain.filter((e) => this.touches(e.tx, params[0] as string)).map((e) => ({ tx_hash: e.tx.id, height: e.height }));
+        return list;
       }
       if (method === 'blockchain.transaction.get') return this.all.get(params[0] as string)?.raw;
       throw new Error(`unexpected ${method}`);

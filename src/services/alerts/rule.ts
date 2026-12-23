@@ -33,6 +33,12 @@ export interface PaymentsReading {
   txs: ReadTx[];
   /** An address could not be read this time, and may be later. */
   unread?: boolean;
+  /** The status the server gave of each address in `addresses`, asked before
+   *  its list was: it changes whenever the list does. */
+  status?: Record<string, string | null>;
+  /** The addresses not read, their status being the one kept: nothing in their
+   *  lists has changed. */
+  same?: string[];
 }
 
 export interface Balance {
@@ -95,6 +101,9 @@ export type AccountState =
       seen: string[];
       /** The height of the last look, kept while `tip` is held back under it. */
       look?: number;
+      /** The status of each address whose list was read whole, with nothing
+       *  of that list left for later. Null: nothing was ever listed. */
+      status?: Record<string, string | null>;
     }
   | { kind: 'balances'; block: number; floor: number; seen: string[]; assets: Record<string, AssetState> };
 
@@ -107,15 +116,42 @@ const SEEN_CAP = 2000;
 const BEHIND = 10_000;
 
 /** Enough of a transaction id to tell it from every other one, to keep the state small. */
-const short = (txid: string) => txid.slice(0, 20);
+export const short = (txid: string) => txid.slice(0, 20);
 const spentKey = (outpoint: string) => `i${outpoint.slice(0, 20)}${outpoint.slice(64)}`;
+const isSpent = (key: string) => key.startsWith('i');
 /** Inputs remembered of one payment. */
 const SPENDS_KEPT = 20;
 const rowKey = (row: { id: string; asset: string }) => `${row.id.toLowerCase()}:${row.asset}`;
 
-function remember(before: readonly string[], now: readonly string[]): string[] {
+/** `sameLists`: a list was not read again, so a payment not listed now may
+ *  still be in that one. Only the inputs, which no list holds, are then cut. */
+function remember(before: readonly string[], now: readonly string[], sameLists = false): string[] {
   const listed = new Set(now);
-  return [...before.filter((k) => !listed.has(k)).slice(-SEEN_CAP), ...listed];
+  const rest = before.filter((k) => !listed.has(k));
+  if (!sameLists) return [...rest.slice(-SEEN_CAP), ...listed];
+  let spare = rest.filter(isSpent).length - SEEN_CAP;
+  return [...rest.filter((k) => !isSpent(k) || spare-- <= 0), ...listed];
+}
+
+/** Whether an address's list is the one already read: the status the server
+ *  gives of it now is the one kept. Without a status from either, it is not. */
+export function sameList(state: AccountState | undefined, address: string, status: unknown): boolean {
+  if (state?.kind !== 'payments') return false;
+  const known = state.status?.[address];
+  return known !== undefined && known === status;
+}
+
+/** The statuses to keep. A list not read again keeps its own. A list read takes
+ *  its new one unless a payment listed in it is still to be read (`held`):
+ *  beside that one, a status would have the next run pass over the address. */
+function statusesOf(state: AccountState | undefined, reading: PaymentsReading, held: ReadonlySet<string>) {
+  const status: Record<string, string | null> = {};
+  for (const a of reading.same ?? []) {
+    const known = state?.kind === 'payments' ? state.status?.[a] : undefined;
+    if (known !== undefined) status[a] = known;
+  }
+  for (const [a, now] of Object.entries(reading.status ?? {})) if (!held.has(a)) status[a] = now;
+  return Object.keys(status).length ? { status } : {};
 }
 
 function newness(state: Extract<AccountState, { kind: 'payments' }>, reading: PaymentsReading) {
@@ -151,7 +187,13 @@ export function needsHistory(state: AccountState | undefined, reading: BalancesR
 function advancePayments(state: AccountState | undefined, reading: PaymentsReading): { state: AccountState; news: News[] } {
   if (state?.kind !== 'payments') {
     return {
-      state: { kind: 'payments', tip: reading.tip, addresses: [...reading.addresses], seen: reading.txs.map((t) => short(t.id)) },
+      state: {
+        kind: 'payments',
+        tip: reading.tip,
+        addresses: [...reading.addresses],
+        seen: reading.txs.map((t) => short(t.id)),
+        ...statusesOf(state, reading, new Set()),
+      },
       news: [],
     };
   }
@@ -161,10 +203,13 @@ function advancePayments(state: AccountState | undefined, reading: PaymentsReadi
   const told = new Set(state.seen);
   // What was not read stays new until it is, as with a missing detail.
   let missed = reading.unread === true;
+  /** The addresses a payment still to be read is listed under. */
+  const held = new Set<string>();
   for (const tx of reading.txs) {
     if (isNew(tx)) {
       if (!tx.gains) {
         missed = true;
+        for (const a of tx.addresses) held.add(a);
         continue;
       }
       const spends = (tx.spends ?? []).slice(0, SPENDS_KEPT).map(spentKey);
@@ -182,7 +227,8 @@ function advancePayments(state: AccountState | undefined, reading: PaymentsReadi
       tip: missed ? state.tip : reading.tip,
       ...(missed ? { look: reading.tip } : {}),
       addresses: [...new Set([...state.addresses, ...reading.addresses])],
-      seen: remember(state.seen, done),
+      seen: remember(state.seen, done, (reading.same ?? []).length > 0),
+      ...statusesOf(state, reading, held),
     },
     news,
   };
