@@ -398,9 +398,12 @@ describe('the list', () => {
     await show();
     const said = screen.getAllByTestId('live-groups-magic-unread').map((b) => b.textContent ?? '');
     expect(said).toHaveLength(3);
-    expect(said.find((s) => s.includes(notMine.p2shAddress))).toContain("none of this wallet's keys belong to");
-    expect(said.find((s) => s.includes(wrong.p2shAddress))).toContain('not safe to pay into');
-    expect(said.find((s) => s.includes(noCount.p2shAddress))).toContain('could not be read');
+    // Each is named by the ends of its address: enough to know it by, never an address to pay into.
+    const ends = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+    expect(said.find((s) => s.includes(ends(notMine.p2shAddress)))).toContain("none of this wallet's keys belong to");
+    expect(said.find((s) => s.includes(ends(wrong.p2shAddress)))).toContain('not safe to pay into');
+    expect(said.find((s) => s.includes(ends(noCount.p2shAddress)))).toContain('could not be read');
+    for (const record of [notMine, wrong, noCount]) expect(words()).not.toContain(record.p2shAddress);
     // Said, and not an empty list with no word of it.
     expect(t('live-groups-empty')).toBeTruthy();
   });

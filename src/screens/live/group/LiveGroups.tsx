@@ -25,20 +25,22 @@ type View = { name: 'list' } | { name: 'new' } | { name: 'one'; address: string 
 
 const UNTOUCHED = 'What a shared wallet holds is untouched by this.';
 
-/** One thing of Magic's that is not on the list, said. */
+/** One thing of Magic's that is not on the list, said. It is named by the ends of its address, enough to know it
+ *  by and not enough to pay into: no address is shown whole but the one to receive at. */
 function magicWords(u: MagicGroupUnread): string {
-  if (u.name === null) {
+  const name = u.name && `${u.name.slice(0, 6)}…${u.name.slice(-4)}`;
+  if (name === null) {
     return u.why === 'locked'
       ? `The Magic app kept shared wallets on this phone, and the phone could not open that copy. They are not shown here. ${UNTOUCHED}`
       : `The Magic app kept shared wallets on this phone, and that list could not be read. They are not shown here. ${UNTOUCHED}`;
   }
   if (u.why === 'not-mine') {
-    return `The Magic app kept a shared wallet (${u.name}) that none of this wallet's keys belong to. It is not shown here. If it is another wallet's, switch to that wallet to see it.`;
+    return `The Magic app kept a shared wallet (${name}) that none of this wallet's keys belong to. It is not shown here. If it is another wallet's, switch to that wallet to see it.`;
   }
   if (u.why === 'wrong') {
-    return `The Magic app kept a shared wallet whose keys do not give its address (${u.name}). It is not shown here, and it is not safe to pay into.`;
+    return `The Magic app kept a shared wallet whose keys do not give its address (${name}). It is not shown here, and it is not safe to pay into.`;
   }
-  return `One shared wallet the Magic app kept (${u.name}) could not be read, and is not shown here. ${UNTOUCHED}`;
+  return `One shared wallet the Magic app kept (${name}) could not be read, and is not shown here. ${UNTOUCHED}`;
 }
 
 export function LiveGroups({ onBack, payments }: Props) {
