@@ -18,7 +18,7 @@ import type { EvmRpcBatchResult } from '../services/chain/evm/rpc';
 import { evmProviderFor } from './evmBalances';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
 import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmChains';
-import { broadcastEvmPlan, EvmUnansweredSendError, settleUnansweredEvmSend } from './evmSend';
+import { broadcastEvmPlan, EvmSendError, EvmUnansweredSendError, settleUnansweredEvmSend } from './evmSend';
 import {
   activeFamily,
   followEvmBroadcast,
@@ -139,6 +139,9 @@ interface SafeView {
 }
 
 interface SafePaymentsState extends SafeView {
+  /** The sendings send() is at work on: the payment's hash, by chain, shared wallet and number. open() and close()
+   *  leave it: it is of the phone, not of a screen. */
+  underWay: Readonly<Record<string, string>>;
   open(ref: SafeRef): Promise<void>;
   /** A payment out of the Safe, numbered after those waiting. Null before the Safe is read, and for an address that
    *  is not one: mixed capitals that do not add up are a typo, never to be written over. */
@@ -206,6 +209,25 @@ export function nextSafeNonce(safe: SafeState, payments: readonly SafePayment[])
   let nonce = safe.nonce;
   while (payments.some((p) => p.tx.nonce === nonce && p.signed.length)) nonce += 1n;
   return nonce;
+}
+
+const numberKey = (ref: SafeRef, nonce: bigint) => `${ref.chainKey}:${ref.address.toLowerCase()}:${nonce}`;
+
+/** Why no sending of the payment `hash`, number `nonce`, may start: this phone has one with that number under way,
+ *  kept or followed, this payment's or another's. Null when it has none. */
+export function safeNumberTaken(
+  { ref, underWay, payments, sent }: Pick<SafePaymentsState, 'ref' | 'underWay' | 'payments' | 'sent'>,
+  hash: string,
+  nonce: bigint,
+): string | null {
+  const going =
+    (ref && underWay[numberKey(ref, nonce)]) ??
+    payments.find((p) => p.tx.nonce === nonce && p.sentTxid)?.hash ??
+    sent.find((s) => s.tx.nonce === nonce && s.kind === 'pending')?.hash;
+  if (!going) return null;
+  return going === hash
+    ? 'This payment is already being sent.'
+    : `Another payment with number ${nonce} is on its way. Wait until the network says how it ended.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -294,7 +316,8 @@ let loaded: Evm | null = null;
 let turn = 0;
 /** The service's list as last read, so what is taken in or signed can be shown without asking it again. */
 let listed: SafeWaiting[] = [];
-const following = new Set<string>();
+/** The one following of each transaction: one put off the list, or replaced, goes no further. */
+const following = new Map<string, symbol>();
 
 async function engine(ref: SafeRef) {
   const evm = await loadEvmModules();
@@ -407,11 +430,13 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         return null;
       }
       set({ safe: read, problem: null });
-      const before = await readKept(evm, ref);
       await gather(evm, ref, read, mine);
       await holdings(ref, read, get().chain!, mine);
-      // What was sent from here is followed, across a restart too, until the chain has said how it went.
-      for (const p of before) if (p.sending) follow(evm, ref, p, p.sending, mine);
+      // What was sent from here is followed, across a restart too, until the chain has said how it went. Read only
+      // now: a sending the node refused during the waits above is no longer kept.
+      const kept = await readKept(evm, ref);
+      if (turn !== mine) return null;
+      for (const p of kept) if (p.sending) follow(evm, ref, p, p.sending, mine);
       // The Safe is past the number of one told as unpaid, or left with no end since: one look, as for one sent long
       // ago, which asks for its receipt and then the number.
       for (const s of get().sent) {
@@ -432,7 +457,9 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const { txid, from, at } = sending;
     let { unsure } = sending;
     if (following.has(txid)) return;
-    following.add(txid);
+    const own = Symbol();
+    following.set(txid, own);
+    const stopped = () => turn !== mine || following.get(txid) !== own;
     /** The node would not take it again and has no trace of it. */
     let refused = false;
     const overdue = () => Date.now() - at >= FOLLOW_FOR_MS;
@@ -445,7 +472,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const keep = (next: Sending | undefined) =>
       changeKept(evm, ref, (rows) => rows.map((p) => (p.sending?.txid === txid ? { ...p, sending: next } : p)));
     const look = async () => {
-      if (turn !== mine) return;
+      if (stopped()) return;
       let kind: SafeSentKind = 'pending';
       try {
         const { rpc, provider } = await engine(ref);
@@ -468,7 +495,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       } catch {
         // An unreachable node is no reason to stop looking.
       }
-      if (turn !== mine) return;
+      if (stopped()) return;
       // The Safe as last read is past this number: an older answer does not say that nothing was paid.
       if (SAYS_UNPAID.includes(kind) && (get().safe?.nonce ?? 0n) > tx.nonce) kind = 'pending';
       const late = kind === 'pending' && overdue();
@@ -482,11 +509,25 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       // The sending is over, however it went: it may be sent again only if its number is still free.
       await keep(undefined);
       // Sent again, the same transaction has the same hash.
-      following.delete(txid);
+      if (following.get(txid) === own) following.delete(txid);
       await fromChain(ref, mine);
     };
     tell('pending', overdue());
     void look();
+  }
+
+  /** The node plainly refused what was kept when it was signed: nothing left. A row with no signature was only there
+   *  for it. */
+  async function takeBack(evm: Evm, ref: SafeRef, txid: string) {
+    await changeKept(evm, ref, (rows) =>
+      rows.flatMap((p) => (p.sending?.txid !== txid ? [p] : p.signatures.length ? [{ ...p, sending: undefined }] : [])),
+    ).catch(() => undefined);
+    // A screen opened again meanwhile has it, and may be following it: not any more.
+    following.delete(txid);
+    set((s) => ({
+      sent: s.sent.filter((x) => x.txid !== txid || x.kind !== 'pending'),
+      payments: s.payments.map((p) => (p.sentTxid === txid ? { ...p, sentTxid: undefined } : p)),
+    }));
   }
 
   async function load(ref: SafeRef, mine: number) {
@@ -564,6 +605,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
 
   return {
     ...EMPTY,
+    underWay: {},
 
     payment(token, to, amount) {
       const { safe, payments } = get();
@@ -683,6 +725,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       const account = safeSigner();
       if (!ref || !chain || !payment) return { ok: false, message: CHANGED };
       if (!account) return { ok: false, message: NO_ACCOUNT };
+      const taken = safeNumberTaken(get(), hash, payment.tx.nonce);
+      if (taken) return { ok: false, message: taken };
       try {
         const { evm, rpc, provider } = await engine(ref);
         const ready = await evm.prepareSafeExec(rpc, ref.address, payment.tx, payment.candidates, account);
@@ -709,6 +753,12 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       const { ref, chain, payments } = get();
       const payment = payments.find((p) => p.hash === quote.hash);
       if (!ref || !chain || !payment) return { ok: false, message: CHANGED, changed: true };
+      const taken = safeNumberTaken(get(), quote.hash, quote.tx.nonce);
+      if (taken) return { ok: false, message: taken };
+      // Until it is signed nothing on the phone says it is being sent: its number is held here, taken with nothing
+      // awaited since it was looked at, and given back however this ends.
+      const number = numberKey(ref, quote.tx.nonce);
+      set((s) => ({ underWay: { ...s.underWay, [number]: quote.hash } }));
       const mine = turn;
       try {
         const drawn = await asDrawn(ref, quote, mine);
@@ -720,33 +770,59 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         if (evm.toHexData(ready.data) !== evm.toHexData(quote.plan.data)) return { ok: false, message: CHANGED, changed: true };
         const refused = await evm.trySafeExec(rpc, quote.account, ready, quote.plan.unsigned.gasLimit);
         if (refused) return { ok: false, message: refusalWords(refused) };
-        const left = await broadcastEvmPlan({
-          provider,
-          plan: quote.plan,
-          nonces: liveEvmNonces(evm),
-          sign: (request) => liveService().signEvmTransaction(request),
-          // The person pressed Send on a priced and tried payment: that is the arming act.
-          allowBroadcast: true,
-        }).then(
-          ({ txid }) => ({ txid, unsure: false }),
-          (err: unknown) => {
-            // It left and nothing came back: followed as sent, and never offered again until the chain says.
-            if (!(err instanceof EvmUnansweredSendError)) throw err;
-            return { txid: err.txid, unsure: true };
-          },
-        );
-        const sending: Sending = { ...left, from: quote.account, at: Date.now() };
+        const keepSending = (sending: Sending) =>
+          changeKept(evm, ref, (rows) =>
+            withSignatures(rows, quote.tx, quote.hash, []).map((p) => (p.hash === quote.hash ? { ...p, sending } : p)),
+          ).catch(() => undefined);
+        /** What is kept from the signature on: the node has not answered yet. */
+        let signed: Sending | undefined;
+        let sending: Sending;
+        try {
+          const { txid } = await broadcastEvmPlan({
+            provider,
+            plan: quote.plan,
+            nonces: liveEvmNonces(evm),
+            sign: (request) => {
+              const tx = liveService().signEvmTransaction(request);
+              signed = { txid: tx.hash, unsure: true, from: quote.account, at: Date.now() };
+              // Written before the node is given the bytes: closed or opened again from here on, the app finds it.
+              void keepSending(signed);
+              return tx;
+            },
+            // The person pressed Send on a priced and tried payment: that is the arming act.
+            allowBroadcast: true,
+          });
+          sending = { txid, unsure: false, from: quote.account, at: signed?.at ?? Date.now() };
+        } catch (err) {
+          if (err instanceof EvmSendError && err.code === 'broadcast-failed') {
+            if (signed) await takeBack(evm, ref, signed.txid);
+            throw err;
+          }
+          // Signed and not plainly refused, or an earlier press's that is still unanswered: it may have left. It is
+          // followed as sent, and never offered again until the chain says.
+          const earlier =
+            err instanceof EvmUnansweredSendError ? { txid: err.txid, unsure: true, from: quote.account, at: Date.now() } : undefined;
+          const left = signed ?? earlier;
+          if (!left) throw err;
+          sending = left;
+        }
         // It has left. Nothing from here on may turn that into a failure.
         set((s) => ({ payments: s.payments.map((p) => (p.hash === quote.hash ? { ...p, sentTxid: sending.txid } : p)) }));
         // Kept before it is followed, so that the end of the following is what is kept last.
-        await changeKept(evm, ref, (rows) =>
-          withSignatures(rows, quote.tx, quote.hash, []).map((p) => (p.hash === quote.hash ? { ...p, sending } : p)),
-        ).catch(() => undefined);
-        if (turn === mine) follow(evm, ref, quote, sending, mine);
+        await keepSending(sending);
+        // Whatever screen is on this shared wallet by now follows it, from what is known now: one opened again while
+        // it left began before the node had answered. One not yet read follows it when it is.
+        const open = get().ref;
+        if (open && keptKey(open) === keptKey(ref) && get().chain) {
+          following.delete(sending.txid);
+          follow(evm, ref, quote, sending, turn);
+        }
         followEvmBroadcast(ref.chainKey, sending.txid);
         return { ok: true, hash: quote.hash, note: null };
       } catch (err) {
         return failed(err);
+      } finally {
+        set((s) => ({ underWay: Object.fromEntries(Object.entries(s.underWay).filter(([key]) => key !== number)) }));
       }
     },
 

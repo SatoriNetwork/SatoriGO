@@ -30,6 +30,10 @@ const ETH = 10n ** 18n;
 const ref = { chainKey: 'base', address: SAFE };
 const safe = () => useSafePayments.getState();
 const live = () => useLiveStore.getState();
+/** What this phone keeps of the shared wallet's payments. */
+const KEPT = `safePayments:base:${SAFE.toLowerCase()}`;
+const BEING_SENT = { ok: false, message: 'This payment is already being sent.' };
+const NUMBER_TAKEN = { ok: false, message: 'Another payment with number 0 is on its way. Wait until the network says how it ended.' };
 let fake: FakeSafe;
 
 beforeAll(() => {
@@ -46,6 +50,8 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fake.fetch);
   resetEvmProvidersForTests();
   resetUnansweredEvmSendsForTests();
+  // Held in memory, as is what a lost answer leaves: a send() a failed test never let go must not hold the next.
+  useSafePayments.setState({ underWay: {} });
   await live().resetLiveWallet();
   await live().init();
   await live().importPrivateKeyWallet(bytesToHex(K1), PW, 'Owner 1', 'evm:base');
@@ -77,6 +83,7 @@ async function quoted(signedBy = K2) {
 async function restart() {
   safe().close();
   resetUnansweredEvmSendsForTests();
+  useSafePayments.setState({ underWay: {} });
   fake.nodeDown = false;
   await safe().open(ref);
 }
@@ -138,6 +145,34 @@ describe('two payments with one number', () => {
     expect(safe().payments).toEqual([]);
     expect(safe().sent).toMatchObject([{ hash: a, kind: 'number-used' }]);
     expect(safe().sent).toHaveLength(1);
+  });
+
+  it('offers no sending of the second while the first is on its way: it cannot succeed and costs a fee', async () => {
+    const { a, b } = await twoOfOneNumber();
+    vi.useFakeTimers();
+    await safe().send(await quoteOf(a));
+    expect(safe().sent).toMatchObject([{ hash: a, kind: 'pending' }]);
+    expect(await safe().quoteSend(b)).toEqual(NUMBER_TAKEN);
+    // Nor once the app has been closed and opened again.
+    await restart();
+    expect(await safe().quoteSend(b)).toEqual(NUMBER_TAKEN);
+  });
+
+  it('sends nothing for the second that was priced before the first left', async () => {
+    const { a, b } = await twoOfOneNumber();
+    const [first, second] = [await quoteOf(a), await quoteOf(b)];
+    vi.useFakeTimers();
+    await safe().send(first);
+    expect(await safe().send(second)).toEqual(NUMBER_TAKEN);
+    expect(fake.broadcast).toHaveLength(1);
+  });
+
+  it('lets one of the two leave when both are sent at once', async () => {
+    const { a, b } = await twoOfOneNumber();
+    const [first, second] = [await quoteOf(a), await quoteOf(b)];
+    const both = await Promise.all([safe().send(first), safe().send(second)]);
+    expect(both).toMatchObject([{ ok: true }, NUMBER_TAKEN]);
+    expect(fake.broadcast).toHaveLength(1);
   });
 });
 
@@ -252,6 +287,53 @@ describe('what changes while send() or sign() waits on the node', () => {
     await safe().open(ref);
     await vi.waitFor(() => expect(safe().sent).toMatchObject([{ kind: 'done' }]));
   });
+
+  it('tells how it went on a screen opened again before the node had answered', async () => {
+    const quote = await quoted();
+    fake.receipt = 'success';
+    const node = hold('eth_sendRawTransaction');
+    const sending = safe().send(quote);
+    await node.held;
+    safe().close();
+    await safe().open(ref);
+    // Kept before the node had the bytes, so this screen has it already.
+    expect(safe().payments[0].sentTxid).toBeTruthy();
+    expect(safe().sent).toMatchObject([{ hash: quote.hash, kind: 'pending' }]);
+    expect(await safe().quoteSend(quote.hash)).toEqual(BEING_SENT);
+    vi.useFakeTimers();
+    node.release();
+    await sending;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(safe().sent).toMatchObject([{ kind: 'done' }]);
+  });
+
+  it('knows the node has answered on a screen opened again before it did', async () => {
+    const quote = await quoted();
+    const node = hold('eth_sendRawTransaction');
+    const sending = safe().send(quote);
+    await node.held;
+    safe().close();
+    await safe().open(ref);
+    expect(safe().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
+    node.release();
+    await sending;
+    expect(safe().sent).toMatchObject([{ kind: 'pending', unsure: false }]);
+    expect(await getStorage().get(KEPT)).toMatchObject([{ sending: { unsure: false } }]);
+  });
+
+  it('follows it on a screen opened again before it was even signed, and offers no second sending there', async () => {
+    const quote = await quoted();
+    fake.receipt = 'success';
+    const node = hold('eth_getTransactionCount');
+    const sending = safe().send(quote);
+    await node.held;
+    safe().close();
+    await safe().open(ref);
+    expect(await safe().quoteSend(quote.hash)).toEqual(BEING_SENT);
+    node.release();
+    expect(await sending).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(safe().sent).toMatchObject([{ hash: quote.hash, kind: 'done' }]));
+  });
 });
 
 describe('twice at once', () => {
@@ -264,6 +346,105 @@ describe('twice at once', () => {
     expect(safe().payments).toMatchObject([{ signed: [O1] }]);
     expect(safe().payments).toHaveLength(1);
     expect(fake.broadcast).toEqual([]);
+  });
+
+  it('lets one transaction leave for two send() of one quote', async () => {
+    const quote = await quoted();
+    const both = await Promise.all([safe().send(quote), safe().send(quote)]);
+    expect(both).toMatchObject([{ ok: true }, BEING_SENT]);
+    expect(fake.broadcast).toHaveLength(1);
+  });
+
+  it('lets one transaction leave when the person goes back while it is being sent, and sends it again', async () => {
+    const quote = await quoted();
+    const node = hold('eth_sendRawTransaction');
+    const first = safe().send(quote);
+    await node.held;
+    // Back on the payment's page: priced and pressed a second time.
+    expect(await safe().quoteSend(quote.hash)).toEqual(BEING_SENT);
+    const second = safe().send(quote);
+    node.release();
+    expect(await second).toEqual(BEING_SENT);
+    await first;
+    expect(fake.broadcast).toHaveLength(1);
+  });
+});
+
+describe('the number of a sending', () => {
+  it('is found taken after a restart when the app was closed between the signature and the node\'s answer', async () => {
+    const quote = await quoted();
+    const node = hold('eth_sendRawTransaction');
+    const sending = safe().send(quote);
+    await node.held;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // What is on the phone if the app dies here.
+    const disk = await getStorage().get(KEPT);
+    safe().close();
+    node.release();
+    await sending;
+    await getStorage().set(KEPT, disk);
+    await restart();
+    expect(safe().payments[0].sentTxid).toBeTruthy();
+    expect(safe().sent).toMatchObject([{ hash: quote.hash, kind: 'pending', unsure: true }]);
+    expect(await safe().quoteSend(quote.hash)).toEqual(BEING_SENT);
+  });
+
+  it('is free again when the node plainly refuses: nothing is kept and the payment can be sent again', async () => {
+    const quote = await quoted();
+    fake.refuse = 'insufficient funds for gas * price + value';
+    expect(await safe().send(quote)).toMatchObject({ ok: false });
+    expect(await getStorage().get(KEPT)).toBeFalsy();
+    expect(safe().sent).toEqual([]);
+    fake.refuse = null;
+    expect(await safe().send(await quoteOf(quote.hash))).toMatchObject({ ok: true });
+    expect(fake.broadcast).toHaveLength(1);
+  });
+
+  it.each([
+    ['its sending is followed already', null],
+    ['it has not been followed yet', 'eth_getBalance'],
+  ])('is free again on a screen opened again before the plain refusal, when %s', async (_when, slow) => {
+    const quote = await quoted();
+    let release = () => {};
+    let refuse = () => {};
+    const atNode = new Promise<void>((resolve) => (refuse = resolve));
+    const balances = new Promise<void>((resolve) => (release = resolve));
+    let waiting = 0;
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      const body = String(init?.body);
+      if (body.includes('"eth_sendRawTransaction"')) {
+        waiting++;
+        await atNode;
+      } else if (slow && body.startsWith('[') && body.includes(`"${slow}"`)) {
+        waiting++;
+        await balances;
+      }
+      return fake.fetch(input, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    const sending = safe().send(quote);
+    await vi.waitFor(() => expect(waiting).toBe(1));
+    safe().close();
+    const opened = safe().open(ref);
+    if (slow) await vi.waitFor(() => expect(waiting).toBe(2));
+    else await opened;
+    fake.refuse = 'nonce too low';
+    refuse();
+    expect(await sending).toMatchObject({ ok: false });
+    release();
+    await opened;
+    expect(safe().sent).toEqual([]);
+    expect(safe().payments[0].sentTxid).toBeUndefined();
+    expect(await safe().quoteSend(quote.hash)).toMatchObject({ ok: true });
+  });
+
+  it('is given back when send() ends in a failure before anything is signed', async () => {
+    const quote = await quoted();
+    fake.nodeDown = true;
+    expect(await safe().send(quote)).toMatchObject({ ok: false });
+    fake.nodeDown = false;
+    expect(await safe().send(quote)).toMatchObject({ ok: true });
+    expect(fake.broadcast).toHaveLength(1);
   });
 });
 

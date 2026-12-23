@@ -22,6 +22,7 @@ import {
   nextSafeNonce,
   sameAddress,
   safeSigner,
+  safeNumberTaken,
   useSafePayments,
   type SafeDraft,
   type SafeHolding,
@@ -481,6 +482,7 @@ function Payment({ payment, go, setNotice }: {
   const { safe, payments, holdings, sent } = useSafePayments();
   const { draft, rejection, quoteSend, putOnList } = useSafePayments.getState();
   useLiveStore((s) => s.address);
+  const taken = useSafePayments((s) => safeNumberTaken(s, payment.hash, payment.tx.nonce));
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -499,7 +501,7 @@ function Payment({ payment, go, setNotice }: {
   const held = (token: string | null) => holdings.find((h) => (h.token?.address.toLowerCase() ?? null) === token)?.amount ?? 0n;
   const short =
     (meaning.kind === 'coin' && held(null) < meaning.amount) || (meaning.kind === 'token' && held(meaning.token.toLowerCase()) < meaning.amount);
-  const canSend = signable && !sending && !!account && tx.nonce === safe.nonce && missing <= 0;
+  const canSend = signable && !sending && !taken && !!account && tx.nonce === safe.nonce && missing <= 0;
   const reject = rejection(tx.nonce);
   const rejectDraft = reject && draft(reject);
   const alreadyRejected =
@@ -562,6 +564,7 @@ function Payment({ payment, go, setNotice }: {
         <Banner tone="warning">{sameNumber} payments have the number {tx.nonce.toString()}. Only one of them can happen.</Banner>
       )}
       {tx.nonce > safe.nonce && <Banner tone="info">It can be sent after the payments before it (next is number {safe.nonce.toString()}).</Banner>}
+      {!sending && taken && <Banner tone="info">{taken}</Banner>}
       {short && <Banner tone="warning">The shared wallet holds less than this now.</Banner>}
       {payment.hashDiffers && (
         <Banner tone="warning">

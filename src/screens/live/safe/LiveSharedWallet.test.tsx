@@ -74,6 +74,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fake.fetch);
   resetEvmProvidersForTests();
   resetUnansweredEvmSendsForTests();
+  // A send() a failed test never let go must not hold the next one's number.
+  useSafePayments.setState({ underWay: {} });
   signer.signedTyped = 0;
   signer.signedTx = 0;
   verifyPassword.mockClear();
@@ -683,6 +685,51 @@ describe('sending', () => {
     await openPayment();
     gone('live-safe-sent');
     followed();
+  });
+
+  const NUMBER_TAKEN = 'Another payment with number 0 is on its way. Wait until the network says how it ended.';
+
+  it('offers no Send for a payment whose number a sending of another holds, and says so in its place', async () => {
+    const share = writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]);
+    const sending = { txid: `0x${'5e'.repeat(32)}`, unsure: false, from: O1, at: Date.now() };
+    await getStorage().set(`safePayments:base:${SAFE.toLowerCase()}`, [{ share, sending }]);
+    fake.wait(pay(0n, O3), [K2]);
+    await open();
+    fireEvent.click(screen.getAllByTestId('live-safe-waiting').find((row) => !row.textContent!.includes('not confirmed'))!);
+    expect(byId('live-safe-payment')).toHaveTextContent(O3);
+    expect(byId('live-safe-payment')).toHaveTextContent(NUMBER_TAKEN);
+    gone('live-safe-send');
+  });
+
+  it('says the same, and offers no Send, from the tap on, before anything is signed', async () => {
+    fake.wait(pay(), [K2]);
+    fake.wait(pay(0n, O3), [K2]);
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    let held = false;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (String(init?.body).includes('"eth_getTransactionCount"')) {
+        held = true;
+        await gate;
+      }
+      return fake.fetch(input, init);
+    });
+    resetEvmProvidersForTests();
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    confirm();
+    await waitFor(() => expect(held).toBe(true));
+    // Back twice while it is being sent, and on to the other payment of that number.
+    tap('live-safe-back');
+    tap('live-safe-back');
+    fireEvent.click(screen.getAllByTestId('live-safe-waiting')[1]);
+    expect(byId('live-safe-payment')).toHaveTextContent(O3);
+    expect(byId('live-safe-payment')).toHaveTextContent(NUMBER_TAKEN);
+    gone('live-safe-send');
+    expect(signer.signedTx).toBe(0);
+    go();
+    await waitFor(() => expect(useSafePayments.getState().sent).toMatchObject([{ kind: 'pending' }]));
   });
 
   const SAFE_AGAIN =
