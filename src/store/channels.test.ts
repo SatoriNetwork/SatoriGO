@@ -61,7 +61,10 @@ class TestStorage extends MemoryStorageAdapter {
   failOn: string | null = null;
   /** Writes that still go through before it fails. */
   letThrough = 0;
+  /** Nearly full: the longest value it still takes, in letters. */
+  room = Infinity;
   async set(key: string, value: unknown): Promise<void> {
+    if (JSON.stringify(value).length > this.room) throw new Error('disk full');
     if (this.failOn && key.startsWith(this.failOn) && this.letThrough-- <= 0) throw new Error('disk full');
     return super.set(key, value);
   }
@@ -166,6 +169,7 @@ beforeEach(async () => {
   fakeRelays.reset();
   storage.failOn = null;
   storage.letThrough = 0;
+  storage.room = Infinity;
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
   payer.allowBroadcast = false;
   receiver.allowBroadcast = false;
@@ -957,7 +961,8 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       expect((await fresh(receiver, address)).paid).toEqual(money(3n * COIN));
     });
 
-    it('nor does it when it was signed after the larger, and is sent again with no look between: it is told that more was paid', async () => {
+    /** The other phone has paid 3. This one signed 1 an hour after that, which no relay took, and has not looked since. */
+    async function signedAfterMore() {
       phoneClock(1_800_000_000);
       const address = await opened();
       const here = await phone();
@@ -969,11 +974,30 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       expect(await paid(address, COIN)).toMatchObject({ ok: true, published: false });
       fakeRelays.down = false;
       fakeRelays.calls = [];
+      return { address, more };
+    }
+
+    it('nor does it when it was signed after the larger, and is sent again with no look between: it is told that more was paid', async () => {
+      const { address, more } = await signedAfterMore();
       expect(await publishAgain(address)).toEqual({ ok: false, changed: true, message: expect.stringMatching(/^More was already paid on this channel than this phone knew/) });
       expect(given()).toEqual([]);
       expect(held()).toEqual(more);
       expect((await channelsOf(payer, false))[0]).toMatchObject({ paid: money(3n * COIN), unpublished: false });
       expect((await fresh(receiver, address)).paid).toEqual(money(3n * COIN));
+    });
+
+    it('nor when the phone has no room left to keep the larger one: nothing is told, and it is said that it was not sent', async () => {
+      const { address, more } = await signedAfterMore();
+      // What it keeps now can be written again, a new date with it, and not one payment more.
+      storage.room = JSON.stringify(await kept(payer)).length + 20;
+      expect(await publishAgain(address)).toEqual({ ok: false, message: expect.stringMatching(/kept on this phone, but it could not be sent/) });
+      expect(given()).toEqual([]);
+      expect(held()).toEqual(more);
+      // With room again, the same tap brings the larger.
+      storage.room = Infinity;
+      expect(await publishAgain(address)).toMatchObject({ ok: false, changed: true });
+      expect((await view(payer, address)).paid).toEqual(money(3n * COIN));
+      expect(held()).toEqual(more);
     });
 
     it('nor does a look at the list tell it', async () => {

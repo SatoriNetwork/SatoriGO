@@ -1103,11 +1103,16 @@ export async function publishAgain(address: string): Promise<{ ok: true } | Fail
   const { brought } = await fromRelays(me, []);
   // Which is the best is judged on the coins that are there now, or, unanswered, on those last seen.
   await refreshed(me, address).catch(() => null);
-  const more = await changeRows(me.rows, (rows) => {
-    const at = rowAt(me, rows, address);
-    return at?.known.role === 'payer' && takesMore(at, unspent(at.row), brought);
-  }).catch(() => false);
-  if (more) return no(PAID_MORE, true);
+  try {
+    const more = await changeRows(me.rows, (rows) => {
+      const at = rowAt(me, rows, address);
+      return at?.known.role === 'payer' && takesMore(at, unspent(at.row), brought);
+    });
+    if (more) return no(PAID_MORE, true);
+  } catch {
+    // A larger one the phone could not keep is not known to what is told next.
+    return no(NOT_GIVEN);
+  }
   const { published, note } = await tell(me, address);
   return published ? { ok: true } : no(note ?? RELAY_SILENT);
 }
