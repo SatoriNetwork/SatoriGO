@@ -97,9 +97,17 @@ const RECORDS: readonly RecordLine<unknown>[] = [
 
   // Shared wallets on Base (store/safeList.ts): one list a chain, and those
   // being made.
-  // Unproven, one is not added and has no name: shown only to an account
-  // among its owners, as found. One being made is added once found made.
-  line<SafeKept>({ keys: 'safeList', row: (r) => r.address.toLowerCase(), unproven: (r) => ({ ...r, added: undefined, name: undefined }) }),
+  // Unproven, one is not added, not hidden and has no name: shown only to an
+  // account among its owners, as found. One whose owners or threshold the list
+  // cannot draw is not taken. One being made is added once found made.
+  line<SafeKept>({
+    keys: 'safeList',
+    row: (r) => r.address.toLowerCase(),
+    unproven: (r) =>
+      Array.isArray(r.owners) && r.owners.every((o) => typeof o === 'string') && typeof r.threshold === 'number'
+        ? { ...r, added: undefined, hidden: undefined, name: undefined }
+        : null,
+  }),
   line<SafePending>({ keys: 'safeNew', row: (r) => r.txid, unproven: () => null }),
 
   // Their payments under way (store/safePayments.ts), one list a shared

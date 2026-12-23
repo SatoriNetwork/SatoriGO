@@ -358,6 +358,23 @@ describe('backup records: added from a file nothing shows to be their own', () =
     expect(after).not.toHaveProperty('safeNew');
   });
 
+  it('takes no row of a Safe list that cannot be shown', async () => {
+    const good = { address: SAFE, owners: ['0x01'], threshold: 1 };
+    const at = (n: number) => `0x${String(n).padStart(40, '0')}`;
+    const rows = [
+      { ...good, address: at(1), owners: 'none' },
+      { ...good, address: at(2), owners: ['0x01', 5] },
+      { ...good, address: at(3), threshold: { of: 2 } },
+      good,
+    ];
+    expect((await add(() => ({ 'safeList:base': rows })))['safeList:base']).toEqual([good]);
+  });
+
+  it('hides no Safe: one the file says is taken off the list is not taken off it here', async () => {
+    const off = { address: SAFE, hidden: true, owners: ['0x01'], threshold: 1 };
+    expect((await add(() => ({ 'safeList:base': [off] })))['safeList:base']).toEqual([{ address: SAFE, owners: ['0x01'], threshold: 1 }]);
+  });
+
   it('brings a shared wallet as one somebody added the person to', async () => {
     const records = () => ({
       [groups]: [{ ...(recordsFor()[groups][0] as object), kept: true, unpublished: true }],
