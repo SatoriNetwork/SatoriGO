@@ -6,10 +6,13 @@
 // the hash is worked out here, signatures come out unproved, and owners,
 // threshold and nonce are read from the chain, never from here.
 //
-// Every call is one request, and nothing is retried or followed: without a key
+// Every call is one request, and nothing is retried or followed. Without a key
 // Safe takes 5,000 requests in 30 days from one internet address, both services
-// together, and the phones on one carrier may share an address. Call these when
-// a person asks, never on a timer.
+// together (it sends the figure as X-RateLimit-Limit; its api-authentication
+// page calls it the quota without a key), and 2 a second. Refused ones count,
+// and phones on one carrier may share an address. Call these when a person asks.
+// Only the Android notification check asks on a timer: one shared wallet at most
+// once every 3 hours (alerts/run.ts).
 //
 // Nothing here throws: a call that did not work says why, in words for the screen.
 

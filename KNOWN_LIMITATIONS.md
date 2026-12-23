@@ -678,6 +678,9 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       with notifications on, one counted for each phone that watches it, can use
       the 5,000 up between them. The screens then say that Safe's service is taking
       no more requests from this internet connection for now.
+    - This app uses the service without a key, which Safe offers for trying it
+      out, so Safe may lower the limit or ask for a key. Shared wallets then
+      still work by address, and payments by text or QR code.
 
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
