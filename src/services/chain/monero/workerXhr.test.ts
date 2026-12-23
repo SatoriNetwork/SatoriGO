@@ -178,6 +178,41 @@ describe("xmr-worker.js with the page's port (the Android app)", () => {
     expect(port.posted[1]).toEqual({ id: port.posted[0].id, cancel: true });
   });
 
+  // A view may be a small part of a large buffer: XMLHttpRequest sends what it shows and no more.
+  it('sends of a view the bytes it shows, not the buffer it is cut from', () => {
+    const port = load(true);
+    const whole = everyByte(4096);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${NODE}/getblocks.bin`);
+    xhr.send(whole.subarray(100, 1100));
+    expect(new Uint8Array(port.posted[0].body as ArrayBuffer)).toEqual(whole.slice(100, 1100));
+  });
+
+  // A finished request is forgotten: its answer, megabytes of blocks, is not kept for the worker's
+  // life, and nothing that comes or is asked afterwards reaches it.
+  it.each([
+    ['was answered', (_: XMLHttpRequest, port: Port, id: number) => port.onmessage!({ data: { id, status: 200, headers: {}, body: bytes('first') } })],
+    ['ran out of time', () => new Promise((r) => setTimeout(r, 30))],
+    ['was aborted', (xhr: XMLHttpRequest) => xhr.abort()],
+  ])('changes nothing on a request that %s, by a later answer or a later abort', async (_, finish) => {
+    const port = load(true);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${NODE}/json_rpc`);
+    xhr.timeout = 20;
+    xhr.send('{}');
+    const { id } = port.posted[0];
+    await finish(xhr, port, id);
+    expect(xhr.readyState).toBe(4);
+
+    const event = vi.fn();
+    for (const type of ['readystatechange', 'load', 'error', 'timeout', 'abort', 'loadend']) xhr.addEventListener(type, event);
+    const had = { status: xhr.status, response: xhr.response, told: port.posted.length };
+    port.onmessage!({ data: { id, status: 500, headers: {}, body: bytes('second') } });
+    xhr.abort();
+    expect({ status: xhr.status, response: xhr.response, told: port.posted.length }).toEqual(had);
+    expect(event).not.toHaveBeenCalled();
+  });
+
   it('takes no answer it did not ask for', async () => {
     const port = load(true);
     const pending = engine({ data: '{}' });

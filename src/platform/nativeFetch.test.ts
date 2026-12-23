@@ -254,6 +254,15 @@ describe('phoneHttp', () => {
     expect(phone.cancelled).toEqual([]);
   });
 
+  // The page makes one for its own fetch and one for each Monero worker (native.ts): a name given
+  // twice would end, or answer, another's request.
+  it("gives no name twice, whichever of the page's senders asks", () => {
+    const phone = plugin();
+    void phoneHttp(phone)(request);
+    void phoneHttp(phone)(request);
+    expect(phone.sent[0].id).not.toBe(phone.sent[1].id);
+  });
+
   it("ends the phone's own request when its signal aborts, that one and no other", async () => {
     const phone = plugin();
     const http = phoneHttp(phone);

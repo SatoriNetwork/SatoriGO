@@ -71,8 +71,8 @@
       setHeader.call(this, name, value); // its own refusals first
       var request = opened.get(this);
       if (!request) return;
-      var key = String(name).toLowerCase();
-      request.headers[key] = key in request.headers ? request.headers[key] + ', ' + value : String(value);
+      // The engine gives each header once, so none is joined to an earlier one.
+      request.headers[String(name).toLowerCase()] = String(value);
     };
   }
 
@@ -96,7 +96,6 @@
     }
     // The events XMLHttpRequest ends a request with, once: 'load', 'error', 'timeout' or 'abort'.
     function end(how) {
-      if (over) return;
       over = true;
       clearTimeout(timer);
       delete waiting[id];
@@ -169,7 +168,7 @@
     var d = e.data;
     if (d && typeof d === 'object' && !Array.isArray(d) && d.type === TOKEN_MESSAGE) {
       token = typeof d.token === 'string' ? d.token : '';
-      if (d.port && XHR && !port) usePort(d.port);
+      if (d.port && XHR) usePort(d.port);
       e.stopImmediatePropagation();
     }
   });
