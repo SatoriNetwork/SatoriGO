@@ -1080,4 +1080,17 @@ describe('a pasted text', () => {
     const passedOn = readSafeShare(safe().payments[0].share);
     expect(passedOn.ok && passedOn.signatures).toHaveLength(3);
   });
+
+  // Anyone who has seen an honest text can add these: it takes no key.
+  const junk = Array.from({ length: 49 }, (_, i) => `0x${(i + 1).toString(16).padStart(128, '0')}1b`);
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['this phone makes next', () => safe().sign(safe().draft(tx)!), O1],
+    ['another owner\'s text brings next', () => safe().take(writeSafeShare('base', SAFE, tx, [from(K3)])), O3],
+  ])('padded with signatures of nobody loses no signature %s', async (_, add, owner) => {
+    fake.down = 500;
+    await safe().open(ref);
+    expect(await safe().take(writeSafeShare('base', SAFE, tx, [from(K2), ...junk]))).toMatchObject({ ok: true });
+    expect(await add()).toMatchObject({ ok: true });
+    expect([...safe().payments[0].signed].sort()).toEqual([O2, owner].sort());
+  });
 });

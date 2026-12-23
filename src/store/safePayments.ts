@@ -702,7 +702,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const signed = await evm.safeSignatures(rpc, safe, read.tx, read.signatures).catch(() => null);
         if (!signed) return { ok: false, message: UNREAD };
         if (!signed.length) return { ok: false, message: NOT_SIGNED };
-        await changeKept(evm, ref, (rows) => withSignatures(rows, read.tx, read.hash, read.signatures));
+        // Only owners' are kept, one each: a payment holds no more than 50, and a text padded with others' would leave
+        // no room for the signatures still to come.
+        const owners = evm.verifiedSignatures(read.hash, read.signatures, safe.owners).map((s) => s.signature);
+        await changeKept(evm, ref, (rows) => withSignatures(rows, read.tx, read.hash, owners));
         await gather(evm, ref, safe, mine);
         await holdings(ref, safe, chain, mine);
         return { ok: true, hash: read.hash, note: null };
