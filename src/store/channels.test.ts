@@ -6,14 +6,20 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 const world = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('./liveStore', () => ({ liveService: () => world.current }));
 
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { EVRMORE_ISSUE, issueOutputs } from '../services/chain/assetIssue';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
+import { channelScript, timeoutOfDays } from '../services/chain/channel';
+import { EVRMORE_MAINNET } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToHash160, p2pkhScript } from '../services/chain/keys';
 import { LiveWalletService } from '../services/chain/liveWallet';
 import { resetUnansweredCoinSendsForTests } from '../services/chain/unansweredSend';
-import { SIGHASH_SINGLE_ANYONECANPAY, p2shOutputScript, signP2shInput } from '../services/chain/p2sh';
+import { SIGHASH_SINGLE_ANYONECANPAY, p2shAddress, p2shOutputScript, signP2shInput } from '../services/chain/p2sh';
 import { serializeSignedTx, unsignedTx } from '../services/chain/txBuilder';
+import { parseTx } from '../services/chain/verifyUtxo';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { fakeChain, fakeRelay, type FakeChain, type FakeRelay } from '../test/fakeChannelWorld';
 import {
@@ -182,6 +188,18 @@ describe('opening a channel', () => {
     expect(await kept(payer)).toHaveLength(1);
   });
 
+  it('takes more money from the payer alone: what the one who is paid put in would be the payer\'s to take back', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    chain.give(lockOf(receiver), 5n * COIN);
+    await channelsOf(receiver);
+    expect(await kept(receiver)).toHaveLength(1);
+    const sent = chain.sent.length;
+    expect(await quoteFund(address, money(COIN))).toEqual({ ok: false, message: 'Only the one who pays into this channel can do that.' });
+    expect(chain.sent).toHaveLength(sent);
+    as(payer);
+  });
+
   it('a coin the server lies about is not spent', async () => {
     const request = chain.client.request;
     chain.client.request = (async (method: string, params?: unknown[]) => {
@@ -328,6 +346,17 @@ describe('rule 6: a channel is hidden, never deleted', () => {
     payer.allowBroadcast = true;
     await fund(quoted.draft);
     expect((await channelsOf(payer))[0]).toMatchObject({ address, hidden: false, holds: money(11n * COIN) });
+  });
+
+  it('comes back when the relay brings a payment the phone did not have, and not for one it had', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    expect(await hideChannel(address, true)).toEqual({ ok: true });
+    expect((await channelsOf(receiver))[0]).toMatchObject({ address, hidden: true, paid: money(COIN) });
+
+    await paid(address, COIN);
+    expect((await channelsOf(receiver))[0]).toMatchObject({ address, hidden: false, paid: money(2n * COIN) });
   });
 
   it('can be shown again by hand', async () => {
@@ -636,6 +665,27 @@ describe('rule 4: paid is what the payment and the chain say', () => {
   });
 });
 
+describe('whose channel it is', () => {
+  it('a script with neither of the two keys this wallet\'s is no channel of it, money on it or not', async () => {
+    const third = secp256k1.getPublicKey(sha256(new TextEncoder().encode('a key of no wallet in this test')), true);
+    const script = channelScript({ senderPubkey: third, receiverPubkey: hexToBytes(keyOf(receiver)), timeout: timeoutOfDays(30) });
+    await storage.set(nameOf(payer), [
+      { script: bytesToHex(script), from: 'file', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] },
+    ]);
+    chain.give(bytesToHex(p2shOutputScript(script)), 5n * COIN);
+    expect(await channelsOf(payer)).toEqual([]);
+    const address = p2shAddress(script, EVRMORE_MAINNET);
+    for (const quoted of [await quotePay(address, money(COIN)), await quoteFund(address, money(COIN)), await quoteClaim(address), await quoteTakeBack(address)]) {
+      expect(quoted).toEqual({ ok: false, message: 'This wallet has no such channel.' });
+    }
+    // It is the one's whose key is in it.
+    expect(await channelsOf(receiver, false)).toEqual([]);
+    await storage.set(nameOf(receiver), await kept(payer));
+    expect((await channelsOf(receiver))[0]).toMatchObject({ address, role: 'receiver', holds: money(5n * COIN) });
+    as(payer);
+  });
+});
+
 describe('rule 9: the relay down, or lying', () => {
   it('down: every channel is still there with what was paid, and it is said', async () => {
     const address = await opened();
@@ -676,6 +726,26 @@ describe('an asset in a channel', () => {
     as(raven);
     expect(await loadChannels(false)).toMatchObject({ ok: true, holdsAssets: false });
     as(payer);
+  });
+
+  it('is not taken for a funding while it still lies in the script that made it, which the funding does not sign', async () => {
+    const { address } = payer.deriveKey(0);
+    const made = issueOutputs(
+      EVRMORE_ISSUE,
+      { type: 'new', name: 'FRESH', amountSats: 10n * COIN, units: 0, reissuable: false },
+      { to: address, changeAddress: address, changeSats: 0n },
+    );
+    chain.divisions.FRESH = 0;
+    const fresh = chain.give(bytesToHex(made[made.length - 1].scriptPubKey), 0n);
+    as(payer);
+    // All there is of it lies in that script: there is not enough, rather than a signature the chain refuses.
+    expect(await quoteOpen(keyOf(receiver), 30, money(COIN, { FRESH: 5n * COIN }))).toEqual({ ok: false, message: 'There is not enough for that.' });
+
+    // With some of it moved once, the funding spends that and leaves the other where it is.
+    const moved = chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(address).hash, 'FRESH', 5n * COIN)), 0n);
+    const spent = parseTx((await drawn(30, money(COIN, { FRESH: 5n * COIN }))).rawHex).inputs.map((input) => input.txid);
+    expect(spent).toContain(moved.txid);
+    expect(spent).not.toContain(fresh.txid);
   });
 
   it('is funded, paid and read in the steps its divisions allow, and not read at all while they are not known', async () => {
@@ -838,6 +908,20 @@ describe('rule 7: the day the payer can take the money back', () => {
     expect(await takeBack(quoted.draft)).toMatchObject({ ok: true, txid: quoted.draft.txid });
     expect(sumOf(chain.unspent(lockOf(payer)))).toBe(before + 10n * COIN - quoted.draft.fee);
     expect(await view(payer, address)).toMatchObject({ holds: money(0n), canTakeBack: false });
+  });
+
+  it('is the payer\'s alone, the lock ended or not: the one who is paid claims, and takes nothing back', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    const notTheirs = { ok: false, message: 'Only the one who pays into this channel can do that.' };
+    expect(await quoteTakeBack(address)).toEqual(notTheirs);
+    clockTo((await view(payer, address)).takeBackFrom!);
+    as(receiver);
+    expect(await quoteTakeBack(address)).toEqual(notTheirs);
+    // While the payer is offered it by then.
+    as(payer);
+    expect(await quoteTakeBack(address)).toMatchObject({ ok: true });
   });
 
   it('only the money whose own lock has ended goes back', async () => {
