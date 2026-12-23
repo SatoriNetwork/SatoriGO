@@ -313,6 +313,25 @@ describe('adding by address', () => {
     await add(SAFE);
     expect(addresses()).toEqual([SAFE]);
   });
+
+  it('says how many must sign, and whether this account is an owner, as the chain last said, not as it was kept', async () => {
+    await add(SAFE);
+    fake.owners = [O2, O3];
+    fake.threshold = 1;
+    // Looked up again, which keeps nothing; the row is drawn again when its name is changed.
+    await state().check(SAFE);
+    await state().rename(SAFE, 'Home');
+    expect(await getStorage().get('safeList:base')).toMatchObject([{ owners: [O1, O2, O3], threshold: 2 }]);
+    expect(state().rows).toMatchObject([{ name: 'Home', threshold: 1, owners: 2, owner: false }]);
+  });
+
+  it('keeps the owners and the threshold the chain says now, in place of those it had', async () => {
+    await add(SAFE, 'Home');
+    fake.owners = [O1, O2];
+    fake.threshold = 1;
+    await state().refresh();
+    expect(await getStorage().get('safeList:base')).toEqual([{ address: SAFE, name: 'Home', added: true, owners: [O1, O2], threshold: 1 }]);
+  });
 });
 
 describe('making one', () => {
@@ -455,6 +474,32 @@ describe('making one', () => {
     await reopen();
     await vi.waitFor(() => expect(state().making[0]?.kind).toBe('made'));
     expect(state().rows).toEqual([]);
+  });
+
+  it('does not read one made on another network into this network’s list, though the address is the same', async () => {
+    vi.useFakeTimers();
+    // BNB Chain has a node of its own, which says which chain it is.
+    const bnb = fakeSafe();
+    const base = fetch;
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      if (!String(input).includes('bsc')) return base(input, init);
+      const { id, method } = JSON.parse(String(init?.body)) as { id?: number; method?: string };
+      if (method === 'eth_chainId') return new Response(JSON.stringify({ jsonrpc: '2.0', id, result: '0x38' }));
+      return bnb.fetch(input, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    await state().open('bsc');
+    const quote = await quoted([O1, O2, O3], 2);
+    await state().make(quote, '');
+    // Over to Base before it is made. What Base has at the very same address is another wallet, 1 of 2.
+    fake.others[quote.address.toLowerCase()] = { owners: [O1, O2], threshold: 1 };
+    await state().open('base');
+    await add(quote.address, 'Family');
+    bnb.receipt = 'success';
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(state().making).toMatchObject([{ kind: 'made', network: 'BNB Chain' }]);
+    expect(await getStorage().get('safeList:bsc')).toMatchObject([{ address: quote.address, owners: [O1, O2, O3], threshold: 2 }]);
+    expect(state().rows).toMatchObject([{ address: quote.address, name: 'Family', threshold: 1, owners: 2 }]);
   });
 
   it('forgets one the node refused, and says why', async () => {
