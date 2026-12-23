@@ -154,7 +154,7 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
       if (sent.unsure) {
         return {
           tone: 'warning',
-          text: 'The network did not answer when this was sent, so it may or may not have gone out. It is followed here, and cannot be sent again until the network says how it ended.',
+          text: 'The network has not answered for this yet, so it may or may not have gone out. It is followed here, and cannot be sent again until the network says how it ended.',
         };
       }
       return {

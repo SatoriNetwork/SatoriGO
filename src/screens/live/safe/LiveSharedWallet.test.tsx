@@ -635,7 +635,7 @@ describe('sending', () => {
     fake.silent = 'lost';
     fake.diesOnceSent = true;
     confirm();
-    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/may or may not have gone out/));
+    await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(/The network has not answered for this yet, so it may or may not have gone out\./));
     expect(byId('live-safe-payment')).toHaveTextContent(/cannot be sent again until the network says/);
     gone('live-safe-send');
     gone('live-safe-sign');
