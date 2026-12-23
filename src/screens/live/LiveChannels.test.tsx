@@ -1142,6 +1142,17 @@ describe('the one review', () => {
     await act(async () => tap('live-channel-send'));
     expect(went).toHaveBeenCalledTimes(1);
   });
+
+  it('an act that answered what stopped it is run again by the next press', async () => {
+    state().setRequirePasswordToSend(false);
+    const went = vi.fn<() => Promise<string | null>>(async () => null).mockResolvedValueOnce('The network said no.');
+    render(<Review warning={null} rows={[]} agree="" notice="" action="Pay" onBack={() => {}} act={went} />);
+    await act(async () => tap('live-channel-send'));
+    expect(await screen.findByTestId('live-channel-send-error')).toHaveTextContent('The network said no.');
+    await waitFor(() => expect(screen.getByTestId('live-channel-send')).not.toBeDisabled());
+    await act(async () => tap('live-channel-send'));
+    expect(went).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('claiming and taking back', () => {
