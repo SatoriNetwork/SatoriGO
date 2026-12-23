@@ -1763,7 +1763,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             <div className="list-row" style={{ padding: 0, border: 'none' }}>
               <span className="row-main">
                 <span className="row-title">
-                  {appPasswordSet ? 'One password for this wallet' : 'Use one password for this wallet'}
+                  {appPasswordSet ? 'One password for every wallet' : 'Use one password for every wallet'}
                 </span>
               </span>
               <span
@@ -1784,7 +1784,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             >
               {appPasswordSet
                 ? 'Set. It opens every wallet that has moved over.'
-                : 'One password opens the whole wallet. Each wallet moves over the next time you open it with its current password.'}
+                : 'One password opens every wallet. Each wallet moves over the next time you open it with its current password.'}
             </p>
 
             {!appFormOpen && (

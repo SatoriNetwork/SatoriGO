@@ -116,6 +116,18 @@ describe('Settings > Security: the app password', () => {
     expect(screen.queryByTestId('live-app-pw-current')).toBeNull();
   }, 60_000);
 
+  // The password is the whole app's, and the person has wallets by name: "this wallet" would be one of them.
+  it('says the password is for every wallet, off and on', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, WALLET_PW, 'EVR', 'mainnet');
+    await state().loadWallets();
+    openSecuritySection();
+    const card = screen.getByTestId('live-app-password-card');
+    expect(card).toHaveTextContent('Use one password for every wallet');
+    expect(card).toHaveTextContent('One password opens every wallet.');
+    act(() => storeMod.useLiveStore.setState({ appPasswordSet: true }));
+    expect(card).toHaveTextContent('One password for every wallet');
+  }, 60_000);
+
   it('rejects a short or mismatched password without touching anything', async () => {
     await state().importWallet(VECTOR_MNEMONIC, WALLET_PW, 'EVR', 'mainnet');
     await state().loadWallets();
