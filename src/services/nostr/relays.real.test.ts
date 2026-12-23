@@ -8,7 +8,7 @@ import { RELAYS } from '../../test/realRelays';
 import { NostrError } from './errors';
 import { KIND, KINDS, type Kind } from './kinds';
 import { MAX_NOTE_BYTES, nameOnRelays, openNote, sealNote, type Note } from './note';
-import { publish, readNotes, type Query } from './relays';
+import { publish, readAllNotes, readNotes, type Query } from './relays';
 import { waitingFrom } from './waiting';
 import { DELETION, deletionNote } from '../../test/deletionNote';
 
@@ -228,4 +228,34 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
       { kind: KIND.SHARED_PAYMENT, writer: nameOf(alice), at: fresh.created_at, d: dOf(fresh) },
     ]);
   });
+
+  it('i. who asks for all gets 1,200 notes, whole, by the readers and by the writers alone', async () => {
+    const [alice, carol, bob, dan] = [key(), key(), key(), key()];
+    const kinds = [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE];
+    const notes = Array.from({ length: 1200 }, (_, i) =>
+      letter(`record ${i}`, i % 2 ? carol : alice, i % 3 ? bob : dan, now() - 1000 - Math.floor(i / 3), kinds[i % 5 ? 0 : 1]),
+    );
+    await toEach(notes);
+    const from = [alice, carol].map(publicKey);
+    // A relay looks the two up in different ways, and each must give the newest first.
+    for (const query of [{ kinds, from, to: [bob, dan].map(publicKey) }, { kinds, from }]) {
+      for (const url of [A, B]) {
+        const read = await readAllNotes(query, through([url]));
+        expect(read.whole).toBe(true);
+        expect(ids(read.notes).sort()).toEqual(ids(notes).sort());
+      }
+      expect((await readNotes(query, BOTH)).whole).toBe(false);
+    }
+  }, 180_000);
+
+  it('j. of more notes of one second than one answer holds, the older are read all the same, and it is not whole', async () => {
+    const [alice, bob] = [key(), key()];
+    const at = now() - 500;
+    const crowd = Array.from({ length: 600 }, (_, i) => letter(`one second ${i}`, alice, bob, at));
+    const older = Array.from({ length: 20 }, (_, i) => letter(`older ${i}`, alice, bob, at - 10 - i));
+    await toEach([...crowd, ...older]);
+    const read = await readAllNotes({ ...to(bob), from: [publicKey(alice)] }, through([A]));
+    expect([read.notes.length, read.whole]).toEqual([520, false]);
+    expect(ids(read.notes)).toEqual(expect.arrayContaining(ids(older)));
+  }, 180_000);
 });

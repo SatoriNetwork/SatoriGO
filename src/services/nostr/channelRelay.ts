@@ -102,7 +102,8 @@ export interface PaymentsRead {
   payments: SaidRead[];
   /** Some relay answered each thing that was asked. */
   answered: boolean;
-  /** Every relay did. False: one that did not may hold a later payment. */
+  /** Each thing was answered, and every relay gave all it holds to the questions that name a writer: the payers known,
+   *  and this key's own. False: a relay may hold a later payment. Of a payer not known it does not say all was had. */
   whole: boolean;
 }
 
@@ -121,9 +122,12 @@ export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonl
     readNotes({ kinds, from: [me] }),
   ]);
   const notes = new Map(reads.flatMap((read) => (read.status === 'fulfilled' ? read.value.notes : [])).map((note) => [note.id, note]));
+  // What anyone may write to this key a stranger can fill past what one answer holds: `whole` goes by the questions
+  // that name a writer.
+  const anyone = payers.length ? 1 : 0;
   return {
     payments: [...notes.values()].flatMap((note) => saidIn(note, net, mine) ?? []),
     answered: reads.every((read) => read.status === 'fulfilled'),
-    whole: reads.every((read) => read.status === 'fulfilled' && read.value.whole),
+    whole: reads.every((read, i) => read.status === 'fulfilled' && (i === anyone || read.value.whole)),
   };
 }

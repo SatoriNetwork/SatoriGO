@@ -181,6 +181,28 @@ describe('what the relays are asked', () => {
   });
 });
 
+describe('more than a relay gives to one question', () => {
+  /** `count` notes to the one paid, each newer than the payment and none of them one. */
+  const newer = (count: number, writer: Mine) =>
+    fakeRelays.given(
+      Array.from({ length: count }, (_, i) =>
+        sealNote({ kind: KIND.CHANNEL_PAYMENT, name: `note ${i}`, to: RECEIVER.hex, content: 'x', at: AT + 1 + i }, writer.privateKey),
+      ),
+    );
+
+  it('of a stranger’s notes leaves it whole, where the payer is known', async () => {
+    await publishPayment(PAYMENT, AT, NET, PAYER);
+    newer(500, STRANGER);
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true });
+  });
+
+  it('of the payer’s own is not whole, to the one paid and to the payer', async () => {
+    newer(500, PAYER);
+    expect((await paymentsFor(NET, RECEIVER, [PAYER.hex])).whole).toBe(false);
+    expect((await paymentsFor(NET, PAYER, [])).whole).toBe(false);
+  });
+});
+
 describe('the size of a note', () => {
   it('is judged before a payment is signed: one that fits is taken, one coin more is not', async () => {
     const enough = (count: number) => fits(PAYMENT.script, payment(PAYER, RECEIVER, count).partialTxHex, NET);

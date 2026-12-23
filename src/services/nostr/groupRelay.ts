@@ -12,7 +12,7 @@ import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetter
 import { readGroup, readProposal, type ProposalToPublish } from './groupShapes';
 import { KIND } from './kinds';
 import { nameOnRelays, openNote, sealNote, type Draft, type Note } from './note';
-import { publish, readNotes } from './relays';
+import { publish, readAllNotes, readNotes } from './relays';
 
 /** A key of the open wallet. */
 export interface Mine {
@@ -78,15 +78,15 @@ export async function publishProposal(proposal: ProposalToPublish, mine: readonl
   await publishOwnLast(notes, mine);
 }
 
-/** The payments of one shared wallet. Only its members are asked about, so that nothing a stranger writes can crowd
- *  theirs out. */
+/** The payments of one shared wallet, all the relays hold: one that waits may be older than any number sent. Only its
+ *  members are asked about, so that nothing a stranger writes can crowd theirs out. */
 export async function proposalsFor(
   group: Pick<GroupRecord, 'p2shAddress' | 'participantPubkeys'>,
   mine: readonly Mine[],
 ): Promise<ProposalRecord[]> {
   const members = among(group.participantPubkeys, mine);
   if (!members.length) return [];
-  const { notes } = await readNotes({
+  const { notes } = await readAllNotes({
     kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE, KIND.SHARED_NO],
     to: members.map(written),
     from: group.participantPubkeys,

@@ -4,6 +4,7 @@
 import { NostrError } from './errors';
 import { filtersOf, type Query } from './filters';
 import type { Note } from './note';
+import { readFrom, type Ask } from './pages';
 import { ask, tell } from './relay';
 
 /** Ours. Used with the network's own list, and alone when Central does not answer. */
@@ -56,7 +57,7 @@ export async function relayList(): Promise<string[]> {
 export interface RelayOptions {
   /** In place of [relayList]. */
   relays?: readonly string[];
-  /** How long a relay has to answer before it is left behind. */
+  /** How long a relay has to answer a question before it is left behind. */
   timeoutMs?: number;
 }
 
@@ -90,27 +91,45 @@ export async function publish(notes: readonly Note[], options?: RelayOptions): P
 export interface NotesRead {
   /** Every note that verifies, one per id, newest first. */
   notes: Note[];
-  /** Every relay asked answered every part of the question. False: one that did not may hold more. */
+  /** Every relay asked gave all it holds for every part of the question, as far as that can be told (pages.ts). False:
+   *  one did not answer, or its answer was cut, and it may hold more. A note written anew while the pages of a read to
+   *  the end come in may be missed till the next read. */
   whole: boolean;
 }
 
-/** The notes of every relay that answered in its time, and whether all of them did.
+/** One question to one relay. */
+const asks =
+  (url: string, timeoutMs: number): Ask =>
+  async (filter, ms = timeoutMs, most) => {
+    const heard = { events: 0, size: 0, ended: false };
+    const answer = await ask(url, [filter], { timeoutMs: Math.min(timeoutMs, ms), most, heard });
+    return { ...answer, ...heard };
+  };
+
+/** The notes of every relay that answered in its time, and whether that is all.
  *  Not only the newest of one writer under one `d`: a relay that is behind gives an older one beside
  *  it, and which counts is for its reader to judge. Throws `unreachable` when no relay answered at
  *  all: an empty list means a relay answered, not that the note never was (a relay loses notes, or
  *  never had them). */
-export async function readNotes(query: Query, options?: RelayOptions): Promise<NotesRead> {
+async function read(query: Query, toEnd: boolean, options?: RelayOptions): Promise<NotesRead> {
   const filters = filtersOf(query);
   if (!filters.length) return { notes: [], whole: true };
   const { urls, timeoutMs } = await used(options);
-  const answers = await Promise.all(urls.flatMap((url) => filters.map((filter) => ask(url, [filter], { timeoutMs }))));
-  const notes = new Map(answers.flatMap((answer) => answer.notes).map((note) => [note.id, note]));
+  const reads = (await Promise.all(urls.map((url) => readFrom(filters, asks(url, timeoutMs), toEnd)))).flat();
+  const notes = new Map(reads.flatMap((each) => each.notes).map((note) => [note.id, note]));
   // Notes that came from a relay that never said that was all are given too.
-  if (!notes.size && !answers.some((answer) => answer.answered)) throw new NostrError('unreachable');
+  if (!notes.size && !reads.some((each) => each.answered)) throw new NostrError('unreachable');
   return {
     notes: [...notes.values()].sort((a, b) => b.created_at - a.created_at),
-    whole: answers.every((answer) => answer.answered),
+    whole: reads.every((each) => each.whole),
   };
 }
+
+/** One answer a relay to each part of the question: the newest it holds, which is what a look for news wants. */
+export const readNotes = (query: Query, options?: RelayOptions): Promise<NotesRead> => read(query, false, options);
+
+/** All the relays hold, page by page. The writers are named: of what anyone can write there is no end. */
+export const readAllNotes = (query: Query & { from: readonly string[] }, options?: RelayOptions): Promise<NotesRead> =>
+  read(query, true, options);
 
 export type { Query };

@@ -27,6 +27,22 @@ export interface Answer {
   notes: Note[];
 }
 
+/** What a call heard of an answer, counted into what the caller hands in, a new one each call: for who reads on. */
+export interface Heard {
+  /** Events that came for the request, as they came, whatever they were worth. */
+  events: number;
+  /** The length of all that was heard. */
+  size: number;
+  /** The relay ended the answer itself (EOSE): it was not cut. */
+  ended: boolean;
+}
+
+export interface AskOptions extends CallOptions {
+  heard?: Heard;
+  /** The most to hear, where that is less than one call takes. */
+  most?: number;
+}
+
 export type Told = 'taken' | 'refused' | 'silent';
 
 /** The most one [ask] takes from a relay. */
@@ -88,27 +104,26 @@ function fits(filter: Filter, note: Note): boolean {
 
 /** What the relay holds that fits any of the filters. One that does not answer in full gives what had
  *  verified by then, with `answered` false. */
-export async function ask(url: string, filters: readonly Filter[], { timeoutMs }: CallOptions): Promise<Answer> {
+export async function ask(url: string, filters: readonly Filter[], options: AskOptions): Promise<Answer> {
+  const { timeoutMs, most = MAX_HEARD, heard = { events: 0, size: 0, ended: false } } = options;
   const found = new Map<string, Note>();
-  let answered = false;
-  let events = 0;
-  let length = 0;
+  let cut = false;
   await visit(url, timeoutMs, [['REQ', REQUEST, ...filters]], (data) => {
     // A message is text; anything else a relay sends counts by its size.
-    length += typeof data === 'string' ? data.length : (data as Blob).size;
-    if (length > MAX_HEARD) return (answered = true);
+    heard.size += typeof data === 'string' ? data.length : (data as Blob).size;
+    if (heard.size > Math.min(most, MAX_HEARD)) return (cut = true);
     const [type, request, event] = partsOf(data);
     if (request !== REQUEST) return false;
     if (type === 'EVENT') {
-      if (++events > MAX_EVENTS) return (answered = true);
+      if (++heard.events > MAX_EVENTS) return (cut = true);
       const note = readNote(event);
       if (note && filters.some((filter) => fits(filter, note))) found.set(note.id, note);
       return false;
     }
-    if (type === 'EOSE') answered = true;
+    if (type === 'EOSE') heard.ended = true;
     return type === 'EOSE' || type === 'CLOSED';
   });
-  return { answered, notes: [...found.values()] };
+  return { answered: heard.ended || cut, notes: [...found.values()] };
 }
 
 /** Writes the notes, and tells for each, by its id, what the relay said of it. */

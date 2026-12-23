@@ -72,11 +72,12 @@ export function relayStore() {
       held = old ? held.map((other) => (other === old ? note : other)) : [...held, note];
       return [true, ''];
     },
-    /** What it gives: the newest first, 500 a filter at most, each note once. */
-    answer(filters: readonly Filter[]): Note[] {
+    /** What it gives: the newest first, 500 a filter at most, each note once. With `gives`, that many a filter,
+     *  whatever is asked: a relay with a limit of its own. */
+    answer(filters: readonly Filter[], gives?: number): Note[] {
       const newest = [...held].sort((a, b) => b.created_at - a.created_at);
       const found = filters.flatMap((filter) =>
-        newest.filter((note) => matches(filter, note)).slice(0, Math.min(filter.limit ?? 500, 500)),
+        newest.filter((note) => matches(filter, note)).slice(0, gives ?? Math.min(filter.limit ?? 500, 500)),
       );
       return [...new Set(found)];
     },

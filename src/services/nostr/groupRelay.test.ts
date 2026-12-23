@@ -12,7 +12,7 @@ import { fits, groupsFor, proposalsFor, publishGroup, publishProposal } from './
 import type { ProposalToPublish } from './groupShapes';
 import type { GroupRecord } from '../chain/multisig';
 import { KIND } from './kinds';
-import { nameOnRelays } from './note';
+import { nameOnRelays, sealNote } from './note';
 
 vi.mock('./relays', async () => await import('../../test/fakeRelays'));
 
@@ -196,6 +196,19 @@ describe('6. payments of one shared wallet', () => {
     await publishProposal(payment(2, other), [ANN], []);
     await publishProposal(payment(), [ANN], []);
     expect((await read()).map((p) => p.p2shAddress)).toEqual([WALLET.p2shAddress]);
+  });
+
+  it('one comes out however many notes its members wrote after it', async () => {
+    const proposal = payment();
+    await publishProposal(proposal, [ANN], []);
+    // Newer, and none of them a payment: more than a relay gives to one question.
+    const at = Math.floor(Date.now() / 1000);
+    fakeRelays.given(
+      Array.from({ length: 600 }, (_, i) =>
+        sealNote({ kind: KIND.SHARED_NO, name: `later ${i}`, to: CAT.hex, content: 'x', at: at + 1 + i }, BOB.privateKey),
+      ),
+    );
+    expect((await read()).map((p) => p.id)).toEqual([proposal.id]);
   });
 });
 

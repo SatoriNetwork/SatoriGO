@@ -7,10 +7,22 @@ import { NostrError } from './errors';
 import { KIND, type Kind } from './kinds';
 import { nameOnRelays, sealNote, type Note } from './note';
 import type { Filter } from './relay';
-import { publish, readNotes, type Query, type RelayOptions } from './relays';
+import { publish, readAllNotes, readNotes, type Query, type RelayOptions } from './relays';
 import { waitingFrom } from './waiting';
 import * as memory from '../../test/fakeRelays';
 import { DELETION, deletionNote } from '../../test/deletionNote';
+
+// The real readNote, slow when a test says so, as on a slow phone. The time it takes is put on the clock and not
+// spent, so nothing hangs on how fast the machine is.
+const slow = vi.hoisted(() => ({ ms: 0, spent: 0 }));
+vi.mock('./note', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./note')>();
+  const readNote: typeof real.readNote = (value) => {
+    slow.spent += slow.ms;
+    return real.readNote(value);
+  };
+  return { ...real, readNote };
+});
 
 const testSecret = (who: string) => sha256(utf8ToBytes(`relays test key of ${who}`));
 const ALICE = testSecret('alice');
@@ -24,9 +36,9 @@ function letter(record: string, { from = ALICE, to = BOB, kind = KIND.SHARED_PAY
   return sealNote({ kind, name: record, to: publicKey(to), content: record, at }, from);
 }
 /** A note signed by hand: its `d` is the one asked for, or none at all, which [sealNote] gives no say in. */
-function byHand(d: string | null, { from = ALICE, kind = KIND.SHARED_PAYMENT as Kind, at = NOW - 100 } = {}): Note {
+function byHand(d: string | null, { from = ALICE, kind = KIND.SHARED_PAYMENT as Kind, at = NOW - 100, content = 'sealed' } = {}): Note {
   const tags = [...(d === null ? [] : [['d', d]]), ['p', nameOf(BOB)]];
-  const says = { pubkey: bytesToHex(schnorr.getPublicKey(from)), created_at: at, kind, tags, content: 'sealed' };
+  const says = { pubkey: bytesToHex(schnorr.getPublicKey(from)), created_at: at, kind, tags, content };
   const id = bytesToHex(sha256(utf8ToBytes(JSON.stringify([0, says.pubkey, at, kind, says.tags, says.content]))));
   return { id, ...says, sig: bytesToHex(schnorr.sign(id, from)) };
 }
@@ -63,7 +75,14 @@ const through = (timeoutMs: number, ...relays: (FakeRelay | string)[]): RelayOpt
   timeoutMs,
 });
 
+/** Every filter sent to a relay from here on. */
+function asked(): () => Filter[] {
+  const send = vi.spyOn(WebSocket.prototype, 'send');
+  return () => send.mock.calls.flatMap(([data]) => (JSON.parse(data as string) as [string, string, ...Filter[]]).slice(2) as Filter[]);
+}
+
 beforeEach(async () => {
+  Object.assign(slow, { ms: 0, spent: 0 });
   [a, b, c] = await Promise.all([fakeNostrRelay(), fakeNostrRelay(), fakeNostrRelay()]);
   const gone = await fakeNostrRelay();
   down = gone.url;
@@ -230,11 +249,6 @@ describe('5. things under one `d`', () => {
 });
 
 describe('6. what is asked', () => {
-  /** Every filter sent to a relay from here on. */
-  function asked(): () => Filter[] {
-    const send = vi.spyOn(WebSocket.prototype, 'send');
-    return () => send.mock.calls.flatMap(([data]) => (JSON.parse(data as string) as [string, string, ...Filter[]]).slice(2) as Filter[]);
-  }
   const others = Array.from({ length: 598 }, (_, i) => bytesToHex(sha256(utf8ToBytes(`key ${i}`))));
 
   it('600 keys it is to: in parts of 500, and all the answers put together', async () => {
@@ -564,3 +578,258 @@ describe('12. the relays in memory', () => {
   });
 });
 
+
+/** Payments to Bob by the two writers who are asked about, newest first, three to a second, so that every page's
+ *  edge falls inside one. Signed once for the file: a signature costs time. */
+let signed: Note[] | undefined;
+const history = (count = 1200) =>
+  (signed ??= Array.from({ length: 1200 }, (_, i) => byHand(`history ${i}`, { from: i % 2 ? CAROL : ALICE, at: NOW - 1000 - Math.floor(i / 3) }))).slice(0, count);
+/** `count` notes of one second. */
+const oneSecond = (count: number, at = NOW - 500) => Array.from({ length: count }, (_, i) => byHand(`one second ${i}`, { at }));
+/** Notes near as large as one may be, by the two writers in turn, each a second older than the one before. */
+let big: Note[] | undefined;
+const large = (count = 600) =>
+  (big ??= Array.from({ length: 600 }, (_, i) => byHand(`large ${i}`, { from: i % 2 ? CAROL : ALICE, at: NOW - 1000 - i, content: 'x'.repeat(60_000) }))).slice(0, count);
+const FROM = { ...TO_BOB, from: [publicKey(ALICE), publicKey(CAROL)] };
+const sorted = (notes: readonly Note[]) => ids(notes).sort();
+const JUNK = { id: 'not a note' };
+const junk = (count: number) => Array<unknown>(count).fill(JUNK);
+
+/** A slow phone: each note checked takes this long, on the clock that the calls read. */
+function slowly(ms: number) {
+  const now = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + slow.spent);
+  slow.ms = ms;
+}
+
+describe('13. who asks for all gets what is more than a relay gives to one question', () => {
+  it('1,200 of known writers: all, whole, each question from the oldest note of the page before', async () => {
+    a.put(...history());
+    const filters = asked();
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect(got.whole).toBe(true);
+    expect(sorted(got.notes)).toEqual(sorted(history()));
+    const [first, ...then] = filters();
+    expect(first.until).toBeUndefined();
+    expect(then).toStrictEqual([499, 997, 1199].map((oldest) => ({ ...first, until: history()[oldest].created_at })));
+  });
+
+  it('500 exactly: all, whole, in two questions', async () => {
+    a.put(...history(500));
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect([got.notes.length, got.whole, a.visits()]).toEqual([500, true, 2]);
+  });
+
+  it('a relay that gives 7 a question: all, whole', async () => {
+    a.put(...history(100));
+    a.manners.gives = 7;
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect(got.whole).toBe(true);
+    expect(sorted(got.notes)).toEqual(sorted(history(100)));
+  });
+
+  it.each([
+    [500, 1200],
+    [7, 100],
+  ])('with the other relay down, on one that gives %i: all come, and it is not whole', async (gives, count) => {
+    a.put(...history(count));
+    a.manners.gives = gives;
+    const got = await readAllNotes(FROM, through(LONG, a, down));
+    expect(got.whole).toBe(false);
+    expect(sorted(got.notes)).toEqual(sorted(history(count)));
+  });
+
+  it.each<[string, number, () => Note[]]>([
+    ['one note in all', 3, () => history(1)],
+    ['two of one second', 3, () => history(2)],
+    ['none', 1, () => []],
+  ])('%s: whole, in %i questions at the most', async (_, most, notes) => {
+    a.put(...notes());
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect([sorted(got.notes), got.whole]).toEqual([sorted(notes()), true]);
+    expect(a.visits()).toBeLessThanOrEqual(most);
+  });
+
+  it.each([
+    [500, 600],
+    [7, 10],
+  ])('more of one second than a relay that gives %i holds in one answer: the older come, not whole', async (gives, count) => {
+    const older = history(20);
+    a.put(...oneSecond(count), ...older);
+    a.manners.gives = gives;
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect(got.whole).toBe(false);
+    expect(got.notes).toHaveLength(gives + older.length);
+    expect(ids(got.notes)).toEqual(expect.arrayContaining(ids(older)));
+  });
+
+  it('behind two such seconds, what is older than both comes too', async () => {
+    const older = history(20);
+    a.put(...oneSecond(10), ...oneSecond(10, NOW - 700), ...older);
+    a.manners.gives = 7;
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect([got.notes.length, got.whole]).toEqual([7 + 7 + older.length, false]);
+  });
+
+  it('600 of one second and nothing older: not whole, and it ends', async () => {
+    a.put(...oneSecond(600));
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect([got.notes.length, got.whole, a.visits()]).toEqual([500, false, 3]);
+  });
+
+  it('a relay silent after the first page: that page is given, not whole, in time', async () => {
+    a.put(...history(600));
+    a.manners.deafTo = '"until"';
+    const [got, took] = await timed(() => readAllNotes(FROM, through(8000, a)));
+    expect(got.whole).toBe(false);
+    expect(sorted(got.notes)).toEqual(sorted(history(500)));
+    expect(a.visits()).toBe(2);
+    expect(took).toBeLessThan(16_000);
+  });
+
+  it('a relay silent when asked from the second before: what came is given, not whole', async () => {
+    const note = history(1);
+    a.put(...note);
+    a.manners.deafTo = `"until":${note[0].created_at - 1}`;
+    expect(await readAllNotes(FROM, through(WAITS, a))).toStrictEqual({ notes: note, whole: false });
+  });
+
+  it('a page cut at 8 MB goes on, whole at the end', async () => {
+    const notes = large(150);
+    a.put(...notes);
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect(got.whole).toBe(true);
+    expect(sorted(got.notes)).toEqual(sorted(notes));
+  });
+
+  it('a page cut at 2,000 events goes on, whole at the end', async () => {
+    a.put(...history(100));
+    a.manners.slips = junk(1950);
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect(got.whole).toBe(true);
+    expect(sorted(got.notes)).toEqual(sorted(history(100)));
+  });
+
+  it('a page whose time ran out while its notes were checked goes on, whole at the end', async () => {
+    a.put(...history(100));
+    slowly(100);
+    // Time for some 30 notes a page, on that clock.
+    const got = await readAllNotes(FROM, through(3000, a));
+    expect(got.whole).toBe(true);
+    expect(sorted(got.notes)).toEqual(sorted(history(100)));
+    expect(a.visits()).toBeGreaterThan(3);
+  });
+
+  it('more to give than 60 seconds take: it ends there, not whole', async () => {
+    a.put(...history(200));
+    slowly(1000);
+    const got = await readAllNotes(FROM, through(7000, a));
+    expect(got.whole).toBe(false);
+    expect(got.notes.length).toBeGreaterThan(20);
+    expect(got.notes.length).toBeLessThanOrEqual(60);
+    // Eight questions of 7 seconds each, one with the 4 that are left, and no more.
+    expect(a.visits()).toBeLessThanOrEqual(9);
+    expect(slow.spent).toBeLessThanOrEqual(61_000);
+  });
+
+  it('more to give than 32 MB: it ends there, not whole', async () => {
+    a.put(...large());
+    // 6 MB an answer: five, then one cut at what is left.
+    a.manners.gives = 100;
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect(got.whole).toBe(false);
+    expect(got.notes.length).toBeGreaterThan(500);
+    expect(got.notes.length).toBeLessThan((32 * 1024 * 1024) / 60_000);
+    expect(a.visits()).toBeLessThanOrEqual(6);
+  });
+
+  it('the 32 MB are one relay\'s for all the parts of a question', async () => {
+    a.put(...large());
+    // 501 writers, so two parts, and 18 MB to each.
+    const others = Array.from({ length: 499 }, (_, i) => bytesToHex(sha256(utf8ToBytes(`key ${i}`))));
+    const got = await readAllNotes({ ...FROM, from: [publicKey(ALICE), ...others, publicKey(CAROL)] }, through(LONG, a));
+    expect(got.whole).toBe(false);
+    expect(got.notes.length).toBeLessThan(600);
+  });
+
+  it('a relay that gives the same page whatever is asked: it ends, not whole', async () => {
+    a.manners.slips = history(500);
+    const got = await readAllNotes(FROM, through(LONG, a));
+    expect([got.notes.length, got.whole, a.visits()]).toEqual([500, false, 3]);
+  });
+
+  it('an answer cut with nothing new in it: over, not whole', async () => {
+    const note = letter('one');
+    a.manners.slips = [note, ...junk(2000)];
+    expect(await readAllNotes(FROM, through(LONG, a))).toStrictEqual({ notes: [note], whole: false });
+    expect(a.visits()).toBe(2);
+  });
+
+  it('events that are no note and nothing else: not whole', async () => {
+    a.manners.slips = junk(3);
+    expect(await readAllNotes(FROM, through(LONG, a))).toStrictEqual({ notes: [], whole: false });
+    expect(a.visits()).toBe(1);
+  });
+
+  it('of two relays one is stuck and one gives all: not whole', async () => {
+    const note = letter('one');
+    a.manners.slips = junk(500);
+    b.put(note);
+    expect(await readAllNotes(FROM, through(LONG, a, b))).toStrictEqual({ notes: [note], whole: false });
+  });
+
+  it('a relay that answers none of it: unreachable', async () => {
+    a.manners.silent = true;
+    expect(await failure(readAllNotes(FROM, through(400, a, down)))).toBe('unreachable');
+  });
+
+  it('the relays in memory give them all too', async () => {
+    memory.fakeRelays.reset();
+    memory.fakeRelays.given(history(600));
+    const got = await memory.readAllNotes(FROM);
+    expect(got.whole).toBe(true);
+    expect(sorted(got.notes)).toEqual(sorted(history(600)));
+    memory.fakeRelays.silent = true;
+    expect(await memory.readAllNotes(FROM)).toStrictEqual({ notes: [], whole: false });
+  });
+});
+
+describe('14. a read of one answer', () => {
+  it.each<[string, Query]>([
+    ['the writers named', FROM],
+    ['no writer named', TO_BOB],
+  ])('asks one question, and with %s is not whole at 500', async (_, query) => {
+    a.put(...history(600));
+    const got = await readNotes(query, through(LONG, a));
+    expect([got.notes.length, got.whole, a.visits()]).toEqual([500, false, 1]);
+  });
+
+  it('is whole under 500', async () => {
+    a.put(...history(499));
+    expect((await readNotes(FROM, through(LONG, a))).whole).toBe(true);
+    expect(a.visits()).toBe(1);
+  });
+
+  it('counts the events as they come, whatever they are worth', async () => {
+    a.put(...history(499));
+    a.manners.slips = junk(1);
+    const got = await readNotes(FROM, through(LONG, a));
+    expect([got.notes.length, got.whole]).toEqual([499, false]);
+  });
+
+  it('is not whole when cut at 8 MB, nor at 2,000 events, and asks no more', async () => {
+    a.put(...large(150));
+    expect((await readNotes(FROM, through(LONG, a))).whole).toBe(false);
+    const note = letter('one');
+    b.manners.slips = [...junk(2000), note];
+    expect(await readNotes(TO_BOB, through(LONG, b))).toStrictEqual({ notes: [], whole: false });
+    expect([a.visits(), b.visits()]).toEqual([1, 1]);
+  });
+
+  it('the relays in memory say the same', async () => {
+    memory.fakeRelays.reset();
+    memory.fakeRelays.given(history(600));
+    const got = await memory.readNotes(FROM);
+    expect([got.notes.length, got.whole]).toEqual([500, false]);
+  });
+});

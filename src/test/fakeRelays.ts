@@ -5,6 +5,7 @@ import { NostrError } from '../services/nostr/errors';
 import { filtersOf, type Query } from '../services/nostr/filters';
 import { DELETION } from './deletionNote';
 import { readNote, type Note } from '../services/nostr/note';
+import { readFrom, type Ask } from '../services/nostr/pages';
 import type { NotesRead } from '../services/nostr/relays';
 import { relayStore } from './relayRules';
 
@@ -85,7 +86,7 @@ export async function publish(notes: readonly Note[]): Promise<void> {
   if (refused) throw new NostrError('refused');
 }
 
-export async function readNotes(query: Query): Promise<NotesRead> {
+async function read(query: Query, toEnd: boolean): Promise<NotesRead> {
   const filters = filtersOf(query);
   // No list of keys has any in it: nobody is asked.
   if (!filters.length) {
@@ -94,7 +95,18 @@ export async function readNotes(query: Query): Promise<NotesRead> {
   }
   await arrives({ read: query });
   if (fakeRelays.down) throw new NostrError('unreachable');
-  const all = new Map([...(fakeRelays.silent ? [] : near.answer(filters)), ...far.answer(filters)].map((note) => [note.id, note]));
-  const notes = [...all.values()].filter((note) => !!readNote(note)).sort((a, b) => b.created_at - a.created_at);
-  return { notes, whole: !fakeRelays.silent };
+  // One question to one of the two.
+  const asks =
+    (relay: typeof near): Ask =>
+    async (filter) => {
+      if (relay === near && fakeRelays.silent) return { answered: false, ended: false, events: 0, size: 0, notes: [] };
+      const sent = relay.answer([filter]);
+      return { answered: true, ended: true, events: sent.length, size: 0, notes: sent.filter((note) => !!readNote(note)) };
+    };
+  const reads = (await Promise.all([near, far].map((relay) => readFrom(filters, asks(relay), toEnd)))).flat();
+  const all = new Map(reads.flatMap((each) => each.notes).map((note) => [note.id, note]));
+  return { notes: [...all.values()].sort((a, b) => b.created_at - a.created_at), whole: reads.every((each) => each.whole) };
 }
+
+export const readNotes = (query: Query) => read(query, false);
+export const readAllNotes = (query: Query & { from: readonly string[] }) => read(query, true);

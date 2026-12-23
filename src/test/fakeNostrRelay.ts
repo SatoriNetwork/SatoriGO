@@ -33,6 +33,8 @@ export interface Manners {
   silent?: boolean;
   /** Says nothing to a message with this in it. */
   deafTo?: string;
+  /** Its own limit: this many notes a filter, whatever is asked. */
+  gives?: number;
   /** Says everything this much later. */
   delayMs?: number;
   /** Messages sent as they are before every answer. */
@@ -83,7 +85,7 @@ export async function fakeNostrRelay() {
         const note = first as Note;
         say(['OK', note.id, ...(manners.refuses === undefined ? write(note) : [false, manners.refuses])]);
       } else if (type === 'REQ') {
-        for (const event of [...(manners.slips ?? []), ...store.answer(rest as Filter[])]) say(['EVENT', first, event]);
+        for (const event of [...(manners.slips ?? []), ...store.answer(rest as Filter[], manners.gives)]) say(['EVENT', first, event]);
         if (manners.flood !== undefined) pour(peer, JSON.stringify(['EVENT', first, manners.flood]));
         else if (manners.ending === 'hang-up') peer.close();
         else if (manners.ending === 'closed') say(['CLOSED', first, 'error: shutting down']);
