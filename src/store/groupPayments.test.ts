@@ -1299,7 +1299,7 @@ describe('an asset made or changed by the shared wallet', () => {
     await state().open(ref);
     const unread = 'NEW could not be looked up. Check your connection and try again.';
     await cannotBeDone(p.record.id, unread);
-    expect(await state().proposeAsset(MAKE)).toEqual({ ok: false, message: unread });
+    expect(await state().proposeAsset(MAKE)).toEqual({ ok: false, message: unread, ofName: true });
   });
 
   it('asks the chain of no asset for one already sent, whose name is taken by what it made', async () => {
@@ -1400,7 +1400,9 @@ describe('an asset made or changed by the shared wallet', () => {
   ])('gives no draft, in words, where %s', async (_, request, assets, message) => {
     Object.assign(chain.assets, assets);
     await state().open(ref);
-    expect(await state().proposeAsset(request)).toEqual({ ok: false, message });
+    // Only a taken name is marked as the name's: the form asks that one once more.
+    const ofName = message.endsWith('is already taken.') ? true : undefined;
+    expect(await state().proposeAsset(request)).toEqual({ ok: false, message, ofName });
     expect(await kept()).toEqual([]);
     expect(relay.posts()).toEqual([]);
   });

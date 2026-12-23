@@ -79,6 +79,10 @@ const loaded = () => waitFor(() => expect(useGroupPayments.getState().loading).t
 const ready = () => waitFor(() => expect((t('live-mint-review-open') as HTMLButtonElement).disabled).toBe(false));
 /** The arrow of what is over the page. */
 const arrow = () => fireEvent.click(within(screen.getByRole('dialog')).getByLabelText('Back'));
+/** The phone's Back: null while it is held, or has nothing to press. */
+const phoneBack = () => findBackButton(document, () => true);
+const pressBack = () => fireEvent.click(phoneBack()!);
+const title = () => within(screen.getByRole('dialog')).getByRole('heading', { level: 2 }).textContent;
 
 async function show(of: Group = group) {
   const made = render(screenOf(of));
@@ -97,11 +101,12 @@ async function openAsset() {
   return made;
 }
 async function fillNew(of: Group = group) {
-  await openMenu(of);
+  const made = await openMenu(of);
   fireEvent.click(t('live-mint-new'));
   type('live-mint-name', 'NEWONE');
   type('live-mint-amount', '1000');
   await ready();
+  return made;
 }
 async function fillChange() {
   await openAsset();
@@ -250,6 +255,7 @@ describe('Review on a form', () => {
   });
 
   it("says the store's words where the form's own stand, and what was typed is still there", async () => {
+    const lookUp = watchLookUp();
     await fillNew(poor);
     type('live-mint-ipfs', 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
     await ready();
@@ -262,6 +268,47 @@ describe('Review on a form', () => {
     expect([typed('live-mint-name'), typed('live-mint-amount'), typed('live-mint-ipfs')]).toEqual([
       'NEWONE', '1000', 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
     ]);
+    // A refusal that is not about the name leaves it as the form found it.
+    expect(lookUp).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('This name is free')).toBeTruthy();
+  });
+
+  /** The form's own lookup of a name, counted. */
+  function watchLookUp() {
+    const lookUp = vi.fn(liveService().assetOnChain);
+    Object.assign(liveService(), { assetOnChain: lookUp });
+    return lookUp;
+  }
+  const under = () => screen.getByTestId('live-mint-name').closest('.app-frame')!.textContent;
+
+  it('asks the name once more where the refusal is that it was taken, so it is not said to be free beside it', async () => {
+    const lookUp = watchLookUp();
+    await fillNew();
+    expect(under()).toContain('This name is free');
+    chain.assets.NEWONE = { divisions: 0, sats_in_circulation: 1e8, reissuable: 0, has_ipfs: 0 };
+    fireEvent.click(t('live-mint-review-open'));
+    await screen.findByText('This name is already taken');
+    expect(t('live-mint-form-error').textContent).toBe('The name NEWONE is already taken.');
+    expect(under()).not.toContain('This name is free');
+    expect(lookUp.mock.calls).toEqual([['NEWONE'], ['NEWONE']]);
+    expect([typed('live-mint-name'), typed('live-mint-amount')]).toEqual(['NEWONE', '1000']);
+  });
+
+  it('asks it once more where it could not be looked up, and offers to check again', async () => {
+    await fillNew();
+    let down = true;
+    chain.before = (method) => {
+      if (down && method === 'blockchain.asset.get_meta') throw new Error('no answer');
+    };
+    fireEvent.click(t('live-mint-review-open'));
+    await screen.findByText('The name could not be checked. Check your connection.');
+    expect(t('live-mint-form-error').textContent).toBe('NEWONE could not be looked up. Check your connection and try again.');
+    expect(under()).not.toContain('This name is free');
+    expect([typed('live-mint-name'), typed('live-mint-amount')]).toEqual(['NEWONE', '1000']);
+    down = false;
+    fireEvent.click(t('live-mint-name-again'));
+    await ready();
+    await review();
   });
 
   it('gives a new asset back as it was typed, at Back from the review', async () => {
@@ -290,9 +337,9 @@ describe('Review on a form', () => {
 
 describe('the signature', () => {
   it.each([
-    ['a new asset', () => fillNew()],
-    ['a change', fillChange],
-  ])('of %s is given once at two taps, and leads back to the page where it waits', async (_what, fill) => {
+    ['a new asset', () => fillNew(), 'Makes NEWONE'],
+    ['a change', fillChange, 'Changes ABC'],
+  ])("of %s is given once at two taps; its last screen has the asset's title and leads back to the page where it waits", async (_what, fill, named) => {
     const sign = vi.fn(real.sign);
     useGroupPayments.setState({ sign });
     await fill();
@@ -302,11 +349,13 @@ describe('the signature', () => {
     fireEvent.click(t('live-channel-send'));
     await waitFor(() => expect(q('live-grouppay-signed')).not.toBeNull());
     expect(sign).toHaveBeenCalledTimes(1);
+    expect(title()).toBe(named);
     expect(t('live-grouppay-signed-next').textContent).toBe('1 more member must sign before it can be sent.');
     expect(own.broadcast).not.toHaveBeenCalled();
     fireEvent.click(t('live-channel-done'));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(within(t('live-grouppay-waiting')).getAllByTestId('live-grouppay-row')).toHaveLength(1);
+    const rows = within(t('live-grouppay-waiting')).getAllByTestId('live-grouppay-row');
+    expect(rows.map((row) => row.textContent)).toEqual([`${named}1 of 2 signed`]);
   });
 
   const lines = () => [...t('live-channel-review').querySelectorAll('.summary-table .sum-row')].map((e) => e.textContent);
@@ -336,6 +385,149 @@ describe('the signature', () => {
     await waitFor(() => expect(q('live-mint-form-error')).not.toBeNull());
     expect(t('live-mint-form-error').textContent).toBe('It is not so any more.');
     expect(typed('live-mint-amount')).toBe('5');
+  });
+});
+
+describe("the phone's Back", () => {
+  /** Back at the page: nothing over it, and its own arrow is the one. */
+  const atPage = () => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(phoneBack()).toBe(t('page-back'));
+  };
+
+  it('goes one step at a time: review, form, asset page, menu, page', async () => {
+    await fillChange();
+    await review();
+    pressBack();
+    expect(q('live-channel-review')).toBeNull();
+    expect(title()).toBe('Change ABC');
+    pressBack();
+    await waitFor(() => expect(q('live-owned-facts')).not.toBeNull());
+    expect(title()).toBe('ABC');
+    pressBack();
+    expect(q('live-mint-menu')).not.toBeNull();
+    pressBack();
+    atPage();
+  });
+
+  it.each([
+    ['one under it', () => fillUnder('live-owned-under', 'SUB')],
+    ['a unique one', () => fillUnder('live-owned-unique', 'Card1')],
+  ])("from the form of %s goes to the asset's page", async (_what, fill) => {
+    await fill();
+    pressBack();
+    await waitFor(() => expect(q('live-owned-facts')).not.toBeNull());
+  });
+
+  it('from the form of a new asset goes to the menu', async () => {
+    await fillNew();
+    await review();
+    pressBack();
+    expect(typed('live-mint-name')).toBe('NEWONE');
+    pressBack();
+    expect(q('live-mint-menu')).not.toBeNull();
+    pressBack();
+    atPage();
+  });
+
+  it('is held from the press of Sign until the answer is there, and then leads from the last screen to the page', async () => {
+    let answer = () => {};
+    useGroupPayments.setState({
+      sign: async (draft) => {
+        await new Promise<void>((done) => (answer = done));
+        return real.sign(draft);
+      },
+    });
+    await fillNew();
+    await review();
+    tickAndType();
+    fireEvent.click(t('live-channel-send'));
+    expect(phoneBack()).toBeNull();
+    await waitFor(() => expect(q('live-channel-sending')).not.toBeNull());
+    screen.getAllByRole('button').filter((b) => b.textContent === 'Back' || b.getAttribute('aria-label') === 'Back').forEach((b) => fireEvent.click(b));
+    expect(phoneBack()).toBeNull();
+    expect(q('live-channel-review')).not.toBeNull();
+    await act(async () => answer());
+    await waitFor(() => expect(q('live-grouppay-signed')).not.toBeNull());
+    pressBack();
+    atPage();
+  });
+});
+
+describe('a refresh of what is underneath', () => {
+  /** By the page's own button, so that the screens are drawn while it is out, as on a phone. */
+  const refresh = async () => {
+    fireEvent.click(t('live-grouppay-refresh'));
+    expect(useGroupPayments.getState().loading).toBe(true);
+    await loaded();
+  };
+
+  it('loses nothing typed on the form of a new asset, nor the review of it', async () => {
+    await fillNew();
+    fireEvent.click(t('live-mint-units-more'));
+    fireEvent.click(t('live-mint-reissuable'));
+    type('live-mint-ipfs', 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
+    const whole = () => [
+      typed('live-mint-name'), typed('live-mint-amount'), typed('live-mint-ipfs'),
+      t('live-mint-units').textContent, t('live-mint-reissuable').getAttribute('aria-checked'),
+    ];
+    const was = ['NEWONE', '1000', 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG', '1', 'false'];
+    chain.pay(group.script, EVR);
+    await refresh();
+    expect(whole()).toEqual(was);
+    await ready();
+    await review();
+    chain.pay(group.script, EVR);
+    await refresh();
+    expect(q('live-channel-review')).not.toBeNull();
+    pressBack();
+    expect(whole()).toEqual(was);
+  });
+
+  it('loses nothing typed on the form of a change', async () => {
+    await fillChange();
+    chain.pay(group.script, EVR);
+    await refresh();
+    expect(typed('live-mint-amount')).toBe('5');
+    expect(title()).toBe('Change ABC');
+  });
+});
+
+describe('a review that is left, with the form and the draft behind it', () => {
+  type Rerender = (ui: React.ReactElement) => void;
+  // LiveApp draws the lock screen, or another screen, in the place of the whole app: the page is gone.
+  const nothing = (
+    <NavProvider value={NAV}>
+      <div />
+    </NavProvider>
+  );
+  it.each<[string, (rerender: Rerender) => Group]>([
+    ['another shared wallet', (rerender) => {
+      rerender(screenOf(second));
+      return second;
+    }],
+    ['another wallet', (rerender) => {
+      act(() => useLiveStore.setState({ activeWalletId: 'w2', wallets: [{ id: 'w2', network: 'mainnet', family: 'utxo' }] as never }));
+      rerender(screenOf(group));
+      return group;
+    }],
+    ['the page left', (rerender) => {
+      rerender(nothing);
+      rerender(screenOf(group));
+      return group;
+    }],
+  ])('does not show after %s', async (_what, leave) => {
+    const { rerender } = await fillNew();
+    await review();
+    const shown = leave(rerender);
+    await loaded();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(q('live-mint-name')).toBeNull();
+    expect(q('live-channel-review')).toBeNull();
+    expect(useGroupPayments.getState().ref?.group.address).toBe(shown.address);
+    fireEvent.click(t('live-grouppay-mint'));
+    fireEvent.click(t('live-mint-new'));
+    expect([typed('live-mint-name'), typed('live-mint-amount')]).toEqual(['', '']);
   });
 });
 

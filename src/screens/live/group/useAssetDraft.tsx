@@ -10,11 +10,12 @@ import { reviewRows } from './paymentWords';
 export function useAssetDraft(title: string, onDone: () => void, setFormError: (words: string) => void) {
   const [draft, setDraft] = useState<GroupDraft | null>(null);
   return {
-    /** A draft for what the form asks; else the words for what stops it, on the form. */
+    /** A draft for what the form asks; else the words for what stops it, on the form. Answers as the store did. */
     async ask(request: IssueRequest) {
       const made = await useGroupPayments.getState().proposeAsset(request);
       if (made.ok) setDraft(made.draft);
       else setFormError(made.message);
+      return made;
     },
     /** What stands in the form's place once there is a draft; null while there is none. */
     screen: draft && (

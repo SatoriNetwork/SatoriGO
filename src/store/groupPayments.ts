@@ -142,7 +142,8 @@ export type GroupDone =
     }
   | { ok: false; message: string; changed?: boolean };
 
-export type GroupProposed = { ok: true; draft: GroupDraft } | { ok: false; message: string };
+/** `ofName`: a new asset was stopped by what the chain says of its name, or the name could not be looked up. */
+export type GroupProposed = { ok: true; draft: GroupDraft } | { ok: false; message: string; ofName?: true };
 
 interface GroupPaymentsView {
   ref: GroupRef | null;
@@ -703,7 +704,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       now: Now,
       ref: GroupRef,
       from: () => Promise<Omit<SpendRequest, 'to' | 'asset' | 'amount' | 'description'>>,
-    ) => Promise<string | { record: ProposalRecord; asset: GroupAsset | null }>,
+    ) => Promise<string | { message: string; ofName: true } | { record: ProposalRecord; asset: GroupAsset | null }>,
     words: (err: unknown) => string,
   ): Promise<GroupProposed> {
     const { ref } = get();
@@ -723,6 +724,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         net,
       }));
       if (typeof made === 'string') return { ok: false, message: made };
+      if ('message' in made) return { ok: false, ...made };
       const { record, asset } = made;
       if (!fits(record)) return { ok: false, message: asset ? ASSET_TOO_LARGE : TOO_LARGE };
       // Its own maker's too: what the confirm step shows is what the engine reads back.
@@ -797,7 +799,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
           if (problem) return problem;
           // And a name that is taken, before the owner token and the coin are looked for.
           const asset = await assetNow(now, issue);
-          if (asset.whyNot) return asset.whyNot;
+          if (asset.whyNot) return { message: asset.whyNot, ofName: true };
           const base = await from();
           try {
             return { record: proposeIssue({ ...base, issue }), asset };

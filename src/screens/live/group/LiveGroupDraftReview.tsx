@@ -6,10 +6,10 @@ import { useState } from 'react';
 import { useGroupPayments, type GroupDraft } from '../../../store/groupPayments';
 import { Review, type ReviewRow } from '../channelParts';
 import { LiveGroupSigned } from './LiveGroupSigned';
-import { lockWords, SIGN_FINAL, SIGNING, tickWords } from './paymentWords';
+import { lockWords, SIGN_FINAL, SIGNING, tickWords, titleWords } from './paymentWords';
 
 export function LiveGroupDraftReview({ title, draft, rows, onBack, onChanged, onDone }: {
-  /** Over the last screen. */
+  /** Over the last screen, of a payment. One that makes or changes an asset has its own. */
   title: string;
   draft: GroupDraft;
   rows: ReviewRow[];
@@ -20,7 +20,9 @@ export function LiveGroupDraftReview({ title, draft, rows, onBack, onChanged, on
   onDone(): void;
 }) {
   const [signed, setSigned] = useState<{ id: string; note: string | null } | null>(null);
-  if (signed) return <LiveGroupSigned title={title} draft={draft} id={signed.id} note={signed.note} onDone={onDone} />;
+  if (signed) {
+    return <LiveGroupSigned title={titleWords(draft.review) ?? title} draft={draft} id={signed.id} note={signed.note} onDone={onDone} />;
+  }
   return (
     <Review
       warning={lockWords(draft.review)}

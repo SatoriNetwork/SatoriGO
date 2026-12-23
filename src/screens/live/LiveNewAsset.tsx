@@ -139,8 +139,11 @@ export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
     setBuilding(true);
     const request: IssueRequest = { type: 'new', name, amountSats: amount.sats, units, reissuable, ipfsText };
     try {
-      if (forGroup) await shared.ask(request);
-      else setReviewed(await buildForReview(request));
+      if (forGroup) {
+        const made = await shared.ask(request);
+        // "This name is free" does not stay beside a refusal that says otherwise.
+        if (!made.ok && made.ofName) checkNameAgain();
+      } else setReviewed(await buildForReview(request));
     } catch (err) {
       setFormError(buildProblem(err));
     } finally {
