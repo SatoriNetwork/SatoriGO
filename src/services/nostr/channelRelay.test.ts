@@ -175,12 +175,12 @@ describe('what the relays are asked', () => {
   it('and it is said whether a relay answered each read, and whether every relay did', async () => {
     await publishPayment(PAYMENT, AT, NET, PAYER);
     const payments = [{ ...PAYMENT, at: AT }];
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments, answered: true, whole: true });
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments, answered: true, whole: true, cut: false });
     fakeRelays.behind = fakeRelays.notes();
     fakeRelays.silent = true;
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments, answered: true, whole: false });
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments, answered: true, whole: false, cut: false });
     fakeRelays.down = true;
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [], answered: false, whole: false });
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [], answered: false, whole: false, cut: false });
   });
 
   it.each([1, 2, 3])('read %i of the three unanswered: what the others bring is there, and it is not said to be answered', async (unanswered) => {
@@ -189,24 +189,40 @@ describe('what the relays are asked', () => {
     fakeRelays.onCall = () => {
       if (fakeRelays.calls.length === unanswered) throw new NostrError('unreachable');
     };
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: false, whole: false });
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: false, whole: false, cut: false });
     expect(fakeRelays.calls).toHaveLength(3);
   });
 });
 
 describe('more than a relay gives to one question', () => {
   /** `count` notes to the one paid, each newer than the payment and none of them one. */
-  const newer = (count: number, writer: Mine) =>
+  const newer = (count: number, writer: Mine, to = RECEIVER) =>
     fakeRelays.given(
       Array.from({ length: count }, (_, i) =>
-        sealNote({ kind: KIND.CHANNEL_PAYMENT, name: `note ${i}`, to: RECEIVER.hex, content: 'x', at: AT + 1 + i }, writer.privateKey),
+        sealNote({ kind: KIND.CHANNEL_PAYMENT, name: `note ${i}`, to: to.hex, content: 'x', at: AT + 1 + i }, writer.privateKey),
       ),
     );
 
-  it('of a stranger’s notes leaves it whole, where the payer is known', async () => {
+  it('of a stranger’s notes leaves it whole, where the payer is known, and says it was cut', async () => {
     await publishPayment(PAYMENT, AT, NET, PAYER);
+    newer(499, STRANGER);
+    expect(await paymentsFor(NET, RECEIVER, [])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true, cut: true });
     newer(500, STRANGER);
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true });
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true, cut: true });
+    // A payer not known is behind them, and that is all there is to tell.
+    expect(await paymentsFor(NET, RECEIVER, [])).toEqual({ payments: [], answered: true, whole: true, cut: true });
+  });
+
+  it('is said of what anyone wrote to this key alone: not of what it wrote itself, nor of a relay that is silent', async () => {
+    newer(500, RECEIVER, PAYER);
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [], answered: true, whole: false, cut: false });
+    fakeRelays.reset();
+    fakeRelays.silent = true;
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [], answered: true, whole: false, cut: false });
+    // The one that answers is full.
+    newer(500, STRANGER);
+    fakeRelays.behind = fakeRelays.notes();
+    expect(await paymentsFor(NET, RECEIVER, [])).toMatchObject({ answered: true, cut: true });
   });
 
   it('of the payer’s own is not whole, to the one paid and to the payer', async () => {

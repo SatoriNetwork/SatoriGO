@@ -589,7 +589,7 @@ async function fromMagic(me: Me, rows: readonly Row[]): Promise<{ brought: Broug
  *  by some relay, or the `whole` of it by every one. Anyone can write that they opened a channel for me,
  *  and each one is looked up on the chain: of those neither the phone nor a note of my own names, only the
  *  newest are brought, last. */
-async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise<{ brought: Brought[]; answered: boolean; whole: boolean; note: string | null }> {
+async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise<{ brought: Brought[]; answered: boolean; whole: boolean; cut: boolean; note: string | null }> {
   const payersOf = new Map([[me.key, new Set<string>()]]);
   for (const row of rows) {
     const k = known(me, row);
@@ -602,6 +602,7 @@ async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise
   const payments = reads.flatMap((read) => read.payments);
   const answered = reads.every((read) => read.answered);
   const whole = reads.every((read) => read.whole);
+  const cut = reads.some((read) => read.cut);
   const kept = new Set(rows.map((row) => row.script));
   const strange = payments.filter(({ script }) => !kept.has(script) && known(me, { script })?.role !== 'payer');
   const named = [...new Set(strange.sort((a, b) => b.at - a.at).map(({ script }) => script))];
@@ -616,7 +617,7 @@ async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise
   }));
   const left = named.length - newest.size;
   const notes = [...(answered ? [] : [RELAY_UNREAD]), ...(left > 0 ? [strangersLeft(left)] : [])];
-  return { brought, answered, whole, note: notes.join(' ') || null };
+  return { brought, answered, whole, cut, note: notes.join(' ') || null };
 }
 
 /** Takes in a payment that was brought. True when the receiver has one it did not have. */
@@ -701,6 +702,9 @@ export type ChannelsLoaded =
       /** Why a payment made to this wallet may not show yet: the relays did not answer, or strangers
        *  name more channels than are looked up at once. */
       relayNote: string | null;
+      /** A relay had more for this wallet than it gives at once: a channel of a payer this phone does not know yet
+       *  may not be among these. */
+      cut: boolean;
       /** What Magic kept of channels on this network and is not among these, and why. */
       unread: MagicNotShown[];
       /** Why channels of this wallet may be missing, when the phone could not look for them all. */
@@ -788,7 +792,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   const clock = chainClock(me.client);
   const before = await readRows(me.rows);
   const old = await fromMagic(me, before);
-  const found = ask ? await fromRelays(me, [...before, ...old.brought]) : { brought: [], answered: false, note: null };
+  const found = ask ? await fromRelays(me, [...before, ...old.brought]) : { brought: [], answered: false, cut: false, note: null };
   // Magic's first: a new row is what its record says, hidden there or not.
   const all = [...old.brought, ...found.brought];
   const scripts = [...new Set([...before, ...all].map(({ script }) => script))];
@@ -863,7 +867,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   const further = rows.filter((row) => row.key && !me.keys.has(row.key)).length;
   const phone = [...(old.given ? [] : [OLD_NOT_GIVEN]), ...(!old.looked ? [NOT_LOOKED] : further > 0 ? [furtherOn(further)] : [])];
   const notes = { chainNote: stale ? CHAIN_STALE : null, relayNote: found.note, phoneNote: phone.join(' ') || null };
-  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, unread: old.unread, ...notes };
+  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, cut: found.cut, unread: old.unread, ...notes };
 }
 
 /** Hides a channel from the list, or shows it again. It stays on the phone either way, and new

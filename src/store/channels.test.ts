@@ -27,6 +27,7 @@ import { KIND } from '../services/nostr/kinds';
 import { openNote, sealNote, type Note } from '../services/nostr/note';
 import { putBackRecords } from '../services/chain/backupRecords';
 import { fakeChain, lockOfKey, nameOf, ONE_PHRASE as PAYER_PHRASE, OTHER_PHRASE as RECEIVER_PHRASE, TestStorage, walletsOn, type FakeChain } from '../test/fakeChannelWorld';
+import { flood as manyNotes } from '../test/fakeGroups';
 import { fakeRelays } from '../test/fakeRelays';
 import { backDay, backWords, noMoreWords } from '../screens/live/channelWords';
 import {
@@ -1835,6 +1836,74 @@ describe('a flood of notes from strangers', () => {
     expect([...new Set(asked)].slice(0, 2)).toEqual([lockHash(theirs.script), lockHash(mine)]);
     expect(new Set(asked).size).toBe(52);
     expect(loaded.relayNote).toMatch(/\b10 more were not/);
+  });
+});
+
+describe('more sent to this wallet than the relays give at once', () => {
+  /** A stranger's notes to the receiver, as many as a relay gives at once, dated now. */
+  const flooded = () => fakeRelays.given(manyNotes(keyOf(receiver), 500, 'a', KIND.CHANNEL_PAYMENT));
+  async function look(who = receiver, ask = true) {
+    as(who);
+    const loaded = await loadChannels(ask);
+    if (!loaded.ok) throw new Error(loaded.message);
+    return loaded;
+  }
+  const NOW = 1_800_000_000;
+
+  it('is said by the list of what was asked, to the one it was sent to, and not of what the phone alone holds', async () => {
+    await opened();
+    expect(await look()).toMatchObject({ cut: false, channels: [{ role: 'receiver' }] });
+    flooded();
+    expect((await look()).cut).toBe(true);
+    expect((await look(receiver, false)).cut).toBe(false);
+    expect((await look(payer)).cut).toBe(false);
+  });
+
+  it.each(['both silent', 'one silent, the other not full'])('is not said of relays that did not answer: %s', async (which) => {
+    flooded();
+    if (which === 'both silent') fakeRelays.down = true;
+    else fakeRelays.silent = true;
+    expect((await look()).cut).toBe(false);
+  });
+
+  it('a new channel of a payer this phone knows is listed all the same, and it is said', async () => {
+    phoneClock(NOW);
+    const one = await opened(30);
+    await look();
+    const two = await opened(60);
+    await paid(two, COIN);
+    phoneClock(NOW + 60);
+    flooded();
+    const loaded = await look();
+    expect(loaded.cut).toBe(true);
+    expect(loaded.channels.map((c) => [c.address, c.paid.coin])).toEqual([[one, 0n], [two, COIN]]);
+  });
+
+  // What the list tells a person to ask for.
+  it.each([['paid on', COIN], ['opened, with nothing paid yet', 0n]])('a channel of a payer it does not know, %s, is behind them until a payment is made on it now', async (_, before) => {
+    phoneClock(NOW);
+    const address = await opened();
+    if (before > 0n) await paid(address, before);
+    phoneClock(NOW + 60);
+    flooded();
+    expect(await look()).toMatchObject({ cut: true, channels: [] });
+    // The payer's phone has nothing to send again, and what it told again would be dated just after the last.
+    expect((await view(payer, address)).unpublished).toBe(false);
+    await publishAgain(address);
+    expect(await look()).toMatchObject({ cut: true, channels: [] });
+    phoneClock(NOW + 120);
+    await paid(address, COIN);
+    expect(await look()).toMatchObject({ cut: true, channels: [{ address, paid: money(before + COIN), canClaim: true }] });
+  });
+
+  it('changes no word of a claim, nor what it takes', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await look();
+    const before = await claimDrawn(address);
+    flooded();
+    expect(await claimDrawn(address)).toEqual(before);
+    expect(before.note).toBeNull();
   });
 });
 

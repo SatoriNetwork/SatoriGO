@@ -94,6 +94,8 @@ import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
 import { resetUnansweredCoinSendsForTests } from '../../services/chain/unansweredSend';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { fakeChain } from '../../test/fakeChannelWorld';
+import { KIND } from '../../services/nostr/kinds';
+import { flood } from '../../test/fakeGroups';
 import { fakeRelays } from '../../test/fakeRelays';
 import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../test/pressBack';
 import { amountWords, backDay, backWords, lockWords } from './channelWords';
@@ -438,6 +440,74 @@ describe('the list of channels', () => {
       expect(screen.queryByTestId('live-channels-empty')).toBeNull();
       cleanup();
     }
+  });
+
+  describe('more sent to this wallet than the relays give at once', () => {
+    const LINE =
+      'More messages were sent to this wallet than the relays give at once, so a channel from somebody this phone does not know yet may be missing. ' +
+      'If you expect one, ask them to make a payment on it now, then look here again.';
+    const flooded = () => fakeRelays.given(flood(myKey(), 500, 'a', KIND.CHANNEL_PAYMENT));
+
+    it('is one dim line under the channels, which are there as before; a list read whole has none', async () => {
+      const { address } = await opened();
+      renderList();
+      await settled();
+      expect(screen.queryByTestId('live-channels-cut')).toBeNull();
+      cleanup();
+      flooded();
+      renderList();
+      await settled();
+      const line = screen.getByTestId('live-channels-cut');
+      expect([line.textContent, line.className]).toEqual([LINE, 'text-dim']);
+      expect(card(address).compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.queryByTestId('live-channels-relay-note')).toBeNull();
+    });
+
+    it('with none on the list it does not say there are none yet', async () => {
+      flooded();
+      renderList();
+      await settled();
+      expect(screen.getByTestId('live-channels-cut').textContent).toBe(LINE);
+      expect(screen.getByTestId('live-channels-empty')).toHaveTextContent('No channels shown');
+      expect(document.body.textContent).not.toContain('No channels yet');
+    });
+
+    it('is not said while it is still looking, the first time or again', async () => {
+      const { address } = await opened();
+      flooded();
+      const holdUp = () => {
+        let release = () => {};
+        fakeRelays.hold = new Promise<void>((done) => (release = done));
+        return release;
+      };
+      let release = holdUp();
+      renderList();
+      await screen.findByTestId('live-channels-asking');
+      await screen.findByTestId('live-channels-key');
+      expect(screen.queryByTestId('live-channels-cut')).toBeNull();
+      release();
+      await settled();
+      expect(screen.getByTestId('live-channels-cut')).toBeInTheDocument();
+      // Hiding one asks again. What the last answer said stands no longer, whatever the store gives first.
+      release = holdUp();
+      store.loaded = (answer) => (answer.ok ? { ...answer, cut: true } : answer);
+      fireEvent.click(card(address));
+      fireEvent.click(await screen.findByTestId('live-channel-hide'));
+      await screen.findByTestId('live-channels-asking');
+      expect(screen.queryByTestId('live-channels-cut')).toBeNull();
+      release();
+      await settled();
+      expect(screen.getByTestId('live-channels-cut')).toBeInTheDocument();
+    });
+
+    it('relays that are silent bring no line, only the word that they were', async () => {
+      flooded();
+      fakeRelays.down = true;
+      renderList();
+      await settled();
+      expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The relays did not answer');
+      expect(screen.queryByTestId('live-channels-cut')).toBeNull();
+    });
   });
 
   it('keeps a hidden channel out of the list, with a way back', async () => {

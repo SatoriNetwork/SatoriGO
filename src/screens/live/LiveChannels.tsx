@@ -104,8 +104,9 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
   const hidden = loaded?.ok ? loaded.channels.filter((c) => c.hidden) : [];
   const paying = shown.filter((c) => c.role === 'payer');
   const paid = shown.filter((c) => c.role === 'receiver');
-  // Under a card that says some may be missing, or are elsewhere, there are not "none yet".
-  const mayBeMore = hidden.length > 0 || (loaded?.ok && (loaded.unread.length > 0 || loaded.phoneNote !== null));
+  // Under a card that says some may be missing, or are elsewhere, or over the line that not all was read, there are not
+  // "none yet".
+  const mayBeMore = hidden.length > 0 || (loaded?.ok && (loaded.unread.length > 0 || loaded.phoneNote !== null || loaded.cut));
   const cards = (views: ChannelView[]) => views.map((view) => <Card key={view.address} view={view} ticker={ticker} onOpen={() => setOpen(view.address)} />);
 
   return (
@@ -163,6 +164,12 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
                   description="Open one to pay someone, or give your channel key to someone who will pay you."
                 />
               </div>
+            )}
+            {loaded.cut && !asking && (
+              <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '10px 2px' }} data-testid="live-channels-cut">
+                More messages were sent to this wallet than the relays give at once, so a channel from somebody this phone does
+                not know yet may be missing. If you expect one, ask them to make a payment on it now, then look here again.
+              </p>
             )}
             {hidden.length > 0 && (
               <>

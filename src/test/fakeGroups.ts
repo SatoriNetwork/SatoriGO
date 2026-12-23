@@ -73,13 +73,13 @@ export const writtenBy = (writer: string, letters: readonly Draft[]): Note[] => 
 
 /** `count` notes of a stranger to `to`, dated now. Nothing in them opens, or is even signed right, and a relay
  *  gives them before what is older all the same. `mark` keeps two floods apart. */
-export const flood = (to: string, count = 500, mark = 'a'): Note[] => {
+export const flood = (to: string, count = 500, mark = 'a', kind: number = KIND.SHARED_WALLET): Note[] => {
   const at = Math.floor(Date.now() / 1000);
   return Array.from({ length: count }, (_, i) => ({
     id: bytesToHex(sha256(utf8ToBytes(`flood ${mark} ${i}`))),
     pubkey: 'f'.repeat(64),
     created_at: at,
-    kind: KIND.SHARED_WALLET,
+    kind,
     tags: [['d', `${mark} ${i}`], ['p', nameOnRelays(to)]],
     content: 'x',
     sig: '0'.repeat(128),
