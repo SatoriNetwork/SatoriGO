@@ -15,6 +15,7 @@ import { ImmatureRewardsNote } from './ImmatureRewardsNote';
 import { WatchedCoinsNote } from './WatchedCoinsNote';
 import { MagicSatoriLine } from './MagicSatoriLine';
 import { MagicUsedLine } from './MagicUsedLine';
+import { BackupUnsavedNotice } from './BackupUnsavedNotice';
 import { UntrustedTokenBadge } from '../../components/UntrustedTokenBadge';
 import { displaySymbol } from '../../services/displaySymbol';
 import { Skeleton, TokenRowSkeleton } from '../../components/Skeleton';
@@ -2411,6 +2412,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
         )}
         <MagicSatoriLine onRewards={onRewards} />
         <MagicUsedLine />
+        <BackupUnsavedNotice />
 
         {/* Offline banner */}
         {offline && (

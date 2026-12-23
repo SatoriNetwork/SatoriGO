@@ -30,6 +30,7 @@ import { isAndroid, nativeMagicKeys } from '#platform-native';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
+import { BACKUP_NOT_SAVED, backupAnswered, backupAsked } from '../../store/backupMark';
 import { backupNoun, restoredFrom } from './walletKindTag';
 import { walletsBySecret } from './walletsBySecret';
 
@@ -363,6 +364,14 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
   const [saved, setSaved] = useState<SavedFile>(false);
   // The file was saved without all the old version kept on this phone.
   const [oldMissed, setOldMissed] = useState(false);
+  // False once the form is gone (a lock, another panel): what it would say then is Home's to say.
+  const up = useRef(true);
+  useEffect(() => {
+    up.current = true;
+    return () => {
+      up.current = false;
+    };
+  }, []);
 
   const save = async () => {
     setError('');
@@ -384,14 +393,16 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
       return;
     }
     let file: SavedFile = false;
+    await backupAsked();
     try {
       file = await saveTextFile(result.fileName, result.text, 'application/json');
     } catch {
       file = false;
     }
+    await backupAnswered(!!file || up.current);
     if (!file) {
       // Closed without saving, or it could not be written.
-      setError('The backup file was not saved. Make it again and choose where to keep it.');
+      setError(BACKUP_NOT_SAVED);
       return;
     }
     setOldMissed(!!result.oldVersionMissed);
