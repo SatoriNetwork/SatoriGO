@@ -10,7 +10,9 @@ import { Toggle } from '../../components/Toggle';
 import { useLiveStore } from '../../store/liveStore';
 import { formatAmount } from '../../services/chain/amounts';
 import { ipfsBytes } from '../../services/chain/assetIssue';
-import { NotEnoughCoinError } from '../../services/chain/assetIssuePlan';
+import {
+  AssetLockedError, NoOwnerTokenError, NothingToChangeError, NotEnoughCoinError,
+} from '../../services/chain/assetIssuePlan';
 import { CoinSendHeldError } from '../../services/chain/unansweredSend';
 import { sendReviewed, type IssueOutcome, type Reviewed } from './mintAsset';
 import { useSuccessHaptic } from './useSuccessHaptic';
@@ -18,18 +20,29 @@ import { useSending } from './useSending';
 
 export const evr = (sats: bigint) => `${formatAmount(sats, 8, { grouping: true })} EVR`;
 
-/** Why no review could be opened, in words. */
-export function buildProblem(err: unknown): string {
+/** Why no review could be opened, in words. `changing` is the asset being changed, when one is. */
+export function buildProblem(err: unknown, changing?: string): string {
+  const nothing = `Nothing was ${changing ? 'changed' : 'made'}.`;
+  if (err instanceof NoOwnerTokenError) return `${err.token.slice(0, -1)} is no longer yours to change in this wallet. ${nothing}`;
+  if (err instanceof AssetLockedError) return `${err.asset} is now fixed for good. ${nothing}`;
+  if (err instanceof NothingToChangeError) return `${changing} is already like that. ${nothing}`;
   if (err instanceof NotEnoughCoinError) {
     return `Not enough EVR. This needs ${evr(err.burnSats + err.feeSats)}: ${evr(err.burnSats)} that is destroyed and a network fee of ${evr(err.feeSats)}. You have ${evr(err.haveSats)}, so ${evr(err.missingSats)} is missing.`;
   }
   const message = err instanceof Error ? err.message : String(err);
   if (message === 'ipfs-unreadable') return 'The IPFS text cannot be stored. Correct it or clear it.';
-  if (message === 'wallet-changed') return 'The wallet or network changed. Nothing was made. Start again.';
+  if (message === 'wallet-changed') return `The wallet or network changed. ${nothing} Start again.`;
   if (message === 'input-verify-failed' || message === 'input-value-mismatch') {
-    return 'Your EVR could not be checked against the network. Nothing was made. Try again in a moment.';
+    return `Your EVR could not be checked against the network. ${nothing} Try again in a moment.`;
   }
-  return `This could not be prepared. Nothing was made. (${message})`;
+  // A change's form holds to these by what its page read: from the plan, they mean the asset has moved since.
+  if (changing && /^(Decimal places|The amount has more decimal places|The most there can be)/.test(message)) {
+    return `${changing} is not as it was when this page opened. ${nothing} Go back to see it as it is now.`;
+  }
+  if (message === 'unknown-asset' || message === 'asset-lookup-failed') {
+    return `The network did not say how this asset stands. ${nothing} Try again in a moment.`;
+  }
+  return `This could not be prepared. ${nothing} (${message})`;
 }
 
 export function Header({ title, onBack, pill, held }: { title: string; onBack(): void; pill?: boolean; held?: boolean }) {
@@ -70,7 +83,8 @@ export function IpfsField({ value, onChange, hint }: { value: string; onChange(t
   );
 }
 
-export function DecimalPlaces({ units, onChange }: { units: number; onChange(units: number): void }) {
+/** `least` is what an asset has today: places can only be added. */
+export function DecimalPlaces({ units, least = 0, onChange }: { units: number; least?: number; onChange(units: number): void }) {
   return (
     <div className="list-row" style={{ marginBottom: 10 }}>
       <span className="row-main">
@@ -83,7 +97,7 @@ export function DecimalPlaces({ units, onChange }: { units: number; onChange(uni
         type="button"
         className="icon-btn"
         aria-label="Fewer decimal places"
-        disabled={units === 0}
+        disabled={units <= least}
         onClick={() => onChange(units - 1)}
         data-testid="live-mint-units-less"
       >
@@ -370,6 +384,8 @@ export function IssueResult({
               <p>
                 {outcome.why === 'name-taken' && 'Someone else took this name first. Choose another name.'}
                 {outcome.why === 'wallet-changed' && 'The wallet or network changed after the review.'}
+                {outcome.why === 'not-in-a-block' &&
+                  'Its making, or the last change to it, is not in a block yet. Wait for the next block, about a minute, then try again.'}
                 {outcome.why === 'refused' && 'The network refused it.'}
               </p>
               {outcome.why === 'refused' && outcome.words && (

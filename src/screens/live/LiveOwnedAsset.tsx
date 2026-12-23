@@ -1,0 +1,97 @@
+// One asset the wallet may change: what the chain says of it, and what can be
+// done with it.
+
+import { useEffect, useState } from 'react';
+import { ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { Button } from '../../components/Button';
+import { liveService } from '../../store/liveStore';
+import { formatAmount } from '../../services/chain/amounts';
+import { EVRMORE_ISSUE } from '../../services/chain/assetIssue';
+import type { AssetOnChain } from '../../services/chain/assetIssuePlan';
+import { LiveChangeAsset } from './LiveChangeAsset';
+import { LiveNav } from './LiveNav';
+import { evr, Header, SumRow } from './mintParts';
+
+export function LiveOwnedAsset({ name, onBack, onDone }: {
+  name: string;
+  onBack(): void;
+  /** Leave the tool, after a change was sent. */
+  onDone(): void;
+}) {
+  const [now, setNow] = useState<AssetOnChain | 'asking' | 'unanswered'>('asking');
+  // Counted up to ask once more: at a tap, and on the way back from a change that was not sent.
+  const [asks, setAsks] = useState(0);
+  const [changing, setChanging] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    setNow('asking');
+    liveService()
+      .assetOnChain(name)
+      .then(
+        // The wallet holds its token, so "no such asset" is no answer either.
+        (found) => !stale && setNow(found ?? 'unanswered'),
+        () => !stale && setNow('unanswered'),
+      );
+    return () => {
+      stale = true;
+    };
+  }, [name, asks]);
+
+  if (changing && typeof now !== 'string') {
+    const back = () => {
+      setChanging(false);
+      setAsks(asks + 1);
+    };
+    return <LiveChangeAsset name={name} now={now} onBack={back} onDone={onDone} />;
+  }
+
+  return (
+    <div className="app-frame screen-enter">
+      <Header title={name} onBack={onBack} pill />
+      <div className="app-content">
+        {now === 'asking' && <p className="text-dim" style={{ fontSize: 12.5 }}>Looking it up...</p>}
+        {now === 'unanswered' && (
+          <div data-testid="live-owned-unanswered">
+            <p className="text-dim" style={{ fontSize: 12.5, margin: '0 2px 12px' }}>
+              {name} could not be looked up. Check your connection.
+            </p>
+            <Button block variant="secondary" onClick={() => setAsks(asks + 1)} data-testid="live-owned-again">
+              Check again
+            </Button>
+          </div>
+        )}
+        {typeof now !== 'string' && (
+          <>
+            <div className="card solid" style={{ marginBottom: 14 }}>
+              <div className="summary-table" data-testid="live-owned-facts">
+                <SumRow label="How many there are">{formatAmount(now.supplySats, 8, { grouping: true })}</SumRow>
+                <SumRow label="Decimal places">{now.units === 0 ? 'None: whole ones only' : now.units}</SumRow>
+                <SumRow label="Can be changed">{now.reissuable ? 'Yes: you can make more' : 'No: fixed for good'}</SumRow>
+              </div>
+            </div>
+            {now.reissuable ? (
+              <div className="stack">
+                <button type="button" className="list-row" onClick={() => setChanging(true)} data-testid="live-owned-change">
+                  <span className="row-icon">
+                    <SlidersHorizontal size={17} />
+                  </span>
+                  <span className="row-main">
+                    <span className="row-title">Make more, or change it</span>
+                    <span className="row-desc">Destroys {evr(EVRMORE_ISSUE.burn.reissue.sats)}.</span>
+                  </span>
+                  <ChevronRight size={16} className="text-faint" />
+                </button>
+              </div>
+            ) : (
+              <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px' }} data-testid="live-owned-fixed">
+                {name} is fixed for good: no more can ever be made, and nothing about it can change.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      <LiveNav />
+    </div>
+  );
+}

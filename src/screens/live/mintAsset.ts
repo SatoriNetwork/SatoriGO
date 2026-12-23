@@ -1,6 +1,7 @@
-// Creating an asset: what the screen does around the plan (assetIssuePlan.ts).
-// The review is tied to the wallet and chain it was built on, the name is asked
-// again just before the send, and what came of the send is one of three things.
+// Creating or changing an asset: what the screen does around the plan
+// (assetIssuePlan.ts). The review is tied to the wallet and chain it was built
+// on, a new name is asked again just before the send, and what came of the send
+// is one of three things.
 
 import { activeChainTarget, activeFamily, liveService } from '../../store/liveStore';
 import { networkFor, type ChainId } from '../../services/chain/chainParams';
@@ -47,16 +48,20 @@ export async function buildForReview(request: IssueRequest): Promise<Reviewed> {
 export type IssueOutcome =
   | { kind: 'made'; txid: string }
   /** Nothing was sent, or the network refused it whole: nothing was destroyed. */
-  | { kind: 'not-made'; why: 'name-taken' | 'wallet-changed' | 'refused'; words?: string }
+  | { kind: 'not-made'; why: 'name-taken' | 'wallet-changed' | 'not-in-a-block' | 'refused'; words?: string }
   /** It may have gone through. Never tried a second time. */
   | { kind: 'unknown' };
 
 const NAME_TAKEN = /already in the mempool|has already been used/i;
 
+// The node changes an asset only once its making, and the change before, are in a block.
+const NOT_IN_A_BLOCK = /reissue-chaining-not-allowed|reissue asset: asset_name '[^']*' doesn't exist/i;
+
 function outcomeOfError(err: unknown): IssueOutcome {
   if (!isCleanBroadcastRejection(err)) return { kind: 'unknown' };
   const words = nodeReason(err);
-  return { kind: 'not-made', why: NAME_TAKEN.test(words) ? 'name-taken' : 'refused', words };
+  const why = NAME_TAKEN.test(words) ? 'name-taken' : NOT_IN_A_BLOCK.test(words) ? 'not-in-a-block' : 'refused';
+  return { kind: 'not-made', why, words };
 }
 
 /**
@@ -69,14 +74,14 @@ export async function sendReviewed(
   reviewed: Reviewed,
   send: { arm(on: boolean): void; broadcast(rawHex: string): Promise<string> },
 ): Promise<IssueOutcome> {
-  const name = reviewed.plan.issue.name;
+  const { type, name } = reviewed.plan.issue;
   if (!stillThere(reviewed)) return { kind: 'not-made', why: 'wallet-changed' };
-  if ((await liveService().assetOnChain(name)) !== null) return { kind: 'not-made', why: 'name-taken' };
+  // A change is of an asset that is there: only a new name has to be free.
+  if (type === 'new' && (await liveService().assetOnChain(name)) !== null) return { kind: 'not-made', why: 'name-taken' };
   if (!stillThere(reviewed)) return { kind: 'not-made', why: 'wallet-changed' };
   send.arm(true);
   try {
     const txid = await send.broadcast(reviewed.plan.built.rawHex);
-    liveService().forgetAssetMeta(name);
     return { kind: 'made', txid };
   } catch (err) {
     // Of the held kind, only the one for these very bytes means they may be out.
@@ -84,5 +89,7 @@ export async function sendReviewed(
     return outcomeOfError(err);
   } finally {
     send.arm(false);
+    // Whatever came of it, what was read of the asset before may no longer be true.
+    liveService().forgetAssetMeta(name);
   }
 }
