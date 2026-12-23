@@ -54,6 +54,22 @@ describe('useSecureWindow', () => {
     expect(hook.result.current).toBe(true);
   });
 
+  it('waits for the answer again when the same screen holds a secret a second time', async () => {
+    const hook = screen();
+    answer();
+    await settle();
+    hook.rerender(false);
+    frame();
+    frame();
+    hook.rerender(true);
+    expect(told).toEqual([true, false, true]);
+    await settle();
+    expect(hook.result.current).toBe(false);
+    answer();
+    await settle();
+    expect(hook.result.current).toBe(true);
+  });
+
   it('becomes true where the shell cannot answer: a backup is never blocked', async () => {
     shell.set = () => Promise.reject(new Error('no such plugin'));
     const hook = screen();
