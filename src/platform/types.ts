@@ -205,3 +205,13 @@ export interface NativeAlerts {
   /** The wallet of a notice just tapped, told once. */
   opened(): Promise<string | null>;
 }
+
+/** The Satori page, which the Android app shows in a web view of its own with the wallet connected to it
+ *  (services/satoriPage): what its relay says, and the way back to it. */
+export interface NativeSatoriPage {
+  /** Each text the page's relay sends, with the web view's own word on the origin it came from, never the
+   *  text's. Returns the way to stop. */
+  onMessage(listener: (text: string, origin: string) => void): () => void;
+  /** An answer or an event, as JSON text, to the page. */
+  send(text: string): void;
+}

@@ -210,6 +210,26 @@ function nativeGuard(): Plugin {
   };
 }
 
+/** The Satori page's screen and bridge are the Android app's alone: FAIL if any other build carries them. */
+function satoriPageGuard(): Plugin {
+  return {
+    name: 'satori-page-guard',
+    generateBundle(_opts, bundle) {
+      if (target === 'android') return;
+      const leaked = Object.values(bundle).flatMap((out) =>
+        out.type === 'chunk'
+          ? Object.keys(out.modules)
+              .filter((id) => /\/(SatoriPageHost\.tsx|services\/satoriPage\/)/.test(id.replace(/\\/g, '/')))
+              .map((id) => `${out.fileName} <- ${id}`)
+          : [],
+      );
+      if (leaked.length > 0) {
+        throw new Error(`The Android app's Satori page leaked into the ${target} build:\n  ${leaked.join('\n  ')}`);
+      }
+    },
+  };
+}
+
 /** `npm run dev` only: a stand-in phone for Settings > Phone data (src/platform/native.dev.ts),
  *  chosen by the page's URL. `apply: 'serve'` keeps it out of every build. */
 function fakePhone(): Plugin {
@@ -288,7 +308,7 @@ const hoverOnlyWhereItExists = {
 
 export default defineConfig({
   base: './',
-  plugins: [fakePhone(), swapOff(), react(), evmGuard(), moneroGuard(), nativeGuard(), nativeIndexHtml()],
+  plugins: [fakePhone(), swapOff(), react(), evmGuard(), moneroGuard(), nativeGuard(), satoriPageGuard(), nativeIndexHtml()],
   ...(native ? { css: { postcss: { plugins: [hoverOnlyWhereItExists as never] } } } : {}),
   resolve: {
     // Only with the flag: monero-ts's browser build still imports these Node

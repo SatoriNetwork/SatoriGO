@@ -207,6 +207,20 @@ export interface DappApprovalProps {
   session?: DappHostSession;
 }
 
+/** A hosted approval: a full-window overlay above the wallet, whose state and
+ *  connections stay where they are. */
+export function hostedFrame(requestId: string, children: ReactNode): ReactNode {
+  return (
+    <div
+      data-testid="dapp-host-overlay"
+      data-request-id={requestId}
+      style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'var(--bg)', overflow: 'auto' }}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function DappApproval({ requestId, hosted = false, onDone, session }: DappApprovalProps) {
   const [pending, setPending] = useState<PendingDappRequest | null>(null);
   /** The wallet this request acts on: for connect, the one the user picked
@@ -600,20 +614,8 @@ export function DappApproval({ requestId, hosted = false, onDone, session }: Dap
     }
   };
 
-  /** Hosted: a full-window overlay above the wallet (its state and its
-   *  connections stay where they are). In the popup window: the page itself. */
-  const frame = (children: ReactNode): ReactNode =>
-    hosted ? (
-      <div
-        data-testid="dapp-host-overlay"
-        data-request-id={requestId}
-        style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'var(--bg)', overflow: 'auto' }}
-      >
-        {children}
-      </div>
-    ) : (
-      children
-    );
+  /** Hosted: over the wallet. In the popup window: the page itself. */
+  const frame = (children: ReactNode): ReactNode => (hosted ? hostedFrame(requestId, children) : children);
 
   if (loading) {
     return frame(

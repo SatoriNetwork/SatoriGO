@@ -31,6 +31,7 @@ import type {
   NativeMagicRecords,
   NativePhoneData,
   NativePhoneLock,
+  NativeSatoriPage,
   PermissionAnswer,
   PhoneDataPermissions,
   PhoneDataStatus,
@@ -295,3 +296,6 @@ export const nativePhoneData: NativePhoneData | null = isAndroid
       openSettings: () => Permissions.openSettings(),
     }
   : null;
+
+/** The Android app's Satori page: not built yet, so no screen of the app waits on it. */
+export const nativeSatoriPage: NativeSatoriPage | null = null;

@@ -1,0 +1,165 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The Satori page's requests in the wallet's own window: the approval screen for
+ * the one that needs the person, nothing of it while the wallet is locked, and
+ * their answer back to the page.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../services/storage';
+import type { NativeSatoriPage } from '../../platform/types';
+import type { DappHostSession } from '../dapp/DappApproval';
+import SatoriPageHost from './SatoriPageHost';
+import { SatoriPage } from './SatoriPage';
+
+// The real engine, with the read provider faked (no network in unit tests).
+vi.mock('#worker-evm', async () => {
+  const real = await import('../../services/chain/evm');
+  return { loadWorkerEvm: async () => ({ ...real, createEvmProvider: () => ({ rpc: { call: vi.fn() } }) }) };
+});
+
+const ORIGIN = 'https://app.satorinet.io';
+const ADDR = '0x1111111111111111111111111111111111111111';
+const LINK = '0x5361746f72693a206c696e6b'; // "Satori: link"
+
+/** The page's end of the seam: what it says goes in, what the wallet answers is kept. */
+function fakePage() {
+  let listener: ((text: string, origin: string) => void) | null = null;
+  const heard: unknown[] = [];
+  const seam: NativeSatoriPage = {
+    onMessage(fn) {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    },
+    send: (text) => void heard.push(JSON.parse(text)),
+  };
+  return {
+    seam,
+    heard,
+    listening: () => listener !== null,
+    says: (id: string, method: string, params?: unknown) =>
+      act(async () => listener?.(JSON.stringify({ id, method, params }), ORIGIN)),
+    sends: (text: string) => act(async () => listener?.(text, ORIGIN)),
+  };
+}
+
+const sign = vi.fn(async () => ({ address: ADDR, signature: '0xsigned' }));
+const session = (unlocked: boolean) =>
+  ({
+    service: { personalSignEvm: sign },
+    unlocked,
+    activeWalletId: 'w1',
+    sendNeedsPassword: false,
+    verifyPassword: async () => true,
+  }) as unknown as DappHostSession;
+
+let page: ReturnType<typeof fakePage>;
+const approval = () => screen.queryByTestId('dapp-approval');
+const connections = () => getStorage().get<unknown[]>('dappEvmApprovedOrigins');
+const show = (unlocked = true) => render(<SatoriPageHost page={page.seam} session={session(unlocked)} />);
+const tap = async (id: string) => {
+  await waitFor(() => expect(screen.getByTestId(id)).toBeTruthy());
+  await act(async () => fireEvent.click(screen.getByTestId(id)));
+};
+
+beforeEach(async () => {
+  setStorageForTests(new MemoryStorageAdapter());
+  await getStorage().set('liveWallets', {
+    version: 1,
+    activeId: 'w1',
+    wallets: [{ id: 'w1', name: 'Mine', address: ADDR, family: 'evm', vault: { version: 1 } }],
+  });
+  page = fakePage();
+  sign.mockClear();
+});
+afterEach(() => cleanup());
+
+describe('the Satori page asks, the wallet is open', () => {
+  it('asking for the account shows the approval screen, and yes gives the page the address', async () => {
+    show();
+    await page.says('c', 'eth_requestAccounts');
+    await waitFor(() => expect(screen.getByTestId('dapp-wallet-name').textContent).toBe('Mine'));
+    expect(screen.getByTestId('dapp-origin').textContent).toBe(ORIGIN);
+    expect(page.heard).toEqual([]);
+
+    await tap('dapp-approve');
+    expect(page.heard).toEqual([{ id: 'c', result: [ADDR] }]);
+    expect(await connections()).toEqual([{ origin: ORIGIN, walletId: 'w1', chainKey: 'base' }]);
+    expect(approval()).toBeNull();
+  });
+
+  it('the link to sign is shown as its words, and yes signs it with the open wallet', async () => {
+    await getStorage().set('dappEvmApprovedOrigins', [{ origin: ORIGIN, walletId: 'w1', chainKey: 'base' }]);
+    show();
+    await page.says('s', 'personal_sign', [LINK, ADDR]);
+    await waitFor(() => expect(screen.getByTestId('dapp-sign-message').textContent).toBe('Satori: link'));
+    await tap('dapp-approve');
+    expect(page.heard).toEqual([{ id: 's', result: '0xsigned' }]);
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('dapp-password')).toBeNull();
+  });
+
+  it('no tells the page so, binds nothing, and it can ask again', async () => {
+    show();
+    await page.says('c', 'eth_requestAccounts');
+    await tap('dapp-reject');
+    expect(page.heard).toEqual([{ id: 'c', error: expect.objectContaining({ code: 4001 }) }]);
+    expect(await connections()).toBeUndefined();
+    expect(approval()).toBeNull();
+
+    await page.says('again', 'eth_requestAccounts');
+    await waitFor(() => expect(approval()).toBeTruthy());
+  });
+});
+
+describe('the wallet is locked', () => {
+  it('nothing that needs the person is shown or answered until it is open, then it is asked', async () => {
+    const view = show(false);
+    await page.says('p', 'eth_accounts');
+    await page.says('c', 'eth_requestAccounts');
+    expect(page.heard).toEqual([{ id: 'p', result: [] }]);
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+
+    view.rerender(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await waitFor(() => expect(approval()).toBeTruthy());
+    await tap('dapp-approve');
+    expect(page.heard).toContainEqual({ id: 'c', result: [ADDR] });
+  });
+
+  it('locking while a request is on the screen takes it off, and it waits', async () => {
+    const view = show();
+    await page.says('c', 'eth_requestAccounts');
+    await waitFor(() => expect(approval()).toBeTruthy());
+    view.rerender(<SatoriPageHost page={page.seam} session={session(false)} />);
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+    expect(page.heard).toEqual([]);
+    view.rerender(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await waitFor(() => expect(approval()).toBeTruthy());
+  });
+});
+
+describe('the seam', () => {
+  it('a text that is no JSON is dropped, and nothing breaks', async () => {
+    show();
+    await page.sends('not json');
+    await page.sends('null');
+    expect(page.heard).toEqual([]);
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+  });
+
+  it('stops listening when the screen goes', () => {
+    const view = show();
+    expect(page.listening()).toBe(true);
+    view.unmount();
+    expect(page.listening()).toBe(false);
+  });
+
+  it('where the shell shows no Satori page (the extension, the iPhone) there is nothing', () => {
+    const { container } = render(<SatoriPage session={session(true)} />);
+    expect(container.innerHTML).toBe('');
+  });
+});

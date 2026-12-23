@@ -21,6 +21,7 @@ import type {
   NativeMagicRecords,
   NativePhoneData,
   NativePhoneLock,
+  NativeSatoriPage,
   NativeScanQr,
   NativeShareFile,
   StringStore,
@@ -62,6 +63,8 @@ export const nativePhoneData: NativePhoneData | null = null;
 export const nativeAlerts: NativeAlerts | null = null;
 /** Only the Android app opens a wallet by the phone's own lock. */
 export const nativePhoneLock: NativePhoneLock | null = null;
+/** Only the Android app shows the Satori site with the wallet connected to it. */
+export const nativeSatoriPage: NativeSatoriPage | null = null;
 /** Outside the app every request is the page's own. */
 export function installGatewayFetch(): void {}
 /** And a worker's are the worker's own. */

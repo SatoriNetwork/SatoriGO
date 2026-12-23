@@ -6,6 +6,7 @@ import { LiveApp } from './screens/live/LiveApp';
 import { LiveMagicImport } from './screens/live/LiveMagicImport';
 import { nativeMagicKeys } from '#platform-native';
 import { DappApproval, type DappHostSession } from './screens/dapp/DappApproval';
+import { SatoriPage } from './screens/satoriPage/SatoriPage';
 import { liveService, useLiveStore } from './store/liveStore';
 
 /** dApp approval mode: the background worker opens index.html?dapp=<id> for a
@@ -176,6 +177,7 @@ function MainApp() {
     <>
       <LiveApp />
       <Toasts />
+      <SatoriPage session={hostSession} />
       {hostedDapp && (
         <DappApproval
           key={hostedDapp}
