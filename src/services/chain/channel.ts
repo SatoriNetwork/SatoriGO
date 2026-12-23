@@ -308,7 +308,7 @@ export interface CommitmentRead {
  * takes. Otherwise: the outputs signed with the inputs, whatever else returns to the channel, and all
  * that is left in one payment each to the receiver.
  */
-function planClaim(channel: Channel, tx: Tx, coins: readonly ChannelCoin[], feeRate?: bigint) {
+function planClaim(channel: Channel, tx: Tx, coins: readonly ChannelCoin[]) {
   const terms = termsOf(channel);
   const byOutpoint = new Map(coins.map((coin) => [outpoint(coin), coin]));
   const spent = tx.inputs.map((input) => {
@@ -355,8 +355,8 @@ function planClaim(channel: Channel, tx: Tx, coins: readonly ChannelCoin[], feeR
     const size = sizeOf(tx.outputs);
     // Enough to be relayed, and not over by more than the payer's estimate of the size may run (a few
     // bytes an input) and an output of its own would cost.
-    const slack = (feeRate ?? CHANNEL_FEE_RATE) * BigInt(40 + 8 * n);
-    if (fee >= size * (feeRate ?? RELAY_FEE_RATE) && fee - size * (feeRate ?? CHANNEL_FEE_RATE) < slack) {
+    const slack = CHANNEL_FEE_RATE * BigInt(40 + 8 * n);
+    if (fee >= size * RELAY_FEE_RATE && fee - size * CHANNEL_FEE_RATE < slack) {
       const fund = (_own: readonly SignableUtxo[]) => ({ added: [] as SignableUtxo[], fee, change: 0n });
       return { terms, outs: tx.outputs, fund, read: read(toReceiver(reads), 0n) };
     }
@@ -380,9 +380,8 @@ function planClaim(channel: Channel, tx: Tx, coins: readonly ChannelCoin[], feeR
   const excess = inputs.coin - held.coin;
   if (excess < 0n) throw new Error('costs-me');
 
-  const rate = feeRate ?? CHANNEL_FEE_RATE;
   const feeWith = (own: number, change: boolean) =>
-    rate * sizeOf(change ? [...outs, paysTo(terms.receiverPubkey, channel, 0n)] : outs, own);
+    CHANNEL_FEE_RATE * sizeOf(change ? [...outs, paysTo(terms.receiverPubkey, channel, 0n)] : outs, own);
   let fee = feeWith(0, true);
   if (excess - fee < DUST) fee = excess >= feeWith(0, false) ? excess : feeWith(1, true);
   const paid = total(receiver);
@@ -410,14 +409,13 @@ export interface Incoming {
   receiverPubkey: Uint8Array;
   /** The unspent coins of the channel, as the chain has them. */
   coins: readonly ChannelCoin[];
-  feeRate?: bigint;
 }
 
-function incomingClaim(channel: Channel, { commitment, address, receiverPubkey, coins, feeRate }: Incoming) {
+function incomingClaim(channel: Channel, { commitment, address, receiverPubkey, coins }: Incoming) {
   const ours = same(termsOf(channel).receiverPubkey, receiverPubkey) && p2shAddress(channel.script, channel.net) === address;
   if (!ours) throw new Error('not-my-channel');
   const tx = verifiedTx(channel, commitment);
-  return { tx, plan: planClaim(channel, tx, coins, feeRate) };
+  return { tx, plan: planClaim(channel, tx, coins) };
 }
 
 /** What a commitment really pays, from its transaction and the chain's coins alone. Throws when it
@@ -869,7 +867,7 @@ export function nextReclaim(channel: Channel, coins: readonly ChannelCoin[], own
  *  of them is still locked. */
 export function buildReclaim(
   channel: Channel,
-  reclaim: { coins: readonly ChannelCoin[]; senderKey: Uint8Array; own?: readonly SignableUtxo[]; feeRate?: bigint },
+  reclaim: { coins: readonly ChannelCoin[]; senderKey: Uint8Array; own?: readonly SignableUtxo[] },
 ): BuiltChannelTx {
   const publicKey = secp256k1.getPublicKey(reclaim.senderKey, true);
   if (!same(publicKey, termsOf(channel).senderPubkey)) throw new Error('not-my-channel');
@@ -878,7 +876,7 @@ export function buildReclaim(
   const feeWith = (count: number, change: boolean) => {
     const bytes = bytesWith(count, change);
     if (bytes > MAX_TX_BYTES) throw new Error('too-big');
-    return BigInt(bytes) * (reclaim.feeRate ?? CHANNEL_FEE_RATE);
+    return BigInt(bytes) * CHANNEL_FEE_RATE;
   };
   const { added, fee, change } = topUp(reclaim.own ?? [], held.coin, feeWith);
   if (change > 0n) outs.push(paysTo(publicKey, channel, change));
@@ -897,7 +895,7 @@ export function buildReclaim(
  *  back to the payer's channel address. */
 export function buildFunding(
   channel: Channel,
-  funding: { pay: Amounts; own: readonly SignableUtxo[]; feeRate?: bigint },
+  funding: { pay: Amounts; own: readonly SignableUtxo[] },
 ): BuiltChannelTx {
   const { senderPubkey } = termsOf(channel);
   const held: { asset?: string; amount: bigint }[] = funding.own.map((u) => {
@@ -921,7 +919,7 @@ export function buildFunding(
     if (left > 0n) outs.push(paysTo(senderPubkey, channel, left, name));
   }
   const sigs = funding.own.map(() => OWN_INPUT_PLACEHOLDER);
-  const feeOf = (all: TxOut[]) => BigInt(signedBytes(unsignedTx(funding.own, all), sigs)) * (funding.feeRate ?? CHANNEL_FEE_RATE);
+  const feeOf = (all: TxOut[]) => BigInt(signedBytes(unsignedTx(funding.own, all), sigs)) * CHANNEL_FEE_RATE;
   let fee = feeOf([...outs, paysTo(senderPubkey, channel, 0n)]);
   const change = have.coin - pay.coin - fee;
   if (change >= DUST) outs.push(paysTo(senderPubkey, channel, change));

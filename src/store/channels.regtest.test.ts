@@ -83,7 +83,7 @@ async function start(phone: Phone) {
   const funded = async (asked: Promise<Quoted<FundDraft>>) => {
     const draft = await drawn(asked);
     server.watch(p2shOutputScript(hexToBytes(draft.script)));
-    expect(await armed(() => store.fund(draft))).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(await armed(() => store.fund(draft))).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     return draft;
   };
@@ -220,7 +220,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
 
     const { draft, done } = await B.claim(address);
     expect(draft.paid).toEqual(money(paid));
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(B.address)).toBe(paid);
     const rest = 10n * EVR - paid - draft.fee;
@@ -232,7 +232,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     // The lock runs from the claim that put the rest there, and then the rest is in the payer's wallet.
     clockTo(left.takeBackFrom!);
     const back = await A.takeBack(address);
-    expect(back.done).toEqual({ ok: true, txid: back.draft.txid, note: null });
+    expect(back.done).toEqual({ ok: true, txid: back.draft.txid });
     expect(taken(back.draft.txid)).toBe(true);
     expect(held(address)).toBe(0n);
     expect(held(A.address)).toBe(50n * EVR - channel.fee - paid - draft.fee - back.draft.fee);
@@ -265,7 +265,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
       if (shut === net.one) continue;
       // The one whose relay was behind claims.
       const { draft, done } = await alone.claim(address);
-      expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+      expect(done).toEqual({ ok: true, txid: draft.txid });
       expect(taken(draft.txid)).toBe(true);
       expect(held(B.address)).toBe(5n * EVR);
     }
@@ -294,7 +294,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect((await B.channel(address)).paid).toEqual(money(3n * EVR));
 
     const { draft, done } = await B.claim(address);
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(B.address)).toBe(3n * EVR);
     expect(held(address)).toBe(7n * EVR - draft.fee);
@@ -343,7 +343,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect((await B.channel(address)).paid).toEqual(money(6n * EVR));
     const { draft, done } = await B.claim(address);
     expect(draft).toMatchObject({ paid: money(6n * EVR), note: null });
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(B.address)).toBe(6n * EVR);
   });
@@ -359,7 +359,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     await hold(RELAYS, B, five);
     expect((await B.channel(address)).paid).toEqual(money(5n * EVR));
     const { draft, done } = await B.claim(address);
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(B.address)).toBe(5n * EVR);
   });
@@ -369,7 +369,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     await hold(RELAYS, B, null);
     const late = await start(phoneOf(payer.words));
     const found = await late.channel(address);
-    expect(found).toMatchObject({ role: 'payer', from: 'relay', otherKey: B.key, holds: money(10n * EVR), paid: money(0n), left: money(10n * EVR), canTakeBack: false });
+    expect(found).toMatchObject({ role: 'payer', otherKey: B.key, holds: money(10n * EVR), paid: money(0n), left: money(10n * EVR), canTakeBack: false });
 
     // The take-back as the app will draw it, made by hand while the app draws none.
     const [coin] = rows(address);
@@ -394,7 +394,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     const { draft, done } = await late.takeBack(address);
     // The very bytes it refused a second before.
     expect(draft.rawHex).toBe(early.rawHex);
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(address)).toBe(0n);
     expect(held(A.address)).toBe(50n * EVR - channel.fee - draft.fee);
@@ -412,7 +412,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     clockTo((await A.channel(address)).takeBackFrom! + 3600);
     const before = held(A.address);
     const first = await A.takeBack(address);
-    expect(first.done).toEqual({ ok: true, txid: first.draft.txid, note: null });
+    expect(first.done).toEqual({ ok: true, txid: first.draft.txid });
     expect(first.draft.more).toBe(true);
     expect(taken(first.draft.txid)).toBe(true);
     const { vin } = node<{ vin: { txid: string }[] }>('getrawtransaction', first.draft.txid, 1);
@@ -420,7 +420,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
 
     expect((await A.channel(address)).canTakeBack).toBe(true);
     const second = await A.takeBack(address);
-    expect(second.done).toEqual({ ok: true, txid: second.draft.txid, note: null });
+    expect(second.done).toEqual({ ok: true, txid: second.draft.txid });
     expect(second.draft.more).toBe(false);
     expect(taken(second.draft.txid)).toBe(true);
     expect(first.draft.back.coin + second.draft.back.coin).toBe(10n * EVR + 450n * 1_000_000n);
@@ -495,7 +495,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     Object.assign(task.meta, { seconds: { 'a claim is drawn with one relay down': aloneIn, 'with both up': bothIn } });
 
     if (!both.ok) throw new Error(both.message);
-    expect(await B.armed(() => B.store.claim(both.draft))).toEqual({ ok: true, txid: both.draft.txid, note: null });
+    expect(await B.armed(() => B.store.claim(both.draft))).toEqual({ ok: true, txid: both.draft.txid });
     expect(taken(both.draft.txid)).toBe(true);
     expect(held(B.address)).toBe(5n * EVR);
   });
@@ -518,11 +518,11 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(EVR / 2n)), canClaim: true });
     expect(await A.pay(address, money(0n, of(2n * EVR)))).toEqual(SENT);
     const paid = (5n * EVR) / 2n;
-    expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(paid)), canClaim: true, needsCoin: 0n });
+    expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(paid)), canClaim: true });
 
     const { draft, done } = await B.claim(address);
     expect(draft).toMatchObject({ paid: money(0n, of(paid)), needsCoin: 0n, note: null });
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(B.address, asset)).toBe(paid);
     const left = await A.channel(address);
@@ -530,7 +530,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
 
     clockTo(left.takeBackFrom!);
     const back = await A.takeBack(address);
-    expect(back.done).toEqual({ ok: true, txid: back.draft.txid, note: null });
+    expect(back.done).toEqual({ ok: true, txid: back.draft.txid });
     expect(taken(back.draft.txid)).toBe(true);
     expect([held(address), held(address, asset)]).toEqual([0n, 0n]);
     expect(held(A.address, asset)).toBe(20n * EVR - paid);
@@ -555,7 +555,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     give(await B.another(), 1);
     const { draft, done } = await B.claim(address);
     expect(draft).toMatchObject({ paid: money(0n, of(2n * EVR)), needsCoin: draft.fee, note: null });
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(B.address, asset)).toBe(2n * EVR);
     // The five it had there, and what the fee left of the one.
@@ -563,7 +563,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
 
     clockTo((await A.channel(address)).takeBackFrom!);
     const back = await A.takeBack(address);
-    expect(back.done).toEqual({ ok: true, txid: back.draft.txid, note: null });
+    expect(back.done).toEqual({ ok: true, txid: back.draft.txid });
     expect(taken(back.draft.txid)).toBe(true);
     expect(held(A.address, asset)).toBe(8n * EVR);
   });
@@ -583,7 +583,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
 
     const { draft, done } = await B.claim(address);
     expect(draft).toMatchObject({ paid: money(19n * EVR), note: null });
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(node<{ vin: unknown[] }>('getrawtransaction', draft.txid, 1).vin).toHaveLength(3);
     expect(held(B.address)).toBe(19n * EVR);
@@ -607,10 +607,10 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     await Promise.all([net.one.down(), net.two.down()]);
     const again = await start(phone);
     expect(await again.look()).toMatchObject({ unread: [], phoneNote: null, chainNote: null, relayNote: expect.stringMatching(/relays did not answer/) });
-    expect(await again.channel(address)).toMatchObject({ role: 'receiver', from: 'magic', holds: money(10n * EVR), paid: money(4n * EVR), canClaim: true });
+    expect(await again.channel(address)).toMatchObject({ role: 'receiver', holds: money(10n * EVR), paid: money(4n * EVR), canClaim: true });
     const { draft, done } = await again.claim(address);
     expect(draft.paid).toEqual(money(4n * EVR));
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(B.address)).toBe(4n * EVR);
     expect(held(address)).toBe(6n * EVR - draft.fee);
@@ -637,7 +637,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     const had = held(A.address);
     const { draft, done } = await again.takeBack(address);
     expect(draft.back).toEqual(money(15n * EVR));
-    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
     expect(held(address)).toBe(0n);
     expect(held(A.address)).toBe(had + 15n * EVR - draft.fee);

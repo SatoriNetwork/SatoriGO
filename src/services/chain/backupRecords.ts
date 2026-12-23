@@ -97,7 +97,7 @@ const RECORDS: readonly RecordLine<unknown>[] = [
       const paysThem = !!paid && bytesToHex(paid) === key.slice(key.lastIndexOf(':') + 1);
       const commitments = r.commitments.filter((c) => signedByPayer(script, c));
       if (!paysThem && !commitments.length) return null;
-      return { script: r.script, from: 'file', hidden: false, createdAt: new Date().toISOString(), commitments, coins: [] };
+      return { script: r.script, hidden: false, createdAt: new Date().toISOString(), commitments, coins: [] };
     },
   }),
 

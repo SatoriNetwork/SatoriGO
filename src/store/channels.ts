@@ -70,8 +70,6 @@ const TELL_WAIT_MS = 3000;
 /** The lock of a new channel in days: the least and the most the script can say, and what a form starts on. */
 export const LOCK_DAYS = { least: 1, most: 388, usual: 90 } as const;
 
-export type ChannelSource = 'here' | 'magic' | 'relay' | 'file';
-
 // ---------------------------------------------------------------------------
 // What the phone keeps
 // ---------------------------------------------------------------------------
@@ -96,7 +94,6 @@ export interface Row {
   script: string;
   /** Which of the wallet's keys is the script's, where it is not the first. */
   key?: string;
-  from: ChannelSource;
   hidden: boolean;
   createdAt: string;
   /** Newest first. The payer's: the last one signed here on each set of coins, and what the relays, a
@@ -164,7 +161,7 @@ export interface Failed {
 
 export type Quoted<T> = { ok: true; draft: T } | Failed;
 
-export type Done = { ok: true; txid: string; /** Something that did not stop it, to be said. */ note: string | null } | Failed;
+export type Done = { ok: true; txid: string } | Failed;
 
 const no = (message: string, changed?: boolean): Failed => ({ ok: false, message, ...(changed ? { changed } : {}) });
 
@@ -467,7 +464,7 @@ async function refreshed(me: Me, address: string, { clock = chainClock(me.client
 /** A channel, and perhaps a payment on it, from somewhere other than this phone's own rows. */
 interface Brought {
   script: string;
-  from: ChannelSource;
+  from: 'magic' | 'relay';
   commitment?: Commitment;
   /** The time of the note it came in. */
   at?: number;
@@ -623,7 +620,6 @@ export interface ChannelView {
   address: string;
   /** Which of the script's two keys is this wallet's. */
   role: 'payer' | 'receiver';
-  from: ChannelSource;
   hidden: boolean;
   /** The other side's channel key. */
   otherKey: string;
@@ -641,8 +637,6 @@ export interface ChannelView {
   left: Amounts;
   /** Coin that payment holds back for the fee of its claim: neither paid nor left. */
   heldBack: bigint;
-  /** Coin of their own the receiver has to bring to claim it. */
-  needsCoin: bigint;
   /** False while a coin the payment spends is in no block: the payer could still move it away. */
   paidConfirmed: boolean;
   /** When the payer can first take money back, by the chain's clock: seconds since 1970, or a block
@@ -710,7 +704,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   const lock = timeoutLength(k.terms.timeout);
   const payment = best(k, row, coins);
   const paid = payment?.read.paid ?? { coin: 0n, assets: {} };
-  // Below zero is a fee the receiver brings: said in needsCoin.
+  // Below zero is a fee the receiver brings.
   const paidCoin = paid.coin > 0n ? paid.coin : 0n;
   const canClaim = k.role === 'receiver' && (paidCoin > 0n || Object.values(paid.assets).some((amount) => amount > 0n));
   const held = sumCoins(coins);
@@ -725,7 +719,6 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   return {
     address: k.address,
     role: k.role,
-    from: row.from,
     hidden: row.hidden,
     otherKey: bytesToHex(k.role === 'payer' ? k.terms.receiverPubkey : k.terms.senderPubkey),
     lock,
@@ -734,7 +727,6 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     paid: { coin: paidCoin, assets: paid.assets },
     left: payment ? combined(held, payment.read.gives, -1n) : held,
     heldBack: payment ? payment.read.gives.coin - paidCoin : 0n,
-    needsCoin: payment?.read.needsCoin ?? 0n,
     paidConfirmed: payment?.read.confirmed ?? false,
     takeBackFrom,
     lockEnded: ready.length > 0 && !byRest,
@@ -793,8 +785,8 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
         // Anyone can leave a payment at the relays: a channel only they speak of is taken up once the
         // chain shows money on it.
         if (brought.length === 0 || (told.length === brought.length && !chain?.coins.length)) continue;
-        const { from, hidden = false, createdAt = new Date().toISOString() } = brought[0];
-        row = { script, from, hidden, createdAt, commitments: [], coins: [] };
+        const { hidden = false, createdAt = new Date().toISOString() } = brought[0];
+        row = { script, hidden, createdAt, commitments: [], coins: [] };
         kept.push(row);
       }
       const seen = brought.flatMap((b) => b.seen ?? []);
@@ -990,7 +982,7 @@ async function sendDrawn(
     const stopped = await first(me);
     if (stopped) return stopped;
     try {
-      return { ok: true, txid: await svc.broadcast(draft.rawHex, draft.txid), note: null };
+      return { ok: true, txid: await svc.broadcast(draft.rawHex, draft.txid) };
     } catch (e) {
       return say(e, NOT_SENT);
     }
@@ -1009,7 +1001,7 @@ export async function fund(draft: FundDraft): Promise<Done> {
         const row = rows.find((r) => r.script === draft.script);
         // Drawn before this phone knew.
         if (row?.noMore) return no(NO_MORE);
-        if (!row) rows.push({ script: draft.script, from: 'here', hidden: false, createdAt: new Date().toISOString(), commitments: [], coins: [] });
+        if (!row) rows.push({ script: draft.script, hidden: false, createdAt: new Date().toISOString(), commitments: [], coins: [] });
         return null;
       });
     } catch {
@@ -1365,16 +1357,9 @@ export interface TakeBackDraft extends Reviewed {
   txid: string;
 }
 
-export type TakeBackQuoted =
-  | { ok: true; draft: TakeBackDraft }
-  | (Failed & {
-      /** When the first of it can be taken back, as ChannelView.takeBackFrom gives it. */
-      from?: number;
-    });
-
 /** The payer takes back what the lock has let go of, by the chain's clock; nothing before. The
  *  node judges it again when it is sent. */
-export async function quoteTakeBack(address: string): Promise<TakeBackQuoted> {
+export async function quoteTakeBack(address: string): Promise<Quoted<TakeBackDraft>> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
   try {
@@ -1383,10 +1368,7 @@ export async function quoteTakeBack(address: string): Promise<TakeBackQuoted> {
     if (!now) return no(NO_CHANNEL);
     if (now.known.role !== 'payer') return no(NOT_PAYER);
     const ready = maturedCoins(now.known.channel, now.coins, nowFor(now.known, await clock.tip()));
-    if (ready.length === 0) {
-      const from = claimDeadline(now.known.channel, now.coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
-      return { ...no(now.coins.length === 0 ? EMPTY : NOT_YET), ...(from === null ? {} : { from }) };
-    }
+    if (ready.length === 0) return no(now.coins.length === 0 ? EMPTY : NOT_YET);
     const { channel, mine } = now.known;
     let next = nextReclaim(channel, ready);
     if (next.coins.length === 0) return no(NOT_WORTH_IT);

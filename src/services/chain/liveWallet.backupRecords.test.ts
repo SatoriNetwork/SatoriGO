@@ -60,7 +60,6 @@ function recordsFor(): Record<string, unknown[]> {
     [`channels:evrmore-mainnet:${FIRST_KEY}`]: [
       {
         script: SCRIPT,
-        from: 'relay',
         hidden: false,
         createdAt: '2026-12-01T00:00:00.000Z',
         commitments: [commitment(1)],
@@ -285,7 +284,7 @@ describe('backup records: onto a device that has wallets', () => {
     const now = recordsFor();
     now[channels] = [
       { ...(now[channels][0] as object), commitments: [commitment(3), commitment(2), commitment(1)], coins: [{ txid: 'c1', vout: 0, value: '5000', height: 10, since: 10, spent: true }] },
-      { script: `63${'6b'.repeat(40)}`, from: 'here', hidden: false, createdAt: '2026-12-22T00:00:00.000Z', commitments: [commitment(5)], coins: [] },
+      { script: `63${'6b'.repeat(40)}`, hidden: false, createdAt: '2026-12-22T00:00:00.000Z', commitments: [commitment(5)], coins: [] },
     ];
     now[groups] = [{ ...(now[groups][0] as object), name: 'Renamed since' }, { record: { p2shAddress: 'eLater' }, from: 'here' }];
     await write(now);
@@ -461,11 +460,11 @@ describe('backup records: added from a file nothing shows to be their own', () =
       { coins: [coin], known: [], pay: { coin: 100_000_000n, assets: {} }, senderKey: payer.key },
     ).commitment;
   const row = (of: Uint8Array, commitments: unknown[] = []) => ({
-    script: bytesToHex(of), from: 'here', hidden: false, createdAt: '2026-12-01T00:00:00.000Z', commitments, coins: [],
+    script: bytesToHex(of), hidden: false, createdAt: '2026-12-01T00:00:00.000Z', commitments, coins: [],
   });
   /** A row as it is taken: its script and its payments, and nothing else of the file's. */
   const taken = (of: { script: string; commitments: unknown[] }) => ({
-    script: of.script, from: 'file', hidden: false, createdAt: expect.any(String), commitments: of.commitments, coins: [],
+    script: of.script, hidden: false, createdAt: expect.any(String), commitments: of.commitments, coins: [],
   });
 
   it('brings a channel they pay into only where a payment on it carries their own signature', async () => {
@@ -492,7 +491,6 @@ describe('backup records: added from a file nothing shows to be their own', () =
     const claimed = {
       ...row(of, [signed, unsigned]),
       key: bytesToHex(newKey().pub),
-      from: 'relay',
       hidden: true,
       coins: [{ txid: coin.txid, vout: 0, value: '900000000', since: 10 }],
       steps: { SATORI: '1' },

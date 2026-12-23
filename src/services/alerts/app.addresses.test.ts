@@ -359,7 +359,6 @@ describe('every address of a words wallet', { timeout: 180_000 }, () => {
     const stranger = hexToBytes(fakeKey('addresses payer').hex);
     const row = (sender: Uint8Array) => ({
       script: bytesToHex(channelScript({ senderPubkey: sender, receiverPubkey: me, timeout: 100 })),
-      from: 'relay',
       hidden: false,
       createdAt: '2026-01-01T00:00:00.000Z',
       commitments: [],

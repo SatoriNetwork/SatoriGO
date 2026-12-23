@@ -1050,7 +1050,6 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
   const hex = (k: { publicKey: Uint8Array }) => bytesToHex(k.publicKey);
   const row = (payer: { publicKey: Uint8Array }, paid: { publicKey: Uint8Array }, more: Partial<ChannelRow> = {}): ChannelRow => ({
     script: bytesToHex(channelScript({ senderPubkey: payer.publicKey, receiverPubkey: paid.publicKey, timeout: 100 })),
-    from: 'relay',
     hidden: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     commitments: [],

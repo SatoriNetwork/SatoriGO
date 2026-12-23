@@ -202,7 +202,7 @@ describe('opening a channel', () => {
   it('puts the money on the address of the script, for both sides to see', async () => {
     const address = await opened();
     const [mine] = await channelsOf(payer);
-    expect(mine).toMatchObject({ address, role: 'payer', from: 'here', hidden: false, otherKey: keyOf(receiver), fresh: true });
+    expect(mine).toMatchObject({ address, role: 'payer', hidden: false, otherKey: keyOf(receiver), fresh: true });
     expect(mine.holds).toEqual(money(10n * COIN));
     expect(mine.lock).toEqual({ seconds: Math.ceil((30 * DAY) / 512) * 512 });
     expect(mine.paid).toEqual(money(0n));
@@ -277,7 +277,7 @@ describe('the name the channels are kept under', () => {
     // From the phone alone: nothing is asked of the chain or the relays.
     fakeRelays.down = true;
     const [found] = await channelsOf(again, false);
-    expect(found).toMatchObject({ address, role: 'payer', from: 'here', holds: money(10n * COIN), paid: money(COIN) });
+    expect(found).toMatchObject({ address, role: 'payer', holds: money(10n * COIN), paid: money(COIN) });
     expect(await namesKept()).toHaveLength(1);
 
     // And what was reviewed in the one is the other's too: a draft is tied to the key, not to the entry.
@@ -773,7 +773,7 @@ describe('rule 4: paid is what the payment and the chain say', () => {
     await paid(address, COIN);
     expect(await kept(receiver)).toEqual([]);
     const [theirs] = await channelsOf(receiver);
-    expect(theirs).toMatchObject({ address, role: 'receiver', from: 'relay', otherKey: keyOf(payer), needsCoin: 0n, paidConfirmed: true });
+    expect(theirs).toMatchObject({ address, role: 'receiver', otherKey: keyOf(payer), paidConfirmed: true });
     expect(theirs.paid).toEqual(money(COIN));
     expect(theirs.holds).toEqual(money(10n * COIN));
   });
@@ -843,7 +843,7 @@ describe('whose channel it is', () => {
     const third = secp256k1.getPublicKey(sha256(new TextEncoder().encode('a key of no wallet in this test')), true);
     const script = channelScript({ senderPubkey: third, receiverPubkey: hexToBytes(keyOf(receiver)), timeout: timeoutOfDays(30) });
     await storage.set(nameOf(payer), [
-      { script: bytesToHex(script), from: 'file', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] },
+      { script: bytesToHex(script), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] },
     ]);
     chain.give(bytesToHex(p2shOutputScript(script)), 5n * COIN);
     expect(await channelsOf(payer)).toEqual([]);
@@ -1616,7 +1616,7 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       const draft = await drawn();
       expect(fakeRelays.notes()).toEqual([]);
       payer.allowBroadcast = true;
-      expect(await fund(draft)).toEqual({ ok: true, txid: draft.txid, note: null });
+      expect(await fund(draft)).toEqual({ ok: true, txid: draft.txid });
       expect(says(held())).toEqual({ v: 1, blockchain: 'evrmore_mainnet', script: draft.script });
       expect((await view(payer, draft.address)).unpublished).toBe(false);
       expect(given()).toHaveLength(1);
@@ -1652,7 +1652,7 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       const draft = await drawn();
       fakeRelays[how] = true;
       payer.allowBroadcast = true;
-      expect(await fund(draft)).toEqual({ ok: true, txid: draft.txid, note: null });
+      expect(await fund(draft)).toEqual({ ok: true, txid: draft.txid });
       expect((await view(payer, draft.address)).unpublished).toBe(false);
       expect(fakeRelays.notes()).toEqual([]);
       fakeRelays[how] = false;
@@ -1895,7 +1895,7 @@ describe('MONEY: a channel on another of the wallet\'s keys than its first', () 
   const scriptOf = (sender: Uint8Array, paidTo: string) => channelScript({ senderPubkey: sender, receiverPubkey: hexToBytes(paidTo), timeout: timeoutOfDays(30) });
   /** The phone of `who` has the channel of `script`, on its key `key` when one is said, and nothing else of it. */
   async function keeps(who: LiveWalletService, script: Uint8Array, key?: string) {
-    const row = { script: bytesToHex(script), ...(key ? { key } : {}), from: 'magic', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
+    const row = { script: bytesToHex(script), ...(key ? { key } : {}), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
     await storage.set(nameOf(who), [...(await kept(who)), row]);
     return p2shAddress(script, EVRMORE_MAINNET);
   }
@@ -2520,7 +2520,7 @@ describe('claiming', () => {
     expect(draft).toMatchObject({ paid: money(3n * COIN), needsCoin: 0n });
     expect(chain.sent).toHaveLength(1);
     receiver.allowBroadcast = true;
-    expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
     expect(sumOf(chain.unspent(lockOf(receiver)))).toBe(3n * COIN);
     expect(await view(receiver, address)).toMatchObject({ paid: money(0n), holds: money(7n * COIN - draft.fee) });
     // What was claimed is no longer on offer: the payer's next payment starts again from nothing.
@@ -2541,7 +2541,7 @@ describe('claiming', () => {
     }
     async function claimed(draft: ClaimDraft) {
       receiver.allowBroadcast = true;
-      expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid, note: null });
+      expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
       return sumOf(chain.unspent(lockOf(receiver)));
     }
 
@@ -2638,7 +2638,7 @@ describe('claiming', () => {
     const draft = await claimDrawn(address);
     const asked = fakeRelays.calls.length;
     receiver.allowBroadcast = true;
-    expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
     // Only the payer could take it off, so the relays are not asked to.
     expect(fakeRelays.calls).toHaveLength(asked);
     for (const restore of [false, true]) {
@@ -2702,7 +2702,7 @@ describe('rule 7: the day the payer can take the money back', () => {
     clockTo(from - 60);
     const phone = vi.spyOn(Date, 'now').mockReturnValue((from + 365 * DAY) * 1000);
     expect((await view(payer, address)).canTakeBack).toBe(false);
-    expect(await quoteTakeBack(address)).toMatchObject({ ok: false, from, message: expect.stringMatching(/lock has not ended/) });
+    expect(await quoteTakeBack(address)).toMatchObject({ ok: false, message: expect.stringMatching(/lock has not ended/) });
     phone.mockRestore();
 
     clockTo(from);
@@ -2782,7 +2782,7 @@ describe('rule 7: the day the payer can take the money back', () => {
   it.each([['days', timeoutOfDays(30)], ['blocks', 200]])('MONEY: that it has ended is told to both by the chain, from the first moment for the first of the money: a lock in %s', async (_, timeout) => {
     const script = channelScript({ senderPubkey: payer.deriveKey(0).publicKey, receiverPubkey: receiver.deriveKey(0).publicKey, timeout });
     const address = p2shAddress(script, EVRMORE_MAINNET);
-    const row = { script: bytesToHex(script), from: 'here', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
+    const row = { script: bytesToHex(script), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
     for (const who of [payer, receiver]) await storage.set(nameOf(who), [row]);
     chain.give(bytesToHex(p2shOutputScript(script)), 10n * COIN);
     chain.mine(5);
@@ -2979,7 +2979,6 @@ describe('a channel that holds an asset and no coin', () => {
     await paid(address, 0n, { WHOLE: 2n * COIN });
     const theirs = await view(receiver, address);
     expect(theirs.paid).toEqual(money(0n, { WHOLE: 2n * COIN }));
-    expect(theirs.needsCoin).toBeGreaterThan(0n);
 
     expect(await quoteClaim(address)).toMatchObject({ ok: false, message: expect.stringMatching(/coin of its own/) });
     chain.give(lockOf(receiver), COIN);

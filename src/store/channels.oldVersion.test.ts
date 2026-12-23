@@ -160,7 +160,7 @@ describe('a channel of the old version is on the list', () => {
     keeps(record(channel));
     const { channels, unread, phoneNote } = await look();
     expect(channels).toMatchObject([
-      { address: channel.address, role: 'payer', from: 'magic', hidden: false, otherKey: hexOf(THEM), holds: money(10n * COIN), paid: money(0n), noMore: null },
+      { address: channel.address, role: 'payer', hidden: false, otherKey: hexOf(THEM), holds: money(10n * COIN), paid: money(0n), noMore: null },
     ]);
     expect(channels[0].lock).toEqual({ seconds: Math.ceil((DAYS * DAY) / 512) * 512 });
     expect({ unread, phoneNote }).toEqual({ unread: [], phoneNote: null });
@@ -398,7 +398,7 @@ describe('MONEY: a channel of the old version that takes no more payments', () =
     fakeRelays.given([note(channel, me.deriveKey(0), payment)]);
     // Before the phone could be asked for the record.
     old.fail = true;
-    expect((await look()).channels).toMatchObject([{ from: 'relay', paid: money(COIN) }]);
+    expect((await look()).channels).toMatchObject([{ paid: money(COIN) }]);
     old.fail = false;
     keeps(record(channel, payment));
     // From the phone alone, at once.
@@ -459,7 +459,7 @@ describe('MONEY: that a channel takes no more goes with its note, to another pho
     await look();
     const b = await nextPhone();
     chain.give(lockOf(b.deriveKey(0)), 20n * COIN);
-    expect((await look(b)).channels).toMatchObject([{ address: channel.address, from: 'relay', role: 'payer', noMore: expect.stringMatching(NO_MORE) }]);
+    expect((await look(b)).channels).toMatchObject([{ address: channel.address, role: 'payer', noMore: expect.stringMatching(NO_MORE) }]);
     const refused = { ok: false, message: expect.stringMatching(NO_MORE) };
     expect(await quotePay(channel.address, money(COIN))).toMatchObject(refused);
     expect(await quoteFund(channel.address, money(COIN))).toMatchObject(refused);
@@ -555,7 +555,7 @@ describe('hidden', () => {
     keeps(record(channel, payment, { hidden: true }));
     fakeRelays.given([note(channel, THEM, payment)]);
     world.current = me;
-    expect(await loadChannels()).toMatchObject({ ok: true, channels: [{ hidden: true, from: 'magic', paid: money(COIN) }] });
+    expect(await loadChannels()).toMatchObject({ ok: true, channels: [{ hidden: true, paid: money(COIN) }] });
     expect((await kept())[0].createdAt).toBe('2026-02-03T04:05:06.000');
   });
 
@@ -669,7 +669,7 @@ describe('what is not on the list is said', () => {
     const mine = await walletOf(MY_PHRASE);
     const keepsOn = (index: number) => {
       const key = mine.deriveKey(index);
-      const row = { script: bytesToHex(scriptOf(THEM, key)), key: hexOf(key), from: 'magic', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
+      const row = { script: bytesToHex(scriptOf(THEM, key)), key: hexOf(key), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
       return storage.set(nameOf(mine), [row]);
     };
     old.fail = true;

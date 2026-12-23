@@ -37,8 +37,6 @@ type Store = typeof import('../../store/channels');
 const store = vi.hoisted(() => ({
   loaded: null as null | ((answer: Awaited<ReturnType<Store['loadChannels']>>) => Awaited<ReturnType<Store['loadChannels']>>),
   quoted: null as null | ((draft: never) => object),
-  /** What the store says beside an act that went through. */
-  note: null as string | null,
   opens: [] as unknown[][],
   funds: [] as unknown[][],
   pays: [] as unknown[][],
@@ -53,10 +51,6 @@ vi.mock('../../store/channels', async (importOriginal) => {
   const drawn = async (asked: Promise<{ ok: boolean; draft?: unknown }>) => {
     const answer = await asked;
     return answer.ok && store.quoted ? { ok: true, draft: store.quoted(answer.draft as never) } : answer;
-  };
-  const withNote = async (done: Promise<import('../../store/channels').Done>) => {
-    const answer = await done;
-    return answer.ok && store.note ? { ...answer, note: store.note } : answer;
   };
   const noted = <A extends unknown[], R>(name: string, act: (...args: A) => R) => (...args: A) => {
     store.acts.push(name);
@@ -78,7 +72,7 @@ vi.mock('../../store/channels', async (importOriginal) => {
     },
     fund: (draft: import('../../store/channels').FundDraft) => {
       store.sent.push(draft);
-      return withNote(real.fund(draft));
+      return real.fund(draft);
     },
     quotePay: (...args: Parameters<Store['quotePay']>) => {
       store.pays.push(args);
@@ -88,8 +82,8 @@ vi.mock('../../store/channels', async (importOriginal) => {
     quoteClaim: (address: string) => drawn(real.quoteClaim(address)),
     quoteTakeBack: (address: string) => drawn(real.quoteTakeBack(address)),
     pay: noted('pay', real.pay),
-    claim: noted('claim', (draft: import('../../store/channels').ClaimDraft) => withNote(real.claim(draft))),
-    takeBack: noted('takeBack', (draft: import('../../store/channels').TakeBackDraft) => withNote(real.takeBack(draft))),
+    claim: noted('claim', real.claim),
+    takeBack: noted('takeBack', real.takeBack),
   };
 });
 
@@ -228,7 +222,7 @@ async function paidOver(timeout: number, coin: bigint) {
   const script = channelScript({ senderPubkey: hexToBytes(myKey()), receiverPubkey: hexToBytes(key), timeout });
   const address = p2shAddress(script, EVRMORE_MAINNET);
   await storage.set(`channels:evrmore-mainnet:${myKey()}`, [
-    { script: bytesToHex(script), from: 'here', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] },
+    { script: bytesToHex(script), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] },
   ]);
   world.chain.give(bytesToHex(p2shOutputScript(script)), 10n * COIN);
   world.chain.mine();
@@ -261,7 +255,7 @@ async function paysMe(coin = 4n * COIN) {
   const script = channelScript({ senderPubkey: hexToBytes(THEIR_KEY), receiverPubkey: hexToBytes(myKey()), timeout: timeoutOfDays(30) });
   const key = `channels:evrmore-mainnet:${myKey()}`;
   const kept = (await storage.get<unknown[]>(key)) ?? [];
-  await storage.set(key, [...kept, { script: bytesToHex(script), from: 'relay', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] }]);
+  await storage.set(key, [...kept, { script: bytesToHex(script), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] }]);
   world.chain.give(bytesToHex(p2shOutputScript(script)), coin);
   return p2shAddress(script, EVRMORE_MAINNET);
 }
@@ -302,7 +296,7 @@ beforeEach(async () => {
   fakeRelays.reset();
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, note: null, opens: [], funds: [], pays: [], sent: [], acts: [], hiding: null });
+  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], sent: [], acts: [], hiding: null });
   await open(mine);
   state().setRequirePasswordToSend(true);
   storeMod.useLiveStore.setState({ verifyPassword: checkPassword });
@@ -704,20 +698,14 @@ describe('opening a channel', () => {
     expect(row(draft.address, 'live-channels-back')).toBe(`Can come back to you${lockWords(draft.lock)} after the money is in a block`);
   });
 
-  it('says at the end what was drawn and sent, not what was typed, and what the store has to say of it', async () => {
+  it('says at the end what was drawn and sent, not what was typed', async () => {
     renderList();
     await settled();
     store.quoted = (draft: object) => ({ ...draft, pay: { coin: 499_999_999n, assets: {} } });
-    for (const note of [null, 'The words of the store.']) {
-      store.note = note;
-      await reviewNew('5');
-      await screen.findByTestId('live-channel-review');
-      await confirm();
-      expect(await screen.findByTestId('live-channel-sent-amount')).toHaveTextContent('4.99999999 EVR is going into the channel');
-      expect(screen.queryByTestId('live-channel-sent-note')?.textContent ?? null).toBe(note);
-      tap('live-channel-done');
-      await settled();
-    }
+    await reviewNew('5');
+    await screen.findByTestId('live-channel-review');
+    await confirm();
+    expect(await screen.findByTestId('live-channel-sent-amount')).toHaveTextContent('4.99999999 EVR is going into the channel');
   });
 
   it('with "require password to send" off: no tick and no password, the review is what is confirmed', async () => {
@@ -1522,16 +1510,6 @@ describe('claiming and taking back', () => {
     await screen.findByTestId('live-channel-review');
     goBack();
     expect(screen.queryByTestId('live-channel-problem')).toBeNull();
-  });
-
-  it.each(acts)('a %s that went through says what the store has to say of it', async (act, make) => {
-    await openPage(await make());
-    store.note = 'The words of the store.';
-    tap(`live-channel-${act}`);
-    await screen.findByTestId('live-channel-review');
-    await confirm();
-    await screen.findByTestId(`live-channel-${act}-sent`);
-    expect(screen.getByTestId('live-channel-sent-note')).toHaveTextContent('The words of the store.');
   });
 
   it('a refusal by the network is told with its reason and none of the bytes, back on the page', async () => {

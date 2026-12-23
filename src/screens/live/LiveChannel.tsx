@@ -42,7 +42,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
   const [asking, setAsking] = useState<'claim' | 'take-back' | 'publish' | 'hide' | null>(null);
   const [problem, setProblem] = useState('');
   const [drawn, setDrawn] = useState<Drawn | null>(null);
-  const [sent, setSent] = useState<{ txid: string; note: string | null } | null>(null);
+  const [sent, setSent] = useState<{ txid: string } | null>(null);
   useSuccessHaptic(sent !== null);
 
   /** One question to the store at a time; what it says no to is shown on the page. */
@@ -79,7 +79,6 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
       return (
         <Outcome title={title} heading="It is on its way" testId={`live-channel-${drawn.act}-sent`} txid={sent.txid} onDone={done}>
           <p>{arrives} is going to this wallet. It counts once it is in a block, about a minute from now.</p>
-          {sent.note && <p data-testid="live-channel-sent-note">{sent.note}</p>}
         </Outcome>
       );
     }
@@ -108,7 +107,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
         act={async () => {
           const answer: Done = drawn.act === 'claim' ? await claim(drawn.draft) : await takeBack(drawn.draft);
           if (answer.ok) {
-            setSent({ txid: answer.txid, note: answer.note });
+            setSent({ txid: answer.txid });
             return null;
           }
           if (!answer.changed) return answer.message;

@@ -10,7 +10,6 @@ const [ME, ALICE, BOB, SPARE] = ['me', 'alice', 'bob', 'spare'].map((n) => fakeK
 
 const row = (payer: string, paid: string, more: Partial<Row> = {}, timeout = 100): Row => ({
   script: bytesToHex(channelScript({ senderPubkey: hexToBytes(payer), receiverPubkey: hexToBytes(paid), timeout })),
-  from: 'relay',
   hidden: false,
   createdAt: '2026-01-01T00:00:00.000Z',
   commitments: [],

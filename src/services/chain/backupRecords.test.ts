@@ -38,7 +38,6 @@ function everyKind(): Record<string, unknown[]> {
     [`channels:evrmore-mainnet:${FIRST_KEY}`]: [
       {
         script: '63ab',
-        from: 'here',
         hidden: false,
         createdAt: '2026-12-01T00:00:00.000Z',
         commitments: [commitment(2), commitment(1)],
@@ -183,7 +182,7 @@ describe('backup records: put back', () => {
 
   it('a payment a store writes while the file\'s rows are being read is not written over', async () => {
     const key = `channels:evrmore-mainnet:${FIRST_KEY}`;
-    const mine = (over: object) => ({ script: '63ab', from: 'here', hidden: false, createdAt: 'x', commitments: [commitment(1)], coins: [], ...over });
+    const mine = (over: object) => ({ script: '63ab', hidden: false, createdAt: 'x', commitments: [commitment(1)], coins: [], ...over });
     const storage = await phoneWith({ [key]: [mine({})] });
     // Right after the restore reads the list, the payer signs a payment.
     const get = storage.get.bind(storage);
@@ -203,7 +202,7 @@ describe('backup records: put back', () => {
 
 describe('backup records: a channel that is on the phone and in the file', () => {
   const key = `channels:evrmore-mainnet:${FIRST_KEY}`;
-  const row = (over: object) => ({ script: '63ab', from: 'here', hidden: false, createdAt: '2026-12-01T00:00:00.000Z', commitments: [], coins: [], ...over });
+  const row = (over: object) => ({ script: '63ab', hidden: false, createdAt: '2026-12-01T00:00:00.000Z', commitments: [], coins: [], ...over });
 
   it('an OLD file changes nothing of a channel that has moved on', async () => {
     const movedOn = [
@@ -215,13 +214,13 @@ describe('backup records: a channel that is on the phone and in the file', () =>
         hidden: true,
       }),
       // The receiver's: the old payment let go for one that pays no less.
-      row({ script: '63cd', from: 'relay', commitments: [commitment(8)] }),
+      row({ script: '63cd', commitments: [commitment(8)] }),
     ];
     const storage = await phoneWith({ [key]: movedOn });
     await putBackRecords(storage, {
       [key]: [
         row({ commitments: [commitment(1)], coins: [{ txid: 'c1', vout: 0, value: '5000' }], unpublished: true, lastNote: 1_800_000_000 }),
-        row({ script: '63cd', from: 'relay', commitments: [commitment(7)] }),
+        row({ script: '63cd', commitments: [commitment(7)] }),
       ],
     });
     const after = (await storage.get<ReturnType<typeof row>[]>(key))!;
@@ -239,7 +238,7 @@ describe('backup records: a channel that is on the phone and in the file', () =>
     });
     const storage = await phoneWith({ [key]: [mine] });
     await putBackRecords(storage, {
-      [key]: [row({ commitments: [commitment(3), commitment(2), commitment(1)], coins: [{ txid: 'c9', vout: 0, value: '1' }], hidden: true, from: 'file' })],
+      [key]: [row({ commitments: [commitment(3), commitment(2), commitment(1)], coins: [{ txid: 'c9', vout: 0, value: '1' }], hidden: true })],
     });
     expect(await storage.get(key)).toEqual([{ ...mine, commitments: [commitment(1), commitment(3), commitment(2)] }]);
   });

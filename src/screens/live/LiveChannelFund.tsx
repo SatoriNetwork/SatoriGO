@@ -36,7 +36,7 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
   const [building, setBuilding] = useState(false);
   const [formError, setFormError] = useState('');
   const [draft, setDraft] = useState<FundDraft | null>(null);
-  const [sent, setSent] = useState<{ txid: string; note: string | null } | null>(null);
+  const [sent, setSent] = useState<{ txid: string } | null>(null);
   useSuccessHaptic(sent !== null);
 
   const title = into ? 'Add money' : 'Open a channel';
@@ -65,7 +65,6 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
           {amountWords(draft.pay, ticker)} is going into the channel. It counts once it is in a block, about a minute from
           now.
         </p>
-        {sent.note && <p data-testid="live-channel-sent-note">{sent.note}</p>}
       </Outcome>
     );
   }
@@ -90,7 +89,7 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
         act={async () => {
           const done = await fund(draft);
           if (done.ok) {
-            setSent({ txid: done.txid, note: done.note });
+            setSent({ txid: done.txid });
             return null;
           }
           if (!done.changed) return done.message;
