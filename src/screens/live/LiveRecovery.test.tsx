@@ -169,6 +169,16 @@ function expectUnlearned(box: HTMLElement) {
   expect(box.getAttribute('autocapitalize')).toBe('off');
 }
 
+/** What an attempt ends in is said by the form: neither emptied field is marked as the one at fault. */
+function expectFormsLine(words: RegExp) {
+  const line = screen.getByRole('alert');
+  expect(line.textContent).toMatch(words);
+  expect(line.closest('.field')).toBeNull();
+  for (const id of ['live-rec-backup-pw', 'live-rec-backup-pw2']) {
+    expect(screen.getByTestId(id).getAttribute('aria-invalid')).toBe('false');
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The section as a whole
 // ---------------------------------------------------------------------------
@@ -392,6 +402,19 @@ describe('recovery settings: saving a backup', () => {
     await waitFor(() => expect(screen.getByText(/backup file was not saved/i)).toBeTruthy());
     expect(save).toHaveBeenCalledOnce();
     expect(screen.queryByTestId('live-rec-backup-saved')).toBeNull();
+    expectFormsLine(/backup file was not saved/i);
+  });
+
+  it("says why the file could not be made as the form's line, over two emptied fields", async () => {
+    seed({ exportBackup: vi.fn(async () => ({ ok: false as const, error: 'The wallets could not be read.' })) });
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-backup-open'));
+    fireEvent.change(screen.getByTestId('live-rec-backup-pw'), { target: { value: 'a good file password' } });
+    fireEvent.change(screen.getByTestId('live-rec-backup-pw2'), { target: { value: 'a good file password' } });
+    fireEvent.click(screen.getByTestId('live-rec-backup-save'));
+
+    await waitFor(() => expect(screen.getByText('The wallets could not be read.')).toBeTruthy());
+    expectFormsLine(/could not be read/);
   });
 });
 

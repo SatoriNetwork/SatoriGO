@@ -360,7 +360,10 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
+  // `error` is what the "Repeat it" field has wrong. What an attempt ends in is the form's own line: both
+  // fields are emptied by then, and neither is at fault.
   const [error, setError] = useState('');
+  const [failed, setFailed] = useState('');
   const [saved, setSaved] = useState<SavedFile>(false);
   // The file was saved without all the old version kept on this phone.
   const [oldMissed, setOldMissed] = useState(false);
@@ -375,6 +378,7 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
 
   const save = async () => {
     setError('');
+    setFailed('');
     if (password.length < MIN_PASSWORD) {
       setError(`Use at least ${MIN_PASSWORD} characters.`);
       return;
@@ -389,7 +393,7 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
     setPassword('');
     setConfirm('');
     if (!result.ok) {
-      setError(result.error);
+      setFailed(result.error);
       return;
     }
     let file: SavedFile = false;
@@ -402,7 +406,7 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
     await backupAnswered(!!file || up.current);
     if (!file) {
       // Closed without saving, or it could not be written.
-      setError(BACKUP_NOT_SAVED);
+      setFailed(BACKUP_NOT_SAVED);
       return;
     }
     setOldMissed(!!result.oldVersionMissed);
@@ -469,6 +473,11 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
         enterClicks="live-rec-backup-save"
         error={error || undefined}
       />
+      {failed && (
+        <p className="text-danger" role="alert" style={{ fontSize: 11.5, margin: '9px 0 0', lineHeight: 1.55 }}>
+          {failed}
+        </p>
+      )}
       <Button
         block
         size="sm"
