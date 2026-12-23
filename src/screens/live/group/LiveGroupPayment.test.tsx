@@ -1017,6 +1017,40 @@ describe('one that makes or changes an asset', () => {
     expect(q('live-grouppay-one-why')).toBeNull();
   });
 
+  it('one signed while the read its page began is under way stays signed when that read ends', async () => {
+    const p = await openAsked(MORE);
+    fireEvent.click(screen.getByLabelText('Back'));
+    // The page's own read, as it opens: the relays do not answer yet, and the coins it asked for come late.
+    let relaysAnswer = () => {};
+    const relaysWait = new Promise<void>((resolve) => (relaysAnswer = resolve));
+    relay.onCall = (call) => ('read' in call ? relaysWait : undefined);
+    let coinsCome = () => {};
+    const coinsWait = new Promise<void>((resolve) => (coinsCome = resolve));
+    let taken = false;
+    chain.after = async (method) => {
+      if (taken || method !== 'blockchain.scripthash.listunspent') return;
+      taken = true;
+      await coinsWait;
+    };
+    openRow();
+    await waitFor(() => expect(taken).toBe(true));
+    press('sign');
+    await here('live-grouppay-signed');
+    await act(async () => {
+      coinsCome();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    fireEvent.click(t('live-channel-done'));
+    const signed = useGroupPayments.getState().payments.find((x) => x.id === p.record.id)!;
+    expect(signed.signer).toBeNull();
+    expect(q('live-grouppay-sign')).toBeNull();
+    await act(async () => {
+      relaysAnswer();
+    });
+    await loaded();
+    expect(q('live-grouppay-sign')).toBeNull();
+  });
+
   it('one that is sent keeps its title, with the lines of its bytes and nothing to do', async () => {
     const p = await openAsked(MORE, [B[0], C[0]]);
     chain.accept(finalTransaction(p).rawHex);

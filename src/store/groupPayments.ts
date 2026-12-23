@@ -366,6 +366,8 @@ interface Now {
   myKeys: string[];
   key: string;
   chain: ElectrumClient;
+  /** `acts` when `chain` had been asked nothing yet. */
+  acts: number;
 }
 
 /** What the chain says of the asset `issue` makes or changes, and why that cannot be done now. A lookup that fails,
@@ -390,6 +392,11 @@ function unasked(p: GroupPayment): GroupPayment {
 
 /** Bumped by open() and close(): an answer for a screen that has gone changes nothing. */
 let turn = 0;
+/** Goes up at each read of the payments, and at each thing done with one on this phone. A read is drawn only if
+ *  neither has happened since it began (safePayments.ts). */
+let reads = 0;
+/** Goes up at each thing done: what the chain answered before it is asked again. */
+let acts = 0;
 let asked: () => Promise<GroupAccess> = walletAccess;
 /** The wallet and chain the rows on screen were drawn for. */
 let drawnFor: { wallet: string; chainId: ChainId } | null = null;
@@ -448,7 +455,36 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       myKeys,
       key: `groupPayments:${chainId}:${myKeys[0]}:${ref.group.address}`,
       chain: onceEach(access.client, raws),
+      acts,
     };
+  }
+
+  /** The page open on the shared wallet at `address`: the one a thing was done on, or one opened since. Null when what
+   *  is open is another's, or nothing. */
+  const openOn = (address: string) => {
+    const { ref } = get();
+    return ref?.group.address === address ? ref : null;
+  };
+
+  /** A payment of the shared wallet at `address` was signed, sent, refused or given a no: what a read of its open page
+   *  was told is old. readAfter() follows. */
+  function acted(address: string) {
+    if (!openOn(address)) return;
+    acts++;
+    reads++;
+  }
+
+  /** The one more read after a thing done, of the page open on that shared wallet now. What it read, if it could. */
+  async function readAfter(address: string): Promise<GroupPayment[] | null> {
+    const ref = openOn(address);
+    if (!ref) return null;
+    const mine = turn;
+    try {
+      return await gather(mine, await nowFor(ref), ref);
+    } catch {
+      // The wallet is locked, or is another kind by now: there is nothing to read for.
+      return null;
+    }
   }
 
   const sameWallet = (now: Now) => !!drawnFor && drawnFor.wallet === now.wallet && drawnFor.chainId === now.chainId;
@@ -547,9 +583,13 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     };
   }
 
-  /** Draw every payment known now. False when the chain could not be read: the rows stay as they were, but none of an
-   *  asset can then be signed or sent. */
-  async function gather(mine: number, now: Now, ref: GroupRef): Promise<boolean> {
+  /** Read every payment known now and draw them, unless a newer read has begun or something was done since this one
+   *  did. Gives what it read, drawn or not; null when the screen has gone, or when the chain could not be read: then
+   *  the rows stay as they were, but none of an asset can be signed or sent. */
+  async function gather(mine: number, now: Now, ref: GroupRef): Promise<GroupPayment[] | null> {
+    // One for a screen that has gone draws nothing, and does not count against the open screen's.
+    const nth = turn === mine ? ++reads : 0;
+    if (now.acts !== acts) now = { ...now, acts, chain: onceEach(now.access.client, raws) };
     const { group } = ref;
     try {
       const kept = await readKept(now.key);
@@ -565,7 +605,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       const holds: GroupBalance = { ...sumCoins(coins), leftOut: unread };
       const payments: GroupPayment[] = [];
       for (const [id, copy] of copies) payments.push(await rowOf(now, group, id, copy));
-      if (turn !== mine) return false;
+      if (turn !== mine) return null;
+      if (nth !== reads) return payments;
       drawnFor = { wallet: now.wallet, chainId: now.chainId };
       set({ payments, holds, problem: null, relayLeftOut: older.size });
       // The list and the wallet's page say what it holds by this later read, not by their own.
@@ -574,10 +615,10 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       for (const { record, sent } of kept) {
         if (sent?.unsure && payments.some((p) => p.id === record.id && p.state === 'maybe-sent')) follow(mine, now, ref, record.id, sent);
       }
-      return true;
+      return payments;
     } catch {
-      if (turn === mine) set(({ payments }) => ({ problem: UNREAD, payments: payments.map(unasked) }));
-      return false;
+      if (turn === mine && nth === reads) set(({ payments }) => ({ problem: UNREAD, payments: payments.map(unasked) }));
+      return null;
     }
   }
 
@@ -626,7 +667,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
   }
 
   /** Tell the relays a payment with all this phone holds of it. Null when they took it; else why not. */
-  async function post(mine: number, now: Now, review: Review, no: readonly string[]): Promise<string | null> {
+  async function post(now: Now, review: Review, no: readonly string[]): Promise<string | null> {
     const { record } = review;
     try {
       await publishProposal(record, now.access.keys, no);
@@ -634,21 +675,23 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       return NOT_SHARED[err instanceof NostrError && err.kind !== 'too-large' ? err.kind : 'other'];
     }
     // They have it now: it is shown so without asking them again.
-    if (turn === mine) {
-      const said = listed.find((r) => r.id === record.id)?.rejectorPubkeys ?? [];
-      listed = [...listed.filter((r) => r.id !== record.id), { ...record, rejectorPubkeys: [...new Set([...said, ...no])] }];
+    if (openOn(review.group.address)) {
+      const was = listed.find((r) => r.id === record.id);
+      const signatures = record.signatures.map((input, i) => ({ ...was?.signatures[i], ...input }));
+      const rejectorPubkeys = [...new Set([...(was?.rejectorPubkeys ?? []), ...no])];
+      listed = [...listed.filter((r) => r.id !== record.id), { ...record, signatures, rejectorPubkeys }];
     }
     return null;
   }
 
-  /** What the phone holds and the relays did not show, told again. */
-  async function shareAgain(mine: number, now: Now, ref: GroupRef) {
+  /** What the phone holds and the relays did not show, told again: `read` is the read that found it, drawn or not. */
+  async function shareAgain(mine: number, now: Now, ref: GroupRef, read: readonly GroupPayment[]) {
     const kept = await readKept(now.key);
     let posted = false;
-    for (const p of get().payments) {
+    for (const p of read) {
       if (turn !== mine) return;
       if (!p.onPhone || p.shared || !p.review || p.state !== 'waiting') continue;
-      await post(mine, now, p.review, kept.find((k) => k.record.id === p.id)?.no ?? []);
+      await post(now, p.review, kept.find((k) => k.record.id === p.id)?.no ?? []);
       posted = true;
     }
     if (posted && turn === mine) await gather(mine, now, ref);
@@ -701,8 +744,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     if (turn !== mine) return;
     if (answer) listed = answer;
     set({ relay: answer ? 'ok' : 'unreachable' });
-    const drawn = await gather(mine, now, ref);
-    if (drawn && answer) await shareAgain(mine, now, ref);
+    const read = await gather(mine, now, ref);
+    if (read && answer) await shareAgain(mine, now, ref, read);
     if (turn === mine) set({ loading: false });
   }
 
@@ -839,7 +882,6 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     async sign(draft) {
       const svc = liveService();
       if (!svc.allowBroadcast) return refused(NOT_ARMED);
-      const mine = turn;
       try {
         const { ref, payments } = get();
         const { record } = draft.review;
@@ -858,8 +900,9 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         const signed = signProposal(draft.review, fresh, key.privateKey);
         // On the phone first: whatever the relays do, this payment and this signature are not lost.
         await changeKept(now.key, (rows) => keep(rows, signed.record));
-        const note = await post(mine, now, signed, []);
-        if (turn === mine) await gather(mine, now, ref);
+        acted(ref.group.address);
+        const note = await post(now, signed, []);
+        await readAfter(ref.group.address);
         return { ok: true, id: record.id, note };
       } catch (err) {
         return failed(err);
@@ -873,7 +916,6 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       const row = payments.find((p) => p.id === id);
       if (!ref || !row) return refused(CHANGED, true);
       if (!row.review) return refused(unreadableWords(row.unreadable ?? ''));
-      const mine = turn;
       try {
         const now = await nowFor(ref);
         if (!sameWallet(now)) return refused(CHANGED, true);
@@ -881,8 +923,9 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         if (!member) return refused(NOT_MEMBER);
         const { review } = row;
         await changeKept(now.key, (rows) => keep(rows, review.record, { no: member }));
-        const note = await post(mine, now, review, [member]);
-        if (turn === mine) await gather(mine, now, ref);
+        acted(ref.group.address);
+        const note = await post(now, review, [member]);
+        await readAfter(ref.group.address);
         return { ok: true, id, note };
       } catch (err) {
         return failed(err);
@@ -915,10 +958,13 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
             // The wallet's own words for a send it holds back are passed on as they are.
             if (err instanceof CoinSendHeldError) return refused(err.message);
             // The network said no. Another member may have sent it first: then it left, and is not told as failed.
-            const again = await nowFor(ref);
-            const read = turn === mine && (await gather(mine, again, ref));
-            const after = read ? get().payments.find((p) => p.id === id) : undefined;
-            if (after?.state === 'sent') return { ok: true, id, note: null };
+            acted(ref.group.address);
+            const after = (await readAfter(ref.group.address))?.find((p) => p.id === id);
+            if (after?.state === 'sent') {
+              // That read may not be the one drawn: the row does not wait for the one that is.
+              if (openOn(ref.group.address)) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? after : p)) }));
+              return { ok: true, id, note: null };
+            }
             // The node's reason alone: the server's own words for a refusal carry the whole transaction. None of it
             // where the chain says why the asset cannot be done: that stands on the page in plain words.
             const whyShown = !!after?.asset?.onChain && !!after.asset.whyNot;
@@ -933,14 +979,17 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         }
         // It has left. Nothing from here on may turn that into a failure.
         const state = sent.unsure ? 'maybe-sent' : 'sent';
-        if (turn === mine) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? { ...p, state, txid, asset: null, signer: null, waits: false } : p)) }));
+        acted(ref.group.address);
+        if (openOn(ref.group.address)) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? { ...p, state, txid, asset: null, signer: null, waits: false } : p)) }));
         await changeKept(now.key, (rows) => keep(rows, review.record, { sent })).catch(() => undefined);
-        if (turn === mine && sent.unsure) follow(mine, now, ref, id, sent);
-        // Read again now, not waited for, and later.
-        else if (turn === mine) {
-          void nowFor(ref).then((again) => gather(mine, again, ref), () => false);
-          readLater(mine, ref);
-        }
+        // A read begun while that was written down did not find the mark.
+        acted(ref.group.address);
+        // Read again now, not waited for, whichever page of this shared wallet is open by now. A sending not answered
+        // is looked for (a page opened since looks by its own read); one that was is read again later too.
+        const open = openOn(ref.group.address);
+        void readAfter(ref.group.address);
+        if (!sent.unsure && open) readLater(turn, open);
+        else if (sent.unsure && turn === mine) follow(mine, now, ref, id, sent);
         return { ok: true, id, note: sent.unsure ? MAYBE_SENT : null };
       } catch (err) {
         return failed(err);

@@ -53,6 +53,7 @@ import { noLetters, paymentLetters, signatureLetters } from '../services/nostr/g
 import { KIND } from '../services/nostr/kinds';
 import { fakeRelays } from '../test/fakeRelays';
 import { liveService } from './liveStore';
+import { useGroupList } from './groupList';
 
 const NET = EVRMORE_MAINNET;
 const EVR = 100_000_000n;
@@ -1510,5 +1511,466 @@ describe('an asset made or changed by the shared wallet', () => {
     await restart(A);
     expect(only()).toMatchObject({ id, state: 'sent' });
     expect(state().holds!.assets).toEqual({ NEW: 1000n * EVR, 'NEW!': EVR });
+  });
+});
+
+describe('an old read is never drawn over a newer truth (rule 11)', () => {
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const coinsOf = (of: Group) => scriptToElectrumScripthash(p2shOutputScript(of.script));
+  const holdsNow = useGroupList.getState().holdsNow;
+  /** What the list is told the shared wallet holds. */
+  const told = vi.fn();
+  const toldCoin = () => told.mock.calls.map((call) => call[1].coin);
+  /** Opens each gate a test made, however the test ended: one left shut would hold up every test after it. */
+  const gates: (() => void)[] = [];
+  beforeEach(() => {
+    told.mockReset();
+    useGroupList.setState({ holdsNow: told });
+  });
+  afterEach(async () => {
+    gates.splice(0).forEach((go) => go());
+    vi.useRealTimers();
+    await soon();
+    useGroupList.setState({ holdsNow });
+    vi.restoreAllMocks();
+  });
+
+  function gate() {
+    let go = () => {};
+    let fail = () => {};
+    const wait = new Promise<void>((resolve, reject) => {
+      go = resolve;
+      fail = () => reject(new Error('no answer'));
+    });
+    gates.push(go);
+    return { wait, go, fail };
+  }
+  /** The next list of a shared wallet's coins that is asked for arrives only once let go, and as it was when it was
+   *  asked. */
+  function lateCoins(of: Group = group) {
+    const late = gate();
+    let taken = false;
+    chain.after = async (method, params) => {
+      if (taken || method !== ELECTRUM_METHODS.listUnspent || params[0] !== coinsOf(of)) return;
+      taken = true;
+      await late.wait;
+    };
+    return late;
+  }
+  /** Reads of the relays wait until let go. */
+  function lateRelays() {
+    const late = gate();
+    relay.onCall = (call) => ('read' in call ? late.wait : undefined);
+    return late.go;
+  }
+  /** What the phone keeps, as read the `nth` time from now, arrives only once let go. */
+  function lateRows(nth: number) {
+    const late = gate();
+    const get = storage.get.bind(storage);
+    let seen = 0;
+    vi.spyOn(storage, 'get').mockImplementation((async (key: string) => {
+      const value = await get(key);
+      if (key === keptKey(A) && ++seen === nth) await late.wait;
+      return value;
+    }) as never);
+    return late.go;
+  }
+  async function ready() {
+    const p = await proposal([B[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    arm();
+    await state().sign(state().draft(p.record.id)!);
+    return p.record.id;
+  }
+  async function waiting() {
+    const p = await proposal([B[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    return p.record.id;
+  }
+  async function unansweredSend(id: string) {
+    chain.before = (method) => {
+      if (method === ELECTRUM_METHODS.txBroadcast) throw new Error('request timeout');
+    };
+    arm();
+    const done = await state().send(id);
+    chain.before = () => undefined;
+    return done;
+  }
+
+  it.each<[string, () => Promise<string>, (id: string) => Promise<unknown>, Record<string, unknown>]>([
+    ['a signature', waiting, (id) => (arm(), state().sign(state().draft(id)!)), { state: 'waiting', signer: null }],
+    ['a no', waiting, (id) => state().sayNo(id), { state: 'waiting', saidNo: [A[0].hex] }],
+    ['a sending', ready, (id) => (arm(), state().send(id)), { state: 'sent', signer: null, waits: false }],
+    ['a sending not answered', ready, unansweredSend, { state: 'maybe-sent', signer: null, waits: false }],
+  ])('a read under way through %s does not draw over it, and the act is followed by a read of its own', async (_, before, act, after) => {
+    const id = await before();
+    // The page's own read: it has the phone's rows and the coins as they are now, and the relays do not answer yet.
+    const relaysAnswer = lateRelays();
+    const coins = lateCoins();
+    const reading = state().refresh();
+    await soon();
+    // Somebody pays the shared wallet: what that read was told is old.
+    chain.pay(group.script, 3n * EVR);
+    expect(await act(id)).toMatchObject({ ok: true });
+    await soon();
+    const left = state().holds!;
+    expect(left.coin).not.toBe(5n * EVR);
+    told.mockClear();
+    coins.go();
+    await soon();
+    expect(row(id)).toMatchObject(after);
+    expect(state().holds).toEqual(left);
+    expect(told).not.toHaveBeenCalled();
+    // And the read goes on to the relays' answer.
+    relaysAnswer();
+    await reading;
+    expect(row(id)).toMatchObject(after);
+    expect(state().holds).toEqual(left);
+    expect(toldCoin()).not.toContain(5n * EVR);
+  });
+
+  /** The next write of what the phone keeps waits until let go. */
+  function lateWrite() {
+    const late = gate();
+    const set = storage.set.bind(storage);
+    vi.spyOn(storage, 'set').mockImplementationOnce((async (key: string, value: unknown) => {
+      await late.wait;
+      await set(key, value);
+    }) as never);
+    return late.go;
+  }
+
+  it('a read under way does not draw a sending as waiting while it is still being written down', async () => {
+    const id = await ready();
+    const relaysAnswer = lateRelays();
+    const coins = lateCoins();
+    const reading = state().refresh();
+    await soon();
+    const written = lateWrite();
+    arm();
+    const sending = state().send(id);
+    await soon();
+    coins.go();
+    await soon();
+    expect(row(id)).toMatchObject({ state: 'sent', signer: null });
+    written();
+    await sending;
+    relaysAnswer();
+    await reading;
+  });
+
+  it('nor does one begun while it is written down, on a server that still lists the spent coins', async () => {
+    const id = await ready();
+    const at = coinsOf(group);
+    const unspent = await chain.client.request(ELECTRUM_METHODS.listUnspent, [at]);
+    const written = lateWrite();
+    arm();
+    const sending = state().send(id);
+    await soon();
+    // Begun now: the mark is not on the phone yet, and the server is behind.
+    const coins = gate();
+    const request = chain.client.request.bind(chain.client);
+    let lagged = false;
+    chain.client.request = (async (method: string, params: unknown[] = []) => {
+      if (lagged || method !== ELECTRUM_METHODS.listUnspent || params[0] !== at) return request(method, params);
+      lagged = true;
+      await coins.wait;
+      return unspent;
+    }) as never;
+    const relaysAnswer = lateRelays();
+    const reading = state().refresh();
+    await soon();
+    // The read the sending asks for cannot begin yet.
+    const access = wallet.access!;
+    const later = gate();
+    wallet.access = async () => {
+      await later.wait;
+      return access();
+    };
+    written();
+    await sending;
+    coins.go();
+    await soon();
+    expect(row(id)).toMatchObject({ state: 'sent', signer: null });
+    wallet.access = access;
+    later.go();
+    relaysAnswer();
+    await reading;
+  });
+
+  it('a read under way is not drawn once a sending was refused, though the read that asks again has not begun', async () => {
+    const id = await ready();
+    const rival = await proposal([B[0], C[0]], { amount: 2n * EVR });
+    const relaysAnswer = lateRelays();
+    const coins = lateCoins();
+    const reading = state().refresh();
+    await soon();
+    chain.accept(finalTransaction(rival).rawHex);
+    // Once it is refused, the wallet is slow to answer the read that asks again.
+    const access = wallet.access!;
+    const later = gate();
+    chain.before = (method) => {
+      if (method !== ELECTRUM_METHODS.txBroadcast) return;
+      wallet.access = async () => {
+        await later.wait;
+        return access();
+      };
+    };
+    arm();
+    const sending = state().send(id);
+    await soon();
+    const drawn = state().payments;
+    coins.go();
+    await soon();
+    expect(state().payments).toBe(drawn);
+    wallet.access = access;
+    later.go();
+    expect(await sending).toMatchObject({ ok: false });
+    expect(row(id)).toMatchObject({ state: 'dead' });
+    relaysAnswer();
+    await reading;
+  });
+
+  it.each<[string, (id: string) => Promise<unknown>]>([
+    ['a signature', (id) => (arm(), state().sign(state().draft(id)!))],
+    ['a no', (id) => state().sayNo(id)],
+  ])('a read under way is not drawn once %s is kept, though the relays are still being told', async (_, act) => {
+    const id = await waiting();
+    const answered = gate();
+    const taken = gate();
+    relay.onCall = (call) => ('read' in call ? answered.wait : taken.wait);
+    const coins = lateCoins();
+    const reading = state().refresh();
+    await soon();
+    const done = act(id);
+    await soon();
+    // Kept on the phone, and no read has begun since: the relays have not answered the writing.
+    const drawn = state().payments;
+    told.mockClear();
+    coins.go();
+    await soon();
+    expect(state().payments).toBe(drawn);
+    expect(told).not.toHaveBeenCalled();
+    taken.go();
+    expect(await done).toMatchObject({ ok: true });
+    answered.go();
+    await reading;
+  });
+
+  it.each(['answering', 'failing'] as const)('of two reads the older one, %s last, draws nothing and tells the list nothing', async (how) => {
+    const id = await ready();
+    vi.useFakeTimers();
+    arm();
+    expect(await state().send(id)).toMatchObject({ ok: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    // The read 4 s after the sending.
+    const older = lateCoins();
+    await vi.advanceTimersByTimeAsync(3_000);
+    chain.pay(group.script, 3n * EVR);
+    // The one 12 s after it.
+    await vi.advanceTimersByTimeAsync(8_000);
+    const left = state().holds!;
+    told.mockClear();
+    if (how === 'answering') older.go();
+    else older.fail();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().holds).toEqual(left);
+    expect(state().problem).toBeNull();
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it('a read that is not drawn follows nothing: one given up on as not sent is not looked for again', async () => {
+    vi.useFakeTimers();
+    const id = await ready();
+    const { txid } = finalTransaction(only().review!);
+    expect(await unansweredSend(id)).toMatchObject({ ok: true });
+    const lookups = () => chain.calls.filter((c) => c.method === ELECTRUM_METHODS.txGet && c.params[0] === txid).length;
+    // A read under way while the looks come to their end.
+    const relaysAnswer = lateRelays();
+    const coins = lateCoins();
+    const reading = state().refresh();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(only()).toMatchObject({ state: 'waiting' });
+    const looked = lookups();
+    coins.go();
+    relaysAnswer();
+    await reading;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(only()).toMatchObject({ state: 'waiting' });
+    expect(lookups()).toBe(looked);
+  });
+
+  it('a sending refused because another member sent first is told as sent, though a newer read began before its own ended', async () => {
+    const id = await ready();
+    const theirs = sentBy(only().review!, [B[0], C[0]]);
+    chain.accept(theirs.rawHex);
+    // The read the refusal asks for.
+    const first = lateCoins();
+    arm();
+    const sending = state().send(id);
+    await soon();
+    const second = lateCoins();
+    const reading = state().refresh();
+    await soon();
+    first.go();
+    expect(await sending).toEqual({ ok: true, id, note: null });
+    expect(only()).toMatchObject({ state: 'sent', txid: theirs.txid, signer: null });
+    second.go();
+    await reading;
+    expect(only()).toMatchObject({ state: 'sent', txid: theirs.txid });
+  });
+
+  it('a payment refused while the page is still being read is not put back to waiting by what was asked before', async () => {
+    const id = await ready();
+    const theirs = sentBy(only().review!, [B[0], C[0]]);
+    const relaysAnswer = lateRelays();
+    const reading = state().refresh();
+    await soon();
+    // Another member sends it after that read asked for the coins.
+    chain.accept(theirs.rawHex);
+    arm();
+    expect(await state().send(id)).toEqual({ ok: true, id, note: null });
+    relaysAnswer();
+    await reading;
+    expect(only()).toMatchObject({ state: 'sent', txid: theirs.txid });
+  });
+
+  it('tells the relays what they lack though a newer read took over the one that found it, and keeps what they have', async () => {
+    const id = await waiting();
+    // A no that no relay heard.
+    relay.fault = 'down';
+    await state().sayNo(id);
+    relay.fault = null;
+    // The read that finds the relays lack it is still under way while A signs after all.
+    const rows = lateRows(2);
+    const reading = state().refresh();
+    await soon();
+    arm();
+    expect(await state().sign(state().draft(id)!)).toMatchObject({ ok: true, note: null });
+    // A relay may refuse a note written again within the second it was written (services/nostr/relays.ts).
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    rows();
+    await reading;
+    expect(relay.held().get(id)!.rejectorPubkeys).toContain(A[0].hex);
+    expect(row(id)).toMatchObject({ shared: true, signer: null });
+  });
+
+  /** Holds the broadcast, then throws `lost` if it is given. */
+  function lateBroadcast(lost?: string) {
+    const late = gate();
+    chain.before = async (method) => {
+      if (method !== ELECTRUM_METHODS.txBroadcast) return;
+      await late.wait;
+      if (lost) throw new Error(lost);
+    };
+    return late.go;
+  }
+  /** Another never-pay wallet is learnt of: the page closes and opens again on the same shared wallet. */
+  const openAgain = () => {
+    state().close();
+    return state().open({ group, neverPayInto: [other.address] });
+  };
+
+  it.each<[string, () => Promise<string>, () => () => void, (id: string) => Promise<unknown>, Record<string, unknown>]>([
+    ['a signature', waiting, lateWrite, (id) => (arm(), state().sign(state().draft(id)!)), { state: 'waiting', signer: null, shared: true }],
+    ['a no', waiting, lateWrite, (id) => state().sayNo(id), { state: 'waiting', saidNo: [A[0].hex], shared: true }],
+    ['a sending', ready, () => lateBroadcast(), (id) => (arm(), state().send(id)), { state: 'sent', signer: null }],
+    ['a sending not answered', ready, () => lateBroadcast('request timeout'), (id) => (arm(), state().send(id)), { state: 'maybe-sent', signer: null }],
+    [
+      'a sending that will be refused',
+      async () => {
+        const rival = await proposal([B[0], C[0]], { amount: 2n * EVR });
+        const id = await ready();
+        chain.accept(finalTransaction(rival).rawHex);
+        return id;
+      },
+      () => lateBroadcast(),
+      (id) => (arm(), state().send(id)),
+      { state: 'dead' },
+    ],
+  ])('the same shared wallet opened again while %s is under way is read once more after it', async (_, before, holdIt, act, after) => {
+    const id = await before();
+    // One the relays alone have.
+    const theirs = await proposal([C[0]], { amount: EVR / 2n });
+    relay.post(theirs.record);
+    const go = holdIt();
+    const done = act(id);
+    await soon();
+    // The page opened again: its second read, the one with what the relays hold, is under way.
+    const second = lateRows(2);
+    const opening = openAgain();
+    await soon();
+    go();
+    await done;
+    await soon();
+    second();
+    await opening;
+    await soon();
+    expect(row(id)).toMatchObject(after);
+    expect(state().payments.map((p) => p.id)).toContain(theirs.record.id);
+  });
+
+  it('a payment another member sent first is told as sent though the page opened again meanwhile', async () => {
+    const id = await ready();
+    const go = lateBroadcast();
+    arm();
+    const sending = state().send(id);
+    await soon();
+    chain.accept(sentBy(only().review!, [B[0], C[0]]).rawHex);
+    await openAgain();
+    go();
+    expect(await sending).toEqual({ ok: true, id, note: null });
+    expect(only()).toMatchObject({ state: 'sent' });
+  });
+
+  it('a sending of a page that has gone does not stop another shared wallet\'s read from being drawn', async () => {
+    const id = await ready();
+    chain.pay(other.script, EVR);
+    const go = lateBroadcast();
+    arm();
+    const sending = state().send(id);
+    await soon();
+    const relaysAnswer = lateRelays();
+    const coins = lateCoins(other);
+    state().close();
+    const opening = state().open({ group: other, neverPayInto: [] });
+    await soon();
+    go();
+    expect(await sending).toMatchObject({ ok: true });
+    await soon();
+    coins.go();
+    await soon();
+    expect(state().holds).toEqual({ coin: EVR, assets: {}, leftOut: [] });
+    relaysAnswer();
+    await opening;
+  });
+
+  it('a late read for a page that has gone does not keep the open one from being drawn', async () => {
+    const id = await ready();
+    chain.pay(other.script, EVR);
+    // The read a sending asks for begins only once the wallet answers.
+    const access = wallet.access!;
+    const late = gate();
+    let asked = 0;
+    wallet.access = async () => {
+      if (++asked === 2) await late.wait;
+      return access();
+    };
+    arm();
+    await state().send(id);
+    wallet.access = access;
+    const relaysAnswer = lateRelays();
+    const coins = lateCoins(other);
+    const opening = state().open({ group: other, neverPayInto: [] });
+    await soon();
+    late.go();
+    await soon();
+    coins.go();
+    await soon();
+    expect(state().holds).toEqual({ coin: EVR, assets: {}, leftOut: [] });
+    relaysAnswer();
+    await opening;
   });
 });
