@@ -190,6 +190,14 @@ describe('recovery settings: what is offered', () => {
     expect(note).toMatch(/no reset we could send/i);
   });
 
+  it('does not call the backup file the only thing that survives losing the device: a written phrase does too', () => {
+    seed();
+    render(<RecoverySettings />);
+    const card = screen.getByTestId('live-rec-backup-card').textContent ?? '';
+    expect(card).not.toMatch(/only thing/i);
+    expect(card).toContain('So does a recovery phrase you wrote down.');
+  });
+
   it('reads Off before a code exists and On after', () => {
     seed();
     const { unmount } = render(<RecoverySettings />);
