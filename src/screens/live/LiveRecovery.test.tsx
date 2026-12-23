@@ -587,6 +587,20 @@ describe('recovery settings: restoring', () => {
     expect(screen.queryByTestId('live-rec-restore-not-carried')).toBeNull();
   });
 
+  it('says what else the file brings before adding it to the wallets here', async () => {
+    await openPreview(preview({ deviceEmpty: false, canMerge: true }));
+    expect(screen.getByTestId('live-rec-restore-merge')).toBeTruthy();
+    expect(screen.getByTestId('live-rec-restore-not-carried').textContent).toContain('with their shared wallets and payment channels.');
+    cleanup();
+
+    // Nothing else in it, or nothing to add: nothing to say.
+    for (const over of [{ records: 'none' as const }, { records: 'before' as const }, { gaining: [] }]) {
+      await openPreview(preview({ deviceEmpty: false, canMerge: true, ...over }));
+      expect(screen.queryByTestId('live-rec-restore-not-carried')).toBeNull();
+      cleanup();
+    }
+  });
+
   it('does not ask on a device that has wallets: a replace there ends at the lock, as before', async () => {
     await openPreview(preview({ deviceEmpty: false, hasAppPassword: true, hasRecoveryCode: true }));
     expect(screen.queryByTestId('live-rec-restore-key')).toBeNull();

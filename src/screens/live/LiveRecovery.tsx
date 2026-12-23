@@ -494,6 +494,8 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const asksKey = !!preview && preview.deviceEmpty && preview.hasAppPassword;
+  // Whether the wallets the file has and this phone lacks can be added to those here.
+  const adds = !!preview && preview.canMerge && preview.gaining.length > 0 && !preview.deviceEmpty;
   useSecureWindow(asksKey && useCode); // the recovery code is typed here
 
   // The picker closed with nothing chosen. Listened for on the element: React
@@ -583,8 +585,9 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
           ))}
         </div>
         {/* A new phone has only what the file brings, so what it does not
-            bring is said before the button. */}
-        {preview.deviceEmpty && (
+            bring is said before the button. Added to wallets that are here,
+            what else it brings is said the same way. */}
+        {(preview.deviceEmpty || (adds && preview.records === 'some')) && (
           <p
             className="text-faint"
             style={{ fontSize: 11, margin: '8px 0 0', lineHeight: 1.5 }}
@@ -705,7 +708,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
         <div style={{ display: 'flex', gap: 9, marginTop: 11 }}>
           {/* Offered first when it is available, because it is the one that
               cannot lose anything. */}
-          {preview.canMerge && preview.gaining.length > 0 && !preview.deviceEmpty && (
+          {adds && (
             <Button
               block
               size="sm"

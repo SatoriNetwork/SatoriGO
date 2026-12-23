@@ -160,7 +160,7 @@ export function readChannelScript(script: Uint8Array): ChannelTerms | null {
   }
 }
 
-function termsOf(channel: Channel): ChannelTerms {
+function termsOf(channel: Pick<Channel, 'script'>): ChannelTerms {
   const terms = readChannelScript(channel.script);
   if (!terms) throw new Error('not-a-channel');
   return terms;
@@ -244,7 +244,7 @@ function total(entries: { asset?: string; amount: bigint }[]): Amounts {
 // Signatures
 // ---------------------------------------------------------------------------
 
-function payerSigned(channel: Channel, terms: ChannelTerms, tx: Tx, index: number, signatureHex = ''): boolean {
+function payerSigned(channel: Pick<Channel, 'script'>, terms: ChannelTerms, tx: Tx, index: number, signatureHex = ''): boolean {
   if (!/^(?:[0-9a-f]{2})+$/i.test(signatureHex)) return false;
   const signature = hexToBytes(signatureHex);
   return verifyP2shSignature(tx, index, channel.script, signature, terms.senderPubkey, SIGHASH_SINGLE_ANYONECANPAY);
@@ -252,7 +252,7 @@ function payerSigned(channel: Channel, terms: ChannelTerms, tx: Tx, index: numbe
 
 /** A commitment whose every input the payer signed over its own output, in the form a claim of it
  *  is relayed and mined at once. Throws otherwise. Says nothing of the coins it spends. */
-function verifiedTx(channel: Channel, commitment: Commitment): Tx {
+function verifiedTx(channel: Pick<Channel, 'script'>, commitment: Commitment): Tx {
   const terms = termsOf(channel);
   let tx: Tx;
   try {
@@ -270,6 +270,16 @@ function verifiedTx(channel: Channel, commitment: Commitment): Tx {
     if (!payerSigned(channel, terms, tx, i, commitment.senderSigs[i])) throw new Error('bad-signature');
   });
   return tx;
+}
+
+/** Whether the payer of the channel `script` signed `commitment`, every input of it. */
+export function signedByPayer(script: Uint8Array, commitment: Commitment): boolean {
+  try {
+    verifiedTx({ script }, commitment);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------

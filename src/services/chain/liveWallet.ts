@@ -101,7 +101,7 @@ import {
   WrongBackupPasswordError,
 } from './backup';
 import { openRestoreKey, type RestoreKey } from './restoreKey';
-import { putBackRecords, readRecords, recordsOf, type BackupRecords } from './backupRecords';
+import { putBackRecords, readRecords, recordsOf, unprovenRecords, type BackupRecords } from './backupRecords';
 import {
   createElectrumClient,
   electrumListUnspent,
@@ -2663,7 +2663,10 @@ export class LiveWalletService implements WalletEngine {
     const droppedZcash: string[] = [];
     const droppedSubstrate: string[] = [];
     const droppedNeb: string[] = [];
-    const records = Object.keys(pending.records).length > 0 ? pending.records : null;
+    // Added to the wallets here, a file is the person's own only where it carries an app password record:
+    // canMerge says it is this phone's. With none on either side anybody's file is added.
+    const brought = mode === 'merge' && !fileKey ? unprovenRecords(pending.records) : pending.records;
+    const records = Object.keys(brought).length > 0 ? brought : null;
     try {
       // One restore's records at a time: what an earlier one left is put back
       // before this one's take their place.

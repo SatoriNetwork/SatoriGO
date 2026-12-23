@@ -11,9 +11,10 @@
 // rows adds its line to RECORDS and nothing else changes: a backup seals
 // whatever is under the keys the lines name, and a restore puts it back
 // (liveWallet.ts exportBackup, applyRestore). The code below the lines never
-// looks inside a row. A line says the three things only its store can know:
-// which keys, what tells one row from another, and what is kept where the
-// phone's row and the file's are the same one.
+// looks inside a row. A line says the four things only its store can know:
+// which keys, what tells one row from another, what is kept where the phone's
+// row and the file's are the same one, and what of a row is taken from a file
+// nothing shows to be the person's own.
 //
 // WHERE ROWS MEET, THE PHONE'S OWN STAYS AS IT IS. A file is as old as the day
 // it was saved and the phone may have moved on since. A line gives `met` only
@@ -29,6 +30,8 @@ import type { Kept as GroupPaymentKept } from '../../store/groupPayments';
 import type { Kept as SafeKept, Pending as SafePending } from '../../store/safeList';
 import type { Kept as SafePaymentKept } from '../../store/safePayments';
 import type { KeyValueStorage } from '../storage';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { readChannelScript, signedByPayer } from './channel';
 import { loadEvmModules } from './engine';
 
 /** A storage key and the list under it, as its store wrote it. */
@@ -42,6 +45,10 @@ interface RecordLine<R> {
   /** The phone's row and the file's are the same one: what is kept. Without
    *  it, the phone's own as it is. It never gives less than the phone had. */
   met?(here: R, file: R): R;
+  /** The file's row where nothing shows the file is the person's own: without
+   *  what would make it theirs on the file's word alone. Null: not taken.
+   *  `key` is its list's. */
+  unproven(row: R, key: string): R | null;
 }
 
 const line = <R>(l: RecordLine<R>): RecordLine<unknown> => l;
@@ -49,11 +56,14 @@ const line = <R>(l: RecordLine<R>): RecordLine<unknown> => l;
 const RECORDS: readonly RecordLine<unknown>[] = [
   // Shared wallets on Evrmore and Ravencoin (store/groupList.ts): the script
   // and who signs. One list a chain and wallet, the wallet by its first key.
-  line<GroupKept>({ keys: 'groupList', row: (r) => r.record.p2shAddress }),
+  // Unproven, it is one somebody added them to, until they keep it.
+  line<GroupKept>({ keys: 'groupList', row: (r) => r.record.p2shAddress, unproven: (r) => ({ record: r.record, from: 'relay' }) }),
 
   // Their payments under way, with the signatures collected
   // (store/groupPayments.ts). One list a shared wallet.
-  line<GroupPaymentKept>({ keys: 'groupPayments', row: (r) => r.record.id }),
+  // A payment under way asks for a signature, and the phone tells the others
+  // of those it holds: none is taken unproven, here or below.
+  line<GroupPaymentKept>({ keys: 'groupPayments', row: (r) => r.record.id, unproven: () => null }),
 
   // Payment channels (store/channels.ts): the script, the lock and the signed
   // payments. One list a chain and wallet, the wallet by its first key.
@@ -72,12 +82,22 @@ const RECORDS: readonly RecordLine<unknown>[] = [
       ],
       ...(file.noMore ? { noMore: true as const } : {}),
     }),
+    // One they pay into reads as one they opened: only a payment their own key
+    // signed shows that. One that pays them is anybody's to open.
+    unproven: (r, key) => {
+      const script = hexToBytes(r.script);
+      const payer = readChannelScript(script)?.senderPubkey;
+      const pays = !!payer && bytesToHex(payer) === key.slice(key.lastIndexOf(':') + 1);
+      return !pays || r.commitments.some((c) => signedByPayer(script, c)) ? r : null;
+    },
   }),
 
   // Shared wallets on Base (store/safeList.ts): one list a chain, and those
   // being made.
-  line<SafeKept>({ keys: 'safeList', row: (r) => r.address.toLowerCase() }),
-  line<SafePending>({ keys: 'safeNew', row: (r) => r.txid }),
+  // Unproven, one is not added and has no name: shown only to an account
+  // among its owners, as found. One being made is added once found made.
+  line<SafeKept>({ keys: 'safeList', row: (r) => r.address.toLowerCase(), unproven: (r) => ({ ...r, added: undefined, name: undefined }) }),
+  line<SafePending>({ keys: 'safeNew', row: (r) => r.txid, unproven: () => null }),
 
   // Their payments under way (store/safePayments.ts), one list a shared
   // wallet. A row is the payment and its signatures in one text, so the same
@@ -88,6 +108,7 @@ const RECORDS: readonly RecordLine<unknown>[] = [
       const read = (await loadEvmModules())?.readSafeShare(r.share);
       return read?.ok ? read.hash : r.share;
     },
+    unproven: () => null,
   }),
 ];
 
@@ -116,6 +137,27 @@ export function recordsOf(value: unknown): BackupRecords {
     if (lineOf(key) && Array.isArray(rows) && rows.length) records[key] = rows;
   }
   return records;
+}
+
+/**
+ * A file's records as they are added to wallets that are here when nothing
+ * shows the file is the person's own, so that no row is theirs on its own word.
+ */
+export function unprovenRecords(records: BackupRecords): BackupRecords {
+  const taken: BackupRecords = {};
+  for (const [key, rows] of Object.entries(records)) {
+    const l = lineOf(key);
+    const left = rows.flatMap((row) => {
+      try {
+        const as = row && typeof row === 'object' ? l?.unproven(row, key) : null;
+        return as ? [as] : [];
+      } catch {
+        return [];
+      }
+    });
+    if (left.length) taken[key] = left;
+  }
+  return taken;
 }
 
 /** What a row is known by in its list; null for what is no row. */

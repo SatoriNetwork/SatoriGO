@@ -9,9 +9,13 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { scryptAsync } from '@noble/hashes/scrypt';
+import * as secp256k1 from '@noble/secp256k1';
+import { bytesToHex } from '@noble/hashes/utils';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { base64ToBytes } from './base64';
 import { createBackup } from './backup';
+import { channelScript, signCommitment, timeoutOfDays } from './channel';
+import { EVRMORE_MAINNET } from './chainParams';
 import type { ElectrumClient } from './electrumTypes';
 import { LiveWalletService } from './liveWallet';
 
@@ -23,6 +27,7 @@ const VECTOR_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon
 const OTHER_MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const WALLET_PW = 'wallet-password-one';
 const FILE_PW = 'the backup file password';
+const APP_PW = 'one password for the whole wallet';
 
 const offlineClient = {
   connect: async () => {},
@@ -88,10 +93,11 @@ async function onPhone(): Promise<Record<string, unknown>> {
 }
 
 /** A phone with one wallet and its records, and the backup saved from it. */
-async function backedUp(records = recordsFor) {
+async function backedUp(records = recordsFor, appPassword?: string) {
   setStorageForTests(new MemoryStorageAdapter());
   const svc = new LiveWalletService(offlineClient);
   await svc.import(VECTOR_MNEMONIC, WALLET_PW, 'mainnet', 'Wallet A');
+  if (appPassword) expect(await svc.setAppPassword(appPassword)).toBe(true);
   const walletId = (await readStore()).wallets[0].id;
   await write(records());
   const { text } = await svc.exportBackup(FILE_PW);
@@ -291,8 +297,8 @@ describe('backup records: onto a device that has wallets', () => {
     expect(await onPhone()).toEqual(now);
   });
 
-  it('adding what is missing puts the records back too, and with no wallet to add still does', async () => {
-    const { text, svc } = await backedUp();
+  it('adding what is missing under the same app password puts the records back too, and with no wallet to add still does', async () => {
+    const { text, svc } = await backedUp(recordsFor, APP_PW);
     // The same phone, its records gone and a wallet of its own added since.
     for (const key of Object.keys(recordsFor())) await getStorage().remove(key);
     await svc.import(OTHER_MNEMONIC, WALLET_PW, 'mainnet', 'Added later');
@@ -324,5 +330,70 @@ describe('backup records: onto a device that has wallets', () => {
     expect((await svc.readBackupFile(text, FILE_PW)).ok).toBe(true);
     expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 0 });
     expect(await getStorage().get('liveWallets')).toEqual(before);
+  });
+});
+
+// With no app password on either side any file may be added to the wallets
+// here, a stranger's too: nothing shows whose it is.
+describe('backup records: added from a file nothing shows to be their own', () => {
+  async function add(records: () => Record<string, unknown[]>) {
+    const { text, svc } = await backedUp(records);
+    for (const key of Object.keys(records())) await getStorage().remove(key);
+    await svc.import(OTHER_MNEMONIC, WALLET_PW, 'mainnet', 'Added later');
+    const read = await svc.readBackupFile(text, FILE_PW);
+    if (!read.ok) throw new Error('expected the file to open');
+    expect(read.preview.canMerge).toBe(true);
+    expect((await svc.applyRestore('merge')).ok).toBe(true);
+    expect((await readStore()).restoring).toBeUndefined();
+    return onPhone();
+  }
+
+  const groups = `groupList:evrmore-mainnet:${FIRST_KEY}`;
+
+  it('puts no Safe on the list and names none', async () => {
+    const after = await add(recordsFor);
+    // Shown only to an account among its owners, as one the person has not kept.
+    expect(after['safeList:base']).toEqual([{ address: SAFE, owners: ['0x01', '0x02'], threshold: 2 }]);
+    // One being made goes on the list by itself once it is found made.
+    expect(after).not.toHaveProperty('safeNew');
+  });
+
+  it('brings a shared wallet as one somebody added the person to', async () => {
+    const records = () => ({
+      [groups]: [{ ...(recordsFor()[groups][0] as object), kept: true, unpublished: true }],
+    });
+    const { record } = recordsFor()[groups][0] as { record: unknown };
+    expect((await add(records))[groups]).toEqual([{ record, from: 'relay' }]);
+  });
+
+  it('brings no payment under way: not one to sign, to tell the others of, or to follow', async () => {
+    const after = await add(recordsFor);
+    expect(Object.keys(after).filter((key) => /^(groupPayments|safePayments):/.test(key))).toEqual([]);
+  });
+
+  it('brings a channel they pay into only where a payment on it carries their own signature', async () => {
+    const newKey = () => {
+      const key = secp256k1.utils.randomPrivateKey();
+      return { key, pub: secp256k1.getPublicKey(key, true) };
+    };
+    const me = newKey();
+    const script = (sender = me, receiver = newKey()) =>
+      channelScript({ senderPubkey: sender.pub, receiverPubkey: receiver.pub, timeout: timeoutOfDays(90) });
+    const paidFrom = (of: Uint8Array) =>
+      signCommitment(
+        { script: of, net: EVRMORE_MAINNET },
+        { coins: [{ txid: 'ab'.repeat(32), vout: 0, valueSats: 500_000_000n, height: 10 }], known: [], pay: { coin: 100_000_000n, assets: {} }, senderKey: me.key },
+      ).commitment;
+    const row = (of: Uint8Array, commitments: unknown[] = []) => ({
+      script: bytesToHex(of), from: 'here', hidden: false, createdAt: '2026-12-01T00:00:00.000Z', commitments, coins: [],
+    });
+    const paid = script();
+    const toMe = row(script(newKey(), me));
+    const mine = row(paid, [paidFrom(paid)]);
+    const unpaid = row(script());
+    // A signature of theirs, but on another channel.
+    const borrowed = row(script(), [paidFrom(paid)]);
+    const channels = `channels:evrmore-mainnet:${bytesToHex(me.pub)}`;
+    expect((await add(() => ({ [channels]: [unpaid, mine, borrowed, toMe] })))[channels]).toEqual([mine, toMe]);
   });
 });
