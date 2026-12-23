@@ -150,7 +150,7 @@ describe('LiveWalletService: Monero', () => {
     // The public summary carries the Monero fields and nothing secret.
     const listed = (await svc.listWallets()).find((w) => w.id === summary.id)!;
     expect(Object.keys(listed).sort()).toEqual(
-      ['active', 'address', 'createdAt', 'family', 'id', 'kind', 'name', 'network', 'passwordless', 'seedGroup', 'restoreHeight', 'moneroNodeSet', 'moneroKeySource'].sort(),
+      ['active', 'address', 'createdAt', 'family', 'id', 'kind', 'name', 'network', 'passwordless', 'seedGroup', 'restoreHeight', 'moneroNodeSet', 'moneroKeySource', 'seedId'].sort(),
     );
     expect(listed).not.toHaveProperty('vault');
     // A sibling is derived from the phrase, and says so.

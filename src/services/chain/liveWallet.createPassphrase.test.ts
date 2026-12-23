@@ -73,7 +73,7 @@ describe('create with a BIP39 passphrase', () => {
     // it (`origin` records that create() generated the phrase: "Add Monero"
     // reads it, and it is the same with or without a passphrase).
     expect(Object.keys(await storedActiveEntry()).sort()).toEqual(
-      ['address', 'createdAt', 'id', 'kind', 'name', 'network', 'origin', 'passwordless', 'vault'].sort(),
+      ['address', 'createdAt', 'id', 'kind', 'name', 'network', 'origin', 'passwordless', 'vault', 'seedId'].sort(),
     );
 
     const seed = await mnemonicToSeed(mnemonic);

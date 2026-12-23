@@ -113,7 +113,7 @@ describe('LiveWalletService: Zcash', () => {
     // The public summary carries the Zcash field and nothing secret.
     const listed = (await svc.listWallets()).find((w) => w.id === summary.id)!;
     expect(Object.keys(listed).sort()).toEqual(
-      ['active', 'address', 'createdAt', 'family', 'id', 'kind', 'name', 'network', 'passwordless', 'seedGroup', 'zcashWatch', 'origin'].sort(),
+      ['active', 'address', 'createdAt', 'family', 'id', 'kind', 'name', 'network', 'passwordless', 'seedGroup', 'zcashWatch', 'origin', 'seedId'].sort(),
     );
     expect(listed).not.toHaveProperty('vault');
     // A UTXO summary did not sprout the Zcash field.
@@ -398,7 +398,7 @@ describe('LiveWalletService: Bittensor (family substrate)', () => {
 
     const listed = (await svc.listWallets()).find((w) => w.id === summary.id)!;
     expect(Object.keys(listed).sort()).toEqual(
-      ['active', 'address', 'createdAt', 'family', 'id', 'kind', 'name', 'network', 'passwordless', 'seedGroup', 'origin'].sort(),
+      ['active', 'address', 'createdAt', 'family', 'id', 'kind', 'name', 'network', 'passwordless', 'seedGroup', 'origin', 'seedId'].sort(),
     );
     expect(listed).not.toHaveProperty('vault');
   });

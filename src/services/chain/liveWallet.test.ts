@@ -1164,9 +1164,10 @@ describe('LiveWalletService', () => {
     expect(list.find((w) => w.id === id1)?.name).toBe('Wallet 1');
     // No secret material ever leaks through the summary (only public metadata).
     // `origin` ('generated' here) records where the phrase came from, which is
-    // public: it says nothing about the words themselves.
+    // public: it says nothing about the words themselves. `seedId` is a hash of
+    // a public key: not a secret either (seedId.ts).
     expect(Object.keys(list[0]).sort()).toEqual(
-      ['active', 'address', 'createdAt', 'family', 'id', 'kind', 'name', 'network', 'origin', 'passwordless'].sort(),
+      ['active', 'address', 'createdAt', 'family', 'id', 'kind', 'name', 'network', 'origin', 'passwordless', 'seedId'].sort(),
     );
     expect(list[0].origin).toBe('generated');
     expect(list.find((w) => w.id === id2)?.origin).toBe('imported');

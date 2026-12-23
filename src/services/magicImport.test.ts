@@ -23,6 +23,7 @@ import {
   type MagicTarget,
 } from './magicImport';
 import { LiveWalletService, type WalletSummary } from './chain/liveWallet';
+import { seedIdOfWords } from './chain/seedId';
 import { deriveAddress, encodeWif, mnemonicToSeed, parsePrivateKey, privateKeyToDerived } from './chain/keys';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
@@ -296,7 +297,35 @@ describe('moving them into the real wallet service', () => {
   beforeEach(() => setStorageForTests(new MemoryStorageAdapter()));
   const offline = () => ({ connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} }) as unknown as ElectrumClient;
 
+  it('gives a wallet\'s Evrmore and Ravencoin entries one seed id, and two wallets of one name two', async () => {
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER, LEGAL]) });
+    await runMagicImport(svc, items.map((i) => ({ ...i, name: 'Savings' })));
+    const wallets = await svc.listWallets();
+    expect(wallets.map((w) => w.name)).toEqual(['Savings', 'Savings (Ravencoin)', 'Savings', 'Savings (Ravencoin)']);
+    const [evr, rvn, evr2, rvn2] = wallets.map((w) => w.seedId);
+    expect(evr).toBe(await seedIdOfWords({ mnemonic: LETTER, passphrase: '' }));
+    expect([rvn, rvn2]).toEqual([evr, evr2]);
+    expect(evr2).not.toBe(evr);
+  });
+
+  it('has a seed id on every entry of a phrase after the first unlock of what was moved in', async () => {
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER, LEGAL]), wifs: JSON.stringify([WIF]), 'daily.evmMnemonic': ABANDON });
+    await runMagicImport(svc, items);
+    const app = new LiveWalletService(offline());
+    expect(await app.unlock('')).toBe(true);
+    await (app as unknown as { seedIds: Promise<unknown> }).seedIds;
+    const wallets = (await getStorage().get<{ wallets: { kind: string; seedId?: string }[] }>('liveWallets'))!.wallets;
+    const of = (words: string) => seedIdOfWords({ mnemonic: words, passphrase: '' });
+    const [letter, legal, abandon] = [await of(LETTER), await of(LEGAL), await of(ABANDON)];
+    // Each phrase with its Ravencoin entry, the single key with its own, and Daily's words on Base.
+    expect(wallets.map((w) => w.seedId)).toEqual([letter, letter, legal, legal, undefined, undefined, abandon]);
+    expect(wallets.map((w) => w.kind)).toEqual(['seed', 'seed', 'seed', 'seed', 'pk', 'pk', 'seed']);
+  });
+
   it('makes wallets with the names and addresses Magic showed, opens the first, and a second run finds them', async () => {
+
     const svc = new LiveWalletService(offline());
     const other = encodeWif(new Uint8Array(32).fill(7), { ...EVRMORE_MAINNET, wif: 0xef }, false);
     const { items } = planMagicImport({

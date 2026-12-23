@@ -114,6 +114,7 @@ import { ElectrumWalletDataProvider, hasHistory } from './electrumProvider';
 import { walkGap, type GapWalkResult } from './gapWalk';
 import { walkWatched, type WatchedAddresses, type WordsChains } from './watchedAddresses';
 import { phoneLockPassed } from '../phoneLock';
+import { findSeedIds, lacksSeedId, putSeedIds, seedIdOf, seedIdOfWords } from './seedId';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import {
   selectCoins,
@@ -342,6 +343,10 @@ export interface WalletEntry {
    *  which its further accounts share (walletGroups.ts groups them per chain,
    *  once there are two). */
   seedGroup?: string;
+  /** Which seed this entry's phrase makes (seedId.ts): on every entry whose
+   *  vault holds a BIP39 phrase, absent on one from before it until it is
+   *  opened. Public data that ties wallets together. */
+  seedId?: string;
   /** Monero only (the Monero engine design notes §6.6): the block height the
    *  wallet scans from. Public data. Tip minus 20 when "Add Monero" made the
    *  entry, the user's date or height for an import, changed by "Rescan". */
@@ -724,6 +729,9 @@ export interface WalletSummary {
   hdIndex?: number;
   /** Names the seed an account belongs to (WalletEntry.seedGroup). */
   seedGroup?: string;
+  /** Which seed the entry's phrase makes (WalletEntry.seedId). For this app's
+   *  screens alone: never to a web page, a gateway or a log. */
+  seedId?: string;
   /** UTXO seed entries past the first account only (WalletEntry.account). */
   account?: number;
   /** Monero only: the restore height (WalletEntry.restoreHeight), mirrored so
@@ -1839,6 +1847,7 @@ export class LiveWalletService implements WalletEngine {
     const secretText = encodeSeedSecret(mnemonic, passphrase);
     const v1Vault = sessionSealed ? null : await createVault(secretText, passwordless ? NO_PASSWORD : password);
     const seed = await mnemonicToSeed(mnemonic, passphrase);
+    const seedId = seedIdOf(seed);
     let nebAccount: NebAccount | null = null;
     if (isNeb) {
       const raw = nebSecretFromSeed(seed);
@@ -1918,6 +1927,7 @@ export class LiveWalletService implements WalletEngine {
           ...(family?.owesScan ? { widerScanned: false as const } : {}),
         };
       }
+      created.seedId = seedId;
       store.wallets.push(created);
       store.activeId = id;
       return created;
@@ -2216,6 +2226,7 @@ export class LiveWalletService implements WalletEngine {
     if (!store.appKey) return false;
     try {
       this.setMasterKey(await deriveMasterKey(store.appKey, password), store.appKey.salt);
+      this.fillSeedIds();
       return true;
     } catch {
       return false;
@@ -2566,6 +2577,7 @@ export class LiveWalletService implements WalletEngine {
       return { ok: false, reason: 'write-failed' };
     }
     this.setMasterKey(master, next.salt);
+    this.fillSeedIds();
     return { ok: true };
   }
 
@@ -2749,7 +2761,10 @@ export class LiveWalletService implements WalletEngine {
       // record that has been replaced.
       this.activeId = null;
       this.lockApp();
-      if (opened) this.setMasterKey(opened.master, opened.record.salt);
+      if (opened) {
+        this.setMasterKey(opened.master, opened.record.salt);
+        this.fillSeedIds();
+      }
       if (droppedMonero.length > 0) {
         try {
           const monero = await loadMoneroModules();
@@ -3241,6 +3256,11 @@ export class LiveWalletService implements WalletEngine {
     // An EVM seed entry stored before accounts existed learns its group here.
     if (this.ensureSeedGroup(entry)) dirty = true;
     if (zcashWatch && keepZcashWatch(entry, zcashWatch)) dirty = true;
+    // An entry stored before `seedId` learns it here.
+    if (lacksSeedId(entry)) {
+      entry.seedId = await seedIdOfWords(decodeSeedSecret(secret));
+      if (entry.seedId) dirty = true;
+    }
     if (dirty) {
       // BY WALLET ID onto the store the write is based on, for the same reason
       // the migration below does it: `store` was read before ~300 ms of scrypt,
@@ -3251,6 +3271,7 @@ export class LiveWalletService implements WalletEngine {
         address: entry.address,
         hdIndex: entry.hdIndex,
         seedGroup: entry.seedGroup,
+        seedId: entry.seedId,
         zcashWatch,
       };
       try {
@@ -3268,6 +3289,10 @@ export class LiveWalletService implements WalletEngine {
           }
           if (!target.seedGroup && patch.seedGroup) {
             target.seedGroup = patch.seedGroup;
+            touched = true;
+          }
+          if (!target.seedId && patch.seedId) {
+            target.seedId = patch.seedId;
             touched = true;
           }
           if (patch.zcashWatch && keepZcashWatch(target, patch.zcashWatch)) touched = true;
@@ -3290,7 +3315,36 @@ export class LiveWalletService implements WalletEngine {
     // memory is its secret, and a chain/family taken from another page's switch
     // would derive and sign on the wrong chain.
     this.activateEntry(entry);
+    this.fillSeedIds();
     return true;
+  }
+
+  /** The fill of seed ids under way, or the last one done. */
+  private seedIds: Promise<unknown> = Promise.resolve();
+
+  /** The vaults that gave the fill no id in this run of the app (findSeedIds). */
+  private readonly seedIdFailed = new Set<string>();
+
+  /** The entries of a phrase that still lack a `seedId` get it where they open
+   *  with nothing asked (seedId.ts): behind what opened them, not waited for,
+   *  in one write. A lock stops it, and it says and throws nothing. One fill at
+   *  a time, so none opens an entry another has done. */
+  private fillSeedIds(): void {
+    const locks = this.locks;
+    const stopped = () => this.locks !== locks;
+    this.seedIds = this.seedIds
+      .then(async () => {
+        // Not loadStore(): that points the session at what it reads.
+        const store = await getStorage().get<LiveWalletsStore>(WALLETS_KEY);
+        if (!store) return;
+        const open = async (w: WalletEntry) => {
+          const secret = await this.secretWithNothingAsked(store, w);
+          return secret === null ? null : seedIdOfWords(decodeSeedSecret(secret));
+        };
+        const found = await findSeedIds(store.wallets, open, stopped, this.seedIdFailed);
+        if (found.size > 0) await this.updateStore((fresh) => (putSeedIds(fresh.wallets, found) ? true : NO_WRITE));
+      })
+      .catch(() => undefined);
   }
 
   /**
@@ -3979,6 +4033,7 @@ export class LiveWalletService implements WalletEngine {
     }
     if (this.activeId !== sourceWalletId || this.activeKind !== 'seed' || !this.seed) throw new Error('locked');
     const usedBefore = opts?.usedBefore ?? moneroPhraseUsedBefore(source);
+    const seedId = seedIdOf(this.seed); // now: a lock during the wait below zeroes the seed
     const keys = monero.moneroKeysFromBip39Seed(this.seed);
     try {
       const address = monero.primaryAddress(keys);
@@ -4019,6 +4074,7 @@ export class LiveWalletService implements WalletEngine {
           moneroNodeSet: nodeSet,
           moneroKeySource: 'phrase',
           seedGroup,
+          seedId: src.seedId ?? seedId,
         };
         fresh.wallets.push(entry);
         fresh.activeId = id;
@@ -4153,8 +4209,10 @@ export class LiveWalletService implements WalletEngine {
     if ((source.kind ?? 'seed') !== 'seed' || sourceFamily === 'zcash') throw new Error('not-a-seed-wallet');
     if (this.activeId !== sourceWalletId || this.activeKind !== 'seed' || !this.isUnlocked()) throw new Error('locked');
     let keys: ZcashKeys;
+    let seedId: string;
     if (this.seed) {
       keys = zcashKeysFromSeed(this.seed);
+      seedId = seedIdOf(this.seed);
     } else {
       // The active wallet is a Monero or Bittensor sibling: it unlocked to its
       // own keys and kept no BIP39 seed (see `moneroKeys`), so the phrase is
@@ -4169,6 +4227,7 @@ export class LiveWalletService implements WalletEngine {
       const seed = await mnemonicToSeed(mnemonic, passphrase);
       try {
         keys = zcashKeysFromSeed(seed);
+        seedId = seedIdOf(seed);
       } finally {
         seed.fill(0);
       }
@@ -4199,6 +4258,7 @@ export class LiveWalletService implements WalletEngine {
           family: 'zcash',
           ...watch,
           seedGroup,
+          seedId: src.seedId ?? seedId,
           ...(src.origin !== undefined ? { origin: src.origin } : {}),
           // Words made here have no history elsewhere to look for.
           ...(src.origin === 'generated' ? { widerScanned: true as const } : {}),
@@ -4257,9 +4317,11 @@ export class LiveWalletService implements WalletEngine {
     let secret: string | null = await this.decryptEntrySecret(store, source, source.passwordless ? '' : password);
     if (secret === null) throw new Error('wrong-password');
     let account: SubstrateAccount;
+    let seedId: string | undefined;
     try {
       if (isLegacyMoneroSecret(decodeSeedSecret(secret).mnemonic)) throw new Error('not-a-seed-wallet');
       account = this.substrateAccountFromSecret(secret);
+      seedId = source.seedId ?? (await seedIdOfWords(decodeSeedSecret(secret)));
     } finally {
       secret = null;
     }
@@ -4287,6 +4349,7 @@ export class LiveWalletService implements WalletEngine {
           ...(src.noSendPassword ? { noSendPassword: true } : {}),
           family: 'substrate',
           seedGroup,
+          seedId: src.seedId ?? seedId,
           ...(src.origin !== undefined ? { origin: src.origin } : {}),
         };
         fresh.wallets.push(entry);
@@ -4357,7 +4420,9 @@ export class LiveWalletService implements WalletEngine {
     if ((source.kind ?? 'seed') !== 'seed' || sourceFamily === 'neb') throw new Error('not-a-seed-wallet');
     if (this.activeId !== sourceWalletId || this.activeKind !== 'seed' || !this.isUnlocked()) throw new Error('locked');
     let account: NebAccount;
+    let seedId: string | undefined;
     if (this.seed) {
+      seedId = seedIdOf(this.seed);
       const raw = nebSecretFromSeed(this.seed);
       try {
         account = nebAccountFromSecret(raw);
@@ -4369,6 +4434,7 @@ export class LiveWalletService implements WalletEngine {
       const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password);
       if (secret === null) throw new Error('wrong-password');
       account = await this.nebAccountFromVault(secret, 'seed');
+      seedId = source.seedId ?? (await seedIdOfWords(decodeSeedSecret(secret)));
     }
     try {
       const address = account.address;
@@ -4394,6 +4460,7 @@ export class LiveWalletService implements WalletEngine {
           ...(src.noSendPassword ? { noSendPassword: true } : {}),
           family: 'neb',
           seedGroup,
+          seedId: src.seedId ?? seedId,
           ...(src.origin !== undefined ? { origin: src.origin } : {}),
         };
         fresh.wallets.push(entry);
@@ -4704,6 +4771,7 @@ export class LiveWalletService implements WalletEngine {
       // public data, but a UTXO or 'pk' summary must not sprout EVM-only keys.
       ...(w.hdIndex !== undefined ? { hdIndex: w.hdIndex } : {}),
       ...(w.seedGroup !== undefined ? { seedGroup: w.seedGroup } : {}),
+      ...(w.seedId !== undefined ? { seedId: w.seedId } : {}),
       ...(w.account !== undefined ? { account: w.account } : {}),
       // Monero-only public fields, present only on a Monero entry for the same
       // exact-key-set reason.
@@ -4795,6 +4863,7 @@ export class LiveWalletService implements WalletEngine {
       ...(source.evmChainKey !== undefined ? { evmChainKey: source.evmChainKey } : {}),
       hdIndex,
       seedGroup,
+      ...(source.seedId ? { seedId: source.seedId } : {}),
     };
   }
 
@@ -4828,6 +4897,7 @@ export class LiveWalletService implements WalletEngine {
       const id = genWalletId(new Set(store.wallets.map((w) => w.id)));
       const walletName = name?.trim() || `Account ${hdIndex + 1}`;
       const created = this.buildEvmAccountEntry(entry, id, walletName, hdIndex, address, seedGroup);
+      created.seedId ??= seedIdOf(seed);
       store.wallets.push(created);
       store.activeId = id;
       return { created, hdIndex, address, id };
@@ -4862,6 +4932,7 @@ export class LiveWalletService implements WalletEngine {
     const probeEntry = this.requireEvmSeedEntry(probeStore);
     const seed = this.requireSeed();
     const seedGroup = this.evmSeedGroupOf(probeEntry, evm, seed);
+    const seedId = seedIdOf(seed); // now: a lock during a wait below zeroes the seed
     const walletId = probeEntry.id;
     // The group must exist BEFORE the probe: the entries created afterwards
     // join it, and a pre-feature entry that never joined would be left outside
@@ -4903,9 +4974,9 @@ export class LiveWalletService implements WalletEngine {
         if (covered.has(index)) continue;
         const id = genWalletId(ids);
         ids.add(id);
-        fresh.wallets.push(
-          this.buildEvmAccountEntry(source, id, `Account ${index + 1}`, index, candidates[index - 1], seedGroup),
-        );
+        const account = this.buildEvmAccountEntry(source, id, `Account ${index + 1}`, index, candidates[index - 1], seedGroup);
+        account.seedId ??= seedId;
+        fresh.wallets.push(account);
         count++;
       }
       // The ACTIVE account is deliberately unchanged: discovery is a background
@@ -5156,6 +5227,7 @@ export class LiveWalletService implements WalletEngine {
       ...(source.origin ? { origin: source.origin } : {}),
       account,
       seedGroup,
+      ...(source.seedId ? { seedId: source.seedId } : {}),
     };
   }
 
@@ -5227,6 +5299,7 @@ export class LiveWalletService implements WalletEngine {
       const address = this.deriveKey(0, 0, false, account).address;
       source.seedGroup = seedGroup;
       const created = this.buildUtxoAccountEntry(source, id, account, address, seedGroup);
+      created.seedId ??= seedIdOf(this.seed);
       store.wallets.push(created);
       store.activeId = id;
       return { created, id, account };
@@ -5382,17 +5455,22 @@ export class LiveWalletService implements WalletEngine {
       w.id === entry.id || (!!entry.seedGroup && w.seedGroup === entry.seedGroup && w.network === entry.network);
     if (this.seed && open && sameWords(open)) return Uint8Array.from(this.seed);
 
-    let secret: string;
-    if (isVaultRecordV2(entry.vault)) {
-      if (!(await this.masterKeyBelongsTo(store))) return null;
-      secret = await unlockVaultV2String(entry.vault, this.masterKey!);
-    } else {
-      if (!entry.passwordless) return null;
-      if (!(store.appKey ? await this.masterKeyBelongsTo(store) : phoneLockPassed())) return null;
-      secret = await unlockVaultString(entry.vault, NO_PASSWORD);
-    }
+    const secret = await this.secretWithNothingAsked(store, entry);
+    if (secret === null) return null;
     const { mnemonic, passphrase } = decodeSeedSecret(secret);
     return mnemonicToSeed(mnemonic, passphrase);
+  }
+
+  /** What an entry's own vault holds, where it opens with nothing asked of the
+   *  person; else null. */
+  private async secretWithNothingAsked(store: LiveWalletsStore, entry: WalletEntry): Promise<string | null> {
+    if (isVaultRecordV2(entry.vault)) {
+      if (!(await this.masterKeyBelongsTo(store))) return null;
+      return unlockVaultV2String(entry.vault, this.masterKey!);
+    }
+    if (!entry.passwordless) return null;
+    if (!(store.appKey ? await this.masterKeyBelongsTo(store) : phoneLockPassed())) return null;
+    return unlockVaultString(entry.vault, NO_PASSWORD);
   }
 
   /** Derive one more receive address for the ACTIVE seed wallet (persisted).
@@ -5515,6 +5593,7 @@ export class LiveWalletService implements WalletEngine {
     // chain mid-scan ends it. A switch between accounts changes neither, so the
     // account is passed to every derivation.
     const seed = this.seed;
+    const seedId = seed ? seedIdOf(seed) : undefined; // now: a lock zeroes the seed
     const net = this.net;
     const ownAccount = entry.account ?? 0;
     const lookForAccounts = opts?.accounts ?? true;
@@ -5729,6 +5808,7 @@ export class LiveWalletService implements WalletEngine {
           ids.add(id);
           const created = this.buildUtxoAccountEntry(freshEntry, id, walk.account, walk.address, seedGroup);
           raise(created, walk);
+          created.seedId ??= seedId;
           if (owed) created.widerScanned = answered;
           fresh.wallets.push(created);
           accountsAdded++;
