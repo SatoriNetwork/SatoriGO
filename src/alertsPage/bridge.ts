@@ -1,6 +1,6 @@
 /** `window.AlertsBridge`, the Android shell's (platforms/android/.../alerts/CheckPage.kt). */
 export interface AlertsBridge {
-  /** `{watch, state}`: what to look at and what was already told, as JSON. */
+  /** `{watch, state, shown}`: what to look at, what was already told and what the app has shown, as JSON. */
   input(): string;
   /** One account read: its notices posted, then its state kept. False where they were not. */
   report(accountKey: string, alerts: string, accountState: string): boolean;
