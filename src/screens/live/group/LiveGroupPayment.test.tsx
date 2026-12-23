@@ -831,7 +831,7 @@ describe('one that makes or changes an asset', () => {
   };
 
   /** The page of what another member's phone asks of the shared wallet, which holds ABC! and enough EVR for any burn. */
-  async function openAsked(issue: Issue, signers: FakeKey[] = [B[0]]) {
+  async function openAsked(issue: Issue, signers: FakeKey[] = [B[0]], meanwhile = () => {}) {
     chain.pay(group.script, 600n * EVR, { 'ABC!': EVR });
     abc(1000n);
     const coins = await readP2shUtxos(chain.client, group.script, NET);
@@ -840,7 +840,11 @@ describe('one that makes or changes an asset', () => {
     for (const s of signers) p = signProposal(p, p.record, s.privateKey);
     relay.post(p.record);
     await show();
+    // Between the list's reading and the tap on the row.
+    meanwhile();
     openRow();
+    // The page asks again.
+    await loaded();
     return p;
   }
 
@@ -992,6 +996,24 @@ describe('one that makes or changes an asset', () => {
     press(which);
     await here(after);
     expect(title()).toBe('Makes NEWCOIN');
+  });
+
+  it.each([
+    ['sign', [B[0]]],
+    ['send', [B[0], C[0]]],
+  ] as const)('one opened once the server has gone has no %s and says why, and has it back by "Check again"', async (which, signers) => {
+    await openAsked(NEW, [...signers], () => {
+      chain.before = () => {
+        throw new Error('connection lost');
+      };
+    });
+    await here('live-grouppay-one-why');
+    expect(t('live-grouppay-one-why').textContent).toContain('NEWCOIN could not be looked up. Check your connection and try again.');
+    expect(buttons()).toEqual([]);
+    chain.before = () => undefined;
+    fireEvent.click(t('live-grouppay-one-why-again'));
+    await here(`live-grouppay-${which}`);
+    expect(q('live-grouppay-one-why')).toBeNull();
   });
 
   it('one that is sent keeps its title, with the lines of its bytes and nothing to do', async () => {

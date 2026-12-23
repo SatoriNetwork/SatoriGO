@@ -1302,6 +1302,27 @@ describe('an asset made or changed by the shared wallet', () => {
     expect(await state().proposeAsset(MAKE)).toEqual({ ok: false, message: unread, ofName: true });
   });
 
+  it('goes by no earlier answer about an asset once the shared wallet cannot be read: no signature and no sending till it can', async () => {
+    holdsAbc();
+    const change = await told(MORE, [B[0], C[0]]);
+    const payment = await proposal([B[0]]);
+    relay.post(payment.record);
+    await state().open(ref);
+    expect(row(change.record.id).asset!.whyNot).toBeNull();
+    chain.before = () => {
+      throw new Error('connection lost');
+    };
+    await state().refresh();
+    expect(state().problem).not.toBeNull();
+    await cannotBeDone(change.record.id, 'ABC could not be looked up. Check your connection and try again.');
+    // An ordinary payment is as it was: its signature asks nothing of the network.
+    expect(row(payment.record.id)).toMatchObject({ signer: A[0].hex, waits: true, asset: null });
+    chain.before = () => undefined;
+    await state().refresh();
+    expect(state().problem).toBeNull();
+    expect(row(change.record.id).asset!.whyNot).toBeNull();
+  });
+
   it('asks the chain of no asset for one already sent, whose name is taken by what it made', async () => {
     chain.pay(group.script, 600n * EVR);
     const p = await told(NEW, [B[0], C[0]]);

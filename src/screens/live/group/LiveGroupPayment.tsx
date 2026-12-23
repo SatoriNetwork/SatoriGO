@@ -69,6 +69,10 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
   // the asking, and its review keeps what it said.
   const asset = useRef<GroupAsset | null>(null);
   if (payment?.state === 'waiting') asset.current = payment.asset;
+  // What a row says of an asset is of the list's last reading, which may be long past: its page asks again.
+  useEffect(() => {
+    if (useGroupPayments.getState().payments.some((p) => p.id === id && p.asset)) void useGroupPayments.getState().refresh();
+  }, [id]);
   // Sent by another member, used up or gone from the list: a step begun on it is over.
   useEffect(() => {
     if (!waiting && !acting.current) setStep(null);

@@ -380,6 +380,14 @@ async function assetNow(now: Now, issue: ReadIssue): Promise<GroupAsset> {
   }
 }
 
+/** `p` once the shared wallet cannot be read: what the chain said of its asset is of an earlier reading, and is not
+ *  gone by. An ordinary payment, and one that could not be done anyway, stay as they were. */
+function unasked(p: GroupPayment): GroupPayment {
+  const name = p.review?.issue?.name;
+  if (!name || !p.asset || p.asset.whyNot) return p;
+  return { ...p, asset: { onChain: null, whyNot: notLookedUp(name) }, signer: null, waits: false };
+}
+
 /** Bumped by open() and close(): an answer for a screen that has gone changes nothing. */
 let turn = 0;
 let asked: () => Promise<GroupAccess> = walletAccess;
@@ -539,7 +547,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     };
   }
 
-  /** Draw every payment known now. False when the chain could not be read: the rows stay as they were. */
+  /** Draw every payment known now. False when the chain could not be read: the rows stay as they were, but none of an
+   *  asset can then be signed or sent. */
   async function gather(mine: number, now: Now, ref: GroupRef): Promise<boolean> {
     const { group } = ref;
     try {
@@ -567,7 +576,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       }
       return true;
     } catch {
-      if (turn === mine) set({ problem: UNREAD });
+      if (turn === mine) set(({ payments }) => ({ problem: UNREAD, payments: payments.map(unasked) }));
       return false;
     }
   }
