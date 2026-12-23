@@ -1182,7 +1182,7 @@ function holdFirst(what: string) {
   const held = new Promise<void>((resolve) => (arrived = resolve));
   let first = true;
   vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
-    if (first && String(init?.body).includes(what)) {
+    if (first && `${input} ${init?.body}`.includes(what)) {
       first = false;
       arrived();
       await gate;
@@ -1192,6 +1192,19 @@ function holdFirst(what: string) {
   resetEvmProvidersForTests();
   onTestFinished(release);
   return { held, release };
+}
+
+/** Sign `tx` and hold the read of Safe's list that follows the posting: it is found by the posting, not by being the
+ *  first read after sign() began. */
+async function signWithTheReadAfterHeld(tx: SafeTx) {
+  const posting = fake.hold('"signatures"');
+  onTestFinished(posting.letGo);
+  const signing = safe().sign(safe().draft(tx)!);
+  await vi.waitFor(() => expect(posting.asked()).toBe(true));
+  const late = holdFirst('transactions/queue?');
+  posting.letGo();
+  await late.held;
+  return { signing, late };
 }
 
 describe('the number of the next payment, when the page lacks one this phone or the list has', () => {
@@ -1276,6 +1289,66 @@ describe('the number of the next payment, when the page lacks one this phone or 
     await refreshing;
     expect(safe().payments.map((p) => p.tx.nonce)).toEqual([0n, 1n]);
     expect(next()).toBe(2n);
+  });
+
+  it('is not given while the node is still asked at an opening with Safe’s service down, nor after that failed', async () => {
+    fake.down = 500;
+    await safe().open(ref);
+    expect(await safe().take(writeSafeShare('base', SAFE, a, [signSafeTx(8453, SAFE, a, K2)]))).toMatchObject({ ok: true });
+    safe().close();
+    const late = fake.hold(APPROVALS);
+    onTestFinished(late.letGo);
+    const opening = safe().open(ref);
+    await vi.waitFor(() => expect(late.asked()).toBe(true));
+    expect(safe().safe).not.toBeNull();
+    expect(next()).toBeUndefined();
+    fake.nodeDown = true;
+    late.letGo();
+    await opening;
+    expect(next()).toBeUndefined();
+    fake.nodeDown = false;
+    await safe().refresh();
+    expect(next()).toBe(1n);
+  });
+
+  it('is not that of another owner’s brought by the read of Safe’s list after signing, the node then quiet', async () => {
+    await safe().open(ref);
+    const { signing, late } = await signWithTheReadAfterHeld(a);
+    // A refresh ends meanwhile and the page is whole again.
+    await safe().refresh();
+    expect(next()).toBe(1n);
+    fake.wait(safePayment(PAYEE, ETH / 20n, 1n), [K2]);
+    fake.nodeDown = true;
+    late.release();
+    expect(await signing).toMatchObject({ ok: true, stale: true });
+    expect(next()).toBeUndefined();
+    fake.nodeDown = false;
+    await safe().refresh();
+    expect(next()).toBe(2n);
+  });
+
+  it('is given on another shared wallet opened while the read after a signing on this one is out', async () => {
+    const OTHER = '0x2222222222222222222222222222222222222222';
+    const b = safePayment(PAYEE, ETH / 20n, 0n);
+    fake.others[OTHER] = {};
+    fake.down = 500;
+    await safe().open({ chainKey: 'base', address: OTHER });
+    expect(await safe().take(writeSafeShare('base', OTHER, b, [signSafeTx(8453, OTHER, b, K2)]))).toMatchObject({ ok: true });
+    fake.down = null;
+    await safe().open(ref);
+    const { signing, late } = await signWithTheReadAfterHeld(a);
+    // The other one's read is out too when the first one's goes on.
+    const others = holdFirst(APPROVALS);
+    safe().close();
+    fake.down = 500;
+    const opening = safe().open({ chainKey: 'base', address: OTHER });
+    await others.held;
+    late.release();
+    expect(await signing).toMatchObject({ ok: true });
+    others.release();
+    await opening;
+    expect(safe().waitingRead).toBe(true);
+    expect(next()).toBe(1n);
   });
 });
 
