@@ -5,7 +5,7 @@
 Satori GO is a non-custodial multi-chain wallet distributed as a browser extension.
 This policy describes exactly what data the extension handles, what leaves your
 device, and who can see it. It also covers what only the Satori app for Android
-does, which holds the same wallet: [shared wallets on Evrmore](#5-message-relays-only-for-shared-wallets-on-evrmore-in-the-android-app),
+does, which holds the same wallet: [shared wallets on Evrmore](#5-message-relays-only-for-shared-wallets-on-evrmore-and-for-payment-channels-in-the-android-app),
 [the Satori tab](#the-satori-tab-the-satori-app-for-android-only),
 [Notifications](#notifications-the-satori-app-for-android-only) and
 [Phone data](#phone-data-the-satori-app-for-android-only).
@@ -21,7 +21,7 @@ Every statement below was checked against the source code, which is public at
   identity. Phone data, in the Android app, is apart from the wallet: it sends your
   phone's location to your own neuron. It is off until you turn it on, and what our
   servers keep for it is listed in its section. Shared wallets on Evrmore, in the
-  Android app, leave sealed notes on [message relays](#5-message-relays-only-for-shared-wallets-on-evrmore-in-the-android-app),
+  Android app, leave sealed notes on [message relays](#5-message-relays-only-for-shared-wallets-on-evrmore-and-for-payment-channels-in-the-android-app),
   two of them ours. The Satori tab, in the Android app, is the Satori website:
   connected to your wallet it registers with our Satori Service and publishes
   what it predicts, as [its section](#the-satori-tab-the-satori-app-for-android-only) says.
@@ -216,7 +216,7 @@ owners find each other's payments through a service Safe runs, not us.
 Safe sees these requests and your IP address. Nothing is sent to it unless you use
 shared wallets on those networks.
 
-### 5. Message relays, only for shared wallets on Evrmore in the Android app
+### 5. Message relays, only for shared wallets on Evrmore and for payment channels in the Android app
 
 The members of a shared wallet on Evrmore find that wallet, its payments and each
 other's signatures through **message relays**: public servers that keep short notes
@@ -228,9 +228,10 @@ up to eight in all, relays on the Satori network's public list. The app asks
 `network.satorinet.io` for that list, in a request that says nothing about you.
 **Some of those relays may be run by other people.**
 
-**When.** Nothing is sent to a relay before you open Shared wallets (Home, Tools),
-with one exception: on a phone where you restored a backup that holds shared
-wallets from your list, Notifications, while on, ask about those.
+**When.** Nothing is sent to a relay before you open Shared wallets (Home,
+Tools), with one exception: on a phone where you restored a backup that holds
+shared wallets from your list or payment channels that pay you, Notifications,
+while on, ask about those.
 
 - **Opening your list** sends the public keys of the open wallet, those of all its
   addresses together, to ask which shared wallets name them. Each shared wallet of
@@ -244,15 +245,17 @@ wallets from your list, Notifications, while on, ask about those.
 - **[Notifications](#notifications-the-satori-app-for-android-only)**, while on,
   ask the relays for new signatures in your shared wallets, naming your keys and
   the other members', also while the app is closed. They ask about every 15
-  minutes, for each shared wallet of yours that you have not hidden, in any of your
-  wallets and not only the open one.
+  minutes, for each shared wallet of yours that you have not hidden, in any of
+  your wallets and not only the open one. They also ask for notes on the payment
+  channels that pay you, naming your key and the payers'.
 
-**What a relay sees.** In the clear: which public key wrote to which, what kind of
-note it is (a shared wallet, a payment, a signature or a no), its size, when it was
-written, and your IP address. So a relay sees which keys share a wallet, and who
-has signed or said no. The rest is encrypted so that only the member it is for can
-read it: the shared wallet's address, how many must sign, the payment with its
-amounts and who is paid, the description you give it, and the signatures.
+**What a relay sees.** In the clear: which public key wrote to which, what kind
+of note it is (a shared wallet, a payment, a signature, a no or a channel's
+payment), its size, when it was written, and your IP address. So a relay sees
+which keys share a wallet, and who has signed or said no. The rest is encrypted
+so that only the member it is for can read it: the shared wallet's address, how
+many must sign, the payment with its amounts and who is paid, the description
+you give it, and the signatures.
 **Anyone can ask a relay for the same notes and see the same.**
 
 **What can be worked out.** A public key gives away its address, and the members'
@@ -335,11 +338,12 @@ settings, or uninstalling the app, deletes it. Cloud backup of the app is off.
 
 ## Notifications (the Satori app for Android only)
 
-The Android app can tell you that money arrived, that a payment of a shared wallet
-on an EVM network is waiting for your signature, or that another member signed a
-payment of a shared wallet on Evrmore, also while Satori is closed. For that the
-phone looks by itself. This is off until you turn on "Notify me when money
-arrives" in Settings > Notifications and allow Android's notifications.
+The Android app can tell you that money arrived, that a payment of a shared
+wallet on an EVM network is waiting for your signature, that another member
+signed a payment of a shared wallet on Evrmore, or that a payment channel that
+pays you was updated, also while Satori is closed. For that the phone looks by
+itself. This is off until you turn on "Notify me when money arrives" in Settings
+> Notifications and allow Android's notifications.
 
 **When it looks.** About every 15 minutes, the shortest Android allows, whenever
 the phone has a network (mobile data too), with the app open, closed or locked,
@@ -356,41 +360,47 @@ the wallet's transparent addresses. For NEB and Bittensor: the wallet's address.
 For shared wallets on EVM networks: those you added that one of your wallets
 owns. For shared wallets on Evrmore: those you keep and have not hidden, that one
 of your wallets is in; one that somebody else added you to counts once you keep it.
+For payment channels: those you have not hidden that pay one of your wallets.
 Monero is not watched.
 
 **Who is asked, and what they see.** The servers in sections 1, 2 and 4 above,
-your own where you added some in Settings, and for shared wallets on Evrmore the
-message relays of section 5 (next paragraph). The servers see those addresses, or
-identifiers derived from them, the transactions and tokens looked up, your IP
-address and the time. One look asks about all your wallets within a few minutes,
-from the same IP address, so a server can tell that they belong together. Looking
-sends no transaction and signs nothing, and uses no password, recovery phrase or
-private key.
+your own where you added some in Settings, and for shared wallets on Evrmore and
+payment channels the message relays of section 5 (next paragraph). The servers
+see those addresses, or identifiers derived from them, the transactions and
+tokens looked up, your IP address and the time. One look asks about all your
+wallets within a few minutes, from the same IP address, so a server can tell that
+they belong together. Looking sends no transaction and signs nothing, and uses no
+password, recovery phrase or private key.
 
-**Shared wallets on Evrmore.** Their members tell each other things in sealed
-notes on [message
-relays](#5-message-relays-only-for-shared-wallets-on-evrmore-in-the-android-app).
-The phone asks each relay for the signature notes the other members wrote to you.
-The question names your public keys that are in those shared wallets and the other
-members' public keys, so a relay learns that they belong together, with your IP
-address and the time. The phone reads who wrote a note, when, and its label. It
-does not open what the note says, which takes a private key, so it can say that a
-member signed, never that your signature is wanted.
+**Shared wallets on Evrmore, and payment channels.** The members of one, and the
+payer of the other, write in sealed notes on [message
+relays](#5-message-relays-only-for-shared-wallets-on-evrmore-and-for-payment-channels-in-the-android-app).
+The phone asks each relay for the signature notes the other members wrote to you,
+and for the notes the payers of your channels wrote to you. The question names
+your public keys that are in those shared wallets or that those channels pay, and
+the other members' and the payers' public keys, so a relay learns that they
+belong together, with your IP address and the time. The phone reads who wrote a
+note, when, and its label. It does not open what the note says, which takes a
+private key, so it can say that a member signed, never that your signature is
+wanted, and that a channel was updated, never that money came or how much.
 
 **What a notice shows.** The amount, the coin or token, the wallet's name and the
 network, with no amount or coin while balances are hidden. A notice of a shared
 wallet on an EVM network gives its name and network; one on Evrmore says that
-another member signed and names your wallet. Where your phone hides private
-content on its lock screen, the notice there says only "New alert".
+another member signed and names your wallet, and one of a payment channel says
+that it was updated and names your wallet. Where your phone hides private content
+on its lock screen, the notice there says only "New alert".
 
-**What stays on the phone.** In the app's private storage, not encrypted: the list
-of what to watch (wallet names, public addresses, networks, the tokens and assets
-you show or removed, your own servers, your shared wallets' names and addresses,
-which of their payments you signed or sent, for shared wallets on Evrmore your
-public keys that are in one and the other members', and whether balances are
-hidden); what has already been seen, so that each thing is told once (transaction
-ids, balances, and a short fingerprint of each signature); and when it last looked. Never your recovery phrase, private keys or
-password. Cloud backup of the app is off.
+**What stays on the phone.** In the app's private storage, not encrypted: the
+list of what to watch (wallet names, public addresses, networks, the tokens and
+assets you show or removed, your own servers, your shared wallets' names and
+addresses, which of their payments you signed or sent, for shared wallets on
+Evrmore your public keys that are in one and the other members', for payment
+channels that pay you your wallet's public key and the payers', and whether
+balances are hidden); what has already been seen, so that each thing is told once
+(transaction ids, balances, a short fingerprint of each signature, and of each
+channel note with its time); and when it last looked. Never your recovery phrase,
+private keys or password. Cloud backup of the app is off.
 
 **Turning it off.** Turn the switch off: the looking stops and all of the above is
 deleted. Notices already shown stay until you clear them. If you block Satori's

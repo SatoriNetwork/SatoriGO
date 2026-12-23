@@ -50,6 +50,12 @@ const memberSigned = (name: string) => ({
   text: `Open ${displayTokenName(name)} to see if it needs you.`,
 });
 
+/** A payment channel: its payer's note is sealed, so this does not say that money came, or how much. */
+const channelUpdated = (name: string) => ({
+  title: 'A payment channel to you was updated',
+  text: `Open ${displayTokenName(name)} to see it.`,
+});
+
 export function alertsFor(account: WatchAccount, news: readonly Told[], words: ChainWords, hideBalances: boolean): Alert[] {
   const where = `In ${displayTokenName(account.walletName)} on ${words.chainName}`;
   const alerts: Alert[] = [];
@@ -59,7 +65,11 @@ export function alertsFor(account: WatchAccount, news: readonly Told[], words: C
     const id = `${account.key}|${n.ref}`;
     // No amount: the payment is to be read in the wallet before it is signed.
     if ('waits' in n) {
-      const said = account.safe ? safeWaits(account.safe.name || account.walletName, words) : memberSigned(account.walletName);
+      const said = account.safe
+        ? safeWaits(account.safe.name || account.walletName, words)
+        : account.channel
+          ? channelUpdated(account.walletName)
+          : memberSigned(account.walletName);
       alerts.push({ id, walletId: account.walletId, ...said });
       continue;
     }

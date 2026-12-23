@@ -123,6 +123,15 @@ async function readRows(key: string): Promise<Row[]> {
   return Array.isArray(rows) ? rows : [];
 }
 
+/** Every list the phone keeps, of any wallet and chain, for a reader with no wallet open (services/alerts). */
+export async function keptChannelLists(): Promise<{ chainId: string; firstKey: string; rows: Row[] }[]> {
+  const lists = (await getStorage().keys()).flatMap((key) => {
+    const [head, chainId, firstKey] = key.split(':');
+    return head === 'channels' && firstKey ? [{ key, chainId, firstKey }] : [];
+  });
+  return Promise.all(lists.map(async ({ key, chainId, firstKey }) => ({ chainId, firstKey, rows: (await readRows(key)).filter((r) => typeof r?.script === 'string') })));
+}
+
 // One write after another, each over what the one before wrote. `change` alters the rows it is given
 // and they are written when it returns; when it throws, nothing is.
 let writing: Promise<unknown> = Promise.resolve();

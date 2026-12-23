@@ -5,8 +5,9 @@
 // end: what it did not reach is where the next one begins.
 //
 // A shared wallet's payments are one more kind of account here, with its own
-// reader and words; a channel payment that came in would be another. A multisig
-// one is told from the Nostr relays: that another member signed. On an EVM
+// reader and words, and the payment channels that pay a wallet another. A
+// multisig one is told from the Nostr relays: that another member signed. So
+// is a channel: that its payer wrote of it. On an EVM
 // chain, which payments wait comes from Safe's service, which is asked of one
 // shared wallet only every few hours.
 
@@ -23,6 +24,7 @@ import { readNotes } from '../nostr/relays';
 import { loadEvmChainInfos } from '../../store/evmChains';
 import { indexerFor } from '../../store/evmHistory';
 import { TAO_CHAIN } from '../../store/taoChain';
+import { readChannel } from './read/channel';
 import { readElectrum } from './read/electrum';
 import { readEvm, type EvmSource } from './read/evm';
 import { readGroup } from './read/group';
@@ -113,6 +115,8 @@ async function read(
       return withElectrum(account, servers, ctx, (client) => readElectrum(account, state, client, ctx));
     case 'group':
       return readGroup(account, state, servers.notes, ctx);
+    case 'channel':
+      return readChannel(account, state, servers.notes, ctx);
     case 'zcash':
       return readZcash(account, state, servers.zcash(), ctx);
     case 'neb':

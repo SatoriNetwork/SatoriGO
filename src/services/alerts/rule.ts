@@ -3,7 +3,8 @@
 // one of two shapes: a list of payments (Electrum, Zcash, NEB), or balances with
 // whatever list of payments the chain has (EVM, Bittensor). A shared wallet is
 // read into ids: of the payments that wait for a signature (Safe), or of the
-// members' signatures (multisig).
+// members' signatures (multisig). So are the payment channels that pay a wallet:
+// ids of their payers' notes.
 
 /** Money one transaction gave the account, net of what it took from it, in base
  *  units. `asset` is '' for the chain's own coin. */
@@ -92,7 +93,7 @@ export interface News {
   decimals: number;
 }
 
-/** What a run has to tell: money that came, or news of a shared wallet's payment, `ref` its id. */
+/** What a run has to tell: money that came, or news of a shared wallet's payment or of a channel, `ref` its id. */
 export type Told = News | { ref: string; waits: true };
 
 interface AssetState {

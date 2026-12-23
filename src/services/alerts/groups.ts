@@ -28,10 +28,21 @@ export function watchGroup(rows: readonly Kept[], myKeys: readonly string[], own
   return members.size ? { myKeys: [...mine].sort(), members: [...members].sort() } : null;
 }
 
+/** The coin wallets, and whose a key is: a wallet's where its address is one of those known of the wallet
+ *  (`addressesOf`). A key of a wallet's that no known address tells of is not known to be the person's. */
+export function walletKeys(wallets: WatchSources['wallets'], addressesOf: (wallet: WatchSources['wallets'][number]) => readonly string[]) {
+  const utxo = wallets
+    .filter((w) => (w.family ?? 'utxo') === 'utxo')
+    .map((w) => ({ w, net: networkFor(w.network as ChainId), addresses: new Set(addressesOf(w)) }));
+  type Wallet = (typeof utxo)[number];
+  const addressFor = (key: string, { net }: Wallet) => pubkeyToAddress(hexToBytes(key), net);
+  const isOf = (key: string, wallet: Wallet) => wallet.addresses.has(addressFor(key, wallet));
+  return { utxo, addressFor, isOf };
+}
+
 /** Per wallet id, what the check is to look at of the shared wallets it keeps on its chain. All is read from what is
- *  stored in the open, so no wallet is unlocked for it. A key is a wallet's where its address is one of those known
- *  of the wallet (`addressesOf`), and a list is the wallet's whose first key has the wallet's first address. A key of
- *  a wallet's that no known address tells of is not known to be the person's. */
+ *  stored in the open, so no wallet is unlocked for it. A list is the wallet's whose first key has the wallet's first
+ *  address; which keys are the person's, walletKeys says. */
 export async function groupsOf(
   wallets: WatchSources['wallets'],
   addressesOf: (wallet: WatchSources['wallets'][number]) => readonly string[],
@@ -39,12 +50,7 @@ export async function groupsOf(
   const lists = await keptLists();
   const groups: Record<string, WatchGroup> = {};
   if (!lists.length) return groups;
-  const utxo = wallets
-    .filter((w) => (w.family ?? 'utxo') === 'utxo')
-    .map((w) => ({ w, net: networkFor(w.network as ChainId), addresses: new Set(addressesOf(w)) }));
-  type Wallet = (typeof utxo)[number];
-  const addressFor = (key: string, { net }: Wallet) => pubkeyToAddress(hexToBytes(key), net);
-  const isOf = (key: string, wallet: Wallet) => wallet.addresses.has(addressFor(key, wallet));
+  const { utxo, addressFor, isOf } = walletKeys(wallets, addressesOf);
 
   // Every key any list names, and of those the person's own.
   const named = lists.flatMap((l) => l.rows.flatMap((r) => (Array.isArray(r.record.participantPubkeys) ? r.record.participantPubkeys : [])));

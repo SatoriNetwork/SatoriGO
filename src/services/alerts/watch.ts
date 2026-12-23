@@ -3,8 +3,9 @@
 // wallet entry is copied that is not named here.
 
 /** `group`: the shared wallets (multisig) that keys of the wallet are in. `safe`: one
- *  on an EVM chain (Safe) that the wallet's address owns. */
-export type AccountKind = 'utxo' | 'zcash' | 'evm' | 'neb' | 'tao' | 'group' | 'safe';
+ *  on an EVM chain (Safe) that the wallet's address owns. `channel`: the payment channels
+ *  that pay the wallet. */
+export type AccountKind = 'utxo' | 'zcash' | 'evm' | 'neb' | 'tao' | 'group' | 'safe' | 'channel';
 
 export interface WatchToken {
   address: string;
@@ -19,6 +20,15 @@ export interface WatchGroup {
   myKeys: string[];
   /** The other members. No key of any of the person's wallets is one. */
   members: string[];
+}
+
+/** What the check needs of the payment channels that pay a wallet on one chain: public
+ *  keys alone. */
+export interface WatchChannel {
+  /** The wallet's channel key: its first. */
+  myKey: string;
+  /** Who pays into one, the person's own wallets left out. */
+  payers: string[];
 }
 
 /** What the check needs of a shared wallet on an EVM chain. Its address is the
@@ -57,6 +67,8 @@ export interface WatchAccount {
   group?: WatchGroup;
   /** `safe` accounts. */
   safe?: WatchSafe;
+  /** `channel` accounts. */
+  channel?: WatchChannel;
 }
 
 export interface Watch {
@@ -101,6 +113,8 @@ export interface WatchSources {
   evmTokens?: Record<string, Record<string, { tracked: readonly (WatchToken & { trusted?: boolean })[]; discovered: readonly (WatchToken & { trusted?: boolean })[] }>>;
   /** Per wallet id, what to look at of the shared wallets (multisig) it keeps on its chain. */
   groups?: Record<string, WatchGroup>;
+  /** Per wallet id, whose notes to look for of the channels that pay it on its chain. */
+  channels?: Record<string, WatchChannel>;
   /** Per wallet id, the shared wallets on EVM chains to watch for it. */
   safes?: Record<string, readonly SafeSource[]>;
   /** The list written last time: addresses learned from a wallet that was open
@@ -155,6 +169,8 @@ export function buildWatch(src: WatchSources): Watch {
     }
     const group = src.groups?.[w.id];
     if (group) accounts.push({ key: `${w.id}:${w.network}:group`, walletId: w.id, walletName: w.name, kind: 'group', chain: w.network, addresses: [], group });
+    const channel = src.channels?.[w.id];
+    if (channel) accounts.push({ key: `${w.id}:${w.network}:channel`, walletId: w.id, walletName: w.name, kind: 'channel', chain: w.network, addresses: [], channel });
     for (const { chain, address, name, answered } of src.safes?.[w.id] ?? []) {
       const safe: WatchSafe = { owner: w.address! };
       if (name) safe.name = name;
@@ -168,14 +184,16 @@ export function buildWatch(src: WatchSources): Watch {
 
 /** The same key imported twice, or a phrase's first address also imported as a
  *  key, is watched once, so that one payment is one notice. Two owners of one
- *  shared wallet are two: each has its own signature to give. A multisig
- *  account has no address: its keys say what it asks for. */
+ *  shared wallet are two: each has its own signature to give. A multisig or
+ *  channel account has no address: its keys say what it asks for. */
 function withoutRepeats(accounts: WatchAccount[]): WatchAccount[] {
   const within = (some: readonly string[] = [], all: readonly string[] = []) => some.every((x) => all.includes(x));
   const covers = (a: WatchAccount, b: WatchAccount) =>
     a.kind === b.kind &&
     a.chain === b.chain &&
     a.safe?.owner === b.safe?.owner &&
+    a.channel?.myKey === b.channel?.myKey &&
+    within(b.channel?.payers, a.channel?.payers) &&
     within(b.addresses, a.addresses) &&
     within(b.group?.myKeys, a.group?.myKeys) &&
     within(b.group?.members, a.group?.members);

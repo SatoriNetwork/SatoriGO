@@ -11,6 +11,7 @@ import { evmChainKeyOf, loadEvmChainInfos } from '../../store/evmChains';
 import { activeEvmChain, hiddenKey, liveService, pinnedKey, useLiveStore, walletEvmTokens } from '../../store/liveStore';
 import { listKey as safeListKey, type Kept as SafeKept } from '../../store/safeList';
 import { keptKey as safePaymentsKey, sameAddress, type Kept as SafePaymentKept } from '../../store/safePayments';
+import { channelsOf } from './channels';
 import { groupsOf } from './groups';
 import type { Shown } from './rule';
 import { buildWatch, utxoAddresses, type SafeSource, type Watch, type WatchSources } from './watch';
@@ -105,6 +106,7 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
   }
   // After the open wallet's addresses and those kept from before: a key is known by them.
   src.groups = await groupsOf(wallets, (w) => utxoAddresses(src, w)).catch(() => ({}));
+  src.channels = await channelsOf(wallets, (w) => utxoAddresses(src, w)).catch(() => ({}));
   return src;
 }
 

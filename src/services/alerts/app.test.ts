@@ -11,10 +11,12 @@ import type { NativeAlerts } from '../../platform/types';
 import type { Kept as GroupKept } from '../../store/groupList';
 import type { Kept as SafeKept } from '../../store/safeList';
 import type { Kept as SafePaymentKept } from '../../store/safePayments';
+import type { Row as ChannelRow } from '../../store/channels';
 import { fakeKeys, recordOf } from '../../test/fakeGroups';
 import { publish, readNotes, fakeRelays } from '../../test/fakeRelays';
 import { fakeSafe, signSafeTx, K1, K2, O1, O2, O3, PAYEE, SAFE } from '../../test/fakeSafe';
 import { EVRMORE_MAINNET, networkFor, RAVENCOIN_MAINNET } from '../chain/chainParams';
+import { channelScript } from '../chain/channel';
 import type { LiveTransaction } from '../chain/electrumProvider';
 import type { ProposalToPublish } from '../nostr/groupShapes';
 import { SAFE_CHAINS, safePayment, safeTxHash, type SafeTx } from '../chain/evm/safe';
@@ -23,6 +25,7 @@ import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed, privateKeyT
 import type { WalletEntry, WalletSummary } from '../chain/liveWallet';
 import { electrumServersStorageKey } from '../chain/network';
 import { signatureLetters } from '../nostr/groupNotes';
+import { KIND } from '../nostr/kinds';
 import { sealNote } from '../nostr/note';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { mergeBalanceRows } from '../../store/balanceCache';
@@ -1022,5 +1025,135 @@ describe('writeWatch: the shared wallets (multisig) of each wallet', () => {
     expect(await look()).toEqual([
       { walletId: named('Savings').id, title: 'Another member signed a shared wallet payment', text: 'Open Savings to see if it needs you.' },
     ]);
+  });
+});
+
+describe('writeWatch: the payment channels that pay each wallet', () => {
+  const [B, C] = [fakeKeys('alerts bob')[0], fakeKeys('alerts carol')[0]];
+  /** The first key of Savings, of Key and of Miner. */
+  let S: DerivedKey, K: DerivedKey, M: DerivedKey;
+
+  beforeAll(async () => {
+    const seed = await mnemonicToSeed(PHRASE);
+    S = deriveAddress(seed, EVRMORE_MAINNET, 0, 0, 0);
+    K = privateKeyToDerived(hexToBytes(KEY_HEX), EVRMORE_MAINNET);
+    M = deriveAddress(seed, networkFor('xfer-mainnet'), 0, 0, 0);
+  });
+  afterEach(async () => {
+    for (const key of await getStorage().keys()) if (key.startsWith('channels:')) await getStorage().remove(key);
+  });
+
+  const hex = (k: { publicKey: Uint8Array }) => bytesToHex(k.publicKey);
+  const row = (payer: { publicKey: Uint8Array }, paid: { publicKey: Uint8Array }, more: Partial<ChannelRow> = {}): ChannelRow => ({
+    script: bytesToHex(channelScript({ senderPubkey: payer.publicKey, receiverPubkey: paid.publicKey, timeout: 100 })),
+    from: 'relay',
+    hidden: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    commitments: [],
+    coins: [],
+    ...more,
+  });
+  /** The list a wallet keeps, found by its first key. */
+  const keep = (first: DerivedKey, ...rows: ChannelRow[]) => getStorage().set(`channels:evrmore-mainnet:${hex(first)}`, rows);
+  const channelsIn = (p: ReturnType<typeof phone>) => p.watch().accounts.filter((a) => a.kind === 'channel');
+  const payers = (p: ReturnType<typeof phone>) => Object.fromEntries(channelsIn(p).map((a) => [a.walletName, a.channel!.payers]));
+
+  it('rule 1: one account for each wallet paid on a channel, with its key and the payers of the channels that pay it', async () => {
+    const p = phone();
+    await keep(S, row(B, S), row(C, S, { hidden: true }), row(S, C), row(K, S), row(M, S), { script: 'junk' } as ChannelRow);
+    await keep(K, row(C, K));
+    await getStorage().set('channels:evrmore-mainnet:not-a-key', [row(B, S)]);
+    at(named('Coins'));
+    await app.writeWatch();
+    const account = (w: WalletSummary, mine: DerivedKey, from: { publicKey: Uint8Array }) => ({
+      key: `${w.id}:mainnet:channel`,
+      walletId: w.id,
+      walletName: w.name,
+      kind: 'channel',
+      chain: 'mainnet',
+      addresses: [],
+      channel: { myKey: hex(mine), payers: [hex(from)] },
+    });
+    expect(channelsIn(p)).toEqual([account(named('Savings'), S, B), account(named('Key'), K, C)]);
+    expect(p.kept.keys).toEqual(expect.arrayContaining([`${named('Savings').id}:mainnet:channel`, `${named('Key').id}:mainnet:channel`]));
+  });
+
+  it('the same keys held twice are one', async () => {
+    const p = phone();
+    await keep(S, row(B, S));
+    at(named('Coins'), { wallets: [...summaries, { ...named('Savings'), id: 'twin', name: 'Twin' }] });
+    await app.writeWatch();
+    expect(channelsIn(p).map((a) => a.walletId)).toEqual([named('Savings').id]);
+  });
+
+  it('a channel hidden, or a wallet removed, leaves the watch', async () => {
+    const p = phone();
+    await keep(S, row(B, S));
+    await keep(K, row(C, K));
+    at(named('Coins'));
+    await app.writeWatch();
+    expect(payers(p)).toEqual({ Savings: [hex(B)], Key: [hex(C)] });
+    await keep(S, row(B, S, { hidden: true }));
+    await app.writeWatch();
+    expect(Object.keys(payers(p))).toEqual(['Key']);
+    store.useLiveStore.setState({ wallets: summaries.filter((w) => w.id !== named('Key').id) });
+    await app.writeWatch();
+    expect(channelsIn(p)).toEqual([]);
+    expect(p.kept.keys.filter((key) => key.endsWith(':channel'))).toEqual([]);
+  });
+
+  it('rule 6: a list of them that cannot be read costs their accounts only: the money is watched all the same', async () => {
+    const p = phone();
+    await keep(S, row(B, S));
+    at(named('Coins'));
+    const broken = unread('channels:');
+    await app.writeWatch();
+    broken.mockRestore();
+    expect(p.kept.keys).toEqual(expect.arrayContaining([keyOf(named('Savings')), keyOf(named('Coins'), 'base')]));
+    expect(channelsIn(p)).toEqual([]);
+  });
+
+  it('rule 5: holds public keys and names only, written by a locked app all the same', async () => {
+    const p = phone();
+    await keep(S, row(B, S));
+    at(named('Savings'), { phase: 'locked', addresses: [] });
+    await app.writeWatch();
+    expect(channelsIn(p)).toHaveLength(1);
+    noSecrets(p.kept.watch!);
+    for (const own of [S, K, M]) {
+      expect(p.kept.watch).not.toContain(bytesToHex(own.privateKey));
+      expect(p.kept.watch).not.toContain(own.wif);
+    }
+    for (const word of PHRASE.split(' ')) expect(JSON.stringify(channelsIn(p))).not.toContain(word);
+  });
+
+  it("the check, from what the app wrote, tells that a channel paying a wallet was updated, and nothing of one it pays from", async () => {
+    const p = phone();
+    fakeRelays.reset();
+    const [B2] = fakeKeys('alerts dora');
+    await keep(S, row(B, S), row(S, B2));
+    at(named('Coins'));
+    await app.writeWatch();
+    const state: CheckState = {};
+    const none = () => {
+      throw new Error('not in this test');
+    };
+    const servers: Servers = { ...liveServers, electrum: none, zcash: none, neb: none, tao: none, notes: readNotes };
+    const look = async () => {
+      const told: Alert[] = [];
+      await runCheck({ ...p.watch(), accounts: channelsIn(p) }, state, async (key, alerts, next) => {
+        told.push(...alerts);
+        state[key] = next;
+      }, { servers });
+      return told.map(({ walletId, title, text }) => ({ walletId, title, text }));
+    };
+    const says = (from: { privateKey: Uint8Array }, to: { publicKey: Uint8Array }) =>
+      publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, to: hex(to), name: 'the channel', content: '{}' }, from.privateKey)]);
+    expect(await look()).toEqual([]);
+    // What the one this wallet pays writes back is no payment to it.
+    await says(B2, S);
+    expect(await look()).toEqual([]);
+    await says(B, S);
+    expect(await look()).toEqual([{ walletId: named('Savings').id, title: 'A payment channel to you was updated', text: 'Open Savings to see it.' }]);
   });
 });

@@ -861,3 +861,143 @@ describe('runCheck: another member signed a shared wallet payment', () => {
     expect((await run()).titles).toEqual([SIGNED]);
   });
 });
+
+describe('runCheck: a payment channel that pays you was updated', () => {
+  const A = fakeKeys('alerts alice');
+  const B = fakeKeys('alerts bob');
+  const C = fakeKeys('alerts carol');
+  const X = fakeKeys('alerts stranger');
+  const [ONE, TWO] = ['channel one', 'channel two'];
+  const KEY = 'w1:mainnet:channel';
+  const UPDATED = 'A payment channel to you was updated';
+  const NOW = Math.floor(Date.now() / 1000) - 1000;
+
+  beforeEach(() => fakeRelays.reset());
+
+  /** The account as the open app would write it for wallet w1, written by hand. */
+  const paid = (more: Partial<NonNullable<WatchAccount['channel']>> = {}, extra: Partial<WatchAccount> = {}): WatchAccount => ({
+    key: KEY,
+    walletId: 'w1',
+    walletName: 'Savings',
+    kind: 'channel',
+    chain: 'mainnet',
+    addresses: [],
+    channel: { myKey: A[0].hex, payers: [B[0].hex, C[0].hex], ...more },
+    ...extra,
+  });
+  const look = (account = paid()) => phone(watchOf([account]), servers(none, { notes: readNotes }));
+
+  /** `payer`'s phone writes what it says of a channel, as the app does: under the channel's address, to the one paid. */
+  const pays = (payer: FakeKey, channel = ONE, at = NOW, to: FakeKey = A[0], kind: Kind = KIND.CHANNEL_PAYMENT) =>
+    publish([sealNote({ kind, to: to.hex, name: channel, content: '{}', at }, payer.privateKey)]);
+
+  it('rule 1: a note of a payer of this wallet, written to its key, is told', async () => {
+    const run = look();
+    await run();
+    await pays(B[0]);
+    expect((await run()).titles).toEqual([UPDATED]);
+  });
+
+  it.each([
+    ["a stranger's note", () => pays(X[0])],
+    ["this wallet's own note", () => pays(A[0])],
+    ["a payer's note to another key", () => pays(B[0], ONE, NOW, C[0])],
+    ["a payer's note of another kind", () => pays(B[0], ONE, NOW, A[0], KIND.SHARED_SIGNATURE)],
+  ])('rule 1: %s tells nothing', async (_name, write) => {
+    const run = look();
+    await run();
+    await write();
+    const { told, reported } = await run();
+    expect(told).toEqual([]);
+    expect(reported).toEqual([KEY]);
+  });
+
+  it('rule 2: the first look records what is there and tells nothing', async () => {
+    await pays(B[0]);
+    const run = look();
+    const first = await run();
+    expect(first.told).toEqual([]);
+    expect(first.reported).toEqual([KEY]);
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('rule 2: a later note under the same name is told once, the same note again is not', async () => {
+    const run = look();
+    await run();
+    await pays(B[0], ONE, NOW);
+    expect((await run()).titles).toEqual([UPDATED]);
+    expect((await run()).told).toEqual([]);
+    await pays(B[0], ONE, NOW + 50);
+    expect((await run()).titles).toEqual([UPDATED]);
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('rule 2: an earlier note, which a relay that is behind still gives, tells nothing', async () => {
+    const held: Note[] = [];
+    const note = (at: number) => sealNote({ kind: KIND.CHANNEL_PAYMENT, to: A[0].hex, name: ONE, content: '{}', at }, B[0].privateKey);
+    const run = phone(watchOf([paid()]), servers(none, { notes: async () => ({ notes: held, whole: true }) }));
+    await run();
+    held.splice(0, 1, note(NOW + 50));
+    expect((await run()).titles).toEqual([UPDATED]);
+    // The relay with the newer one is gone: the one behind answers alone, with what was never read here.
+    held.splice(0, 1, note(NOW));
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('rule 2: what is kept of each note differs within its first 20 characters, by channel and by time', async () => {
+    const run = look();
+    await run();
+    await pays(B[0], ONE, NOW);
+    await run();
+    await pays(B[0], ONE, NOW + 1);
+    await pays(B[0], TWO, NOW + 1);
+    const { kept } = await run();
+    const seen = (kept[KEY] as { seen: string[] }).seen;
+    expect(seen).toHaveLength(3);
+    expect(new Set(seen.map((s) => s.slice(0, 20))).size).toBe(3);
+    expect(seen.every((s) => s.length <= 20)).toBe(true);
+  });
+
+  it('rule 3: one look tells one notice for each writer, and marks the others seen', async () => {
+    const run = look();
+    await run();
+    await pays(B[0], ONE);
+    await pays(B[0], TWO);
+    await pays(C[0], ONE);
+    const { told, kept } = await run();
+    expect(told.map((a) => a.title)).toEqual([UPDATED, UPDATED]);
+    expect(new Set(told.map((a) => a.id)).size).toBe(2);
+    expect((kept[KEY] as { seen: string[] }).seen).toHaveLength(3);
+    expect((await run()).told).toEqual([]);
+  });
+
+  it.each([
+    ['gives no answer', () => void (fakeRelays.down = true), () => void (fakeRelays.down = false)],
+    ['never answers', () => void (fakeRelays.hold = new Promise(() => {})), () => void (fakeRelays.hold = Promise.resolve())],
+  ])('rule 4: where no relay %s, nothing is told or marked seen and the money is still checked', async (_name, fail, mend) => {
+    const s = new Server();
+    const run = phone(watchOf([paid(), account()]), servers(() => s.client(), { notes: readNotes }));
+    const before = (await run()).kept[KEY];
+    await pays(B[0]);
+    coin(s, MAIN, 2_00000000n);
+    fail();
+    const failed = await run({ accountMs: 300 });
+    expect(failed.titles).toEqual(['Received 2 EVR']);
+    expect(failed.reported).toEqual(['w1:mainnet']);
+    expect(failed.kept[KEY]).toEqual(before);
+    mend();
+    expect((await run()).titles).toEqual([UPDATED]);
+  });
+
+  it('rule 7: the words say the channel was updated, name the wallet and no amount, and a tap opens it', async () => {
+    // Its name goes through the wallet's sanitiser, as everywhere.
+    const run = look(paid({}, { walletName: 'Sav\u202eings\u0007' }));
+    await run();
+    await pays(B[0]);
+    const { told } = await run();
+    expect(told).toEqual([
+      { id: expect.stringMatching(/^w1:mainnet:channel\|[0-9a-f]{20}$/), walletId: 'w1', title: UPDATED, text: 'Open Savings to see it.' },
+    ]);
+    expect(`${told[0].title} ${told[0].text}`).not.toMatch(/receiv|EVR|\bpaid\b|\d/i);
+  });
+});
