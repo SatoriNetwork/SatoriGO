@@ -11,6 +11,9 @@ import { sameAddress } from '../../../store/safePayments';
 import { LiveNav } from '../LiveNav';
 import type { useSending } from '../useSending';
 
+export const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+export const ZERO_RE = /^0x0{40}$/i;
+
 /** What an address is called in this wallet, or null. */
 export function useNameOf() {
   const wallets = useLiveStore((s) => s.wallets);

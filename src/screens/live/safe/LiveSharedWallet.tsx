@@ -38,10 +38,8 @@ import { ScanQrField } from '../ScanQrField';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { useSending } from '../useSending';
 import { shortAccountAddress } from '../walletGroups';
-import { Banner, Confirm, Frame, onlyOn, Row, useNameOf } from './parts';
+import { Banner, Confirm, EVM_ADDRESS_RE, Frame, onlyOn, Row, useNameOf, ZERO_RE } from './parts';
 
-const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
-const ZERO_RE = /^0x0{40}$/i;
 /** A longer text makes a QR code a phone cannot read. */
 const MAX_QR_TEXT = 1800;
 

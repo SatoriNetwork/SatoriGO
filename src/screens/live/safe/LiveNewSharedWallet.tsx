@@ -14,10 +14,7 @@ import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
 import { useSending } from '../useSending';
 import { shortAccountAddress } from '../walletGroups';
-import { Banner, Confirm, Frame, Row, useNameOf } from './parts';
-
-const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
-const ZERO_RE = /^0x0{40}$/i;
+import { Banner, Confirm, EVM_ADDRESS_RE, Frame, Row, useNameOf, ZERO_RE } from './parts';
 
 interface Props {
   onBack(): void;
