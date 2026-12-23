@@ -6,7 +6,8 @@
 // The rule every test here leans on: what a wallet already shows does not move.
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import * as secp256k1 from '@noble/secp256k1';
 import { LiveWalletService, type LiveNetworkId } from './liveWallet';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../storage';
 import { ELECTRUM_METHODS } from './network';
@@ -17,8 +18,9 @@ import {
   mnemonicToSeed,
   scriptToElectrumScripthash,
 } from './keys';
-import { BITCOIN_MAINNET } from './chainParams';
-import { buildAndSignEvrTx } from './txBuilder';
+import { BITCOIN_MAINNET, EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chainParams';
+import { buildAndSignEvrTx, legacySighash } from './txBuilder';
+import { parseTx } from './verifyUtxo';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import { coherentUtxos } from '../../test/prevout';
 
@@ -39,6 +41,13 @@ const LTC = {
   legacy0: 'LUWPbpM43E2p7ZSh8cyTBEkvpHmr3cB8Ez',
   legacy1: 'Ldatw8ZjgMGNUo5HMN6RgCrjmh7q494Si3',
   legacyChange0: 'LPCewns5E4BFTQ8NirD7sJZYFguXEJTxbL',
+};
+/** Ravencoin account 0: its own addresses (coin type 175) and the ones at
+ *  Bitcoin's coin type, m/44'/0'/0', where another wallet of the words kept it. */
+const RVN = {
+  native0: 'RDjNvZL1TJQ7R8L23jDutdEioQG4eTC38V',
+  legacy0: 'RV7NLxDC7un7Yp9wRd4xNC9gdnn9HQttus',
+  legacyChange0: 'RSKVAkogTjwQAAZExNidaaQgRKFUaKgidz',
 };
 
 /** Bitcoin account 0's addresses this wallet only watches: BIP-49 and BIP-86. */
@@ -239,6 +248,90 @@ describe('legacy (BIP-44) addresses of Bitcoin and Litecoin', () => {
   });
 });
 
+describe("Ravencoin kept at Bitcoin's coin type (m/44'/0'/0')", () => {
+  const derived = async (change: 0 | 1, legacy: boolean, index = 0) =>
+    deriveAddress(await mnemonicToSeed(WORDS), RAVENCOIN_MAINNET, 0, change, index, legacy);
+
+  it('is derived there, beside its own addresses at 175', async () => {
+    const at = async (change: 0 | 1, legacy: boolean) => {
+      const { path, address } = await derived(change, legacy);
+      return [path, address];
+    };
+    expect(await at(0, false)).toEqual(["m/44'/175'/0'/0/0", RVN.native0]);
+    expect(await at(0, true)).toEqual(["m/44'/0'/0'/0/0", RVN.legacy0]);
+    expect(await at(1, true)).toEqual(["m/44'/0'/0'/1/0", RVN.legacyChange0]);
+  });
+
+  it('finds the receive and the change address with history, and counts their coins', async () => {
+    const chain = chainClient();
+    chain.fund(RVN.legacy0, 300_000_000, 'a');
+    chain.fund(RVN.legacyChange0, 200_000_000, 'b');
+    const svc = await imported(chain.client, 'ravencoin-mainnet');
+
+    const res = await svc.discoverUsedAddresses();
+
+    expect(res).toMatchObject({ legacyCountBefore: 0, legacyCountAfter: 2, complete: true });
+    // Marked, so the Receive page never offers them.
+    expect(await svc.listAddresses()).toEqual([
+      { index: 0, address: RVN.native0 },
+      { index: 0, address: RVN.legacy0, legacy: true },
+      { index: 0, address: RVN.legacyChange0, change: true, legacy: true },
+    ]);
+    expect((await svc.estimateMaxEvr()).totalSats).toBe(500_000_000n);
+  });
+
+  it("a send spends one, signed by that address's own key, change to the primary address", async () => {
+    const chain = chainClient();
+    const coin = chain.fund(RVN.legacy0, 500_000_000, 'a');
+    const svc = await imported(chain.client, 'ravencoin-mainnet');
+    await svc.discoverUsedAddresses();
+    const to = (await derived(0, false, 1)).address;
+
+    const plan = await svc.buildEvrSend(to, 100_000_000n);
+
+    const tx = parseTx(plan.built.rawHex);
+    expect(tx.inputs.map((i) => [i.txid, i.vout])).toEqual([[coin.tx_hash, coin.tx_pos]]);
+    expect(tx.outputs).toEqual([
+      { nValue: 100_000_000n, scriptHex: bytesToHex(addressToScript(to)) },
+      { nValue: 400_000_000n - plan.feeSats, scriptHex: bytesToHex(addressToScript(RVN.native0)) },
+    ]);
+    // The input's script: the signature with its hash type, then the public key.
+    const { scriptSig } = tx.inputs[0];
+    const der = scriptSig.slice(1, scriptSig[0]);
+    const key = await derived(0, true);
+    expect(bytesToHex(scriptSig.slice(scriptSig[0] + 2))).toBe(bytesToHex(key.publicKey));
+    const int = (at: number) => BigInt(`0x${bytesToHex(der.slice(at + 2, at + 2 + der[at + 1]))}`);
+    const signature = new secp256k1.Signature(int(2), int(4 + der[3]));
+    const signed = legacySighash(
+      {
+        version: tx.version,
+        locktime: tx.locktime,
+        inputs: tx.inputs.map((i) => ({ ...i, witness: [] })),
+        outputs: tx.outputs.map((o) => ({ valueSats: o.nValue, scriptPubKey: hexToBytes(o.scriptHex) })),
+      },
+      0,
+      addressToScript(RVN.legacy0),
+    );
+    expect(secp256k1.verify(signature, signed, key.publicKey)).toBe(true);
+    expect(secp256k1.verify(signature, signed, (await derived(0, false)).publicKey)).toBe(false);
+  });
+
+  it('is not looked for on Evrmore: no read more, though coins sit there', async () => {
+    const chain = chainClient();
+    const there = deriveAddress(await mnemonicToSeed(WORDS), { ...EVRMORE_MAINNET, coinType: 0 }, 0, 0, 0).address;
+    chain.fund(there, 500_000_000, 'a');
+    const svc = await imported(chain.client, 'mainnet');
+    const own = await svc.listAddresses();
+
+    const res = await svc.discoverUsedAddresses();
+
+    expect(res).toMatchObject({ legacyCountAfter: 0, complete: true });
+    expect(chain.reads.length).toBe(40);
+    expect(chain.reads).not.toContain(shOf(there));
+    expect(await svc.listAddresses()).toEqual(own);
+  });
+});
+
 describe('wrapped (BIP-49) and taproot (BIP-86) addresses of Bitcoin: watched only', () => {
   it('reports their coins apart: in no address list, balance or send', async () => {
     const chain = chainClient();
@@ -396,6 +489,7 @@ describe('what a first scan of an empty wallet reads', () => {
   it.each([
     ['bitcoin-mainnet', 100],
     ['litecoin-mainnet', 60],
+    ['ravencoin-mainnet', 60],
   ] as const)('%s: %i history reads, and only the mark is written', async (network, count) => {
     const chain = chainClient();
     const svc = await imported(chain.client, network);

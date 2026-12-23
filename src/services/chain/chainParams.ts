@@ -583,9 +583,16 @@ export interface EvrmoreNetwork {
    * The scan also looks at BIP-44 (m/44') legacy P2PKH addresses of a seed wallet
    * on this chain: other wallets of the same words may have used them. What it
    * finds is counted and spendable, never offered for receiving. Set only where
-   * the chain is segwit and other wallets used legacy addresses too.
+   * other wallets used such addresses and they are not the chain's own: the chain
+   * is segwit, or those wallets kept it at another coin type (legacyCoinType).
    */
   legacyBip44?: true;
+  /**
+   * The coin type of those addresses, where it is not the chain's own: other
+   * wallets of the same words kept Ravencoin at Bitcoin's, m/44'/0'. Only
+   * together with legacyBip44.
+   */
+  legacyCoinType?: number;
   /**
    * The scan also WATCHES the BIP-49 (wrapped segwit, '3…') and BIP-86 (taproot)
    * addresses of a seed wallet. This wallet cannot sign for either, so what it
@@ -774,6 +781,8 @@ export const RAVENCOIN_MAINNET: EvrmoreNetwork = {
   ticker: 'RVN',
   decimals: 8,
   displayName: 'Ravencoin',
+  legacyBip44: true,
+  legacyCoinType: 0, // Bitcoin's (SLIP-44)
   homepage: 'https://ravencoin.org', // verified 2026-08-14
 };
 
@@ -1210,9 +1219,15 @@ export function assetMarkerPrefixOf(net: EvrmoreNetwork): 'evr' | 'rvn' {
   return net.assetMarkerPrefix;
 }
 
-/** BIP44 account path, e.g. m/44'/175'/0'/0/0. */
-export function bip44Path(net: EvrmoreNetwork, account: number, change: 0 | 1, index: number): string {
-  return `m/44'/${net.coinType}'/${account}'/${change}/${index}`;
+/** BIP44 account path, e.g. m/44'/175'/0'/0/0: at the chain's coin type unless another is given. */
+export function bip44Path(
+  net: EvrmoreNetwork,
+  account: number,
+  change: 0 | 1,
+  index: number,
+  coinType = net.coinType,
+): string {
+  return `m/44'/${coinType}'/${account}'/${change}/${index}`;
 }
 
 /**

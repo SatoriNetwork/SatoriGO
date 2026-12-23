@@ -130,4 +130,25 @@ describe('LiveReceive with a UTXO active wallet renders as before', () => {
 
     expect(screen.getAllByTestId(/^live-receive-addr-/)).toHaveLength(2);
   }, 30_000);
+
+  it("offers Ravencoin's own address alone, though the scan found coins at Bitcoin's coin type", async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'My Ravencoin', 'ravencoin-mainnet');
+    // What a scan keeps that found the first receive and change address at m/44'/0'/0'.
+    const stored = await storage.get<{ wallets: Record<string, unknown>[] }>('liveWallets');
+    stored!.wallets[0].legacy = { receive: 1, change: 1 };
+    await storage.set('liveWallets', stored);
+    await state().loadAddresses();
+    // In the list the balance is summed over, marked.
+    expect(state().addresses).toEqual([
+      { index: 0, address: 'RDjNvZL1TJQ7R8L23jDutdEioQG4eTC38V' },
+      { index: 0, address: 'RV7NLxDC7un7Yp9wRd4xNC9gdnn9HQttus', legacy: true },
+      { index: 0, address: 'RSKVAkogTjwQAAZExNidaaQgRKFUaKgidz', change: true, legacy: true },
+    ]);
+
+    renderReceive();
+
+    expect(screen.getByTestId('live-receive-address')).toHaveTextContent('RDjNvZL1TJQ7R8L23jDutdEioQG4eTC38V');
+    expect(screen.queryByTestId('live-receive-address-picker')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/RV7NLxDC|RSKVAkog/);
+  }, 30_000);
 });

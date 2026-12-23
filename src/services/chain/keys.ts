@@ -731,8 +731,9 @@ export interface DerivedKey {
  * The public key returned by @scure/bip32 is the COMPRESSED 33-byte form, which
  * is the BIP44 standard for address derivation.
  *
- * `legacy` asks for the BIP44 P2PKH key of a chain whose own format is segwit
- * (see EvrmoreNetwork.legacyBip44).
+ * `legacy` asks for the BIP44 P2PKH key other wallets of the same words used
+ * on this chain, at its legacyCoinType where it has one (see
+ * EvrmoreNetwork.legacyBip44).
  */
 export function deriveAddress(
   seed: Uint8Array,
@@ -744,7 +745,9 @@ export function deriveAddress(
 ): DerivedKey {
   const master = HDKey.fromMasterSeed(seed, { public: net.bip32.public, private: net.bip32.private });
   // Purpose follows the chain's address format: 44' for legacy, 84' for segwit.
-  const path = (legacy ? bip44Path : derivationPath)(net, account, change, index);
+  const path = legacy
+    ? bip44Path(net, account, change, index, net.legacyCoinType)
+    : derivationPath(net, account, change, index);
   const child = master.derive(path);
   if (!child.privateKey || !child.publicKey) {
     throw new Error(`derivation produced no key material at ${path}`);
