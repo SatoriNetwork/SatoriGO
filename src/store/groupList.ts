@@ -20,12 +20,13 @@
 // key is used only to sign or open a note, never kept.
 
 import { create } from 'zustand';
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { getStorage } from '../services/storage';
 import type { ChainId, ChainNetwork } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import {
   groupRecord,
+  isPubkey,
   makeGroup,
   readGroupRecord,
   relayChain,
@@ -33,10 +34,11 @@ import {
   type GroupRecord,
   type ReadGroup,
 } from '../services/chain/multisig';
+import { pubkeyToAddress } from '../services/chain/keys';
 import { readP2shCoins, type P2shCoins } from '../services/chain/p2sh';
 import { groupsFor, publishGroup, type Mine } from '../services/nostr/groupRelay';
 import { readMagicRecords, type MagicUnread } from '../services/magicRecords';
-import { liveService } from './liveStore';
+import { liveService, useLiveStore } from './liveStore';
 
 /** How many of those somebody added me to are drawn at first, and by each more(). */
 export const GROUP_PAGE = 50;
@@ -84,11 +86,13 @@ export interface GroupRow {
 /** One of Magic's that is not on the list. `not-mine`: sound, with no key of this wallet in it (another
  *  wallet's, or a key this wallet has not reached). `wrong`: its keys do not give its address. The rest are
  *  MagicUnread's own; a null name is Magic's whole list. `name` is the record's address; `label` is what the
- *  person called it in Magic, there for `not-mine` and `wrong` when they gave one. */
+ *  person called it in Magic, there for `not-mine` and `wrong` when they gave one. `wallet`, for `not-mine`: the
+ *  name of the wallet of this phone that one of its keys is the first of, when there is one. */
 export interface MagicGroupUnread {
   name: string | null;
   why: MagicUnread['why'] | 'not-mine' | 'wrong';
   label?: string;
+  wallet?: string;
 }
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
@@ -319,6 +323,25 @@ export const useGroupList = create<GroupListState>((set, get) => {
     await draw(mine);
   }
 
+  /** For Magic's that are not the open wallet's: the wallet of this phone a key is of, and what the others keep
+   *  already. From what is stored and listed in the open, so that no wallet is unlocked and no relay asked. */
+  async function otherWallets(list: Open) {
+    const { wallets } = useLiveStore.getState();
+    // The chain is in the address: a key's address on this one is no wallet's of another.
+    const walletOf = (key: string) => {
+      const address = pubkeyToAddress(hexToBytes(key), list.net);
+      return wallets.find((w) => w.address === address);
+    };
+    // A list that cannot be read silences nothing. Nor does one of a wallet that is gone from the phone.
+    const lists = await keptLists().catch(() => []);
+    const kept = new Set(
+      lists
+        .filter((l) => l.chainId === list.net.chainId && l.firstKey !== list.myKeys[0] && isPubkey(l.firstKey) && walletOf(l.firstKey))
+        .flatMap((l) => l.rows.map((r) => r.record.p2shAddress)),
+    );
+    return { walletOf, kept };
+  }
+
   /** Magic's shared wallets of this chain, onto the phone. Its name and "hidden" come over with one the first
    *  time it is written; after that the phone's own stand. */
   async function takeMagic(list: Open, mine: number) {
@@ -329,6 +352,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
       if (turn === mine) set({ magicFailed: true });
       return;
     }
+    const others = await otherWallets(list);
     if (turn !== mine) return;
     const unread: MagicGroupUnread[] = magic.unread
       .filter((u) => u.kind === 'multisig' && u.chainId === list.net.chainId)
@@ -347,9 +371,12 @@ export const useGroupList = create<GroupListState>((set, get) => {
       };
       if (readGroupRecord(record, list.myKeys, list.net)) {
         theirs.push({ record, from: 'magic', name: named(m.label), hidden: m.hidden || undefined });
-      } else {
-        const why = readGroupRecord(record, m.participantPubkeys, list.net) ? 'not-mine' : 'wrong';
-        unread.push({ name: m.address, why, label: named(m.label) });
+      } else if (!readGroupRecord(record, m.participantPubkeys, list.net)) {
+        unread.push({ name: m.address, why: 'wrong', label: named(m.label) });
+      } else if (!m.hidden && !others.kept.has(m.address)) {
+        // Not one the person hid, and not one another wallet's list has: there it is found already.
+        const wallet = m.participantPubkeys.map(others.walletOf).find(Boolean)?.name;
+        unread.push({ name: m.address, why: 'not-mine', label: named(m.label), wallet });
       }
     }
     let written = true;

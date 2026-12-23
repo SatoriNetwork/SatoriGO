@@ -26,8 +26,10 @@ vi.mock('#platform-native', async (original) => ({
 }));
 vi.mock('../LiveNav', () => ({ LiveNav: () => null }));
 
+import { hexToBytes } from '@noble/hashes/utils';
 import { LiveGroups } from './LiveGroups';
 import { liveService, useLiveStore } from '../../../store/liveStore';
+import { pubkeyToAddress } from '../../../services/chain/keys';
 import { useGroupList } from '../../../store/groupList';
 import { useGroupPayments } from '../../../store/groupPayments';
 import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
@@ -426,16 +428,73 @@ describe('the list', () => {
     const noCount = recordOf(2, [ANN, ME[1].hex]);
     magicKept({ ...magicOf(notMine), ...magicOf(wrong), ...magicOf(noCount, { threshold: undefined }) });
     await show();
-    const said = screen.getAllByTestId('live-groups-magic-unread').map((b) => b.textContent ?? '');
-    expect(said).toHaveLength(3);
+    expect(screen.getAllByTestId('live-groups-magic-unread')).toHaveLength(2);
+    // What is another wallet's is news, apart from what is wrong.
+    const said = [...screen.getAllByTestId('live-groups-magic-unread'), t('live-groups-magic-elsewhere')].map((b) => b.textContent ?? '');
     // Each is named by the ends of its address: enough to know it by, never an address to pay into.
     const ends = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
-    expect(said.find((s) => s.includes(ends(notMine.p2shAddress)))).toContain("none of this wallet's keys belong to");
+    expect(said.find((s) => s.includes(ends(notMine.p2shAddress)))).toContain('was made with a key of another wallet');
     expect(said.find((s) => s.includes(ends(wrong.p2shAddress)))).toContain('not safe to pay into');
     expect(said.find((s) => s.includes(ends(noCount.p2shAddress)))).toContain('could not be read');
     for (const record of [notMine, wrong, noCount]) expect(words()).not.toContain(record.p2shAddress);
     // Said, and not an empty list with no word of it.
     expect(t('live-groups-empty')).toBeTruthy();
+  });
+
+  /** Two wallets of this phone beside each other: the one on screen, and Household money. */
+  const elsewhere = (...more: [threshold: number, member: string, label?: string][]) => {
+    const records = more.map(([threshold, member, label]) => ({ record: recordOf(threshold, [ANN, member]), label }));
+    magicKept(Object.assign({}, ...records.map(({ record, label }) => magicOf(record, label ? { label } : {}))));
+    return records.map(({ record }) => record);
+  };
+  async function showBeside() {
+    const household = { id: 'w2', name: 'Household money', address: pubkeyToAddress(hexToBytes(OTHER[0].hex), EVRMORE_MAINNET), network: 'mainnet', family: 'utxo' };
+    useLiveStore.setState({ wallets: [...useLiveStore.getState().wallets, household] as never });
+    await show();
+  }
+
+  it("one of another wallet's is told by its name and that wallet, as news and not as a warning", async () => {
+    elsewhere([2, OTHER[0].hex, 'Shop till']);
+    await showBeside();
+    const card = t('live-groups-magic-elsewhere');
+    expect(card.textContent).toBe('Shop till, a shared wallet of the old version, is in your wallet Household money. Switch to that wallet to see it.');
+    expect(card.className).toContain('info');
+    expect(q('live-groups-magic-unread')).toBeNull();
+  });
+
+  it('with no name it is told by the ends of its address, and with no wallet of the phone, what to switch to', async () => {
+    const [named] = elsewhere([2, OTHER[0].hex]);
+    await showBeside();
+    const ends = `${named.p2shAddress.slice(0, 6)}…${named.p2shAddress.slice(-4)}`;
+    expect(t('live-groups-magic-elsewhere').textContent).toBe(
+      `A shared wallet of the old version (${ends}) is in your wallet Household money. Switch to that wallet to see it.`,
+    );
+    cleanup();
+    magic.values = {};
+    elsewhere([2, BOB, 'Flat rent']);
+    await showBeside();
+    expect(t('live-groups-magic-elsewhere').textContent).toBe(
+      'Flat rent, a shared wallet of the old version, was made with a key of another wallet. Switch to the wallet you made it with to see it.',
+    );
+  });
+
+  it('several are one card, a line each', async () => {
+    elsewhere([2, OTHER[0].hex, 'Shop till'], [1, OTHER[0].hex, 'Allotment club'], [2, BOB, 'Flat rent']);
+    await showBeside();
+    const card = screen.getByTestId('live-groups-magic-elsewhere');
+    expect([...card.querySelectorAll('[data-testid="live-groups-magic-line"]')].map((l) => l.textContent)).toEqual([
+      'Shop till, a shared wallet of the old version, is in your wallet Household money.',
+      'Allotment club, a shared wallet of the old version, is in your wallet Household money.',
+      'Flat rent, a shared wallet of the old version, was made with a key of another wallet.',
+    ]);
+    expect(card.textContent).toContain('To see one, switch to its wallet.');
+  });
+
+  it('under a card that says the old version kept some, the empty list does not say there are none', async () => {
+    elsewhere([2, OTHER[0].hex, 'Shop till']);
+    await showBeside();
+    expect(t('live-groups-empty').textContent).toContain('None on your list');
+    expect(words()).not.toContain('No shared wallets yet');
   });
 
   it("Magic's whole list that the phone cannot open, and a phone that cannot be asked, are said", async () => {

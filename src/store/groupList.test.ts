@@ -16,9 +16,10 @@ vi.mock('#platform-native', async (original) => ({
   },
 }));
 
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { GROUP_PAGE, useGroupList, type GroupAccess } from './groupList';
-import { liveService } from './liveStore';
+import { liveService, useLiveStore } from './liveStore';
+import { pubkeyToAddress } from '../services/chain/keys';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork } from '../services/chain/chainParams';
 import { LiveWalletService } from '../services/chain/liveWallet';
@@ -781,5 +782,88 @@ describe('9. the relays are told what is mine and they do not have', () => {
     await state().open(given);
     expect(given).toHaveBeenCalled();
     expect(relay.asked()).toHaveLength(1);
+  });
+});
+
+describe("10. one the old version kept for another wallet of this phone", () => {
+  /** A wallet as the phone lists it without opening it: its name, its first address, its network. */
+  const listed = (name: string, key: string, net: ChainNetwork = EVRMORE_MAINNET) => ({
+    id: name,
+    name,
+    address: pubkeyToAddress(hexToBytes(key), net),
+    network: net === EVRMORE_MAINNET ? 'mainnet' : 'ravencoin-mainnet',
+    family: 'utxo',
+  });
+  const onThePhone = (...wallets: ReturnType<typeof listed>[]) => useLiveStore.setState({ wallets: wallets as never });
+  const daily = () => listed('Daily', ME[0].hex);
+  const household = () => listed('Household money', OTHER[0].hex);
+  const shop = () => recordOf(2, [ANN, OTHER[0].hex]);
+  afterEach(() => onThePhone());
+
+  it('is said with its name and the wallet that has a key of it, with nothing but the one question asked', async () => {
+    const group = shop();
+    onThePhone(daily(), household());
+    magicKept(magicOf(group, { label: 'Shop till' }));
+    await open();
+    expect(state().magicUnread).toEqual([{ name: group.p2shAddress, why: 'not-mine', label: 'Shop till', wallet: 'Household money' }]);
+    // From what the phone lists in the open: the relays are asked of the open wallet's keys alone, and told nothing.
+    expect(relay.calls).toHaveLength(1);
+    expect(lastAsked()).toEqual(ME.map((k) => k.hex).sort());
+  });
+
+  it('a Ravencoin wallet with the same key is not the one', async () => {
+    onThePhone(daily(), listed('Household money (Ravencoin)', OTHER[0].hex, RAVENCOIN_MAINNET));
+    magicKept(magicOf(shop(), { label: 'Shop till' }));
+    await open();
+    expect(state().magicUnread).toMatchObject([{ why: 'not-mine', label: 'Shop till' }]);
+    expect(state().magicUnread[0].wallet).toBeUndefined();
+  });
+
+  it('is said with no wallet where none of the phone has a key of it', async () => {
+    onThePhone(daily());
+    magicKept(magicOf(shop()));
+    await open();
+    expect(state().magicUnread).toEqual([{ name: shop().p2shAddress, why: 'not-mine' }]);
+  });
+
+  it('is not said again once the wallet it is in has opened its list', async () => {
+    onThePhone(daily(), household());
+    magicKept(magicOf(shop(), { label: 'Shop till' }));
+    await open();
+    expect(state().magicUnread).toHaveLength(1);
+    await open(OTHER);
+    expect(addresses(state().rows)).toEqual([shop().p2shAddress]);
+    await open();
+    expect(state().magicUnread).toEqual([]);
+    expect(state().rows).toEqual([]);
+  });
+
+  it('is said again where the only list that kept it is of a wallet no longer on the phone', async () => {
+    onThePhone(daily(), household());
+    magicKept(magicOf(shop(), { label: 'Shop till' }));
+    await open(OTHER);
+    onThePhone(daily());
+    await open();
+    expect(state().magicUnread).toEqual([{ name: shop().p2shAddress, why: 'not-mine', label: 'Shop till' }]);
+  });
+
+  it("this wallet's own list does not count: one it kept and no longer has the key of is said", async () => {
+    const group = recordOf(2, [ANN, ME[2].hex]);
+    onThePhone(daily());
+    magicKept(magicOf(group));
+    await open();
+    expect(addresses(state().rows)).toEqual([group.p2shAddress]);
+    // The same wallet, its third key not reached yet.
+    await open(ME.slice(0, 1));
+    expect(state().magicUnread).toEqual([{ name: group.p2shAddress, why: 'not-mine' }]);
+  });
+
+  it('one the old version had hidden is not said in another wallet, and stands under Hidden in its own', async () => {
+    onThePhone(daily(), household());
+    magicKept(magicOf(shop(), { label: 'Shop till', hidden: true }));
+    await open();
+    expect(state()).toMatchObject({ magicUnread: [], rows: [], hidden: [] });
+    await open(OTHER);
+    expect(state().hidden).toMatchObject([{ address: shop().p2shAddress, name: 'Shop till' }]);
   });
 });

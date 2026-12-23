@@ -30,13 +30,39 @@ function magicWords(u: MagicGroupUnread): string {
       ? `The old version kept shared wallets on this phone, and the phone could not open that copy. They are not shown here. ${UNTOUCHED}`
       : `The old version kept shared wallets on this phone, and that list could not be read. They are not shown here. ${UNTOUCHED}`;
   }
-  if (u.why === 'not-mine') {
-    return `The old version kept a shared wallet (${name}) that none of this wallet's keys belong to. It is not shown here. If it is another wallet's, switch to that wallet to see it.`;
-  }
   if (u.why === 'wrong') {
     return `The old version kept a shared wallet whose keys do not give its address (${name}). It is not shown here, and it is not safe to pay into.`;
   }
   return `One shared wallet the old version kept (${name}) could not be read, and is not shown here. ${UNTOUCHED}`;
+}
+
+/** One of Magic's that is another wallet's: by the name the person gave it, and in which wallet it is. */
+function elsewhereWords(u: MagicGroupUnread): string {
+  const what = u.label ? `${u.label}, a shared wallet of the old version,` : `A shared wallet of the old version (${addressEnds(u.name!)})`;
+  return u.wallet ? `${what} is in your wallet ${u.wallet}.` : `${what} was made with a key of another wallet.`;
+}
+
+/** All of them in one card, a line each, and once how to get to one. News, not a fault. */
+function Elsewhere({ found }: { found: readonly MagicGroupUnread[] }) {
+  if (!found.length) return null;
+  const several = found.length > 1;
+  const how = several
+    ? 'To see one, switch to its wallet.'
+    : found[0].wallet
+      ? 'Switch to that wallet to see it.'
+      : 'Switch to the wallet you made it with to see it.';
+  return (
+    <Banner tone="info" testId="live-groups-magic-elsewhere">
+      {several
+        ? found.map((u) => (
+            <span key={u.name} data-testid="live-groups-magic-line" style={{ display: 'block', marginBottom: 6 }}>
+              {elsewhereWords(u)}
+            </span>
+          ))
+        : `${elsewhereWords(found[0])} `}
+      {how}
+    </Banner>
+  );
 }
 
 export function LiveGroups({ onBack }: ChainToolProps) {
@@ -80,7 +106,9 @@ export function LiveGroups({ onBack }: ChainToolProps) {
   }
   if (view.name === 'new' && myKey) return <LiveNewGroup onBack={list} />;
 
-  const nothing = !rows.length && !added.length && !hidden.length;
+  const elsewhere = magicUnread.filter((u) => u.why === 'not-mine');
+  // Under a card that says the old version kept some, there are not "none yet".
+  const nothing = !rows.length && !added.length && !hidden.length && !magicUnread.length;
   const relayFailed = relay !== null && relay !== 'ok';
 
   return (
@@ -119,11 +147,14 @@ export function LiveGroups({ onBack }: ChainToolProps) {
             The phone could not be asked for what the old version kept. Shared wallets you made in the old version may be missing here. {UNTOUCHED}
           </Banner>
         )}
-        {magicUnread.map((u, i) => (
-          <Banner key={`${u.name}:${u.why}:${i}`} tone={u.why === 'wrong' ? 'danger' : 'warning'} testId="live-groups-magic-unread">
-            {magicWords(u)}
-          </Banner>
-        ))}
+        {magicUnread
+          .filter((u) => u.why !== 'not-mine')
+          .map((u, i) => (
+            <Banner key={`${u.name}:${u.why}:${i}`} tone={u.why === 'wrong' ? 'danger' : 'warning'} testId="live-groups-magic-unread">
+              {magicWords(u)}
+            </Banner>
+          ))}
+        <Elsewhere found={elsewhere} />
 
         {!problem && (
           <>
