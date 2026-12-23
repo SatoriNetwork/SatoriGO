@@ -19,7 +19,6 @@ import { amountWords, standsWords } from './paymentWords';
 
 const RELAY_FAILED = {
   unreachable: 'The relays could not be reached',
-  refused: 'The relays refused to answer',
   /** Never asked: the wallet could not be read first. */
   unasked: 'The relays have not been asked',
 } as const;
@@ -84,7 +83,7 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
       )}
       {relayLeftOut > 0 && (
         <Banner tone="warning" testId="live-grouppay-more">
-          Only the first {RELAY_PAYMENTS_READ} payments on the relays are read. {relayLeftOut} more {relayLeftOut === 1 ? 'is' : 'are'} not shown.
+          Only the {RELAY_PAYMENTS_READ} newest payments on the relays are read. {relayLeftOut} more {relayLeftOut === 1 ? 'is' : 'are'} not shown.
         </Banner>
       )}
       {magicUnread > 0 && (

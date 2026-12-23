@@ -505,7 +505,7 @@ describe('the press', () => {
     };
     press('send');
     await here('live-channel-send-error');
-    expect(t('live-channel-send-error').textContent).toBe('The network did not take it, so nothing was sent. min relay fee not met');
+    expect(t('live-channel-send-error').textContent).toBe('The network did not take it, so nothing was sent. The reason it gave: min relay fee not met');
     chain.before = () => undefined;
     fireEvent.click(t('live-channel-send'));
     await here('live-grouppay-sent');

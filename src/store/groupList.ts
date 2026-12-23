@@ -14,7 +14,7 @@
 // A row on the phone is never deleted, only hidden. A new one is on the phone before the relays are told; relays
 // that do not take it leave it usable, marked as not yet seen by the others. At each open the relays answer, what
 // is mine and shown and they do not name is told them again: they lose notes, or never had one Magic's server
-// kept. A name and "hidden" stay on the phone.
+// kept. That is done last, once the list and its balances are drawn. A name and "hidden" stay on the phone.
 //
 // Nothing is asked of anyone until open(): the first question tells the relays this wallet's public keys, and a
 // key is used only to sign or open a note, never kept.
@@ -413,22 +413,28 @@ export const useGroupList = create<GroupListState>((set, get) => {
         const read = readGroupRecord(record, list.myKeys, list.net);
         if (read) finds.set(addressOf(read), { record, read });
       }
-      // What is mine and they do not name is told them; what they name is seen by the others.
-      for (const k of await readList(list.key)) {
-        if (turn !== mine) return;
-        const read = readGroupRecord(k.record, list.myKeys, list.net);
-        if (!read) continue;
-        const named = finds.has(addressOf(read));
-        if (named ? k.unpublished : isMine(k) && !k.hidden) await tell(list, k.record, named ? undefined : async () => keys);
-      }
     }
-    if (turn !== mine) return;
     set({ relay });
     await draw(mine);
     if (turn !== mine) return;
 
     await readBalances(list, mine, get().rows);
-    if (turn === mine) set({ loading: false });
+    if (turn !== mine) return;
+    set({ loading: false });
+    // Last, so that a relay slow to take what it is told holds nothing back.
+    if (relay === 'ok') await tellAgain(list, mine, keys);
+  }
+
+  /** What is mine and the relays did not name is told them; what they name is seen by the others. */
+  async function tellAgain(list: Open, mine: number, keys: readonly Mine[]) {
+    for (const k of await readList(list.key)) {
+      if (turn !== mine) return;
+      const read = readGroupRecord(k.record, list.myKeys, list.net);
+      if (!read) continue;
+      const named = finds.has(addressOf(read));
+      if (named ? k.unpublished : isMine(k) && !k.hidden) await tell(list, k.record, named ? undefined : async () => keys);
+    }
+    await draw(mine);
   }
 
   /** Change the row of `address` on the phone. One the relays named, and the phone does not have, is written. */

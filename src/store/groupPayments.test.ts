@@ -377,6 +377,29 @@ describe('a signature and the relays (rule 3)', () => {
     expect(onPhoneThen).toEqual([true]);
   });
 
+  it('has a no on the phone before the relay is told', async () => {
+    const p = await proposal([B[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    const onPhoneThen: (string[] | undefined)[] = [];
+    relay.onCall = async (call) => {
+      if ('publish' in call) onPhoneThen.push((await kept())[0]?.no);
+    };
+    await state().sayNo(p.record.id);
+    expect(onPhoneThen).toEqual([[A[0].hex]]);
+  });
+
+  it("still shows another member's no after I sign, without asking the relays again", async () => {
+    const p = await proposal([B[0]]);
+    relay.post({ ...p.record, rejectorPubkeys: [C[0].hex] });
+    await state().open(ref);
+    expect(only().saidNo).toEqual([C[0].hex]);
+    arm();
+    await state().sign(state().draft(p.record.id)!);
+    expect(only().saidNo).toEqual([C[0].hex]);
+    expect(relay.calls.filter((c) => 'read' in c)).toHaveLength(1);
+  });
+
   it("gives mine to the others, and another member's that the relays lost is not mine to give", async () => {
     const p = await proposal([B[0]]);
     relay.post(p.record);
@@ -617,7 +640,7 @@ describe('sending (rule 4)', () => {
     arm();
     // The server's words for a refusal end with the whole transaction: the person is given the reason alone.
     const refusal = await state().send(id);
-    expect(refusal).toEqual({ ok: false, message: 'The network did not take it, so nothing was sent. bad-txns-inputs-missingorspent' });
+    expect(refusal).toEqual({ ok: false, message: 'The network did not take it, so nothing was sent. The reason it gave: bad-txns-inputs-missingorspent' });
     expect(JSON.stringify(refusal)).not.toMatch(/[0-9a-f]{16}|code 1/);
     expect(only()).toMatchObject({ state: 'dead', txid });
     expect((await kept())[0].sent).toBeUndefined();
@@ -649,6 +672,26 @@ describe('sent or dead (rules 5 and 8)', () => {
     chain.mine();
     await restart();
     expect(state().payments.map((p) => p.state)).toEqual(['dead', 'sent']);
+  });
+
+  it('tells the relays neither a sent payment nor a dead one again, though they show neither', async () => {
+    const one = await proposal([B[0]]);
+    const two = await proposal([B[0]], { amount: 2n * EVR });
+    relay.post(one.record);
+    relay.post(two.record);
+    await state().open(ref);
+    for (const id of [one.record.id, two.record.id]) {
+      arm();
+      await state().sign(state().draft(id)!);
+    }
+    arm();
+    expect(await state().send(two.record.id)).toMatchObject({ ok: true });
+    relay.clear();
+    relay.calls.length = 0;
+    await restart();
+    expect(row(one.record.id)).toMatchObject({ state: 'dead', onPhone: true, shared: false });
+    expect(row(two.record.id)).toMatchObject({ state: 'sent', onPhone: true, shared: false });
+    expect(relay.posts()).toEqual([]);
   });
 
   it('knows a payment sent by other members by its own bytes on the chain, whoever signed it', async () => {
@@ -860,6 +903,18 @@ describe('the relay down, or lying (rule 9)', () => {
     expect(state().payments[0]).toMatchObject({ id: p.record.id, unreadable: null, shared: true });
   });
 
+  it('reads the newest of what only the relays name, and lists them oldest first', async () => {
+    const made: ProposalRecord[] = [];
+    const from = Date.now() - 3_600_000;
+    for (let i = 0; i < RELAY_PAYMENTS_READ + 3; i++) {
+      made.push((await proposal([], { amount: EVR + BigInt(i + 1), createdAt: new Date(from + i * 1000) })).record);
+    }
+    for (const record of [...made].reverse()) relay.post(record);
+    await state().open(ref);
+    expect(state().payments.map((p) => p.id)).toEqual(made.slice(3).map((r) => r.id));
+    expect(state().relayLeftOut).toBe(3);
+  });
+
   it('shows nothing it could not read from the chain', async () => {
     await signed();
     chain.down = true;
@@ -939,6 +994,8 @@ describe('rows belong to one wallet, chain and shared wallet (rule 10)', () => {
     const p = await proposal([B[0]]);
     relay.post(p.record);
     chain.pay(other.script, EVR);
+    const theirs = await proposal([], { amount: EVR / 2n }, other);
+    relay.post(theirs.record);
     await state().open(ref);
     const draft = state().draft(p.record.id)!;
     let go = () => {};
@@ -951,9 +1008,12 @@ describe('rows belong to one wallet, chain and shared wallet (rule 10)', () => {
     go();
     expect(await signing).toMatchObject({ ok: true });
     expect(state().ref!.group.address).toBe(other.address);
-    expect(state().payments).toEqual([]);
+    expect(state().payments.map((x) => x.id)).toEqual([theirs.record.id]);
     expect(await kept(A, other)).toEqual([]);
     expect(await kept(A, group)).toHaveLength(1);
+    // Nor does the next draw of that one find it among what the relays hold.
+    await state().sayNo(theirs.record.id);
+    expect(state().payments.map((x) => x.id)).toEqual([theirs.record.id]);
   });
 });
 

@@ -725,6 +725,39 @@ describe('9. the relays are told what is mine and they do not have', () => {
     expect(relay.records()).toMatchObject([{ p2shAddress: family.p2shAddress }]);
   });
 
+  it('a relay that answers the read and never the write holds back nothing: what is mine is told it last', async () => {
+    const family = recordOf(2, [ANN, ME[0].hex]);
+    const old = recordOf(2, [BOB, ME[0].hex]);
+    await getStorage().set(listKey(), [family, old].map((record) => ({ record, from: 'here', unpublished: true })));
+    chain.pay(makeGroup(2, family.participantPubkeys, EVRMORE_MAINNET).script, 3n * EVR);
+    let answer = () => {};
+    fakeRelays.holdWrites = new Promise<void>((resolve) => (answer = resolve));
+    const opening = open();
+    await vi.waitFor(() => expect(state().loading).toBe(false));
+    expect(state().relay).toBe('ok');
+    expect(state().rows).toMatchObject([
+      { address: family.p2shAddress, balance: { coin: 3n * EVR }, unpublished: true },
+      { address: old.p2shAddress, unpublished: true },
+    ]);
+    await vi.waitFor(() => expect(told()).toEqual([family.p2shAddress]));
+    answer();
+    await opening;
+    expect(state().rows).toMatchObject([{ unpublished: false }, { unpublished: false }]);
+  });
+
+  it('a wallet switched to while the telling waits stops it', async () => {
+    magicKept({ ...magicOf(recordOf(2, [ANN, ME[0].hex])), ...magicOf(recordOf(2, [BOB, ME[0].hex])) });
+    let answer = () => {};
+    fakeRelays.holdWrites = new Promise<void>((resolve) => (answer = resolve));
+    const first = open();
+    await vi.waitFor(() => expect(told()).toHaveLength(1));
+    const second = open(OTHER);
+    answer();
+    await Promise.all([first, second]);
+    expect(told()).toHaveLength(1);
+    expect(state().myKey).toBe(OTHER[0].hex);
+  });
+
   it('no relay is asked and no key is read before open()', async () => {
     const given = vi.fn(access());
     const fromWallet = vi.spyOn(liveService(), 'channelAccess');

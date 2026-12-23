@@ -279,7 +279,6 @@ describe('the payments', () => {
 describe('what cannot be shown whole is said', () => {
   it.each([
     ['unreachable', 'could not be reached'],
-    ['refused', 'refused to answer'],
     [null, 'have not been asked'],
   ] as const)('the relay: %s', async (relayed, words) => {
     await show();
@@ -289,10 +288,10 @@ describe('what cannot be shown whole is said', () => {
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
   });
 
-  it('only the first 50 read from the relay', async () => {
+  it('only the 50 newest read from the relay', async () => {
     await show();
     reports({ relayLeftOut: 3 });
-    expect(t('live-grouppay-more').textContent).toContain('Only the first 50 payments on the relays are read. 3 more are not shown.');
+    expect(t('live-grouppay-more').textContent).toContain('Only the 50 newest payments on the relays are read. 3 more are not shown.');
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
   });
 

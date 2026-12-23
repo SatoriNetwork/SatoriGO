@@ -48,11 +48,8 @@ import { liveService } from './liveStore';
 /** Between two looks for a payment the network never answered, and how long after its sending they go on. */
 const FOLLOW_EVERY_MS = 3_000;
 const FOLLOW_FOR_MS = 5 * 60_000;
-/** The most payments only the relays name that are read at an open. */
+/** The most payments only the relays name that are read at an open: the newest. */
 export const RELAY_PAYMENTS_READ = 50;
-
-/** What the payments need of the open wallet: what the list does, whose keys sign. */
-export type GroupSigningAccess = GroupAccess;
 
 export interface GroupRef {
   /** The list's row.group. */
@@ -127,10 +124,10 @@ interface GroupPaymentsView {
   /** What the shared wallet holds; null until read. */
   holds: GroupBalance | null;
   payments: GroupPayment[];
-  /** null until the relays were asked this time. Else `ok`, or why they gave nothing: the payments are then the
-   *  phone's own, and are not all there may be. */
-  relay: null | 'ok' | Exclude<NostrError['kind'], 'too-large'>;
-  /** Payments only the relays name, beyond the first RELAY_PAYMENTS_READ. */
+  /** null until the relays were asked this time. `unreachable`: none answered, so the payments are the phone's own,
+   *  and are not all there may be. */
+  relay: null | 'ok' | 'unreachable';
+  /** Payments only the relays name, older than the RELAY_PAYMENTS_READ newest. */
   relayLeftOut: number;
   /** Magic's waiting payments on this chain that could not be read; they may be this shared wallet's. */
   magicUnread: number;
@@ -139,8 +136,8 @@ interface GroupPaymentsView {
 }
 
 interface GroupPaymentsState extends GroupPaymentsView {
-  /** `access` is the open wallet's. */
-  open(ref: GroupRef, access?: () => Promise<GroupSigningAccess>): Promise<void>;
+  /** `access` is the open wallet's: what the list needs, and its keys sign. */
+  open(ref: GroupRef, access?: () => Promise<GroupAccess>): Promise<void>;
   refresh(): Promise<void>;
   close(): void;
   /** A new payment, read by the engine, for a confirm step. Nothing is kept or told until it is signed. */
@@ -316,7 +313,7 @@ async function rawOf(chain: ElectrumClient, txid: string): Promise<string | null
 
 /** The wallet as it is now, and where the open shared wallet's rows are for it. */
 interface Now {
-  access: GroupSigningAccess;
+  access: GroupAccess;
   /** This wallet's first public key: what its rows are kept under. */
   wallet: string;
   chainId: ChainId;
@@ -327,7 +324,7 @@ interface Now {
 
 /** Bumped by open() and close(): an answer for a screen that has gone changes nothing. */
 let turn = 0;
-let asked: () => Promise<GroupSigningAccess> = () => liveService().channelAccess();
+let asked: () => Promise<GroupAccess> = () => liveService().channelAccess();
 /** The wallet and chain the rows on screen were drawn for. */
 let drawnFor: { wallet: string; chainId: ChainId } | null = null;
 /** What the relays hold, as last read or told. */
@@ -488,13 +485,10 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       const copies = new Map<string, { kept?: Kept; magic?: ProposalRecord; relay?: RelayProposal }>();
       for (const k of kept) copies.set(k.record.id, { kept: k });
       for (const m of magicHeld) copies.set(m.id, { ...copies.get(m.id), magic: m });
-      let leftOut = 0;
-      let fromRelay = 0;
-      for (const r of listed) {
-        // What the phone holds is never among those left out.
-        if (!copies.has(r.id) && ++fromRelay > RELAY_PAYMENTS_READ) leftOut++;
-        else copies.set(r.id, { ...copies.get(r.id), relay: r });
-      }
+      // What the phone holds is never among those left out. `listed` is oldest first: of the rest the newest are read.
+      const theirs = listed.filter((r) => !copies.has(r.id));
+      const older = new Set(theirs.slice(0, -RELAY_PAYMENTS_READ).map((r) => r.id));
+      for (const r of listed) if (!older.has(r.id)) copies.set(r.id, { ...copies.get(r.id), relay: r });
 
       const { coins, leftOut: unread } = await readP2shCoins(now.chain, group.script, now.access.net);
       const holds: GroupBalance = { coin: 0n, assets: {}, leftOut: unread };
@@ -506,7 +500,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       for (const [id, copy] of copies) payments.push(await rowOf(now, group, id, copy));
       if (turn !== mine) return false;
       drawnFor = { wallet: now.wallet, chainId: now.chainId };
-      set({ payments, holds, problem: null, relayLeftOut: leftOut });
+      set({ payments, holds, problem: null, relayLeftOut: older.size });
       // One the network never answered is looked for, across a restart too.
       for (const { record, sent } of kept) {
         if (sent?.unsure && payments.some((p) => p.id === record.id && p.state === 'maybe-sent')) follow(mine, now, ref, record.id, sent);
@@ -617,19 +611,16 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     }
     if (turn !== mine) return;
     // Asked at once, and not waited for: what the phone holds is drawn whatever the relays do.
-    const asking = proposalsFor({ p2shAddress: ref.group.address, participantPubkeys: ref.group.pubkeys }, now.access.keys).then(
-      (records) => ({ ok: true as const, records }),
-      (err: unknown) => ({ ok: false as const, why: err instanceof NostrError && err.kind === 'refused' ? err.kind : ('unreachable' as const) }),
-    );
+    const asking = proposalsFor({ p2shAddress: ref.group.address, participantPubkeys: ref.group.pubkeys }, now.access.keys).catch(() => null);
     await fromMagic(mine, now, ref);
     if (turn !== mine) return;
     await gather(mine, now, ref);
     const answer = await asking;
     if (turn !== mine) return;
-    if (answer.ok) listed = answer.records;
-    set({ relay: answer.ok ? 'ok' : answer.why });
+    if (answer) listed = answer;
+    set({ relay: answer ? 'ok' : 'unreachable' });
     const drawn = await gather(mine, now, ref);
-    if (drawn && answer.ok) await shareAgain(mine, now, ref);
+    if (drawn && answer) await shareAgain(mine, now, ref);
     if (turn === mine) set({ loading: false });
   }
 
@@ -791,8 +782,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
               return { ok: true, id, note: null };
             }
             // The node's reason alone: the server's own words for a refusal carry the whole transaction.
-            const reason = isCleanBroadcastRejection(err) ? ` ${nodeReason(err)}` : '';
-            return refused(`The network did not take it, so nothing was sent.${reason}`);
+            const reason = isCleanBroadcastRejection(err) ? nodeReason(err) : null;
+            return refused(`The network did not take it, so nothing was sent.${reason ? ` The reason it gave: ${reason}` : ''}`);
           }
           // It left and nothing came back: kept as maybe sent and looked for, not offered again meanwhile.
           sent = { txid, unsure: true, at: Date.now() };
