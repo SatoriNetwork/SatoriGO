@@ -205,7 +205,8 @@ owners find each other's payments through a service Safe runs, not us.
 - **Opening your list of shared wallets** sends your account's address, to ask
   which shared wallets it owns.
 - **Opening one**, and refreshing it, sends that wallet's address, to ask what is
-  waiting to be signed.
+  waiting to be signed. It is sent for that again before a new payment is signed,
+  and after a signature is put on Safe's list.
 - **Signing or rejecting a payment** sends the payment and your signature, where
   the other owners, Safe's own app included, see them.
 - **[Notifications](#notifications-the-satori-app-for-android-only) in the Android
