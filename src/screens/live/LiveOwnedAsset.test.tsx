@@ -554,6 +554,14 @@ describe('what can be made under an asset', () => {
     expect((await screen.findByTestId('live-owned-under')).textContent).toContain('ABC/... Destroys 100 EVR.');
     expect(said('live-owned-unique')).toContain('ABC#... Destroys 5 EVR.');
   });
+
+  it.each([
+    ['live-owned-under', 100],
+    ['live-owned-unique', 5],
+  ] as const)('says on the form what making it destroys: %s', async (row, evr) => {
+    await openUnder(row);
+    expect(screen.getByText(`Making it destroys ${evr} EVR for good, plus a small network fee.`)).toBeTruthy();
+  });
 });
 
 const nameField = () => byId('live-mint-name') as HTMLInputElement;
