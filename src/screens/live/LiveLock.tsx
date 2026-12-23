@@ -3,7 +3,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { nativeHaptic } from '#platform-native';
 import { Button } from '../../components/Button';
-import { appName } from '../../platform/shell';
+import { appName, inApp } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
@@ -626,7 +626,7 @@ export function LiveLock(_props: LiveLockProps) {
             {appUnlocked ? (
               <>
                 <p className="text-faint" style={{ fontSize: 11, margin: '0 0 9px', lineHeight: 1.5 }}>
-                  Your app password is still open in this window.
+                  {inApp('Your app password is still open.', 'Your app password is still open in this window.')}
                 </p>
                 <Button
                   type="button"

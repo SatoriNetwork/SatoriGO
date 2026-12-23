@@ -312,6 +312,19 @@ describe('LiveLock: a screen that says "Locked" can now actually lock', () => {
     expect(screen.queryByTestId('live-lock-back-to-app-lock')).toBeNull();
   });
 
+  it("says it in the phone's own words in the app, which has no window", () => {
+    document.documentElement.dataset.native = 'true';
+    try {
+      seed({ appPasswordSet: true, appUnlocked: true });
+      render(<LiveLock />);
+      const state = screen.getByTestId('live-lock-app-state');
+      expect(state).toHaveTextContent('Your app password is still open.');
+      expect(state).not.toHaveTextContent('window');
+    } finally {
+      delete document.documentElement.dataset.native;
+    }
+  });
+
   it('offers the way BACK to the app lock screen when the app is locked', async () => {
     seed({ appPasswordSet: true, appUnlocked: false });
     render(<LiveLock />);

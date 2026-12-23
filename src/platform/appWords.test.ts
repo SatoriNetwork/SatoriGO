@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-const OF_A_COMPUTER = /\b(this computer|this browser|chrome profile|browser profile|by the browser|a browser can|browser total)\b/i;
+const OF_A_COMPUTER = /\b(this computer|this browser|chrome profile|browser profile|by the browser|a browser can|browser total|this window|another window)\b/i;
 // The window-mode setting (side panel or popup) is not offered in the app.
 const NOT_IN_THE_APP = /side panel|popup/i;
 

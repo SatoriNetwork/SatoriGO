@@ -20,6 +20,7 @@ import type { RestoreKey } from '../services/chain/restoreKey';
 import { buildFeeEstimate } from '../services/chain/feePolicy';
 import { forgetSavedPasswords, setBiometricUnlockEnabled } from '../services/biometricUnlock';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
+import { inApp } from '../platform/shell';
 import { getStorage } from '../services/storage';
 import { declineOffer, forgetPhoneLock, offerDeclined, opensByPhoneLock, passPhoneLock, phoneLockRefusal } from '../services/phoneLock';
 import { fetchPrices, type PriceMap, type PriceQuote } from '../services/prices';
@@ -7730,7 +7731,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         return {
           ok: false,
           error: already
-            ? 'An app password was set in another window. Close this window and open the wallet again.'
+            ? inApp(
+                'Your app password is already set. Close Satori and open it again.',
+                'An app password was set in another window. Close this window and open the wallet again.',
+              )
             : 'Could not set an app password on this device. Your wallets are unchanged.',
           ...none,
         };

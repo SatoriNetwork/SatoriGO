@@ -23,6 +23,8 @@ const hoisted = vi.hoisted(() => ({
   recoveryCode: null as string | null,
   appPassword: '',
   masterKeyHeld: false,
+  /** The move of the wallets fails, after the password was saved (a write the phone would not make). */
+  moveFails: false,
   wallets: [] as Array<{
     id: string;
     name: string;
@@ -124,6 +126,7 @@ vi.mock('../services/chain/liveWallet', () => {
       return { ok: true as const, wallets: 1 };
     }
     async migratePasswordlessWallets() {
+      if (hoisted.moveFails) throw new Error('storage is full');
       const migrated: string[] = [];
       const kept: string[] = [];
       if (!hoisted.masterKeyHeld) return { migrated, kept };
@@ -205,6 +208,7 @@ beforeEach(() => {
   hoisted.appPassword = '';
   hoisted.masterKeyHeld = false;
   hoisted.decrypted = [];
+  hoisted.moveFails = false;
   useLiveStore.setState({ phase: 'boot', appPasswordSet: false, appUnlocked: false, error: null });
 });
 
@@ -368,6 +372,25 @@ describe('liveStore: completing the forced setup', () => {
 
     await state().finishForcedAppPassword();
     expect(state().phase).toBe('ready');
+  });
+
+  it('a second try after the move failed says the password is set, in the words of where it runs', async () => {
+    seedWallets([{ id: 'w-1', name: 'Open', passwordless: true }]);
+    await state().init();
+    hoisted.moveFails = true;
+    const attempt = () => state().completeForcedAppPassword('one password for everything');
+
+    expect(await attempt()).toMatchObject({ ok: false, error: 'storage is full' });
+    // The password was saved before the move, so the next try finds it there.
+    expect((await attempt()).error).toBe(
+      'An app password was set in another window. Close this window and open the wallet again.',
+    );
+    vi.stubGlobal('document', { documentElement: { dataset: { native: 'true' } } });
+    try {
+      expect((await attempt()).error).toBe('Your app password is already set. Close Satori and open it again.');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('A MIXED INSTALL: only the unprotected wallets move, and the guarded ones are never read', async () => {

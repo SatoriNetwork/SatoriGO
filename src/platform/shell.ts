@@ -10,7 +10,8 @@
 // No Capacitor import here: this module is safe in every build.
 
 export function isNativeShell(): boolean {
-  return __NATIVE__ || (import.meta.env.DEV && document.documentElement.dataset.native === 'true');
+  // No document: a worker, which is never the preview.
+  return __NATIVE__ || (import.meta.env.DEV && typeof document !== 'undefined' && document.documentElement.dataset.native === 'true');
 }
 
 /** What the product calls itself where it names the app: "Satori" in the phone

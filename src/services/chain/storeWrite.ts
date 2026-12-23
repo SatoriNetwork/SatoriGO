@@ -17,8 +17,11 @@
 // remove reported success for something that had not happened. A distinguishable
 // failure is what lets all of them say the same true thing instead.
 
-/** The single user-facing line for it. One sentence of what happened, one of
- *  what it cost (nothing), one of what to do. */
+import { inApp } from '../../platform/shell';
+
+/** The user-facing line for it. One sentence of what happened, one of what it
+ *  cost (nothing), one of what to do. This is the extension's: the phone app has
+ *  no window and says it in its own words (the constructor). */
 export const STORE_WRITE_FAILED_MESSAGE =
   'Another window changed your wallets. Nothing was changed, please try again.';
 
@@ -27,7 +30,12 @@ export const STORE_WRITE_FAILED_MESSAGE =
  *  say so and let the user try again. */
 export class StoreWriteFailedError extends Error {
   constructor() {
-    super(STORE_WRITE_FAILED_MESSAGE);
+    super(
+      inApp(
+        'Your wallets changed while this was being saved. Nothing was changed, please try again.',
+        STORE_WRITE_FAILED_MESSAGE,
+      ),
+    );
     this.name = 'StoreWriteFailedError';
   }
 }
