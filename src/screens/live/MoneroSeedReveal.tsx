@@ -47,14 +47,19 @@ interface MoneroSeedRevealProps {
   keySource?: 'phrase' | 'words';
 }
 
-// THREE per row, not the design's five (§10 says "a 5 by 5 grid"): measured in
-// the 400px popup on 2026-09-28, five tracks leave about 40px per word beside
-// its number, and Monero's English words run to 12 letters ("cucumber",
+// THREE per row in the 400px popup, not the design's five (§10 says "a 5 by 5
+// grid"): measured there on 2026-09-28, five tracks leave about 40px per word
+// beside its number, and Monero's English words run to 12 letters ("cucumber",
 // "necklace", "tapestry" all wrapped mid-word in the smoke screenshot). A
-// recovery word that wraps or clips is a backup the user cannot write down;
-// three tracks give each word about 80px, enough for the longest at this
-// size. Nine rows fit the modal, which scrolls.
-const WORDS_PER_ROW = 3;
+// recovery word that wraps or clips is a backup the user cannot write down.
+//
+// The count is not fixed, the width of a cell is: a narrow phone gave three
+// tracks too little each and cut words in two again ("verificat" / "ion" at
+// 320px). So the grid takes as many per row as fit at no less than this, the
+// width that holds the list's widest word ("demonstrate", 67.5px at this size)
+// beside a two-figure number: three in the popup and at 411px, two below
+// 400px. The modal scrolls.
+const WORD_CELL_MIN_PX = 94;
 
 export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phrase' }: MoneroSeedRevealProps) {
   // The plaintext lives ONLY here and goes away with the component; never
@@ -142,13 +147,9 @@ export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phr
             data-testid="live-xmr-seed-grid"
             style={{
               display: 'grid',
-              // minmax(0, 1fr), not a bare 1fr: a bare fr track can never shrink
-              // below its content's min width, so five tracks holding words like
-              // "necklace" grew past the 400px popup and the fifth column was cut
-              // off (seen in the 2026-09-28 smoke screenshot). With a zero floor
-              // the tracks share the width exactly and a long word wraps inside
-              // its cell instead of pushing the grid out of view.
-              gridTemplateColumns: `repeat(${WORDS_PER_ROW}, minmax(0, 1fr))`,
+              // A floor per track (see WORD_CELL_MIN_PX), never a fixed count:
+              // tracks that may shrink to nothing cut a long word in two.
+              gridTemplateColumns: `repeat(auto-fill, minmax(${WORD_CELL_MIN_PX}px, 1fr))`,
               gap: 5,
               background: 'var(--bg-elev)',
               borderRadius: 'var(--r-md)',
@@ -173,8 +174,9 @@ export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phr
                 }}
               >
                 <span style={{ fontSize: 9, color: 'var(--text-faint)', minWidth: 11, textAlign: 'right', flexShrink: 0 }}>{i + 1}.</span>
-                {/* Wraps rather than truncates: a clipped recovery word is a
-                    backup the user cannot write down. */}
+                {/* The track's floor keeps a word whole. Should one ever be
+                    wider than its cell all the same, it wraps rather than
+                    clips: a clipped word cannot be written down at all. */}
                 <span data-testid={`live-xmr-seed-word-${i + 1}`} style={{ minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.2 }}>
                   {word}
                 </span>

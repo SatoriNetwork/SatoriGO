@@ -80,6 +80,20 @@ describe('MoneroSeedReveal — passwordless wallet', () => {
     await waitFor(() => expect(screen.getByTestId('live-xmr-seed-grid')).toBeTruthy());
   });
 
+  // jsdom lays out no text, so this holds the rule the layout follows. Measured
+  // in a browser: the list's widest word ("demonstrate", 67.5px at this size)
+  // beside a two-figure number needs a cell of 93px. Three tracks that share
+  // the width with no floor gave a 320px phone 67px each and cut 267 of the
+  // list's 1626 words in two.
+  it('gives every word a cell wide enough to hold it whole, however narrow the screen', async () => {
+    render(<MoneroSeedReveal noPassword reveal={async () => SECRET} onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('live-xmr-seed-grid')).toBeTruthy());
+    const tracks = screen.getByTestId('live-xmr-seed-grid').style.gridTemplateColumns;
+    const floor = /^repeat\(auto-fill, minmax\((\d+)px, 1fr\)\)$/.exec(tracks);
+    expect(floor, tracks).not.toBeNull();
+    expect(Number(floor![1])).toBeGreaterThanOrEqual(93);
+  });
+
   it('shows an inline error if the passwordless reveal itself fails', async () => {
     const reveal = vi.fn(async () => null);
     render(<MoneroSeedReveal noPassword reveal={reveal} onClose={vi.fn()} />);
