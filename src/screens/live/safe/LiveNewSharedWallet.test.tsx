@@ -5,7 +5,7 @@
  * sent. Over the real store and engine, with a stand-in for the node and for Safe's service (test/fakeSafe.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTx: 0 }));
 
@@ -43,6 +43,7 @@ import { LiveNewSharedWallet } from './LiveNewSharedWallet';
 import { useLiveStore } from '../../../store/liveStore';
 import { useSafeList } from '../../../store/safeList';
 import { resetEvmProvidersForTests } from '../../../store/evmBalances';
+import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, type FakeSafe } from '../../../test/fakeSafe';
@@ -60,6 +61,7 @@ beforeEach(async () => {
   fake = fakeSafe();
   vi.stubGlobal('fetch', fake.fetch);
   resetEvmProvidersForTests();
+  resetUnansweredEvmSendsForTests();
   signer.key = K1;
   signer.signedTx = 0;
   verifyPassword.mockClear();
@@ -147,6 +149,21 @@ describe('who owns it and how many must sign', () => {
     gone('live-newsafe-wallet-0');
   });
 
+  it('offers from the address book only who can be an owner here and is not one yet', () => {
+    useLiveStore.setState({
+      addressBook: [
+        { label: 'Ana', address: O3 },
+        { label: 'Bo', address: PAYEE },
+        { label: 'Bitcoin friend', address: '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2' },
+      ],
+    });
+    open();
+    const offered = () => within(byId('live-newsafe-contacts')).getAllByRole('option').map((o) => o.textContent);
+    expect(offered()).toEqual(['From address book…', expect.stringMatching(/^Ana/), expect.stringMatching(/^Bo/)]);
+    fireEvent.change(byId('live-newsafe-contacts'), { target: { value: O3 } });
+    expect(offered()).toEqual(['From address book…', expect.stringMatching(/^Bo/)]);
+  });
+
   it.each([
     ['what is not an address', '0x12', /0x followed by 40 letters and numbers/],
     ['an owner a second time', O1.toLowerCase(), /already an owner/],
@@ -172,6 +189,13 @@ describe('who owns it and how many must sign', () => {
     await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(/not an address that can own it/));
     change();
     gone('live-newsafe-error');
+  });
+
+  it('says that with one owner it is not shared with anyone, until there are two', () => {
+    open();
+    expect(byId('live-newsafe-advice')).toHaveTextContent(/With one owner it is not shared with anyone/);
+    addOwner(O2);
+    expect(screen.queryByText(/With one owner it is not shared with anyone/)).not.toBeInTheDocument();
   });
 
   it('says that with one signature any one owner can take it all', () => {
@@ -230,6 +254,34 @@ describe('the cost and the confirm step', () => {
     expect(signer.signedTx).toBe(0);
   });
 
+  it('puts the name I know beside the address of each owner in the review', async () => {
+    open();
+    addOwner(O2);
+    addOwner(O3);
+    await review();
+    const beside = (label: string) => screen.getByText(label).parentElement;
+    expect(beside('Owner 1')).toHaveTextContent(`Account 1 ${O1}`);
+    expect(beside('Owner 2')).toHaveTextContent(`Savings ${O2}`);
+    expect(beside('Owner 3')).toHaveTextContent(`Ana ${O3}`);
+  });
+
+  it('shows as the maximum fee the most it can cost, not the estimate', async () => {
+    useSafeList.setState({
+      quote: async (owners, threshold) => {
+        const got = await realQuote(owners, threshold);
+        if (!got.ok) return got;
+        const { plan } = got.quote;
+        const fees = { ...plan.quote, estimatedTotal: 10n ** 15n, maxTotal: 3n * 10n ** 15n };
+        return { ok: true, quote: { ...got.quote, plan: { ...plan, quote: fees } } };
+      },
+    });
+    open();
+    addOwner(O2);
+    await review();
+    expect(screen.getByText('Estimated fee').parentElement).toHaveTextContent('0.001 ETH');
+    expect(screen.getByText('Maximum fee').parentElement).toHaveTextContent('0.003 ETH');
+  });
+
   it('sends nothing without the tick, and nothing with a wrong password', async () => {
     open();
     addOwner(O2);
@@ -270,6 +322,22 @@ describe('the cost and the confirm step', () => {
     expect(byId('live-safe-confirm')).toBeDisabled();
   });
 
+  it('blocks the button and says why when the fee is more than the app will pay', async () => {
+    useSafeList.setState({
+      quote: async (owners, threshold) => {
+        const got = await realQuote(owners, threshold);
+        return got.ok ? { ok: true, quote: { ...got.quote, plan: { ...got.quote.plan, capRefusal: 'The network fee is higher than this app allows.' } } } : got;
+      },
+    });
+    open();
+    addOwner(O2);
+    await review();
+    expect(byId('live-newsafe-review')).toHaveTextContent('The network fee is higher than this app allows.');
+    tap('live-safe-arm');
+    type('live-safe-password', 'right');
+    expect(byId('live-safe-confirm')).toBeDisabled();
+  });
+
   it('says why when the node refuses it, and stays on the review', async () => {
     fake.refuse = 'insufficient funds for gas';
     open();
@@ -279,6 +347,42 @@ describe('the cost and the confirm step', () => {
     await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(/insufficient funds/));
     expect(onMade).not.toHaveBeenCalled();
     expect(byId('live-newsafe-review')).toBeInTheDocument();
+  });
+
+  it('tells the list it may be on its way when the node gave no answer to the sending', async () => {
+    fake.silent = 'lost';
+    open();
+    addOwner(O2);
+    await review();
+    confirm();
+    await waitFor(() => expect(onMade).toHaveBeenCalled());
+    expect(onMade).toHaveBeenCalledWith(expect.stringMatching(/not known yet whether it went/));
+  });
+
+  it.each(['passwordless', 'noSendPassword'])('asks no password of a wallet marked %s: the tick alone confirms', async (mark) => {
+    useLiveStore.setState({ wallets: useLiveStore.getState().wallets.map((w) => (w.id === 'w1' ? { ...w, [mark]: true } : w)) });
+    open();
+    addOwner(O2);
+    await review();
+    gone('live-safe-password');
+    expect(byId('live-safe-confirm')).toBeDisabled();
+    tap('live-safe-arm');
+    tap('live-safe-confirm');
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith(null));
+    expect(fake.broadcast).toHaveLength(1);
+  });
+
+  it('has no tick when "ask to send" is off, and still says it cannot be undone', async () => {
+    useLiveStore.setState({ requirePasswordToSend: false });
+    open();
+    addOwner(O2);
+    await review();
+    gone('live-safe-arm');
+    gone('live-safe-password');
+    expect(byId('live-newsafe-review')).toHaveTextContent('Making a shared wallet costs the network fee and cannot be undone.');
+    tap('live-safe-confirm');
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith(null));
+    expect(fake.broadcast).toHaveLength(1);
   });
 
   it('asks the tick for what making one is, not for a payment', async () => {
