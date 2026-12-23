@@ -265,6 +265,7 @@ describe('SATORI on the Evrmore addresses', () => {
     it.each([
       ['its address has nothing', { heldBase: 0n, outcome: 'nothing' }],
       ['a part of it was not read, and so is not in the sum', { claimableBase: null }],
+      ['its balance was not read while its airdrop was', { heldBase: null }],
     ] as const)('says nothing of it when %s', (_, onKey) => {
       show(2n, onKey);
       expect(screen.getByTestId('live-rewards-evr-key')).toBeInTheDocument();
