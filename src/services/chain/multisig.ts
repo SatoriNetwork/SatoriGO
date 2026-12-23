@@ -447,13 +447,6 @@ function withSignatures(review: Omit<Review, 'signers' | 'enough'>, signatures: 
   };
 }
 
-/** The members who have signed `record`: it needs the payment's own bytes alone,
- *  nothing of the chain. Throws `unreadable` for bytes that are no payment. */
-export function signersOf(group: Group, record: { partialTxHex: string; signatures: Record<string, string>[] }): string[] {
-  const { tx } = readBody(record.partialTxHex);
-  return onEveryInput(group, goodSignatures(tx, group, [record.signatures]));
-}
-
 /** The key of `myKeys` a payment of `group` still waits for: a member's that has
  *  neither signed it nor said no to it. Null when there is none, or it has the
  *  signatures it needs. The one rule behind the screen's "waits for you" and the
