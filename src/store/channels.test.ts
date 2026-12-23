@@ -19,7 +19,7 @@ import { addressToHash160, p2pkhScript, scriptToElectrumScripthash } from '../se
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { LiveWalletService } from '../services/chain/liveWallet';
 import { resetUnansweredCoinSendsForTests } from '../services/chain/unansweredSend';
-import { SIGHASH_SINGLE_ANYONECANPAY, p2shAddress, p2shOutputScript, signP2shInput } from '../services/chain/p2sh';
+import { SIGHASH_SINGLE_ANYONECANPAY, p2shAddress, p2shAssetScript, p2shOutputScript, signP2shInput } from '../services/chain/p2sh';
 import { serializeSignedTx, unsignedTx } from '../services/chain/txBuilder';
 import { parseTx } from '../services/chain/verifyUtxo';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
@@ -2711,6 +2711,81 @@ describe('rule 7: the day the payer can take the money back', () => {
 
 const whole = (who: LiveWalletService, amount: bigint) =>
   bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(who.deriveKey(0).address).hash, 'WHOLE', amount));
+
+describe('MONEY: what a stranger sends to the address does not hold back what the payer put in', () => {
+  /** A channel of 10, and these sent to its address a block later; its locks have ended. */
+  async function sentTo(values: readonly bigint[], assets: readonly bigint[] = [], pay = money(10n * COIN)) {
+    const address = await opened(30, pay);
+    const script = hexToBytes((await kept(payer))[0].script as string);
+    const lock = bytesToHex(p2shOutputScript(script));
+    const [put] = chain.unspent(lock);
+    for (const value of values) chain.give(lock, value);
+    for (const amount of assets) chain.give(bytesToHex(p2shAssetScript(script, 'SATORI', amount, EVRMORE_MAINNET)), 0n);
+    clockTo((await view(payer, address)).takeBackFrom! + DAY);
+    as(payer);
+    return { address, lock, put };
+  }
+  async function takeBackDrawn(address: string) {
+    const quoted = await quoteTakeBack(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    return quoted.draft;
+  }
+  async function takenBack(draft: Awaited<ReturnType<typeof takeBackDrawn>>) {
+    payer.allowBroadcast = true;
+    const before = sumOf(chain.unspent(lockOf(payer)));
+    expect(await takeBack(draft)).toMatchObject({ ok: true });
+    expect(sumOf(chain.unspent(lockOf(payer))) - before).toBe(draft.arrives.coin);
+  }
+
+  it('coins worth less than the fee of taking them stay, are not counted, and are offered no take-back of their own', async () => {
+    const { address, lock } = await sentTo([1000n, 1000n, 1000n]);
+    expect((await view(payer, address)).canTakeBack).toBe(true);
+    const draft = await takeBackDrawn(address);
+    expect(draft).toMatchObject({ back: money(10n * COIN), arrives: money(10n * COIN - draft.fee), needsCoin: 0n, more: false });
+    await takenBack(draft);
+    expect(sumOf(chain.unspent(lock))).toBe(3000n);
+    expect(await view(payer, address)).toMatchObject({ holds: money(3000n), lockEnded: true, canTakeBack: false });
+    expect(await quoteTakeBack(address)).toEqual({ ok: false, message: expect.stringMatching(/worth less than the fee/) });
+  });
+
+  it('an asset among them is taken, however little', async () => {
+    const { address, lock } = await sentTo([1000n], [1n]);
+    const draft = await takeBackDrawn(address);
+    expect(draft.back).toEqual(money(10n * COIN, { SATORI: 1n }));
+    await takenBack(draft);
+    expect(chain.unspent(lock).map((coin) => coin.value)).toEqual([1000n]);
+  });
+
+  it('450 of them make two take-backs: the money put in is in the first, and the rest is offered after it', async () => {
+    const { address, lock, put } = await sentTo(Array.from({ length: 450 }, () => 1_000_000n));
+    const first = await takeBackDrawn(address);
+    expect(first.more).toBe(true);
+    expect(first.rawHex.length / 2).toBeLessThan(100_000);
+    expect(parseTx(first.rawHex).inputs.map((input) => input.txid)).toContain(put.txid);
+    await takenBack(first);
+    expect(put.spent).toBe(true);
+    expect((await view(payer, address)).canTakeBack).toBe(true);
+    const second = await takeBackDrawn(address);
+    expect(second.more).toBe(false);
+    expect(first.back.coin + second.back.coin).toBe(10n * COIN + 450n * 1_000_000n);
+    await takenBack(second);
+    expect(chain.unspent(lock)).toEqual([]);
+    expect(await view(payer, address)).toMatchObject({ holds: money(0n), canTakeBack: false });
+  }, 120_000);
+
+  it('450 amounts of an asset, where the channel has no coin: the wallet brings the whole fee, of several coins', async () => {
+    chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(payer.deriveKey(0).address).hash, 'SATORI', 5n * COIN)), 0n);
+    const { address, put } = await sentTo([], Array.from({ length: 450 }, () => 1n), money(0n, { SATORI: 5n * COIN }));
+    for (const coin of chain.unspent(lockOf(payer))) if (coin.value > 0n) coin.spent = true;
+    for (let i = 0; i < 12; i++) chain.give(lockOf(payer), COIN / 5n);
+    const draft = await takeBackDrawn(address);
+    expect(draft).toMatchObject({ more: true, arrives: { coin: 0n }, needsCoin: draft.fee });
+    expect(draft.rawHex.length / 2).toBeLessThan(100_000);
+    expect(parseTx(draft.rawHex).inputs.map((input) => input.txid)).toContain(put.txid);
+    payer.allowBroadcast = true;
+    expect(await takeBack(draft)).toMatchObject({ ok: true });
+  }, 120_000);
+});
 
 describe('a channel that holds an asset and no coin', () => {
   it("is claimed with the receiver's own coin for the fee, and taken back with the payer's", async () => {

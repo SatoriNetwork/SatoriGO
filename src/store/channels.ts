@@ -22,6 +22,7 @@ import {
   isSameCommitment,
   keepCommitments,
   maturedCoins,
+  nextReclaim,
   passesAfterAsset,
   quoteCommitment,
   readChannelScript,
@@ -175,6 +176,7 @@ const NOT_PAYER = 'Only the one who pays into this channel can do that.';
 const NOT_RECEIVER = 'Only the one who is paid from this channel can do that.';
 const NOTHING_TO_CLAIM = 'There is no payment to claim on this channel.';
 const NOT_YET = 'The lock has not ended yet.';
+const NOT_WORTH_IT = 'What can be taken back now is worth less than the fee of taking it back.';
 const EMPTY = 'There is no money in this channel.';
 const NOT_SENT = 'It could not be sent. Try again.';
 const CHAIN_UNREAD = 'The network did not answer. Try again.';
@@ -648,7 +650,7 @@ export interface ChannelView {
   takeBackFrom: number | null;
   /** There is money whose lock has ended, by the chain's clock: the payer can take it back now. */
   lockEnded: boolean;
-  /** The payer: there is such money. */
+  /** The payer: there is such money, and it is worth more than taking it back costs. */
   canTakeBack: boolean;
   /** The receiver: there is a payment to claim. */
   canClaim: boolean;
@@ -696,7 +698,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   const held = sumCoins(coins);
   const takeBackFrom = claimDeadline(k.channel, coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
   const now = tip && nowFor(k, tip);
-  const lockEnded = now !== null && maturedCoins(k.channel, coins, now).length > 0;
+  const ready = now === null ? [] : maturedCoins(k.channel, coins, now);
   return {
     address: k.address,
     role: k.role,
@@ -712,8 +714,8 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     needsCoin: payment?.read.needsCoin ?? 0n,
     paidConfirmed: payment?.read.confirmed ?? false,
     takeBackFrom,
-    lockEnded,
-    canTakeBack: k.role === 'payer' && lockEnded,
+    lockEnded: ready.length > 0,
+    canTakeBack: k.role === 'payer' && nextReclaim(k.channel, ready).coins.length > 0,
     canClaim,
     claimSoon: canClaim && now !== null && takeBackFrom !== null && now >= claimSoonFrom(lock, takeBackFrom),
     unpublished: k.role === 'payer' && !!row.unpublished,
@@ -1325,12 +1327,14 @@ export function claim(draft: ClaimDraft): Promise<Done> {
 
 export interface TakeBackDraft extends Reviewed {
   address: string;
-  /** What leaves the channel for this wallet, before the fee. */
+  /** What leaves the channel for this wallet, before the fee: what this take-back takes, and nothing it leaves. */
   back: Amounts;
   /** What of it arrives, the fee taken off. */
   arrives: Amounts;
   /** Coin of this wallet's own that it costs, where the channel holds too little for the fee. */
   needsCoin: bigint;
+  /** There is more to take back than one transaction carries: the rest is for another, after this one. */
+  more: boolean;
   fee: bigint;
   /** The signed take-back: what is reviewed is what is sent. */
   rawHex: string;
@@ -1359,20 +1363,24 @@ export async function quoteTakeBack(address: string): Promise<TakeBackQuoted> {
       const from = claimDeadline(now.known.channel, now.coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
       return { ...no(now.coins.length === 0 ? EMPTY : NOT_YET), ...(from === null ? {} : { from }) };
     }
-    const reclaim = { coins: ready, senderKey: now.known.mine.privateKey };
+    const { channel, mine } = now.known;
+    let next = nextReclaim(channel, ready);
+    if (next.coins.length === 0) return no(NOT_WORTH_IT);
     let built;
     try {
-      built = buildReclaim(now.known.channel, reclaim);
+      built = buildReclaim(channel, { coins: next.coins, senderKey: mine.privateKey });
     } catch (e) {
       if (!(e instanceof Error) || e.message !== 'need-coin') throw e;
-      // The channel holds no coin for the fee: the wallet's own pays it.
-      built = buildReclaim(now.known.channel, { ...reclaim, own: await ownPlain(me, 2_000_000n) });
+      // The channel holds no coin for the fee: the wallet's own pays it, and takes its room in the transaction.
+      const own = await ownPlain(me, next.fee);
+      next = nextReclaim(channel, ready, own.length);
+      built = buildReclaim(channel, { coins: next.coins, senderKey: mine.privateKey, own });
     }
     const { rawHex, txid, fee } = built;
-    const back = sumCoins(ready);
+    const back = sumCoins(next.coins);
     const net = back.coin - fee;
     const arrives = { coin: net > 0n ? net : 0n, assets: back.assets };
-    return { ok: true, draft: { ...reviewed(me), address, back, arrives, needsCoin: net < 0n ? -net : 0n, fee, rawHex, txid } };
+    return { ok: true, draft: { ...reviewed(me), address, back, arrives, needsCoin: net < 0n ? -net : 0n, more: next.more, fee, rawHex, txid } };
   } catch (e) {
     return say(e, CHAIN_UNREAD);
   }

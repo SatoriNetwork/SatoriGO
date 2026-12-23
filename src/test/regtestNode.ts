@@ -6,7 +6,14 @@ import { promisify } from 'node:util';
 
 export const CLI = (process.env.EVR_CLI ?? '').split(' ').filter(Boolean);
 
-const argsOf = (args: unknown[]) => [...CLI.slice(1), ...args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a)))];
+/** The most of one argument a command line takes is 128 KB, and a transaction as large as a node relays is 200 KB of
+ *  hex: with such a one, what follows the method goes in by the command's own -stdin, a line each. */
+function called(args: unknown[]): { args: string[]; input?: string } {
+  const [method, ...rest] = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a)));
+  return rest.some((a) => a.length > 100_000)
+    ? { args: [...CLI.slice(1), '-stdin', method], input: rest.join('\n') }
+    : { args: [...CLI.slice(1), method, ...rest] };
+}
 function said<T>(out: string): T {
   try {
     return JSON.parse(out.trim()) as T;
@@ -15,11 +22,15 @@ function said<T>(out: string): T {
   }
 }
 export function node<T = string>(...args: unknown[]): T {
-  return said(execFileSync(CLI[0], argsOf(args), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  const { args: line, input } = called(args);
+  return said(execFileSync(CLI[0], line, { encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] }));
 }
 /** The same without holding the thread, for what answers while sockets are open. */
 export async function nodeLater<T = string>(...args: unknown[]): Promise<T> {
-  return said((await promisify(execFile)(CLI[0], argsOf(args), { encoding: 'utf8' })).stdout);
+  const { args: line, input } = called(args);
+  const answer = promisify(execFile)(CLI[0], line, { encoding: 'utf8' });
+  if (input !== undefined) answer.child.stdin?.end(input);
+  return said((await answer).stdout);
 }
 export const mine = (blocks = 1) => node('generatetoaddress', blocks, node('getnewaddress'));
 export const tip = () => node<{ blocks: number; mediantime: number }>('getblockchaininfo');

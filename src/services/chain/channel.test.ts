@@ -14,6 +14,7 @@ import {
   claimDeadline,
   keepCommitments,
   maturedCoins,
+  nextReclaim,
   offered,
   quoteCommitment,
   readChannelScript,
@@ -819,6 +820,75 @@ describe('taking the money back', () => {
     const { scriptSig } = tx.inputs[1];
     expect(verifyP2shSignature(tx, 1, channel.script, scriptSig.slice(1, 1 + scriptSig[0]), sender.pub)).toBe(true);
     expect(tx.outputs[1]).toEqual(to(theirs, COIN - built.fee));
+  });
+
+  describe('MONEY: what the next one takes, as anyone can send to the address', () => {
+    const feeOf = (...of: ChannelCoin[]) => nextReclaim(channel, of).fee;
+    /** What one more coin of the channel costs to spend. */
+    const each = feeOf(coin(COIN), coin(COIN)) - feeOf(coin(COIN));
+    const many = (count: number, valueSats: bigint, height: number, asset?: string) => Array.from({ length: count }, () => coin(valueSats, asset, height));
+    const built = (of: readonly ChannelCoin[], own_: SignableUtxo[] = []) => buildReclaim(channel, { coins: of, senderKey: sender.key, own: own_ });
+    const bytes = (tx: { rawHex: string }) => tx.rawHex.length / 2;
+
+    it('a plain coin worth less than its own input costs stays behind, and one worth just that does not', () => {
+      const [put, less, just] = [coin(COIN), coin(each - 1n), coin(each)];
+      expect(nextReclaim(channel, [less, put, just])).toMatchObject({ coins: [put, just], more: false });
+      // The cost is that of the transaction itself.
+      expect(built([put, just]).fee - built([put]).fee).toBe(each);
+      expect(built([put, just]).fee).toBe(feeOf(put, just));
+    });
+
+    it('an asset is taken whatever its amount, among such coins and alone', () => {
+      const [put, asset] = [coin(COIN), coin(1n, 'SATORI')];
+      expect(nextReclaim(channel, [coin(1000n), asset, put, coin(1000n)]).coins).toEqual([put, asset]);
+      expect(nextReclaim(channel, [coin(1000n), asset]).coins).toEqual([asset]);
+    });
+
+    it('none is taken where less than an output of it would arrive', () => {
+      expect(nextReclaim(channel, [])).toEqual({ coins: [], fee: 0n, more: false });
+      expect(nextReclaim(channel, [coin(1000n), coin(each - 1n)]).coins).toEqual([]);
+      const costs = feeOf(coin(COIN));
+      expect(nextReclaim(channel, [coin(costs + 545n)]).coins).toEqual([]);
+      const [enough] = [coin(costs + 546n)];
+      expect(nextReclaim(channel, [enough]).coins).toEqual([enough]);
+      expect(txFromHex(built([enough]).rawHex).outputs).toEqual([to(theirs, 546n)]);
+    });
+
+    it.each([
+      ['later', 11],
+      ['in the same block', 10],
+    ])('450 small ones sent %s: two take-backs, the money that was put in in the first, each as a node relays it', (_, height) => {
+      const put = coin(10n * COIN);
+      const all = [...many(450, 1_000_000n, height), put];
+      const first = nextReclaim(channel, all);
+      expect(first).toMatchObject({ more: true });
+      expect(first.coins).toContain(put);
+      const rest = all.filter((c) => !first.coins.includes(c));
+      const second = nextReclaim(channel, rest);
+      expect(second.more).toBe(false);
+      expect(new Set([...first.coins, ...second.coins])).toEqual(new Set(all));
+      // A node refuses one of 100,000 bytes. As full as it can be: one more would be too many.
+      expect(bytes(built(first.coins))).toBeLessThan(100_000);
+      expect(BigInt(99_999) * CHANNEL_FEE_RATE - first.fee).toBeLessThan(each);
+      expect(() => built(all)).toThrow('too-big');
+    }, 60_000);
+
+    it("with coins of the wallet for the fee, they have their room in it", () => {
+      const assets = many(450, 1n, 10, 'SATORI');
+      const own_ = Array.from({ length: 6 }, () => own(COIN / 4n, sender));
+      const { coins: taken } = nextReclaim(channel, assets, own_.length);
+      expect(taken.length).toBeLessThan(nextReclaim(channel, assets).coins.length);
+      const tx = built(taken, own_);
+      expect(bytes(tx)).toBeLessThan(100_000);
+      expect(txFromHex(tx.rawHex).inputs.length).toBeGreaterThan(taken.length);
+    }, 60_000);
+
+    it('older ones that bring nothing do not keep the money that was put in after them, nor is more promised that would not be offered', () => {
+      const put = coin(10n * COIN);
+      expect(nextReclaim(channel, [...many(500, each, 5), put]).coins).toContain(put);
+      const full = nextReclaim(channel, many(450, 1_000_000n, 11)).coins;
+      expect(nextReclaim(channel, [...full, coin(each, undefined, 12)])).toMatchObject({ coins: full, more: false });
+    });
   });
 
   it("is the payer's alone", () => {

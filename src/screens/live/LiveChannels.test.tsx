@@ -334,10 +334,14 @@ describe('the words for a lock', () => {
   });
 
   it('for when the money can go back: after a block, from a day or a block, and now', () => {
-    expect(backWords({ lock: days, takeBackFrom: null, lockEnded: false })).toBe('90 days after the money is in a block');
-    expect(backWords({ lock: days, takeBackFrom: from, lockEnded: false })).toBe('From Mar 23, 2027');
-    expect(backWords({ lock: { blocks: 1440 }, takeBackFrom: 1_234_567, lockEnded: false })).toBe('From block 1,234,567');
-    expect(backWords({ lock: days, takeBackFrom: from, lockEnded: true })).toBe('Now: the lock has ended');
+    const locked = { role: 'payer', lock: days, takeBackFrom: from, lockEnded: false, canTakeBack: false } as const;
+    expect(backWords({ ...locked, takeBackFrom: null })).toBe('90 days after the money is in a block');
+    expect(backWords(locked)).toBe('From Mar 23, 2027');
+    expect(backWords({ ...locked, lock: { blocks: 1440 }, takeBackFrom: 1_234_567 })).toBe('From block 1,234,567');
+    expect(backWords({ ...locked, lockEnded: true, canTakeBack: true })).toBe('Now: the lock has ended');
+    // It can, and is worth less than it costs; the one who is paid is told of the lock alone.
+    expect(backWords({ ...locked, lockEnded: true })).toBe('Nothing now: less than the fee');
+    expect(backWords({ ...locked, lockEnded: true, role: 'receiver' })).toBe('Now: the lock has ended');
   });
 });
 
@@ -1418,6 +1422,31 @@ describe('claiming and taking back', () => {
     tap('live-channel-take-back');
     await screen.findByTestId('live-channel-review');
     expect(screen.getByTestId('live-channel-review-warning')).toHaveTextContent('They have not claimed all you paid them.');
+  });
+
+  it('a take-back says so when more is left than one transaction carries, and not otherwise', async () => {
+    const { address } = await opened();
+    clockTo((await viewOf(address)).takeBackFrom!);
+    for (const more of [true, false]) {
+      store.quoted = (draft: object) => ({ ...draft, more });
+      await openPage(address);
+      tap('live-channel-take-back');
+      await screen.findByTestId('live-channel-review');
+      expect(screen.queryByTestId('live-channel-review-warning')?.textContent ?? null).toBe(
+        more ? 'There is more in this channel than one transaction can carry. Take back the rest after this one.' : null,
+      );
+      cleanup();
+    }
+  });
+
+  it('where the lock has ended on nothing worth taking back, no take-back is offered, and no word says there is one', async () => {
+    const { address } = await opened();
+    clockTo((await viewOf(address)).takeBackFrom!);
+    altered({ canTakeBack: false, noMore: 'No more, says the store.' });
+    await openPage(address);
+    expect(screen.queryByTestId('live-channel-take-back')).toBeNull();
+    expect(screen.getByTestId('live-channels-back')).toHaveTextContent('Can come back to youNothing now: less than the fee');
+    expect(screen.getByTestId('live-channel-no-more').textContent).toBe('No more, says the store.');
   });
 
   it('a claim warns while the money behind the payment is in no block, and no longer', async () => {

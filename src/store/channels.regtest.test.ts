@@ -22,6 +22,7 @@ import { buildReclaim, passesAfterAsset, type Amounts } from '../services/chain/
 import { EVRMORE_TESTNET as NET } from '../services/chain/chainParams';
 import { deriveAddress, generateMnemonic, hash160, mnemonicToSeed, p2pkhScript } from '../services/chain/keys';
 import { p2shOutputScript } from '../services/chain/p2sh';
+import { serializeSignedTx, unsignedTx } from '../services/chain/txBuilder';
 import { KIND } from '../services/nostr/kinds';
 import { openNote } from '../services/nostr/note';
 import { readNotes } from '../services/nostr/relays';
@@ -377,7 +378,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
       { coins: [{ txid: coin.txid, vout: coin.outputIndex, valueSats: BigInt(coin.satoshis), height: coin.height }], senderKey: late.secret },
     );
     const back = money(10n * EVR);
-    const byHand = { chainId: NET.chainId, key: late.key, address, back, arrives: back, needsCoin: 0n, ...early };
+    const byHand = { chainId: NET.chainId, key: late.key, address, back, arrives: back, needsCoin: 0n, more: false, ...early };
     const locked = { ok: false, message: 'The lock has not ended yet.' };
     const from = found.takeBackFrom!;
     for (const wait of [() => {}, () => clockTo(from - 1)]) {
@@ -397,6 +398,35 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect(taken(draft.txid)).toBe(true);
     expect(held(address)).toBe(0n);
     expect(held(A.address)).toBe(50n * EVR - channel.fee - draft.fee);
+  });
+
+  it('a stranger sends 450 small coins to it: after the lock the node takes a first take-back with the money that was put in, then a second with the rest, and what is worth less than its fee stays', async () => {
+    const { A, channel, address } = await opened(1);
+    const lock = p2shOutputScript(hexToBytes(channel.script));
+    const small = [...Array.from({ length: 450 }, () => 1_000_000n), 100_000n, 100_000n];
+    const { rawHex } = serializeSignedTx(unsignedTx([], small.map((valueSats) => ({ valueSats, scriptPubKey: lock }))));
+    const paid = node<{ hex: string }>('fundrawtransaction', rawHex);
+    expect(send(node<{ hex: string }>('signrawtransaction', paid.hex).hex)).toBe('accepted');
+    expect(rows(address)).toHaveLength(453);
+
+    clockTo((await A.channel(address)).takeBackFrom! + 3600);
+    const before = held(A.address);
+    const first = await A.takeBack(address);
+    expect(first.done).toEqual({ ok: true, txid: first.draft.txid, note: null });
+    expect(first.draft.more).toBe(true);
+    expect(taken(first.draft.txid)).toBe(true);
+    const { vin } = node<{ vin: { txid: string }[] }>('getrawtransaction', first.draft.txid, 1);
+    expect(vin.map((input) => input.txid)).toContain(channel.txid);
+
+    expect((await A.channel(address)).canTakeBack).toBe(true);
+    const second = await A.takeBack(address);
+    expect(second.done).toEqual({ ok: true, txid: second.draft.txid, note: null });
+    expect(second.draft.more).toBe(false);
+    expect(taken(second.draft.txid)).toBe(true);
+    expect(first.draft.back.coin + second.draft.back.coin).toBe(10n * EVR + 450n * 1_000_000n);
+    expect(held(A.address) - before).toBe(first.draft.arrives.coin + second.draft.arrives.coin);
+    expect(held(address)).toBe(200_000n);
+    expect(await A.channel(address)).toMatchObject({ lockEnded: true, canTakeBack: false });
   });
 
   it('opened while one relay is closed, which is up again for the first payment: both end with the payment', async () => {

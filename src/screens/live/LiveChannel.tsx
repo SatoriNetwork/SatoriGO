@@ -93,7 +93,10 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
     // Of the payment that was drawn: it may have come after the page was.
     const warnings = drawn.act === 'claim'
       ? [drawn.draft.paidConfirmed ? null : UNCONFIRMED, drawn.draft.note]
-      : [isNothing(view.paid) ? null : 'They have not claimed all you paid them. Taking the money back can take that back too.'];
+      : [
+          isNothing(view.paid) ? null : 'They have not claimed all you paid them. Taking the money back can take that back too.',
+          drawn.draft.more ? 'There is more in this channel than one transaction can carry. Take back the rest after this one.' : null,
+        ];
     return (
       <Review
         warning={warnings.filter(Boolean).join(' ') || null}

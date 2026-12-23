@@ -50,8 +50,8 @@ const RELAY_FEE_RATE = 1000n;
 /** What Magic counts for the two signatures and the script of one input of a claim. The most they
  *  take is 2 bytes more, which the rate above the floor covers many times over. */
 const CLAIM_INPUT_BYTES = 265;
-/** Larger than this and no node relays it. */
-const MAX_TX_BYTES = 100_000;
+/** Larger than this and no node relays it: it refuses one of 100,000. */
+const MAX_TX_BYTES = 99_999;
 const FINAL = 0xffffffff;
 const EMPTY = new Uint8Array(0);
 const OWN_INPUT_PLACEHOLDER = concatBytes(pushData(SIGNATURE_PLACEHOLDER), pushData(new Uint8Array(33)));
@@ -809,6 +809,61 @@ export function maturedCoins<T extends { since?: number }>(channel: Channel, coi
   return coins.filter((coin) => coin.since !== undefined && claimDeadline(channel, [coin.since])! <= tip);
 }
 
+/** A take-back of `coins` in their order, unsigned: an output for each asset, and the bytes it will be with `own`
+ *  coins of the wallet in front and, with `change`, an output for what is left of the coin. */
+function reclaimOf(channel: Channel, coins: readonly ChannelCoin[]) {
+  const { senderPubkey, timeout } = termsOf(channel);
+  const held = sumCoins(coins);
+  const outs = Object.entries(held.assets).map(([name, amount]) => paysTo(senderPubkey, channel, amount, name));
+  const locked = coins.map((c) => ({ txid: c.txid, vout: c.vout, sequence: timeout }));
+  const placeholder = p2shScriptSig([SIGNATURE_PLACEHOLDER, EMPTY], channel.script);
+  const bytesWith = (own: number, change: boolean): number => {
+    const added = Array.from({ length: own }, (_, i) => ({ txid: '00'.repeat(32), vout: i }));
+    const back = change ? [paysTo(senderPubkey, channel, 0n)] : [];
+    const sigs = [...added.map(() => OWN_INPUT_PLACEHOLDER), ...locked.map(() => placeholder)];
+    return signedBytes(unsignedTx([...added, ...locked], [...outs, ...back]), sigs);
+  };
+  return { held, outs, locked, bytesWith };
+}
+
+export interface NextReclaim {
+  /** What buildReclaim is to take, none when nothing is worth taking. */
+  coins: ChannelCoin[];
+  /** Its fee, no coin of the wallet's added. */
+  fee: bigint;
+  /** Something is left that is worth another take-back. */
+  more: boolean;
+}
+
+/**
+ * What the next take-back takes of `coins`, their lock passed. Anyone can send to a channel's address, so:
+ * - a plain coin that is worth less than its own input costs stays behind. An asset never does.
+ * - it is no larger than a node relays, with `own` coins of the wallet in it. The oldest come first, as what the payer
+ *   put in was there before what a stranger sent; of one block, the largest.
+ * With no asset, it is worth it only when some of the coin arrives; where it is not, what came after is looked at.
+ */
+export function nextReclaim(channel: Channel, coins: readonly ChannelCoin[], own = 0): NextReclaim {
+  const none: NextReclaim = { coins: [], fee: 0n, more: false };
+  const [any] = coins;
+  if (!any) return none;
+  const bytes = (part: readonly ChannelCoin[]) => reclaimOf(channel, part).bytesWith(own, true);
+  const inputBytes = bytes([any, any]) - bytes([any]);
+  const inputFee = BigInt(inputBytes) * CHANNEL_FEE_RATE;
+  const age = (c: ChannelCoin) => c.height ?? Infinity;
+  const worth = coins
+    .filter((c) => c.assetName !== undefined || c.valueSats >= inputFee)
+    .sort((a, b) => (age(a) === age(b) ? Number(b.valueSats - a.valueSats) : age(a) - age(b)));
+  let part = worth;
+  for (let over = bytes(part) - MAX_TX_BYTES; over > 0 && part.length > 0; over = bytes(part) - MAX_TX_BYTES) {
+    part = part.slice(0, -Math.ceil(over / inputBytes));
+  }
+  if (part.length === 0) return none;
+  const fee = BigInt(bytes(part)) * CHANNEL_FEE_RATE;
+  const next = nextReclaim(channel, worth.slice(part.length), own);
+  if (part.every((c) => c.assetName === undefined) && sumCoins(part).coin - fee < DUST) return next;
+  return { coins: part, fee, more: next.coins.length > 0 };
+}
+
 /** Takes `coins`, their lock passed, back to the payer's own address; `own` pays the fee where the
  *  channel's coin does not, and goes first, where any key passes (passesAfterAsset). The node refuses it while any
  *  of them is still locked. */
@@ -816,21 +871,14 @@ export function buildReclaim(
   channel: Channel,
   reclaim: { coins: readonly ChannelCoin[]; senderKey: Uint8Array; own?: readonly SignableUtxo[]; feeRate?: bigint },
 ): BuiltChannelTx {
-  const terms = termsOf(channel);
   const publicKey = secp256k1.getPublicKey(reclaim.senderKey, true);
-  if (!same(publicKey, terms.senderPubkey)) throw new Error('not-my-channel');
-  const coins = inOrder(reclaim.coins);
-  if (coins.length === 0) throw new Error('not-enough');
-  const held = sumCoins(coins);
-  const outs = Object.entries(held.assets).map(([name, amount]) => paysTo(publicKey, channel, amount, name));
-  const locked = coins.map((c) => ({ txid: c.txid, vout: c.vout, sequence: terms.timeout }));
-  const placeholder = p2shScriptSig([SIGNATURE_PLACEHOLDER, EMPTY], channel.script);
+  if (!same(publicKey, termsOf(channel).senderPubkey)) throw new Error('not-my-channel');
+  if (reclaim.coins.length === 0) throw new Error('not-enough');
+  const { held, outs, locked, bytesWith } = reclaimOf(channel, inOrder(reclaim.coins));
   const feeWith = (count: number, change: boolean) => {
-    const added = Array.from({ length: count }, (_, i) => ({ txid: '00'.repeat(32), vout: i }));
-    const back = change ? [paysTo(publicKey, channel, 0n)] : [];
-    const shape = unsignedTx([...added, ...locked], [...outs, ...back]);
-    const sigs = [...added.map(() => OWN_INPUT_PLACEHOLDER), ...locked.map(() => placeholder)];
-    return BigInt(signedBytes(shape, sigs)) * (reclaim.feeRate ?? CHANNEL_FEE_RATE);
+    const bytes = bytesWith(count, change);
+    if (bytes > MAX_TX_BYTES) throw new Error('too-big');
+    return BigInt(bytes) * (reclaim.feeRate ?? CHANNEL_FEE_RATE);
   };
   const { added, fee, change } = topUp(reclaim.own ?? [], held.coin, feeWith);
   if (change > 0n) outs.push(paysTo(publicKey, channel, change));

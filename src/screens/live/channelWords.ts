@@ -48,17 +48,18 @@ export function backDay({ lock, takeBackFrom }: Pick<ChannelView, 'lock' | 'take
 }
 
 /** That no more can be paid, in the store's words, and from when the money can be taken back. */
-export function noMoreWords(view: Pick<ChannelView, 'noMore' | 'lock' | 'takeBackFrom' | 'canTakeBack'>): string {
+export function noMoreWords(view: Pick<ChannelView, 'noMore' | 'lock' | 'takeBackFrom' | 'lockEnded' | 'canTakeBack'>): string {
   const day = backDay(view);
   if (view.canTakeBack) return `${view.noMore} Its lock has ended: you can take the money back now.`;
-  return day === null ? `${view.noMore}` : `${view.noMore} You can take the money back from ${day}.`;
+  return day === null || view.lockEnded ? `${view.noMore}` : `${view.noMore} You can take the money back from ${day}.`;
 }
 
 /** Said to the one who is paid, wherever there is a payment to claim and its money is in no block. */
 export const UNCONFIRMED = 'The money behind this payment is in no block yet. Until it is, they could still take it away.';
 
 /** When the money that was not paid can go back to the one who put it in. */
-export function backWords(view: Pick<ChannelView, 'lock' | 'takeBackFrom' | 'lockEnded'>): string {
+export function backWords(view: Pick<ChannelView, 'role' | 'lock' | 'takeBackFrom' | 'lockEnded' | 'canTakeBack'>): string {
+  if (view.role === 'payer' && view.lockEnded && !view.canTakeBack) return 'Nothing now: less than the fee';
   if (view.lockEnded) return 'Now: the lock has ended';
   const day = backDay(view);
   return day === null ? `${lockWords(view.lock)} after the money is in a block` : `From ${day}`;
