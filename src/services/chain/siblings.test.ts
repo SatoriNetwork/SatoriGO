@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BITCOIN_MAINNET, EVRMORE_MAINNET, RAVENCOIN_MAINNET, type EvrmoreNetwork } from './chainParams';
 import { deriveAddress, mnemonicToSeed, privateKeyToDerived } from './keys';
-import { sameSecretByAddress, siblingName, withoutChainTag } from './siblings';
+import { sameSecretByAddress, secretMark, siblingName, withoutChainTag } from './siblings';
 
 // Two of BIP39's own test vectors.
 const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -101,3 +101,37 @@ describe('the same single key, told by two addresses', () => {
     expect(sameSecretByAddress(evrmore, { ...ravencoin, family: 'evm' })).toBeNull();
   });
 });
+
+describe('an address already read', () => {
+  it('is not answered for an entry that has another by now, the same object written to', async () => {
+    const words = await wallet(WORDS, EVRMORE_MAINNET, 'mainnet');
+    const there = await wallet(WORDS, RAVENCOIN_MAINNET, 'ravencoin-mainnet');
+    const key = single(KEY, EVRMORE_MAINNET, 'mainnet');
+    const its = single(KEY, RAVENCOIN_MAINNET, 'ravencoin-mainnet');
+    expect([sameSecretByAddress(words, there), sameSecretByAddress(key, its)]).toEqual([true, true]);
+    there.address = (await wallet(OTHER_WORDS, RAVENCOIN_MAINNET, 'ravencoin-mainnet')).address;
+    expect(sameSecretByAddress(words, there)).toBe(false);
+    its.network = 'mainnet'; // a Ravencoin address is no Evrmore one
+    expect(sameSecretByAddress(key, its)).toBeNull();
+  });
+
+  it('is read again for the same address and network under another kind, account or family', async () => {
+    const words = await wallet(WORDS, EVRMORE_MAINNET, 'mainnet');
+    const first = secretMark(words);
+    expect(first).toContain("m/44'/175'/0'/0/0 ");
+    expect(secretMark({ ...words, kind: 'pk' })).toMatch(/^pk /);
+    expect(secretMark({ ...words, account: 1 })).toContain("m/44'/175'/1'/0/0 ");
+    expect(secretMark({ ...words, family: 'evm' })).toBeNull();
+    expect(secretMark(words)).toBe(first);
+  });
+
+  it('tells nothing the second time either, where it cannot be read: two alike are not thereby one', () => {
+    for (const kind of ['seed', 'pk']) {
+      const damaged = { kind, network: 'mainnet', address: 'not an address' };
+      const alike = { ...damaged };
+      expect([sameSecretByAddress(damaged, alike), sameSecretByAddress(damaged, alike)]).toEqual([null, null]);
+      expect([secretMark(damaged), secretMark(damaged)]).toEqual([null, null]);
+    }
+  });
+});
+

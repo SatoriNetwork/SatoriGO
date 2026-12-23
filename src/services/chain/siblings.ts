@@ -49,9 +49,10 @@ function keyHash(w: Addressed): string | null {
   return version === networkFor(w.network as ChainId).pubKeyHash ? bytesToHex(hash) : null;
 }
 
-/** What a coin chain's address says of the secret behind it: of two wallets of one kind with the same
- *  `at`, the secrets are the same exactly where `key` is. null where the address cannot tell. */
-function secretOf(w: Addressed): { at: string; key: string } | null {
+type Secret = { at: string; key: string } | null;
+
+/** secretOf, worked out: the address is decoded here. */
+function readSecret(w: Addressed): Secret {
   if (!onCoins(w)) return null;
   try {
     if (w.kind === 'pk') {
@@ -63,6 +64,21 @@ function secretOf(w: Addressed): { at: string; key: string } | null {
   } catch {
     return null;
   }
+}
+
+const secrets = new Map<string, Secret>();
+
+/** What a coin chain's address says of the secret behind it: of two wallets of one kind with the same
+ *  `at`, the secrets are the same exactly where `key` is. null where the address cannot tell.
+ *
+ *  A list's screens ask about every pair of its entries on every draw, so each answer is kept and an
+ *  address is read once, not once for each pair. Kept by all that readSecret reads, never by the entry
+ *  object: one written to is read anew. */
+function secretOf(w: Addressed): Secret {
+  const by = `${walletFamily(w)} ${w.kind} ${w.network} ${w.account ?? 0} ${w.address}`;
+  let secret = secrets.get(by);
+  if (secret === undefined) secrets.set(by, (secret = readSecret(w)));
+  return secret;
 }
 
 /** secretOf in one string, to look up by: two wallets with one mark are of the same secret. */
