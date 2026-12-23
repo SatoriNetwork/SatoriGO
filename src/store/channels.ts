@@ -508,7 +508,7 @@ interface Brought {
   at?: number;
   hidden?: boolean;
   createdAt?: string;
-  /** The payer's record of a payment this app must not add to. */
+  /** By the payer's record, or the payer's own note from another phone: this app must not add to what was paid. */
   noMore?: boolean;
   /** The coins its record had, by outpoint: one of them is no new money in the channel, and no more is taken from this. */
   seen?: readonly string[];
@@ -615,9 +615,10 @@ async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise
   const named = [...new Set(strange.sort((a, b) => b.at - a.at).map(({ script }) => script))];
   const newest = new Set(named.slice(0, STRANGERS_AT_ONCE));
   const taken = [...payments.filter((said) => !strange.includes(said)), ...strange.filter(({ script }) => newest.has(script))];
-  const brought = taken.map(({ script, partialTxHex, senderSigs, at }): Brought => ({
+  const brought = taken.map(({ script, partialTxHex, senderSigs, noMore, at }): Brought => ({
     script,
     from: 'relay',
+    noMore,
     ...(partialTxHex === undefined ? {} : { commitment: { partialTxHex, senderSigs } }),
     at,
   }));
@@ -821,8 +822,9 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
       const isTold = told.some(hasIt);
       if (isTold || !payment) delete row.unpublished;
       // Each relay gives its own note: with another beside the best, one of them is behind, and who reads that
-      // one alone would claim less than was paid.
-      if ((isTold && told.every(hasIt)) || !found.answered || chain.coins.length === 0) continue;
+      // one alone would claim less than was paid. So with one that lacks the mark, where what is told can replace it.
+      const isWhole = (b: Brought) => hasIt(b) && (!row.noMore || b.noMore || (!payment && !!b.commitment));
+      if ((isTold && told.every(isWhole)) || !found.answered || chain.coins.length === 0) continue;
       if (!isTold && payment) row.unpublished = true;
       untold.push(k.address);
     }
@@ -1013,11 +1015,13 @@ export async function fund(draft: FundDraft): Promise<Done> {
   const done = await sendDrawn(draft, async (me) => {
     if (known(me, draft)?.role !== 'payer') return no(OTHER_WALLET, true);
     try {
-      await changeRows(me.rows, (rows) => {
-        if (rows.some((row) => row.script === draft.script)) return;
-        rows.push({ script: draft.script, from: 'here', hidden: false, createdAt: new Date().toISOString(), commitments: [], coins: [] });
+      return await changeRows(me.rows, (rows) => {
+        const row = rows.find((r) => r.script === draft.script);
+        // Drawn before this phone knew.
+        if (row?.noMore) return no(NO_MORE);
+        if (!row) rows.push({ script: draft.script, from: 'here', hidden: false, createdAt: new Date().toISOString(), commitments: [], coins: [] });
+        return null;
       });
-      return null;
     } catch {
       return no(NOT_KEPT);
     }
@@ -1147,8 +1151,10 @@ export async function pay(draft: PayDraft): Promise<Paid> {
       refused = await changeRows(me.rows, (rows) => {
         const at = rowAt(me, rows, draft.address);
         if (!at || at.known.role !== 'payer') return no(NO_CHANNEL);
+        const more = takesMore(at, coins, brought);
+        // After what the relays brought, which may be the first this phone hears of it.
         if (at.row.noMore) return no(NO_MORE);
-        if (takesMore(at, coins, brought)) return no(PAID_MORE, true);
+        if (more) return no(PAID_MORE, true);
         const { total, gives, fee, offer } = nextPayment(at.known, at.row, coins, draft.add);
         // A payment made since it was drawn, a second tap included, has moved the total.
         if (!sameAmounts(total, draft.total) || !sameAmounts(gives, draft.gives) || fee !== draft.fee) return no(CHANGED, true);
@@ -1188,7 +1194,8 @@ async function forAMoment(work: Promise<unknown>): Promise<void> {
 
 /**
  * Tells the relays what a payer has to say of a channel: its best payment, of all the row knows, on the
- * coins that are there now; with none, and `orScript`, the script alone. Never throws.
+ * coins that are there now; with none, and `orScript`, the script alone. With either, that no more can be paid on it,
+ * when that is so. Never throws.
  *
  * Each try is chosen and dated in one write, before it leaves: so a later date is never on a smaller
  * payment, whatever the phone's clock says and however many tries run at once. Only a new payment
@@ -1208,10 +1215,11 @@ async function tell(me: Me, address: string, { isNew = false, orScript = false }
       const payment = best(at.known, row, unspent(row))?.commitment;
       if (!payment) delete row.unpublished;
       const before = row.lastNote;
-      if (!payment) return orScript ? { said: { script: row.script }, mine, date: now - SCRIPT_AGE, before } : null;
+      const said = { script: row.script, ...(row.noMore ? { noMore: row.noMore } : {}) };
+      if (!payment) return orScript ? { said, mine, date: now - SCRIPT_AGE, before } : null;
       const next = before === undefined ? now : before + 1;
       row.lastNote = isNew ? Math.max(now, next) : next;
-      return { said: { script: row.script, ...payment }, mine, date: row.lastNote, before };
+      return { said: { ...said, ...payment }, mine, date: row.lastNote, before };
     });
     if (!drawn) return { published: false, note: NOT_CLAIMABLE };
     const { said, mine, before } = drawn;

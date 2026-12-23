@@ -31,7 +31,10 @@ export interface ChannelPayment extends Commitment {
 }
 
 /** What a payer says of a channel: a payment on it, or its script alone while there is none. */
-export type ChannelSaid = ChannelPayment | { script: string; partialTxHex?: undefined; senderSigs?: undefined };
+export type ChannelSaid = (ChannelPayment | { script: string; partialTxHex?: undefined; senderSigs?: undefined }) & {
+  /** The payer's word to another phone with the same words: no further payment is to be made on it. */
+  noMore?: true;
+};
 
 export type SaidRead = ChannelSaid & {
   /** The time its note carries, in seconds. */
@@ -47,11 +50,11 @@ const isHex = (value: unknown): value is string => typeof value === 'string' && 
 /** The chain, named as in the notes of a shared wallet. */
 const chainName = (net: ChainNetwork) => net.chainId.replace('-', '_');
 
-function sealed({ script, partialTxHex, senderSigs }: ChannelSaid, net: ChainNetwork, secretKey: Uint8Array, at?: number): Note {
+function sealed({ script, partialTxHex, senderSigs, noMore }: ChannelSaid, net: ChainNetwork, secretKey: Uint8Array, at?: number): Note {
   const bytes = hexToBytes(script);
   const terms = readChannelScript(bytes);
   if (!terms) throw new Error('not a channel');
-  const content = JSON.stringify({ v: VERSION, blockchain: chainName(net), script, partialTxHex, senderSigs });
+  const content = JSON.stringify({ v: VERSION, blockchain: chainName(net), script, partialTxHex, senderSigs, noMore });
   return sealNote({ kind: KIND.CHANNEL_PAYMENT, name: p2shAddress(bytes, net), to: bytesToHex(terms.receiverPubkey), content, at }, secretKey);
 }
 
@@ -79,17 +82,17 @@ function saidIn(note: Note, net: ChainNetwork, mine: Mine): SaidRead | null {
   const text = openNote(note, mine.privateKey);
   if (text === null) return null;
   try {
-    const { v, blockchain, script, partialTxHex, senderSigs } = JSON.parse(text) as Record<string, unknown>;
+    const { v, blockchain, script, partialTxHex, senderSigs, noMore } = JSON.parse(text) as Record<string, unknown>;
     if (v !== VERSION || blockchain !== chainName(net) || !isHex(script)) return null;
     const terms = readChannelScript(hexToBytes(script));
     if (!terms) return null;
     const [payer, receiver, me] = [terms.senderPubkey, terms.receiverPubkey, mine.publicKey].map(bytesToHex);
     if (nameOnRelays(payer) !== note.pubkey || (payer !== me && receiver !== me)) return null;
-    const at = note.created_at;
-    if (partialTxHex === undefined && senderSigs === undefined) return { script, at };
+    const rest = { at: note.created_at, ...(noMore === true ? { noMore: true as const } : {}) };
+    if (partialTxHex === undefined && senderSigs === undefined) return { script, ...rest };
     // Half a payment is none, and not a script alone either.
     if (!isHex(partialTxHex) || !Array.isArray(senderSigs) || !senderSigs.every(isHex)) return null;
-    return { script, partialTxHex, senderSigs, at };
+    return { script, partialTxHex, senderSigs, ...rest };
   } catch {
     return null;
   }

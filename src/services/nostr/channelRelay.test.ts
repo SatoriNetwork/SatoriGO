@@ -14,7 +14,7 @@ import { p2shAddress } from '../chain/p2sh';
 import { fits, paymentsFor, publishPayment, type ChannelPayment, type Mine } from './channelRelay';
 import { NostrError } from './errors';
 import { KIND } from './kinds';
-import { sealNote } from './note';
+import { openNote, sealNote } from './note';
 
 const COIN = 100_000_000n;
 const NET = EVRMORE_MAINNET;
@@ -90,6 +90,27 @@ describe('a channel nothing was paid on', () => {
     await publishPayment({ script }, AT, NET, PAYER);
     await publishPayment(PAYMENT, AT + 1, NET, PAYER);
     expect(await read(RECEIVER)).toEqual([{ ...PAYMENT, at: AT + 1 }]);
+  });
+});
+
+describe('that no more can be paid on a channel', () => {
+  const { script } = PAYMENT;
+
+  it.each([['a payment', PAYMENT], ['the script alone', { script }]])('goes with %s, and comes back to its payer', async (_, said) => {
+    await publishPayment({ ...said, noMore: true }, AT, NET, PAYER);
+    expect(await read(PAYER)).toEqual([{ ...said, noMore: true, at: AT }]);
+    expect(JSON.stringify(fakeRelays.notes())).not.toContain('noMore');
+  });
+
+  it.each([['a payment', PAYMENT], ['the script alone', { script }]])('without it the note of %s says what it did before there was one', async (_, said) => {
+    await publishPayment(said, AT, NET, PAYER);
+    expect(openNote(fakeRelays.notes()[0], PAYER.privateKey)).toBe(JSON.stringify({ v: 1, blockchain: 'evrmore_mainnet', ...said }));
+    expect(await read(PAYER)).toEqual([{ ...said, at: AT }]);
+  });
+
+  it.each([false, null, 1, 'true', {}, []])('%j is no such word, and what the note says beside it counts', async (noMore) => {
+    await write(saying(PAYMENT, { noMore }), addressOf(PAYMENT));
+    expect(await read(PAYER)).toEqual([{ ...PAYMENT, at: expect.any(Number) }]);
   });
 });
 

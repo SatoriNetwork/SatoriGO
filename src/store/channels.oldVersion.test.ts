@@ -35,7 +35,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { fakeChain, type FakeChain } from '../test/fakeChannelWorld';
 import { fakeRelays } from '../test/fakeRelays';
 import { oldChannelRecord } from '../test/oldChannelRecord';
-import { claim, hideChannel, loadChannels, pay, quoteClaim, quoteFund, quoteOpen, quotePay, quoteTakeBack, takeBack, type ChannelsLoaded, type PayDraft } from './channels';
+import { claim, fund, hideChannel, loadChannels, pay, quoteClaim, quoteFund, quoteOpen, quotePay, quoteTakeBack, takeBack, type ChannelsLoaded, type PayDraft } from './channels';
 
 // BIP39's own test vectors.
 const MY_PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -324,29 +324,30 @@ describe('a payment of the old version', () => {
   });
 });
 
-describe('MONEY: a channel of the old version that takes no more payments', () => {
-  const cases: [string, () => { channel: Made; payment: Commitment; more?: object }][] = [
-    ['two coins, a payment over both', () => {
-      const channel = made(me.deriveKey(0), THEM, 5n * COIN, 5n * COIN);
-      return { channel, payment: signed(channel, me.deriveKey(0), COIN) };
-    }],
-    ['two coins, a payment over one', () => {
-      const channel = made(me.deriveKey(0), THEM, 5n * COIN, 5n * COIN);
-      return { channel, payment: signed(channel, me.deriveKey(0), COIN, channel.coins.slice(0, 1)) };
-    }],
-    ['one coin left of the two its payment was made over', () => {
-      const channel = made(me.deriveKey(0), THEM, 5n * COIN, 5n * COIN);
-      const payment = signed(channel, me.deriveKey(0), COIN);
-      chain.unspent(bytesToHex(p2shOutputScript(channel.script)))[1].spent = true;
-      return { channel: { ...channel, coins: channel.coins.slice(0, 1) }, payment };
-    }],
-    ['a payment that cannot be read', () => {
-      const channel = made(me.deriveKey(0), THEM, 5n * COIN);
-      return { channel, payment: { partialTxHex: '0200', senderSigs: [] } };
-    }],
-  ];
+/** Channels the wallet pays into that take no further payment. */
+const NO_MORE_CASES: [string, () => { channel: Made; payment: Commitment; more?: object }][] = [
+  ['two coins, a payment over both', () => {
+    const channel = made(me.deriveKey(0), THEM, 5n * COIN, 5n * COIN);
+    return { channel, payment: signed(channel, me.deriveKey(0), COIN) };
+  }],
+  ['two coins, a payment over one', () => {
+    const channel = made(me.deriveKey(0), THEM, 5n * COIN, 5n * COIN);
+    return { channel, payment: signed(channel, me.deriveKey(0), COIN, channel.coins.slice(0, 1)) };
+  }],
+  ['one coin left of the two its payment was made over', () => {
+    const channel = made(me.deriveKey(0), THEM, 5n * COIN, 5n * COIN);
+    const payment = signed(channel, me.deriveKey(0), COIN);
+    chain.unspent(bytesToHex(p2shOutputScript(channel.script)))[1].spent = true;
+    return { channel: { ...channel, coins: channel.coins.slice(0, 1) }, payment };
+  }],
+  ['a payment that cannot be read', () => {
+    const channel = made(me.deriveKey(0), THEM, 5n * COIN);
+    return { channel, payment: { partialTxHex: '0200', senderSigs: [] } };
+  }],
+];
 
-  describe.each(cases)('%s', (_, make) => {
+describe('MONEY: a channel of the old version that takes no more payments', () => {
+  describe.each(NO_MORE_CASES)('%s', (_, make) => {
     it('says so, draws no payment, refuses one drawn by hand and signs nothing; what is in it is taken back after the lock', async () => {
       const { channel, payment } = make();
       keeps(record(channel, payment));
@@ -376,7 +377,7 @@ describe('MONEY: a channel of the old version that takes no more payments', () =
   });
 
   it('also when the relays brought its payment first, or a backup its row', async () => {
-    const [[, make]] = cases;
+    const [[, make]] = NO_MORE_CASES;
     const { channel, payment } = make();
     fakeRelays.given([note(channel, me.deriveKey(0), payment)]);
     // Before the phone could be asked for the record.
@@ -402,7 +403,7 @@ describe('MONEY: a channel of the old version that takes no more payments', () =
   });
 
   it('and to open one again to them for as many days, which is the same channel, is refused; for other days it is another', async () => {
-    const { channel, payment } = cases[0][1]();
+    const { channel, payment } = NO_MORE_CASES[0][1]();
     keeps(record(channel, payment));
     chain.give(lockOf(me.deriveKey(0)), 20n * COIN);
     await look();
@@ -419,6 +420,99 @@ describe('MONEY: a channel of the old version that takes no more payments', () =
     expect(channels.map((c) => c.noMore)).toEqual([null, null]);
     expect(await quotePay(pays.address, money(COIN))).toMatchObject({ ok: true });
     expect((await kept()).some((row) => row.noMore)).toBe(false);
+  });
+});
+
+describe('MONEY: that a channel takes no more goes with its note, to another phone with the same words', () => {
+  /** `payment`, or the script alone, said with the mark. */
+  const marked = (channel: Made, payer: Key, payment?: Commitment, at?: number) => note(channel, payer, { ...payment, noMore: true } as unknown as Commitment, at);
+  const twoCoins = () => {
+    const channel = made(me.deriveKey(0), THEM, 5n * COIN, 5n * COIN);
+    return { channel, payment: signed(channel, me.deriveKey(0), COIN) };
+  };
+  /** The next phone: the words alone, with no record, no list and no backup. */
+  async function nextPhone() {
+    old.values = {};
+    await storage.remove(nameOf(me));
+    return walletOf(MY_PHRASE);
+  }
+
+  it.each(NO_MORE_CASES)('%s: there too no more is paid or put in, and it is taken back after the lock', async (_, make) => {
+    const { channel, payment } = make();
+    keeps(record(channel, payment));
+    await look();
+    const b = await nextPhone();
+    chain.give(lockOf(b.deriveKey(0)), 20n * COIN);
+    expect((await look(b)).channels).toMatchObject([{ address: channel.address, from: 'relay', role: 'payer', noMore: expect.stringMatching(NO_MORE) }]);
+    const refused = { ok: false, message: expect.stringMatching(NO_MORE) };
+    expect(await quotePay(channel.address, money(COIN))).toMatchObject(refused);
+    expect(await quoteFund(channel.address, money(COIN))).toMatchObject(refused);
+    expect(await quoteOpen(hexOf(THEM), DAYS, money(COIN))).toMatchObject({ ok: false, message: expect.stringMatching(/Choose another number of days/) });
+    const [{ commitments }] = await kept(b);
+    b.allowBroadcast = true;
+    const byHand: PayDraft = { chainId: NET.chainId, key: hexOf(b.deriveKey(0)), address: channel.address, add: money(COIN), total: money(2n * COIN), gives: money(2n * COIN), fee: 0n };
+    expect(await pay(byHand)).toMatchObject(refused);
+    expect((await kept(b))[0].commitments).toEqual(commitments);
+
+    // Lost by the relays, it is told again by that phone, and a third one hears it from there.
+    fakeRelays.reset();
+    await look(b);
+    expect(published()).toHaveLength(1);
+    const c = await nextPhone();
+    expect((await look(c)).channels).toMatchObject([{ noMore: expect.stringMatching(NO_MORE) }]);
+
+    lockEnds();
+    const quoted = await quoteTakeBack(channel.address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    c.allowBroadcast = true;
+    expect(await takeBack(quoted.draft)).toMatchObject({ ok: true });
+  });
+
+  it('a note without it takes it from no channel that has it, and is told again with it, once', async () => {
+    const { channel, payment } = twoCoins();
+    keeps(record(channel, payment));
+    fakeRelays.given([note(channel, me.deriveKey(0), payment)]);
+    expect((await look()).channels).toMatchObject([{ noMore: expect.stringMatching(NO_MORE), unpublished: false }]);
+    expect(published()).toHaveLength(1);
+    fakeRelays.calls = [];
+    expect((await look()).channels).toMatchObject([{ noMore: expect.stringMatching(NO_MORE) }]);
+    expect(published()).toEqual([]);
+    expect((await look(await nextPhone())).channels).toMatchObject([{ noMore: expect.stringMatching(NO_MORE) }]);
+  });
+
+  it('nor is the script told at every look beside a note whose place it does not take: one of a payment that cannot be read', async () => {
+    const { channel, payment } = NO_MORE_CASES[3][1]();
+    keeps(record(channel, payment));
+    fakeRelays.given([note(channel, me.deriveKey(0), payment)]);
+    expect((await look()).channels).toMatchObject([{ noMore: expect.stringMatching(NO_MORE) }]);
+    expect(published()).toEqual([]);
+  });
+
+  it('heard first when a payment or money drawn before is sent: neither is, and nothing is signed', async () => {
+    const { channel, payment } = twoCoins();
+    chain.give(lockOf(me.deriveKey(0)), 20n * COIN);
+    fakeRelays.given([note(channel, me.deriveKey(0), payment, 1_900_000_000)]);
+    await look();
+    const [drawn, more] = [await quotePay(channel.address, money(COIN)), await quoteFund(channel.address, money(COIN))];
+    if (!drawn.ok || !more.ok) throw new Error('not drawn');
+    const [{ commitments }] = await kept();
+    fakeRelays.given([marked(channel, me.deriveKey(0), payment, 1_900_000_001)]);
+    fakeRelays.calls = [];
+    me.allowBroadcast = true;
+    expect(await pay(drawn.draft)).toMatchObject({ ok: false, message: expect.stringMatching(NO_MORE) });
+    expect((await kept())[0].commitments).toEqual(commitments);
+    expect(published()).toEqual([]);
+    me.allowBroadcast = true;
+    expect(await fund(more.draft)).toMatchObject({ ok: false, message: expect.stringMatching(NO_MORE) });
+    expect(chain.sent).toEqual([]);
+  });
+
+  it('is nothing to the one who is paid: no word, nothing kept, and the payment is claimed', async () => {
+    const channel = made(THEM, me.deriveKey(0), 5n * COIN, 5n * COIN);
+    fakeRelays.given([marked(channel, THEM, signed(channel, THEM, 2n * COIN))]);
+    expect((await look()).channels).toMatchObject([{ role: 'receiver', noMore: null, paid: money(2n * COIN), canClaim: true }]);
+    expect((await kept())[0]).not.toHaveProperty('noMore');
+    expect(await quoteClaim(channel.address)).toMatchObject({ ok: true, draft: { paid: money(2n * COIN) } });
   });
 });
 

@@ -919,6 +919,13 @@ describe('runCheck: a payment channel that pays you was updated', () => {
     expect(reported).toEqual([KEY]);
   });
 
+  it('rule 1: so is one that says that no more can be paid', async () => {
+    const run = look();
+    await run();
+    await publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, to: A[0].hex, name: ONE, content: JSON.stringify({ noMore: true }), at: NOW }, B[0].privateKey)]);
+    expect((await run()).titles).toEqual([UPDATED]);
+  });
+
   it('rule 2: the first look records what is there and tells nothing', async () => {
     await pays(B[0]);
     const run = look();
