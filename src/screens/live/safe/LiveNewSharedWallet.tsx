@@ -40,6 +40,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
   const [asked, setAsked] = useState<number | null>(null);
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState('');
+  // What Review or the making said, of the owners and the number as they were then: it goes when they change.
   const [error, setError] = useState('');
   const [pricing, setPricing] = useState(false);
   const [reviewed, setReviewed] = useState<NewSafeQuote | null>(null);
@@ -162,7 +163,10 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setOwners(owners.filter((x) => x !== o))}
+              onClick={() => {
+                setError('');
+                setOwners(owners.filter((x) => x !== o));
+              }}
               aria-label={`Take ${nameOf(o) ?? o} off the owners`}
               data-testid="live-newsafe-owner-remove"
               style={{ width: 26, height: 26, flexShrink: 0 }}
@@ -203,7 +207,10 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
             className={threshold === i + 1 ? 'chip' : 'chip neutral'}
             aria-pressed={threshold === i + 1}
             data-testid={`live-newsafe-sign-${i + 1}`}
-            onClick={() => setAsked(i + 1)}
+            onClick={() => {
+              setError('');
+              setAsked(i + 1);
+            }}
             style={{ cursor: 'pointer', minWidth: 34, justifyContent: 'center' }}
           >
             {i + 1}

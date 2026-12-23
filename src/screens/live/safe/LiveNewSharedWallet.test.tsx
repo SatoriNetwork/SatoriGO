@@ -161,6 +161,19 @@ describe('who owns it and how many must sign', () => {
     expect(byId('live-newsafe-owner-address')).toHaveValue(text);
   });
 
+  it.each([
+    ['the owner it spoke of is taken off', () => fireEvent.click(all('live-newsafe-owner-remove')[1])],
+    ['another number must sign', () => tap('live-newsafe-sign-1')],
+  ])('takes away what Review said once %s', async (_what, change) => {
+    open();
+    // The form takes it, and no shared wallet can have it as an owner.
+    addOwner('0x0000000000000000000000000000000000000001');
+    tap('live-newsafe-review-button');
+    await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(/not an address that can own it/));
+    change();
+    gone('live-newsafe-error');
+  });
+
   it('says that with one signature any one owner can take it all', () => {
     open();
     addOwner(O2);
