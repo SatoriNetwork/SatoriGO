@@ -67,7 +67,8 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
   // The chains are asked of their own list: the store's copy of it lands by itself, at times after the wallets.
   const evmChains = (await loadEvmChainInfos()).map((c) => c.key).filter((key) => !hiddenChains.has(key));
   const src: WatchSources = { wallets, hideBalances: s.hideBalances, evmChains, servers: {}, pinned: {}, hidden: {}, evmTokens: {} };
-  src.safes = await safesOf(wallets, evmChains);
+  // A shared wallet's list that cannot be read costs its accounts, never the rest of the watch.
+  src.safes = await safesOf(wallets, evmChains).catch(() => ({}));
 
   // Every address of the open wallet. The store names a wallet and lists
   // addresses in two steps, so a list counts only when it begins with that
@@ -103,7 +104,7 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
     // Not a watch: nothing is kept of it.
   }
   // After the open wallet's addresses and those kept from before: a key is known by them.
-  src.groups = await groupsOf(wallets, (w) => utxoAddresses(src, w));
+  src.groups = await groupsOf(wallets, (w) => utxoAddresses(src, w)).catch(() => ({}));
   return src;
 }
 

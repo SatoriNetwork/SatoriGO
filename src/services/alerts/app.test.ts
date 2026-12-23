@@ -194,6 +194,13 @@ afterEach(async () => {
   native.alerts = null;
 });
 
+/** The store gives no answer for the keys that begin so. */
+function unread(head: string) {
+  const storage = getStorage();
+  const get = storage.get.bind(storage);
+  return vi.spyOn(storage, 'get').mockImplementation(<T>(key: string) => (key.startsWith(head) ? Promise.reject(new Error('no answer')) : get<T>(key)));
+}
+
 describe('writeWatch: what the check is to look at', () => {
   it('hands the shell every wallet, with addresses and nothing of a vault', async () => {
     const p = phone();
@@ -773,6 +780,18 @@ describe('writeWatch: the shared wallets (Safe) of the wallet', () => {
     expect(p.kept.keys.filter((key) => key.startsWith('safe:'))).toEqual([]);
   });
 
+  it('a list of them that cannot be read costs their accounts only: the money is watched all the same', async () => {
+    const p = phone();
+    const coins = named('Coins');
+    await getStorage().set(LIST, [listed({ owners: [coins.address] })]);
+    at(coins);
+    const broken = unread('safeList:');
+    await app.writeWatch();
+    broken.mockRestore();
+    expect(p.kept.keys).toEqual(expect.arrayContaining([keyOf(named('Savings')), keyOf(coins, 'base')]));
+    expect(safesOf(p)).toEqual([]);
+  });
+
   it('written when the app leaves the front, for what changed in rows no store tells of', async () => {
     const p = phone();
     const coins = named('Coins');
@@ -942,6 +961,17 @@ describe('writeWatch: the shared wallets (multisig) of each wallet', () => {
     await app.writeWatch();
     expect(groupsIn(p)).toEqual([]);
     expect(p.kept.keys.filter((key) => key.endsWith(':group'))).toEqual([]);
+  });
+
+  it('a list of them that cannot be read costs their accounts only: the money is watched all the same', async () => {
+    const p = phone();
+    await keep(S0, row([S0, B]));
+    at(named('Coins'));
+    const broken = unread('groupList:');
+    await app.writeWatch();
+    broken.mockRestore();
+    expect(p.kept.keys).toEqual(expect.arrayContaining([keyOf(named('Savings')), keyOf(named('Coins'), 'base')]));
+    expect(groupsIn(p)).toEqual([]);
   });
 
   it('holds public keys and names only', async () => {
