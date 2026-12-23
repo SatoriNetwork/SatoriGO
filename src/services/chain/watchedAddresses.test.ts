@@ -3,7 +3,7 @@
 // stored records, a stand-in Electrum server, published BIP-39 phrases.
 
 import { bytesToHex } from '@noble/hashes/utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { liveServers, runCheck, type CheckState, type Servers } from '../alerts/run';
 import { makeTx, Server } from '../alerts/testing/electrum';
 import type { Watch } from '../alerts/watch';
@@ -352,5 +352,59 @@ describe('which wallets open with nothing asked', () => {
     const other = await at(B, 0);
     await edit(id, (w) => (w.address = other));
     expect(await given(id)).toBe(false);
+  });
+});
+
+/** A socket to a server that does this much and then says nothing. */
+const silent = (opens: boolean, greets: boolean) =>
+  class {
+    static readonly OPEN = 1;
+    readyState = 0;
+    onopen: (() => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    onerror = null;
+    onclose = null;
+    constructor() {
+      if (opens) setTimeout(() => ((this.readyState = 1), this.onopen?.()), 100);
+    }
+    send(data: string) {
+      const { id, method } = JSON.parse(data) as { id: number; method: string };
+      if (greets && method === 'server.version') setTimeout(() => this.onmessage?.({ data: JSON.stringify({ id, result: ['ElectrumX', '1.10'] }) }), 100);
+    }
+    close() {}
+  };
+
+describe('rule 5: a server that never answers', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['never takes the connection', false, false],
+    ['takes the connection and says nothing', true, false],
+    ['greets, then answers no question', true, true],
+  ])('%s: the walk ends all the same within a minute, not whole', async (_, opens, greets) => {
+    const id = await add(A);
+    vi.stubGlobal('WebSocket', silent(opens, greets));
+    let began = 0;
+    let started = () => {};
+    const connecting = new Promise<void>((r) => (started = r));
+    // The client the check and the app's walk use, with its own time limits.
+    const walk = svc.watchedAddresses(id, (chain) => {
+      // From here on the clock is the test's.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      began = Date.now();
+      started();
+      return liveServers.electrum({ chain });
+    });
+    let answer: Awaited<typeof walk> | undefined;
+    void walk.then((a) => (answer = a));
+    await connecting;
+    for (let second = 0; second < 60 && answer === undefined; second++) await vi.advanceTimersByTimeAsync(1000);
+    expect(answer).toMatchObject({ complete: false });
+    expect(Date.now() - began).toBeLessThanOrEqual(60_000);
+    vi.useRealTimers();
+    expect(answer!.addresses).toEqual(await range(A, 20));
   });
 });
