@@ -41,6 +41,9 @@ interface MoneroSeedRevealProps {
    *  height, or null on a wrong password. */
   reveal(password: string): Promise<MoneroSeedRevealSecret | null>;
   onClose(): void;
+  /** The password that opens this wallet, by the name the person knows it by
+   *  (RevealSecretModal's own). */
+  passwordLabel?: string;
   /** 'phrase' (default): a sibling derived from a recovery phrase, so the
    *  note names the derivation scheme. 'words': imported from its own 25
    *  words, so there is no phrase and no scheme to disclose. */
@@ -61,7 +64,7 @@ interface MoneroSeedRevealProps {
 // 400px. The modal scrolls.
 const WORD_CELL_MIN_PX = 94;
 
-export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phrase' }: MoneroSeedRevealProps) {
+export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phrase', passwordLabel = 'Wallet password' }: MoneroSeedRevealProps) {
   // The plaintext lives ONLY here and goes away with the component; never
   // logged, never persisted, never lifted into a store — same discipline as
   // RevealSecretModal.
@@ -227,10 +230,10 @@ export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phr
       ) : (
         <form onSubmit={(e) => { void submit(e); }}>
           <p className="text-dim" style={{ fontSize: 12, marginBottom: 10, lineHeight: 1.5 }}>
-            Enter your wallet password to reveal your Monero recovery words.
+            Enter your {passwordLabel.toLowerCase()} to reveal your Monero recovery words.
           </p>
           <PasswordField
-            label="Wallet password"
+            label={passwordLabel}
             showLabel="Show password"
             hideLabel="Hide password"
             value={password}

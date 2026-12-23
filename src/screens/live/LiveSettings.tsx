@@ -1012,6 +1012,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         <Suspense fallback={null}>
           <MoneroSeedReveal
             noPassword={isPasswordless}
+            passwordLabel={isAppProtected ? 'App password' : 'Wallet password'}
             keySource={moneroWordsImport ? 'words' : 'phrase'}
             reveal={async (pw) => {
               const secret = await liveService().revealSecret(pw).catch(() => null);
@@ -1028,6 +1029,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         <RevealSecretModal
           kind={revealKind}
           noPassword={isPasswordless}
+          passwordLabel={isAppProtected ? 'App password' : 'Wallet password'}
           reveal={(pw) => (revealKind === 'seed' ? revealMnemonic(pw) : isNebWallet ? revealNebSecret(pw) : revealPrivateKey(pw))}
           onClose={() => setRevealKind(null)}
           notes={
@@ -1834,8 +1836,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                       style={{ fontSize: 11, margin: '0 2px 10px', lineHeight: 1.5 }}
                       data-testid="live-app-password-no-removal"
                     >
-                      Removing the app password is not supported in this release. You can change it at
-                      any time.
+                      You can change it later, but you cannot take it off again.
                     </p>
                   </>
                 )}
@@ -1933,7 +1934,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             <div className="card" style={{ marginTop: 10 }} data-testid="live-wallet-pw-app-managed">
               <div className="section-label" style={{ marginTop: 0 }}>Wallet password</div>
               <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.5 }}>
-                This wallet is opened by your app password. It no longer has a password of its own.
+                This wallet is opened by your app password. It has no password of its own.
               </p>
               {/* §6's convenience half, made visible and reversible. A wallet
                   that was passwordless before it moved to the app password

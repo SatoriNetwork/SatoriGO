@@ -33,7 +33,8 @@ interface RevealSecretModalProps {
    *  what these words restore). Rendered exactly where the caller's own notes
    *  used to sit. */
   notes?: ReactNode;
-  /** Label + placeholder for the password field. */
+  /** The password that opens this wallet, by the name the person knows it by: the
+   *  field's label and the sentence above it. */
   passwordLabel?: string;
   /** The sentence shown while a passwordless reveal is running / has run. */
   noPasswordNote?: string;
@@ -171,7 +172,7 @@ export function RevealSecretModal({
       ) : (
         <form onSubmit={submit}>
           <p className="text-dim" style={{ fontSize: 12, marginBottom: 10, lineHeight: 1.5 }}>
-            Enter your wallet password to reveal your{' '}
+            Enter your {passwordLabel.toLowerCase()} to reveal your{' '}
             {kind === 'seed' ? 'recovery phrase' : 'private key'}.
           </p>
           <PasswordField

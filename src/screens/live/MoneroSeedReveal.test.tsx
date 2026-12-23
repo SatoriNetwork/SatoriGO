@@ -24,6 +24,16 @@ describe('MoneroSeedReveal — password-protected wallet', () => {
     expect(screen.getByTestId('live-xmr-seed-password')).toBeTruthy();
   });
 
+  it('asks for the password by the name the person knows it by', () => {
+    render(<MoneroSeedReveal noPassword={false} passwordLabel="App password" reveal={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText('Enter your app password to reveal your Monero recovery words.')).toBeTruthy();
+    expect(screen.getByLabelText('App password')).toBeTruthy();
+    cleanup();
+
+    render(<MoneroSeedReveal noPassword={false} reveal={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText('Enter your wallet password to reveal your Monero recovery words.')).toBeTruthy();
+  });
+
   it('shows an error and no words on a wrong password', async () => {
     const reveal = vi.fn(async () => null);
     render(<MoneroSeedReveal noPassword={false} reveal={reveal} onClose={vi.fn()} />);

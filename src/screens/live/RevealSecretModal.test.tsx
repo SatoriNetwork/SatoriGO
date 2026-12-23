@@ -43,6 +43,18 @@ describe('the box a secret is shown in', () => {
     expect(box.style.overflowWrap).toBe('anywhere');
   });
 
+  it('asks for the password by the name the person knows it by', () => {
+    render(<RevealSecretModal kind="seed" noPassword={false} passwordLabel="App password" reveal={async () => null} onClose={() => {}} />);
+    expect(screen.getByText('Enter your app password to reveal your recovery phrase.')).toBeTruthy();
+    expect(screen.getByLabelText('App password')).toBeTruthy();
+    cleanup();
+
+    // A wallet with a password of its own, as it always read.
+    render(<RevealSecretModal kind="key" noPassword={false} reveal={async () => null} onClose={() => {}} />);
+    expect(screen.getByText('Enter your wallet password to reveal your private key.')).toBeTruthy();
+    expect(screen.getByLabelText('Wallet password')).toBeTruthy();
+  });
+
   it('still breaks a private key anywhere, so it stays inside the box', async () => {
     const box = await shownBox('key', KEY);
     expect(box.style.wordBreak).toBe('break-all');

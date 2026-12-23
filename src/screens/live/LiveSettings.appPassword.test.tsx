@@ -98,7 +98,7 @@ describe('Settings > Security: the app password', () => {
       'can only be restored from their recovery phrases',
     );
     expect(screen.getByTestId('live-app-password-no-removal')).toHaveTextContent(
-      'Removing the app password is not supported in this release',
+      'You can change it later, but you cannot take it off again.',
     );
     // Setting one asks for no CURRENT password: there is none yet.
     expect(screen.queryByTestId('live-app-pw-current')).toBeNull();
@@ -199,6 +199,14 @@ describe('Settings > Security: the app password', () => {
     expect(screen.getByTestId('live-wallet-pw-app-managed')).toHaveTextContent(
       'opened by your app password',
     );
+    // True of a wallet that had a password once and of one that never did (Magic's).
+    expect(screen.getByTestId('live-wallet-pw-app-managed')).toHaveTextContent('It has no password of its own.');
+    expect(screen.getByTestId('live-wallet-pw-app-managed')).not.toHaveTextContent('no longer');
+    // The box that shows the phrase asks for the password this wallet really has.
+    fireEvent.click(screen.getByTestId('live-reveal-seed'));
+    expect(screen.getByText('Enter your app password to reveal your recovery phrase.')).toBeTruthy();
+    expect(screen.getByLabelText('App password')).toBeTruthy();
+    expect(screen.queryByText(/wallet password to reveal/i)).toBeNull();
     // The per-wallet change form is gone: there is no wallet password to change.
     expect(screen.queryByTestId('live-change-pw-submit')).toBeNull();
     expect(screen.queryByTestId('live-change-pw-old')).toBeNull();
