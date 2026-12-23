@@ -66,7 +66,8 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
             } catch (e: IllegalArgumentException) {
                 null
             }
-            if (plain == null) unreadable.add(name) else values[name] = plain
+            // Only a key that will not open is said: without its name a wallet is still moved.
+            if (plain != null) values[name] = plain else if (name in SECRET_KEYS) unreadable.add(name)
         }
         // A key that opens none of the secrets is not Magic's key (or not one that fits its data).
         return if (SECRET_KEYS.none { it in values }) MagicAnswer("lost") else MagicAnswer("found", values, unreadable)

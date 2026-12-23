@@ -82,15 +82,30 @@ class MagicSecretsTest {
     @Test
     fun aValueThatCannotBeOpenedIsNamedAndTheRestStillRead() {
         fixture.write(secrets)
-        // One value cut short: not a whole number of AES blocks.
-        val file = File(prefs, MagicSecrets.VALUES_FILE)
-        val broken = fixture.encrypt(fixture.aes, "x".repeat(40)).trim().dropLast(8)
-        val entry = MagicSecrets.ENTRY_PREFIX + "wifs"
-        file.writeText(file.readText().replace(Regex("(name=\"$entry\">)[^<]*"), "$1$broken"))
+        cutShort("wifs")
         val found = read()
         assertEquals("found", found.status)
         assertEquals(listOf("wifs"), found.unreadable)
         assertEquals(secrets - "wifs", found.values)
+    }
+
+    /** A name is not a key: nothing is said to be unread, and the wallets are moved without it. */
+    @Test
+    fun aNameThatCannotBeOpenedIsNotAKeyThatCouldNotBeRead() {
+        fixture.write(secrets)
+        cutShort("walletNames")
+        val found = read()
+        assertEquals("found", found.status)
+        assertEquals(emptyList<String>(), found.unreadable)
+        assertEquals(secrets - "walletNames", found.values)
+    }
+
+    /** Cuts the value under [name] short: not a whole number of AES blocks. */
+    private fun cutShort(name: String) {
+        val file = File(prefs, MagicSecrets.VALUES_FILE)
+        val broken = fixture.encrypt(fixture.aes, "x".repeat(40)).trim().dropLast(8)
+        val entry = MagicSecrets.ENTRY_PREFIX + name
+        file.writeText(file.readText().replace(Regex("(name=\"$entry\">)[^<]*"), "$1$broken"))
     }
 
     @Test
