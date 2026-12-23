@@ -25,8 +25,10 @@
     try {
       await window.satori.connectWallets();
       await window.satori.connect('io.satorinet.go');
-    } catch {
-      localStorage.setItem(ASKED, '1');
+    } catch (err) {
+      // A person's no (EIP-1193 4001) alone is remembered. A wallet that cannot
+      // connect, a lost port or a failure of the site's is asked again.
+      if (err?.code === 4001) localStorage.setItem(ASKED, '1');
     }
   };
 

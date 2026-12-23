@@ -99,6 +99,9 @@ export function decodeSignMessage(raw: string): { bytes: Uint8Array; text: strin
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
+/** The Satori tab's Connect, with a wallet open that Satori cannot use. */
+const OPEN_ONE_WITH_BASE = 'Satori connects the account that is open in your wallet. Open one with Base, then connect again.';
+
 /** The message of a personal_sign request. Normally [message, address]; some
  *  older sites send [address, message]. Swapped ONLY when the first looks like
  *  an address and the second does not, the worker's rule exactly: a 20-byte
@@ -289,6 +292,10 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
   const reject = () => {
     if (review?.owned) review.service.lockApp();
     void settle({ error: 'user-rejected' });
+  };
+
+  const closeWithNoWallet = () => {
+    void settle({ error: { code: 4100, message: OPEN_ONE_WITH_BASE } });
   };
 
   const approveSwitch = () => {
@@ -589,7 +596,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
             {!wallet && (
               <div className="banner warning" style={{ marginBottom: 10, flexShrink: 0 }} data-testid="dapp-no-evm-wallet">
                 {satoriTab
-                  ? 'Satori connects the account that is open in your wallet. Open one with Base, then connect again.'
+                  ? OPEN_ONE_WITH_BASE
                   : 'This site needs an EVM account. Open Satori GO, add Base (or another EVM network) to a wallet, then retry from the site.'}
               </div>
             )}
@@ -599,7 +606,10 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
               </p>
             )}
             <div style={{ display: 'flex', gap: 10, marginTop: 4, flexShrink: 0 }}>
-              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={reject}>Reject</Button>
+              {/* With no wallet to connect there is nothing to turn down, and the tab's first ask would take a Reject for the person's no. */}
+              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={satoriTab && !wallet ? closeWithNoWallet : reject}>
+                {satoriTab && !wallet ? 'Close' : 'Reject'}
+              </Button>
               <Button block icon={<ShieldCheck size={16} />} data-testid="dapp-approve" disabled={!wallet} onClick={approveConnect}>
                 Connect
               </Button>

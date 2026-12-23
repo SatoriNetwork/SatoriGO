@@ -6,6 +6,9 @@
  * their answer back to the page.
  */
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../services/storage';
@@ -232,6 +235,89 @@ describe('connecting in the Satori tab', () => {
     expect(screen.getByTestId('dapp-satori-keys').textContent).toBe(
       'Satori makes its own keys from this account, so they come back when you restore your wallet.',
     );
+  });
+});
+
+describe('the first Setup’s own ask, through the wallet’s screen', () => {
+  // By path: under jsdom, URL is the page's own, which node's fs does not take.
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const setup = readFileSync(path.join(here, '../../../public/satori-page-setup.js'), 'utf8');
+  type SiteWindow = Window & { satori?: unknown };
+
+  /** The page's script, on a site at Setup with nobody yet. The site's connect, as far as the wallet
+   *  sees it: it asks for the account and throws what it is told (src/keys/connect.js there). */
+  function openSetup() {
+    let asks = 0;
+    (window as SiteWindow).satori = {
+      wallets: async () => ({ wallets: [{ address: null }] }),
+      connectWallets: async () => undefined,
+      connect: async () => {
+        const id = `setup${++asks}`;
+        // Waits as long as the person does: with no time limit, a test that fails leaves nothing behind.
+        const answer = new Promise<{ error?: { code: number; message: string } }>((resolve) => {
+          const send = page.seam.send;
+          page.seam.send = (text) => {
+            send(text);
+            const message = JSON.parse(text);
+            if (message.id === id) resolve(message);
+          };
+        });
+        await page.says(id, 'eth_requestAccounts');
+        const { error } = await answer;
+        if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      },
+    };
+    delete document.body.dataset.screen;
+    new Function(setup)();
+    document.body.dataset.screen = 'setup';
+  }
+  const remembered = () => localStorage.getItem('satorigo-app-asked');
+  /** The answer is in, and the script has had its turn with it. */
+  const answered = async () => {
+    await waitFor(() => expect(page.heard).toHaveLength(1));
+    await act(async () => new Promise((r) => setTimeout(r, 5)));
+  };
+
+  beforeEach(() =>
+    getStorage().set('liveWallets', {
+      version: 1,
+      activeId: 'w1',
+      wallets: [
+        { id: 'w1', name: 'Mine', address: ADDR, family: 'evm', vault: { version: 1 } },
+        { id: 'btc', name: 'Coins', address: 'bc1qexample', family: 'utxo', network: 'bitcoin-mainnet', vault: { version: 1 } },
+      ],
+    }),
+  );
+  afterEach(() => {
+    delete (window as SiteWindow).satori;
+    delete document.body.dataset.screen;
+    localStorage.clear();
+  });
+
+  it('with a wallet open that cannot connect, closing what it says is no answer: the next opening asks again', async () => {
+    render(<SatoriPageHost page={page.seam} session={session(true, 'btc')} />);
+    openSetup();
+    await waitFor(() => expect(screen.getByTestId('dapp-no-evm-wallet')).toBeTruthy());
+    // The way out is no Reject: there is nothing to turn down.
+    expect(screen.getByTestId('dapp-reject').textContent).toBe('Close');
+    await tap('dapp-reject');
+    await answered();
+    expect(page.heard).toEqual([
+      { id: 'setup1', error: { code: 4100, message: 'Satori connects the account that is open in your wallet. Open one with Base, then connect again.' } },
+    ]);
+    expect(remembered()).toBeNull();
+
+    openSetup();
+    await waitFor(() => expect(approval()).toBeTruthy());
+  });
+
+  it('a person’s own no, where they could have said yes, is remembered', async () => {
+    render(<SatoriPageHost page={page.seam} session={session(true)} />);
+    openSetup();
+    await waitFor(() => expect(screen.getByTestId('dapp-wallet-name').textContent).toBe('Mine'));
+    await tap('dapp-reject');
+    await answered();
+    expect(remembered()).toBe('1');
   });
 });
 

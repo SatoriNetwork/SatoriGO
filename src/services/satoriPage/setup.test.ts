@@ -72,6 +72,21 @@ describe('the first Setup, with nobody yet', () => {
     expect(asked).toHaveLength(2);
   });
 
+  it.each([
+    ['a wallet that cannot connect, or is locked', 4100],
+    ['the port gone', 4900],
+    ['another ask already open', -32002],
+    ['the site’s own failure, with no code', undefined],
+  ])('what is not the person’s no is asked at the next opening: %s', async (_why, code) => {
+    answer = async () => Promise.reject(Object.assign(new Error('failed'), { code }));
+    load();
+    await screen('setup');
+    document.body.replaceWith(document.createElement('body'));
+    load();
+    await screen('setup');
+    expect(asked).toHaveLength(4);
+  });
+
   it('one never answered (the app closed) is asked at the next opening', async () => {
     answer = () => new Promise(() => undefined);
     load();
