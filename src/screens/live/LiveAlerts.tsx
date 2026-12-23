@@ -1,7 +1,8 @@
-// SETTINGS > NOTIFICATIONS (the Android app): one switch. On, the phone looks for money received
-// while the app is closed and shows a notice of it. The looking is the shell's job and the check's
-// (platforms/android/.../alerts, src/services/alerts); this screen switches it on and off, says how
-// often a closed app can look, and when it last did.
+// SETTINGS > NOTIFICATIONS (the Android app): one switch. On, the phone looks while the app is
+// closed for money received and for news of a shared wallet or a payment channel, and shows a notice
+// of each. The looking is the shell's job and the check's (platforms/android/.../alerts,
+// src/services/alerts); this screen switches it on and off, says how often a closed app can look,
+// and when it last did.
 //
 // Android's permission for notifications is asked for when the switch is turned on, and at no other
 // moment. The switch reads on only while a notice could be shown: refused at the prompt, or turned
@@ -15,9 +16,10 @@ import { writeWatch } from '../../services/alerts/app';
 import { when } from './LivePhoneData';
 import type { AlertsStatus, NativeAlerts } from '../../platform/types';
 
-const SWITCH = 'Notify me when money arrives';
-/** The taps in the page openSettings opens. "Money received" is the notices' own category there. */
-const TAPS = 'In settings, tap Notifications, then turn them on, and Money received with them.';
+const SWITCH = 'Notify me about money and shared wallets';
+const WHAT_IS_TOLD = 'Money received, and shared wallet payments to sign or signed. Also while Satori is closed.';
+/** The taps in the page openSettings opens. The quoted name is the notices' own category there (strings.xml). */
+const TAPS = 'In settings, tap Notifications, then turn them on, and "Money and shared wallets" with them.';
 const UNREADABLE = 'Could not read the alerts on this phone.';
 /** In place of when it last looked: with no account to look at, whatever the reason, the shell runs nothing. */
 const NOTHING_WATCHED = 'Nothing is watched.';
@@ -122,7 +124,7 @@ export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
       <div className="list-row" style={{ padding: 'var(--row-pad) 0', border: 0 }}>
         <span className="row-main">
           <span className="row-title" style={{ whiteSpace: 'normal' }}>{SWITCH}</span>
-          <span className="row-desc">Shown on this phone, also while Satori is closed.</span>
+          <span className="row-desc">{WHAT_IS_TOLD}</span>
         </span>
         <Toggle checked={on} onChange={onSwitch} label={SWITCH} disabled={busy} />
       </div>

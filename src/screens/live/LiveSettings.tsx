@@ -1167,7 +1167,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         testId: 'live-settings-row-notifications',
         icon: <Bell size={17} />,
         title: 'Notifications',
-        desc: 'Alerts when funds arrive',
+        desc: nativeAlerts ? 'Alerts for money and shared wallets' : 'Alerts when funds arrive',
         onClick: () => setSection('notifications'),
       },
       phone: nativePhoneData && {

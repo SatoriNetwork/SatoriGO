@@ -21,7 +21,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage
 import { NavProvider } from './LiveNav';
 
 const NAV = { tab: 'assets' as const, section: 'settings' as const, openTab: () => {}, openSettings: () => {} };
-const SWITCH = 'Notify me when money arrives';
+const SWITCH = 'Notify me about money and shared wallets';
 let LiveSettings: (typeof import('./LiveSettings'))['LiveSettings'];
 let store: typeof import('../../store/liveStore').useLiveStore;
 
@@ -70,6 +70,7 @@ afterEach(() => {
 describe('Settings > Notifications', () => {
   it('is the browser\'s own outside the Android app', () => {
     show('basic');
+    expect(row()!.textContent).toContain('Alerts when funds arrive');
     fireEvent.click(row()!);
     expect(screen.getByTestId('live-set-notify-deposits')).toBeTruthy();
     expect(screen.queryByTestId('live-alerts')).toBeNull();
@@ -78,6 +79,7 @@ describe('Settings > Notifications', () => {
   it('holds the alerts\' switch in the Android app, in Basic mode too, and not the browser\'s', async () => {
     native.alerts = phone;
     show('basic');
+    expect(row()!.textContent).toContain('Alerts for money and shared wallets');
     fireEvent.click(row()!);
     expect(await screen.findByRole('switch', { name: SWITCH })).toBeTruthy();
     expect(screen.queryByTestId('live-set-notify-deposits')).toBeNull();

@@ -72,6 +72,13 @@ describe('A notice of money received', () => {
     expect(notices).toContain('builder(context.getString(R.string.alerts_hidden)).build()');
   });
 
+  it('is under a category named for what is told, which the screen names to a person who has to turn it on', () => {
+    const name = read('res/values/strings.xml').match(/<string name="alerts_channel">([^<]+)<\/string>/)![1];
+    expect(name).toBe('Money and shared wallets');
+    const screen = readFileSync(new URL('../screens/live/LiveAlerts.tsx', import.meta.url), 'utf8');
+    expect(screen).toContain(`"${name}" with them.`);
+  });
+
   it('taps through to its own wallet', () => {
     expect(notices).toContain('Uri.fromParts(TAP_SCHEME, alert.walletId, null)');
   });

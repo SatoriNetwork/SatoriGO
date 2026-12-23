@@ -16,9 +16,10 @@ vi.mock('../../services/alerts/app', () => ({
   writeWatch: async () => void calls.push('writeWatch'),
 }));
 
-const SWITCH = 'Notify me when money arrives';
+const SWITCH = 'Notify me about money and shared wallets';
+const WHAT_IS_TOLD = 'Money received, and shared wallet payments to sign or signed. Also while Satori is closed.';
 const NOT_ALLOWED =
-  'Satori is not allowed to show notifications on this phone, so this is off. In settings, tap Notifications, then turn them on, and Money received with them.';
+  'Satori is not allowed to show notifications on this phone, so this is off. In settings, tap Notifications, then turn them on, and "Money and shared wallets" with them.';
 const NO_ANSWER = ', but no server answered. It looks again by itself.';
 const HOW_OFTEN =
   'Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when Satori has not been opened for days.';
@@ -176,6 +177,12 @@ describe('The alerts switch', () => {
     await waitFor(() => expect(reads()).toBe('false'));
     expect(calls).toEqual(['set(false)']);
     expect(looked()).toBeNull();
+  });
+
+  it('says under it what it tells of', async () => {
+    await show();
+    const row = screen.getByText(SWITCH).closest<HTMLElement>('.list-row')!;
+    expect(row.querySelector('.row-desc')!.textContent).toBe(WHAT_IS_TOLD);
   });
 
   it('stands in line with the words under it: its row has no room at its sides and no frame', async () => {

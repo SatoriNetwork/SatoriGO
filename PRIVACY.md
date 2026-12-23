@@ -342,8 +342,8 @@ The Android app can tell you that money arrived, that a payment of a shared
 wallet on an EVM network is waiting for your signature, that another member
 signed a payment of a shared wallet on Evrmore, or that a payment channel that
 pays you was updated, also while Satori is closed. For that the phone looks by
-itself. This is off until you turn on "Notify me when money arrives" in Settings
-> Notifications and allow Android's notifications.
+itself. This is off until you turn on "Notify me about money and shared wallets"
+in Settings > Notifications and allow Android's notifications.
 
 **When it looks.** About every 15 minutes, the shortest Android allows, whenever
 the phone has a network (mobile data too), with the app open, closed or locked,
