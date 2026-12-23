@@ -577,6 +577,24 @@ describe('opening a channel', () => {
     expect(world.chain.sent).toEqual([store.sent[0].rawHex]);
   });
 
+  it('says under the amount what is wrong with it, in the words Send says it', async () => {
+    renderList();
+    await settled();
+    tap('live-channels-open');
+    type('live-channel-key', THEIR_KEY);
+    const wrong = () => screen.getByTestId('live-channel-amount').closest('.field')!.querySelector('.error')?.textContent ?? '';
+    for (const [typed, words] of [
+      ['1,5', 'Enter a valid amount, digits and one decimal point only.'],
+      ['0.123456789', 'Too many decimal places: this coin has at most 8.'],
+      ['0', 'Enter a valid amount greater than 0.'],
+      ['1.5', ''],
+    ]) {
+      type('live-channel-amount', typed);
+      expect([typed, wrong()]).toEqual([typed, words]);
+      expect((screen.getByTestId('live-channel-review-open') as HTMLButtonElement).disabled).toBe(words !== '');
+    }
+  });
+
   it('says the store own words for a key that is not one, a lock too long and more than there is', async () => {
     renderList();
     await settled();

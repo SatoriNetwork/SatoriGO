@@ -212,6 +212,21 @@ describe('the form', () => {
     expect(holds()).toBe('In the shared wallet: 7 GOLD');
   });
 
+  it('says under the amount what is wrong with it, in the words Send says it', async () => {
+    await openForm();
+    const wrong = () => t('live-channel-amount').closest('.field')!.querySelector('.error')?.textContent ?? '';
+    for (const [typed, words] of [
+      ['1,5', 'Enter a valid amount, digits and one decimal point only.'],
+      ['0.123456789', 'Too many decimal places: this coin has at most 8.'],
+      ['0', 'Enter a valid amount greater than 0.'],
+      ['1.5', ''],
+    ]) {
+      fill(payee, typed);
+      expect([typed, wrong()]).toEqual([typed, words]);
+      expect((t('live-grouppay-review-open') as HTMLButtonElement).disabled).toBe(words !== '');
+    }
+  });
+
   it('keeps what was typed when the review is left', async () => {
     await openForm();
     fill(payee, '1.5', 'Rent');

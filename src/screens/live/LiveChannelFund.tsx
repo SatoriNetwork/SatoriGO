@@ -7,7 +7,7 @@ import { TextField } from '../../components/TextField';
 import { fund, LOCK_DAYS, quoteFund, quoteOpen, type ChannelView, type FundDraft } from '../../store/channels';
 import { useLiveStore } from '../../store/liveStore';
 import { AmountFields, Header, Outcome, Review } from './channelParts';
-import { amountOf, amountWords, coinWords, lockWords, readAmount, shortKey } from './channelWords';
+import { amountOf, amountWords, coinWords, lockWords, payAmount, shortKey } from './channelWords';
 import { LiveNav } from './LiveNav';
 import { useSuccessHaptic } from './useSuccessHaptic';
 
@@ -40,7 +40,7 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
   useSuccessHaptic(sent !== null);
 
   const title = into ? 'Add money' : 'Open a channel';
-  const amount = amountText.trim() === '' ? null : readAmount(amountText);
+  const amount = payAmount(amountText).sats ?? null;
   const ready = amount !== null && (into !== null || (receiverKey.trim() !== '' && daysText !== ''));
 
   const handleReview = async (e: React.FormEvent) => {

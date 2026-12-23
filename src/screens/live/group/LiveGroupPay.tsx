@@ -8,7 +8,7 @@ import { TextField } from '../../../components/TextField';
 import { formatAmount } from '../../../services/chain/amounts';
 import { useGroupPayments, type GroupDraft } from '../../../store/groupPayments';
 import { AmountFields, Header, Review, Warning, type ReviewRow } from '../channelParts';
-import { readAmount } from '../channelWords';
+import { payAmount } from '../channelWords';
 import { LiveNav } from '../LiveNav';
 import { LiveGroupSigned } from './LiveGroupSigned';
 import { amountWords, reviewRows, SIGN_FINAL, SIGNING, tickWords } from './paymentWords';
@@ -39,7 +39,7 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
     .sort((a, b) => a.localeCompare(b));
   const held = (asset ? holds?.assets[asset] : holds?.coin) ?? 0n;
   const noFee = holds?.coin === 0n && assets.length > 0;
-  const amount = all ? 'all' : readAmount(amountText);
+  const amount = all ? 'all' : payAmount(amountText).sats ?? null;
   const ready = to.trim() !== '' && amount !== null && !noFee;
 
   /** A field was changed: what stopped the last try may no longer. */

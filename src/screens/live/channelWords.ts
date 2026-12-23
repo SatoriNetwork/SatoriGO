@@ -2,7 +2,7 @@
 // read. Every figure worded here is one the store gave (store/channels.ts): nothing is added up or
 // taken away on the way.
 
-import { formatAmount, parseAmount } from '../../services/chain/amounts';
+import { formatAmount, readAmount, type ReadAmount } from '../../services/chain/amounts';
 import type { Amounts } from '../../services/chain/channel';
 import { displaySymbol } from '../../services/displaySymbol';
 import type { ChannelView } from '../../store/channels';
@@ -20,14 +20,10 @@ export function amountWords(amounts: Amounts, ticker: string, none = 'Nothing'):
   return parts.length > 0 ? parts.join(' and ') : none;
 }
 
-/** The amount typed, in the chain's smallest unit; null when it is not one. */
-export function readAmount(text: string): bigint | null {
-  try {
-    const sats = parseAmount(text, 8);
-    return sats > 0n ? sats : null;
-  } catch {
-    return null;
-  }
+/** The amount typed to pay, in the chain's smallest unit; or why it is none. */
+export function payAmount(text: string): ReadAmount {
+  const read = readAmount(text, 8);
+  return read.sats === 0n ? { problem: 'Enter a valid amount greater than 0.' } : read;
 }
 
 /** So much of the coin, or of an asset when one is named. */

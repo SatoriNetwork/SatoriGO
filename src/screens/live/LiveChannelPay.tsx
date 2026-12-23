@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { pay, publishAgain, quotePay, type ChannelView, type PayDraft } from '../../store/channels';
 import { AmountFields, Header, Outcome, Review } from './channelParts';
-import { amountOf, amountWords, coinWords, isNothing, readAmount } from './channelWords';
+import { amountOf, amountWords, coinWords, isNothing, payAmount } from './channelWords';
 import { LiveNav } from './LiveNav';
 import { useSuccessHaptic } from './useSuccessHaptic';
 
@@ -33,7 +33,7 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
   const [resending, setResending] = useState(false);
   useSuccessHaptic(signed?.published ?? false);
 
-  const amount = amountText.trim() === '' ? null : readAmount(amountText);
+  const amount = payAmount(amountText).sats ?? null;
 
   const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();

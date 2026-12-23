@@ -11,7 +11,7 @@ import { PasswordField, TextField } from '../../components/TextField';
 import { displaySymbol } from '../../services/displaySymbol';
 import type { ChannelView } from '../../store/channels';
 import { useLiveStore } from '../../store/liveStore';
-import { amountWords, backDay, backWords, coinWords, isNothing, readAmount, shortKey } from './channelWords';
+import { amountWords, backDay, backWords, coinWords, isNothing, payAmount, shortKey } from './channelWords';
 import { leftOutWords } from './leftOut';
 
 export function Header({ title, onBack, pill, held }: { title: string; onBack(): void; pill?: boolean; held?: boolean }) {
@@ -125,7 +125,7 @@ export function AmountFields({ ticker, choices, asset, onAsset, text, onText, la
         value={text}
         onChange={(e) => onText(e.target.value)}
         testId="live-channel-amount"
-        error={text.trim() !== '' && readAmount(text) === null ? 'Enter an amount.' : undefined}
+        error={text.trim() === '' ? undefined : payAmount(text).problem}
         suffixEl={<span className="text-dim" style={{ fontSize: 12, flexShrink: 0 }}>{named(asset)}</span>}
         hint={hint}
       />

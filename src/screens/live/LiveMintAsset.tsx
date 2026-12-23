@@ -6,7 +6,7 @@ import { CheckCircle, ChevronRight, Plus } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
 import { liveService } from '../../store/liveStore';
-import { formatAmount, parseAmount } from '../../services/chain/amounts';
+import { formatAmount, readAmount, type ReadAmount } from '../../services/chain/amounts';
 import { amountProblem, assetNameProblem, EVRMORE_ISSUE } from '../../services/chain/assetIssue';
 import type { IssueRequest } from '../../services/chain/assetIssuePlan';
 import { LiveNav } from './LiveNav';
@@ -27,7 +27,7 @@ const NAME_CHECK_MS = 400;
 const NEW_ASSET_BURN = evr(EVRMORE_ISSUE.burn.root.sats);
 
 /** The amount typed, in the chain's units; or what is wrong with it. */
-function readAmount(text: string, units: number): { sats: bigint } | { problem: string } {
+function mintAmount(text: string, units: number): ReadAmount {
   // More digits after the point than the places chosen: the way out is the row under the field.
   const places = /^\d*\.(\d+)$/.exec(text.trim())?.[1].length ?? 0;
   if (places > units) {
@@ -38,13 +38,11 @@ function readAmount(text: string, units: number): { sats: bigint } | { problem: 
         : `Too many digits after the point: add decimal places below, or enter at most ${units}.`,
     };
   }
-  try {
-    const sats = parseAmount(text, units) * 10n ** BigInt(8 - units);
-    const problem = amountProblem(sats, units);
-    return problem ? { problem } : { sats };
-  } catch (err) {
-    return { problem: err instanceof Error ? err.message : 'Enter an amount.' };
-  }
+  const read = readAmount(text, units);
+  if (read.problem !== undefined) return read;
+  const sats = read.sats * 10n ** BigInt(8 - units);
+  const problem = amountProblem(sats, units);
+  return problem ? { problem } : { sats };
 }
 
 export function LiveMintAsset({ onBack }: ChainToolProps) {
@@ -66,7 +64,7 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
   const [outcome, setOutcome] = useState<IssueOutcome | null>(null);
 
   const nameProblem = name === '' ? null : assetNameProblem(name, EVRMORE_ISSUE);
-  const amount = amountText.trim() === '' ? null : readAmount(amountText, units);
+  const amount = amountText.trim() === '' ? null : mintAmount(amountText, units);
   const ipfsTyped = ipfsText.trim();
 
   // Is the name free: asked once typing rests, and only of a name the chain allows.
@@ -101,7 +99,7 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
   };
 
   // 'free' is only ever the answer for the name now in the field, and only a name the chain allows is asked for.
-  const ready = nameState === 'free' && amount !== null && 'sats' in amount && ipfsProblem(ipfsText) === null;
+  const ready = nameState === 'free' && amount !== null && amount.sats !== undefined && ipfsProblem(ipfsText) === null;
 
   const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -268,7 +266,7 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
                   setFormError('');
                 }}
                 testId="live-mint-amount"
-                error={amount && 'problem' in amount ? amount.problem : undefined}
+                error={amount?.problem}
               />
               <DecimalPlaces units={units} onChange={setUnits} />
               <ChangeableRow checked={reissuable} onChange={setReissuable} />

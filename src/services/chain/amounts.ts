@@ -63,6 +63,17 @@ export function parseAmount(input: string, decimals: number): bigint {
   return BigInt(whole + fraction.padEnd(decimals, '0'));
 }
 
+/** What is typed in an amount's field: its base units, or what is wrong with it, in parseAmount's words. */
+export type ReadAmount = { sats: bigint; problem?: undefined } | { sats?: undefined; problem: string };
+
+export function readAmount(input: string, decimals: number): ReadAmount {
+  try {
+    return { sats: parseAmount(input, decimals) };
+  } catch (err) {
+    return { problem: (err as Error).message };
+  }
+}
+
 /**
  * Exact base units -> text. Never lossy: the digits come from BigInt, not from
  * a division.
