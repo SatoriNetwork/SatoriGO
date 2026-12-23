@@ -77,6 +77,8 @@ export interface FakeSafe {
   approved: string[];
   balance: bigint;
   tokenBalance: bigint;
+  /** What the Safe holds of one token, by its lower-case address, where a test sets it apart. */
+  heldOf: Record<string, bigint>;
   /** A token beside USDC that the Safe holds as much of, and whose decimals() does not answer. */
   bareToken: string | null;
   /** What any other address holds of the coin: what an account pays fees from. */
@@ -171,7 +173,10 @@ export function fakeSafe(): FakeSafe {
     }
     if (is('balanceOf(address)') && fake.balanceFails) throw new Refusal('execution reverted');
     const bare = to.toLowerCase() === fake.bareToken?.toLowerCase();
-    if (is('balanceOf(address)')) return `0x${word(bare || to.toLowerCase() === USDC.toLowerCase() ? fake.tokenBalance : 0n)}`;
+    if (is('balanceOf(address)')) {
+      const usual = bare || to.toLowerCase() === USDC.toLowerCase() ? fake.tokenBalance : 0n;
+      return `0x${word(fake.heldOf[to.toLowerCase()] ?? usual)}`;
+    }
     if (is('decimals()') && bare) throw new Refusal('execution reverted');
     if (is('decimals()')) return `0x${word(6)}`;
     if (is('execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)')) {
@@ -324,6 +329,7 @@ export function fakeSafe(): FakeSafe {
     madeAs: {},
     balance: 10n ** 18n,
     tokenBalance: 5_000_000n,
+    heldOf: {},
     bareToken: null,
     accountBalance: 10n ** 17n,
     exec: true,

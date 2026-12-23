@@ -53,10 +53,17 @@ interface Props {
   onBack(): void;
 }
 
+/** What was typed to pay out, kept while its review is up. The asset is its token, null for the coin. */
+interface Typed {
+  token: SafeToken | null;
+  to: string;
+  amount: string;
+}
+
 type View =
   | { name: 'main' }
   | { name: 'payment'; hash: string }
-  | { name: 'pay' }
+  | { name: 'pay'; typed?: Typed }
   | { name: 'take' }
   | { name: 'sign'; draft: SafeDraft; rejecting: boolean; back: View }
   | { name: 'send'; quote: SafeSendQuote; back: View };
@@ -280,7 +287,7 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
     return <SendStep view={view} go={go} setNotice={setNotice} setView={setView} />;
   }
   if (view.name === 'pay') {
-    return <PayForm banner={banner} go={go} />;
+    return <PayForm banner={banner} typed={view.typed} go={go} />;
   }
   if (view.name === 'take') {
     return <Take go={go} setNotice={setNotice} />;
@@ -837,24 +844,28 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
 // Paying out, and taking one in
 // ---------------------------------------------------------------------------
 
-function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
+function PayForm({ banner, typed, go }: { banner: ReactNode; typed?: Typed; go(view: View): void }) {
   const words = useWords();
   const { chain, amountOf } = words;
   const { safe, holdings, payments, waitingRead } = useSafePayments();
   const { payment, draft } = useSafePayments.getState();
   const wallets = useLiveStore((s) => s.wallets);
   const addressBook = useLiveStore((s) => s.addressBook);
-  const [asset, setAsset] = useState(0);
-  const [to, setTo] = useState('');
-  const [amount, setAmount] = useState('');
+  // By its token, not its place in the row, which a read can change.
+  const [token, setToken] = useState(typed?.token ?? null);
+  const [to, setTo] = useState(typed?.to ?? '');
+  const [amount, setAmount] = useState(typed?.amount ?? '');
   const [toError, setToError] = useState('');
   const [amountError, setAmountError] = useState('');
   if (!safe || !chain) return null;
 
-  const coin: SafeHolding = { token: null, amount: 0n };
+  const isPicked = (h: SafeHolding) => h.token?.address.toLowerCase() === token?.address.toLowerCase();
   // A token whose decimals are not known cannot have an amount typed for it.
-  const assets = (holdings.length ? holdings : [coin]).filter((h) => !h.token || (h.token.decimals !== null && h.token.decimals <= 36));
-  const picked = assets[asset] ?? coin;
+  const held = holdings.filter((h) => !h.token || (h.token.decimals !== null && h.token.decimals <= 36));
+  const found = held.find(isPicked);
+  // The one picked is offered though none of it is held or read: what was typed is for no other.
+  const picked: SafeHolding = found ?? { token, amount: 0n };
+  const assets = found ? held : token ? [...held, picked] : [picked, ...held];
   const decimals = picked.token ? picked.token.decimals! : chain.nativeDecimals;
   const label = picked.token ? (picked.token.symbol ? displaySymbol(picked.token.symbol) : `token ${shortAccountAddress(picked.token.address)}`) : chain.nativeTicker;
   const trimmed = to.trim();
@@ -879,7 +890,8 @@ function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
     const tx = payment(picked.token?.address ?? null, trimmed, base);
     if (!tx) return setToError(ADDRESS_TYPO);
     const made = draft(tx);
-    if (made) go({ name: 'sign', draft: made, rejecting: false, back: { name: 'pay' } });
+    const back: View = { name: 'pay', typed: { token: picked.token, to, amount } };
+    if (made) go({ name: 'sign', draft: made, rejecting: false, back });
   };
 
   return (
@@ -890,11 +902,11 @@ function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
           <button
             key={h.token?.address ?? 'coin'}
             type="button"
-            className={asset === i ? 'chip' : 'chip neutral'}
-            aria-pressed={asset === i}
+            className={isPicked(h) ? 'chip' : 'chip neutral'}
+            aria-pressed={isPicked(h)}
             data-testid={`live-safe-asset-${i}`}
             onClick={() => {
-              setAsset(i);
+              setToken(h.token);
               setAmount('');
             }}
             style={{ cursor: 'pointer' }}

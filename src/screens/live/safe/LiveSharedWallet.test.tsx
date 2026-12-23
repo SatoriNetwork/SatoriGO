@@ -619,6 +619,62 @@ describe('paying out of it', () => {
     expect(fake.posted).toHaveLength(1);
     expect(byId('live-safe-payment')).toHaveTextContent('Send 5 USDC');
   });
+
+  const chips = () => screen.getAllByTestId(/^live-safe-asset-/);
+  const row = () => chips().map((chip) => chip.textContent);
+  const value = (id: string) => (byId(id) as HTMLInputElement).value;
+  /** The asset picked, the address and the amount, as the form shows them. */
+  const typed = () => [
+    chips().find((chip) => chip.getAttribute('aria-pressed') === 'true')?.textContent,
+    value('live-safe-to'),
+    value('live-safe-amount'),
+  ];
+
+  /** The form filled in with the asset at `at` in the row, and reviewed. */
+  async function reviewed(at: number, amount: string) {
+    await form();
+    tap(`live-safe-asset-${at}`);
+    type('live-safe-to', PAYEE);
+    type('live-safe-amount', amount);
+    tap('live-safe-review-button');
+  }
+
+  /** Signed after the owners changed what must sign: the review is sent back. */
+  async function sentBack() {
+    fake.threshold = 3;
+    confirm();
+    await waitFor(() => expect(byId('live-safe-notice')).toHaveTextContent('Something changed since this was drawn.'));
+    expect(signer.signedTyped).toBe(0);
+  }
+
+  it('keeps what was typed through Back from the review, and starts empty from the wallet page', async () => {
+    await reviewed(1, '2.5');
+    tap('live-safe-back');
+    expect(typed()).toEqual(['USDC', PAYEE, '2.5']);
+    tap('live-safe-back');
+    tap('live-safe-new');
+    expect(typed()).toEqual(['ETH', '', '']);
+  });
+
+  it('keeps what was typed when the review is sent back, the asset by its token though its place has changed', async () => {
+    fake.heldOf['0xd0a5bff2789230b0fb1bd989fc7ce7084c947e17'] = 3n * ETH;
+    await reviewed(2, '1.5');
+    fake.heldOf[USDC.toLowerCase()] = 0n;
+    await sentBack();
+    expect(row()).toEqual(['ETH', 'SATORI']);
+    expect(typed()).toEqual(['SATORI', PAYEE, '1.5']);
+  });
+
+  it('keeps the asset picked when none of it is held any more: its amount is never taken for another asset', async () => {
+    await reviewed(1, '0.5');
+    fake.tokenBalance = 0n;
+    await sentBack();
+    expect(typed()).toEqual(['USDC', PAYEE, '0.5']);
+    expect(screen.getByText(/^In the shared wallet:/)).toHaveTextContent('In the shared wallet: 0 USDC');
+    tap('live-safe-review-button');
+    expect(screen.getByText(/does not hold that much/)).toBeInTheDocument();
+    gone('live-safe-review');
+  });
 });
 
 describe('sending', () => {
