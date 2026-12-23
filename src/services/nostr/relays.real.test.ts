@@ -175,13 +175,14 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
     expect(await failure(publish([sized(MAX_NOTE_BYTES + 1)], BOTH))).toBe('refused');
   });
 
-  it('f. dated 14 minutes ahead it is taken; 16 minutes ahead, or three years back, refused', async () => {
+  it('f. dated 14 minutes ahead or two years back it is taken; 16 minutes ahead, or three years back, refused', async () => {
     const [alice, bob] = [key(), key()];
     const soon = letter('14 minutes', alice, bob, now() + 14 * 60);
-    await toEach([soon]);
+    const old = letter('two years', alice, bob, now() - 2 * 365 * 86_400);
+    await toEach([soon, old]);
     expect(await failure(publish([letter('16 minutes', alice, bob, now() + 16 * 60)], BOTH))).toBe('refused');
     expect(await failure(publish([letter('long ago', alice, bob, now() - 3 * 366 * 86_400)], BOTH))).toBe('refused');
-    expect(await each(to(bob))).toStrictEqual([[soon], [soon]]);
+    expect(await each(to(bob))).toStrictEqual([[soon, old], [soon, old]]);
   });
 
   it('g. a read of 600 keys is answered for all of them', async () => {

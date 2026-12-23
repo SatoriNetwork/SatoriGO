@@ -463,12 +463,13 @@ describe.each([
     return { id, pubkey, created_at: NOW, kind: DELETION, tags, content: '', sig: bytesToHex(schnorr.sign(id, from)) };
   };
 
-  it('takes nothing dated 16 minutes ahead or three years back', async () => {
+  it('takes one dated two years back, and nothing dated 16 minutes ahead or three years back', async () => {
     const soon = letter('soon', { at: NOW + 14 * 60 });
-    await write([soon]);
+    const old = letter('old', { at: NOW - 2 * 365 * 86_400 });
+    await write([soon, old]);
     expect(await failure(write([letter('later', { at: NOW + 16 * 60 })]))).toBe('refused');
     expect(await failure(write([letter('long ago', { at: NOW - 3 * 366 * 86_400 })]))).toBe('refused');
-    expect(await read(TO_BOB)).toStrictEqual([soon]);
+    expect(await read(TO_BOB)).toStrictEqual([soon, old]);
   });
 
   it('of two of one second keeps the lower id and refuses the other', async () => {

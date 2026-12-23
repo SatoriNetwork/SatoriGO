@@ -1134,6 +1134,56 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       expect(given()).toEqual([]);
       expect(held()).toEqual(payment);
     });
+
+    describe('a script alone takes the place of no payment, on a relay that is silent when asked and hears what is written', () => {
+      const NOW = 1_800_000_000;
+      const scriptOf = async () => ({ v: 1, blockchain: 'evrmore_mainnet', script: (await kept(payer))[0].script });
+
+      it('told by a phone that lost its rows and opened the same channel again', async () => {
+        phoneClock(NOW - HOUR);
+        await paid(await opened(), COIN);
+        const payment = held();
+        await wipe(payer);
+        phoneClock(NOW);
+        fakeRelays.silent = true;
+        const address = await opened();
+        // The one that answers has none, and is told the script.
+        expect(fakeRelays.behind.map(says)).toEqual([await scriptOf()]);
+        expect(held()).toEqual(payment);
+        fakeRelays.silent = false;
+        expect(await fresh(receiver, address)).toMatchObject({ paid: money(COIN), canClaim: true });
+      });
+
+      it('told by a look that is not shown the coin the payment was made from; and the payment, told again, is still dated just after its last', async () => {
+        phoneClock(NOW - HOUR);
+        const address = await opened();
+        const [first] = chain.unspent(bytesToHex(p2shOutputScript(hexToBytes((await kept(payer))[0].script as string))));
+        await paid(address, COIN);
+        const payment = held();
+        const more = await quoteFund(address, money(5n * COIN));
+        if (!more.ok) throw new Error(more.message);
+        payer.allowBroadcast = true;
+        expect(await fund(more.draft)).toMatchObject({ ok: true });
+        chain.mine();
+        const ask = chain.client.request;
+        chain.client.request = (async (method: string, params?: unknown[]) => {
+          const answer = await ask(method, params);
+          return method === ELECTRUM_METHODS.listUnspent ? (answer as { tx_hash: string }[]).filter((coin) => coin.tx_hash !== first.txid) : answer;
+        }) as typeof ask;
+        phoneClock(NOW);
+        fakeRelays.silent = true;
+        expect(await view(payer, address)).toMatchObject({ holds: money(5n * COIN), paid: money(0n) });
+        expect(fakeRelays.behind.map(says)).toEqual([await scriptOf()]);
+        expect(held()).toEqual(payment);
+
+        chain.client.request = ask;
+        expect(await view(payer, address)).toMatchObject({ holds: money(15n * COIN), paid: money(COIN) });
+        expect(fakeRelays.behind.map(says)).toEqual([says(payment)]);
+        expect(fakeRelays.behind[0].created_at).toBe(payment.created_at + 1);
+        fakeRelays.silent = false;
+        expect(await fresh(receiver, address)).toMatchObject({ paid: money(COIN), canClaim: true });
+      });
+    });
   });
 
   describe('a payment the relays lost', () => {
@@ -1414,12 +1464,38 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       expect(says(held())).toEqual({ v: 1, blockchain: 'evrmore_mainnet', script: draft.script });
     });
 
-    it('the first payment takes its place', async () => {
+    it('its script is dated two years back, and the first payment, dated now, takes its place, on a phone that found it by the words alone too', async () => {
+      const NOW = 1_800_000_000;
+      phoneClock(NOW);
       const address = await opened();
-      const script = held();
+      expect(held().created_at).toBe(NOW - 2 * 365 * DAY);
+      await wipe(payer);
+      expect(await channelsOf(payer)).toMatchObject([{ address, role: 'payer' }]);
+      expect(await fresh(receiver, address)).toMatchObject({ role: 'receiver', holds: money(10n * COIN), canClaim: false });
       await paid(address, COIN);
-      expect(held().created_at).toBeGreaterThan(script.created_at);
+      expect(held().created_at).toBe(NOW);
       expect(says(held()).partialTxHex).toBe((await signedHere())[0]);
+      expect((await fresh(receiver, address)).paid).toEqual(money(COIN));
+    });
+
+    it('found by the words alone, its first payment signed and the phone stopped before it was told: the next look dates it now', async () => {
+      const NOW = 1_800_000_000;
+      phoneClock(NOW - HOUR);
+      const address = await opened();
+      await wipe(payer);
+      await channelsOf(payer);
+      const draft = await payment(address, COIN);
+      phoneClock(NOW);
+      // The look at the chain and the payment are written; that it is about to be told is not.
+      storage.failOn = 'channels:';
+      storage.letThrough = 2;
+      payer.allowBroadcast = true;
+      expect(await pay(draft)).toMatchObject({ ok: true, published: false });
+      storage.failOn = null;
+      expect(given()).toEqual([]);
+      expect((await view(payer, address)).unpublished).toBe(false);
+      expect(held().created_at).toBe(NOW);
+      expect((await fresh(receiver, address)).paid).toEqual(money(COIN));
     });
 
     it('is found by the words alone, and what is in it taken back when the lock ends', async () => {

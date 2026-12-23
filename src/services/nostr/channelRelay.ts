@@ -56,7 +56,7 @@ function sealed({ script, partialTxHex, senderSigs }: ChannelSaid, net: ChainNet
 }
 
 /** Gives the relays a payment, or a script alone, its note dated `at`. A relay keeps the newest by that time, so the
- *  store dates each one it gives after the one before, whatever the phone's clock says. */
+ *  store dates each payment it gives after the one before, whatever the phone's clock says, and a script before any. */
 export async function publishPayment(payment: ChannelSaid, at: number, net: ChainNetwork, mine: Mine): Promise<void> {
   await publish([sealed(payment, net, mine.privateKey, at)]);
 }

@@ -57,6 +57,9 @@ const CLAIM_SOON_BLOCKS = 3 * 1440;
 const STRANGERS_AT_ONCE = 50;
 /** Relays refuse a note dated further ahead of their clock than about this, in seconds. */
 const FAR_AHEAD = 15 * 60;
+/** How far back the note of a script alone is dated, in seconds: before any payment whose lock can still run (388
+ *  days at most), so that it takes the place of none on any relay; relays refuse what is three years old. */
+const SCRIPT_AGE = 2 * 365 * 86_400;
 /** How long a list, or a funding that is out, waits for the relays to take a note. */
 const TELL_WAIT_MS = 3000;
 
@@ -101,7 +104,7 @@ export interface Row {
   steps?: Record<string, string>;
   /** The payer's: the relays are not known to have its best payment. It counts as given all the same. */
   unpublished?: true;
-  /** The payer's: the time, in seconds, of the last note given to the relays for this channel. They
+  /** The payer's: the time, in seconds, of the last payment given to the relays for this channel. They
    *  keep the newest by its time, so the next is dated after it, whatever the phone's clock says. */
   lastNote?: number;
   /** The payer's: no further payment is signed on it. */
@@ -491,8 +494,8 @@ async function fromRelays(me: Me, rows: readonly Row[]): Promise<{ brought: Brou
 
 /** Takes in a payment that was brought. True when the receiver has one it did not have. */
 function takeCommitment(k: Known, row: Row, { commitment, noMore, at }: Brought): boolean {
-  // The payer's own note, perhaps from another phone: the next is dated after it.
-  if (k.role === 'payer' && at !== undefined && at > (row.lastNote ?? 0)) row.lastNote = at;
+  // The payer's own payment, perhaps from another phone: the next is dated after it, and not after a script alone.
+  if (k.role === 'payer' && commitment && at !== undefined && at > (row.lastNote ?? 0)) row.lastNote = at;
   if (!commitment || row.commitments.some((c) => c.partialTxHex === commitment.partialTxHex)) return false;
   if (k.role === 'payer') {
     // The payer's own, from a note or a record: known from now on, so that no coin is later offered
@@ -872,7 +875,7 @@ export async function fund(draft: FundDraft): Promise<Done> {
 
 /** Tells the relays of a channel just funded, when no note names it yet. The same person for as many
  *  days is the same channel, which a phone that lost its rows opens again unknowing: they are asked
- *  first, so that the script never takes the place of a payment. */
+ *  first, so that nothing is told where a payment is. */
 async function tellFunded(draft: FundDraft): Promise<void> {
   const me = await who();
   if (!me || !drawnHere(me, draft)) return;
@@ -1033,22 +1036,24 @@ async function forAMoment(work: Promise<unknown>): Promise<void> {
  * payment, whatever the phone's clock says and however many tries run at once. Only a new payment
  * (`isNew`) takes the phone's time. What is told again is dated just after the last: a relay that was
  * silent may hold a later and larger one, from another phone with the same words, and keeps it.
+ *
+ * A script alone is always dated [SCRIPT_AGE] back, and is no payment's last: a relay that was silent may
+ * hold a payment this phone does not know of, or whose coins it was not shown, and keeps it.
  */
 async function tell(me: Me, address: string, { isNew = false, orScript = false } = {}): Promise<{ published: boolean; note: string | null }> {
   const now = Math.floor(Date.now() / 1000);
   try {
-    const drawn = await changeRows(me.rows, (rows) => {
+    const drawn = await changeRows(me.rows, (rows): { said: ChannelSaid; date: number; before?: number } | null => {
       const at = rowAt(me, rows, address);
       if (at?.known.role !== 'payer') return null;
       const { row } = at;
       const payment = best(at.known, row, unspent(row))?.commitment;
       if (!payment) delete row.unpublished;
-      if (!payment && !orScript) return null;
       const before = row.lastNote;
+      if (!payment) return orScript ? { said: { script: row.script }, date: now - SCRIPT_AGE, before } : null;
       const next = before === undefined ? now : before + 1;
       row.lastNote = isNew ? Math.max(now, next) : next;
-      const said: ChannelSaid = payment ? { script: row.script, ...payment } : { script: row.script };
-      return { said, date: row.lastNote, before };
+      return { said: { script: row.script, ...payment }, date: row.lastNote, before };
     });
     if (!drawn) return { published: false, note: NOT_CLAIMABLE };
     const { said, before } = drawn;
