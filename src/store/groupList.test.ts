@@ -4,12 +4,19 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const magic = vi.hoisted(() => ({ values: {} as Record<string, string>, unreadable: [] as string[], fail: false }));
+const magic = vi.hoisted(() => ({
+  values: {} as Record<string, string>,
+  unreadable: [] as string[],
+  fail: false,
+  /** What happens while the phone is asked for them. */
+  meanwhile: null as null | (() => Promise<unknown>),
+}));
 vi.mock('../services/nostr/relays', async () => await import('../test/fakeRelays'));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   nativeMagicRecords: {
     read: async () => {
+      await magic.meanwhile?.();
       if (magic.fail) throw new Error('the phone cannot be asked');
       return { values: magic.values, unreadable: magic.unreadable };
     },
@@ -19,11 +26,14 @@ vi.mock('#platform-native', async (original) => ({
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { GROUP_PAGE, useGroupList, type GroupAccess } from './groupList';
 import { liveService, useLiveStore } from './liveStore';
-import { pubkeyToAddress } from '../services/chain/keys';
+import { deriveAddress, mnemonicToSeed, pubkeyToAddress } from '../services/chain/keys';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork } from '../services/chain/chainParams';
 import { LiveWalletService } from '../services/chain/liveWallet';
-import { makeGroup, type GroupRecord } from '../services/chain/multisig';
+import { makeGroup, proposeSpend, type GroupRecord } from '../services/chain/multisig';
+import { readP2shUtxos, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
+import { fakeSpendingChain } from '../test/fakeGroupPayments';
+import { useGroupPayments } from './groupPayments';
 import { fakeChain, fakeKey, fakeKeys, fakeRelay, openedNote, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../test/fakeGroups';
 import { fakeRelays } from '../test/fakeRelays';
 
@@ -39,7 +49,7 @@ let chain: FakeChain;
 
 const access =
   (keys: readonly FakeKey[] = ME, net: ChainNetwork = EVRMORE_MAINNET) =>
-  async (): Promise<GroupAccess> => ({ client: chain.client, net, keys });
+  async (): Promise<GroupAccess> => ({ client: chain.client, net, keys, reach: async () => null });
 const open = (keys: readonly FakeKey[] = ME, net: ChainNetwork = EVRMORE_MAINNET) => state().open(access(keys, net));
 
 const listKey = (keys: readonly FakeKey[] = ME, net: ChainNetwork = EVRMORE_MAINNET) => `groupList:${net.chainId}:${keys[0].hex}`;
@@ -69,7 +79,7 @@ beforeEach(() => {
   relay = fakeRelay();
   chain = fakeChain();
   vi.stubGlobal('fetch', relay.fetch);
-  Object.assign(magic, { values: {}, unreadable: [], fail: false });
+  Object.assign(magic, { values: {}, unreadable: [], fail: false, meanwhile: null });
 });
 
 afterEach(() => {
@@ -556,7 +566,7 @@ describe('6. rows belong to one wallet and one chain', () => {
   it("the wallet changed and the relay cannot be asked: refresh() shows nothing of the first wallet's", async () => {
     relay.register(recordOf(2, [ANN, ME[0].hex], ANN));
     let keys: readonly FakeKey[] = ME;
-    await state().open(async () => ({ client: chain.client, net: EVRMORE_MAINNET, keys }));
+    await state().open(async () => ({ client: chain.client, net: EVRMORE_MAINNET, keys, reach: async () => null }));
     await state().make(2, [BOB, ME[0].hex], 'Mine');
     expect(state()).toMatchObject({ myKey: ME[0].hex, addedCount: 1 });
     expect(state().rows).toHaveLength(1);
@@ -591,7 +601,7 @@ describe('7. nothing is asked until the person opens this', () => {
   it("left to itself, open() takes the open wallet's own server, chain and keys", async () => {
     const theirs = recordOf(2, [ANN, ME[0].hex], ANN);
     relay.register(theirs);
-    const given = vi.spyOn(liveService(), 'channelAccess').mockResolvedValue({ client: chain.client, net: EVRMORE_MAINNET, keys: ME as never, coins: async () => [] });
+    const given = vi.spyOn(liveService(), 'channelAccess').mockResolvedValue({ client: chain.client, net: EVRMORE_MAINNET, keys: ME as never, coins: async () => [], reach: async () => null });
     await state().open();
     expect(given).toHaveBeenCalledTimes(1);
     expect(addresses(state().added)).toEqual([theirs.p2shAddress]);
@@ -865,5 +875,139 @@ describe("10. one the old version kept for another wallet of this phone", () => 
     expect(state()).toMatchObject({ magicUnread: [], rows: [], hidden: [] });
     await open(OTHER);
     expect(state().hidden).toMatchObject([{ address: shop().p2shAddress, name: 'Shop till' }]);
+  });
+});
+
+describe('11. a key the old version gave out, of an address nothing was ever paid to', () => {
+  // BIP39's own test vectors.
+  const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+  const OTHERS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+  const keyAt = async (index: number, change: 0 | 1 = 0, phrase = PHRASE) =>
+    bytesToHex(deriveAddress(await mnemonicToSeed(phrase), EVRMORE_MAINNET, 0, change, index).publicKey);
+  /** One with a key at that place of these words. */
+  const withKey = async (index: number, change: 0 | 1 = 0, phrase = PHRASE) => recordOf(2, [ANN, await keyAt(index, change, phrase)]);
+  let service: LiveWalletService;
+  const openIt = () => state().open(() => service.channelAccess());
+  const counts = async () => {
+    const { wallets } = (await getStorage().get<{ wallets: { name: string; addressCount?: number; changeCount?: number }[] }>('liveWallets'))!;
+    return wallets.map((w) => [w.addressCount ?? 1, w.changeCount ?? 0]);
+  };
+  const notMine = (record: GroupRecord) => ({ name: record.p2shAddress, why: 'not-mine' });
+
+  beforeEach(async () => {
+    service = new LiveWalletService(chain.client);
+    await service.import(PHRASE, 'pw');
+  });
+
+  it('the key right after the last used: the shared wallet is on the list, asked for and told with that key at once, and stays', async () => {
+    const group = await withKey(1);
+    magicKept(magicOf(group, { label: 'Rent' }));
+    await openIt();
+    expect(state()).toMatchObject({ magicUnread: [], magicFailed: false });
+    expect(state().rows).toMatchObject([{ address: group.p2shAddress, name: 'Rent', mine: true, myKeys: [await keyAt(1)] }]);
+    expect(await counts()).toEqual([[2, 0]]);
+    expect(lastAsked()).toEqual([await keyAt(0), await keyAt(1)].sort());
+    await vi.waitFor(() => expect(relay.records().map((r) => r.p2shAddress)).toEqual([group.p2shAddress]));
+
+    // The app opened again.
+    state().close();
+    service = new LiveWalletService(chain.client);
+    expect(await service.unlock('pw')).toBe(true);
+    await openIt();
+    expect(addresses(state().rows)).toEqual([group.p2shAddress]);
+    expect(await counts()).toEqual([[2, 0]]);
+  }, 60_000);
+
+  it('one 20 addresses on is found, one 21 on is told as another wallet\'s, and one of the change chain is found', async () => {
+    const past = await withKey(21);
+    magicKept(magicOf(past));
+    await openIt();
+    expect(state()).toMatchObject({ rows: [], magicUnread: [notMine(past)] });
+    expect(await counts()).toEqual([[1, 0]]);
+
+    const last = await withKey(20);
+    magicKept(magicOf(last));
+    await state().refresh();
+    expect(addresses(state().rows)).toEqual([last.p2shAddress]);
+    expect(await counts()).toEqual([[21, 0]]);
+
+    // In capitals, as Magic's records have some.
+    const change = await withKey(2, 1);
+    magicKept({ ...magicOf(last), ...magicOf({ ...change, participantPubkeys: change.participantPubkeys.map((key) => key.toUpperCase()) }) });
+    await state().refresh();
+    expect(addresses(state().rows)).toEqual([last.p2shAddress, change.p2shAddress]);
+    expect(await counts()).toEqual([[21, 3]]);
+  });
+
+  it("another wallet's, one with a key I have already, and one whose keys do not give its address raise nothing", async () => {
+    const theirs = await withKey(1, 0, OTHERS);
+    const have = recordOf(2, [await keyAt(0), await keyAt(1)]);
+    const wrong = { ...(await withKey(2)), p2shAddress: recordOf(2, [BOB, ANN]).p2shAddress };
+    magicKept({ ...magicOf(theirs), ...magicOf(have), ...magicOf(wrong) });
+    await openIt();
+    expect(addresses(state().rows)).toEqual([have.p2shAddress]);
+    expect(state().magicUnread).toEqual([notMine(theirs), { name: wrong.p2shAddress, why: 'wrong' }]);
+    expect(await counts()).toEqual([[1, 0]]);
+  });
+
+  it("a stranger's note that names it raises nothing, nor does what a file not shown to be the person's own brought", async () => {
+    relay.register(await withKey(1));
+    const mine = await keyAt(0);
+    await getStorage().set(`groupList:evrmore-mainnet:${mine}`, [{ record: await withKey(2), from: 'relay' }]);
+    await openIt();
+    expect(state()).toMatchObject({ relay: 'ok', rows: [], added: [], hidden: [] });
+    expect(await counts()).toEqual([[1, 0]]);
+  });
+
+  it("a row of the old version that the person's own backup brought is on the list, with no copy of its record on this phone", async () => {
+    const group = await withKey(3);
+    await getStorage().set(`groupList:evrmore-mainnet:${await keyAt(0)}`, [{ record: group, from: 'magic', name: 'Rent' }]);
+    magic.fail = true;
+    await openIt();
+    expect(state().rows).toMatchObject([{ address: group.p2shAddress, name: 'Rent' }]);
+    expect(state().magicFailed).toBe(true);
+    expect(await counts()).toEqual([[4, 0]]);
+  });
+
+  it("a wallet locked, or left for another, meanwhile: no count is raised, and nothing is called another wallet's", async () => {
+    await new LiveWalletService(chain.client).import(OTHERS, 'pw');
+    const other = (await service.listWallets())[1].id;
+    // The key is the next of both: nothing but whose list it is keeps the count from the other.
+    magicKept(magicOf(recordOf(2, [await keyAt(1), await keyAt(1, 0, OTHERS)])));
+    const left = async () => {
+      await service.switchWallet(other);
+      await service.unlock('pw');
+    };
+    for (const meanwhile of [async () => service.lock(), left]) {
+      if (!service.isUnlocked()) expect(await service.unlock('pw')).toBe(true);
+      magic.meanwhile = meanwhile;
+      await openIt();
+      expect(state()).toMatchObject({ rows: [], magicUnread: [], magicFailed: true });
+      expect(await counts()).toEqual([[1, 0], [1, 0]]);
+      state().close();
+    }
+  }, 60_000);
+
+  it('a payment from it is signed with that key', async () => {
+    const mine = await keyAt(1);
+    magicKept(magicOf(await withKey(1)));
+    await openIt();
+    const group = state().rows[0].group!;
+    const spending = fakeSpendingChain();
+    spending.pay(group.script, 5n * EVR);
+    const coins = await readP2shUtxos(spending.client, group.script, EVRMORE_MAINNET);
+    const to = pubkeyToAddress(hexToBytes(BOB), EVRMORE_MAINNET);
+    const record = proposeSpend({ group, coins, to, amount: EVR, satPerByte: 1100n, proposerPubkey: ANN, createdAt: new Date('2026-05-06T07:08:09Z'), net: EVRMORE_MAINNET });
+    magic.values = { ...magic.values, 'multisigTransactions:evrmore_mainnet': JSON.stringify({ [record.id]: record }) };
+
+    const payments = useGroupPayments.getState();
+    await payments.open({ group, neverPayInto: [] }, async () => ({ ...(await service.channelAccess()), client: spending.client }));
+    const draft = payments.draft(record.id)!;
+    expect(draft.member).toBe(mine);
+    liveService().allowBroadcast = true;
+    expect(await payments.sign(draft)).toMatchObject({ ok: true });
+    const [kept] = (await getStorage().get<{ record: typeof record }[]>(`groupPayments:evrmore-mainnet:${await keyAt(0)}:${group.address}`))!;
+    expect(verifyP2shSignature(txFromHex(kept.record.partialTxHex), 0, group.script, hexToBytes(kept.record.signatures[0][mine]), hexToBytes(mine))).toBe(true);
+    payments.close();
   });
 });

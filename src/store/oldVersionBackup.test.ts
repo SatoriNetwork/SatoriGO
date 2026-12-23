@@ -79,9 +79,9 @@ async function openWallet(svc: LiveWalletService, name: string): Promise<void> {
 }
 
 const accessOf = (svc: LiveWalletService) => async (): Promise<GroupAccess> => ({
+  ...(await svc.channelAccess()),
   client: chain.client,
   net: NET,
-  keys: (await svc.channelAccess()).keys,
 });
 
 /** The open wallet's list, opened anew. */

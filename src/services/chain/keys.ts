@@ -744,10 +744,7 @@ export function deriveAddress(
   legacy = false,
 ): DerivedKey {
   const master = HDKey.fromMasterSeed(seed, { public: net.bip32.public, private: net.bip32.private });
-  // Purpose follows the chain's address format: 44' for legacy, 84' for segwit.
-  const path = legacy
-    ? bip44Path(net, account, change, index, net.legacyCoinType)
-    : derivationPath(net, account, change, index);
+  const path = keyPath(net, account, change, index, legacy);
   const child = master.derive(path);
   if (!child.privateKey || !child.publicKey) {
     throw new Error(`derivation produced no key material at ${path}`);
@@ -759,8 +756,47 @@ export function deriveAddress(
     index,
     privateKey,
     publicKey,
-    address: (legacy ? pubkeyToP2pkhAddress : pubkeyToAddress)(publicKey, net),
+    address: keyAddress(publicKey, net, legacy),
     wif: encodeWif(privateKey, net, true),
+  };
+}
+
+/** Where the key of one address is: purpose follows the chain's address format,
+ *  44' for legacy, 84' for segwit. */
+function keyPath(net: EvrmoreNetwork, account: number, change: 0 | 1, index: number, legacy: boolean): string {
+  return legacy ? bip44Path(net, account, change, index, net.legacyCoinType) : derivationPath(net, account, change, index);
+}
+
+function keyAddress(publicKey: Uint8Array, net: EvrmoreNetwork, legacy: boolean): string {
+  return (legacy ? pubkeyToP2pkhAddress : pubkeyToAddress)(publicKey, net);
+}
+
+/** One chain of an account as public keys alone: deriveAddress's addresses, for a
+ *  reader that holds no secret while it asks a server about them. The seed is
+ *  not modified; every private node made from it is wiped before this returns. */
+export function publicChain(
+  seed: Uint8Array,
+  net: EvrmoreNetwork,
+  account: number,
+  change: 0 | 1,
+  legacy = false,
+): (index: number) => { address: string; publicKey: Uint8Array } {
+  const versions = { public: net.bip32.public, private: net.bip32.private };
+  // The steps of one address's path but the last, its index. Step by step, not
+  // derive("m/..."), so every node can be wiped.
+  const steps = keyPath(net, account, change, 0, legacy).split('/').slice(1, -1);
+  const nodes = [HDKey.fromMasterSeed(seed, versions)];
+  let chain: HDKey;
+  try {
+    for (const step of steps) nodes.push(nodes[nodes.length - 1].deriveChild(parseInt(step, 10) + (step.endsWith("'") ? 0x80000000 : 0)));
+    chain = HDKey.fromExtendedKey(nodes[nodes.length - 1].publicExtendedKey, versions);
+  } finally {
+    for (const node of nodes) node.wipePrivateData();
+  }
+  return (index) => {
+    const { publicKey } = chain.deriveChild(index);
+    if (!publicKey) throw new Error('derivation produced no key material');
+    return { publicKey, address: keyAddress(publicKey, net, legacy) };
   };
 }
 

@@ -1070,7 +1070,7 @@ describe('rows belong to one wallet, chain and shared wallet (rule 10)', () => {
 
 describe('what the relays are told and what reaches the screen', () => {
   it('no relay is asked and no key is read before open()', async () => {
-    const given = vi.fn(async () => ({ client: chain.client, net: NET, keys: A }));
+    const given = vi.fn(async () => ({ client: chain.client, net: NET, keys: A, reach: async () => null }));
     await state().refresh();
     expect(state().draft('0'.repeat(64))).toBeNull();
     expect(given).not.toHaveBeenCalled();

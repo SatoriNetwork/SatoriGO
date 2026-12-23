@@ -2,12 +2,14 @@
 // none of it while the wallet is locked.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bytesToHex } from '@noble/hashes/utils';
-import { LiveWalletService } from './liveWallet';
-import { MemoryStorageAdapter, setStorageForTests } from '../storage';
+import { GAP_LIMIT, LiveWalletService, MAX_RECEIVE_ADDRESSES, type WalletEntry } from './liveWallet';
+import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../storage';
 import { ELECTRUM_METHODS } from './network';
-import { addressToHash160, p2pkhScript } from './keys';
+import { addressToHash160, deriveAddress, mnemonicToSeed, p2pkhScript } from './keys';
+import { EVRMORE_MAINNET } from './chainParams';
 import type { ElectrumClient } from './electrumTypes';
 import { coherentUtxos } from '../../test/prevout';
+import { InterleavedStorage } from '../../test/interleavedStorage';
 
 // BIP39's own test vector.
 const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -54,5 +56,171 @@ describe('what a channel is made with', () => {
 
     service.lock();
     await expect(service.channelAccess()).rejects.toThrow();
+  });
+});
+
+// Another wallet of the same words gives out the key of its first address with no history, so no scan finds it.
+describe('a key of the next addresses, named by a record of the person\'s own', () => {
+  const OTHER = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+  // Nothing here asks a server.
+  const silent: ElectrumClient = {
+    connect: async () => {},
+    isConnected: () => true,
+    endpoint: () => 'wss://fake',
+    close: () => {},
+    request: async (method: string) => {
+      throw new Error(`asked a server: ${method}`);
+    },
+  };
+  type Store = { rev: number; activeId: string; wallets: WalletEntry[] };
+  const store = async () => (await getStorage().get<Store>('liveWallets'))!;
+  const counts = async (id?: string) => {
+    const { wallets, activeId } = await store();
+    const { addressCount, changeCount } = wallets.find((w) => w.id === (id ?? activeId))!;
+    return { receive: addressCount ?? 1, change: changeCount ?? 0 };
+  };
+  const setEntry = async (change: Partial<WalletEntry>) => {
+    const now = await store();
+    await getStorage().set('liveWallets', { ...now, wallets: now.wallets.map((w) => ({ ...w, ...change })) });
+  };
+  const keyAt = async (index: number, change: 0 | 1 = 0, account = 0, phrase = PHRASE) =>
+    bytesToHex(deriveAddress(await mnemonicToSeed(phrase), EVRMORE_MAINNET, account, change, index).publicKey);
+  const hexes = (keys: readonly { publicKey: Uint8Array }[] | null) => keys?.map((k) => bytesToHex(k.publicKey)) ?? null;
+  async function wallet(phrase = PHRASE) {
+    const service = new LiveWalletService(silent);
+    await service.import(phrase, 'pw');
+    return service;
+  }
+
+  it('the one right after the last is reached: the count is raised by one, and it is there after a restart', async () => {
+    const service = await wallet();
+    await service.addReceiveAddress();
+    const next = await keyAt(2);
+    const { keys, reach } = await service.channelAccess();
+    expect(hexes(keys)).toEqual([await keyAt(0), await keyAt(1)]);
+    // It comes among keys of others, as a record names them.
+    expect(hexes(await reach([await keyAt(0, 0, 0, OTHER), next]))).toEqual([...hexes(keys)!, next]);
+    expect(await counts()).toEqual({ receive: 3, change: 0 });
+
+    const again = new LiveWalletService(silent);
+    expect(await again.unlock('pw')).toBe(true);
+    expect(hexes((await again.channelAccess()).keys)).toEqual([...hexes(keys)!, next]);
+  });
+
+  it('the one GAP_LIMIT further on is reached, and one more is not: nothing is written', async () => {
+    const service = await wallet();
+    const { reach } = await service.channelAccess();
+    const before = await store();
+    expect(await reach([await keyAt(GAP_LIMIT + 1)])).toBeNull();
+    expect(await store()).toEqual(before);
+    expect(hexes(await reach([await keyAt(GAP_LIMIT)]))?.at(-1)).toBe(await keyAt(GAP_LIMIT));
+    expect(await counts()).toEqual({ receive: GAP_LIMIT + 1, change: 0 });
+  });
+
+  it('one of the change chain is reached there, and the receive chain stays as it is', async () => {
+    const service = await wallet();
+    const { reach } = await service.channelAccess();
+    expect(await reach([await keyAt(GAP_LIMIT, 1)])).toBeNull();
+    const change = await keyAt(3, 1);
+    expect(hexes(await reach([change]))).toContain(change);
+    expect(await counts()).toEqual({ receive: 1, change: 4 });
+  });
+
+  it('of several, each is looked for past the one before it, in whatever order they are named', async () => {
+    const service = await wallet();
+    const { reach } = await service.channelAccess();
+    const far = await keyAt(30);
+    const near = await keyAt(15);
+    expect(hexes(await reach([far, near]))).toEqual(expect.arrayContaining([far, near]));
+    expect(await counts()).toEqual({ receive: 31, change: 0 });
+  });
+
+  it('it is looked for in the account that is open', async () => {
+    const service = await wallet();
+    await setEntry({ account: 1 });
+    service.lock();
+    const open = new LiveWalletService(silent);
+    expect(await open.unlock('pw')).toBe(true);
+    const { reach } = await open.channelAccess();
+    expect(await reach([await keyAt(1, 0, 0)])).toBeNull();
+    expect(await counts()).toEqual({ receive: 1, change: 0 });
+    expect(hexes(await reach([await keyAt(1, 0, 1)]))).toEqual([await keyAt(0, 0, 1), await keyAt(1, 0, 1)]);
+  });
+
+  it("another wallet's keys raise nothing, and neither does any for a wallet of one key", async () => {
+    const service = await wallet();
+    const before = await store();
+    const { reach } = await service.channelAccess();
+    expect(await reach([await keyAt(0, 0, 0, OTHER), await keyAt(1, 0, 0, OTHER)])).toBeNull();
+    expect(await reach([])).toBeNull();
+    expect(await store()).toEqual(before);
+
+    setStorageForTests(new MemoryStorageAdapter());
+    const single = new LiveWalletService(silent);
+    await single.importPrivateKey(service.deriveKey(0).wif, 'pw');
+    const alone = await store();
+    const { reach: ofOne } = await single.channelAccess();
+    expect(await ofOne([await keyAt(1)])).toBeNull();
+    expect(hexes(await ofOne([await keyAt(0)]))).toEqual([await keyAt(0)]);
+    expect(await store()).toEqual(alone);
+  });
+
+  it('the last address a wallet may have is reached, and none past it', async () => {
+    const service = await wallet();
+    await setEntry({ addressCount: MAX_RECEIVE_ADDRESSES - 1 });
+    const { reach } = await service.channelAccess();
+    expect(await reach([await keyAt(MAX_RECEIVE_ADDRESSES)])).toBeNull();
+    expect(await reach([await keyAt(MAX_RECEIVE_ADDRESSES - 1)])).toHaveLength(MAX_RECEIVE_ADDRESSES);
+    expect(await reach([await keyAt(MAX_RECEIVE_ADDRESSES)])).toBeNull();
+    expect((await counts()).receive).toBe(MAX_RECEIVE_ADDRESSES);
+  }, 60_000);
+
+  describe('while it is looked for', () => {
+    let storage: InterleavedStorage;
+    beforeEach(() => setStorageForTests((storage = new InterleavedStorage())));
+
+    it('an address added in another window is not taken back', async () => {
+      const service = await wallet();
+      const { reach } = await service.channelAccess();
+      const window2 = new LiveWalletService(silent);
+      expect(await window2.unlock('pw')).toBe(true);
+      const third = await keyAt(1);
+      // Before the look, and between the look and its write.
+      storage.afterRead(async () => {
+        for (let i = 0; i < 4; i++) await window2.addReceiveAddress();
+      });
+      expect(await reach([third])).toHaveLength(5);
+      expect((await counts()).receive).toBe(5);
+    });
+
+    it('a wallet left for another gives no key, and the other gets no count', async () => {
+      const service = await wallet();
+      const mine = (await store()).activeId;
+      await new LiveWalletService(silent).import(OTHER, 'pw');
+      const other = (await store()).wallets.find((w) => w.id !== mine)!.id;
+      // The next of both: nothing but whose wallet was asked for keeps the count from the other.
+      const names = [await keyAt(1), await keyAt(1, 0, 0, OTHER)];
+      const { reach } = await service.channelAccess();
+      const leave = async () => {
+        await service.switchWallet(other);
+        expect(await service.unlock('pw')).toBe(true);
+      };
+      storage.afterRead(leave);
+      await expect(reach(names)).rejects.toThrow('another wallet is open');
+      await expect(reach(names)).rejects.toThrow('another wallet is open');
+      expect([await counts(mine), await counts(other)]).toEqual(Array(2).fill({ receive: 1, change: 0 }));
+    }, 60_000);
+
+    // At each read of the store: before its turn to write, in it, just before the write, and after.
+    for (const nth of [1, 2, 3, 4]) {
+      it(`a wallet locked at read ${nth} gives no key`, async () => {
+        const service = await wallet();
+        const { reach } = await service.channelAccess();
+        storage.afterRead(async () => service.lock(), nth);
+        await expect(reach([await keyAt(1)])).rejects.toThrow('locked');
+        // Written before the lock, or not at all.
+        expect((await counts()).receive).toBe(nth < 3 ? 1 : 2);
+      });
+    }
   });
 });

@@ -105,7 +105,7 @@ beforeEach(() => {
   app.isAndroid = true;
   asked = vi.spyOn(liveService(), 'channelAccess').mockImplementation((async () => {
     if (wallet.family !== 'utxo') throw new Error('not a wallet of this kind');
-    return { client: chain.client, net: wallet.net, keys: wallet.keys, coins: async () => [] };
+    return { client: chain.client, net: wallet.net, keys: wallet.keys, coins: async () => [], reach: async () => null };
   }) as never);
   vi.spyOn(liveService(), 'activeWalletFamily').mockImplementation(() => wallet.family as never);
   vi.spyOn(liveService(), 'network').mockImplementation(() => NETWORK_ID[wallet.net.chainId] as never);
@@ -139,6 +139,7 @@ describe('nothing is asked before the screen is opened, and a changed wallet is 
       net: EVRMORE_MAINNET,
       keys: ME,
       coins: async () => [],
+      reach: async () => null,
     })) as never);
     vi.spyOn(fresh.liveService(), 'activeWalletFamily').mockImplementation(() => 'utxo' as never);
     vi.spyOn(fresh.liveService(), 'network').mockImplementation(() => 'mainnet' as never);

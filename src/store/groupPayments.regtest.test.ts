@@ -69,7 +69,7 @@ async function launch(who: Person, client = server.client) {
   const { useGroupPayments } = await import('./groupPayments');
   const { liveService } = await import('./liveStore');
   const state = () => useGroupPayments.getState();
-  const access = async () => ({ client, net: NET, keys: who.keys });
+  const access = async () => ({ client, net: NET, keys: who.keys, reach: async () => null });
   const armed = <T>(act: () => Promise<T>) => {
     liveService().allowBroadcast = true;
     return act();

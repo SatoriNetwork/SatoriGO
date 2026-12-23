@@ -50,6 +50,9 @@ export interface GroupAccess {
   client: ElectrumClient;
   net: ChainNetwork;
   keys: readonly Mine[];
+  /** Every key of the wallet, once it covers those of `named` that its next addresses have; null when it has none
+   *  of them. Rejects when the wallet is locked or no longer the open one. */
+  reach(named: readonly string[]): Promise<readonly Mine[] | null>;
 }
 
 export interface GroupBalance extends CoinSums {
@@ -80,11 +83,11 @@ export interface GroupRow {
   group: Group | null;
 }
 
-/** One of Magic's that is not on the list. `not-mine`: sound, with no key of this wallet in it (another
- *  wallet's, or a key this wallet has not reached). `wrong`: its keys do not give its address. The rest are
- *  MagicUnread's own; a null name is Magic's whole list. `name` is the record's address; `label` is what the
- *  person called it in Magic, there for `not-mine` and `wrong` when they gave one. `wallet`, for `not-mine`: the
- *  name of the wallet of this phone that one of its keys is the first of, when there is one. */
+/** One of Magic's that is not on the list. `not-mine`: sound, with no key of this wallet in it, nor of its next
+ *  addresses. `wrong`: its keys do not give its address. The rest are MagicUnread's own; a null name is Magic's
+ *  whole list. `name` is the record's address; `label` is what the person called it in Magic, there for `not-mine`
+ *  and `wrong` when they gave one. `wallet`, for `not-mine`: the name of the wallet of this phone that one of its
+ *  keys is the first of, when there is one. */
 export interface MagicGroupUnread {
   name: string | null;
   why: MagicUnread['why'] | 'not-mine' | 'wrong';
@@ -196,6 +199,8 @@ function changeRows(key: string, change: (rows: Kept[]) => Kept[]): Promise<void
   writing = done.catch(() => undefined);
   return done;
 }
+
+const hexOf = (keys: readonly Mine[]) => keys.map((key) => bytesToHex(key.publicKey));
 
 const at = (rows: Kept[], address: string) => rows.find((r) => r.record.p2shAddress === address);
 
@@ -334,13 +339,45 @@ export const useGroupList = create<GroupListState>((set, get) => {
     return { walletOf, kept };
   }
 
+  /** Magic gave out the key of the first address nothing was paid to, one this wallet does not count as its own
+   *  yet: what names one makes it so. For Magic's own records alone: with a relay's, anyone could make this wallet
+   *  grow. False: it could not be looked for. */
+  async function reachKeys(list: Open, access: GroupAccess, records: readonly GroupRecord[]): Promise<boolean> {
+    const strange = records.filter((r) => !readGroupRecord(r, list.myKeys, list.net) && readGroupRecord(r, r.participantPubkeys, list.net));
+    if (!strange.length) return true;
+    try {
+      const keys = await access.reach(strange.flatMap((r) => r.participantPubkeys.map((key) => key.toLowerCase())));
+      if (keys) {
+        access.keys = keys;
+        list.myKeys = hexOf(keys);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Magic's shared wallets of this chain, onto the phone. Its name and "hidden" come over with one the first
    *  time it is written; after that the phone's own stand. */
-  async function takeMagic(list: Open, mine: number) {
-    let magic: Awaited<ReturnType<typeof readMagicRecords>>;
-    try {
-      magic = await readMagicRecords();
-    } catch {
+  async function takeMagic(list: Open, access: GroupAccess, mine: number) {
+    const magic = await readMagicRecords().catch(() => null);
+    const records = (magic?.multisigs ?? [])
+      .filter((m) => m.chainId === list.net.chainId)
+      .map((m) => ({
+        ...m,
+        record: {
+          blockchain: relayChain(list.net),
+          p2shAddress: m.address,
+          threshold: m.threshold,
+          participantPubkeys: m.participantPubkeys,
+          proposerPubkey: '',
+          createdAt: m.createdAt,
+        } as GroupRecord,
+      }));
+    // The rows too: one the person's own backup brought has no copy of Magic's on this phone.
+    const taken = (await readList(list.key)).filter((r) => r.from === 'magic');
+    const looked = await reachKeys(list, access, [...taken, ...records].map((r) => r.record));
+    if (!magic) {
       if (turn === mine) set({ magicFailed: true });
       return;
     }
@@ -350,22 +387,14 @@ export const useGroupList = create<GroupListState>((set, get) => {
       .filter((u) => u.kind === 'multisig' && u.chainId === list.net.chainId)
       .map(({ name, why }) => ({ name, why }));
     const theirs: Kept[] = [];
-    for (const m of magic.multisigs) {
-      if (m.chainId !== list.net.chainId) continue;
-      const record: GroupRecord = {
-        blockchain: relayChain(list.net),
-        p2shAddress: m.address,
-        threshold: m.threshold,
-        participantPubkeys: m.participantPubkeys,
-        // Magic keeps none: the first of my keys in it, as Magic names one when it makes a group.
-        proposerPubkey: m.participantPubkeys.find((key) => list.myKeys.includes(key.toLowerCase())) ?? '',
-        createdAt: m.createdAt,
-      };
+    for (const { record, ...m } of records) {
+      // Magic keeps none: the first of my keys in it, as Magic names one when it makes a group.
+      record.proposerPubkey = m.participantPubkeys.find((key) => list.myKeys.includes(key.toLowerCase())) ?? '';
       if (readGroupRecord(record, list.myKeys, list.net)) {
         theirs.push({ record, from: 'magic', name: named(m.label), hidden: m.hidden || undefined });
       } else if (!readGroupRecord(record, m.participantPubkeys, list.net)) {
         unread.push({ name: m.address, why: 'wrong', label: named(m.label) });
-      } else if (!m.hidden && !others.kept.has(m.address)) {
+      } else if (looked && !m.hidden && !others.kept.has(m.address)) {
         // Not one the person hid, and not one another wallet's list has: there it is found already.
         const wallet = m.participantPubkeys.map(others.walletOf).find(Boolean)?.name;
         unread.push({ name: m.address, why: 'not-mine', label: named(m.label), wallet });
@@ -383,7 +412,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
         return next;
       }).catch(() => (written = false));
     }
-    if (turn === mine) set({ magicUnread: unread, magicFailed: !written });
+    if (turn === mine) set({ magicUnread: unread, magicFailed: !written || !looked });
   }
 
   /** Give the relays a group of mine with the keys `by` gives, or with none when they name it already; true once
@@ -402,14 +431,13 @@ export const useGroupList = create<GroupListState>((set, get) => {
     set({ loading: true, problem: null });
     let list: Open;
     // For this load's own calls: no key is kept past it.
-    let keys: readonly Mine[];
+    let access: GroupAccess;
     try {
-      const access = await asked!();
+      access = await asked!();
       const { client, net } = access;
-      keys = access.keys;
       if (turn !== mine) return;
       relayChain(net);
-      const myKeys = keys.map((key) => bytesToHex(key.publicKey));
+      const myKeys = hexOf(access.keys);
       if (!myKeys.length) throw new Error('no keys');
       list = { key: listKey(net.chainId, myKeys[0]), net, client, myKeys };
     } catch {
@@ -427,7 +455,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
     set({ chainId: list.net.chainId, myKey: list.myKeys[0] });
     await draw(mine);
 
-    await takeMagic(list, mine);
+    await takeMagic(list, access, mine);
     if (turn !== mine) return;
     await draw(mine);
 
@@ -435,7 +463,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
     let relay: GroupListView['relay'] = 'ok';
     let answer: GroupRecord[] = [];
     try {
-      answer = await groupsFor(keys);
+      answer = await groupsFor(access.keys);
     } catch {
       relay = 'unreachable';
     }
@@ -455,7 +483,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
     if (turn !== mine) return;
     set({ loading: false });
     // Last, so that a relay slow to take what it is told holds nothing back.
-    if (relay === 'ok') await tellAgain(list, mine, keys);
+    if (relay === 'ok') await tellAgain(list, mine, access.keys);
   }
 
   /** What is mine and the relays did not name is told them; what they name is seen by the others. */

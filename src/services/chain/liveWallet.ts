@@ -50,6 +50,7 @@ import {
   validateMnemonic,
   mnemonicToSeed,
   privateKeyToDerived,
+  publicChain,
   parsePrivateKey,
   type DerivedKey,
 } from './keys';
@@ -288,7 +289,8 @@ export interface WalletEntry {
    *  this seed wallet. Absent = 0, which is every wallet that was only ever used
    *  here: this wallet sends its own change to the primary receive address. It
    *  grows only when discoverUsedAddresses() proves an internal address was used
-   *  by another wallet of the same phrase. Never set for kind:'pk'. */
+   *  by another wallet of the same phrase, or reachKeys() that its key was given
+   *  out there. Never set for kind:'pk'. */
   changeCount?: number;
   /** Seed entries of a chain with EvrmoreNetwork.legacyBip44 only: the
    *  BIP-44 legacy addresses (m/44'/coin'/0'/…) the scan found in use. Absent =
@@ -382,9 +384,10 @@ export type { WalletOrigin } from './engine';
  *
  * The cost of raising the CAP is not the cost of raising the count: every
  * derived address costs one balance query on every refresh, and `addressCount`
- * only ever grows when addReceiveAddress() or discoverUsedAddresses() has proven
- * that address is wanted. Normal wallets stay at 1 to 5 (a Satori single-key
- * wallet is always exactly 1), so the cap costs their ordinary refresh nothing.
+ * only ever grows when addReceiveAddress(), discoverUsedAddresses() or
+ * reachKeys() has proven that address is wanted. Normal wallets stay at 1 to 5
+ * (a Satori single-key wallet is always exactly 1), so the cap costs their
+ * ordinary refresh nothing.
  * 500 is where a heavily used seed from another wallet still works, while
  * a hostile server that claims every address has history can widen a refresh to
  * 500 queries a chain and no further. It caps each chain of each type, Zcash's
@@ -5929,15 +5932,72 @@ export class LiveWalletService implements WalletEngine {
 
   /** What a payment channel is made with (store/channels.ts): the server, the
    *  chain, this wallet's keys and, when asked, the plain coins of them all.
-   *  Requires the wallet to be unlocked. */
+   *  `reach` is reachKeys() for this wallet and no other. Requires the wallet
+   *  to be unlocked. */
   async channelAccess(): Promise<{
     client: ElectrumClient;
     net: EvrmoreNetwork;
     keys: DerivedKey[];
     coins: () => Promise<SignableUtxo[]>;
+    reach: (named: readonly string[]) => Promise<DerivedKey[] | null>;
   }> {
     const keys = await this.allKeys();
-    return { client: this.client, net: this.net, keys, coins: () => this.gatherEvrUtxos(keys) };
+    return {
+      client: this.client,
+      net: this.net,
+      keys,
+      coins: () => this.gatherEvrUtxos(keys),
+      reach: (named) => this.reachKeys(named, keys[0]),
+    };
+  }
+
+  /**
+   * Raise the wallet's counts to cover the public keys of `named` (lowercase
+   * hex) that its next addresses have, and give all its keys; null when it has
+   * none of `named`.
+   *
+   * Another wallet of the same words gives out the key of its first address
+   * with NO history, so a scan never finds it, and what was made with that key
+   * would be taken for somebody else's. Each chain is looked at for GAP_LIMIT
+   * addresses past its count, and past each one found. No server is asked.
+   *
+   * ONLY for what the person's own records name. What others can send must
+   * never come here: every address covered is one more question at each refresh.
+   *
+   * `first` is the first key of the wallet it is asked for. One locked or left
+   * since is an error, and nothing is written to the one that is open then.
+   */
+  private async reachKeys(named: readonly string[], first: DerivedKey): Promise<DerivedKey[] | null> {
+    const wanted = new Set(named);
+    const isNamed = (key: Pick<DerivedKey, 'publicKey'>) => wanted.has(bytesToHex(key.publicKey));
+    const still = () => {
+      if (this.deriveKey(0).address !== first.address) throw new Error('another wallet is open'); // throws when locked
+    };
+    const targetId = await this.sessionWalletId();
+    still();
+    await this.updateStore((store) => {
+      still();
+      if (this.activeKind === 'pk') return NO_WRITE; // one key, one address
+      const entry = store.wallets.find((w) => w.id === targetId);
+      if (!entry) throw new Error('no-active-wallet');
+      const covering = (change: 0 | 1, count: number) => {
+        const key = publicChain(this.requireSeed(), this.net, this.activeAccount, change);
+        let covered = count;
+        for (let index = count; index < Math.min(covered + GAP_LIMIT, MAX_RECEIVE_ADDRESSES); index++) {
+          if (isNamed(key(index))) covered = index + 1;
+        }
+        return covered;
+      };
+      const before = { receive: Math.max(1, entry.addressCount ?? 1), change: Math.max(0, entry.changeCount ?? 0) };
+      const receive = covering(0, before.receive);
+      const change = covering(1, before.change);
+      if (receive > before.receive) entry.addressCount = receive;
+      if (change > before.change) entry.changeCount = change;
+      return receive > before.receive || change > before.change ? (true as const) : NO_WRITE;
+    });
+    const keys = await this.allKeys();
+    still();
+    return keys.some(isNamed) ? keys : null;
   }
 
   /** Gather signable EVR UTXOs across ALL of the wallet's addresses. Each UTXO
