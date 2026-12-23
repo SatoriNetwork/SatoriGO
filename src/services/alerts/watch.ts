@@ -2,8 +2,6 @@
 // Addresses and other public data only, field by field: nothing of a stored
 // wallet entry is copied that is not named here.
 
-import type { WalletEntry } from '../chain/liveWallet';
-
 export type AccountKind = 'utxo' | 'zcash' | 'evm' | 'neb' | 'tao';
 
 export interface WatchToken {
@@ -40,10 +38,20 @@ export interface Watch {
   accounts: WatchAccount[];
 }
 
-type Entry = Pick<WalletEntry, 'id' | 'name' | 'network' | 'family' | 'address' | 'zcashWatch' | 'zcashWatchMore'>;
+/** What is read of a wallet. The app's list names every Zcash address in
+ *  zcashWatch; a stored entry keeps the later ones apart. */
+interface Entry {
+  id: string;
+  name: string;
+  network: string;
+  family?: string;
+  address?: string;
+  zcashWatch?: readonly string[];
+  zcashWatchMore?: readonly string[];
+}
 
 export interface WatchSources {
-  /** The stored wallet list, or the summaries of it. */
+  /** The app's list of wallets, or the stored entries of it. */
   wallets: readonly Entry[];
   hideBalances: boolean;
   /** The EVM chain keys the person has not hidden. */

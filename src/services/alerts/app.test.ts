@@ -164,7 +164,6 @@ afterEach(async () => {
   app.inFront(null);
   await app.writeWatch();
   native.alerts = null;
-  await getStorage().set('liveWallets', record);
 });
 
 describe('writeWatch: what the check is to look at', () => {
@@ -172,7 +171,13 @@ describe('writeWatch: what the check is to look at', () => {
     const p = phone();
     at(named('Savings'));
     await getStorage().set(`pinnedAssets:${named('Savings').id}`, ['SATORI']);
+    const read = vi.spyOn(getStorage(), 'get');
     await app.writeWatch();
+    // The sealed record of the wallets is not opened for it.
+    const keys = read.mock.calls.map(([key]) => key);
+    read.mockRestore();
+    expect(keys).toContain(`pinnedAssets:${named('Savings').id}`);
+    expect(keys).not.toContain('liveWallets');
     expect(p.kept.keys).toEqual(p.watch().accounts.map((a) => a.key));
     expect(p.kept.keys).toEqual(expect.arrayContaining([keyOf(named('Savings')), keyOf(named('Key')), keyOf(named('Tao')), keyOf(named('Miner'))]));
     const stored = JSON.stringify(record);
@@ -201,16 +206,14 @@ describe('writeWatch: what the check is to look at', () => {
     const p = phone();
     at(named('Savings'));
     join();
-    await app.writeWatch();
-    expect(p.watch().hideBalances).toBe(false);
+    // Nothing here asks for the watch: the app writes it by itself.
+    await vi.waitFor(() => expect(p.watch().hideBalances).toBe(false));
     store.useLiveStore.setState({ hideBalances: true });
-    await app.writeWatch();
-    expect(p.watch().hideBalances).toBe(true);
+    await vi.waitFor(() => expect(p.watch().hideBalances).toBe(true));
     store.useLiveStore.setState({ hideBalances: false });
     store.useLiveStore.setState({ hideBalances: true });
     store.useLiveStore.setState({ hideBalances: false });
-    await app.writeWatch();
-    expect(p.watch().hideBalances).toBe(false);
+    await vi.waitFor(() => expect(p.watch().hideBalances).toBe(false));
     expect(p.alerts.most).toBe(1);
   });
 
@@ -219,10 +222,40 @@ describe('writeWatch: what the check is to look at', () => {
     at(named('Savings'));
     await app.writeWatch();
     expect(p.account(named('Key'))).toHaveLength(1);
-    await getStorage().set('liveWallets', { ...record, wallets: record.wallets.filter((w) => w.id !== named('Key').id) });
+    store.useLiveStore.setState({ wallets: summaries.filter((w) => w.id !== named('Key').id) });
     await app.writeWatch();
     expect(p.account(named('Key'))).toHaveLength(0);
     expect(p.kept.keys).not.toContain(keyOf(named('Key')));
+  });
+
+  it('keeps the watch while the app has no list of wallets, and empties it when the app says there is none', async () => {
+    const p = phone();
+    at(named('Savings'));
+    await app.writeWatch();
+    const before = p.kept.watch;
+    // The app starts with an empty list and fills it before it leaves the start.
+    store.useLiveStore.setState({ phase: 'boot', wallets: [] });
+    await app.writeWatch();
+    // A list that could not be read leaves a locked app with none.
+    store.useLiveStore.setState({ phase: 'locked' });
+    await app.writeWatch();
+    store.useLiveStore.setState({ phase: 'onboarding', error: 'the store gave no answer' });
+    await app.writeWatch();
+    expect(p.kept.watch).toBe(before);
+    expect(p.alerts.watch).toHaveBeenCalledTimes(1);
+    // The last wallet removed: nothing is left to watch.
+    store.useLiveStore.setState({ phase: 'onboarding', error: null, activeWalletId: null });
+    await app.writeWatch();
+    expect(p.watch().accounts).toEqual([]);
+    expect(p.kept.keys).toEqual([]);
+  });
+
+  it('watches a Zcash wallet at every address its entry in the list of wallets names', async () => {
+    const p = phone();
+    const zec = { ...named('Savings'), id: 'zec', name: 'Zec', family: 'zcash' as const, zcashWatch: ['t1first', 't1more'] };
+    at(named('Savings'), { wallets: [...summaries, zec] });
+    await app.writeWatch();
+    expect(p.account(zec)[0]).toMatchObject({ kind: 'zcash', addresses: ['t1first', 't1more'] });
   });
 
   it('watches an EVM account on every chain the person has not hidden', async () => {

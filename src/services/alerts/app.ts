@@ -4,7 +4,6 @@
 
 import { nativeAlerts } from '#platform-native';
 import { ElectrumWalletDataProvider } from '../chain/electrumProvider';
-import type { WalletEntry } from '../chain/liveWallet';
 import { electrumServersStorageKey } from '../chain/network';
 import { getStorage } from '../storage';
 import { evmChainKeyOf } from '../../store/evmChains';
@@ -23,8 +22,8 @@ const list = async (key: string): Promise<string[]> => {
 };
 
 async function sources(s: State, kept: string | null): Promise<WatchSources> {
-  const record = await getStorage().get<{ wallets?: WalletEntry[] }>('liveWallets');
-  const wallets = Array.isArray(record?.wallets) ? record.wallets : [];
+  // The list the app itself shows: the sealed record of the wallets is not opened.
+  const wallets = s.wallets;
   const hiddenChains = new Set(s.hiddenChains.map(evmChainKeyOf));
   const evmChains = s.evm.chains.map((c) => c.key).filter((key) => !hiddenChains.has(key));
   const src: WatchSources = { wallets, hideBalances: s.hideBalances, evmChains, servers: {}, pinned: {}, hidden: {}, evmTokens: {} };
@@ -72,8 +71,12 @@ async function write(): Promise<void> {
   try {
     while (again && nativeAlerts) {
       again = false;
+      const s = useLiveStore.getState();
+      // An empty list is believed only where the app says there is no wallet.
+      // Before the list is loaded, or when it could not be, the watch stays.
+      if (s.wallets.length === 0 && (s.phase !== 'onboarding' || s.error)) continue;
       const kept = await nativeAlerts.watching();
-      const watch = buildWatch(await sources(useLiveStore.getState(), kept));
+      const watch = buildWatch(await sources(s, kept));
       const json = JSON.stringify(watch);
       if (json !== kept) await nativeAlerts.watch(json, watch.accounts.map((a) => a.key));
     }
