@@ -55,6 +55,8 @@ export function forgetPhoneLock(): void {
 
 /** What to tell the person when the last ask kept the wallet shut, or null. */
 export function phoneLockRefusal(): string | null {
+  // Said first so that no other build carries the words below (scripts/build.mjs holds them to it).
+  if (!opensByPhoneLock) return null;
   if (refused === 'cancelled') return `${appName()} asks your phone's lock first, and the check was closed. Try again.`;
   if (refused === 'failed') return `${appName()} asks your phone's lock first, and your phone could not check it just now. Wait a moment and try again.`;
   return null;

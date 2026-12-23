@@ -334,7 +334,8 @@ function assertSwap(dist, wanted) {
   console.log(`  swap ${wanted ? 'present in' : 'absent from'} dist (checked ${markers.length} markers, the router and quoter addresses among them)`);
 }
 
-/** What only the Android app has (Settings > Phone data, the move of Magic's keys, their plugins),
+/** What only the Android app has (Settings > Phone data, the move of Magic's keys, their plugins,
+ *  "Not now" on the app password and the phone's own lock that then opens the wallet),
  *  by words only its code carries. The Android build holds them all and every other build none: in
  *  the iPhone app they would be dormant features, which Apple does not allow. */
 const ANDROID_ONLY_MARKERS = [
@@ -347,6 +348,8 @@ const ANDROID_ONLY_MARKERS = [
   'MagicKeys',
   'AlertsBridge',
   'WalletAlerts',
+  'live-force-app-pw-not-now',
+  "asks your phone's lock first",
 ];
 
 function assertAndroidOnly(dist, android) {
