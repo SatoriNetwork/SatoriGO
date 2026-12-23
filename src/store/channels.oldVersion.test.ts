@@ -439,6 +439,16 @@ describe('hidden', () => {
     expect((await look()).channels).toMatchObject([{ hidden: false }]);
   });
 
+  it('in the old version, also when the relays bring it in the very look that finds its record', async () => {
+    const channel = made(THEM, me.deriveKey(0), 5n * COIN);
+    const payment = signed(channel, THEM, COIN);
+    keeps(record(channel, payment, { hidden: true }));
+    fakeRelays.given([note(channel, THEM, payment)]);
+    world.current = me;
+    expect(await loadChannels()).toMatchObject({ ok: true, channels: [{ hidden: true, from: 'magic', paid: money(COIN) }] });
+    expect((await kept())[0].createdAt).toBe('2026-02-03T04:05:06.000');
+  });
+
   it('here: no record brings it back on the list, a new payment does', async () => {
     const mine = me.deriveKey(0);
     const channel = made(THEM, mine, 5n * COIN);
@@ -507,10 +517,20 @@ describe('what is not on the list is said', () => {
 
     expect((await look(other)).channels.map((c) => c.address)).toEqual([theirs.address]);
     expect((await look()).unread.map((u) => u.name)).toEqual([later.address]);
-    // A list on another chain is no word of this one's, nor is that of a wallet gone from the phone.
+    // A list on another chain is no word of this one's.
     await storage.set(nameOf(other).replace('mainnet', 'testnet'), await kept(other));
     await storage.remove(nameOf(other));
     expect((await look()).unread).toHaveLength(2);
+  });
+
+  it('MONEY: said again where the only list that kept it is of a wallet no longer on the phone', async () => {
+    const theirs = made(other.deriveKey(0), THEM, COIN);
+    keeps(record(theirs));
+    await look(other);
+    expect((await look()).unread).toEqual([]);
+    world.wallets = world.wallets.filter((w) => w.name !== OTHERS);
+    expect(await kept(other)).toHaveLength(1);
+    expect((await look()).unread).toEqual([{ name: theirs.address, why: 'not-mine' }]);
   });
 
   it('not one the person hid there', async () => {
