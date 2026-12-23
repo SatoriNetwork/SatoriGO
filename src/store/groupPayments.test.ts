@@ -168,6 +168,17 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(await kept()).toEqual([]);
   });
 
+  it('looks up no more of a payment once one coin it spends is not this shared wallet own', async () => {
+    for (let i = 0; i < 6; i++) chain.pay(other.script, EVR);
+    const foreign = await proposal([], { amount: 5n * EVR + EVR / 2n }, other);
+    const theirs = new Set(txFromHex(foreign.record.partialTxHex).inputs.map((input) => input.txid));
+    expect(theirs.size).toBe(6);
+    relay.post({ ...foreign.record, p2shAddress: group.address, participantPubkeys: group.pubkeys });
+    await state().open(ref);
+    expect(only()).toMatchObject({ review: null, unreadable: 'input-verify-failed' });
+    expect(chain.calls.filter((c) => c.method === ELECTRUM_METHODS.txGet && theirs.has(c.params[0] as string))).toHaveLength(1);
+  });
+
   it('says the chain could not be read, never that a payment cannot be, when a lookup fails', async () => {
     const p = await proposal([B[0]]);
     relay.post(p.record);

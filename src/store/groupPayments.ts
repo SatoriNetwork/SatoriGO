@@ -33,7 +33,7 @@ import {
   type Review,
 } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shOutputScript, readP2shCoins, readP2shUtxos, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
+import { p2shOutputScript, readP2shCoins, readP2shOutput, readP2shUtxos, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
 import {
   proposalsFor,
   publishProposal,
@@ -396,10 +396,17 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       if (messageOf(err) !== 'input-verify-failed') throw err;
     }
     const previous = new Map<string, string>();
-    const spends = txFromHex((record as ProposalRecord).partialTxHex).inputs.map((input) => input.txid);
-    for (const txid of new Set(spends)) {
+    for (const { txid, vout } of txFromHex((record as ProposalRecord).partialTxHex).inputs) {
       const raw = await rawOf(now.chain, txid);
-      if (raw !== null) previous.set(txid, raw);
+      if (raw === null) break;
+      // The engine refuses a payment that spends what is no coin of this shared wallet, whatever else it spends:
+      // nothing more of it is looked up, so a record of made-up inputs costs one lookup and not one each.
+      try {
+        readP2shOutput(raw, txid, vout, group.script, net);
+      } catch {
+        break;
+      }
+      previous.set(txid, raw);
     }
     return reviewProposal(group, record, previous, net);
   }
