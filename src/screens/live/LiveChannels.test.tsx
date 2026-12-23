@@ -1452,6 +1452,25 @@ describe('paying on a channel', () => {
       /^Not enough EVR\. This needs 10\.00\d+ EVR: 10 EVR to pay and 0\.00\d+ EVR held back for the fee of closing\. 10 EVR is left to pay\.$/,
     );
   });
+
+  it('where what is left is no longer what the form shows, the form shows it anew beside the sentence, and asks nobody otherwise', async () => {
+    const { address, script } = await opened();
+    await openPage(address);
+    tap('live-channel-pay');
+    fakeRelays.calls = [];
+    type('live-channel-amount', '20');
+    tap('live-channel-review-open');
+    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('10 EVR is left to pay.');
+    // Time for a look to have asked, were there one.
+    await new Promise((done) => setTimeout(done, 50));
+    expect(fakeRelays.calls).toEqual([]);
+    world.chain.give(bytesToHex(p2shOutputScript(hexToBytes(script))), 5n * COIN);
+    tap('live-channel-review-open');
+    await waitFor(() => expect(screen.getByTestId('live-channel-form-error')).toHaveTextContent('This needs 20 EVR. 15 EVR is left to pay.'));
+    await waitFor(() => expect(screen.getByTestId('live-channel-pay-form')).toHaveTextContent('Left to pay: 15 EVR'));
+    expect(screen.getByTestId('live-channel-form-error')).toHaveTextContent('15 EVR is left to pay.');
+    expect(screen.getByTestId('live-channel-amount')).toHaveValue('20');
+  });
 });
 
 describe('more than there is, in words', () => {

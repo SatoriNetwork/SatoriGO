@@ -45,7 +45,12 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
     try {
       const quoted = await quotePay(view.address, amountOf(amount, asset));
       if (quoted.ok) setDraft(quoted.draft);
-      else if (quoted.short) setFormError(shortWords(quoted.short, ticker, 'channel'));
+      else if (quoted.short) {
+        setFormError(shortWords(quoted.short, ticker, 'channel'));
+        // Not what this form says is left: the channel is read again, with the form open.
+        const left = asset === '' ? view.left.coin : (view.left.assets[asset] ?? 0n);
+        if (quoted.short.have !== left) onChanged();
+      }
       else setFormError(quoted.least ? `${quoted.message} The least now is ${amountWords(quoted.least, ticker)}.` : quoted.message);
     } finally {
       setBuilding(false);

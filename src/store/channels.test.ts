@@ -2116,24 +2116,24 @@ describe('MONEY: coins read earlier are never written over coins read later', ()
   type Kept = { txid: string; value: string; spent?: true };
   /** What the phone holds for unspent on a channel, in whole coins. */
   const unspentOf = (row: Record<string, unknown>) => (row.coins as Kept[]).filter((c) => !c.spent).map((c) => Number(c.value) / 1e8);
-  /** Begins `work` and is back once the chain has given it a list of coins, `of` this row's or any: as they are now,
-   *  and still on its way. `end` lets it arrive. */
-  async function slow<T>(work: () => Promise<T>, of?: Record<string, unknown>): Promise<{ end: () => Promise<T> }> {
+  /** Begins `work` and is back once the chain has given it a list of coins, those `of` each of these rows or any one: as
+   *  they are now, and still on their way. `end` lets them arrive. */
+  async function slow<T>(work: () => Promise<T>, ...of: Record<string, unknown>[]): Promise<{ end: () => Promise<T> }> {
     const ask = chain.client.request;
-    const hash = of && scriptToElectrumScripthash(hexToBytes(lockIn(of)));
+    const waited = new Set(of.map((row) => scriptToElectrumScripthash(hexToBytes(lockIn(row)))));
     let arrive = () => {};
-    const onItsWay = new Promise<void>((done) => (arrive = done));
-    let listed = false;
+    const onTheirWay = new Promise<void>((done) => (arrive = done));
+    let listed = 0;
     chain.client.request = (async (method: string, params: unknown[] = []) => {
       const answer = ask(method, params);
-      if (listed || method !== LIST || (hash && params[0] !== hash)) return answer;
-      listed = true;
-      await onItsWay;
+      if (method !== LIST || (of.length > 0 ? !waited.delete(params[0] as string) : listed > 0)) return answer;
+      listed++;
+      await onTheirWay;
       return answer;
     }) as typeof ask;
     const working = work();
     working.catch(() => undefined);
-    await vi.waitFor(() => expect(listed).toBe(true));
+    await vi.waitFor(() => expect(listed).toBe(Math.max(1, of.length)));
     return { end: () => (arrive(), working) };
   }
   /** A channel of 10 with 1 paid, which the one who is paid has looked at. */
@@ -2288,6 +2288,145 @@ describe('MONEY: coins read earlier are never written over coins read later', ()
     expect(given()).toEqual([]);
     await first.end();
     expect(given().map(says)).toEqual([expect.objectContaining({ script: (await rowOf(payer, address)).script })]);
+  });
+
+  describe('where it meets the rest of a look', () => {
+    async function look(who: LiveWalletService) {
+      as(who);
+      const loaded = await loadChannels();
+      if (!loaded.ok) throw new Error(loaded.message);
+      return loaded;
+    }
+    const flooded = (who: LiveWalletService) => fakeRelays.given(manyNotes(keyOf(who), 500, 'a', KIND.CHANNEL_PAYMENT));
+
+    it('four are read at once: each channel by its latest, whether an act read it after the look, before its turn or not at all', async () => {
+      const all: string[] = [];
+      for (const days of [1, 2, 3, 4, 5, 6]) all.push(await opened(days, money(5n * COIN)));
+      const rows = await Promise.all(all.map((address) => rowOf(payer, address)));
+      // The first four are out: the fifth and the sixth wait for their turn.
+      const first = await slow(() => look(payer), ...rows.slice(0, 4));
+      for (const at of [0, 1, 5]) give(rows[at], COIN);
+      await payment(all[0], COIN);
+      await payment(all[5], COIN);
+      give(rows[5], 2n * COIN);
+      const { channels } = await first.end();
+      const unspentNow = await Promise.all(all.map(async (address) => unspentOf(await rowOf(payer, address))));
+      // The second was read before its new coin came, and by nobody since: the next look has it.
+      expect(unspentNow).toEqual([[5, 1], [5], [5], [5], [5], [5, 1, 2]]);
+      expect(channels.map((c) => Number(c.holds.coin / COIN))).toEqual([6, 5, 5, 5, 5, 8]);
+      expect((await look(payer)).channels.map((c) => Number(c.holds.coin / COIN))).toEqual([6, 6, 5, 5, 5, 8]);
+    });
+
+    it.each([
+      ['answer: it is told again, and nothing is left to send', false],
+      // They have it, and the channel offers to send it again: the look heard them before the payment, and cannot ask
+      // now. It is the same payment, and the next look they answer takes the offer back.
+      ['fall silent: it is offered to be sent again though they have it, until a look they answer', true],
+    ])('a payment is made while a look is out that heard the relays before it: counted once, and they hold it. They %s', async (_, down) => {
+      const address = await seen();
+      const { partialTxHex: heard } = says(held());
+      const first = await slow(() => look(payer));
+      expect(await paid(address, 2n * COIN)).toMatchObject({ ok: true, published: true });
+      const { partialTxHex } = says(held());
+      fakeRelays.down = down;
+      const told = given().length;
+      const [after] = (await first.end()).channels;
+      expect(after).toMatchObject({ paid: money(3n * COIN), unpublished: down });
+      expect(given().slice(told).map((note) => says(note).partialTxHex)).toEqual([partialTxHex]);
+      // The one the look had heard is kept behind it, and adds nothing.
+      expect(await signedHere()).toEqual([partialTxHex, heard]);
+      expect(says(held()).partialTxHex).toBe(partialTxHex);
+      fakeRelays.down = false;
+      expect((await look(payer)).channels[0]).toMatchObject({ paid: money(3n * COIN), unpublished: false });
+      expect((await claimDrawn(address)).paid).toEqual(money(3n * COIN));
+    });
+
+    it('a claim is written by another look between a payment reading the coins and signing on them: it is not said to have reached them', async () => {
+      const address = await seen();
+      const draft = await payment(address, 2n * COIN);
+      const drawnClaim = await claimDrawn(address);
+      // The payment has read the coin; the claim takes it; another look sees that, and writes right after the payment's read.
+      as(payer);
+      payer.allowBroadcast = true;
+      const paying = await slow(() => pay(draft));
+      receiver.allowBroadcast = true;
+      as(receiver);
+      expect(await claim(drawnClaim)).toMatchObject({ ok: true });
+      chain.mine();
+      const set = storage.set.bind(storage);
+      const order: string[] = [];
+      let go = () => {};
+      const hold = new Promise<void>((done) => (go = done));
+      const spy = vi.spyOn(storage, 'set').mockImplementation(async (key, value) => {
+        order.push(unspentIn(value));
+        if (order.length === 1) await hold;
+        return set(key, value);
+      });
+      const unspentIn = (value: unknown) => JSON.stringify((value as Record<string, unknown>[]).map(unspentOf));
+      as(payer);
+      const ended = paying.end();
+      await vi.waitFor(() => expect(order).toHaveLength(1));
+      const other = look(payer);
+      // Long enough for it to have read the chain and wait for its turn to write.
+      await new Promise((done) => setTimeout(done, 100));
+      go();
+      const answer = await ended;
+      await other;
+      spy.mockRestore();
+      expect(order.slice(0, 2)).toEqual(['[[10]]', expect.not.stringContaining('10')]);
+      expect(answer).not.toMatchObject({ ok: true, published: true });
+      expect((await look(payer)).channels[0].paid).toEqual(money(0n));
+    });
+
+    it('a take-back is sent while a look is out: what it spent does not come back, nor can it be taken again', async () => {
+      const address = await opened(1);
+      clockTo((await view(payer, address)).takeBackFrom!);
+      const first = await slow(() => look(payer));
+      as(payer);
+      const quoted = await quoteTakeBack(address);
+      if (!quoted.ok) throw new Error(quoted.message);
+      payer.allowBroadcast = true;
+      expect(await takeBack(quoted.draft)).toMatchObject({ ok: true });
+      chain.mine();
+      expect((await look(payer)).channels[0]).toMatchObject({ holds: money(0n), canTakeBack: false });
+      await first.end();
+      expect((await channelsOf(payer, false))[0]).toMatchObject({ holds: money(0n), canTakeBack: false });
+      expect(await quoteTakeBack(address)).toMatchObject({ ok: false });
+    });
+
+    it('the relays cut an answer short in a look that is overtaken: no payment is lost, and it is still said', async () => {
+      const address = await seen();
+      flooded(receiver);
+      const first = await slow(() => look(receiver));
+      give(await rowOf(receiver, address), 5n * COIN);
+      chain.mine();
+      await paid(address, 12n * COIN);
+      expect((await claimDrawn(address)).paid).toEqual(money(13n * COIN));
+      expect(await first.end()).toMatchObject({ cut: true, channels: [{ holds: money(15n * COIN), paid: money(13n * COIN), canClaim: true }] });
+    });
+
+    it('nor is a channel only the earlier look heard of, its note behind a flood by the later', async () => {
+      phoneClock(1_800_000_000);
+      const address = await opened();
+      await paid(address, COIN);
+      const first = await slow(() => look(receiver), await rowOf(payer, address));
+      phoneClock(1_800_000_060);
+      flooded(receiver);
+      expect(await look(receiver)).toMatchObject({ cut: true, channels: [] });
+      expect(await first.end()).toMatchObject({ cut: false, channels: [{ address, paid: money(COIN), canClaim: true }] });
+      expect(await look(receiver)).toMatchObject({ cut: true, channels: [{ address, paid: money(COIN), canClaim: true }] });
+    });
+
+    it('and the one who pays, sent as many notes, tells the relays nothing again for it', async () => {
+      const address = await seen();
+      flooded(payer);
+      const first = await slow(() => look(payer));
+      give(await rowOf(payer, address), 5n * COIN);
+      await payment(address, COIN);
+      fakeRelays.calls = [];
+      expect(await first.end()).toMatchObject({ cut: true, channels: [{ holds: money(15n * COIN), unpublished: false }] });
+      expect(given()).toEqual([]);
+    });
   });
 });
 
