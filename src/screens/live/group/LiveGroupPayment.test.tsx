@@ -693,7 +693,7 @@ describe('what came of it', () => {
     press('sign');
     await here('live-grouppay-signed');
     expect(t('live-grouppay-signed').querySelector('h3')!.textContent).toBe('Signed');
-    expect(t('live-grouppay-signed-next').textContent).toBe('It can now be sent, from the list.');
+    expect(t('live-grouppay-signed-next').textContent).toBe('It can now be sent, on this shared wallet\'s page.');
     fireEvent.click(t('live-channel-done'));
     expect(q('live-grouppay-one')).toBeNull();
     expect(t('live-grouppay-waiting').textContent).toContain('2 of 2 signed · can be sent');

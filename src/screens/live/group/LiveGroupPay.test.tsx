@@ -547,12 +547,12 @@ describe('after it is signed', () => {
     expect(t('live-grouppay-signed-next').textContent).toBe('2 more members must sign before it can be sent.');
   });
 
-  it('where one signature is enough, it can now be sent, from the list', async () => {
+  it('where one signature is enough, it can now be sent, on the shared wallet\'s page', async () => {
     await openForm(one);
     fill();
     await review();
     await sign();
-    expect(t('live-grouppay-signed-next').textContent).toBe('It can now be sent, from the list.');
+    expect(t('live-grouppay-signed-next').textContent).toBe('It can now be sent, on this shared wallet\'s page.');
   });
 
   it("counts the signatures of the payment as the store lists it, another member's too", async () => {
@@ -579,7 +579,7 @@ describe('after it is signed', () => {
       await useGroupPayments.getState().refresh();
     });
     await sign();
-    expect(t('live-grouppay-signed-next').textContent).toBe('It can now be sent, from the list.');
+    expect(t('live-grouppay-signed-next').textContent).toBe('It can now be sent, on this shared wallet\'s page.');
   });
 
   it("a note that comes with it is on the last screen, and the heading says it waits", async () => {

@@ -22,7 +22,7 @@ export function LiveGroupSigned({ title, draft, id, note, onDone }: Props) {
   return (
     <Outcome title={title} heading={note ? 'Signed, waiting to reach the others' : 'Signed'} waits={!!note} testId="live-grouppay-signed" onDone={onDone}>
       <p data-testid="live-grouppay-signed-next">
-        {more <= 0 ? 'It can now be sent, from the list.' : `${more} more ${more === 1 ? 'member' : 'members'} must sign before it can be sent.`}
+        {more <= 0 ? 'It can now be sent, on this shared wallet\'s page.' : `${more} more ${more === 1 ? 'member' : 'members'} must sign before it can be sent.`}
       </p>
       {note && <p data-testid="live-grouppay-signed-note">{note}</p>}
     </Outcome>
