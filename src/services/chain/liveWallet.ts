@@ -813,10 +813,11 @@ export interface BackupPreview {
   hasAppPassword: boolean;
   /** That app password has a recovery code. */
   hasRecoveryCode: boolean;
-  /** The file is of the kind that holds the wallets' shared wallets and
-   *  channels (backupRecords.ts). False for one saved before: those are not in
-   *  it, and the person is told so. */
-  carriesRecords: boolean;
+  /** The wallets' shared wallets and channels (backupRecords.ts) in the file:
+   *  it holds some, or none as there were none. 'before': it was saved before
+   *  a backup held them, so any there were are not in it, and the person is
+   *  told so. */
+  records: 'some' | 'none' | 'before';
 }
 
 /** What restoring a backup answers. */
@@ -2584,6 +2585,7 @@ export class LiveWalletService implements WalletEngine {
     const current = await this.loadStore();
     const inFile = new Set(restored.wallets.map((w) => w.id));
     const here = new Set(current.wallets.map((w) => w.id));
+    const records = recordsOf(opened.records);
     const preview: BackupPreview = {
       createdAt: opened.createdAt,
       wallets: restored.wallets.map((w) => ({
@@ -2601,9 +2603,9 @@ export class LiveWalletService implements WalletEngine {
       deviceEmpty: current.wallets.length === 0,
       hasAppPassword: !!restored.appKey,
       hasRecoveryCode: recordHasRecovery(restored.appKey),
-      carriesRecords: opened.records !== undefined,
+      records: opened.records === undefined ? 'before' : Object.keys(records).length > 0 ? 'some' : 'none',
     };
-    this.pendingRestore = { store: restored, preview, records: recordsOf(opened.records) };
+    this.pendingRestore = { store: restored, preview, records };
     return { ok: true, preview };
   }
 

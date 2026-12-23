@@ -559,9 +559,11 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
             style={{ fontSize: 11, margin: '8px 0 0', lineHeight: 1.5 }}
             data-testid="live-rec-restore-not-carried"
           >
-            {preview.carriesRecords
+            {preview.records === 'some'
               ? 'The file holds your wallets, with their shared wallets and payment channels. Contacts, settings and anything else you added by hand, like a token, are not in it.'
-              : 'The file holds your wallets only. It was saved before a backup held shared wallets and payment channels, so those are not in it. Nor are contacts, settings or anything else you added by hand, like a token.'}
+              : preview.records === 'none'
+                ? 'The file holds your wallets only. Contacts, settings and anything else you added by hand, like a token, are not in it.'
+                : 'The file holds your wallets only. It was saved before a backup held shared wallets and payment channels, so those are not in it. Nor are contacts, settings or anything else you added by hand, like a token.'}
           </p>
         )}
 

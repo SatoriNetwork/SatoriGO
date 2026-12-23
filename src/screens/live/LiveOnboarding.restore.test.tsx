@@ -101,7 +101,7 @@ describe('first screen: restore from a backup file', () => {
       deviceEmpty: true,
       hasAppPassword: false,
       hasRecoveryCode: false,
-      carriesRecords: true,
+      records: 'none' as const,
     };
     useLiveStore.setState({ readBackupFile: vi.fn(async () => ({ ok: true as const, preview })) });
     render(<LiveOnboarding />);

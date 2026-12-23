@@ -95,7 +95,7 @@ function preview(over: Partial<BackupPreview> = {}): BackupPreview {
     deviceEmpty: true,
     hasAppPassword: false,
     hasRecoveryCode: false,
-    carriesRecords: true,
+    records: 'some',
     ...over,
   };
 }
@@ -441,9 +441,16 @@ describe('recovery settings: restoring', () => {
     expect(note).not.toMatch(/wallets only/i);
     cleanup();
 
+    // None of either in it: neither is named, as if the person should have one.
+    await openPreview(preview({ deviceEmpty: true, records: 'none' }));
+    expect(screen.getByTestId('live-rec-restore-not-carried').textContent).toBe(
+      'The file holds your wallets only. Contacts, settings and anything else you added by hand, like a token, are not in it.',
+    );
+    cleanup();
+
     // A file saved before backups held them: said, where a person would else
     // see every wallet back and not know a channel or a shared wallet is gone.
-    await openPreview(preview({ deviceEmpty: true, carriesRecords: false }));
+    await openPreview(preview({ deviceEmpty: true, records: 'before' }));
     const old = screen.getByTestId('live-rec-restore-not-carried').textContent ?? '';
     expect(old).toContain('The file holds your wallets only.');
     expect(old).toContain('shared wallets and payment channels, so those are not in it');

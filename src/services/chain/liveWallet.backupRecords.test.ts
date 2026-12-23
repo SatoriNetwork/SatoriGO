@@ -119,7 +119,7 @@ describe('backup records: the file', () => {
     const fresh = new LiveWalletService(offlineClient);
     const read = await fresh.readBackupFile(text, FILE_PW);
     if (!read.ok) throw new Error('expected the file to open');
-    expect(read.preview.carriesRecords).toBe(true);
+    expect(read.preview.records).toBe('some');
     // Nothing is written until it is applied.
     expect(await onPhone()).toEqual({});
 
@@ -165,10 +165,17 @@ describe('backup records: the file', () => {
     const fresh = new LiveWalletService(offlineClient);
     const read = await fresh.readBackupFile(old, FILE_PW);
     if (!read.ok) throw new Error('expected the file to open');
-    expect(read.preview.carriesRecords).toBe(false);
+    expect(read.preview.records).toBe('before');
     expect(await fresh.applyRestore('replace')).toEqual({ ok: true, wallets: 1 });
     expect((await readStore()).wallets.map((w) => w.name)).toEqual(['Wallet A']);
     expect(await onPhone()).toEqual({});
+  });
+
+  it('says of a file saved with no shared wallet and no channel on the phone that it holds none', async () => {
+    const { text, svc } = await backedUp(() => ({}));
+    const read = await svc.readBackupFile(text, FILE_PW);
+    if (!read.ok) throw new Error('expected the file to open');
+    expect(read.preview.records).toBe('none');
   });
 
   it('never carries what a restore has not put back yet as part of the wallets', async () => {
