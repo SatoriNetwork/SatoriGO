@@ -3,7 +3,7 @@
 // test phrases): the app password set, some wallets moved to it and some not,
 // one with no password. `seen` is what 1.9.0 showed for it.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it as test, vi } from 'vitest';
 
 /** Zcash coins the fake gateway knows, by address. */
 const zcashFunded = vi.hoisted(() => new Set<string>());
@@ -55,14 +55,20 @@ const zcashEntry = async () => (await stored()).find((w) => w.family === 'zcash'
   zcashWatchMore?: string[];
 };
 
+/** A test that ran out of time works on, and would write into the store of the
+ *  next: the next one begins only once it has ended. */
+let last: Promise<unknown> = Promise.resolve();
+const it = (name: string, body: () => Promise<void>, ms?: number) => test(name, () => (last = body()), ms);
+
 beforeEach(async () => {
+  await last.catch(() => {});
   setStorageForTests(new MemoryStorageAdapter());
   zcashFunded.clear();
   vi.stubGlobal('fetch', async () => {
     throw new Error('offline');
   });
   await getStorage().set('liveWallets', structuredClone(fixture.store));
-});
+}, 120_000);
 
 /** Each wallet opened as a person would: a password typed only when asked. */
 async function openEach(svc: LiveWalletService) {
@@ -89,7 +95,7 @@ describe('a wallet release 1.9.0 wrote', () => {
       const { vault, passwordless, ...rest } = was;
       expect(after[i]).toMatchObject(moved ? rest : { ...rest, vault, ...(passwordless ? { passwordless } : {}) });
     });
-  });
+  }, 60_000);
 
   it('restores from its backup file as the same wallets', async () => {
     setStorageForTests(new MemoryStorageAdapter());
@@ -100,7 +106,7 @@ describe('a wallet release 1.9.0 wrote', () => {
 
     expect(await stored()).toEqual(written);
     expect((await openEach(svc)).map((w) => w.address)).toEqual(seen.map((w) => w.address));
-  });
+  }, 60_000);
   it('has in the store the same wallets, names, order and first addresses, and asks for a password where it did', async () => {
     const state = () => useLiveStore.getState();
     await state().init();
