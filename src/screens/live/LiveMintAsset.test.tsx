@@ -20,6 +20,7 @@ import { NotEnoughCoinError, type IssuePlan, type IssueRequest } from '../../ser
 import { CoinSendHeldError, lastSendUnknownText, UnansweredCoinSendError } from '../../services/chain/unansweredSend';
 import type { BuiltTx } from '../../services/chain/txBuilder';
 import { NavProvider } from './LiveNav';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 
 // The password check is slow by design: give it, and what follows it, time.
 configure({ asyncUtilTimeout: 8000 });
@@ -395,6 +396,44 @@ describe('the send', () => {
     expect(screen.getByTestId('live-mint-review')).toBeTruthy();
     finish(TXID);
     await screen.findByTestId('live-mint-result-made');
+  });
+
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<string>();
+    broadcast.mockReturnValue(node.answer);
+    await openReview();
+    confirmAndSend();
+    await screen.findByTestId('live-mint-sending');
+
+    pressEveryBack();
+    expect(screen.getByTestId('live-mint-review')).toBeTruthy();
+
+    if (end === 'sent') {
+      node.sent(TXID);
+      await screen.findByTestId('live-mint-result-made');
+    } else {
+      node.refused(refusal('18: txn-mempool-conflict'));
+      await screen.findByTestId('live-mint-result-not-made');
+    }
+  });
+
+  it('is held from the press, while its password is still being checked', async () => {
+    const check = unanswered<boolean>();
+    const real = state().verifyPassword;
+    storeMod.useLiveStore.setState({ verifyPassword: () => check.answer });
+    try {
+      broadcast.mockResolvedValue(TXID);
+      await openReview();
+      confirmAndSend();
+
+      pressEveryBack();
+      expect(screen.getByTestId('live-mint-review')).toBeTruthy();
+
+      check.sent(true);
+      await screen.findByTestId('live-mint-result-made');
+    } finally {
+      storeMod.useLiveStore.setState({ verifyPassword: real });
+    }
   });
 
   it.each([

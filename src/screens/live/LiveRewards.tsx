@@ -5,7 +5,7 @@
 // the same review, arming gate and password as a send. Figures are what the
 // contracts report, re-read on open and again when a claim is built.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle, ChevronLeft, Info, RefreshCw } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
@@ -18,6 +18,7 @@ import { SATORI_CLAIM_TITLE as KIND_TITLE, type SatoriRewardsSnapshot } from '..
 import type { EvmFeeLevel } from '../../services/chain/evm/fees';
 import { LiveNav } from './LiveNav';
 import { LiveRewardsHistory } from './LiveRewardsHistory';
+import { useSending } from './useSending';
 
 interface LiveRewardsProps {
   onBack(): void;
@@ -48,12 +49,10 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [confirming, setConfirming] = useState(false);
+  const { sending, send } = useSending();
   const [confirmError, setConfirmError] = useState('');
   const [claimed, setClaimed] = useState<{ txid: string; explorerUrl: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
-  // State only reaches the button on the next render; a double click is faster.
-  const confirmStarted = useRef(false);
 
   // First read on open, and a clean slate on leaving: an armed plan must never
   // survive a navigation.
@@ -132,11 +131,8 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
     const blocked = !!plan.shortfall || !!plan.capRefusal;
 
     const handleConfirm = async () => {
-      if (confirmStarted.current) return;
-      confirmStarted.current = true;
       setConfirmError('');
       setPasswordError('');
-      setConfirming(true);
       try {
         if (requirePassword && !(await verifyPassword(password))) {
           setPasswordError('Incorrect password');
@@ -151,15 +147,13 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
         setConfirmError(err instanceof Error ? err.message : String(err));
       } finally {
         arm(false);
-        setConfirming(false);
-        confirmStarted.current = false;
       }
     };
 
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
-          <button type="button" className="icon-btn" onClick={backFromReview} aria-label="Back">
+          <button type="button" className="icon-btn" onClick={backFromReview} aria-label="Back" disabled={sending}>
             <ChevronLeft size={20} />
           </button>
           <h2>Review claim</h2>
@@ -294,13 +288,13 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
           )}
 
           <div style={{ display: 'flex', gap: 9 }}>
-            <Button variant="secondary" onClick={backFromReview}>Back</Button>
+            <Button variant="secondary" onClick={backFromReview} disabled={sending}>Back</Button>
             <Button
               block
               variant="danger"
               disabled={(askConfirmTick && !armed) || blocked}
-              loading={confirming}
-              onClick={() => void handleConfirm()}
+              loading={sending}
+              onClick={() => void send(handleConfirm)}
               data-testid="live-rewards-confirm"
             >
               {plan.kind === 'move' ? 'Move' : 'Claim'}

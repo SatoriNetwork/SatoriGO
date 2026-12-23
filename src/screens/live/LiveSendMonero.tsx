@@ -30,6 +30,7 @@ import type { MoneroPriority } from '../../services/chain/monero/fees';
 import { isValidMoneroAddress } from '../../services/chain/monero/address';
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
+import { useSending } from './useSending';
 
 interface LiveSendMoneroProps {
   onBack(): void;
@@ -180,9 +181,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [broadcasting, setBroadcasting] = useState(false);
-  // The button only turns busy after the password check: a double click is faster.
-  const broadcastStarted = useRef(false);
+  const { sending, send } = useSending();
   const [broadcastError, setBroadcastError] = useState('');
   // After a relay that FAILED: the wallet is refreshed before the user may
   // build another transaction. A failed relay is not proof the node did not
@@ -308,8 +307,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
   };
 
   const handleBroadcast = async () => {
-    if (!plan || broadcastStarted.current) return;
-    broadcastStarted.current = true;
+    if (!plan) return;
     setBroadcastError('');
     setPasswordError('');
 
@@ -317,14 +315,12 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
       const ok = await verifyPassword(password);
       if (!ok) {
         setPasswordError('Incorrect password');
-        broadcastStarted.current = false;
         return;
       }
     }
     // No tick armed the gate on this setting: the press itself is the arming act.
     if (!askConfirmTick) arm(true);
 
-    setBroadcasting(true);
     try {
       const { txid } = await broadcastMoneroPlan(plan);
       setSuccessTxid(txid);
@@ -339,8 +335,6 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
         .catch(() => {})
         .finally(() => setSettling(false));
     } finally {
-      setBroadcasting(false);
-      broadcastStarted.current = false;
       arm(false);
       setArmed(false);
     }
@@ -420,7 +414,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
-          <button type="button" className="icon-btn" onClick={handleBack} aria-label="Back">
+          <button type="button" className="icon-btn" onClick={handleBack} aria-label="Back" disabled={sending || settling}>
             <ChevronLeft size={20} />
           </button>
           <h2>Review send</h2>
@@ -554,13 +548,13 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
             )}
 
             <div style={{ display: 'flex', gap: 9 }}>
-              <Button variant="secondary" onClick={handleBack} disabled={settling} loading={settling}>Back</Button>
+              <Button variant="secondary" onClick={handleBack} disabled={sending} loading={settling}>Back</Button>
               <Button
                 block
                 variant="danger"
                 disabled={sendDisabled}
-                loading={broadcasting}
-                onClick={() => void handleBroadcast()}
+                loading={sending}
+                onClick={() => void send(handleBroadcast)}
                 data-testid="live-xmr-broadcast"
               >
                 Confirm & Send

@@ -1,7 +1,7 @@
 // Creating an asset on Evrmore: the form, the review, and what came of it.
 // Its rules are in mintAsset.ts and services/chain/assetIssuePlan.ts.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle, ChevronLeft, ChevronRight, Clock, Minus, Plus, XCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
@@ -16,6 +16,7 @@ import { LiveNav } from './LiveNav';
 import type { ChainToolProps } from './chainTools';
 import { buildForReview, mintChain, sendReviewed, type IssueOutcome, type Reviewed } from './mintAsset';
 import { useSuccessHaptic } from './useSuccessHaptic';
+import { useSending } from './useSending';
 
 type Step = 'menu' | 'form' | 'review' | 'result';
 type NameState = 'checking' | 'free' | 'taken' | 'unchecked';
@@ -103,10 +104,8 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
   const [ticked, setTicked] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [sending, setSending] = useState(false);
+  const { sending, send } = useSending();
   const [sendError, setSendError] = useState('');
-  // The button only turns busy after the password check: a second tap is faster.
-  const sendStarted = useRef(false);
   const [outcome, setOutcome] = useState<IssueOutcome | null>(null);
   useSuccessHaptic(outcome?.kind === 'made');
 
@@ -160,8 +159,6 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
     const request: IssueRequest = { type: 'new', name, amountSats: amount.sats, units, reissuable, ipfsText };
     try {
       setReviewed(await buildForReview(request));
-      // A new review is a new send: the guard against a second tap is per review.
-      sendStarted.current = false;
       setTicked(false);
       setPassword('');
       setPasswordError('');
@@ -184,16 +181,13 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
   };
 
   const handleSend = async () => {
-    if (!reviewed || sendStarted.current) return;
-    sendStarted.current = true;
+    if (!reviewed) return;
     setSendError('');
     setPasswordError('');
     if (requirePassword && !(await verifyPassword(password))) {
       setPasswordError('Incorrect password');
-      sendStarted.current = false;
       return;
     }
-    setSending(true);
     try {
       setOutcome(await sendReviewed(reviewed, { arm, broadcast }));
       setStep('result');
@@ -204,9 +198,6 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
           ? err.message
           : 'The name could not be checked just now, so nothing was sent. Try again in a moment.',
       );
-      sendStarted.current = false;
-    } finally {
-      setSending(false);
     }
   };
 
@@ -414,7 +405,7 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
                 variant="danger"
                 disabled={askConfirmTick && !ticked}
                 loading={sending}
-                onClick={handleSend}
+                onClick={() => void send(handleSend)}
                 data-testid="live-mint-send"
               >
                 Create asset

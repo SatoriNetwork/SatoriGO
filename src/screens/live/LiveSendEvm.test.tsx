@@ -58,6 +58,7 @@ vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveSendEvm } from './LiveSendEvm';
 import { useLiveStore } from '../../store/liveStore';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
 // --- fixtures ----------------------------------------------------------------
@@ -581,5 +582,28 @@ describe('LiveSendEvm, recipient risk warnings', () => {
 
     const review = await screen.findByTestId('live-send-review');
     expect(review).toContainElement(screen.getByTestId('live-send-first-time'));
+  });
+});
+
+describe('a send that is out', () => {
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<{ txid: string; explorerUrl: string; chainKey: string }>();
+    const clearEvmSend = vi.fn();
+    useLiveStore.setState({ evmSend: makePlan(), confirmEvmSend: () => node.answer, clearEvmSend });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    fireEvent.click(screen.getByTestId('live-broadcast'));
+
+    pressEveryBack();
+    expect(clearEvmSend).not.toHaveBeenCalled();
+
+    if (end === 'sent') {
+      node.sent({ txid: '0xdeadbeef', explorerUrl: 'https://basescan.org/tx/0xdeadbeef', chainKey: 'base' });
+      expect(await screen.findByTestId('live-review-txid')).toHaveTextContent('0xdeadbeef');
+    } else {
+      node.refused(new Error('Base rejected the transaction'));
+      expect(await screen.findByTestId('live-send-error')).toHaveTextContent('Base rejected the transaction');
+      fireEvent.click(screen.getByLabelText('Back'));
+      expect(clearEvmSend).toHaveBeenCalledTimes(1);
+    }
   });
 });

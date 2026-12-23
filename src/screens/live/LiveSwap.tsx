@@ -12,7 +12,7 @@
 // Everything else (the rate, the route, slippage) stays folded until asked for,
 // and the one button names what is still missing.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowDownUp, ChevronDown, ChevronLeft, Info, SlidersHorizontal } from 'lucide-react';
 import { TokenIcon } from '../../components/BrandLogo';
 import { Button } from '../../components/Button';
@@ -35,6 +35,7 @@ import { LiveNav } from './LiveNav';
 import { useBackdropClose } from '../../components/useBackdropClose';
 import { typedAmountFiat, useAssetFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
+import { useSending } from './useSending';
 
 interface LiveSwapProps {
   onBack(): void;
@@ -123,7 +124,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
   const [ackImpact, setAckImpact] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [confirming, setConfirming] = useState(false);
+  const { sending, send } = useSending();
   const [confirmError, setConfirmError] = useState('');
   // Which side's token list is open, the folded details, the slippage panel.
   const [sheet, setSheet] = useState<'in' | 'out' | null>(null);
@@ -137,8 +138,6 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
   // Ticks while a plan is under review, so an old one is noticed without a click.
   const [now, setNow] = useState(() => Date.now());
   const [showMore, setShowMore] = useState(false);
-  // State only reaches the button on the next render; a double click is faster.
-  const confirmStarted = useRef(false);
 
   const tokenIn = options.find((t) => tokenKey(t) === inKey) ?? null;
   const tokenOut = options.find((t) => tokenKey(t) === outKey) ?? null;
@@ -332,7 +331,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
 
   const header = (title: string, back: () => void, right?: JSX.Element) => (
     <div className="sub-header">
-      <button type="button" className="icon-btn" onClick={back} aria-label="Back">
+      <button type="button" className="icon-btn" onClick={back} aria-label="Back" disabled={sending}>
         <ChevronLeft size={20} />
       </button>
       <h2>{title}</h2>
@@ -363,11 +362,8 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
     const blocked = !!plan.shortfall || !!plan.capRefusal || stale;
 
     const handleConfirm = async () => {
-      if (confirmStarted.current) return;
-      confirmStarted.current = true;
       setConfirmError('');
       setPasswordError('');
-      setConfirming(true);
       try {
         if (requirePassword && !(await verifyPassword(password))) {
           setPasswordError('Incorrect password');
@@ -382,8 +378,6 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
         setConfirmError(err instanceof Error ? err.message : String(err));
       } finally {
         arm(false);
-        setConfirming(false);
-        confirmStarted.current = false;
       }
     };
 
@@ -603,12 +597,12 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
           )}
 
           <div style={{ display: 'flex', gap: 9 }}>
-            <Button variant="secondary" onClick={backFromReview}>Back</Button>
+            <Button variant="secondary" onClick={backFromReview} disabled={sending}>Back</Button>
             <Button
               block
               disabled={(askConfirmTick && !armed) || blocked || (needsAck && !ackImpact)}
-              loading={confirming}
-              onClick={() => void handleConfirm()}
+              loading={sending}
+              onClick={() => void send(handleConfirm)}
               data-testid="live-swap-confirm"
             >
               {isApprove ? `Approve ${paySymbol}` : 'Swap'}

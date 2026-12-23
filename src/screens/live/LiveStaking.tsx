@@ -164,7 +164,7 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
           where a dead connection is easiest to misread: the pool figures come
           from a server, and stale ones look exactly like fresh ones. */}
       <div className="sub-header sub-header-wide">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back">
+        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back" disabled={submitting}>
           <ChevronLeft size={20} />
         </button>
         <h2>Stake SATORI</h2>

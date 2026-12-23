@@ -29,6 +29,7 @@ import { NEB_TARGET, NEB_CHAIN, nebExplorerTxUrl } from '../../store/nebChain';
 import { parseNeb, formatNeb, isValidNebAddress } from '../../services/chain/neb';
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
+import { useSending } from './useSending';
 
 interface LiveSendNebProps {
   onBack(): void;
@@ -60,7 +61,11 @@ export function friendlyNebSendError(err: unknown): string {
 
 export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   const neb = useLiveStore((s) => s.neb);
-  const plan = useLiveStore((s) => s.nebSend) as NebSendPlan | null;
+  const reviewed = useLiveStore((s) => s.nebSend) as NebSendPlan | null;
+  // Sent once and no more, whatever comes of it: the store lets the plan go as it leaves. The review stays, with
+  // the answer on it.
+  const [sent, setSent] = useState<NebSendPlan | null>(null);
+  const plan = reviewed ?? sent;
   const loadingPlan = useLiveStore((s) => s.loadingNebSend);
   const buildNebSend = useLiveStore((s) => s.buildNebSend);
   const confirmNebSend = useLiveStore((s) => s.confirmNebSend);
@@ -104,9 +109,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [broadcasting, setBroadcasting] = useState(false);
-  // The button only turns busy after the password check: a double click is faster.
-  const broadcastStarted = useRef(false);
+  const { sending, send } = useSending();
   const [broadcastError, setBroadcastError] = useState('');
   const [successTxid, setSuccessTxid] = useState('');
 
@@ -214,6 +217,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   const handleBack = () => {
     if (step === 'review') {
       clearNebSend();
+      setSent(null);
       setArmed(false);
       setPassword('');
       setPasswordError('');
@@ -231,8 +235,8 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   };
 
   const handleBroadcast = async () => {
-    if (!plan || broadcastStarted.current) return;
-    broadcastStarted.current = true;
+    if (!reviewed) return;
+    setSent(reviewed);
     setBroadcastError('');
     setPasswordError('');
 
@@ -240,14 +244,12 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
       const ok = await verifyPassword(password);
       if (!ok) {
         setPasswordError('Incorrect password');
-        broadcastStarted.current = false;
         return;
       }
     }
     // No tick armed the gate on this setting: the press itself is the arming act.
     if (!askConfirmTick) arm(true);
 
-    setBroadcasting(true);
     try {
       const { txid } = await confirmNebSend();
       setSuccessTxid(txid);
@@ -257,8 +259,6 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
       // The payment may have gone out (a dropped connection): show the pending block.
       void refresh({ silent: true });
     } finally {
-      setBroadcasting(false);
-      broadcastStarted.current = false;
       arm(false);
       setArmed(false);
     }
@@ -317,11 +317,11 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   }
 
   if (step === 'review' && plan) {
-    const sendDisabled = askConfirmTick && !armed;
+    const sendDisabled = !reviewed || (askConfirmTick && !armed);
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
-          <button type="button" className="icon-btn" onClick={handleBack} aria-label="Back">
+          <button type="button" className="icon-btn" onClick={handleBack} aria-label="Back" disabled={sending}>
             <ChevronLeft size={20} />
           </button>
           <h2>Review send</h2>
@@ -439,13 +439,13 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
             )}
 
             <div style={{ display: 'flex', gap: 9 }}>
-              <Button variant="secondary" onClick={handleBack}>Back</Button>
+              <Button variant="secondary" onClick={handleBack} disabled={sending}>Back</Button>
               <Button
                 block
                 variant="danger"
                 disabled={sendDisabled}
-                loading={broadcasting}
-                onClick={() => void handleBroadcast()}
+                loading={sending}
+                onClick={() => void send(handleBroadcast)}
                 data-testid="live-neb-broadcast"
               >
                 Confirm & Send

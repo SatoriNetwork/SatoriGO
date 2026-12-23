@@ -48,6 +48,7 @@ vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveStakeEvm, formatUnbondingPeriod, sortValidators, unbondingNoteText } from './LiveStakeEvm';
 import { useLiveStore } from '../../store/liveStore';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import type { EvmStakingSnapshot } from '../../store/evmStaking';
 
@@ -457,6 +458,31 @@ describe('4. review: the words, the figures, and the arming gate', () => {
     fireEvent.click(screen.getByTestId('live-stake-review-back'));
     expect(state.clearEvmStake).toHaveBeenCalled();
     expect(state.arm).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<{ txid: string; explorerUrl: string; chainKey: string }>();
+    const clearEvmStake = vi.fn();
+    useLiveStore.setState({
+      ...baseState(),
+      evmStaking: { snapshot: SNAPSHOT, loading: false, plan: makePlan(), planning: false },
+      confirmEvmStake: () => node.answer,
+      clearEvmStake,
+    } as never);
+    render(<LiveStakeEvm onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId('live-stake-broadcast'));
+
+    pressEveryBack();
+    expect(clearEvmStake).not.toHaveBeenCalled();
+
+    if (end === 'sent') {
+      node.sent({ txid: '0xabc', explorerUrl: 'https://scan.epix.zone/tx/0xabc', chainKey: 'epix' });
+      expect(await screen.findByText('0xabc')).toBeTruthy();
+    } else {
+      node.refused(new Error('the chain said no'));
+      expect(await screen.findByText('the chain said no')).toBeTruthy();
+      expect(screen.getByTestId('live-stake-review')).toBeTruthy();
+    }
   });
 });
 

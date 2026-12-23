@@ -13,6 +13,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage
 import { NavProvider } from './LiveNav';
 import type { SwapPlan, SwapQuote, SwapState, SwapToken } from '../../store/evmSwap';
 import type { EvmChainInfo } from '../../store/evmChains';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 
 class NoNetWebSocket {
   static readonly OPEN = 1;
@@ -442,6 +443,25 @@ describe('LiveSwap', () => {
     await waitFor(() => expect(screen.getByTestId('live-swap-confirm-error').textContent).toBe(words));
     expect((screen.getByTestId('live-swap-confirm') as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByTestId('live-swap-waiting-approval')).toBeNull();
+  });
+
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<{ txid: string; explorerUrl: string; chainKey: string; kind: 'swap' }>();
+    spies.confirmSwap.mockReturnValue(node.answer);
+    const view = setup({ quote: QUOTE, plan: swapPlan(10) });
+    fireEvent.click(screen.getByTestId('live-swap-confirm'));
+
+    pressEveryBack();
+    expect(spies.clearSwapPlan).not.toHaveBeenCalled();
+    expect(screen.getByTestId('live-swap-review')).toBeTruthy();
+
+    if (end === 'sent') {
+      node.sent({ txid: '0xabc', explorerUrl: 'https://basescan.org/tx/0xabc', chainKey: 'base', kind: 'swap' });
+      await waitFor(() => expect(view.onDone).toHaveBeenCalledTimes(1)); // Home, where the bar tells it
+    } else {
+      node.refused(new Error('the chain said no'));
+      expect((await screen.findByTestId('live-swap-confirm-error')).textContent).toBe('the chain said no');
+    }
   });
 
   it('a token list out of reach is said in words', async () => {

@@ -87,6 +87,7 @@ vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveSend } from './LiveSend';
 import { useLiveStore } from '../../store/liveStore';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
 // Real, checksum-valid P2PKH addresses of the two chains under test.
@@ -534,5 +535,57 @@ describe('LiveSend confirm step and Require password to send', () => {
     fireEvent.click(send);
     await waitFor(() => expect(broadcast).toHaveBeenCalledTimes(1));
     expect(verifyPassword).toHaveBeenLastCalledWith('right');
+  });
+});
+
+describe('a send that is out', () => {
+  const real = useLiveStore.getState();
+  afterEach(() => useLiveStore.setState({ broadcast: real.broadcast, verifyPassword: real.verifyPassword }));
+
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<string>();
+    useLiveStore.setState({ ...walletState('mainnet', 'EVR'), broadcast: () => node.answer });
+    const onBack = vi.fn();
+    render(<LiveSend onBack={onBack} onDone={() => {}} />);
+    fillAndSubmit(EVR_RECIPIENT);
+    fireEvent.click(await screen.findByTestId('live-broadcast'));
+
+    pressEveryBack();
+    expect(screen.getByTestId('live-send-review')).toBeTruthy();
+    expect(onBack).not.toHaveBeenCalled();
+
+    if (end === 'sent') {
+      node.sent('ab'.repeat(32));
+      expect(await screen.findByText('Broadcast successful')).toBeTruthy();
+    } else {
+      node.refused(new Error('the network said no'));
+      expect((await screen.findByTestId('live-send-error')).textContent).toContain('the network said no');
+      pressEveryBack();
+      expect(screen.queryByTestId('live-send-review')).toBeNull();
+    }
+  });
+
+  it('is held from the press, while its password is still being checked', async () => {
+    const check = unanswered<boolean>();
+    const broadcast = vi.fn(async () => 'ab'.repeat(32));
+    const state = walletState('mainnet', 'EVR');
+    useLiveStore.setState({
+      ...state,
+      wallets: [{ ...state.wallets[0], passwordless: false }],
+      requirePasswordToSend: true,
+      verifyPassword: () => check.answer,
+      broadcast,
+    });
+    render(<LiveSend onBack={() => {}} onDone={() => {}} />);
+    fillAndSubmit(EVR_RECIPIENT);
+    fireEvent.click(await screen.findByTestId('live-arm-checkbox'));
+    fireEvent.click(screen.getByTestId('live-broadcast'));
+
+    pressEveryBack();
+    expect(screen.getByTestId('live-send-review')).toBeTruthy();
+
+    check.sent(true);
+    expect(await screen.findByText('Broadcast successful')).toBeTruthy();
+    expect(broadcast).toHaveBeenCalledTimes(1);
   });
 });

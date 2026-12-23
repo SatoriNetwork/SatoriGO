@@ -13,7 +13,7 @@
 // build-flag-guarded directory): everything it needs already crossed into plain
 // data through the store, exactly as LiveSendEvm.tsx does.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, AlertTriangle, CheckCircle, Landmark, RefreshCw, Info } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
@@ -23,6 +23,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { useLiveStore, activeEvmChain } from '../../store/liveStore';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
 import { LiveNav } from './LiveNav';
+import { useSending } from './useSending';
 
 interface LiveStakeEvmProps {
   onBack(): void;
@@ -210,9 +211,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [confirming, setConfirming] = useState(false);
-  // The button only turns busy after the password check: a double click is faster.
-  const confirmStarted = useRef(false);
+  const { sending, send } = useSending();
   const [confirmError, setConfirmError] = useState('');
   const [successResult, setSuccessResult] = useState<{ txid: string; explorerUrl: string; action: StakeAction } | null>(null);
 
@@ -345,8 +344,6 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
     const blocked = !!plan.shortfall || !!plan.capRefusal;
 
     const handleConfirm = async () => {
-      if (confirmStarted.current) return;
-      confirmStarted.current = true;
       setConfirmError('');
       setPasswordError('');
       arm(true);
@@ -355,11 +352,9 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
         if (!ok) {
           setPasswordError('Incorrect password');
           arm(false);
-          confirmStarted.current = false;
           return;
         }
       }
-      setConfirming(true);
       try {
         const result = await confirmEvmStake();
         setSuccessResult({ txid: result.txid, explorerUrl: result.explorerUrl, action: plan.action });
@@ -370,16 +365,13 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
       } catch (err) {
         setConfirmError(err instanceof Error ? err.message : String(err));
         arm(false);
-      } finally {
-        setConfirming(false);
-        confirmStarted.current = false;
       }
     };
 
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
-          <button type="button" className="icon-btn" onClick={backFromReview} aria-label="Back">
+          <button type="button" className="icon-btn" onClick={backFromReview} aria-label="Back" disabled={sending}>
             <ChevronLeft size={20} />
           </button>
           <h2>Review {ACTION_TITLE[plan.action].toLowerCase()}</h2>
@@ -553,13 +545,13 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
           )}
 
           <div style={{ display: 'flex', gap: 9 }}>
-            <Button variant="secondary" onClick={backFromReview} data-testid="live-stake-review-back">Back</Button>
+            <Button variant="secondary" onClick={backFromReview} disabled={sending} data-testid="live-stake-review-back">Back</Button>
             <Button
               block
               variant="danger"
               disabled={(askConfirmTick && !armed) || blocked}
-              loading={confirming}
-              onClick={() => { void handleConfirm(); }}
+              loading={sending}
+              onClick={() => void send(handleConfirm)}
               data-testid="live-stake-broadcast"
             >
               Confirm

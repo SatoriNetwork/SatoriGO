@@ -67,6 +67,7 @@ vi.mock('../../store/taoSend', () => {
 });
 
 import { LiveSendTao, friendlyTaoSendError, TAO_NO_FEE_ROOM_HINT, taoMaxFill, amountTouchesExistentialDeposit } from './LiveSendTao';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { TaoSendError } from '../../store/taoSend';
 import { NavProvider, type NavContextValue } from './LiveNav';
 
@@ -304,6 +305,31 @@ describe('LiveSendTao', () => {
     renderScreen();
     expect(screen.getByTestId('live-tao-send-available').textContent).toContain('1.5');
   });
+
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<{ hash: string }>();
+    hoisted.state.buildTaoSend.mockImplementation(async () => {
+      hoisted.state.taoSend = plan;
+    });
+    hoisted.state.confirmTaoSend.mockReturnValue(node.answer);
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-tao-send-to'), { target: { value: TO } });
+    fireEvent.change(screen.getByTestId('live-tao-send-amount'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('live-tao-send-submit'));
+    fireEvent.click(await screen.findByTestId('live-tao-broadcast'));
+
+    pressEveryBack();
+    expect(screen.getByTestId('live-tao-send-review')).toBeTruthy();
+
+    if (end === 'sent') {
+      node.sent({ hash: 'the-real-hash' });
+      expect((await screen.findByTestId('live-tao-send-hash')).textContent).toContain('the-real-hash');
+    } else {
+      node.refused(new Error('not enough money'));
+      expect((await screen.findByTestId('live-tao-send-error')).textContent).not.toBe('');
+      expect(screen.getByTestId('live-tao-send-review')).toBeTruthy();
+    }
+  });
 });
 
 describe('friendlyTaoSendError', () => {
@@ -338,5 +364,4 @@ describe('friendlyTaoSendError', () => {
     fireEvent.click(screen.getByTestId('live-tao-broadcast'));
     await waitFor(() => expect(hoisted.state.arm).toHaveBeenCalledWith(true));
   });
-
 });

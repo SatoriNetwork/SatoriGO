@@ -58,6 +58,7 @@ vi.mock('../../store/moneroSend', async (importOriginal) => {
 });
 
 import { LiveSendMonero, friendlyMoneroSendError } from './LiveSendMonero';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { MoneroSendError } from '../../store/moneroSend';
 import { NavProvider, type NavContextValue } from './LiveNav';
 
@@ -346,4 +347,26 @@ describe('LiveSendMonero', () => {
     await waitFor(() => expect(hoisted.state.arm).toHaveBeenCalledWith(true));
   });
 
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<{ txid: string }>();
+    moneroSendMock.build.mockResolvedValue(plan);
+    moneroSendMock.broadcast.mockReturnValue(node.answer);
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-xmr-send-to'), { target: { value: ADDR } });
+    fireEvent.change(screen.getByTestId('live-xmr-send-amount'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('live-xmr-send-submit'));
+    fireEvent.click(await screen.findByTestId('live-xmr-broadcast'));
+
+    pressEveryBack();
+    expect(screen.getByTestId('live-xmr-send-review')).toBeTruthy();
+
+    if (end === 'sent') {
+      node.sent({ txid: 'the-real-txid' });
+      expect((await screen.findByTestId('live-xmr-send-txid')).textContent).toContain('the-real-txid');
+    } else {
+      node.refused(new Error('not enough money'));
+      expect((await screen.findByTestId('live-xmr-send-error')).textContent).not.toBe('');
+      expect(screen.getByTestId('live-xmr-send-review')).toBeTruthy();
+    }
+  });
 });

@@ -7,13 +7,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { LiveStaking } from './LiveStaking';
 import { NavProvider } from './LiveNav';
 import { useLiveStore } from '../../store/liveStore';
 import { fetchFeaturedPools } from '../../services/featuredPools';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { pressEveryBack } from '../../test/pressBack';
 import type { PoolInfo } from '../../services/satoriPool';
 
 const NAV_VALUE = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
@@ -105,5 +106,24 @@ describe('featured pools on the staking screen', () => {
     await waitFor(() => expect(rowCount()).toBe(3));
     const rows = screen.getByTestId('staking-pool-list').querySelectorAll('.token-row');
     expect(rows[0]).toHaveTextContent('Alpha Pool');
+  });
+});
+
+describe('joining or leaving a pool that is not answered yet', () => {
+  it('Back changes nothing, and what came of it is told', () => {
+    const onBack = vi.fn();
+    useLiveStore.setState((s) => ({ refreshStaking: async () => {}, staking: { ...s.staking, pools: POOLS, loaded: true, submitting: true } }));
+    render(
+      <NavProvider value={NAV_VALUE}>
+        <LiveStaking onBack={onBack} />
+      </NavProvider>,
+    );
+    pressEveryBack();
+    expect(onBack).not.toHaveBeenCalled();
+
+    act(() => useLiveStore.setState((s) => ({ staking: { ...s.staking, submitting: false, error: 'the pool said no' } })));
+    expect(screen.getByTestId('staking-error').textContent).toContain('the pool said no');
+    fireEvent.click(screen.getByLabelText('Back'));
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

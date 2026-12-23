@@ -40,6 +40,7 @@ vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveRewards } from './LiveRewards';
 import { useLiveStore } from '../../store/liveStore';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { EMPTY_SATORI_REWARDS } from '../../store/satoriRewards';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
@@ -153,5 +154,26 @@ describe('LiveRewards confirm step', () => {
     fireEvent.change(screen.getByTestId('live-rewards-password'), { target: { value: 'right' } });
     fireEvent.click(confirm);
     await waitFor(() => expect(confirmSatoriClaim).toHaveBeenCalledTimes(1));
+  });
+
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    setUp(false);
+    const node = unanswered<{ txid: string; explorerUrl: string; chainKey: string }>();
+    const clearSatoriClaim = vi.fn();
+    useLiveStore.setState({ confirmSatoriClaim: () => node.answer, clearSatoriClaim } as never);
+    render(<LiveRewards onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId('live-rewards-confirm'));
+
+    pressEveryBack();
+    expect(clearSatoriClaim).not.toHaveBeenCalled();
+
+    if (end === 'sent') {
+      node.sent({ txid: '0xabc', explorerUrl: 'https://basescan.org/tx/0xabc', chainKey: 'base' });
+      expect(await screen.findByTestId('live-rewards-txid')).toHaveTextContent('0xabc');
+    } else {
+      node.refused(new Error('the chain said no'));
+      expect(await screen.findByText('the chain said no')).toBeTruthy();
+      expect(screen.getByTestId('live-rewards-review')).toBeTruthy();
+    }
   });
 });

@@ -57,6 +57,7 @@ vi.mock('../../services/chain/neb', () => ({
 }));
 
 import { LiveSendNeb, NEB_PENDING_NOTICE, NEB_BAD_ADDRESS, NEB_SWEEP_HINT } from './LiveSendNeb';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { NavProvider, type NavContextValue } from './LiveNav';
 
 const NAV: NavContextValue = { tab: 'assets', section: 'home', openTab: vi.fn(), openSettings: vi.fn() };
@@ -290,5 +291,30 @@ describe('LiveSendNeb', () => {
     expect(hoisted.state.clearNebSend).not.toHaveBeenCalled();
     unmount();
     expect(hoisted.state.clearNebSend).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<{ txid: string }>();
+    // As the store does: the plan is let go as it leaves, so it cannot be sent twice.
+    hoisted.state.confirmNebSend.mockImplementation(() => {
+      hoisted.state.nebSend = null;
+      return node.answer;
+    });
+    await toReview();
+    fireEvent.click(screen.getByTestId('live-neb-broadcast'));
+
+    pressEveryBack();
+    expect(screen.getByTestId('live-neb-send-review')).toBeTruthy();
+
+    if (end === 'sent') {
+      node.sent({ txid: 'the-real-txid' });
+      expect((await screen.findByTestId('live-neb-send-txid')).textContent).toContain('the-real-txid');
+    } else {
+      node.refused(new Error('refused'));
+      expect((await screen.findByTestId('live-neb-send-error')).textContent).not.toBe('');
+      expect(screen.getByTestId('live-neb-broadcast')).toBeDisabled();
+      pressEveryBack();
+      expect(screen.getByTestId('live-neb-send-to')).toBeTruthy();
+    }
   });
 });

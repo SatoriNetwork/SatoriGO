@@ -38,6 +38,7 @@ import { TAO_TARGET, TAO_CHAIN, taoExplorerTxUrl } from '../../store/taoChain';
 import { parseTao, formatTao, taoFeeWithMargin } from '../../services/chain/substrate/fees';
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
+import { useSending } from './useSending';
 
 interface LiveSendTaoProps {
   onBack(): void;
@@ -154,9 +155,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [broadcasting, setBroadcasting] = useState(false);
-  // The button only turns busy after the password check: a double click is faster.
-  const broadcastStarted = useRef(false);
+  const { sending, send } = useSending();
   const [broadcastError, setBroadcastError] = useState('');
   const [successHash, setSuccessHash] = useState('');
   const [inclusion, setInclusion] = useState<'pending' | 'included' | 'expired' | null>(null);
@@ -253,8 +252,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
   };
 
   const handleBroadcast = async () => {
-    if (!plan || broadcastStarted.current) return;
-    broadcastStarted.current = true;
+    if (!plan) return;
     setBroadcastError('');
     setPasswordError('');
 
@@ -262,14 +260,12 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
       const ok = await verifyPassword(password);
       if (!ok) {
         setPasswordError('Incorrect password');
-        broadcastStarted.current = false;
         return;
       }
     }
     // No tick armed the gate on this setting: the press itself is the arming act.
     if (!askConfirmTick) arm(true);
 
-    setBroadcasting(true);
     try {
       const { hash } = await confirmTaoSend();
       setSuccessHash(hash);
@@ -278,8 +274,6 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
     } catch (err) {
       setBroadcastError(friendlyTaoSendError(err));
     } finally {
-      setBroadcasting(false);
-      broadcastStarted.current = false;
       arm(false);
       setArmed(false);
     }
@@ -364,7 +358,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
-          <button type="button" className="icon-btn" onClick={handleBack} aria-label="Back">
+          <button type="button" className="icon-btn" onClick={handleBack} aria-label="Back" disabled={sending}>
             <ChevronLeft size={20} />
           </button>
           <h2>Review send</h2>
@@ -486,13 +480,13 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
             )}
 
             <div style={{ display: 'flex', gap: 9 }}>
-              <Button variant="secondary" onClick={handleBack}>Back</Button>
+              <Button variant="secondary" onClick={handleBack} disabled={sending}>Back</Button>
               <Button
                 block
                 variant="danger"
                 disabled={sendDisabled}
-                loading={broadcasting}
-                onClick={() => void handleBroadcast()}
+                loading={sending}
+                onClick={() => void send(handleBroadcast)}
                 data-testid="live-tao-broadcast"
               >
                 Confirm & Send

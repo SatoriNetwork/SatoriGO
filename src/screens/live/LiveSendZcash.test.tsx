@@ -80,6 +80,7 @@ vi.mock('../../store/zcashSend', () => {
 });
 
 import { LiveSendZcash, friendlyZcashSendError } from './LiveSendZcash';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { ZcashSendError } from '../../store/zcashSend';
 import { NavProvider, type NavContextValue } from './LiveNav';
 
@@ -381,4 +382,26 @@ describe('LiveSendZcash', () => {
     await waitFor(() => expect(hoisted.state.arm).toHaveBeenCalledWith(true));
   });
 
+  it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
+    const node = unanswered<{ txid: string }>();
+    zcashSendMock.build.mockResolvedValue(plan);
+    zcashSendMock.broadcast.mockReturnValue(node.answer);
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-zec-send-to'), { target: { value: ADDR } });
+    fireEvent.change(screen.getByTestId('live-zec-send-amount'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('live-zec-send-submit'));
+    fireEvent.click(await screen.findByTestId('live-zec-broadcast'));
+
+    pressEveryBack();
+    expect(screen.getByTestId('live-zec-send-review')).toBeTruthy();
+
+    if (end === 'sent') {
+      node.sent({ txid: 'the-real-txid' });
+      expect((await screen.findByTestId('live-zec-send-txid')).textContent).toContain('the-real-txid');
+    } else {
+      node.refused(new ZcashSendError('broadcast-failed', 'The Zcash network rejected this transaction (code -25).'));
+      expect((await screen.findByTestId('live-zec-send-error')).textContent).not.toBe('');
+      expect(screen.getByTestId('live-zec-send-review')).toBeTruthy();
+    }
+  });
 });

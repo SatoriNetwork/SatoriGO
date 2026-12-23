@@ -31,6 +31,7 @@ import { estimateTxBytes } from '../../services/chain/txBuilder';
 import { ELECTRUM_CLOSED, ELECTRUM_NOT_CONNECTED } from '../../services/chain/electrumClient';
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
+import { useSending } from './useSending';
 import type { NativeTicker } from '../../services/chain/chainParams';
 
 interface LiveSendProps {
@@ -232,9 +233,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [broadcasting, setBroadcasting] = useState(false);
-  // The button only turns busy after the password check: a double click is faster.
-  const broadcastStarted = useRef(false);
+  const { sending, send } = useSending();
   const [broadcastError, setBroadcastError] = useState('');
   const [successTxid, setSuccessTxid] = useState('');
 
@@ -578,8 +577,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   };
 
   const handleBroadcast = async () => {
-    if (!plan || broadcastStarted.current) return;
-    broadcastStarted.current = true;
+    if (!plan) return;
     setBroadcastError('');
     setPasswordError('');
 
@@ -589,14 +587,12 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
       const ok = await verifyPassword(password);
       if (!ok) {
         setPasswordError('Incorrect password');
-        broadcastStarted.current = false;
         return;
       }
     }
     // No tick armed the gate on this setting: the press itself is the arming act.
     if (!askConfirmTick) arm(true);
 
-    setBroadcasting(true);
     try {
       const txid = await broadcast(plan.built.rawHex);
       setSuccessTxid(txid);
@@ -608,8 +604,6 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
       if (reason !== null) setBroadcastError(`The network did not take it, so nothing was sent.${reason && ` The reason it gave: ${reason}`}`);
       else setBroadcastError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBroadcasting(false);
-      broadcastStarted.current = false;
       arm(false);
       setArmed(false);
     }
@@ -666,7 +660,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
-          <button type="button" className="icon-btn" onClick={handleBack} aria-label="Back">
+          <button type="button" className="icon-btn" onClick={handleBack} aria-label="Back" disabled={sending}>
             <ChevronLeft size={20} />
           </button>
           <h2>Review send</h2>
@@ -813,13 +807,13 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             )}
 
             <div style={{ display: 'flex', gap: 9 }}>
-              <Button variant="secondary" onClick={handleBack}>Back</Button>
+              <Button variant="secondary" onClick={handleBack} disabled={sending}>Back</Button>
               <Button
                 block
                 variant="danger"
                 disabled={askConfirmTick && !armed}
-                loading={broadcasting}
-                onClick={handleBroadcast}
+                loading={sending}
+                onClick={() => void send(handleBroadcast)}
                 data-testid="live-broadcast"
               >
                 Confirm & Send

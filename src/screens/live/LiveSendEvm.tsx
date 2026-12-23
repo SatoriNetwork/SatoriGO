@@ -15,7 +15,7 @@
 // importing `EvmFeeLevel`, and the tiny "max fee per gas / gas price" label
 // choice is reproduced inline instead of importing `feeSummary`.
 
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { UntrustedTokenBanner } from '../../components/UntrustedTokenBadge';
 import { RecipientRiskBanners } from '../../components/RecipientRiskBanners';
 import { ChevronLeft, AlertTriangle, CheckCircle } from 'lucide-react';
@@ -35,6 +35,7 @@ import { useAssetFiat, typedAmountFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
+import { useSending } from './useSending';
 
 interface LiveSendEvmProps {
   onBack(): void;
@@ -118,10 +119,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [confirming, setConfirming] = useState(false);
-  // The button only turns busy after the password check: a double click would
-  // otherwise send the amount twice, under consecutive nonces.
-  const confirmStarted = useRef(false);
+  const { sending, send } = useSending();
   const [confirmError, setConfirmError] = useState('');
   const [successResult, setSuccessResult] = useState<{ txid: string; explorerUrl: string } | null>(null);
   useSuccessHaptic(successResult !== null);
@@ -280,8 +278,6 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
     };
 
     const handleConfirm = async () => {
-      if (confirmStarted.current) return;
-      confirmStarted.current = true;
       setConfirmError('');
       setPasswordError('');
       arm(true);
@@ -290,11 +286,9 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
         if (!ok) {
           setPasswordError('Incorrect password');
           arm(false);
-          confirmStarted.current = false;
           return;
         }
       }
-      setConfirming(true);
       try {
         const result = await confirmEvmSend();
         setSuccessResult({ txid: result.txid, explorerUrl: result.explorerUrl });
@@ -302,16 +296,13 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
       } catch (err) {
         setConfirmError(err instanceof Error ? err.message : String(err));
         arm(false);
-      } finally {
-        setConfirming(false);
-        confirmStarted.current = false;
       }
     };
 
     return (
       <div className="app-frame screen-enter">
         <div className="sub-header">
-          <button type="button" className="icon-btn" onClick={handleBackFromReview} aria-label="Back">
+          <button type="button" className="icon-btn" onClick={handleBackFromReview} aria-label="Back" disabled={sending}>
             <ChevronLeft size={20} />
           </button>
           <h2>Review send</h2>
@@ -496,13 +487,13 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
             )}
 
             <div style={{ display: 'flex', gap: 9 }}>
-              <Button variant="secondary" onClick={handleBackFromReview} data-testid="live-send-review-back">Back</Button>
+              <Button variant="secondary" onClick={handleBackFromReview} disabled={sending} data-testid="live-send-review-back">Back</Button>
               <Button
                 block
                 variant="danger"
                 disabled={sendDisabled}
-                loading={confirming}
-                onClick={() => { void handleConfirm(); }}
+                loading={sending}
+                onClick={() => void send(handleConfirm)}
                 data-testid="live-broadcast"
               >
                 Confirm &amp; Send
