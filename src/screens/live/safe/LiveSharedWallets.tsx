@@ -349,7 +349,7 @@ function OwnRow({ row, loading, onOpen }: { row: SafeRow; loading: boolean; onOp
             maxLength={40}
             onKeyDown={(e) => {
               if (e.key === 'Enter') save();
-              if (e.key === 'Escape') setMode('shown');
+              if (e.key === 'Escape') { e.preventDefault(); setMode('shown'); }
             }}
           />
           <div className="token-sub mono" style={{ wordBreak: 'break-all', marginTop: 4 }}>{row.address}</div>

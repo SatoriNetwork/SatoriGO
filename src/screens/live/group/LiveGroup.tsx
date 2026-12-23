@@ -80,7 +80,7 @@ export function LiveGroup({ row, onBack }: Props) {
               maxLength={MAX_NAME}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') save();
-                if (e.key === 'Escape') setMode('shown');
+                if (e.key === 'Escape') { e.preventDefault(); setMode('shown'); }
               }}
             />
             <div style={{ display: 'flex', gap: 9 }}>

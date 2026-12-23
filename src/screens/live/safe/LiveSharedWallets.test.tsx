@@ -60,6 +60,7 @@ import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { fakeSafe, K1, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, type FakeSafe } from '../../../test/fakeSafe';
+import { pressPhoneBack } from '../../../test/pressBack';
 
 const SECOND = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
 const THIRD = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
@@ -520,6 +521,18 @@ describe('the list while it looks, its names, and what can be tapped', () => {
     expect(byId('live-safes-name-input')).toHaveValue('Family');
     await again();
     expect(byId('live-safes-row')).toHaveTextContent('Family');
+  });
+
+  it('takes only the name box away on the phone’s Back, and leaves the page on the next', async () => {
+    const onBack = await open();
+    await addByAddress(SAFE, 'Family');
+    tap('live-safes-rename');
+    pressPhoneBack();
+    gone('live-safes-name-input');
+    expect(byId('live-safes-row')).toHaveTextContent('Family');
+    expect(onBack).not.toHaveBeenCalled();
+    pressPhoneBack();
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it('looks up at once an address the camera read', async () => {

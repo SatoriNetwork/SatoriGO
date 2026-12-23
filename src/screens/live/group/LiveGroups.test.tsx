@@ -36,6 +36,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../../services/stor
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork } from '../../../services/chain/chainParams';
 import { makeGroup, type GroupRecord } from '../../../services/chain/multisig';
 import { fakeChain, fakeKey, fakeKeys, fakeRelay, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../../../test/fakeGroups';
+import { pressPhoneBack } from '../../../test/pressBack';
 
 const EVR = 100_000_000n;
 const ME = fakeKeys('me');
@@ -629,6 +630,21 @@ describe('one shared wallet', () => {
       expect(q('live-group')).not.toBeNull();
     }
     fireEvent.click(t('live-safe-back'));
+    expect(q('live-group')).toBeNull();
+  });
+
+  // The arrow takes a name box away too, so what the phone's Back does is seen only in whether the arrow was pressed.
+  it('the phone’s Back while a name is typed closes the box and presses no arrow; the next one leaves the page', async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    fireEvent.click(t('live-groups-open'));
+    fireEvent.click(t('live-group-rename'));
+    const arrow = vi.spyOn(t('live-safe-back') as HTMLButtonElement, 'click');
+    pressPhoneBack();
+    expect(q('live-group-name-input')).toBeNull();
+    expect(q('live-group')).not.toBeNull();
+    expect(arrow).not.toHaveBeenCalled();
+    pressPhoneBack();
     expect(q('live-group')).toBeNull();
   });
 
