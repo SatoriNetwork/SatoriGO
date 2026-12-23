@@ -13,6 +13,7 @@ import type {
   NativeHaptic,
   NativePhoneData,
   NativePhoneLock,
+  NativeSatoriPage,
   NativeScanQr,
   PermissionAnswer,
   PhoneDataPermissions,
@@ -190,6 +191,24 @@ export const nativeCamera: NativeCamera = {
 export const nativeHaptic: NativeHaptic = () => undefined;
 const LOCK: PhoneLockAnswer[] = ['none', 'cancelled', 'failed'];
 export const nativePhoneLock: NativePhoneLock | null = fake && (async () => LOCK.find((answer) => answer === said('lock')) ?? 'passed');
+
+// The Satori page's stand-in, for a test that drives it (scripts/satori-page-smoke.mjs): while the wallet
+// listens, `window.satoriPageSays(text, origin)` is the page speaking, and what the wallet answers goes
+// to `window.satoriPageHears(text)`, which the test puts there.
+type SatoriPageWindow = Window & {
+  satoriPageSays?: (text: string, origin: string) => void;
+  satoriPageHears?: (text: string) => void;
+};
+export const nativeSatoriPage: NativeSatoriPage | null = fake && {
+  onMessage(listener) {
+    const w = window as SatoriPageWindow;
+    w.satoriPageSays = listener;
+    return () => {
+      if (w.satoriPageSays === listener) delete w.satoriPageSays;
+    };
+  },
+  send: (text) => (window as SatoriPageWindow).satoriPageHears?.(text),
+};
 
 if (fake) {
   window.addEventListener('hashchange', () => {

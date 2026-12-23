@@ -33,6 +33,7 @@
     "qa:zcash": "node scripts/zcash-extension-smoke.mjs",
     "qa:tao": "node scripts/tao-extension-smoke.mjs",
     "qa:neb": "node scripts/neb-extension-smoke.mjs",
+    "qa:satori-page": "node scripts/satori-page-smoke.mjs",
     "check:dist": "node scripts/check-dist.mjs"
   },
   "dependencies": {
