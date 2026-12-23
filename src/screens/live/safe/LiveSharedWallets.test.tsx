@@ -8,6 +8,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, family: 'evm' }));
+const camera = vi.hoisted(() => ({ read: vi.fn<() => Promise<string | null>>() }));
+
+// The camera button is in the phone apps only, which a test build is not: the field as a phone draws it, over a
+// stand-in for the camera.
+vi.mock('../ScanQrField', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../ScanQrField')>();
+  return { ...actual, ScanQrField: actual.FieldWithScan };
+});
+vi.mock('#platform-native', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#platform-native')>()),
+  nativeScanQr: camera.read,
+  nativeHaptic: () => undefined,
+}));
 
 vi.mock('../../../services/chain/engine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../services/chain/engine')>();
@@ -433,6 +446,102 @@ describe('what the list says of money and of who can sign', () => {
   });
 });
 
+describe('the list while it looks, its names, and what can be tapped', () => {
+  /** The service's answer held back, so that the screen is seen while it still looks. Returns what lets it go. */
+  function holdService() {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const node = fake.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/owners/')) await held;
+      return node(input, init);
+    });
+    return release;
+  }
+
+  it('says it is looking, not that there are none, until the first look is done', async () => {
+    const answer = holdService();
+    render(<LiveSharedWallets onBack={vi.fn()} />);
+    await waitFor(() => expect(byId('live-safes-empty')).toHaveTextContent('Looking…'));
+    expect(byId('live-safes-empty')).not.toHaveTextContent('No shared wallets yet');
+    answer();
+    await waitFor(() => expect(byId('live-safes-empty')).toHaveTextContent('No shared wallets yet'));
+  });
+
+  it('does not call a row unchecked while it is still being checked', async () => {
+    await open();
+    await addByAddress(SAFE, 'Family');
+    cleanup();
+    const answer = holdService();
+    render(<LiveSharedWallets onBack={vi.fn()} />);
+    await waitFor(() => byId('live-safes-row'));
+    expect(useSafeList.getState().loading).toBe(true);
+    expect(byId('live-safes-row')).not.toHaveTextContent(/could not be checked/);
+    answer();
+    await waitFor(() => expect(useSafeList.getState().loading).toBe(false));
+    expect(byId('live-safes-row')).not.toHaveTextContent(/could not be checked/);
+  });
+
+  it('starts the name box with the name it has, and saves on Enter', async () => {
+    await open();
+    await addByAddress(SAFE, 'Family');
+    tap('live-safes-rename');
+    expect(byId('live-safes-name-input')).toHaveValue('Family');
+    type('live-safes-name-input', 'Home');
+    fireEvent.keyDown(byId('live-safes-name-input'), { key: 'Enter' });
+    await waitFor(() => expect(byId('live-safes-row')).toHaveTextContent('Home'));
+  });
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(byId('live-safes-name-input'), { key: 'Escape' })],
+    ['the cross', () => tap('live-safes-name-cancel')],
+  ])('changes no name on %s', async (_what, leave) => {
+    await open();
+    await addByAddress(SAFE, 'Family');
+    tap('live-safes-rename');
+    type('live-safes-name-input', 'Other');
+    leave();
+    expect(byId('live-safes-row')).toHaveTextContent('Family');
+    tap('live-safes-rename');
+    expect(byId('live-safes-name-input')).toHaveValue('Family');
+    await again();
+    expect(byId('live-safes-row')).toHaveTextContent('Family');
+  });
+
+  it('looks up at once an address the camera read', async () => {
+    camera.read.mockResolvedValue(SAFE);
+    await open();
+    tap('live-safes-add');
+    fireEvent.click(screen.getByRole('button', { name: 'Scan a QR code' }));
+    await waitFor(() => expect(byId('live-safes-found-card')).toHaveTextContent(SAFE));
+    expect(byId('live-safes-address')).toHaveValue(SAFE);
+  });
+
+  it('cannot look up with nothing typed', async () => {
+    await open();
+    tap('live-safes-add');
+    expect(byId('live-safes-check')).toBeDisabled();
+    type('live-safes-address', '   ');
+    expect(byId('live-safes-check')).toBeDisabled();
+    type('live-safes-address', SAFE);
+    expect(byId('live-safes-check')).toBeEnabled();
+  });
+
+  it('takes away a refusal once the text is changed', async () => {
+    await open();
+    await lookUp('0x12');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/not an address/));
+    type('live-safes-address', '0x123');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('cannot be refreshed on a network without shared wallets', async () => {
+    as(K1, 'epix');
+    await open();
+    expect(byId('live-safes-refresh')).toBeDisabled();
+  });
+});
+
 describe('adding one by its address', () => {
   it.each([
     ['what is not an address', '0x12', /not an address/],
@@ -669,6 +778,39 @@ describe('a new shared wallet, on the list', () => {
     await waitFor(() => gone('live-safes-making'));
     await again();
     gone('live-safes-making');
+  });
+
+  it.each([
+    ['another screen is opened', async () => (tap('live-safes-add'), tap('live-safe-back'))],
+    ['the network changes', () => act(async () => as(K1, 'ethereum'))],
+  ])('takes away what was said after making one once %s', async (_what, change) => {
+    fake.silent = 'lost';
+    await open();
+    await make();
+    expect(byId('live-safes-notice')).toHaveTextContent(/not known yet whether it went/);
+    await change();
+    gone('live-safes-notice');
+  });
+
+  it('asks the node again on Look again for a late one, which does not look by itself', async () => {
+    await open();
+    await make();
+    // Sent six minutes ago, by what the phone keeps: late as soon as the list is opened again.
+    const sent = await getStorage().get<Array<Record<string, unknown>>>('safeNew');
+    await getStorage().set('safeNew', sent!.map((p) => ({ ...p, at: Date.now() - 6 * 60_000 })));
+    await again();
+    await waitFor(() => expect(byId('live-safes-making')).toHaveTextContent(/may never arrive/));
+    // Time for its one look at the node to be over.
+    await new Promise((r) => setTimeout(r, 200));
+    fake.receipt = 'success';
+    tap('live-safes-making-again');
+    await waitFor(() => expect(byId('live-safes-making')).toHaveTextContent(/Family is made/), { timeout: 8_000 });
+  });
+
+  it('calls one made without a name "Your new shared wallet"', async () => {
+    await open();
+    await make('');
+    expect(byId('live-safes-making')).toHaveTextContent('Your new shared wallet is being made on Base');
   });
 
   it('says it may be on its way when the node gave no answer to the sending', async () => {
