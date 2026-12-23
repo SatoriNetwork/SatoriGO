@@ -2536,7 +2536,7 @@ interface LiveState {
   /** Set the app password from the FORCED setup screen and move every wallet
    *  that opens with no password onto it. Wallets with their own passwords are
    *  not touched: they migrate lazily, each asking its own password once.
-   *  `migrated`/`kept` are wallet NAMES, for the summary the screen then shows. */
+   *  `migrated`/`kept` are the ids of the entries moved and not, for the summary the screen shows. */
   completeForcedAppPassword(
     password: string,
   ): Promise<{ ok: boolean; error?: string; migrated: string[]; kept: string[] }>;
@@ -7519,11 +7519,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       if (!password) return { ok: false, error: 'Enter an app password.', ...none };
       // Moving them reads their secrets: the phone's lock first (the Android app).
       if (!(await passPhoneLock())) return { ok: false, error: phoneLockRefusal() ?? undefined, ...none };
-      // The wallets that open with no password, NAMED BEFORE THE MOVE: after it
-      // they are ordinary app-protected wallets and nothing on the entry says
-      // which ones this flow just protected.
-      const before = get().wallets;
-      const nameOf = new Map(before.map((w) => [w.id, w.name] as const));
       const ok = await svc.setAppPassword(password);
       if (!ok) {
         // setAppPassword refuses for exactly two reasons, and the trigger for
@@ -7543,11 +7538,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const moved = await svc.migratePasswordlessWallets();
       set({ appPasswordSet: true, appUnlocked: svc.appUnlocked() });
       await get().loadWallets();
-      return {
-        ok: true,
-        migrated: moved.migrated.map((id) => nameOf.get(id) ?? 'Wallet'),
-        kept: moved.kept.map((id) => nameOf.get(id) ?? 'Wallet'),
-      };
+      return { ok: true, ...moved };
     } catch (err) {
       // StoreWriteFailedError carries its own true sentence (nothing was
       // written), and every other failure is reported as itself rather than as a

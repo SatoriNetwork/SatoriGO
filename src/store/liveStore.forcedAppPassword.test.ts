@@ -360,7 +360,7 @@ describe('liveStore: completing the forced setup', () => {
     await state().init();
 
     const result = await state().completeForcedAppPassword('one password for everything');
-    expect(result).toMatchObject({ ok: true, migrated: ['Open'], kept: [] });
+    expect(result).toMatchObject({ ok: true, migrated: ['w-1'], kept: [] });
     expect(state().appPasswordSet).toBe(true);
     expect(state().appUnlocked).toBe(true);
     expect(hoisted.wallets[0].appProtected).toBe(true);
@@ -387,7 +387,7 @@ describe('liveStore: completing the forced setup', () => {
 
     const result = await state().completeForcedAppPassword('one password for everything');
     expect(result.ok).toBe(true);
-    expect(result.migrated).toEqual(['Open One', 'Open Two']);
+    expect(result.migrated).toEqual(['w-1', 'w-3']);
     expect(result.kept).toEqual([]);
     // NOTHING READ THE GUARDED WALLETS. Their seeds are unreadable without
     // passwords the user has not typed, so this flow cannot have touched them.
@@ -423,7 +423,7 @@ describe('liveStore: completing the forced setup', () => {
     expect(state().phase).toBe('force-app-password');
 
     const result = await state().completeForcedAppPassword('one password for everything');
-    expect(result.migrated).toEqual(['Open']);
+    expect(result.migrated).toEqual(['w-2']);
     await state().finishForcedAppPassword();
     // Its own password, once: exactly what the summary said would happen.
     expect(state().phase).toBe('locked');
@@ -440,7 +440,7 @@ describe('liveStore: completing the forced setup', () => {
     await state().init();
     const result = await state().completeForcedAppPassword('one password for everything');
     expect(result.ok).toBe(true);
-    expect(result.migrated).toEqual(['Open']);
-    expect(result.kept).toEqual(['Stuck']);
+    expect(result.migrated).toEqual(['w-1']);
+    expect(result.kept).toEqual(['w-2']);
   });
 });

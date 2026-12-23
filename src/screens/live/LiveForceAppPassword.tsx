@@ -173,17 +173,11 @@ export function LiveForceAppPassword() {
       await finishForcedAppPassword();
       return;
     }
-    // A wallet is protected once every entry of it that opened with no password has moved. The
-    // store names what moved entry by entry, and each name answers for one entry. An entry that
-    // could not be moved is named by itself (`kept`).
-    const moved = [...result.migrated];
-    const took = (name: string) => {
-      const at = moved.indexOf(name);
-      if (at >= 0) moved.splice(at, 1);
-      return at >= 0;
-    };
-    const migrated = unprotected.filter((c) => c.open.map((w) => took(w.name)).every(Boolean)).map((c) => c.name);
-    setDone({ migrated, kept: result.kept, own: ownNames });
+    // A wallet is protected once every entry of it that opened with no password has moved. An entry
+    // that could not be moved is named by itself.
+    const migrated = unprotected.filter((c) => c.open.every((w) => result.migrated.includes(w.id))).map((c) => c.name);
+    const kept = wallets.filter((w) => result.kept.includes(w.id)).map((w) => w.name);
+    setDone({ migrated, kept, own: ownNames });
   };
 
   // ---- what is happening, in the user's own arithmetic ----------------------

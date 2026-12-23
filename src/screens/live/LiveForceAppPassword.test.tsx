@@ -109,7 +109,7 @@ function seed(wallets: WalletSummary[], over: Partial<ReturnType<typeof state>> 
     error: null,
     completeForcedAppPassword: vi.fn(async () => ({
       ok: true,
-      migrated: wallets.filter((w) => w.passwordless).map((w) => w.name),
+      migrated: wallets.filter((w) => w.passwordless).map((w) => w.id),
       kept: [] as string[],
     })),
     finishForcedAppPassword: vi.fn(async () => {}),
@@ -204,7 +204,7 @@ describe('the blocking screen', () => {
     useLiveStore.setState({
       completeForcedAppPassword: vi.fn(
         () => new Promise<{ ok: boolean; migrated: string[]; kept: string[] }>((resolve) => {
-          done = () => resolve({ ok: true, migrated: ['Open Wallet'], kept: [] });
+          done = () => resolve({ ok: true, migrated: ['w-1'], kept: [] });
         }),
       ),
     });
@@ -429,8 +429,8 @@ describe('after the password is set', () => {
       {
         completeForcedAppPassword: vi.fn(async () => ({
           ok: true,
-          migrated: ['Open One'],
-          kept: ['Stuck'],
+          migrated: ['w-1'],
+          kept: ['w-2'],
         })),
       },
     );
@@ -598,8 +598,8 @@ describe('wallets are counted by their words or key, not by entry', () => {
     seed([...withCopy(1, 'Wallet 1', LETTER), ...withCopy(3, 'Wallet 2', ABANDON)], {
       completeForcedAppPassword: vi.fn(async () => ({
         ok: true,
-        migrated: ['Wallet 1', 'Wallet 2', 'Wallet 2 (Ravencoin)'],
-        kept: ['Wallet 1 (Ravencoin)'],
+        migrated: ['w-1', 'w-3', 'w-4'],
+        kept: ['w-2'],
       })),
     });
     render(<LiveForceAppPassword />);
