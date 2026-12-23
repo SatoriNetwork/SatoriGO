@@ -12,6 +12,15 @@ vi.mock('../services/chain/engine', async (original) => ({
   loadEvmModules: async () => await import('../services/chain/evm'),
 }));
 
+// The read is the Android app's alone, as what it is read for is (liveStore.ts).
+const app = vi.hoisted(() => ({ isAndroid: true }));
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<typeof import('#platform-native')>()),
+  get isAndroid() {
+    return app.isAndroid;
+  },
+}));
+
 import type { WalletEntry } from '../services/chain/liveWallet';
 import { MULTICALL3, SATORI_REWARD_CONTRACTS, SATORI_REWARD_SELECTORS, publicKeyToEvmAddress } from '../services/chain/evm';
 import { answerAggregate3 } from '../services/chain/evm/testing/multicall3';
@@ -134,6 +143,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  app.isAndroid = true;
   words = generateMnemonic(wordlist);
   claimable = new Map();
   held = new Map();
@@ -288,6 +298,20 @@ describe('an amount once read', () => {
     const silent = found()!.places.map((p) => ({ ...p, claimableBase: null, heldBase: null, outcome: 'unanswered' as const }));
     expect(withKnown(state().address!, silent, found()).places[0].outcome).toBe('something');
     expect(withKnown(`0x${'11'.repeat(20)}`, silent, found()).places[0].outcome).toBe('unanswered');
+  });
+});
+
+describe('outside the Android app', () => {
+  it('nothing is asked about the addresses and nothing is kept for the screen', async () => {
+    app.isAndroid = false;
+    held.set(key('0/3'), 40n * ONE);
+    await openWith({ addressCount: 4, changeCount: 2 });
+    await state().refreshSatoriRewards();
+    await state().refreshSatoriAllotments();
+    // 0/0 is today's one key, which its own card asks about in every build.
+    const others = ['0/1', '0/2', '0/3', '1/0', '1/1'].map(key);
+    expect(asked.flat().filter((r) => others.includes(r.address))).toEqual([]);
+    expect(found()).toBeNull();
   });
 });
 

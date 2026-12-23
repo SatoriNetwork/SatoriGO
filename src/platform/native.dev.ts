@@ -2,7 +2,7 @@
 // `?native=36,24&phone=<state>`, the states in SCENES below. `#phone=<state>` changes the state
 // without reloading, which would lose the dev server's wallet. vite.config.ts points
 // `#platform-native` here only while it serves, so no build carries this file. Without `?native`
-// there is no phone, as in the extension. "Open settings" acts as the person allowing everything
+// there is no phone, as in the extension. With it the page is the Android app's. "Open settings" acts as the person allowing everything
 // there and coming back. Settings > Notifications likewise: `&alerts=<state>`, the states in ALERTS.
 // The phone's own lock answers `&lock=<answer>` (passed when not said, none, cancelled, failed).
 
@@ -180,6 +180,9 @@ const make = () => fakePhone((SCENES[said('phone')] ?? SCENES.new!)());
 const makeAlerts = () => fakeAlerts((ALERTS[said('alerts')] ?? ALERTS.new!)());
 
 let fake = typeof location === 'undefined' || query().get('native') === null ? null : make();
+
+/** The stand-in is an Android phone, so what the Android app alone has is there to be walked. */
+export const isAndroid = fake !== null;
 
 export const nativePhoneData: NativePhoneData | null = fake && { ...fake.phone };
 export const nativeAlerts: NativeAlerts | null = fake && makeAlerts();

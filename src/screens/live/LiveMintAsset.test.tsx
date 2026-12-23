@@ -9,6 +9,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, configure, act } from '@testing-library/react';
 
+// Create an asset is offered in the Android app alone (chainTools.ts).
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<typeof import('#platform-native')>()),
+  isAndroid: true,
+}));
 vi.mock('../../services/prices', () => ({
   fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
   parseCoinexTicker: () => undefined,

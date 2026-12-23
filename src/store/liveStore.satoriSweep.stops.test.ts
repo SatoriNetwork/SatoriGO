@@ -3,6 +3,11 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The read of the Evrmore addresses is the Android app's alone (liveStore.ts).
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<typeof import('#platform-native')>()),
+  isAndroid: true,
+}));
 vi.mock('../services/chain/engine', async (original) => ({
   ...(await original<typeof import('../services/chain/engine')>()),
   loadEvmModules: async () => await import('../services/chain/evm'),

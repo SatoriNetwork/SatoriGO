@@ -201,7 +201,7 @@ import {
   type LenderStatus,
 } from '../services/satoriPool';
 import { fetchFeaturedPools } from '../services/featuredPools';
-import { nativePhoneData, pageFreezesInBackground, picturesWereReadAsText } from '#platform-native';
+import { isAndroid, nativePhoneData, pageFreezesInBackground, picturesWereReadAsText } from '#platform-native';
 import { normalizeAssetName } from '../services/chain/assetName';
 
 // Module-level singleton — one service, one connection.
@@ -7061,9 +7061,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async refreshSatoriAllotments() {
+    // Bringing what it finds here (satoriSweep.ts) is the Android app's alone: unread, nothing offers it.
     const chain = activeEvmChain(get());
     const { address } = get();
-    if (!chain || !address || activeFamily() !== 'evm' || !stakingSupported()) return;
+    if (!isAndroid || !chain || !address || activeFamily() !== 'evm' || !stakingSupported()) return;
     const run = {};
     allotmentsRun = run;
     const left = () => allotmentsRun !== run || activeEvmChain(get())?.key !== chain.key || get().address !== address;

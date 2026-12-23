@@ -49,6 +49,7 @@ export const CHAIN_TOOLS: ChainTool[] = [
     desc: 'A token of your own, under a name you choose',
     icon: Coins,
     chains: MINT_CHAINS,
+    androidOnly: true,
     screen: LiveMintAsset,
   },
   {
@@ -57,6 +58,7 @@ export const CHAIN_TOOLS: ChainTool[] = [
     chains: [],
     // The keys of SAFE_CHAINS (services/chain/evm/safe.ts), which a build without the EVM engine may not import: a test holds them equal.
     evmChains: ['base', 'ethereum', 'bsc', 'avalanche', 'robinhood'],
+    androidOnly: true,
     screen: LiveSharedWallets,
   },
   {

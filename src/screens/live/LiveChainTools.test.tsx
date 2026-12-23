@@ -173,6 +173,29 @@ describe('the way from Home to the chain tools', () => {
   });
 });
 
+describe('the app’s own list', () => {
+  const EVERY_CHAIN: [LiveNetworkId | EvmChainTarget, string[]][] = [
+    ['mainnet', ['mint', 'groups', 'channels']],
+    ['testnet', ['mint', 'groups', 'channels']],
+    ['ravencoin-mainnet', ['channels']],
+    ...Object.keys(SAFE_CHAINS).map((key): [EvmChainTarget, string[]] => [`evm:${key}`, ['safes']]),
+  ];
+
+  it.each(EVERY_CHAIN)('on %s, is the Android app’s alone: no row and no way from Home in the extension or the iPhone app', async (network, there) => {
+    tools.CHAIN_TOOLS.push(...listed);
+    if (network.startsWith('evm:')) for (let i = 0; i < 50 && state().evm.chains.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', network);
+    await state().loadWallets();
+    for (const android of [false, true]) {
+      app.isAndroid = android;
+      expect(tools.activeChainTools().map((tool) => tool.id), String(android)).toEqual(android ? there : []);
+      renderHome();
+      expect(screen.queryByTestId('live-chain-tools-open') !== null, String(android)).toBe(android);
+      cleanup();
+    }
+  });
+});
+
 describe('the tools page', () => {
   it('leaves out a row that is not for the chain on screen', async () => {
     tools.CHAIN_TOOLS.push(EVRMORE_ROW, ROW);
@@ -226,6 +249,7 @@ describe('Shared wallets, on the networks Safe is on', () => {
 
   beforeEach(() => {
     tools.CHAIN_TOOLS.push(...listed);
+    app.isAndroid = true;
     // No network: Safe's service and the nodes do not answer.
     vi.stubGlobal('fetch', async () => {
       throw new Error('no network in unit tests');
@@ -388,7 +412,7 @@ describe('Shared wallets, on Evrmore', () => {
     app.isAndroid = false;
     await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', 'mainnet');
     renderToolsPage();
-    expect(screen.getByTestId('live-chain-tool-mint')).toBeInTheDocument();
+    expect(screen.getByTestId('live-chain-tools')).toBeInTheDocument();
     expect(row()).toBeNull();
   });
 
@@ -469,7 +493,7 @@ describe('Payment channels, on Evrmore and Ravencoin', () => {
     app.isAndroid = false;
     await on('mainnet');
     renderToolsPage();
-    expect(screen.getByTestId('live-chain-tool-mint')).toBeInTheDocument();
+    expect(screen.getByTestId('live-chain-tools')).toBeInTheDocument();
     expect(row()).toBeNull();
     cleanup();
     await on('ravencoin-mainnet');

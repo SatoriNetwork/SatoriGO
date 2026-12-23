@@ -121,9 +121,9 @@ on the internet, your IP address and the time you asked.
 | Token pictures | Once per token the wallet shows | The token's contract address. Not yours. |
 
 The key of an Evrmore address has an address on Base too. On a Base account made
-from a recovery phrase, the gateway is also sent those Base addresses: one for
-every Evrmore receive and change address the app keeps for the same words, and
-always the one for the Evrmore key that goes with the account. It is asked how
+from a recovery phrase, the gateway is also sent the Base address of the Evrmore
+key that goes with the account, and, in the Android app, one for every Evrmore
+receive and change address the app keeps for the same words. It is asked how
 much SATORI each can claim or already holds, each time your rewards are read:
 when you open Base, about every five minutes while Home stays open, and when you
 open Rewards. So the gateway can see that they belong together, and with your
@@ -226,7 +226,7 @@ owners find each other's payments through a service Safe runs, not us.
   while the app is closed.
 
 Safe sees these requests and your IP address. Nothing is sent to it unless you use
-shared wallets on those networks.
+shared wallets on those networks, which are in the Satori app for Android alone.
 
 ### 5. Message relays, only for shared wallets on Evrmore and for payment channels in the Android app
 

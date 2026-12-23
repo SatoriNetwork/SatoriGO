@@ -53,6 +53,8 @@ vi.mock('../../services/chain/electrumClient', async (original) => ({
 
 vi.mock('#platform-native', async (original) => ({
   ...(await original<typeof import('#platform-native')>()),
+  // The read of the Evrmore addresses, which Rewards shows, is the Android app's alone (liveStore.ts).
+  isAndroid: true,
   nativePhoneLock: async () => 'passed' as const,
 }));
 vi.mock('../../services/phoneLock', async (original) => ({
