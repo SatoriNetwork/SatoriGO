@@ -11,7 +11,8 @@ import { displaySymbol } from '../../../services/displaySymbol';
 import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { Banner } from '../safe/parts';
-import { addressEnds, leftOutWords } from './groups';
+import { leftOutWords } from '../leftOut';
+import { addressEnds } from './groups';
 import type { PaymentsOf } from './LiveGroup';
 
 const RELAY_FAILED = {
@@ -51,7 +52,7 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
   const done = payments.filter((p) => p.state === 'sent' || p.state === 'dead');
   const notFromRelay = relay === 'ok' ? null : relay === null ? (loading ? null : 'unasked') : relay;
   const whole = relay === 'ok' && !relayLeftOut && !magicUnread && !magicFailed;
-  const leftOut = leftOutWords(holds);
+  const leftOut = leftOutWords(holds?.leftOut.length ?? 0);
 
   return (
     <div data-testid="live-grouppay" style={{ marginBottom: 12 }}>
