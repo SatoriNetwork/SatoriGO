@@ -12,15 +12,10 @@
 
 import * as secp256k1 from '@noble/secp256k1';
 import { keccak_256 } from '@noble/hashes/sha3';
-import { sha256 } from '@noble/hashes/sha256';
-import { hmac } from '@noble/hashes/hmac';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { decodeErc20Calldata, encodeTransfer, selector } from './erc20';
 import { isSameEvmAddress, publicKeyToEvmAddress, toChecksumAddress } from './keys';
 import { typedDataDigest, parseTypedData, type TypedData } from './typedData';
-
-secp256k1.etc.hmacSha256Sync = (key: Uint8Array, ...msgs: Uint8Array[]): Uint8Array =>
-  hmac(sha256, key, concatBytes(...msgs));
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
