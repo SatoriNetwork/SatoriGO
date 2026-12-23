@@ -14,6 +14,9 @@ export const count = (sats: bigint) => formatAmount(sats, 8, { grouping: true })
 /** The asset's whole name: cut short, two assets could read the same. */
 export const assetName = (name: string) => displaySymbol(name, MAX_DISPLAY_ASSET_NAME_LENGTH);
 
+/** Whether more of it can be made. */
+export const changeableWords = (reissuable: boolean) => (reissuable ? 'Yes: more can be made' : 'No: fixed for good');
+
 /** The warning of a change that locks. */
 export const lockSentence = (name: string) => `After this nobody can ever make more of ${assetName(name)}, or change it.`;
 
@@ -29,7 +32,7 @@ function newRows(issue: Extract<ReadIssue, { type: 'new' }>): ReviewRow[] {
       ? []
       : [
           { id: 'units', name: 'Decimal places', value: issue.units ? `${issue.units}` : 'None: whole ones only' },
-          { id: 'changeable', name: 'Can be changed later', value: issue.reissuable ? 'Yes: more can be made' : 'No: fixed for good' },
+          { id: 'changeable', name: 'Can be changed later', value: changeableWords(issue.reissuable) },
         ]),
   ];
 }

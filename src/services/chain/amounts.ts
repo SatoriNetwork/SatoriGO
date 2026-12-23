@@ -63,6 +63,9 @@ export function parseAmount(input: string, decimals: number): bigint {
   return BigInt(whole + fraction.padEnd(decimals, '0'));
 }
 
+/** How many digits stand after the point in what is typed; 0 for what is not digits with a point among them. */
+export const digitsAfterPoint = (text: string): number => /^\d*\.(\d+)$/.exec(text.trim())?.[1].length ?? 0;
+
 /** What is typed in an amount's field: its base units, or what is wrong with it, in parseAmount's words. */
 export type ReadAmount = { sats: bigint; problem?: undefined } | { sats?: undefined; problem: string };
 

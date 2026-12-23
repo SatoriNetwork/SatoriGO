@@ -9,6 +9,7 @@ import { Toggle } from '../../components/Toggle';
 import { useLiveStore } from '../../store/liveStore';
 import { formatAmount } from '../../services/chain/amounts';
 import { ipfsBytes, IssueProblemError } from '../../services/chain/assetIssue';
+import { assetStep } from '../../services/chain/channel';
 import {
   AssetLockedError, NoOwnerTokenError, NotInABlockError, NothingToChangeError, NotEnoughCoinError,
 } from '../../services/chain/assetIssuePlan';
@@ -89,7 +90,7 @@ export function DecimalPlaces({ units, least = 0, onChange }: { units: number; l
       <span className="row-main">
         <span className="row-title">Decimal places</span>
         <span className="row-desc">
-          {units === 0 ? 'Whole ones only' : `One can be split down to ${formatAmount(10n ** BigInt(8 - units), 8)}`}
+          {units === 0 ? 'Whole ones only' : `One can be split down to ${formatAmount(assetStep(units), 8)}`}
         </span>
       </span>
       <button

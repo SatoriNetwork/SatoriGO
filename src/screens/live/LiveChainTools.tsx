@@ -2,10 +2,10 @@
 // screen opens in its place and Back returns to the list.
 
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { SyncStatusPill } from '../../components/SyncStatusPill';
+import { ChevronRight } from 'lucide-react';
 import { chainDisplayName } from '../../store/liveStore';
 import { LiveNav } from './LiveNav';
+import { Header } from './pageParts';
 import { activeChainTools } from './chainTools';
 
 export function LiveChainTools({ open: first, onBack }: { open?: string; onBack(): void }) {
@@ -15,13 +15,7 @@ export function LiveChainTools({ open: first, onBack }: { open?: string; onBack(
   if (open) return <open.screen onBack={() => setOpenId(null)} />;
   return (
     <div className="app-frame screen-enter">
-      <div className="sub-header">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back">
-          <ChevronLeft size={20} />
-        </button>
-        <h2>{chainDisplayName()} tools</h2>
-        <SyncStatusPill compact />
-      </div>
+      <Header title={`${chainDisplayName()} tools`} onBack={onBack} pill />
       <div className="app-content" data-testid="live-chain-tools">
         <div className="stack">
           {tools.map((tool) => (

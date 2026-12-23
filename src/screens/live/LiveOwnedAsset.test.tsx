@@ -160,7 +160,7 @@ describe('the page of an asset', () => {
     today = facts({ supplySats: 2_099_999_999_999_999_999n, units: 8 });
     open();
     expect((await screen.findByTestId('live-owned-facts')).textContent).toBe(
-      'How many there are20,999,999,999.99999999Decimal places8Can be changedYes: you can make more',
+      'How many there are20,999,999,999.99999999Decimal places8Can be changedYes: more can be made',
     );
     expect(onChain.mock.calls).toEqual([['ABC']]);
     expect(screen.getByRole('heading').textContent).toBe('ABC');

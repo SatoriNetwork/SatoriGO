@@ -7,10 +7,11 @@ import { CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
 import { liveService } from '../../store/liveStore';
-import { readAmount, type ReadAmount } from '../../services/chain/amounts';
+import { digitsAfterPoint, readAmount, type ReadAmount } from '../../services/chain/amounts';
 import { amountProblem, ASSET_SATS, assetNameProblem, EVRMORE_ISSUE, type IssueKind } from '../../services/chain/assetIssue';
 import type { IssueRequest } from '../../services/chain/assetIssuePlan';
 import { normalizeAssetName } from '../../services/chain/assetName';
+import { assetStep } from '../../services/chain/channel';
 import { assetRows } from './assetRows';
 import { useAssetDraft } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
@@ -31,8 +32,7 @@ export const NEW_ASSET_BURN = evr(EVRMORE_ISSUE.burn.root.sats);
 /** The amount typed, in the chain's units; or what is wrong with it. */
 function mintAmount(text: string, units: number): ReadAmount {
   // More digits after the point than the places chosen: the way out is the row under the field.
-  const places = /^\d*\.(\d+)$/.exec(text.trim())?.[1].length ?? 0;
-  if (places > units) {
+  if (digitsAfterPoint(text) > units) {
     return {
       problem:
         units === 0 ? 'Enter a whole number, or add decimal places below.'
@@ -42,7 +42,7 @@ function mintAmount(text: string, units: number): ReadAmount {
   }
   const read = readAmount(text, units);
   if (read.problem !== undefined) return read;
-  const sats = read.sats * 10n ** BigInt(8 - units);
+  const sats = read.sats * assetStep(units);
   const problem = amountProblem(sats, units);
   return problem ? { problem } : { sats };
 }

@@ -4,9 +4,10 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
-import { readAmount } from '../../services/chain/amounts';
+import { digitsAfterPoint, readAmount } from '../../services/chain/amounts';
 import { EVRMORE_ISSUE, MAX_ASSET_SATS } from '../../services/chain/assetIssue';
 import { changesNothing, type AssetOnChain, type IssueRequest } from '../../services/chain/assetIssuePlan';
+import { assetStep } from '../../services/chain/channel';
 import { assetRows, count, lockSentence } from './assetRows';
 import { useAssetDraft } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
@@ -24,7 +25,7 @@ function readMore(text: string, name: string, now: AssetOnChain, units: number):
   const typed = text.trim();
   if (typed === '' || /^(0+\.?0*|\.0+)$/.test(typed)) return { sats: 0n };
   // What is made now is counted in the places of today, not the ones asked for.
-  if ((/^\d*\.(\d+)$/.exec(typed)?.[1].length ?? 0) > now.units) {
+  if (digitsAfterPoint(typed) > now.units) {
     const fit =
       now.units === 0
         ? 'enter a whole number'
@@ -38,7 +39,7 @@ function readMore(text: string, name: string, now: AssetOnChain, units: number):
   }
   const read = readAmount(typed, now.units);
   if (read.problem !== undefined) return read;
-  const sats = read.sats * 10n ** BigInt(8 - now.units);
+  const sats = read.sats * assetStep(now.units);
   if (now.supplySats + sats > MAX_ASSET_SATS) {
     return {
       problem: `There can be ${count(MAX_ASSET_SATS)} in all: at most ${count(MAX_ASSET_SATS - now.supplySats)} more can be made.`,

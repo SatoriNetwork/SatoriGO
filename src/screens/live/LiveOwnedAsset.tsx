@@ -11,6 +11,7 @@ import type { AssetOnChain } from '../../services/chain/assetIssuePlan';
 import { LiveChangeAsset } from './LiveChangeAsset';
 import { LiveNav } from './LiveNav';
 import { LiveNewAsset } from './LiveNewAsset';
+import { changeableWords } from './assetRows';
 import { evr, SumRow } from './mintParts';
 import { Header } from './pageParts';
 
@@ -104,7 +105,7 @@ export function LiveOwnedAsset({ name, forGroup, onBack, onDone }: {
               <div className="summary-table" data-testid="live-owned-facts">
                 <SumRow label="How many there are">{formatAmount(settled.supplySats, 8, { grouping: true })}</SumRow>
                 <SumRow label="Decimal places">{settled.units === 0 ? 'None: whole ones only' : settled.units}</SumRow>
-                <SumRow label="Can be changed">{settled.reissuable ? 'Yes: you can make more' : 'No: fixed for good'}</SumRow>
+                <SumRow label="Can be changed">{changeableWords(settled.reissuable)}</SumRow>
               </div>
             </div>
             {!settled.reissuable && (
