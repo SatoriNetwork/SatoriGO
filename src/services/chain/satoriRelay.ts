@@ -204,7 +204,7 @@ function readShared(value: unknown) {
   return { blockchain, p2shAddress, threshold, proposerPubkey: proposerPubkey.toLowerCase(), createdAt };
 }
 
-function readGroup(value: unknown): RelayGroup | null {
+export function readGroup(value: unknown): RelayGroup | null {
   const shared = readShared(value);
   if (!shared) return null;
   const participantPubkeys = readKeys((value as Record<string, unknown>).participantPubkeys);
@@ -226,7 +226,7 @@ function readSignatures(value: unknown, signer: RegExp): Record<string, string>[
 }
 
 /** `signer`: how a key over a signature may be written. */
-function readProposal(value: unknown, signer = SIGNER): RelayProposal | null {
+export function readProposal(value: unknown, signer = SIGNER): RelayProposal | null {
   const shared = readShared(value);
   if (!shared) return null;
   const fields = value as Record<string, unknown>;
