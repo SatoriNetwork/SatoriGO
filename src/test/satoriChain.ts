@@ -69,6 +69,8 @@ export class SatoriChain {
   freshFirst = 0;
   private fresh = 0;
   private stale = 0;
+  /** The token refuses these when they are simulated. */
+  refuses: SweepTx['kind'] | null = null;
   /** The next transaction is mined and reverts. */
   revertNext = false;
   /** The next transaction is mined, and refused all the same in the answer. */
@@ -195,8 +197,11 @@ export class SatoriChain {
         return hex(this.baseFee);
       case 'eth_feeHistory':
         return { baseFeePerGas: Array(6).fill(hex(this.baseFee)), reward: Array(5).fill(['0x1', '0x1', '0x1']) };
-      case 'eth_estimateGas':
-        return hex(this.run(copy(this.now), from.toLowerCase(), to.toLowerCase(), data).gas);
+      case 'eth_estimateGas': {
+        const { tx, gas } = this.run(copy(this.now), from.toLowerCase(), to.toLowerCase(), data);
+        if (tx.kind === this.refuses) throw new Error('execution reverted: not now');
+        return hex(gas);
+      }
       case 'eth_sendRawTransaction': {
         const raw = String(params[0]);
         this.waiting.push(raw);

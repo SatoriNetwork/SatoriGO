@@ -149,6 +149,27 @@ describe('what stops it', () => {
     expect(chain.mined).toHaveLength(count - 1);
   });
 
+  it.each([
+    ['permit', 1],
+    ['move', 2],
+  ] as const)('a %s the token refuses when it is simulated: no transaction is signed for it or after it, and the next press goes on', async (kind, through) => {
+    chain.refuses = kind;
+    const [sign, permit] = [vi.spyOn(t.svc, 'signEvmTransaction'), vi.spyOn(t.svc, 'signSatoriPermit')];
+    await expect(t.press()).rejects.toThrow(
+      new RegExp(`^${through} of 5 transactions are through and stay so\\. Base refused to simulate this transaction: .*not now\\. Start again to bring the rest\\.$`),
+    );
+    expect(t.sweep()).toMatchObject({ plan: null, sending: false, done: through });
+    expect(sign).toHaveBeenCalledTimes(through);
+    // The first key's, which has to be made to be simulated. None for the key behind it.
+    expect(permit).toHaveBeenCalledTimes(1);
+    expect(kinds()).toEqual(ALL.slice(0, through));
+
+    chain.refuses = null;
+    const plan = await t.press();
+    expect(plan.transactions).toBe(5 - through);
+    allOnce();
+  });
+
   it('a fee above the one reviewed', async () => {
     await t.state().planSatoriSweep();
     chain.baseFee *= 20n;
@@ -174,9 +195,12 @@ describe('what stops it', () => {
   });
 
   it('one Confirm arms one run: nothing is left armed while it goes', async () => {
-    chain.onMined = () => expect(t.svc.allowBroadcast).toBe(false);
+    // Gathered, and checked after: what throws in there is taken for an answer lost.
+    const armed: boolean[] = [];
+    chain.onMined = () => armed.push(t.svc.allowBroadcast);
     await t.press();
     allOnce();
+    expect(armed).toEqual(ALL.map(() => false));
   });
 });
 
