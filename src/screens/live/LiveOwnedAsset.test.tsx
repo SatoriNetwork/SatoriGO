@@ -15,7 +15,7 @@ vi.mock('../../services/prices', () => ({
 }));
 
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
-import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes } from '../../services/chain/assetIssue';
+import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes, issueKindOf } from '../../services/chain/assetIssue';
 import {
   AssetLockedError, NoOwnerTokenError, NothingToChangeError, type AssetOnChain, type IssuePlan, type IssueRequest,
   NotInABlockError,
@@ -63,17 +63,20 @@ const facts = (over: Partial<AssetOnChain> = {}): AssetOnChain => ({
   units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS, ...over,
 });
 let today: AssetOnChain;
+let taken: string[];
 
 /** A plan as planIssue makes it of `request`, on what the chain says today. */
-function planFor(request: IssueRequest, burnSats = 100n * ASSET_SATS): IssuePlan {
+function planFor(request: IssueRequest, burnSats?: bigint): IssuePlan {
   const ipfs = request.ipfsText.trim() === '' ? undefined : ipfsBytes(request.ipfsText.trim())!;
+  const { type, name, amountSats, units, reissuable } = request;
+  const asked = { name, units, reissuable, ...(ipfs ? { ipfs } : {}) };
   return {
     built: { rawHex: RAW, txid: TXID, feeSats: FEE } as BuiltTx,
-    issue: {
-      type: 'reissue', name: request.name, addSats: request.amountSats, units: request.units,
-      oldUnits: today.units, supplySats: today.supplySats, reissuable: request.reissuable, ...(ipfs ? { ipfs } : {}),
-    },
-    burnSats,
+    issue:
+      type === 'new'
+        ? { type, amountSats, ...asked }
+        : { type, addSats: amountSats, oldUnits: today.units, supplySats: today.supplySats, ...asked },
+    burnSats: burnSats ?? EVRMORE_ISSUE.burn[type === 'new' ? issueKindOf(name) : 'reissue'].sats,
     feeSats: FEE,
     to: 'own',
   };
@@ -94,7 +97,9 @@ beforeEach(async () => {
   onBack.mockClear();
   onDone.mockClear();
   today = facts();
-  onChain = vi.spyOn(svc(), 'assetOnChain').mockImplementation(async () => today);
+  taken = [];
+  // ABC is the asset the wallet holds; any other name is free unless a test takes it.
+  onChain = vi.spyOn(svc(), 'assetOnChain').mockImplementation(async (name) => (name === 'ABC' || taken.includes(name) ? today : null));
   buildIssue = vi.spyOn(svc(), 'buildIssue').mockImplementation(async (request) => planFor(request));
   broadcast = vi.spyOn(svc(), 'broadcast').mockResolvedValue(TXID);
   vi.spyOn(svc(), 'forgetAssetMeta');
@@ -207,6 +212,8 @@ describe('an asset the chain has not settled', () => {
     expect(waiting.textContent).toContain('A change to ABC is not in a block yet.');
     expect(screen.queryByTestId('live-owned-facts')).toBeNull();
     expect(screen.queryByTestId('live-owned-change')).toBeNull();
+    expect(screen.queryByTestId('live-owned-under')).toBeNull();
+    expect(screen.queryByTestId('live-owned-unique')).toBeNull();
     today = facts();
     tap('live-owned-again');
     await waitFor(() => expect(said('live-owned-facts')).toContain('1,000'));
@@ -537,5 +544,177 @@ describe('the send of a change', () => {
     await sendAs();
     tap('live-mint-done');
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what can be made under an asset', () => {
+  it.each([true, false])('is offered with what it destroys, whether the asset can change (%s) or not', async (reissuable) => {
+    today = facts({ reissuable });
+    open();
+    expect((await screen.findByTestId('live-owned-under')).textContent).toContain('ABC/... Destroys 100 EVR.');
+    expect(said('live-owned-unique')).toContain('ABC#... Destroys 5 EVR.');
+  });
+});
+
+const nameField = () => byId('live-mint-name') as HTMLInputElement;
+const fieldError = () => screen.getByRole('alert').textContent;
+
+async function openUnder(row: 'live-owned-under' | 'live-owned-unique') {
+  open();
+  fireEvent.click(await screen.findByTestId(row));
+}
+
+/** A free name typed, and for an asset under it how many, up to the review. */
+async function reviewUnder(row: 'live-owned-under' | 'live-owned-unique', rest: string) {
+  await openUnder(row);
+  type('live-mint-name', rest);
+  if (row === 'live-owned-under') type('live-mint-amount', '10');
+  await screen.findByText('This name is free');
+  fireEvent.click(reviewButton());
+  await screen.findByTestId('live-mint-review');
+}
+
+describe('an asset under it', () => {
+  it('has "ABC/" before the field, takes capitals, and asks whether the whole name is free', async () => {
+    await openUnder('live-owned-under');
+    expect(screen.getByText('ABC/')).toBeTruthy();
+    expect(nameField().getAttribute('autocapitalize')).toBe('characters');
+    type('live-mint-name', 'sub');
+    expect(nameField().value).toBe('SUB');
+    await screen.findByText('This name is free');
+    expect(onChain).toHaveBeenLastCalledWith('ABC/SUB');
+  });
+
+  it.each(['A/B', 'A#B'])('takes no mark in what is typed: "%s"', async (rest) => {
+    await openUnder('live-owned-under');
+    type('live-mint-name', rest);
+    type('live-mint-amount', '10');
+    expect(fieldError()).toBe('Use only capital letters, numbers, dots and underscores');
+    expect(reviewButton().disabled).toBe(true);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(onChain.mock.calls).toEqual([['ABC']]);
+  });
+
+  it('says when the whole name is too long, and lets it be typed to be told', async () => {
+    await openUnder('live-owned-under');
+    type('live-mint-name', 'X'.repeat(26));
+    expect(screen.queryByRole('alert')).toBeNull();
+    type('live-mint-name', 'X'.repeat(27));
+    expect(fieldError()).toBe('The whole name can have at most 30 characters');
+    expect(nameField().maxLength).toBeGreaterThanOrEqual(27);
+  });
+
+  it('says a taken name is taken', async () => {
+    taken = ['ABC/SUB'];
+    await openUnder('live-owned-under');
+    type('live-mint-name', 'SUB');
+    type('live-mint-amount', '10');
+    await screen.findByText('This name is already taken');
+    expect(reviewButton().disabled).toBe(true);
+  });
+
+  it('is planned under the whole name, and its review shows the burn of the plan', async () => {
+    await reviewUnder('live-owned-under', 'SUB');
+    expect(buildIssue).toHaveBeenCalledWith(
+      { type: 'new', name: 'ABC/SUB', amountSats: 10n * ASSET_SATS, units: 0, reissuable: true, ipfsText: '' },
+    );
+    expect(said('live-mint-review-name')).toContain('ABC/SUB');
+    expect(said('live-mint-review')).toContain('Making this asset destroys 100 EVR for good.');
+  });
+
+  it('needs the tick and password, asks for the name again, goes out once and says it was made', async () => {
+    await reviewUnder('live-owned-under', 'SUB');
+    expect(sendButton().disabled).toBe(true);
+    onChain.mockClear();
+    confirmAndSend();
+    fireEvent.click(sendButton());
+    await screen.findByTestId('live-mint-result-made');
+    expect(screen.getByText('ABC/SUB was made')).toBeTruthy();
+    expect(onChain).toHaveBeenCalledWith('ABC/SUB');
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when the wallet was switched since the review', async () => {
+    await reviewUnder('live-owned-under', 'SUB');
+    confirmAndSend(() => vi.spyOn(svc(), 'activeWalletId').mockReturnValue('another'));
+    await screen.findByTestId('live-mint-result-not-made');
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('says so when the wallet may no longer make one', async () => {
+    buildIssue.mockRejectedValue(new NoOwnerTokenError('ABC!'));
+    await openUnder('live-owned-under');
+    type('live-mint-name', 'SUB');
+    type('live-mint-amount', '10');
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    expect((await screen.findByTestId('live-mint-form-error')).textContent).toBe(
+      'ABC is no longer yours to change in this wallet. Nothing was made.',
+    );
+  });
+
+  it('goes back to the asset, and a review that answers after that opens nothing over it', async () => {
+    const built = unanswered<IssuePlan>();
+    buildIssue.mockReturnValue(built.answer);
+    await openUnder('live-owned-under');
+    type('live-mint-name', 'SUB');
+    type('live-mint-amount', '10');
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    await waitFor(() => expect(buildIssue).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByTestId('live-owned-under');
+    await act(async () => built.sent(planFor(buildIssue.mock.calls[0][0] as IssueRequest)));
+    expect(screen.queryByTestId('live-mint-review')).toBeNull();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+});
+
+describe('a unique one', () => {
+  it('has "ABC#" before the field, no amount, places or change, and says there is exactly one', async () => {
+    await openUnder('live-owned-unique');
+    expect(screen.getByText('ABC#')).toBeTruthy();
+    expect(screen.queryByTestId('live-mint-amount')).toBeNull();
+    expect(screen.queryByText('Decimal places')).toBeNull();
+    expect(screen.queryByText('Can be changed later')).toBeNull();
+    expect(said('live-mint-unique-note')).toBe('There is exactly one, whole, for good: no more of it can ever be made.');
+  });
+
+  it('keeps the letters as typed, so a1 and A1 are two, with a keyboard that does not start in capitals', async () => {
+    await openUnder('live-owned-unique');
+    expect(nameField().getAttribute('autocapitalize')).toBe('off');
+    type('live-mint-name', 'a1');
+    expect(nameField().value).toBe('a1');
+    await screen.findByText('This name is free');
+    expect(onChain).toHaveBeenLastCalledWith('ABC#a1');
+    type('live-mint-name', 'A1');
+    await waitFor(() => expect(onChain).toHaveBeenLastCalledWith('ABC#A1'));
+  });
+
+  it('says when the whole name is too long', async () => {
+    await openUnder('live-owned-unique');
+    type('live-mint-name', 'x'.repeat(27));
+    expect(screen.queryByRole('alert')).toBeNull();
+    type('live-mint-name', 'x'.repeat(28));
+    expect(fieldError()).toBe('The whole name can have at most 31 characters');
+    expect(nameField().maxLength).toBeGreaterThanOrEqual(28);
+  });
+
+  it('is planned as exactly one, whole, for good, and reviewed as that', async () => {
+    await reviewUnder('live-owned-unique', 'a1');
+    expect(buildIssue).toHaveBeenCalledWith(
+      { type: 'new', name: 'ABC#a1', amountSats: ASSET_SATS, units: 0, reissuable: false, ipfsText: '' },
+    );
+    expect(said('live-mint-review-amount')).toContain('Exactly one, for good');
+    expect(screen.queryByTestId('live-mint-review-units')).toBeNull();
+    expect(screen.queryByTestId('live-mint-review-change')).toBeNull();
+    expect(said('live-mint-review')).toContain('Making this asset destroys 5 EVR for good.');
+  });
+
+  it('is sent and said to be made', async () => {
+    await reviewUnder('live-owned-unique', 'a1');
+    confirmAndSend();
+    await screen.findByTestId('live-mint-result-made');
+    expect(screen.getByText('ABC#a1 was made')).toBeTruthy();
   });
 });

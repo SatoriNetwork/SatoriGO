@@ -1,5 +1,6 @@
-// A new asset: the form, the review, and what came of it. Its rules are in
-// mintAsset.ts and services/chain/assetIssuePlan.ts.
+// A new asset, under a name of its own or made under one the wallet holds (a sub
+// asset, a unique one): the form, the review, and what came of it. Its rules are
+// in mintAsset.ts and services/chain/assetIssuePlan.ts.
 
 import { useEffect, useState } from 'react';
 import { CheckCircle } from 'lucide-react';
@@ -7,7 +8,7 @@ import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
 import { liveService } from '../../store/liveStore';
 import { formatAmount, readAmount, type ReadAmount } from '../../services/chain/amounts';
-import { amountProblem, assetNameProblem, EVRMORE_ISSUE } from '../../services/chain/assetIssue';
+import { amountProblem, ASSET_SATS, assetNameProblem, EVRMORE_ISSUE, type IssueKind } from '../../services/chain/assetIssue';
 import type { IssueRequest } from '../../services/chain/assetIssuePlan';
 import { normalizeAssetName } from '../../services/chain/assetName';
 import { LiveNav } from './LiveNav';
@@ -56,19 +57,29 @@ export function MintUnavailable({ onBack }: { onBack(): void }) {
   );
 }
 
-export function LiveNewAsset({ onBack, onDone }: {
-  /** Back to the menu. */
+export function LiveNewAsset({ under, onBack, onDone }: {
+  /** The asset this one is made under, and by which mark. None for a name of its own. */
+  under?: { name: string; mark: '/' | '#' };
+  /** Back to where the form was opened from. */
   onBack(): void;
   /** Leave the tool. */
   onDone(): void;
 }) {
-  const [name, setName] = useState('');
+  const kind: IssueKind = !under ? 'root' : under.mark === '/' ? 'sub' : 'unique';
+  // There is exactly one of a unique asset, whole, for good: nothing of that is asked.
+  const unique = kind === 'unique';
+  const prefix = under ? under.name + under.mark : '';
+  const burn = evr(EVRMORE_ISSUE.burn[kind].sats);
+
+  // What is typed: the whole name, or what comes after the mark.
+  const [typed, setTyped] = useState('');
+  const name = typed === '' ? '' : prefix + typed;
   const [nameState, setNameState] = useState<NameState>('unchecked');
   // Counted up to ask for the same name once more.
   const [nameAsks, setNameAsks] = useState(0);
   const [amountText, setAmountText] = useState('');
   const [units, setUnits] = useState(0);
-  const [reissuable, setReissuable] = useState(true);
+  const [reissuable, setReissuable] = useState(!unique);
   const [ipfsText, setIpfsText] = useState('');
   const [building, setBuilding] = useState(false);
   const [formError, setFormError] = useState('');
@@ -76,12 +87,12 @@ export function LiveNewAsset({ onBack, onDone }: {
   const [reviewed, setReviewed] = useState<Reviewed | null>(null);
   const [outcome, setOutcome] = useState<IssueOutcome | null>(null);
 
-  // Something under an asset is made from that asset, with its own price said: a name typed here stands alone.
+  // What is before a mark comes from the asset's own page, with its own price said, never from the typing.
   const nameProblem =
     name === '' ? null
-    : /[/#]/.test(name) ? 'Use only capital letters, numbers, dots and underscores'
+    : !unique && /[/#]/.test(typed) ? 'Use only capital letters, numbers, dots and underscores'
     : assetNameProblem(name, EVRMORE_ISSUE);
-  const amount = amountText.trim() === '' ? null : mintAmount(amountText, units);
+  const amount = unique ? { sats: ASSET_SATS } : amountText.trim() === '' ? null : mintAmount(amountText, units);
 
   // Is the name free: asked once typing rests, and only of a name the chain allows.
   useEffect(() => {
@@ -102,9 +113,9 @@ export function LiveNewAsset({ onBack, onDone }: {
   }, [name, nameProblem, nameAsks]);
 
   const typeName = (text: string) => {
-    const typed = normalizeAssetName(text);
-    if (typed === name) return;
-    setName(typed);
+    const next = normalizeAssetName(prefix + text).slice(prefix.length);
+    if (next === typed) return;
+    setTyped(next);
     setNameState('checking');
     setFormError('');
   };
@@ -185,15 +196,19 @@ export function LiveNewAsset({ onBack, onDone }: {
           <SumRow label="You are making" testId="live-mint-review-name">{issue.name}</SumRow>
           {issue.type === 'new' && (
             <SumRow label="How many" testId="live-mint-review-amount">
-              {formatAmount(issue.amountSats, 8, { grouping: true })}
+              {unique ? 'Exactly one, for good' : formatAmount(issue.amountSats, 8, { grouping: true })}
             </SumRow>
           )}
-          <SumRow label="Decimal places" testId="live-mint-review-units">
-            {issue.units === 0 ? 'None: whole ones only' : issue.units}
-          </SumRow>
-          <SumRow label="Can be changed later" testId="live-mint-review-change">
-            {issue.reissuable ? 'Yes: you can make more' : 'No: fixed for good'}
-          </SumRow>
+          {!unique && (
+            <>
+              <SumRow label="Decimal places" testId="live-mint-review-units">
+                {issue.units === 0 ? 'None: whole ones only' : issue.units}
+              </SumRow>
+              <SumRow label="Can be changed later" testId="live-mint-review-change">
+                {issue.reissuable ? 'Yes: you can make more' : 'No: fixed for good'}
+              </SumRow>
+            </>
+          )}
           {reviewed.ipfsText !== '' && (
             <SumRow
               label="IPFS"
@@ -210,7 +225,11 @@ export function LiveNewAsset({ onBack, onDone }: {
   }
 
   const nameHint =
-    name === '' ? '3 to 30 characters: capital letters, numbers, dots and underscores'
+    name === '' ? (
+        !under ? '3 to 30 characters: capital letters, numbers, dots and underscores'
+        : unique ? `At most 31 characters with ${prefix}. Small and capital letters stay as you type them`
+        : `At most 30 characters with ${prefix}: capital letters, numbers, dots and underscores`
+      )
     : nameState === 'checking' ? 'Checking the name...'
     : nameState === 'free' ? 'This name is free'
     : undefined;
@@ -222,20 +241,21 @@ export function LiveNewAsset({ onBack, onDone }: {
     : undefined);
   return (
     <div className="app-frame screen-enter">
-      <Header title="New asset" onBack={onBack} pill />
+      <Header title={!under ? 'New asset' : unique ? 'A unique one' : 'An asset under it'} onBack={onBack} pill />
       <div className="app-content send-pinned">
         <form onSubmit={handleReview}>
           <div className="send-scroll">
             <TextField
               label="Name"
-              placeholder="MY_ASSET"
-              value={name}
+              placeholder={!under ? 'MY_ASSET' : unique ? 'Card1' : 'SUB'}
+              prefixEl={prefix && <span className="text-dim mono" style={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{prefix}</span>}
+              value={typed}
               onChange={(e) => typeName(e.target.value)}
-              autoCapitalize="characters"
+              autoCapitalize={unique ? 'off' : 'characters'}
               autoCorrect="off"
               autoComplete="off"
               spellCheck={false}
-              maxLength={30}
+              maxLength={under ? 31 : 30}
               testId="live-mint-name"
               error={nameError}
               hint={nameHint}
@@ -255,21 +275,29 @@ export function LiveNewAsset({ onBack, onDone }: {
                 ) : undefined
               }
             />
-            <TextField
-              label="How many"
-              placeholder="1000"
-              inputMode="decimal"
-              autoComplete="off"
-              value={amountText}
-              onChange={(e) => {
-                setAmountText(e.target.value);
-                setFormError('');
-              }}
-              testId="live-mint-amount"
-              error={amount?.problem}
-            />
-            <DecimalPlaces units={units} onChange={setUnits} />
-            <ChangeableRow checked={reissuable} onChange={setReissuable} />
+            {unique ? (
+              <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '12px 2px' }} data-testid="live-mint-unique-note">
+                There is exactly one, whole, for good: no more of it can ever be made.
+              </p>
+            ) : (
+              <>
+                <TextField
+                  label="How many"
+                  placeholder="1000"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={amountText}
+                  onChange={(e) => {
+                    setAmountText(e.target.value);
+                    setFormError('');
+                  }}
+                  testId="live-mint-amount"
+                  error={amount?.problem}
+                />
+                <DecimalPlaces units={units} onChange={setUnits} />
+                <ChangeableRow checked={reissuable} onChange={setReissuable} />
+              </>
+            )}
             <IpfsField
               value={ipfsText}
               onChange={(text) => {
@@ -286,7 +314,7 @@ export function LiveNewAsset({ onBack, onDone }: {
               </div>
             )}
             <p className="text-faint" style={{ fontSize: 11.5, margin: '0 2px 8px' }}>
-              Making it destroys {NEW_ASSET_BURN} for good, plus a small network fee.
+              Making it destroys {burn} for good, plus a small network fee.
             </p>
             <Button type="submit" block loading={building} disabled={!ready} data-testid="live-mint-review-open">
               Review
