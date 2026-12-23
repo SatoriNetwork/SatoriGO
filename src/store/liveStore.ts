@@ -245,7 +245,7 @@ function rewardKeysRotate(): boolean {
 }
 
 /** The scan an unlock runs by itself: every time where the reward key moves, and
- *  once on a wallet of Zcash or a legacyBip44 chain the wider scan has not finished on.
+ *  once on a wallet that is owed it and has not had it whole (needsWiderScan).
  *  Only that one-time scan looks for further accounts, and none removed below the
  *  highest comes back. */
 async function scanOnUnlock(scan: (opts: { accounts: boolean; byItself: true }) => Promise<unknown>): Promise<void> {

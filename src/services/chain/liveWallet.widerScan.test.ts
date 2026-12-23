@@ -565,6 +565,21 @@ describe('further accounts (BIP-44) of the same words', () => {
     expect(later.getAddress(0)).toBe(ACCOUNT1.native0);
   });
 
+  it('an owed scan cut short on Evrmore: the account it found still owes its own', async () => {
+    const chain = chainClient();
+    const seed = await mnemonicToSeed(WORDS);
+    const at = (account: number, index: number) => deriveAddress(seed, EVRMORE_MAINNET, account, 0, index).address;
+    chain.use(at(0, 0), at(1, 0));
+    chain.fail(at(0, 3), new Error('request timeout'));
+    const svc = new LiveWalletService(chain.client);
+    await svc.import(WORDS, 'pw', 'mainnet', undefined, '', { owesScan: true });
+
+    expect(await svc.discoverUsedAddresses({ byItself: true })).toMatchObject({ accountsAdded: 1, complete: false });
+
+    await svc.switchWallet((await svc.listWallets())[1].id);
+    expect(await svc.needsWiderScan()).toBe(true);
+  });
+
   it('an account of a wallet with no password says so, and opens with none', async () => {
     const chain = chainClient();
     chain.use(BTC.native0);

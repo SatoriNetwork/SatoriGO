@@ -293,9 +293,10 @@ export interface WalletEntry {
    *  only: never in the address list, the balance or a send, because this wallet
    *  cannot sign for them. */
   watched?: Partial<Record<WatchedPurpose, AddressCounts>>;
-  /** The scan has had every answer on the addresses it added for Zcash or a
-   *  legacyBip44 chain, so no unlock runs it by itself again (needsWiderScan). */
-  widerScanned?: true;
+  /** true: the scan has had every answer, so no unlock runs it by itself again.
+   *  false: an unlock owes it one whatever the chain (words moved from Magic).
+   *  Absent: the chain decides, as Zcash and a legacyBip44 one do (needsWiderScan). */
+  widerScanned?: boolean;
   /** What a wider scan not yet finished has had answered, true for an address
    *  with history, by `<account>/<type>/<change>` and then index, so the next
    *  unlock asks only for the rest. Absent once it has. */
@@ -1777,7 +1778,7 @@ export class LiveWalletService implements WalletEngine {
     network: LiveNetworkId = 'mainnet',
     name?: string,
     passphrase = '',
-    family?: { family?: WalletFamily; evmChainKey?: string },
+    family?: { family?: WalletFamily; evmChainKey?: string; owesScan?: boolean },
   ): Promise<void> {
     const trimmed = mnemonic.trim().replace(/\s+/g, ' ');
     if (!validateMnemonic(trimmed)) throw new Error('Invalid recovery phrase');
@@ -1793,7 +1794,7 @@ export class LiveWalletService implements WalletEngine {
     network: LiveNetworkId,
     name?: string,
     passphrase = '',
-    family?: { family?: WalletFamily; evmChainKey?: string },
+    family?: { family?: WalletFamily; evmChainKey?: string; owesScan?: boolean },
     origin?: WalletOrigin,
     sealing?: SessionKeySealing,
   ): Promise<void> {
@@ -1890,6 +1891,7 @@ export class LiveWalletService implements WalletEngine {
           ...(origin ? { origin } : {}),
           // Words made just now have no history anywhere to look for.
           ...(origin === 'generated' && net.legacyBip44 ? { widerScanned: true as const } : {}),
+          ...(family?.owesScan ? { widerScanned: false as const } : {}),
         };
       }
       store.wallets.push(created);
@@ -5577,7 +5579,8 @@ export class LiveWalletService implements WalletEngine {
       legacyCountAfter = total(freshEntry.legacy);
       watchedCountAfter = watchedTotal(freshEntry);
       // Every address answered, to the gap or the ceiling: no unlock repeats it.
-      const answered = !!net.legacyBip44 && lookForAccounts && !stopped && failedReads === 0;
+      const owed = !!net.legacyBip44 || freshEntry.widerScanned === false;
+      const answered = owed && lookForAccounts && !stopped && failedReads === 0;
       if (answered && !freshEntry.widerScanned) {
         freshEntry.widerScanned = true;
         delete freshEntry.widerScanRead;
@@ -5596,7 +5599,7 @@ export class LiveWalletService implements WalletEngine {
           ids.add(id);
           const created = this.buildUtxoAccountEntry(freshEntry, id, walk.account, walk.address, seedGroup);
           raise(created, walk);
-          if (answered) created.widerScanned = true;
+          if (owed) created.widerScanned = answered;
           fresh.wallets.push(created);
           accountsAdded++;
           wrote = true;
@@ -5739,16 +5742,17 @@ export class LiveWalletService implements WalletEngine {
     return sats > 0n ? sats : null;
   }
 
-  /** True for an unlocked seed wallet of Zcash or a legacyBip44 chain the scan has
-   *  never had every answer for on its added addresses: the next unlock runs it,
-   *  once, so a wallet imported before the scan looked there finds its coins by
-   *  itself. */
+  /** True for an unlocked seed wallet the scan owes a look and has never had every
+   *  answer for: the next unlock runs it, once. Owed are a wallet of Zcash or a
+   *  legacyBip44 chain, on the addresses the scan added there, so one imported
+   *  before it looked there finds its coins by itself, and one marked so
+   *  (widerScanned false), whose import ran no scan. */
   async needsWiderScan(): Promise<boolean> {
     if (!this.isUnlocked() || this.activeKind === 'pk') return false;
-    const hasWiderScan = this.activeFamily === 'zcash' || (this.activeFamily === 'utxo' && !!this.net.legacyBip44);
-    if (!hasWiderScan) return false;
     const entry = this.sessionEntry(await this.loadStore());
-    return entry !== undefined && !entry.widerScanned;
+    if (!entry || entry.widerScanned) return false;
+    const hasWiderScan = this.activeFamily === 'zcash' || (this.activeFamily === 'utxo' && !!this.net.legacyBip44);
+    return hasWiderScan || entry.widerScanned === false;
   }
 
   getProvider(): WalletDataProvider {

@@ -272,7 +272,10 @@ async function moveOne(svc: MagicTarget, item: MagicItem, network: LiveNetworkId
   const known = new Set(before.map((w) => w.id));
   try {
     const family = isEvm(item.kind) ? { family: 'evm' as const } : undefined;
-    if (isPhrase(item.kind)) await svc.import(item.secret, '', network, item.name, '', family);
+    // Magic moved on to a new address at each receipt, and the move asks no server: on Evrmore the
+    // words' first open owes a scan (needsWiderScan). Ravencoin owes one by its chain.
+    const words = family ?? (network === 'mainnet' ? { owesScan: true } : undefined);
+    if (isPhrase(item.kind)) await svc.import(item.secret, '', network, item.name, '', words);
     else await svc.importPrivateKey(item.secret, '', network, item.name, family);
     const made = (await svc.listWallets()).filter((w) => !known.has(w.id));
     if (made.length === 1 && holds(made[0], item) && (await checked(svc, made[0].id, item))) return 'moved';
