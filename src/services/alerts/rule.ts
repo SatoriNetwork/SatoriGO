@@ -4,7 +4,8 @@
 // whatever list of payments the chain has (EVM, Bittensor). A shared wallet is
 // read into ids: of the payments that wait for a signature (Safe), or of the
 // members' signatures (multisig). So are the payment channels that pay a wallet:
-// ids of their payers' notes.
+// ids of their payers' notes. Each of those is also read for whether its money
+// is to be claimed now.
 
 /** Money one transaction gave the account, net of what it took from it, in base
  *  units. `asset` is '' for the chain's own coin. */
@@ -83,7 +84,19 @@ export interface WaitingReading {
   quiet?: string[];
 }
 
-export type Reading = PaymentsReading | BalancesReading | WaitingReading;
+export interface ClaimReading {
+  kind: 'claim';
+  /** From when a claim on the channel is due soon, by the coins seen now, in what its lock counts. */
+  from: number;
+  /** That time has come and there is money to claim. */
+  due: boolean;
+  /** When the payer last wrote of the channel, by their clock, in seconds. Absent where no note was read. */
+  note?: number;
+  /** The phone's time, in seconds. */
+  now: number;
+}
+
+export type Reading = PaymentsReading | BalancesReading | WaitingReading | ClaimReading;
 
 export interface News {
   /** The same for the same money every time it is worked out. */
@@ -93,7 +106,8 @@ export interface News {
   decimals: number;
 }
 
-/** What a run has to tell: money that came, or news of a shared wallet's payment or of a channel, `ref` its id. */
+/** What a run has to tell: money that came, or news of a shared wallet's payment or of a channel, `ref` its id, or
+ *  that a channel's money is to be claimed. */
 export type Told = News | { ref: string; waits: true };
 
 interface AssetState {
@@ -120,7 +134,10 @@ export type AccountState =
       status?: Record<string, string | null>;
     }
   | { kind: 'balances'; block: number; floor: number; seen: string[]; assets: Record<string, AssetState> }
-  | { kind: 'waiting'; seen: string[] };
+  | { kind: 'waiting'; seen: string[] }
+  /** `from`: of the coins last seen on the channel. `told`: the time of the payer's latest note when its claim was
+   *  told of, absent until it was. */
+  | { kind: 'claim'; from: number; told?: number };
 
 /** Blocks under the last look that an unseen payment is still new: a server can
  *  answer a few blocks behind the one asked before. */
@@ -323,10 +340,19 @@ function advanceWaiting(state: AccountState | undefined, reading: WaitingReading
   return { state: { kind: 'waiting', seen: remember(state.seen, ids) }, news };
 }
 
+/** A channel's claim is told once, and again only when its payer has written since: of more, paid after it. */
+function advanceClaim(state: AccountState | undefined, { from, due, note, now }: ClaimReading): { state: AccountState; news: Told[] } {
+  let told = state?.kind === 'claim' ? state.told : undefined;
+  const tell = due && (told === undefined || (note ?? 0) > told);
+  if (tell) told = note ?? now;
+  return { state: { kind: 'claim', from, ...(told === undefined ? {} : { told }) }, news: tell ? [{ ref: 'claim', waits: true }] : [] };
+}
+
 export function advance(state: AccountState | undefined, reading: PaymentsReading | BalancesReading): { state: AccountState; news: News[] };
 export function advance(state: AccountState | undefined, reading: Reading): { state: AccountState; news: Told[] };
 export function advance(state: AccountState | undefined, reading: Reading): { state: AccountState; news: Told[] } {
   if (reading.kind === 'waiting') return advanceWaiting(state, reading);
+  if (reading.kind === 'claim') return advanceClaim(state, reading);
   return reading.kind === 'payments' ? advancePayments(state, reading) : advanceBalances(state, reading);
 }
 
@@ -346,7 +372,8 @@ export interface Shown {
  *  left out. With no state yet there is nothing to note, as the first look tells
  *  nothing. */
 export function markSeen(state: AccountState | undefined, shown: Shown | undefined): AccountState | undefined {
-  if (!state || !shown || typeof shown !== 'object') return state;
+  // Nothing of a claim is shown by a screen.
+  if (!state || state.kind === 'claim' || !shown || typeof shown !== 'object') return state;
   if (state.kind !== 'balances') {
     const txids = Array.isArray(shown.txids) ? shown.txids.filter((t) => typeof t === 'string') : [];
     return { ...state, seen: remember(state.seen, [...state.seen, ...txids.map(short)]) };

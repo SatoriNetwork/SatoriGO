@@ -170,6 +170,8 @@ describe('payments', () => {
     const seen = markSeen(state, { txids: [id(1)] })!;
     expect(advance(seen, read(1001, [tx(1, 0), tx(2, 0)])).news).toHaveLength(1);
     expect(markSeen(undefined, { txids: [id(1)] })).toBeUndefined();
+    const claim = { kind: 'claim', from: 100, told: 50 } as const;
+    expect(markSeen(claim, { txids: [id(1)] })).toBe(claim);
   });
 });
 

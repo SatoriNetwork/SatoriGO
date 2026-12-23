@@ -162,7 +162,7 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
   }
   // After the open wallet's addresses and those kept from before: a key is known by them.
   src.groups = await groupsOf(wallets, (w) => utxoAddresses(src, w)).catch(() => ({}));
-  src.channels = await channelsOf(wallets, (w) => utxoAddresses(src, w)).catch(() => ({}));
+  Object.assign(src, await channelsOf(wallets, (w) => utxoAddresses(src, w)).catch(() => ({})));
   return src;
 }
 

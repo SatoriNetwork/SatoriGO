@@ -15,6 +15,8 @@ export interface Alert {
   walletId: string;
   title: string;
   text: string;
+  /** Where in the wallet a tap goes. Absent: the wallet's first page. */
+  to?: 'channels';
 }
 
 export interface ChainWords {
@@ -57,21 +59,32 @@ const channelUpdated = (name: string) => ({
   text: `Open ${displayTokenName(name)} to see it.`,
 });
 
+/** A channel whose lock ends soon. It holds where there is nothing to claim after all, and where the lock has ended:
+ *  the phone may know of neither. */
+const claimSoon = (name: string) => ({
+  title: 'Check a payment channel',
+  text: `Open ${displayTokenName(name)} and claim anything paid to you, before the payer takes it back.`,
+  to: 'channels' as const,
+});
+
 export function alertsFor(account: WatchAccount, news: readonly Told[], words: ChainWords, hideBalances: boolean): Alert[] {
   const where = `In ${displayTokenName(account.walletName)} on ${words.chainName}`;
   const alerts: Alert[] = [];
   // Assets the person never chose: one notice for all of them, however many came.
   const strange: string[] = [];
   for (const n of news) {
-    // A notice posted again under its id takes its own place: for a channel every later note of it does.
-    const id = `${account.key}|${account.channel ? channelIn(n.ref) : n.ref}`;
+    // A notice posted again under its id takes its own place: for a channel every later note of it does, and every
+    // later word that its money is to be claimed.
+    const id = account.claim ? account.key : `${account.key}|${account.channel ? channelIn(n.ref) : n.ref}`;
     // No amount: the payment is to be read in the wallet before it is signed.
     if ('waits' in n) {
-      const said = account.safe
-        ? safeWaits(account.safe.name || account.walletName, words)
-        : account.channel
-          ? channelUpdated(account.walletName)
-          : memberSigned(account.walletName);
+      const said = account.claim
+        ? claimSoon(account.walletName)
+        : account.safe
+          ? safeWaits(account.safe.name || account.walletName, words)
+          : account.channel
+            ? channelUpdated(account.walletName)
+            : memberSigned(account.walletName);
       alerts.push({ id, walletId: account.walletId, ...said });
       continue;
     }

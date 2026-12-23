@@ -4,8 +4,8 @@
 
 /** `group`: the shared wallets (multisig) that keys of the wallet are in. `safe`: one
  *  on an EVM chain (Safe) that the wallet's address owns. `channel`: the payment channels
- *  that pay the wallet. */
-export type AccountKind = 'utxo' | 'zcash' | 'evm' | 'neb' | 'tao' | 'group' | 'safe' | 'channel';
+ *  that pay the wallet. `claim`: one such channel, for when its money is to be claimed. */
+export type AccountKind = 'utxo' | 'zcash' | 'evm' | 'neb' | 'tao' | 'group' | 'safe' | 'channel' | 'claim';
 
 export interface WatchToken {
   address: string;
@@ -33,6 +33,24 @@ export interface WatchChannel {
   later?: true;
 }
 
+/** What the check needs of one payment channel that pays the wallet, to say when its money is to be claimed: public
+ *  keys and the channel's script, nothing that signs. Its address is the account's one address. */
+export interface WatchClaim {
+  /** The wallet's key that is paid. */
+  myKey: string;
+  payer: string;
+  /** The channel itself: its redeem script, hex. */
+  script: string;
+  /** What the best payment kept on this phone spends of the coins not known to be spent (`txid:vout`). None where no
+   *  payment kept pays. */
+  spends: string[];
+  /** From when a claim is due soon, by the coins as the phone last saw them, in what the lock counts (seconds since
+   *  1970, or a block height). Absent where none of them was ever seen in a block. */
+  from?: number;
+}
+
+export type ClaimSource = WatchClaim & { address: string };
+
 /** What the check needs of a shared wallet on an EVM chain. Its address is the
  *  account's one address. */
 export interface WatchSafe {
@@ -54,7 +72,7 @@ export interface WatchAccount {
   /** The wallet's chain id; the chain key for EVM. */
   chain: string;
   addresses: string[];
-  /** Electrum: the person's own servers, as Settings keeps them. */
+  /** Electrum chains: the person's own servers, as Settings keeps them. */
   servers?: string[];
   /** Electrum: hashes of the other scripts that pay the account (block rewards
    *  paid to a bare key). */
@@ -71,6 +89,8 @@ export interface WatchAccount {
   safe?: WatchSafe;
   /** `channel` accounts. */
   channel?: WatchChannel;
+  /** `claim` accounts. */
+  claim?: WatchClaim;
 }
 
 export interface Watch {
@@ -115,6 +135,8 @@ export interface WatchSources {
   groups?: Record<string, WatchGroup>;
   /** Per wallet id, whose notes to look for of the channels that pay it on its chain. */
   channels?: Record<string, readonly WatchChannel[]>;
+  /** Per wallet id, the channels that pay it on its chain, each for when its money is to be claimed. */
+  claims?: Record<string, readonly ClaimSource[]>;
   /** Per wallet id, the shared wallets on EVM chains to watch for it. */
   safes?: Record<string, readonly SafeSource[]>;
   /** The list written last time: addresses learned from a wallet that was open
@@ -172,6 +194,13 @@ export function buildWatch(src: WatchSources): Watch {
       // The first key's account keeps the name it had when it was the only one, so what was seen of it stays.
       const key = `${w.id}:${w.network}:channel${channel.later ? `:${channel.myKey}` : ''}`;
       accounts.push({ key, walletId: w.id, walletName: w.name, kind: 'channel', chain: w.network, addresses: [], channel });
+    }
+    for (const { address, ...claim } of src.claims?.[w.id] ?? []) {
+      const key = `${w.id}:${w.network}:claim:${address}`;
+      const account: WatchAccount = { key, walletId: w.id, walletName: w.name, kind: 'claim', chain: w.network, addresses: [address], claim };
+      const servers = src.servers?.[w.network];
+      if (servers?.length) account.servers = [...servers];
+      accounts.push(account);
     }
     for (const { chain, address, name, answered } of src.safes?.[w.id] ?? []) {
       const safe: WatchSafe = { owner: w.address! };

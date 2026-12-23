@@ -16,7 +16,9 @@ import { fakeKeys, recordOf } from '../../test/fakeGroups';
 import { publish, readNotes, fakeRelays } from '../../test/fakeRelays';
 import { fakeSafe, signSafeTx, K1, K2, O1, O2, O3, PAYEE, SAFE } from '../../test/fakeSafe';
 import { EVRMORE_MAINNET, networkFor, RAVENCOIN_MAINNET } from '../chain/chainParams';
-import { channelScript } from '../chain/channel';
+import { channelScript, signCommitment, timeoutLength, timeoutOfDays } from '../chain/channel';
+import { claimSoonFrom } from '../chain/channelClock';
+import { p2shAddress } from '../chain/p2sh';
 import type { LiveTransaction } from '../chain/electrumProvider';
 import type { ProposalToPublish } from '../nostr/groupShapes';
 import { SAFE_CHAINS, safePayment, safeTxHash, type SafeTx } from '../chain/evm/safe';
@@ -1106,6 +1108,71 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
     expect(p.kept.keys).toContain(later.key);
   });
 
+  const claimsIn = (p: ReturnType<typeof phone>) => p.watch().accounts.filter((a) => a.kind === 'claim');
+  const addressOfRow = (r: ChannelRow) => p2shAddress(hexToBytes(r.script), EVRMORE_MAINNET);
+
+  it('to claim: an account for each channel that pays a wallet, with its script, its payer and the key paid, on the servers chosen', async () => {
+    const p = phone();
+    const L = deriveAddress(seed, EVRMORE_MAINNET, 0, 0, 1);
+    const paidFirst = row(B, S);
+    const paidLater = row(C, L, { key: hex(L) });
+    // And none for a hidden one, one this wallet pays, one the person pays from a wallet of their own.
+    await keep(S, paidFirst, paidLater, row(C, S, { hidden: true }), row(S, C), row(K, S));
+    await getStorage().set(electrumServersStorageKey('mainnet'), ['wss://mine.example:50004']);
+    at(named('Coins'));
+    await app.writeWatch();
+    await getStorage().remove(electrumServersStorageKey('mainnet'));
+    const id = named('Savings').id;
+    const account = (r: ChannelRow, mine: DerivedKey, from: { publicKey: Uint8Array }) => ({
+      key: `${id}:mainnet:claim:${addressOfRow(r)}`,
+      walletId: id,
+      walletName: 'Savings',
+      kind: 'claim',
+      chain: 'mainnet',
+      addresses: [addressOfRow(r)],
+      servers: ['wss://mine.example:50004'],
+      claim: { myKey: hex(mine), payer: hex(from), script: r.script, spends: [] },
+    });
+    expect(claimsIn(p)).toEqual([account(paidFirst, S, B), account(paidLater, L, C)]);
+    expect(p.kept.keys).toEqual(expect.arrayContaining(claimsIn(p).map((a) => a.key)));
+    noSecrets(p.kept.watch!);
+  });
+
+  it('to claim: what the best payment kept spends of the coins left, and from when the list calls for it, by the oldest of them', async () => {
+    const p = phone();
+    const payer = fakeKeys('alerts bob')[0];
+    const script = bytesToHex(channelScript({ senderPubkey: payer.publicKey, receiverPubkey: S.publicKey, timeout: timeoutOfDays(30) }));
+    const { seconds } = timeoutLength(timeoutOfDays(30)) as { seconds: number };
+    const [OLD, NEW] = [1_700_000_000, 1_700_500_000];
+    const coin = (n: number, since: number) => ({ txid: id(n), vout: 0, value: '500000000', height: n * 100, since });
+    const channel = { script: hexToBytes(script), net: EVRMORE_MAINNET };
+    const offer = (coins: ReturnType<typeof coin>[]) =>
+      signCommitment(channel, { coins: coins.map((c) => ({ ...c, valueSats: BigInt(c.value) })), known: [], pay: { coin: 100_000_000n, assets: {} }, senderKey: payer.privateKey }).commitment;
+    const both = [coin(1, OLD), coin(2, NEW)];
+    const kept = (coins: ChannelRow['coins'], commitments = [offer(both)]) => keep(S, row(B, S, { script, coins, commitments }));
+    at(named('Coins'));
+    const claim = async () => {
+      await app.writeWatch();
+      return claimsIn(p)[0].claim!;
+    };
+    const soon = (since: number) => claimSoonFrom({ seconds }, since + seconds);
+
+    await kept(both);
+    expect(await claim()).toMatchObject({ spends: [`${id(1)}:0`, `${id(2)}:0`], from: soon(OLD) });
+    // The older one is gone from the chain: the payment cannot be claimed, and the newer one's lock is what runs.
+    await kept([{ ...both[0], spent: true }, both[1]]);
+    expect(await claim()).toMatchObject({ spends: [], from: soon(NEW) });
+    // All gone: nothing to look at before a whole lock has run on the newest ever seen.
+    await kept(both.map((c) => ({ ...c, spent: true as const })));
+    expect(await claim()).toMatchObject({ spends: [], from: soon(NEW) });
+    // None in a block yet: no time to count from. The payment over them is kept all the same.
+    await kept(both.map(({ height: _h, since: _s, ...c }) => c));
+    expect(await claim()).toEqual({ myKey: hex(S), payer: hex(payer), script, spends: [`${id(1)}:0`, `${id(2)}:0`] });
+    // Nothing kept to claim with.
+    await kept(both, []);
+    expect((await claim()).spends).toEqual([]);
+  });
+
   it('the same keys held twice are one', async () => {
     const p = phone();
     await keep(S, row(B, S));
@@ -1121,13 +1188,15 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
     at(named('Coins'));
     await app.writeWatch();
     expect(payers(p)).toEqual({ Savings: [hex(B)], Key: [hex(C)] });
+    expect(claimsIn(p).map((a) => a.walletName)).toEqual(['Savings', 'Key']);
     await keep(S, row(B, S, { hidden: true }));
     await app.writeWatch();
     expect(Object.keys(payers(p))).toEqual(['Key']);
     store.useLiveStore.setState({ wallets: summaries.filter((w) => w.id !== named('Key').id) });
     await app.writeWatch();
     expect(channelsIn(p)).toEqual([]);
-    expect(p.kept.keys.filter((key) => key.endsWith(':channel'))).toEqual([]);
+    expect(claimsIn(p)).toEqual([]);
+    expect(p.kept.keys.filter((key) => key.includes(':channel') || key.includes(':claim:'))).toEqual([]);
   });
 
   it('rule 6: a list of them that cannot be read costs their accounts only: the money is watched all the same', async () => {

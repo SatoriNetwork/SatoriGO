@@ -10,6 +10,9 @@
 // is a channel: that its payer wrote of it. On an EVM
 // chain, which payments wait comes from Safe's service, which is asked of one
 // shared wallet only every few hours.
+//
+// A channel that pays a wallet is one more account beside: whether its money is
+// to be claimed before the lock ends. Far from that end it is read once a day.
 
 import { loadEvmModules } from '../chain/engine';
 import { createElectrumClient } from '../chain/electrumClient';
@@ -25,6 +28,7 @@ import { loadEvmChainInfos } from '../../store/evmChains';
 import { indexerFor } from '../../store/evmHistory';
 import { TAO_CHAIN } from '../../store/taoChain';
 import { readChannel } from './read/channel';
+import { readClaim } from './read/claim';
 import { readElectrum } from './read/electrum';
 import { readEvm, type EvmSource } from './read/evm';
 import { readGroup } from './read/group';
@@ -93,7 +97,7 @@ export const liveServers: Servers = {
 };
 
 /** An Electrum account's read: its connection ends with it, or when it is given up on. */
-async function withElectrum(account: WatchAccount, servers: Servers, ctx: ReadContext, read: (client: ElectrumClient) => Promise<Read>): Promise<Read> {
+async function withElectrum<T>(account: WatchAccount, servers: Servers, ctx: ReadContext, read: (client: ElectrumClient) => Promise<T>): Promise<T> {
   const client = servers.electrum(account);
   ctx.signal.addEventListener('abort', () => client.close());
   try {
@@ -109,7 +113,8 @@ async function read(
   servers: Servers,
   ctx: ReadContext,
   ask: (send: () => Promise<SafeList>) => Promise<SafeList>,
-): Promise<Read> {
+  lastRead: number | undefined,
+): Promise<Read | null> {
   switch (account.kind) {
     case 'utxo':
       return withElectrum(account, servers, ctx, (client) => readElectrum(account, state, client, ctx));
@@ -117,6 +122,8 @@ async function read(
       return readGroup(account, state, servers.notes, ctx);
     case 'channel':
       return readChannel(account, state, servers.notes, ctx);
+    case 'claim':
+      return withElectrum(account, servers, ctx, (client) => readClaim(account, state, lastRead, client, servers.notes, ctx));
     case 'zcash':
       return readZcash(account, state, servers.zcash(), ctx);
     case 'neb':
@@ -164,7 +171,8 @@ export async function runCheck(
       return ago >= 0 && ago < SAFE_EVERY_MS;
     });
 
-  /** Reads one account and reports it. False when its server gave no first answer. */
+  /** Reads one account and reports it, but for one there was no need to look at. False when its server gave no first
+   *  answer. */
   const check = async (account: WatchAccount, budget: number): Promise<boolean> => {
     // Left as it is until Safe may be asked, and holds no other account up.
     if (account.kind === 'safe' && askedLately(account)) return true;
@@ -191,11 +199,13 @@ export async function runCheck(
     };
     try {
       const answer = await Promise.race([
-        read(account, before, servers, { deadline: Date.now() + budget - Math.min(WIND_UP_MS, budget / 3), signal: stop.signal, first }, ask),
+        read(account, before, servers, { deadline: Date.now() + budget - Math.min(WIND_UP_MS, budget / 3), signal: stop.signal, first }, ask, kept?.at),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('too slow')), budget);
         }),
       ]);
+      // Left as it was kept, and holds no other account up.
+      if (!answer) return true;
       const next = advance(before, answer.reading);
       await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), { ...next.state, at: Date.now(), asked });
     } catch {

@@ -4,18 +4,20 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { buildTransferAssetScript } from '../../chain/assetScript';
 import type { ElectrumClient } from '../../chain/electrumTypes';
-import { addressToElectrumScripthash, addressToScript } from '../../chain/keys';
+import { addressToElectrumScripthash, addressToScript, scriptToElectrumScripthash } from '../../chain/keys';
 import { txid } from '../../chain/txBuilder';
 
 export const le = (v: bigint, bytes: number) => Array.from({ length: bytes }, (_, i) => Number((v >> BigInt(8 * i)) & 0xffn));
 export const hex = (b: number[]) => bytesToHex(Uint8Array.from(b));
-type Out = { to: string; value: bigint } | { to: string; asset: string; value: bigint };
+/** `lock` is an output script as it is, for a script no address helper writes. */
+type Out = { to: string; value: bigint } | { to: string; asset: string; value: bigint } | { lock: Uint8Array; value: bigint };
+const hashOf = (o: Out) => ('lock' in o ? scriptToElectrumScripthash(o.lock) : addressToElectrumScripthash(o.to));
 /** A real serialized transaction and its id. */
 export function makeTx(from: { txid: string; vout: number }[], outs: Out[], salt = 0) {
   const inputs = from.map((f) => bytesToHex(hexToBytes(f.txid).reverse()) + hex(le(BigInt(f.vout), 4)) + '00ffffffff').join('');
   const outputs = outs
     .map((o) => {
-      const script = 'asset' in o ? buildTransferAssetScript(o.to, o.asset, o.value) : addressToScript(o.to);
+      const script = 'lock' in o ? o.lock : 'asset' in o ? buildTransferAssetScript(o.to, o.asset, o.value) : addressToScript(o.to);
       return hex(le('asset' in o ? 0n : o.value, 8)) + hex([script.length]) + bytesToHex(script);
     })
     .join('');
@@ -27,7 +29,11 @@ export type Tx = ReturnType<typeof makeTx>;
 /** An Electrum server holding `chain`: each with its height (0 = unconfirmed). */
 export class Server {
   tip = 1000;
+  /** A block's time is this and a minute a block: the median of the eleven ending at `h` is that of `h - 5`. */
+  genesis = 1_800_000_000 - 60_000;
   down = false;
+  /** Answers which coins an address holds: off, as the reader of payments is not to lean on it unless a test says. */
+  listsCoins = false;
   refuses = new Set<string>();
   /** Addresses whose list fails for now, and with what. */
   fails = new Map<string, string>();
@@ -58,11 +64,21 @@ export class Server {
     return tx;
   }
   private touches(tx: Tx, hash: string): boolean {
-    if (tx.outs.some((o) => addressToElectrumScripthash(o.to) === hash)) return true;
+    if (tx.outs.some((o) => hashOf(o) === hash)) return true;
     return tx.from.some((f) => {
       const prev = this.all.get(f.txid)?.outs[f.vout];
-      return prev !== undefined && addressToElectrumScripthash(prev.to) === hash;
+      return prev !== undefined && hashOf(prev) === hash;
     });
+  }
+  timeOf(height: number) {
+    return this.genesis + 60 * height;
+  }
+  /** The outputs to `hash` that nothing in the chain spends. */
+  private unspent(hash: string) {
+    const spent = new Set(this.chain.flatMap((e) => e.tx.from.map((f) => `${f.txid}:${f.vout}`)));
+    return this.chain.flatMap(({ tx, height }) =>
+      tx.outs.flatMap((o, vout) => (hashOf(o) === hash && !spent.has(`${tx.id}:${vout}`) ? [{ tx_hash: tx.id, tx_pos: vout, height, value: Number(o.value) }] : [])),
+    );
   }
   private history(hash: string) {
     if (this.refuses.has(hash)) throw new Error('Electrum error: history too large');
@@ -83,6 +99,9 @@ export class Server {
         return list.length ? bytesToHex(sha256(utf8ToBytes(list.map((h) => `${h.tx_hash}:${h.height}:`).join('')))) : null;
       }
       if (method === 'blockchain.headers.subscribe') return { height: this.tip };
+      if (method === 'blockchain.scripthash.listunspent' && this.listsCoins) return this.unspent(params[0] as string);
+      // Version, the two hashes, the time, bits and nonce.
+      if (method === 'blockchain.block.header') return hex([...le(4n, 68), ...le(BigInt(this.timeOf(params[0] as number)), 4), ...le(0n, 8)]);
       if (method === 'blockchain.scripthash.get_history') {
         this.asked++;
         if (this.out++ === 0) this.waves++;

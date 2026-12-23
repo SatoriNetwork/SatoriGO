@@ -688,6 +688,23 @@ export type ChannelsLoaded =
 const best = (k: Known, row: Row, coins: readonly ChannelCoin[]) =>
   bestCommitment(k.channel, row.commitments, { address: k.address, receiverPubkey: k.terms.receiverPubkey, coins });
 
+/** What a kept channel still has for its receiver to claim, from its row alone, for a reader with no wallet open
+ *  (services/alerts): where the lock of each coin not known to be spent counts from, of those in a block, and what the
+ *  best payment kept spends of them (`txid:vout`), none where no payment kept pays. */
+export function unclaimed(net: ChainNetwork, row: Row): { since: number[]; spends: string[] } {
+  const script = hexToBytes(row.script);
+  const coins = unspent(row);
+  const payment = bestCommitment({ script, net, steps: satsOf(row.steps) }, row.commitments, {
+    address: p2shAddress(script, net),
+    receiverPubkey: readChannelScript(script)!.receiverPubkey,
+    coins,
+  });
+  return {
+    since: coins.flatMap((c) => (c.since === undefined ? [] : [c.since])),
+    spends: payment ? txFromHex(payment.commitment.partialTxHex).inputs.map(outpoint) : [],
+  };
+}
+
 function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelView {
   const coins = unspent(row);
   const lock = timeoutLength(k.terms.timeout);

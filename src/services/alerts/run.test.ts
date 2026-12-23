@@ -2,9 +2,12 @@
 // readers ask for, and nothing from the network.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
+import { channelScript, timeoutOfDays, timeoutLength } from '../chain/channel';
+import { claimSoonFrom } from '../chain/channelClock';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import type { ElectrumClient } from '../chain/electrumTypes';
 import { addressToElectrumScripthash, addressToScript, privateKeyToDerived } from '../chain/keys';
+import { p2shAddress, p2shOutputScript } from '../chain/p2sh';
 import { encodeNebAddress } from '../chain/neb/address';
 import { scriptToZcashAddress } from '../chain/zcash/address';
 import { parseZcashTx } from '../chain/zcash/tx';
@@ -16,7 +19,7 @@ import { fakeKeys, type FakeKey } from '../../test/fakeGroups';
 import { fakeRelays, publish, readNotes } from '../../test/fakeRelays';
 import { hex, le, makeTx, Server } from './testing/electrum';
 import { runCheck, type CheckState, type Servers } from './run';
-import type { Watch, WatchAccount } from './watch';
+import type { Watch, WatchAccount, WatchClaim } from './watch';
 import type { Alert } from './words';
 
 // The test config leaves this engine out; an EVM account needs it.
@@ -1044,5 +1047,237 @@ describe('runCheck: a payment channel that pays you was updated', () => {
       { id: expect.stringMatching(/^w1:mainnet:channel\|[0-9a-f]{10}$/), walletId: 'w1', title: UPDATED, text: 'Open Savings to see it.' },
     ]);
     expect(`${told[0].title} ${told[0].text}`).not.toMatch(/receiv|EVR|\bpaid\b|\d/i);
+  });
+});
+
+describe('runCheck: a payment channel that pays you, with money to claim before its lock ends', () => {
+  const [A, B] = [fakeKeys('alerts claim alice')[0], fakeKeys('alerts claim bob')[0]];
+  /** The phone's time when a test begins, and the chain's: its tip is then block 1000. */
+  const START = 1_800_000_000;
+  const DAY = 86_400;
+  const [HOUR, MINUTE] = [3600, 60];
+  const scriptOf = (timeout: number) => bytesToHex(channelScript({ senderPubkey: B.publicKey, receiverPubkey: A.publicKey, timeout }));
+  const addressFor = (script: string) => p2shAddress(hexToBytes(script), EVRMORE_MAINNET);
+  const lockOf = (days: number) => (timeoutLength(timeoutOfDays(days)) as { seconds: number }).seconds;
+
+  beforeEach(() => {
+    fakeRelays.reset();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(START * 1000);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** A channel of 30 days (or a lock of so many blocks) with a coin in block 900, the server and the phone. */
+  function channel({ timeout = timeoutOfDays(30), height = 900, claim = {} as Partial<WatchClaim>, name = 'Savings' } = {}) {
+    const script = scriptOf(timeout);
+    const address = addressFor(script);
+    const lock = p2shOutputScript(hexToBytes(script));
+    const s = new Server();
+    s.listsCoins = true;
+    const fund = (at: number, value = 5_00000000n, salt = 0) => s.add(makeTx([{ txid: 'ab'.repeat(32), vout: salt }], [{ lock, value }], salt), at);
+    const coin = fund(height);
+    const account: WatchAccount = {
+      key: `w1:mainnet:claim:${address}`,
+      walletId: 'w1',
+      walletName: name,
+      kind: 'claim',
+      chain: 'mainnet',
+      addresses: [address],
+      claim: { myKey: A.hex, payer: B.hex, script, spends: [], ...claim },
+    };
+    let asked: string[] = [];
+    s.onAsk = (method) => asked.push(method);
+    const run = phone(watchOf([account]), servers(() => s.client(), { notes: readNotes }));
+    const look = async () => {
+      asked = [];
+      const result = await run();
+      return { ...result, asked };
+    };
+    /** The chain's clock (its tip's median time, to the minute before) and the phone's both come to `time`, seconds. */
+    const at = (time: number) => {
+      s.tip = Math.floor((time - s.genesis) / 60) + 5;
+      vi.setSystemTime(time * 1000);
+    };
+    /** From when the list calls for a claim of a coin mined in `mined`: the lock counts from the median time of the block before it. */
+    const soon = (mined = height, days = 30) => claimSoonFrom({ seconds: lockOf(days) }, s.timeOf(mined - 1 - 5) + lockOf(days));
+    const pays = (at: number) => publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, to: A.hex, name: address, content: '{}', at }, B.privateKey)]);
+    return { s, lock, coin, fund, account, look, at, soon, pays, spends: [`${coin.id}:0`] };
+  }
+  const CHECK = 'Check a payment channel';
+
+  it('rule 1: told from when the list calls for a claim, by the chain clock, and not before', async () => {
+    const c = channel();
+    c.account.claim!.spends = c.spends;
+    const F = c.soon();
+    c.at(F - 2 * MINUTE);
+    const before = await c.look();
+    expect(before.told).toEqual([]);
+    expect(before.reported).toEqual([c.account.key]);
+    c.at(F + MINUTE);
+    expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  it('rule 1: a lock in blocks is counted in blocks, and until then only the tip is asked for once it was read', async () => {
+    const c = channel({ timeout: 40_000 });
+    c.account.claim!.spends = c.spends;
+    const due = claimSoonFrom({ blocks: 40_000 }, 900 + 40_000 - 1);
+    c.s.tip = due - 1;
+    expect((await c.look()).told).toEqual([]);
+    const quiet = await c.look();
+    expect(quiet.reported).toEqual([]);
+    expect(quiet.asked).not.toContain('blockchain.scripthash.listunspent');
+    expect(quiet.asked).not.toContain('blockchain.transaction.get');
+    c.s.tip = due;
+    expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  it('rule 3: one notice a channel, not one a run, and again when its payer writes of more after it', async () => {
+    const c = channel();
+    c.account.claim!.spends = c.spends;
+    c.at(c.soon() + HOUR);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).told).toEqual([]);
+    c.at(c.soon() + 2 * HOUR);
+    await c.pays(c.soon() + 2 * HOUR);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it("rule 3: one notice a channel where its payer's clock runs fast, too", async () => {
+    const c = channel();
+    c.at(c.soon() + HOUR);
+    // Ten minutes ahead: a relay refuses a note much further ahead than that.
+    await c.pays(c.soon() + HOUR + 10 * MINUTE);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('rule 3: told by the note alone, then the app takes that payment in: no more money, so no second notice', async () => {
+    const c = channel();
+    await c.pays(c.s.timeOf(950));
+    c.at(c.soon() + HOUR);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    c.account.claim!.spends = c.spends;
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('rule 3: told by the record while no relay answers: a note from before is no news when one does, a later one is', async () => {
+    const c = channel();
+    c.account.claim!.spends = c.spends;
+    c.at(c.soon() + HOUR);
+    fakeRelays.down = true;
+    expect((await c.look()).titles).toEqual([CHECK]);
+    fakeRelays.down = false;
+    await c.pays(c.s.timeOf(950));
+    expect((await c.look()).told).toEqual([]);
+    await c.pays(c.soon() + HOUR + MINUTE);
+    expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  it('with no payment kept and none written of, there is nothing to tell', async () => {
+    const c = channel();
+    c.at(c.soon() + HOUR);
+    const { told, reported } = await c.look();
+    expect(told).toEqual([]);
+    expect(reported).toEqual([c.account.key]);
+  });
+
+  it('a coin in no block yet is not due, whatever is written', async () => {
+    const c = channel({ height: 0 });
+    c.account.claim!.spends = c.spends;
+    await c.pays(START);
+    c.at(START + 29 * DAY);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('claimed already: the coins of the payment are gone and nothing was written since what is left came', async () => {
+    const c = channel();
+    c.account.claim!.spends = c.spends;
+    await c.pays(c.s.timeOf(950));
+    // The claim: what is left stays on the channel, in a block of its own.
+    c.s.add(makeTx([{ txid: c.coin.id, vout: 0 }], [{ lock: c.lock, value: 1_00000000n }], 7), 1100);
+    c.at(c.soon(1100) + HOUR);
+    expect((await c.look()).told).toEqual([]);
+    // Paid again, out of what is left.
+    await c.pays(c.soon(1100));
+    expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  it('every coin the kept payment spends must still be there: with one of them gone it cannot be claimed as it is', async () => {
+    const c = channel();
+    c.account.claim!.spends = [...c.spends, `${'cd'.repeat(32)}:0`];
+    c.at(c.soon() + HOUR);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('the oldest coin counts, for the end of the lock and for what was written since', async () => {
+    const c = channel({ height: 500 });
+    c.fund(900, 2_00000000n, 1);
+    // Written after the first coin came and long before the second.
+    await c.pays(c.s.timeOf(600));
+    c.at(c.soon(500) + HOUR);
+    expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  // The median time of the block before the coin of block 900 is that of block 894.
+  it.each([
+    ['less than an hour', -HOUR + 1, 1],
+    ['more than an hour', -HOUR - 1, 0],
+  ])("a payer's clock that is slow: a note %s older than the block before the coin", async (_name, off, notices) => {
+    const c = channel();
+    await c.pays(c.s.timeOf(894) + off);
+    c.at(c.soon() + HOUR);
+    expect((await c.look()).told).toHaveLength(notices);
+  });
+
+  it('paid before the funding was in a block: still warned', async () => {
+    const c = channel();
+    await c.pays(c.s.timeOf(900) - 30 * MINUTE);
+    c.at(c.soon() + HOUR);
+    expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  it('far from the end nothing at all is asked of it, and never for more than a day', async () => {
+    const c = channel();
+    c.account.claim!.from = c.soon();
+    c.at(c.soon() - 10 * DAY);
+    const first = await c.look();
+    expect(first.reported).toEqual([c.account.key]);
+    for (const later of [HOUR, DAY - MINUTE]) {
+      c.at(c.soon() - 10 * DAY + later);
+      const quiet = await c.look();
+      expect(quiet.asked).toEqual([]);
+      expect(quiet.reported).toEqual([]);
+    }
+    c.at(c.soon() - 9 * DAY);
+    expect((await c.look()).reported).toEqual([c.account.key]);
+  });
+
+  it('a phone clock set back does not keep it quiet', async () => {
+    const c = channel();
+    await c.look();
+    vi.setSystemTime((START - 2 * DAY) * 1000);
+    expect((await c.look()).reported).toEqual([c.account.key]);
+  });
+
+  it('an empty answer, from a server behind or half up, and the money there again later: warned in time', async () => {
+    const c = channel();
+    c.account.claim!.spends = c.spends;
+    c.account.claim!.from = c.soon();
+    c.at(c.soon() - HOUR);
+    c.s.broken['blockchain.scripthash.listunspent'] = [];
+    expect((await c.look()).told).toEqual([]);
+    delete c.s.broken['blockchain.scripthash.listunspent'];
+    c.at(c.soon() + DAY);
+    expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  it("rule 6: the words name the wallet and no amount, one notice by the channel's key, and a tap opens the channels", async () => {
+    const c = channel({ name: 'Sav\u202eings\u0007' });
+    c.account.claim!.spends = c.spends;
+    c.at(c.soon() + HOUR);
+    expect((await c.look()).told).toEqual([
+      { id: c.account.key, walletId: 'w1', title: CHECK, text: 'Open Savings and claim anything paid to you, before the payer takes it back.', to: 'channels' },
+    ]);
   });
 });
