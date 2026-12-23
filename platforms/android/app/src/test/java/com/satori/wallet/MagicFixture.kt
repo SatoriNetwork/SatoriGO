@@ -13,9 +13,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -63,14 +62,22 @@ class MagicFixture(val prefs: File) {
                 unwrap(wrapped, "AES", Cipher.SECRET_KEY) as SecretKey
             }
 
-        /** Magic's plain preferences as `shared_preferences_android` writes them: AndroidX DataStore itself, under [dataDir]. */
-        fun writeDataStore(dataDir: File, entries: Map<String, String>) {
-            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        /**
+         * Magic's plain preferences as `shared_preferences_android` writes them: AndroidX DataStore itself, under [dataDir].
+         *
+         * A DataStore lets go of its file when its scope's job has ended, which is later than the cancel while
+         * anything of it still runs. So it runs on the caller's thread and is waited for: the next write to the
+         * same file never finds it held.
+         */
+        fun writeDataStore(dataDir: File, entries: Map<String, String>) = runBlocking<Unit> {
+            val job = SupervisorJob()
             try {
-                val store = PreferenceDataStoreFactory.create(scope = scope) { File(dataDir, "files/datastore/FlutterSharedPreferences.preferences_pb") }
-                runBlocking { store.edit { p -> entries.forEach { (k, v) -> p[stringPreferencesKey(k)] = v } } }
+                val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(coroutineContext + job)) {
+                    File(dataDir, "files/datastore/FlutterSharedPreferences.preferences_pb")
+                }
+                store.edit { p -> entries.forEach { (k, v) -> p[stringPreferencesKey(k)] = v } }
             } finally {
-                scope.cancel()
+                job.cancelAndJoin()
             }
         }
 
