@@ -11,6 +11,7 @@ vi.mock('../../services/clipboard', () => ({
 }));
 
 import { MoneroSeedReveal, type MoneroSeedRevealSecret } from './MoneroSeedReveal';
+import { copyText } from '../../services/clipboard';
 
 const WORDS_25 = Array.from({ length: 25 }, (_, i) => `word${i + 1}`);
 const SECRET: MoneroSeedRevealSecret = { words: WORDS_25, restoreHeight: 3772400 };
@@ -82,6 +83,12 @@ describe('MoneroSeedReveal — password-protected wallet', () => {
 });
 
 describe('MoneroSeedReveal — passwordless wallet', () => {
+  it('copies the words from a tap on the words beside the icon', async () => {
+    render(<MoneroSeedReveal noPassword reveal={async () => SECRET} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByText('Copy all 25 words'));
+    expect(copyText).toHaveBeenCalledWith(WORDS_25.join(' '), expect.any(Number), { secret: true });
+  });
+
   it('reveals on open with no password field', async () => {
     const reveal = vi.fn(async () => SECRET);
     render(<MoneroSeedReveal noPassword reveal={reveal} onClose={vi.fn()} />);

@@ -251,20 +251,17 @@ function RecoveryCodePanel({ onDone }: { onDone: () => void }) {
         >
           {code}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
+        <div style={{ marginTop: 9 }}>
           {/* `secret`, like the seed-phrase and private-key reveals: this code
               opens the wallet on its own, so the clipboard must auto-clear and
-              the toast must say so, whatever the user's clipboard setting is.
-              A lone icon says nothing, hence the label beside it. */}
+              the toast must say so, whatever the user's clipboard setting is. */}
           <CopyButton
             value={code}
             label="Copy the recovery code"
+            text="Copy it (the clipboard clears itself)"
             testId="live-rec-code-copy"
             secret
           />
-          <span className="text-dim" style={{ fontSize: 11.5 }}>
-            Copy it (the clipboard clears itself)
-          </span>
         </div>
         {/* Not decoration. Anyone with this code does not need the password, so
             the screen that hands it over is the screen that has to say so. */}

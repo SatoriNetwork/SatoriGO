@@ -15,7 +15,9 @@ interface CopyButtonProps {
    *  warning toast, regardless of the user's clipboard-clear setting. */
   secret?: boolean;
   /** Render a full-width worded button instead of the bare icon: for a screen
-   *  whose main action IS this copy (Receive). */
+   *  whose main action IS this copy (Receive), and wherever words name the copy.
+   *  They are part of the button, never a caption beside the icon: a finger
+   *  takes the words for the control. */
   text?: string;
 }
 

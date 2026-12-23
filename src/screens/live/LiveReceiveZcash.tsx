@@ -103,10 +103,7 @@ export function LiveReceiveZcash({ onBack }: LiveReceiveZcashProps) {
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <CopyButton value={address} label="Copy address" size={14} testId="live-zec-receive-copy" />
-            <span className="text-dim" style={{ fontSize: 12 }}>Copy address</span>
-          </div>
+          <CopyButton value={address} label="Copy address" text="Copy address" size={14} testId="live-zec-receive-copy" />
         </div>
       </div>
       <LiveNav />

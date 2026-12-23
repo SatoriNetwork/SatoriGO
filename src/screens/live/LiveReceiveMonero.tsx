@@ -248,10 +248,7 @@ export function LiveReceiveMonero({ onBack }: LiveReceiveMoneroProps) {
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <CopyButton value={shownAddress} label="Copy address" size={14} testId="live-xmr-receive-copy" />
-            <span className="text-dim" style={{ fontSize: 12 }}>Copy address</span>
-          </div>
+          <CopyButton value={shownAddress} label="Copy address" text="Copy address" size={14} testId="live-xmr-receive-copy" />
 
           <div style={{ width: '100%' }}>
             <TextField

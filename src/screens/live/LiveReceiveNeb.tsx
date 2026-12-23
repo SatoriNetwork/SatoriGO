@@ -87,10 +87,7 @@ export function LiveReceiveNeb({ onBack }: LiveReceiveNebProps) {
             <span className="mono" style={{ fontSize: 11.5, wordBreak: 'break-all' }}>{address}</span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <CopyButton value={address} label="Copy address" size={14} testId="live-neb-receive-copy" />
-            <span className="text-dim" style={{ fontSize: 12 }}>Copy address</span>
-          </div>
+          <CopyButton value={address} label="Copy address" text="Copy address" size={14} testId="live-neb-receive-copy" />
         </div>
       </div>
       <LiveNav />

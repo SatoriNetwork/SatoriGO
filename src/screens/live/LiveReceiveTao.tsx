@@ -100,10 +100,7 @@ export function LiveReceiveTao({ onBack }: LiveReceiveTaoProps) {
             <span className="mono" style={{ fontSize: 11.5, wordBreak: 'break-all' }}>{address}</span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <CopyButton value={address} label="Copy address" size={14} testId="live-tao-receive-copy" />
-            <span className="text-dim" style={{ fontSize: 12 }}>Copy address</span>
-          </div>
+          <CopyButton value={address} label="Copy address" text="Copy address" size={14} testId="live-tao-receive-copy" />
 
           {/* The v1 Activity surface (design §1 OVERRIDE): no incoming-transfer
               list in the wallet, only this per-address link to the third-party

@@ -52,7 +52,13 @@ vi.mock('../../services/chain/liveWallet', () => {
   return { LiveWalletService, BroadcastGatedError };
 });
 
+vi.mock('../../services/clipboard', async (original) => ({
+  ...(await original<typeof import('../../services/clipboard')>()),
+  copyText: vi.fn(async () => true),
+}));
+
 import { LiveOnboarding } from './LiveOnboarding';
+import { copyText } from '../../services/clipboard';
 import { useLiveStore } from '../../store/liveStore';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
@@ -153,6 +159,14 @@ describe('recovery-phrase words: each one whole in its cell', () => {
     const floor = /^repeat\(auto-fill, minmax\((\d+)px, 1fr\)\)$/.exec(tracks);
     expect(floor, tracks).not.toBeNull();
     expect(Number(floor![1])).toBeGreaterThanOrEqual(100);
+  });
+});
+
+describe('recovery-phrase words: the words that say "copy" do it', () => {
+  it('copies the phrase from a tap on the words, not only on the icon beside them', () => {
+    showPhrase();
+    fireEvent.click(screen.getByText('Copy all words'));
+    expect(copyText).toHaveBeenCalledWith(PHRASE, expect.any(Number), { secret: true });
   });
 });
 

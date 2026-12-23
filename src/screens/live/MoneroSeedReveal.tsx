@@ -190,11 +190,8 @@ export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phr
             ))}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
-            <CopyButton value={wordsText} label="Copy recovery words" size={14} secret testId="live-xmr-seed-copy" />
-            <span style={{ fontSize: 12, color: 'var(--text-dim)', marginLeft: 6, alignSelf: 'center' }}>
-              Copy all 25 words
-            </span>
+          <div style={{ marginBottom: 12 }}>
+            <CopyButton value={wordsText} label="Copy recovery words" text="Copy all 25 words" size={14} secret testId="live-xmr-seed-copy" />
           </div>
 
           <div

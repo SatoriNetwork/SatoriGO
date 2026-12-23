@@ -146,9 +146,8 @@ export function RevealSecretModal({
           >
             {secret}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
-            <CopyButton value={secret} label="Copy secret" size={14} secret />
-            <span style={{ fontSize: 12, color: 'var(--text-dim)', marginLeft: 6 }}>Copy</span>
+          <div style={{ marginBottom: 12 }}>
+            <CopyButton value={secret} label="Copy secret" text="Copy" size={14} secret />
           </div>
           <Button block variant="secondary" onClick={close} data-testid="live-reveal-hide">
             Hide

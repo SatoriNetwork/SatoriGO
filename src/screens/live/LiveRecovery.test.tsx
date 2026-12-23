@@ -65,7 +65,13 @@ vi.mock('../../services/prices', () => ({
   fetchPrices: async () => ({}),
 }));
 
+vi.mock('../../services/clipboard', async (original) => ({
+  ...(await original<typeof import('../../services/clipboard')>()),
+  copyText: vi.fn(async () => true),
+}));
+
 import { RecoverySettings, RestorePanel, AppRecoverPanel, backupFileAccept } from './LiveRecovery';
+import { copyText } from '../../services/clipboard';
 import { useLiveStore } from '../../store/liveStore';
 import type { BackupPreview, WalletSummary } from '../../services/chain/liveWallet';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
@@ -227,6 +233,17 @@ describe('recovery settings: the code', () => {
     // same one the seed-phrase reveal uses: this code opens the wallet alone.
     expect(screen.getByTestId('live-rec-code-copy')).toBeTruthy();
     expect(shown).toMatch(/clipboard clears itself/i);
+  });
+
+  it('copies the code from a tap on the words, not only on the icon beside them', async () => {
+    seed();
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-code-open'));
+    fireEvent.change(screen.getByTestId('live-rec-code-pw'), { target: { value: 'app-pw' } });
+    fireEvent.click(screen.getByTestId('live-rec-code-create'));
+
+    fireEvent.click(await screen.findByText('Copy it (the clipboard clears itself)'));
+    expect(copyText).toHaveBeenCalledWith(CODE, expect.any(Number), { secret: true });
   });
 
   it('will not let the user leave until they say they wrote it down', async () => {

@@ -12,9 +12,15 @@
  * style, by kind), not the lines themselves.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+vi.mock('../../services/clipboard', async (original) => ({
+  ...(await original<typeof import('../../services/clipboard')>()),
+  copyText: vi.fn(async () => true),
+}));
+
 import { RevealSecretModal, type RevealKind } from './RevealSecretModal';
+import { copyText } from '../../services/clipboard';
 
 // BIP39's own published test vectors, 12 and 24 words.
 const WORDS_12 = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
@@ -41,6 +47,12 @@ describe('the box a secret is shown in', () => {
     expect(['', 'normal']).toContain(box.style.wordBreak);
     // And a string too long for any line still stays inside the box.
     expect(box.style.overflowWrap).toBe('anywhere');
+  });
+
+  it('copies the secret from a tap on the word Copy, not only on the icon beside it', async () => {
+    await shownBox('seed', WORDS_12);
+    fireEvent.click(screen.getByText('Copy'));
+    expect(copyText).toHaveBeenCalledWith(WORDS_12, expect.any(Number), { secret: true });
   });
 
   it('asks for the password by the name the person knows it by', () => {

@@ -904,11 +904,8 @@ function MnemonicView({ mnemonic, hasPassphrase }: { mnemonic: string; hasPassph
         ))}
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
-        <CopyButton value={mnemonic} label="Copy recovery phrase" size={14} secret />
-        <span style={{ fontSize: 12, color: 'var(--text-dim)', marginLeft: 6, alignSelf: 'center' }}>
-          Copy all words
-        </span>
+      <div style={{ marginBottom: 16 }}>
+        <CopyButton value={mnemonic} label="Copy recovery phrase" text="Copy all words" size={14} secret />
       </div>
 
       <div
