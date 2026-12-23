@@ -188,6 +188,14 @@ describe('the payments', () => {
     expect(rows()[0].textContent).not.toContain('waits for you');
   });
 
+  it('one I said no to does not wait for me', async () => {
+    const p = await proposal([B[0]]);
+    relay.post({ ...p.record, rejectorPubkeys: [A[0].hex] });
+    await show();
+    expect(rows()[0].textContent).toContain('1 of 2 signed');
+    expect(rows()[0].textContent).not.toContain('waits for you');
+  });
+
   it('one with enough signatures can be sent and does not wait for me', async () => {
     await onRelay([B[0], C[0]]);
     await show();

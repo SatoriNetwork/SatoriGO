@@ -138,12 +138,12 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
 }
 
 /** Where one payment stands, in a line. */
-function standsWords({ state, review, signer }: GroupPayment): string | null {
+function standsWords({ state, review, waits }: GroupPayment): string | null {
   if (state === 'maybe-sent') return 'The network has not answered yet. It may have gone through.';
   if (state === 'sent') return 'Sent';
   if (state === 'dead') return 'Can no longer happen: another payment used its coins';
   if (!review) return null;
-  const next = review.enough ? ' · can be sent' : signer ? ' · waits for you' : '';
+  const next = review.enough ? ' · can be sent' : waits ? ' · waits for you' : '';
   return `${review.signers.length} of ${review.group.threshold} signed${next}`;
 }
 

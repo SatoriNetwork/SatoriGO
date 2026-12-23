@@ -25,15 +25,16 @@ import {
   proposalIdOf,
   proposeSpend,
   relayChain,
-  reviewProposal,
+  reviewFromChain,
   signProposal,
   spentCoins,
+  waitsForKey,
   type Group,
   type ProposalRecord,
   type Review,
 } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shOutputScript, readP2shCoins, readP2shOutput, readP2shUtxos, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
+import { p2shOutputScript, readP2shCoins, readP2shUtxos, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
 import {
   proposalsFor,
   publishProposal,
@@ -88,6 +89,8 @@ export interface GroupPayment {
   saidNo: string[];
   /** The key of this wallet that can still sign it; null when none is left, or nothing can be signed. */
   signer: string | null;
+  /** It waits for this wallet's signature (waitsForKey). */
+  waits: boolean;
   state: GroupPaymentState;
   /** The transaction that paid it, or for a dead one the transaction that used its coins. */
   txid: string | null;
@@ -347,7 +350,6 @@ function forget() {
   following.clear();
 }
 
-const NONE: ReadonlyMap<string, string> = new Map();
 const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err));
 const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string').map((v) => v.toLowerCase()) : []);
 
@@ -397,29 +399,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
 
   /** What the engine reads of `record`, the transactions it spends read from the chain. Throws the engine's
    *  reason, or ChainUnread. */
-  async function read(now: Now, group: Group, record: unknown): Promise<Review> {
-    const { net } = now.access;
-    try {
-      return reviewProposal(group, record, NONE, net);
-    } catch (err) {
-      // Every other reason stands whatever the chain holds.
-      if (messageOf(err) !== 'input-verify-failed') throw err;
-    }
-    const previous = new Map<string, string>();
-    for (const { txid, vout } of txFromHex((record as ProposalRecord).partialTxHex).inputs) {
-      const raw = await rawOf(now.chain, txid);
-      if (raw === null) break;
-      // The engine refuses a payment that spends what is no coin of this shared wallet, whatever else it spends:
-      // nothing more of it is looked up, so a record of made-up inputs costs one lookup and not one each.
-      try {
-        readP2shOutput(raw, txid, vout, group.script, net);
-      } catch {
-        break;
-      }
-      previous.set(txid, raw);
-    }
-    return reviewProposal(group, record, previous, net);
-  }
+  const read = (now: Now, group: Group, record: unknown) => reviewFromChain(group, record, (txid) => rawOf(now.chain, txid), now.access.net);
 
   /** The transaction that spent `coin`, looked for in the shared wallet's own history, and the payment it is. */
   async function spenderOf(now: Now, group: Group, coin: P2shUtxo): Promise<{ txid: string; id: string | null } | null> {
@@ -497,6 +477,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       createdAt: typeof createdAt === 'string' ? createdAt : '',
       saidNo: group.pubkeys.filter((key) => said.includes(key)),
       signer: review && state === 'waiting' ? (group.pubkeys.find((key) => now.myKeys.includes(key) && !signers.includes(key)) ?? null) : null,
+      waits: !!review && state === 'waiting' && waitsForKey(group, signers, said, now.myKeys) !== null,
       state,
       txid,
     };
@@ -832,7 +813,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         }
         // It has left. Nothing from here on may turn that into a failure.
         const state = sent.unsure ? 'maybe-sent' : 'sent';
-        if (turn === mine) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? { ...p, state, txid, signer: null } : p)) }));
+        if (turn === mine) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? { ...p, state, txid, signer: null, waits: false } : p)) }));
         await changeKept(now.key, (rows) => keep(rows, review.record, { sent })).catch(() => undefined);
         if (turn === mine && sent.unsure) follow(mine, now, ref, id, sent);
         return { ok: true, id, note: sent.unsure ? MAYBE_SENT : null };

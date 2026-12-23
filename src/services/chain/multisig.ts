@@ -428,14 +428,38 @@ export interface Review {
   enough: boolean;
 }
 
+/** The members with a signature on every input, in the keys' order. */
+const onEveryInput = (group: Group, signatures: Record<string, string>[]) => group.pubkeys.filter((key) => signatures.every((of) => of[key]));
+
 function withSignatures(review: Omit<Review, 'signers' | 'enough'>, signatures: Record<string, string>[]): Review {
-  const signers = review.group.pubkeys.filter((key) => signatures.every((of) => of[key]));
+  const signers = onEveryInput(review.group, signatures);
   return {
     ...review,
     record: { ...review.record, signatures },
     signers,
     enough: signers.length >= review.group.threshold,
   };
+}
+
+/** The members who have signed `record`: it needs the payment's own bytes alone,
+ *  nothing of the chain. Throws `unreadable` for bytes that are no payment. */
+export function signersOf(group: Group, record: { partialTxHex: string; signatures: Record<string, string>[] }): string[] {
+  const { tx } = readBody(record.partialTxHex);
+  return onEveryInput(group, goodSignatures(tx, group, [record.signatures]));
+}
+
+/** The key of `myKeys` a payment of `group` still waits for: a member's that has
+ *  neither signed it nor said no to it. Null when there is none, or it has the
+ *  signatures it needs. The one rule behind the screen's "waits for you" and the
+ *  notice given while the app is closed. */
+export function waitsForKey(
+  group: Pick<Group, 'threshold' | 'pubkeys'>,
+  signers: readonly string[],
+  saidNo: readonly string[],
+  myKeys: readonly string[],
+): string | null {
+  if (signers.length >= group.threshold) return null;
+  return group.pubkeys.find((key) => myKeys.includes(key) && !signers.includes(key) && !saidNo.includes(key)) ?? null;
 }
 
 /** The id a proposal of this transaction has, signed or not: how a payment is
@@ -513,6 +537,38 @@ export function reviewProposal(
     },
     goodSignatures(tx, group, [given.signatures]),
   );
+}
+
+/**
+ * reviewProposal with the transactions `record` spends read by `previousOf`
+ * (null: there is no such transaction). What `previousOf` throws is passed on.
+ */
+export async function reviewFromChain(
+  group: Group,
+  record: unknown,
+  previousOf: (txid: string) => Promise<string | null>,
+  net: ChainNetwork,
+): Promise<Review> {
+  try {
+    return reviewProposal(group, record, new Map(), net);
+  } catch (err) {
+    // Every other reason stands whatever the chain holds.
+    if (!(err instanceof Error) || err.message !== 'input-verify-failed') throw err;
+  }
+  const previous = new Map<string, string>();
+  for (const { txid, vout } of txFromHex((record as ProposalRecord).partialTxHex).inputs) {
+    const raw = await previousOf(txid);
+    if (raw === null) break;
+    // The engine refuses a payment that spends what is no coin of this shared wallet, whatever else it spends:
+    // nothing more of it is looked up, so a record of made-up inputs costs one lookup and not one each.
+    try {
+      readP2shOutput(raw, txid, vout, group.script, net);
+    } catch {
+      break;
+    }
+    previous.set(txid, raw);
+  }
+  return reviewProposal(group, record, previous, net);
 }
 
 /** Another copy of the reviewed payment: the same bytes, or it throws. */
