@@ -91,8 +91,11 @@ behind it (`src/platform/native.dev.ts`, the states listed there).
   `PhoneHttpPlugin`): a body goes out and an answer comes back as the bytes they are, on a thread
   of its own, and a redirect is not followed. A request the page stops waiting for is ended on the
   phone too, its line closed.
-  The Monero engine's worker still goes through the web view and is refused until the gateway
-  lists `https://localhost`.
+  The Monero engine runs in a worker that makes its own requests, which would leave from the web
+  view and be refused: its wrapper (`public/xmr-worker.js`) hands each to the page over a line of
+  that worker's own, and the page sends it by the same HTTP (`src/platform/workerHttp.ts`), the
+  node's address and no other. A node's block answer may be up to 32 MB there, 8 MB anywhere else.
+  A lock ends the worker, its line and what it had out.
 - The token swap (Base, Ethereum, BNB Chain, Avalanche) is in the Android app, the same code as the
   extension's, and left out of the iPhone app, which Apple allows no exchange (`swapOff()` in
   `vite.config.ts`). Its requests all go to the gateway, so they leave through the phone's own HTTP.
