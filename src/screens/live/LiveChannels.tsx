@@ -83,7 +83,8 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
         view={opened}
         ticker={ticker}
         holdsAssets={loaded.holdsAssets}
-        notes={[loaded.chainNote, loaded.relayNote]}
+        chainNote={loaded.chainNote}
+        relayNote={loaded.relayNote}
         onBack={toList}
         onChanged={again}
       />

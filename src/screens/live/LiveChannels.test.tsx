@@ -663,6 +663,21 @@ describe('a channel page', () => {
     expect(offered()).toEqual(['hide']);
   });
 
+  it('says that the network did not answer, and of the relays only to the one who is paid', async () => {
+    const { address } = await opened();
+    const paying = await paidByOther();
+    // Seen once, so that the phone has it to show.
+    await viewOf(paying);
+    world.chain.down = true;
+    relay.down = true;
+    for (const [channel, told] of [[address, false], [paying, true]] as const) {
+      await openPage(channel);
+      await screen.findByTestId('live-channel-chain-note');
+      expect(screen.queryByTestId('live-channel-relay-note') !== null, channel).toBe(told);
+      cleanup();
+    }
+  });
+
   it('hides the channel, saying that it stays on the phone, and goes back to the list', async () => {
     const { address } = await opened();
     await openPage(address);

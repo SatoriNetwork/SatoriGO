@@ -27,7 +27,8 @@ interface Props {
   ticker: string;
   holdsAssets: boolean;
   /** What the store says of the network and the relays, when either did not answer. */
-  notes: readonly (string | null)[];
+  chainNote: string | null;
+  relayNote: string | null;
   onBack(): void;
   /** Something was done on it: the list is read again. */
   onChanged(): void;
@@ -35,7 +36,7 @@ interface Props {
 
 type Drawn = { act: 'claim'; draft: ClaimDraft } | { act: 'take-back'; draft: TakeBackDraft };
 
-export function LiveChannel({ view, ticker, holdsAssets, notes, onBack, onChanged }: Props) {
+export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, onBack, onChanged }: Props) {
   const [step, setStep] = useState<'page' | 'pay' | 'add'>('page');
   /** Which button is waiting for its answer. */
   const [asking, setAsking] = useState<'claim' | 'take-back' | 'publish' | 'hide' | null>(null);
@@ -122,7 +123,9 @@ export function LiveChannel({ view, ticker, holdsAssets, notes, onBack, onChange
     <div className="app-frame screen-enter">
       <Header title={pays ? 'Channel you pay into' : 'Channel that pays you'} onBack={onBack} pill />
       <div className="app-content" data-testid="live-channel">
-        {notes.map((note) => note && <Warning key={note} testId="live-channel-note">{note}</Warning>)}
+        {chainNote && <Warning testId="live-channel-chain-note">{chainNote}</Warning>}
+        {/* It is of payments made to this wallet: not a word for the one who pays. */}
+        {relayNote && !pays && <Warning testId="live-channel-relay-note">{relayNote}</Warning>}
         {view.noMore && <Warning testId="live-channel-no-more">{view.noMore}</Warning>}
         <div className="card solid" style={{ marginBottom: 14 }}>
           <Figures view={view} ticker={ticker} />
@@ -132,7 +135,7 @@ export function LiveChannel({ view, ticker, holdsAssets, notes, onBack, onChange
             {problem}
           </div>
         )}
-        <div className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           {view.unpublished && (
             <Button
               block

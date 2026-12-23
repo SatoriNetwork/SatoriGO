@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { pay, publishAgain, quotePay, type ChannelView, type PayDraft } from '../../store/channels';
 import { AmountFields, Header, Outcome, Review } from './channelParts';
-import { amountOf, amountWords, coinWords, readAmount } from './channelWords';
+import { amountOf, amountWords, coinWords, isNothing, readAmount } from './channelWords';
 import { LiveNav } from './LiveNav';
 import { useSuccessHaptic } from './useSuccessHaptic';
 
@@ -123,7 +123,7 @@ export function LiveChannelPay({ view, ticker, onBack, onDone }: Props) {
                 setFormError('');
               }}
               label="What to pay"
-              hint={`Left to pay: ${amountWords(view.left, ticker)}. This is paid on top of what you paid before.`}
+              hint={`Left to pay: ${amountWords(view.left, ticker)}.${isNothing(view.paid) ? '' : ' This is paid on top of what you paid before.'}`}
             />
           </div>
           <div className="send-cta">
