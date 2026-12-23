@@ -52,6 +52,9 @@ beforeEach(async () => {
   resetEvmProvidersForTests();
   resetUnansweredEvmSendsForTests();
   resetSafeFloorsForTests();
+  // The account's own following of a sending asks for its receipt on real timers that outlive a test, and a later
+  // test would count the asking as the shared wallet's: held here, as in safePayments.test.ts.
+  vi.spyOn(liveModule, 'followEvmBroadcast').mockImplementation(() => {});
   // Held in memory, as is what a lost answer leaves: a send() a failed test never let go must not hold the next.
   useSafePayments.setState({ underWay: {} });
   await live().resetLiveWallet();
@@ -684,7 +687,6 @@ describe('nothing is said to be unpaid once another owner\'s sending of it has l
   });
 
   it('nor when the node that answers the look is behind the one that was read, and it goes round no more', async () => {
-    vi.spyOn(liveModule, 'followEvmBroadcast').mockImplementation(() => {});
     await refusedOnReplay();
     await vi.advanceTimersByTimeAsync(4_000);
     expect(safe().sent).toMatchObject([{ kind: 'not-sent' }]);
@@ -766,8 +768,6 @@ async function toldUnpaid(end: 'not-sent' | 'no-trace' | 'reverted') {
 }
 
 describe('told as paying nothing, and then this phone\'s own sending of it lands', () => {
-  beforeEach(() => void vi.spyOn(liveModule, 'followEvmBroadcast').mockImplementation(() => {}));
-
   it.each(['not-sent', 'no-trace', 'reverted'] as const)('is told as paid, once, after %s', async (end) => {
     const { txid, lands } = await toldUnpaid(end);
     lands();
