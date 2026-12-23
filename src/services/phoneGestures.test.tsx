@@ -188,4 +188,39 @@ describe('installBackButton (Android Back, asked for by MainActivity)', () => {
     expect(inside).toHaveBeenCalledTimes(1);
     expect(behind).not.toHaveBeenCalled();
   });
+
+  it('a Back that is held (a payment is out) is taken, and nothing is pressed or closed', () => {
+    onScreen();
+    const pressed = vi.fn();
+    const view = render(
+      <div onKeyDown={pressed}>
+        <button type="button" aria-label="Back" disabled>‹</button>
+        <button type="button" onClick={pressed}>Back</button>
+      </div>,
+    );
+    expect(back()).toBe(true);
+
+    // A site's request has no Back of its own: it says that it is busy, over a page that has one.
+    view.rerender(
+      <>
+        <button type="button" aria-label="Back" onClick={pressed}>‹</button>
+        <div className="app-frame" aria-busy="true">asked by a site</div>
+      </>,
+    );
+    expect(back()).toBe(true);
+    expect(pressed).not.toHaveBeenCalled();
+  });
+
+  it('a dialog over a screen that holds its Back still closes', () => {
+    onScreen();
+    const closed = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" disabled>‹</button>
+        <Modal title="Over" onClose={closed}>one</Modal>
+      </>,
+    );
+    expect(back()).toBe(true);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
 });

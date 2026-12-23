@@ -546,7 +546,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
     !!typed && (/permit/i.test(typed.primaryType) || 'spender' in typed.message || 'operator' in typed.message);
 
   return frame(
-    <div className="app-frame screen-enter" data-testid="dapp-approval">
+    <div className="app-frame screen-enter" data-testid="dapp-approval" aria-busy={working}>
       <div className="sub-header">
         <span style={{ width: 32 }} />
         <h2 style={{ flex: 1 }}>{title}</h2>

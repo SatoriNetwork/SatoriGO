@@ -10,6 +10,7 @@ import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/re
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { lossyNode, type LossyNode } from '../../test/lossyNode';
+import { pressPhoneBack, unanswered } from '../../test/pressBack';
 
 // The first account of the published all-"abandon" test phrase.
 const ME = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
@@ -19,6 +20,9 @@ const TO = '0x3535353535353535353535353535353535353535';
 const sent: Record<string, unknown>[] = [];
 let pendingRequest: Record<string, unknown> = {};
 let node: LossyNode;
+/** The answer to the next transaction handed over, held till the test gives it. */
+let out: ReturnType<typeof unanswered<void>> | null = null;
+let refusal = '';
 const walletsRecord = { activeId: 'a1', wallets: [{ id: 'a1', name: 'Account 1', address: ME, family: 'evm', vault: { version: 1 } }] };
 
 interface Req { id: number; method: string; params: unknown[] }
@@ -42,6 +46,7 @@ function answer(req: Req): Record<string, unknown> {
     case 'eth_getTransactionReceipt':
       return ok(null);
     case 'eth_sendRawTransaction':
+      if (refusal) return { jsonrpc: '2.0', id: req.id, error: { code: -32000, message: refusal } };
       return ok(`0x${bytesToHex(keccak_256(hexToBytes((req.params[0] as string).slice(2))))}`);
     default:
       return { jsonrpc: '2.0', id: req.id, error: { code: -32601, message: 'method not found' } };
@@ -49,6 +54,11 @@ function answer(req: Req): Record<string, unknown> {
 }
 const fakeFetch = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
   const body = JSON.parse(String(init?.body)) as Req | Req[];
+  if (!Array.isArray(body) && body.method === 'eth_sendRawTransaction' && out) {
+    await out.answer.catch((err: Error) => {
+      refusal = err.message;
+    });
+  }
   return new Response(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)), { status: 200 });
 };
 
@@ -102,6 +112,8 @@ import { resetUnansweredEvmSendsForTests } from '../../store/evmSend';
 
 beforeEach(() => {
   sent.length = 0;
+  out = null;
+  refusal = '';
   node = lossyNode(fakeFetch);
   resetUnansweredEvmSendsForTests();
   vi.stubGlobal('chrome', {
@@ -148,5 +160,40 @@ describe("a website's transaction whose answer was lost", () => {
     expect(JSON.stringify(sent.find((m) => m.type === 'evr-dapp-approve-result'))).toContain(
       `0x${bytesToHex(keccak_256(hexToBytes(node.taken[0].slice(2))))}`,
     );
+  });
+});
+
+describe("a website's transaction that is out", () => {
+  it.each(['sent', 'refused'] as const)("the phone's Back does nothing, on the request or on what is under it, and it is told that it was %s", async (end) => {
+    pendingRequest = {
+      id: 'req-evm', tabId: 7, origin: 'https://dapp.example', method: 'eth_sendTransaction', family: 'evm', chainKey: 'base', walletId: 'a1',
+      params: [{ from: ME, to: TO, value: '0x38d7ea4c68000' }],
+    };
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={under}>‹</button>
+        <DappApproval requestId="req-evm" />
+      </>,
+    );
+    fireEvent.change(await screen.findByTestId('dapp-password'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByTestId('dapp-approve'));
+    const confirm = await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    const node = (out = unanswered<void>());
+    fireEvent.click(confirm);
+
+    pressPhoneBack();
+    expect(under).not.toHaveBeenCalled();
+    expect(screen.getByTestId('dapp-approval')).toBeTruthy();
+
+    const answered = () => sent.find((m) => m.type === 'evr-dapp-approve-result');
+    expect(answered()).toBeUndefined();
+    if (end === 'sent') {
+      node.sent();
+      await waitFor(() => expect(answered()).toMatchObject({ result: expect.stringMatching(/^0x/) }));
+    } else {
+      node.refused(new Error('insufficient funds'));
+      expect((await screen.findByTestId('dapp-error')).textContent).toContain('insufficient funds');
+    }
   });
 });

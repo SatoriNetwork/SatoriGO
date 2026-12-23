@@ -51,10 +51,21 @@ export function installReturnClosesKeyboard(doc: Document): void {
 
 const shownOnScreen = (el: Element) => el.getClientRects().length > 0;
 
+/** What Back is for: the dialog on top, else the page. */
+function onTop(doc: Document, shown: (el: Element) => boolean): ParentNode {
+  return [...doc.querySelectorAll('.overlay, [aria-modal="true"]')].filter(shown).pop() ?? doc;
+}
+
+/** Is Back held: a screen that waits for the answer to a payment it sent disables its arrow, and a site's request,
+ *  which has none, says it is busy. */
+function backHeld(doc: Document, shown: (el: Element) => boolean): boolean {
+  return [...onTop(doc, shown).querySelectorAll('button[aria-label="Back"]:disabled, .app-frame[aria-busy="true"]')].some(shown);
+}
+
 /** The Back button a swipe stands for, or null. */
 export function findBackButton(doc: Document, shown: (el: Element) => boolean = shownOnScreen): HTMLButtonElement | null {
-  const modals = [...doc.querySelectorAll('.overlay, [aria-modal="true"]')].filter(shown);
-  const scope: ParentNode = modals.length > 0 ? modals[modals.length - 1] : doc;
+  if (backHeld(doc, shown)) return null;
+  const scope = onTop(doc, shown);
   const usable = (b: HTMLButtonElement) => !b.disabled && shown(b);
   const arrow = [...scope.querySelectorAll<HTMLButtonElement>('button[aria-label="Back"]')].find(usable);
   if (arrow) return arrow;
@@ -72,10 +83,10 @@ function tookEscape(doc: Document): boolean {
  *  `satori-back` event rather than a plugin listener, which a page start would wipe. The page takes
  *  it by preventing the event: what closes on Escape closes, else the screen's Back is pressed, else
  *  an open dialog gets the tap beside it, which closes it unless it refuses. Not taken, Android sends
- *  the app to the background. */
+ *  the app to the background: a Back that is held is taken, and nothing is done. */
 export function installBackButton(doc: Document, page: Window): void {
   page.addEventListener('satori-back', (e) => {
-    if (tookEscape(doc)) return e.preventDefault();
+    if (backHeld(doc, shownOnScreen) || tookEscape(doc)) return e.preventDefault();
     const back = findBackButton(doc);
     const dialog = [...doc.querySelectorAll<HTMLElement>('.overlay')].filter(shownOnScreen).pop();
     const press = back ?? dialog;
