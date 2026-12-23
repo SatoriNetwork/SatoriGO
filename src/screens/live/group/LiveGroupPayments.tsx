@@ -11,7 +11,6 @@ import { displaySymbol } from '../../../services/displaySymbol';
 import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { Banner } from '../safe/parts';
-import { leftOutWords } from '../leftOut';
 import { addressEnds } from './groups';
 import type { PaymentsOf } from './LiveGroup';
 
@@ -36,7 +35,7 @@ export function LiveGroupPayments({ group, neverPayInto }: PaymentsOf) {
 }
 
 function Payments({ group, neverPayInto }: PaymentsOf) {
-  const { loading, problem, holds, payments, relay, relayLeftOut, magicUnread, magicFailed, refresh } = useGroupPayments();
+  const { loading, problem, payments, relay, relayLeftOut, magicUnread, magicFailed, refresh } = useGroupPayments();
   const [showDone, setShowDone] = useState(false);
 
   // Before paint, so that no row of an earlier one is ever seen.
@@ -52,7 +51,6 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
   const done = payments.filter((p) => p.state === 'sent' || p.state === 'dead');
   const notFromRelay = relay === 'ok' ? null : relay === null ? (loading ? null : 'unasked') : relay;
   const whole = relay === 'ok' && !relayLeftOut && !magicUnread && !magicFailed;
-  const leftOut = leftOutWords(holds?.leftOut.length ?? 0);
 
   return (
     <div data-testid="live-grouppay" style={{ marginBottom: 12 }}>
@@ -96,7 +94,6 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
           The payments the Magic app kept on this phone could not be asked for. One of them may be missing.
         </Banner>
       )}
-      {leftOut && <Banner tone="warning" testId="live-grouppay-left-out">{leftOut}</Banner>}
 
       {waiting.length > 0 && (
         <div data-testid="live-grouppay-waiting">
@@ -142,11 +139,12 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
 
 /** Where one payment stands, in a line. */
 function standsWords({ state, review, signer }: GroupPayment): string | null {
-  if (state === 'maybe-sent') return 'Not known yet';
+  if (state === 'maybe-sent') return 'The network has not answered yet. It may have gone through.';
   if (state === 'sent') return 'Sent';
   if (state === 'dead') return 'Can no longer happen: another payment used its coins';
   if (!review) return null;
-  return `${review.signers.length} of ${review.group.threshold} signed${signer ? ' · waits for you' : ''}`;
+  const next = review.enough ? ' · can be sent' : signer ? ' · waits for you' : '';
+  return `${review.signers.length} of ${review.group.threshold} signed${next}`;
 }
 
 /** One payment: to whom, how much of what, and where it stands. One that cannot be read has no amount. */

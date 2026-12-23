@@ -188,6 +188,13 @@ describe('the payments', () => {
     expect(rows()[0].textContent).not.toContain('waits for you');
   });
 
+  it('one with enough signatures can be sent and does not wait for me', async () => {
+    await onRelay([B[0], C[0]]);
+    await show();
+    expect(rows()[0].textContent).toContain('2 of 2 signed · can be sent');
+    expect(rows()[0].textContent).not.toContain('waits for you');
+  });
+
   it('what was sent and what can no longer happen are closed until opened; the sent one has its transaction ID', async () => {
     const paid = await proposal([A[0], B[0]]);
     const lost = await proposal([B[0]], { to: another, amount: 2n * EVR });
@@ -204,13 +211,17 @@ describe('the payments', () => {
     expect(within(rows()[1]).queryByTestId('live-grouppay-txid')).toBeNull();
   });
 
-  it('one that is maybe sent reads "Not known yet", never "sent" and never "nothing was sent"', async () => {
+  it('one that is maybe sent says the network has not answered, never "sent" and never "nothing was sent"', async () => {
     const p = await proposal([A[0], B[0]]);
     await getStorage().set(`groupPayments:evrmore-mainnet:${A[0].hex}:${group.address}`, [
       { record: p.record, sent: { txid: finalTransaction(p).txid, unsure: true, at: Date.now() } },
     ]);
     await show();
-    expect(within(t('live-grouppay-unsure')).getByTestId('live-grouppay-row').textContent).toContain('Not known yet');
+    const row = within(t('live-grouppay-unsure')).getByTestId('live-grouppay-row');
+    expect(row.textContent).toContain('The network has not answered yet. It may have gone through.');
+    // The heading says that it is not known; the row under it does not say the same again.
+    expect(row.textContent).not.toContain('Not known yet');
+    expect(t('live-grouppay-unsure').textContent).toContain('Not known yet (1)');
     expect(said()).not.toMatch(/\bsent\b/i);
     expect(said()).not.toMatch(/nothing was/i);
     expect(q('live-grouppay-done')).toBeNull();
@@ -284,13 +295,6 @@ describe('what cannot be shown whole is said', () => {
     reports({ magicUnread: 0, magicFailed: true });
     expect(t('live-grouppay-magic-failed').textContent).toContain('could not be asked for');
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
-  });
-
-  it('amounts left out of what it holds', async () => {
-    await show();
-    expect(q('live-grouppay-left-out')).toBeNull();
-    reports({ holds: { coin: 5n * EVR, assets: {}, leftOut: [{} as never, {} as never] } });
-    expect(t('live-grouppay-left-out').textContent).toContain('2 amounts paid into it cannot be read by this app.');
   });
 
   it('the chain not read: the rows stay as they last were', async () => {
