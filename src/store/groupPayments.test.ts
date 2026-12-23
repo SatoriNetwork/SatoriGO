@@ -473,16 +473,6 @@ describe('sending (rule 4)', () => {
     return p.record.id;
   }
 
-  it('reads again what it holds once a payment has left', async () => {
-    const id = await ready();
-    expect(state().holds?.coin).toBe(5n * EVR);
-    arm();
-    expect(await state().send(id)).toMatchObject({ ok: true });
-    // What is left is the change, back to the shared wallet.
-    const back = only().review!.outputs.find((o) => o.change)!.valueSats;
-    await vi.waitFor(() => expect(state().holds?.coin).toBe(back));
-  });
-
   it('sends the final transaction through the wallet own broadcast once enough have signed, and keeps it', async () => {
     const id = await ready();
     expect(await state().send(id)).toMatchObject({ ok: false, message: 'Confirm first.' });
@@ -535,6 +525,57 @@ describe('sending (rule 4)', () => {
     return { id, ...final };
   }
   const lookups = (txid: string) => chain.calls.filter((c) => c.method === ELECTRUM_METHODS.txGet && c.params[0] === txid).length;
+
+  /** A server reads its mempool only every few seconds: the next list of coins it is asked for is the one of now,
+   *  whatever has been spent meanwhile. */
+  async function lagsOnce() {
+    const request = chain.client.request.bind(chain.client);
+    const at = scriptToElectrumScripthash(p2shOutputScript(group.script));
+    let old: unknown = await request(ELECTRUM_METHODS.listUnspent, [at]);
+    chain.client.request = (async (method: string, params: unknown[] = []) => {
+      if (!old || method !== ELECTRUM_METHODS.listUnspent || params[0] !== at) return request(method, params);
+      const was = old;
+      old = null;
+      return was;
+    }) as never;
+  }
+  /** What goes back to the shared wallet: all it holds once the payment has left. */
+  const changeOf = () => only().review!.outputs.find((o) => o.change)!.valueSats;
+
+  it('reads again what it holds after a payment left, and ends right where the server was behind at first', async () => {
+    vi.useFakeTimers();
+    const id = await ready();
+    const left = changeOf();
+    await lagsOnce();
+    arm();
+    expect(await state().send(id)).toMatchObject({ ok: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state().holds?.coin).toBe(5n * EVR);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(state().holds?.coin).toBe(left);
+  });
+
+  it('does the same once one that was maybe sent is found', async () => {
+    const { rawHex } = await unanswered();
+    const left = changeOf();
+    await lagsOnce();
+    chain.accept(rawHex);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(only()).toMatchObject({ state: 'sent' });
+    expect(state().holds?.coin).toBe(left);
+  });
+
+  it('reads no more for a page that was closed after a send', async () => {
+    vi.useFakeTimers();
+    const id = await ready();
+    arm();
+    await state().send(id);
+    await vi.advanceTimersByTimeAsync(1_000);
+    state().close();
+    chain.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(chain.calls).toEqual([]);
+  });
 
   it('keeps one the network never answered as maybe sent, looks for it by its txid, and does not offer it again', async () => {
     const { id, txid, rawHex } = await unanswered();

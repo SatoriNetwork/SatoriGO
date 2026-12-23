@@ -516,6 +516,17 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
 
   /** Look for a sending the network never answered, by its txid, until it is seen or FOLLOW_FOR_MS after it was
    *  sent. With no trace of it then, it ends as not sent and waits again. */
+  /** After a payment left it holds less. A server reads its mempool only every few seconds, so a list of coins
+   *  asked at once may still have the spent ones: they are read again later, as the wallet's own Send reads its
+   *  balance again, while this shared wallet's page is still open. */
+  function readLater(mine: number, ref: GroupRef) {
+    for (const ms of [4_000, 12_000]) {
+      setTimeout(() => {
+        if (turn === mine) void nowFor(ref).then((again) => gather(mine, again, ref), () => false);
+      }, ms);
+    }
+  }
+
   function follow(mine: number, now: Now, ref: GroupRef, id: string, sent: Sent) {
     const { txid, at } = sent;
     if (following.has(txid)) return;
@@ -540,7 +551,9 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       const next = end ?? undefined;
       await changeKept(now.key, (rows) => rows.map((r) => (r.record.id === id && r.sent?.txid === txid ? { ...r, sent: next } : r))).catch(() => undefined);
       following.delete(txid);
-      if (turn === mine) await gather(mine, { ...now, chain: onceEach(now.access.client, raws) }, ref);
+      if (turn !== mine) return;
+      await gather(mine, { ...now, chain: onceEach(now.access.client, raws) }, ref);
+      if (next) readLater(mine, ref);
     };
     void look();
   }
@@ -795,8 +808,11 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         if (turn === mine) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? { ...p, state, txid, signer: null, waits: false } : p)) }));
         await changeKept(now.key, (rows) => keep(rows, review.record, { sent })).catch(() => undefined);
         if (turn === mine && sent.unsure) follow(mine, now, ref, id, sent);
-        // It holds less now: read again, and not waited for.
-        else if (turn === mine) void nowFor(ref).then((again) => gather(mine, again, ref), () => false);
+        // Read again now, not waited for, and later.
+        else if (turn === mine) {
+          void nowFor(ref).then((again) => gather(mine, again, ref), () => false);
+          readLater(mine, ref);
+        }
         return { ok: true, id, note: sent.unsure ? MAYBE_SENT : null };
       } catch (err) {
         return failed(err);
