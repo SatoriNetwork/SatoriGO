@@ -22,10 +22,7 @@ fun served(scheme: String?, host: String?, path: String?, mainFrame: Boolean, op
     val file = path.orEmpty().trimStart('/')
     val type = when (file.substringAfterLast('.')) {
         "html" -> "text/html"
-        "js", "mjs" -> "text/javascript"
-        "css" -> "text/css"
-        "json" -> "application/json"
-        "wasm" -> "application/wasm"
+        "js" -> "text/javascript"
         else -> "application/octet-stream"
     }
     return try {

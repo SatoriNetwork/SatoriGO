@@ -2,12 +2,9 @@ package com.satori.wallet.alerts
 
 import android.app.job.JobParameters
 import android.app.job.JobService
-import android.net.TrafficStats
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
-import android.os.SystemClock
 import android.util.Log
 
 /** Android's JobScheduler runs the check here, whether the app is open or not. */
@@ -23,20 +20,12 @@ class AlertsJob : JobService() {
     /** A run for the job, started, or null when there is nothing to run. */
     private fun run(params: JobParameters): Run? {
         val handler = Handler(Looper.getMainLooper())
-        // What the run costs, for the log: its time, and the app's bytes in it.
-        val uid = Process.myUid()
-        val from = SystemClock.elapsedRealtime()
-        val received = TrafficStats.getUidRxBytes(uid)
-        val sent = TrafficStats.getUidTxBytes(uid)
-        fun cost() = "${SystemClock.elapsedRealtime() - from} ms, " +
-            "${TrafficStats.getUidRxBytes(uid) - received} B in, " +
-            "${TrafficStats.getUidTxBytes(uid) - sent} B out"
         val run = Run(
             AlertsPhone.alerts(this),
             { after, what -> handler.postDelayed(what, after) },
             { run, input -> CheckPage(applicationContext, run, input) },
             {
-                Log.i(TAG, "run ended: ${cost()}")
+                Log.i(TAG, "run ended")
                 runs.ended(params.jobId)
             },
         )
