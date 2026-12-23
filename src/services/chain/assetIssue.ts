@@ -200,7 +200,10 @@ export interface ReissueIssue {
 
 export type Issue = NewAssetIssue | ReissueIssue;
 
-function issueProblem(chain: IssueChain, issue: Issue): string | null {
+/** What the chain would refuse of an issue. Its message is for a person. */
+export class IssueProblemError extends Error {}
+
+export function issueProblem(chain: IssueChain, issue: Issue): string | null {
   const nameProblem = assetNameProblem(issue.name, chain);
   if (nameProblem) return nameProblem;
   if (issue.ipfs && issue.ipfs.length !== 34) return 'IPFS text must be 34 bytes';
@@ -316,7 +319,7 @@ export function issueOutputs(
   { to, changeAddress, changeSats }: { to: string; changeAddress: string; changeSats: bigint },
 ): TxOut[] {
   const problem = issueProblem(chain, issue);
-  if (problem) throw new Error(problem);
+  if (problem) throw new IssueProblemError(problem);
   const outputs: TxOut[] = [];
   if (changeSats > 0n) outputs.push({ valueSats: changeSats, scriptPubKey: addressScript(chain, changeAddress).script });
   const burn = burnOf(chain, issue);

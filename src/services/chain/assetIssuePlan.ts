@@ -23,10 +23,14 @@ import {
   issueBurnSats,
   issueChainFor,
   issueOutputs,
+  issueProblem,
+  IssueProblemError,
   issueTxBytes,
   ownerTokenSpent,
   type Issue,
+  type IssueChain,
 } from './assetIssue';
+import type { ReadIssue } from './multisigIssue';
 
 /** What the person asked for, as the screen has it. */
 export interface IssueRequest {
@@ -117,17 +121,45 @@ export interface AssetOnChain {
   pending?: boolean;
 }
 
+type ReadReissue = Extract<ReadIssue, { type: 'reissue' }>;
+
 /**
- * Whether a reissue asking for `request` would leave the asset as `now` has it:
- * none more, the same decimal places, as open to change, and no IPFS text but the
- * one it has. Text the chain cannot store is not judged here: it is refused.
+ * Whether a reissue would leave the asset as `now` has it: none more, the same
+ * decimal places (null: left as they are), as open to change, and no IPFS text
+ * but the one it has.
  */
+function leavesAsIs({ addSats, units, reissuable, ipfs }: ReadReissue, now: AssetOnChain): boolean {
+  return (
+    addSats === 0n &&
+    (units ?? now.units) === now.units &&
+    reissuable === now.reissuable &&
+    (!ipfs || base58.encode(ipfs) === now.ipfs)
+  );
+}
+
+/** The same of what a form asks. Text the chain cannot store is not judged here: it is refused. */
 export function changesNothing(request: IssueRequest, now: AssetOnChain): boolean {
-  if (request.amountSats !== 0n || request.units !== now.units || request.reissuable !== now.reissuable) return false;
   const typed = request.ipfsText.trim();
-  if (typed === '') return true;
-  const ipfs = ipfsBytes(typed);
-  return ipfs !== null && base58.encode(ipfs) === now.ipfs;
+  const ipfs = typed === '' ? undefined : ipfsBytes(typed);
+  const { name, amountSats: addSats, units, reissuable } = request;
+  return ipfs !== null && leavesAsIs({ type: 'reissue', name, addSats, units, reissuable, ipfs }, now);
+}
+
+/**
+ * Why `issue` cannot happen as the chain stands, `now` being what it says of the
+ * asset of that name (null: it gives none); null when it can. What is wrong with
+ * a new asset in itself is issueOutputs' to say.
+ */
+export function whyNotNow(chain: IssueChain, issue: ReadIssue, now: AssetOnChain | null): Error | null {
+  if (issue.type === 'new') return now ? new Error('name-taken') : null;
+  // Of an asset to be changed, none is no answer: there is no such thing as a free name to change.
+  if (!now) return new Error('unknown-asset');
+  if (now.pending) return new NotInABlockError(issue.name);
+  if (!now.reissuable) return new AssetLockedError(issue.name);
+  if (leavesAsIs(issue, now)) return new NothingToChangeError();
+  const { units, supplySats } = now;
+  const problem = issueProblem(chain, { ...issue, units: issue.units ?? units, oldUnits: units, supplySats });
+  return problem ? new IssueProblemError(problem) : null;
 }
 
 /**
@@ -141,12 +173,14 @@ export async function assetOnChain(client: ElectrumClient, name: string): Promis
   if (Object.keys(raw).length === 0) return null;
   // Above 2^53 the number is rounded already: the digits are what is exact.
   const supply = raw[SUPPLY_DIGITS] ?? raw.sats_in_circulation;
-  if (typeof raw.divisions !== 'number' || !(typeof supply === 'string' || Number.isSafeInteger(supply))) {
+  const units = raw.divisions;
+  if (typeof units !== 'number' || !Number.isInteger(units) || units < 0 || units > 8) throw new Error('asset-lookup-failed');
+  if (!(typeof supply === 'string' || Number.isSafeInteger(supply)) || BigInt(supply as string | number) < 0n) {
     throw new Error('asset-lookup-failed');
   }
   const height = (raw.source as { height?: unknown } | undefined)?.height;
   return {
-    units: raw.divisions,
+    units,
     reissuable: Boolean(raw.reissuable),
     hasIpfs: Boolean(raw.has_ipfs),
     supplySats: BigInt(supply as string | number),
@@ -155,7 +189,11 @@ export async function assetOnChain(client: ElectrumClient, name: string): Promis
   };
 }
 
-async function issueOf(client: ElectrumClient, request: IssueRequest): Promise<Issue> {
+/**
+ * The Issue for what a form asks, on what the chain says of the asset now. Throws
+ * `ipfs-unreadable`, and for a change what whyNotNow says.
+ */
+export async function issueOf(client: ElectrumClient, chain: IssueChain, request: IssueRequest): Promise<Issue> {
   const typed = request.ipfsText.trim();
   const ipfs = typed === '' ? undefined : ipfsBytes(typed);
   // Text the chain cannot store stops here: an asset made without it could
@@ -166,11 +204,11 @@ async function issueOf(client: ElectrumClient, request: IssueRequest): Promise<I
   if (request.type === 'new') return { type: 'new', amountSats, ...asked };
   // Planned on what the chain says now, not on what a screen read earlier.
   const now = await assetOnChain(client, name);
-  if (!now) throw new Error('unknown-asset');
-  if (now.pending) throw new NotInABlockError(name);
-  if (!now.reissuable) throw new AssetLockedError(name);
-  if (changesNothing(request, now)) throw new NothingToChangeError();
-  return { type: 'reissue', addSats: amountSats, oldUnits: now.units, supplySats: now.supplySats, ...asked };
+  const change = { type: 'reissue' as const, addSats: amountSats, ...asked };
+  const why = whyNotNow(chain, change, now);
+  if (why) throw why;
+  const { units: oldUnits, supplySats } = now!;
+  return { ...change, oldUnits, supplySats };
 }
 
 /** What a plan needs of the wallet (LiveWalletService.buildIssue hands it over). */
@@ -215,7 +253,7 @@ async function findOwnerToken(wallet: IssueWallet, token: string): Promise<Signa
 export async function planIssue(wallet: IssueWallet, request: IssueRequest): Promise<IssuePlan> {
   const chain = issueChainFor(wallet.net);
   if (!chain) throw new Error('assets-not-supported');
-  const issue = await issueOf(wallet.client, request);
+  const issue = await issueOf(wallet.client, chain, request);
   const own = wallet.keys[0].address;
   const burnSats = issueBurnSats(chain, issue);
   // Sized with a change output, which nearly every one has. What the chain would

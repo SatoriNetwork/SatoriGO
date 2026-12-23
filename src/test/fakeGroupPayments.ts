@@ -102,6 +102,8 @@ export function fakeSpendingChain(net: ChainNetwork = EVRMORE_MAINNET) {
     after: (() => undefined) as (method: string, params: unknown[]) => unknown,
     /** An asset's divisions, by its name. */
     divisions: {} as Record<string, number>,
+    /** All the server says of an asset, by its name, where a test needs more than its divisions. */
+    assets: {} as Record<string, Record<string, unknown>>,
     raws,
     /** One transaction that pays the address of `script`: coins, and each asset by its name. Its txid. */
     pay(script: Uint8Array, coin: bigint, assets: Record<string, bigint> = {}): string {
@@ -135,7 +137,7 @@ export function fakeSpendingChain(net: ChainNetwork = EVRMORE_MAINNET) {
         else if (method === ELECTRUM_METHODS.txBroadcast) result = accept(params[0] as string);
         else if (method === ELECTRUM_METHODS.assetGetMeta) {
           const divisions = chain.divisions[params[0] as string];
-          result = divisions === undefined ? {} : { divisions, sats_in_circulation: 1, reissuable: 0, has_ipfs: 0 };
+          result = chain.assets[params[0] as string] ?? (divisions === undefined ? {} : { divisions, sats_in_circulation: 1, reissuable: 0, has_ipfs: 0 });
         } else if (method === ELECTRUM_METHODS.txGet) {
           result = raws.get(params[0] as string);
           if (!result) throw new Error('Electrum error: No such mempool or blockchain transaction');
@@ -158,6 +160,8 @@ export function fakeLiveWallet(wallet: {
   access: null | (() => Promise<unknown>);
   client: null | { request(method: string, params: unknown[]): Promise<unknown> };
   held?: string | null;
+  /** The assets the wallet was told to forget what it had read of. */
+  forgot?: string[];
 }) {
   class BroadcastGatedError extends Error {}
   class LiveWalletService {
@@ -172,6 +176,9 @@ export function fakeLiveWallet(wallet: {
       return 'evrmore';
     }
     lock() {}
+    forgetAssetMeta(name: string) {
+      wallet.forgot?.push(name);
+    }
     async channelAccess() {
       return wallet.access!();
     }

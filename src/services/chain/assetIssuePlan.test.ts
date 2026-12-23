@@ -10,8 +10,11 @@ import { deriveAddress, mnemonicToSeed, addressToHash160, addressToElectrumScrip
 import { EVRMORE_MAINNET } from './chainParams';
 import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes, issueOutputs, type Issue } from './assetIssue';
 import {
-  assetOnChain, AssetLockedError, changesNothing, NoOwnerTokenError, NotInABlockError, NothingToChangeError, NotEnoughCoinError, type IssueRequest,
+  assetOnChain, AssetLockedError, changesNothing, NoOwnerTokenError, NotInABlockError, NothingToChangeError, NotEnoughCoinError, whyNotNow, type AssetOnChain,
+  type IssueRequest,
 } from './assetIssuePlan';
+import { IssueProblemError } from './assetIssue';
+import type { ReadIssue } from './multisigIssue';
 import { buildTransferAssetScript, decodeAssetScript } from './assetScript';
 import { WssElectrumClient } from './electrumClient';
 import { signOwnOutputs, txid as computeTxid, type SignableUtxo } from './txBuilder';
@@ -463,7 +466,11 @@ describe('the plan for more of an asset', () => {
 
   it.each([
     ['no decimal places', { ...ABC, divisions: undefined }],
+    ['more decimal places than an asset has', { ...ABC, divisions: 9 }],
+    ['half a decimal place', { ...ABC, divisions: 1.5 }],
+    ['decimal places below none', { ...ABC, divisions: -1 }],
     ['no supply', { ...ABC, sats_in_circulation: undefined }],
+    ['a supply below nothing', { ...ABC, sats_in_circulation: -1 }],
     ['a supply already rounded', { ...ABC, sats_in_circulation: 2 ** 60 }],
   ])('is not made on an answer with %s', async (_, meta) => {
     const { service } = await holderOf([{ name: 'ABC!', at: 0 }], { meta });
@@ -513,6 +520,60 @@ describe('whether a change would change anything', () => {
   it('reads the IPFS text the asset has along with the rest', async () => {
     const { service } = await holderOf([], { meta: { ...ABC, has_ipfs: true, ipfs: IPFS } });
     expect((await service.assetOnChain('ABC'))?.ipfs).toBe(IPFS);
+  });
+});
+
+// The bytes of a shared wallet's proposal say what is asked, not what the asset is today.
+describe('why what a proposal asks cannot happen as the chain stands', () => {
+  const today: AssetOnChain = { units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS };
+  const made: ReadIssue = { type: 'new', name: 'ABC', amountSats: ASSET_SATS, units: 0, reissuable: true };
+  /** More of ABC, its decimal places left as they are. */
+  const more: ReadIssue = { type: 'reissue', name: 'ABC', addSats: 5n * ASSET_SATS, units: null, reissuable: true };
+  const why = (issue: ReadIssue, now: AssetOnChain | null) => whyNotNow(EVRMORE_ISSUE, issue, now);
+
+  it('is nothing for a name that is free, and that it is taken for one that is not', () => {
+    expect(why(made, null)).toBeNull();
+    expect(why(made, today)?.message).toBe('name-taken');
+    expect(why(made, { ...today, pending: true })?.message).toBe('name-taken');
+  });
+
+  it('takes no answer of an asset to be changed for no answer, not for a free name', () => {
+    expect(why(more, null)?.message).toBe('unknown-asset');
+  });
+
+  it('is that a change is in no block yet, or that the asset is fixed for good', () => {
+    expect(why(more, { ...today, pending: true })).toBeInstanceOf(NotInABlockError);
+    expect(why(more, { ...today, reissuable: false })).toBeInstanceOf(AssetLockedError);
+  });
+
+  it.each<[string, Partial<AssetOnChain>, Partial<ReadIssue>]>([
+    ['nothing is asked', {}, { addSats: 0n }],
+    ['the places asked are those it has', {}, { addSats: 0n, units: 2 }],
+    ['the IPFS text asked is the one it has', { ipfs: IPFS }, { addSats: 0n, ipfs: ipfsBytes(IPFS)! }],
+  ])('is that it would change nothing where %s', (_, now, asked) => {
+    expect(why({ ...more, ...asked } as ReadIssue, { ...today, ...now })).toBeInstanceOf(NothingToChangeError);
+  });
+
+  it.each<[string, Partial<AssetOnChain>, Partial<ReadIssue>]>([
+    ['one more of the smallest is made', {}, { addSats: ASSET_SATS / 100n }],
+    ['it is only locked', {}, { addSats: 0n, reissuable: false }],
+    ['only places are added', {}, { addSats: 0n, units: 3 }],
+    ['only a first IPFS text is given', {}, { addSats: 0n, ipfs: ipfsBytes(IPFS)! }],
+    ['the supply comes to exactly the most there can be', { supplySats: 2_099_999_999_500_000_000n }, {}],
+  ])('is nothing where %s', (_, now, asked) => {
+    expect(why({ ...more, ...asked } as ReadIssue, { ...today, ...now })).toBeNull();
+  });
+
+  it.each<[string, Partial<AssetOnChain>, Partial<ReadIssue>, string]>([
+    ['the places would go down', { units: 4 }, { units: 2 }, 'Decimal places can only be added'],
+    ['the amount is finer than the places it keeps', { units: 0 }, { addSats: ASSET_SATS / 2n }, 'The amount has more decimal places than the asset'],
+    // The node holds the amount to what the asset has today, whatever places are added with it.
+    ['the amount is finer than the places it has today', { units: 0 }, { addSats: ASSET_SATS / 2n, units: 2 }, 'The amount has more decimal places than the asset'],
+    ['the supply would pass the most there can be', { supplySats: 2_099_999_999_500_000_001n }, {}, 'The most there can be is 21,000,000,000'],
+  ])('is the rule, in words, where %s', (_, now, asked, words) => {
+    const refused = why({ ...more, ...asked } as ReadIssue, { ...today, ...now });
+    expect(refused).toBeInstanceOf(IssueProblemError);
+    expect(refused?.message).toBe(words);
   });
 });
 

@@ -7,6 +7,7 @@ const wallet = vi.hoisted(() => ({
   access: null as null | (() => Promise<unknown>),
   client: null as null | { request(method: string, params: unknown[]): Promise<unknown> },
   held: null as string | null,
+  forgot: [] as string[],
 }));
 const magic = vi.hoisted(() => ({ values: {} as Record<string, string>, unreadable: [] as string[], fail: false }));
 
@@ -24,6 +25,9 @@ vi.mock('#platform-native', async (original) => ({
 vi.mock('../services/chain/liveWallet', async () => (await import('../test/fakeGroupPayments')).fakeLiveWallet(wallet));
 
 import { hexToBytes } from '@noble/hashes/utils';
+import { base58 } from '@scure/base';
+import { ipfsBytes, type Issue, type ReissueIssue } from '../services/chain/assetIssue';
+import type { IssueRequest } from '../services/chain/assetIssuePlan';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, type ChainNetwork } from '../services/chain/chainParams';
 import { pubkeyToP2pkhAddress, scriptToElectrumScripthash } from '../services/chain/keys';
 import {
@@ -129,6 +133,7 @@ beforeEach(() => {
   chain.pay(group.script, 5n * EVR);
   liveService().allowBroadcast = false;
   wallet.held = null;
+  wallet.forgot.length = 0;
   as(A);
 });
 
@@ -168,24 +173,6 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(await state().send(foreign.record.id)).toMatchObject({ ok: false });
     expect(broadcasts()).toEqual([]);
     expect(await kept()).toEqual([]);
-  });
-
-  // Its screens say a payment only: shown as one, the burn would be what is paid and the new asset what comes back.
-  it('lists one that makes an asset as one it cannot read, while no screen says what is made', async () => {
-    chain.pay(group.script, 600n * EVR);
-    const record = proposeIssue({
-      group,
-      coins: await readP2shUtxos(chain.client, group.script, NET),
-      issue: { type: 'new', name: 'NEW', amountSats: EVR, units: 0, reissuable: false },
-      satPerByte: 1100n,
-      proposerPubkey: B[0].hex,
-      createdAt: new Date('2026-05-06T07:08:09Z'),
-      net: NET,
-    });
-    relay.post(record);
-    await state().open(ref);
-    expect(only()).toMatchObject({ review: null, unreadable: 'unreadable' });
-    expect(state().draft(record.id)).toBeNull();
   });
 
   it('looks up no more of a payment once one coin it spends is not this shared wallet own', async () => {
@@ -376,7 +363,7 @@ describe('what is signed is what was shown (rule 2)', () => {
     expect(state().payments).toEqual([]);
     expect(state().draft(p.record.id)).toBeNull();
     arm();
-    expect(await state().sign({ review: review!, member: X[0].hex, wallet: X[0].hex, chainId: 'evrmore-mainnet' })).toMatchObject({ ok: false });
+    expect(await state().sign({ review: review!, asset: null, member: X[0].hex, wallet: X[0].hex, chainId: 'evrmore-mainnet' })).toMatchObject({ ok: false });
     expect(await kept([X[0]])).toEqual([]);
   });
 });
@@ -1114,6 +1101,18 @@ describe('what the relays are told and what reaches the screen', () => {
     expect(await state().propose({ to: payee, amount: EVR })).toMatchObject({ ok: true });
   });
 
+  it('says why, in words, where its network fee would be past what the chain allows one transaction', async () => {
+    const many = makeGroup(8, [A[0].hex, ...X.slice(0, 14).map((k) => k.hex)], NET);
+    for (let i = 0; i < 120; i++) chain.pay(many.script, EVR);
+    await state().open({ group: many, neverPayInto: [] });
+    expect(await state().propose({ to: payee, amount: 'all' })).toEqual({
+      ok: false,
+      message: 'This would gather so many small amounts that its network fee would be too high. Pay a smaller amount first.',
+    });
+    expect(await kept([A[0]], many)).toEqual([]);
+    expect(await state().propose({ to: payee, amount: EVR })).toMatchObject({ ok: true });
+  });
+
   it("a stranger's notes to my key about this shared wallet change nothing", async () => {
     const p = await proposal([B[0]]);
     relay.post(p.record);
@@ -1130,5 +1129,349 @@ describe('what the relays are told and what reaches the screen', () => {
     await state().refresh();
     expect(state().payments).toEqual(before);
     expect(state().relayLeftOut).toBe(0);
+  });
+});
+
+describe('an asset made or changed by the shared wallet', () => {
+  const IPFS = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG';
+  const NEW: Issue = { type: 'new', name: 'NEW', amountSats: 1000n * EVR, units: 0, reissuable: true };
+  const MORE: ReissueIssue = { type: 'reissue', name: 'ABC', addSats: 5n * EVR, units: 2, oldUnits: 2, supplySats: 1000n * EVR, reissuable: true };
+  const MAKE: IssueRequest = { type: 'new', name: 'NEW', amountSats: 1000n * EVR, units: 0, reissuable: true, ipfsText: '' };
+  const CHANGE: IssueRequest = { type: 'reissue', name: 'ABC', amountSats: 5n * EVR, units: 2, reissuable: true, ipfsText: '' };
+  /** What the server says of an asset. */
+  const said = (over: Record<string, unknown> = {}) => ({ divisions: 2, sats_in_circulation: 1000e8, reissuable: 1, has_ipfs: 0, ...over });
+  const lookups = () => chain.calls.filter((c) => c.method === ELECTRUM_METHODS.assetGetMeta).map((c) => c.params[0]);
+
+  /** Coin for a burn, and the owner token of ABC, which is as `over` has it. */
+  function holdsAbc(over: Record<string, unknown> = {}) {
+    chain.pay(group.script, 600n * EVR, { 'ABC!': EVR });
+    chain.assets.ABC = said(over);
+  }
+
+  /** What another member's phone makes: `issue` proposed, signed by `signers`, and told to the relays. */
+  async function told(issue: Issue, signers: FakeKey[] = [B[0]]): Promise<Review> {
+    const coins = await readP2shUtxos(chain.client, group.script, NET);
+    const record = proposeIssue({ group, coins, issue, satPerByte: 1100n, proposerPubkey: B[0].hex, createdAt: new Date('2026-05-06T07:08:09Z'), net: NET });
+    let review = reviewProposal(group, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), NET);
+    for (const s of signers) review = signProposal(review, review.record, s.privateKey);
+    relay.post(review.record);
+    chain.calls.length = 0;
+    return review;
+  }
+
+  /** The row `id` can be neither signed nor sent, for the reason `why`; enough have signed it, so it would leave. */
+  async function cannotBeDone(id: string, why: unknown) {
+    expect(row(id)).toMatchObject({ state: 'waiting', unreadable: null, signer: null, waits: false, asset: { whyNot: why } });
+    expect(row(id).review!.enough).toBe(true);
+    expect(state().draft(id)).toBeNull();
+    arm();
+    expect(await state().send(id)).toEqual({ ok: false, message: row(id).asset!.whyNot });
+    expect(broadcasts()).toEqual([]);
+    expect(liveService().allowBroadcast).toBe(false);
+  }
+
+  it('shows one that makes an asset: what is made and burned, the fee, and that its name is free', async () => {
+    chain.pay(group.script, 600n * EVR);
+    const p = await told(NEW);
+    await state().open(ref);
+    expect(only()).toMatchObject({ unreadable: null, state: 'waiting', signer: A[0].hex, waits: true, asset: { onChain: null, whyNot: null } });
+    expect(only().review!.issue).toEqual(NEW);
+    expect(only().review!.burn!.sats).toBe(500n * EVR);
+    expect(only().review!.feeSats).toBe(p.feeSats);
+    expect(state().draft(p.record.id)!.asset).toEqual({ onChain: null, whyNot: null });
+  });
+
+  it('shows one that changes an asset with what the chain says of it today', async () => {
+    holdsAbc({ sats_in_circulation: 700e8 });
+    const p = await told(MORE);
+    await state().open(ref);
+    const today = { units: 2, reissuable: true, hasIpfs: false, supplySats: 700n * EVR };
+    expect(only()).toMatchObject({ signer: A[0].hex, waits: true });
+    expect(only().asset).toEqual({ onChain: today, whyNot: null });
+    expect(state().draft(p.record.id)!.asset).toEqual({ onChain: today, whyNot: null });
+  });
+
+  it('will not sign or send one whose new name is taken, and still takes a no', async () => {
+    chain.pay(group.script, 600n * EVR);
+    const p = await told(NEW);
+    chain.assets.NEW = said();
+    await state().open(ref);
+    expect(only()).toMatchObject({ signer: null, waits: false });
+    expect(only().asset!.whyNot).toBe('The name NEW is already taken.');
+    expect(state().draft(p.record.id)).toBeNull();
+    // Carol's signature arrives: two of three, and it would leave.
+    relay.post(signProposal(p, p.record, C[0].privateKey).record);
+    await state().refresh();
+    await cannotBeDone(p.record.id, 'The name NEW is already taken.');
+    expect(await state().sayNo(p.record.id)).toMatchObject({ ok: true });
+    expect((await kept())[0].no).toEqual([A[0].hex]);
+    expect(row(p.record.id).saidNo).toEqual([A[0].hex]);
+  });
+
+  it('signs nothing with a confirm step taken before the name was', async () => {
+    chain.pay(group.script, 600n * EVR);
+    const p = await told(NEW);
+    await state().open(ref);
+    const draft = state().draft(p.record.id)!;
+    chain.assets.NEW = said();
+    await state().refresh();
+    arm();
+    expect(await state().sign(draft)).toEqual({ ok: false, message: 'The name NEW is already taken.', changed: true });
+    expect(await kept()).toEqual([]);
+    expect(liveService().allowBroadcast).toBe(false);
+  });
+
+  const HALF = { addSats: EVR / 2n, units: 8, oldUnits: 8 };
+  const SAME = { addSats: 0n };
+  it.each<[string, Partial<ReissueIssue>, Record<string, unknown> | null, string]>([
+    ['it is fixed for good', {}, { reissuable: 0 }, 'ABC is fixed for good, so it cannot be changed.'],
+    ['a change of it is in no block yet', {}, { source: { height: -1 } }, 'A change to ABC is not in a block yet. Try again in about a minute.'],
+    ['the chain gives no asset of that name', {}, null, 'ABC could not be looked up. Check your connection and try again.'],
+    ['its decimal places would go down', { units: 2, oldUnits: 0 }, { divisions: 4 }, 'Decimal places can only be added'],
+    ['the amount has more places than the asset has today', HALF, { divisions: 0 }, 'The amount has more decimal places than the asset'],
+    ['the supply would pass the most there can be', {}, { sats_in_circulation_digits: '2099999999999999999' }, 'The most there can be is 21,000,000,000'],
+    ['it changes nothing', SAME, {}, 'ABC is already like that, so there is nothing to change.'],
+    ['the IPFS text is the one it has', { ...SAME, ipfs: ipfsBytes(IPFS)! }, { has_ipfs: 1, ipfs: IPFS }, 'ABC is already like that, so there is nothing to change.'],
+  ])('will not sign or send a change where %s', async (_, change, today, why) => {
+    holdsAbc();
+    const p = await told({ ...MORE, ...change }, [B[0], C[0]]);
+    if (today) chain.assets.ABC = said(today);
+    else delete chain.assets.ABC;
+    await state().open(ref);
+    await cannotBeDone(p.record.id, why);
+  });
+
+  it('lets a change be signed that only swaps the IPFS text', async () => {
+    holdsAbc({ has_ipfs: 1, ipfs: base58.encode(ipfsBytes('ab'.repeat(32))!) });
+    await told({ ...MORE, ...SAME, ipfs: ipfsBytes(IPFS)! });
+    await state().open(ref);
+    expect(only()).toMatchObject({ waits: true, asset: { whyNot: null } });
+  });
+
+  it.each<[string, () => void]>([
+    ['fails', () => {
+      chain.before = (method) => {
+        if (method === ELECTRUM_METHODS.assetGetMeta) throw new Error('request timeout');
+      };
+    }],
+    ['makes no sense', () => {
+      chain.assets.ABC = said({ divisions: 'two' });
+    }],
+    ['gives decimal places no asset has', () => {
+      chain.assets.ABC = said({ divisions: 1.5 });
+    }],
+  ])('stops that one row and nothing else when the lookup of an asset %s', async (_, break_) => {
+    holdsAbc();
+    const change = await told(MORE, [B[0], C[0]]);
+    const payment = await proposal([B[0]]);
+    relay.post(payment.record);
+    break_();
+    await state().open(ref);
+    expect(state().problem).toBeNull();
+    expect(state().holds).toEqual({ coin: 605n * EVR, assets: { 'ABC!': EVR }, leftOut: [] });
+    expect(row(payment.record.id)).toMatchObject({ signer: A[0].hex, waits: true, asset: null });
+    expect(row(change.record.id).asset!.onChain).toBeNull();
+    await cannotBeDone(change.record.id, 'ABC could not be looked up. Check your connection and try again.');
+    // Asked again, and answered this time.
+    chain.before = () => undefined;
+    chain.assets.ABC = said();
+    await state().refresh();
+    expect(row(change.record.id).asset!.whyNot).toBeNull();
+    expect(state().draft(change.record.id)).not.toBeNull();
+  });
+
+  it.each<[string, () => void]>([
+    ['fails', () => {
+      chain.before = (method) => {
+        if (method === ELECTRUM_METHODS.assetGetMeta) throw new Error('request timeout');
+      };
+    }],
+    ['makes no sense', () => {
+      chain.assets.NEW = said({ divisions: 'two' });
+    }],
+    ['gives decimal places no asset has', () => {
+      chain.assets.NEW = said({ divisions: 1.5 });
+    }],
+  ])('takes no new name for a free one when the lookup of it %s', async (_, break_) => {
+    chain.pay(group.script, 600n * EVR);
+    const p = await told(NEW, [B[0], C[0]]);
+    break_();
+    await state().open(ref);
+    const unread = 'NEW could not be looked up. Check your connection and try again.';
+    await cannotBeDone(p.record.id, unread);
+    expect(await state().proposeAsset(MAKE)).toEqual({ ok: false, message: unread });
+  });
+
+  it('asks the chain of no asset for one already sent, whose name is taken by what it made', async () => {
+    chain.pay(group.script, 600n * EVR);
+    const p = await told(NEW, [B[0], C[0]]);
+    await state().open(ref);
+    arm();
+    expect(await state().send(p.record.id)).toMatchObject({ ok: true });
+    expect(only()).toMatchObject({ state: 'sent', asset: null });
+    chain.assets.NEW = said();
+    chain.calls.length = 0;
+    await restart();
+    expect(only()).toMatchObject({ state: 'sent', asset: null });
+    // Nor on another member's phone, which knows it from the chain alone.
+    setStorageForTests(new MemoryStorageAdapter());
+    await restart(B);
+    expect(only()).toMatchObject({ state: 'sent', asset: null });
+    expect(lookups()).toEqual([]);
+  });
+
+  it('asks nothing of an asset for an ordinary payment', async () => {
+    const p = await proposal([B[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    expect(only().asset).toBeNull();
+    expect(state().draft(p.record.id)!.asset).toBeNull();
+    const made = await state().propose({ to: payee, amount: EVR });
+    expect(made).toMatchObject({ ok: true, draft: { asset: null } });
+    expect(lookups()).toEqual([]);
+  });
+
+  it('drops what was read of the asset once one of it is sent, taken or not', async () => {
+    holdsAbc();
+    const change = await told(MORE, [B[0], C[0]]);
+    await state().open(ref);
+    chain.before = (method) => {
+      if (method === ELECTRUM_METHODS.txBroadcast) throw new Error('Electrum error: the transaction was rejected by network rules.\n\nbad-txns-reissue (code 16)');
+    };
+    arm();
+    expect(await state().send(change.record.id)).toMatchObject({ ok: false, message: expect.stringMatching(/did not take it/) });
+    expect(wallet.forgot).toEqual(['ABC']);
+    chain.before = () => undefined;
+    arm();
+    expect(await state().send(change.record.id)).toMatchObject({ ok: true });
+    expect(wallet.forgot).toEqual(['ABC', 'ABC']);
+  });
+
+  it('drops nothing that was read for an ordinary payment', async () => {
+    const p = await proposal([B[0], C[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    arm();
+    expect(await state().send(p.record.id)).toMatchObject({ ok: true });
+    expect(wallet.forgot).toEqual([]);
+  });
+
+  it('proposes a new asset for a confirm step, keeping and telling nothing until it is signed', async () => {
+    chain.pay(group.script, 600n * EVR);
+    await state().open(ref);
+    const made = await state().proposeAsset(MAKE);
+    if (!made.ok) throw new Error(made.message);
+    expect(made.draft).toMatchObject({ member: A[0].hex, wallet: A[0].hex, chainId: 'evrmore-mainnet', asset: { onChain: null, whyNot: null } });
+    expect(made.draft.review.issue).toEqual(NEW);
+    expect(made.draft.review.burn!.sats).toBe(500n * EVR);
+    expect(made.draft.review.signers).toEqual([]);
+    expect(await kept()).toEqual([]);
+    expect(relay.posts()).toEqual([]);
+    arm();
+    expect(await state().sign(made.draft)).toMatchObject({ ok: true, note: null });
+    expect((await kept())[0].record.id).toBe(made.draft.review.record.id);
+    expect(relay.posts()).toHaveLength(1);
+  });
+
+  it('proposes more of an asset, with what the chain says of it, asked once', async () => {
+    holdsAbc();
+    await state().open(ref);
+    chain.calls.length = 0;
+    const made = await state().proposeAsset(CHANGE);
+    if (!made.ok) throw new Error(made.message);
+    expect(made.draft.asset).toEqual({ onChain: { units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * EVR }, whyNot: null });
+    expect(made.draft.review.issue).toMatchObject({ type: 'reissue', name: 'ABC', addSats: 5n * EVR, units: null });
+    expect(lookups()).toEqual(['ABC']);
+  });
+
+  const NO_ABC = "ABC is not this shared wallet's to change: it does not hold ABC!, the token for that.";
+  it.each<[string, IssueRequest, Record<string, unknown>, string]>([
+    ['the name is taken, said before the coin is looked at', MAKE, { NEW: said() }, 'The name NEW is already taken.'],
+    ['there is not the EVR for the burn and the fee', MAKE, {}, 'The shared wallet does not hold enough EVR. This destroys 500 EVR for good and pays a network fee on top.'],
+    ['the owner token to change it is not held', CHANGE, { ABC: said() }, NO_ABC],
+    ['the owner token to make one under it is not held', { ...MAKE, name: 'ABC/SUB' }, {}, NO_ABC],
+    ['it is fixed for good', CHANGE, { ABC: said({ reissuable: 0 }) }, 'ABC is fixed for good, so it cannot be changed.'],
+    ['a change of it is in no block yet', CHANGE, { ABC: said({ source: { height: -1 } }) }, 'A change to ABC is not in a block yet. Try again in about a minute.'],
+    ['nothing would change', { ...CHANGE, amountSats: 0n }, { ABC: said() }, 'ABC is already like that, so there is nothing to change.'],
+    ['the chain gives no asset of that name', CHANGE, {}, 'ABC could not be looked up. Check your connection and try again.'],
+    ['the text cannot be stored', { ...MAKE, ipfsText: 'hello' }, {}, 'The IPFS text cannot be stored. Correct it or clear it.'],
+    ['the name is not one the chain takes', { ...MAKE, name: 'new' }, {}, 'Use only capital letters, numbers, dots and underscores'],
+    ['decimal places would be taken away', { ...CHANGE, units: 1 }, { ABC: said() }, 'Decimal places can only be added'],
+  ])('gives no draft, in words, where %s', async (_, request, assets, message) => {
+    Object.assign(chain.assets, assets);
+    await state().open(ref);
+    expect(await state().proposeAsset(request)).toEqual({ ok: false, message });
+    expect(await kept()).toEqual([]);
+    expect(relay.posts()).toEqual([]);
+  });
+
+  it.each([MAKE, CHANGE])('gives no draft of a $type asset while the server does not answer', async (request) => {
+    holdsAbc();
+    await state().open(ref);
+    chain.before = (method) => {
+      if (method === ELECTRUM_METHODS.assetGetMeta) throw new Error('request timeout');
+    };
+    expect(await state().proposeAsset(request)).toMatchObject({ ok: false, message: expect.stringMatching(/could not be/) });
+  });
+
+  it('gives a wallet that is no member no draft of an asset', async () => {
+    await state().open(ref);
+    as(X);
+    expect(await state().proposeAsset(MAKE)).toEqual({ ok: false, message: 'This wallet is not a member of this shared wallet.' });
+  });
+
+  it('refuses one that would gather too many small amounts to be told to the others', async () => {
+    // Of one signer, whose inputs are small: with two, the fee's own limit stops it first.
+    const pair = makeGroup(1, [A[0].hex, B[0].hex], NET);
+    chain.pay(pair.script, 0n, { 'ABC!': EVR });
+    for (let i = 0; i < 400; i++) chain.pay(pair.script, EVR / 50n);
+    await state().open({ group: pair, neverPayInto: [] });
+    expect(await state().proposeAsset({ ...MAKE, name: 'ABC#1', amountSats: EVR, reissuable: false })).toEqual({
+      ok: false,
+      message: 'This would gather too many small amounts of EVR to be told to the other members. Send larger amounts of EVR to the shared wallet first.',
+    });
+    expect(await kept()).toEqual([]);
+    expect(relay.posts()).toEqual([]);
+  });
+
+  it('refuses one whose network fee would be past what the chain allows one transaction, in words', async () => {
+    const many = makeGroup(8, [A[0].hex, ...X.slice(0, 14).map((k) => k.hex)], NET);
+    for (let i = 0; i < 120; i++) chain.pay(many.script, 5n * EVR);
+    await state().open({ group: many, neverPayInto: [] });
+    expect(await state().proposeAsset(MAKE)).toEqual({
+      ok: false,
+      message: 'This would gather so many small amounts that its network fee would be too high. Send larger amounts of EVR to the shared wallet first.',
+    });
+    expect(await kept()).toEqual([]);
+  });
+
+  it('two phones: one proposes and signs a new asset, the other sees the same, signs and sends it', async () => {
+    chain.pay(group.script, 600n * EVR);
+    await state().open(ref);
+    const made = await state().proposeAsset(MAKE);
+    if (!made.ok) throw new Error(made.message);
+    const { review } = made.draft;
+    arm();
+    expect(await state().sign(made.draft)).toMatchObject({ ok: true, note: null });
+
+    setStorageForTests(new MemoryStorageAdapter());
+    await restart(B);
+    const id = review.record.id;
+    expect(only()).toMatchObject({ id, onPhone: false, onRelay: true, state: 'waiting', signer: B[0].hex, asset: { onChain: null, whyNot: null } });
+    expect(only().review).toMatchObject({ issue: review.issue, burn: review.burn, feeSats: review.feeSats, signers: [A[0].hex] });
+    arm();
+    expect(await state().sign(state().draft(id)!)).toMatchObject({ ok: true });
+    arm();
+    expect(await state().send(id)).toMatchObject({ ok: true, note: null });
+    chain.mine();
+    chain.assets.NEW = said({ divisions: 0 });
+    await restart(B);
+    expect(only()).toMatchObject({ state: 'sent', asset: null });
+    expect(state().holds!.assets).toEqual({ NEW: 1000n * EVR, 'NEW!': EVR });
+
+    setStorageForTests(new MemoryStorageAdapter());
+    await restart(A);
+    expect(only()).toMatchObject({ id, state: 'sent' });
+    expect(state().holds!.assets).toEqual({ NEW: 1000n * EVR, 'NEW!': EVR });
   });
 });

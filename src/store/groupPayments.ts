@@ -11,12 +11,27 @@
 // writer's alone: this phone tells the payment and what its own keys say of it, and each other member theirs. A
 // payment is never deleted here.
 //
+// A payment may instead make an asset, or change one. What the asset is today is not in its bytes: while the payment
+// waits the chain is asked, and one it would refuse can be neither signed nor sent (assetNow).
+//
 // How a payment ended is the chain's to say: sent when a transaction of its own bytes spent its coins, whoever
 // signed that one; dead when another transaction did.
 
 import { create } from 'zustand';
 import { bytesToHex } from '@noble/hashes/utils';
 import { getStorage } from '../services/storage';
+import { formatAmount } from '../services/chain/amounts';
+import { issueBurnSats, issueChainFor, issueProblem, IssueProblemError, ownerTokenSpent } from '../services/chain/assetIssue';
+import {
+  AssetLockedError,
+  assetOnChain,
+  issueOf,
+  NotInABlockError,
+  NothingToChangeError,
+  whyNotNow,
+  type AssetOnChain,
+  type IssueRequest,
+} from '../services/chain/assetIssuePlan';
 import { feePolicyFor, type ChainId } from '../services/chain/chainParams';
 import type { ElectrumClient, ElectrumHistoryItem } from '../services/chain/electrumTypes';
 import { scriptToElectrumScripthash } from '../services/chain/keys';
@@ -24,6 +39,7 @@ import {
   finalTransaction,
   joinSignatures,
   proposalIdOf,
+  proposeIssue,
   proposeSpend,
   relayChain,
   reviewFromChain,
@@ -33,7 +49,9 @@ import {
   type Group,
   type ProposalRecord,
   type Review,
+  type SpendRequest,
 } from '../services/chain/multisig';
+import type { ReadIssue } from '../services/chain/multisigIssue';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shOutputScript, readP2shCoins, readP2shUtxos, sumCoins, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
 import { serializeSignedTx } from '../services/chain/txBuilder';
@@ -59,12 +77,22 @@ export interface GroupRef {
  *  again. `dead`: another payment used its coins. */
 export type GroupPaymentState = 'waiting' | 'maybe-sent' | 'sent' | 'dead';
 
+/** The asset a payment makes or changes, as the chain stands. */
+export interface GroupAsset {
+  /** What the chain says of it; null when it said nothing. */
+  onChain: AssetOnChain | null;
+  /** Why it cannot be done now, in words for a person; null when it can. */
+  whyNot: string | null;
+}
+
 export interface GroupPayment {
   id: string;
   /** What the engine read: what it pays, its fee and who signed. Null for one it refused. */
   review: Review | null;
   /** The engine's reason for one it refused (unreadableWords). */
   unreadable: string | null;
+  /** Null for an ordinary payment, and once one no longer waits. */
+  asset: GroupAsset | null;
   onPhone: boolean;
   onRelay: boolean;
   inMagic: boolean;
@@ -76,7 +104,8 @@ export interface GroupPayment {
   description: string | null;
   createdAt: string;
   saidNo: string[];
-  /** The key of this wallet that can still sign it; null when none is left, or nothing can be signed. */
+  /** The key of this wallet that can still sign it; null when none is left, or nothing can be signed, as of one that
+   *  cannot be done now. */
   signer: string | null;
   /** It waits for this wallet's signature (waitsForKey). */
   waits: boolean;
@@ -88,6 +117,8 @@ export interface GroupPayment {
 /** What a confirm step shows and what signing holds to: the reviewed bytes, and where they were reviewed. */
 export interface GroupDraft {
   review: Review;
+  /** As a payment's. Its `whyNot` is null: of what cannot be done there is no draft. */
+  asset: GroupAsset | null;
   /** The key of this wallet that signs. */
   member: string;
   wallet: string;
@@ -139,12 +170,14 @@ interface GroupPaymentsState extends GroupPaymentsView {
   close(): void;
   /** A new payment, read by the engine, for a confirm step. Nothing is kept or told until it is signed. */
   propose(spend: GroupSpend): Promise<GroupProposed>;
+  /** The same to make an asset, or change one. */
+  proposeAsset(request: IssueRequest): Promise<GroupProposed>;
   /** What a confirm step for a waiting payment holds; null when this wallet has nothing left to sign on it. */
   draft(id: string): GroupDraft | null;
   /** Arm first (liveStore arm), as a send: it refuses otherwise, and disarms. */
   sign(draft: GroupDraft): Promise<GroupDone>;
   sayNo(id: string): Promise<GroupDone>;
-  /** Arm first, as a send. Refused for one that is maybe sent, sent or dead. */
+  /** Arm first, as a send. Refused for one that is maybe sent, sent or dead, or cannot be done now. */
   send(id: string): Promise<GroupDone>;
 }
 
@@ -199,6 +232,25 @@ const WHY_NOT_PROPOSED: Record<string, string> = {
 };
 
 const TOO_LARGE = 'This payment would gather too many small amounts to be told to the other members. Pay a smaller amount first.';
+const LARGER_FIRST = 'Send larger amounts of EVR to the shared wallet first.';
+const ASSET_TOO_LARGE = `This would gather too many small amounts of EVR to be told to the other members. ${LARGER_FIRST}`;
+/** Past what the chain allows one transaction, for a payment as for an asset. */
+const FEE_TOO_HIGH = 'This would gather so many small amounts that its network fee would be too high.';
+
+const notLookedUp = (name: string) => `${name} could not be looked up. Check your connection and try again.`;
+
+/** Why the asset `name` cannot be made or changed, for a person: UNREAD for what is not known. */
+function assetWords(err: unknown, name: string): string {
+  if (err instanceof IssueProblemError) return err.message;
+  if (err instanceof NotInABlockError) return `A change to ${name} is not in a block yet. Try again in about a minute.`;
+  if (err instanceof AssetLockedError) return `${name} is fixed for good, so it cannot be changed.`;
+  if (err instanceof NothingToChangeError) return `${name} is already like that, so there is nothing to change.`;
+  const why = messageOf(err);
+  if (why === 'name-taken') return `The name ${name} is already taken.`;
+  if (why === 'unknown-asset' || why === 'asset-lookup-failed') return notLookedUp(name);
+  if (why === 'ipfs-unreadable') return 'The IPFS text cannot be stored. Correct it or clear it.';
+  return UNREAD;
+}
 
 // ---------------------------------------------------------------------------
 // What this phone keeps
@@ -315,6 +367,18 @@ interface Now {
   chain: ElectrumClient;
 }
 
+/** What the chain says of the asset `issue` makes or changes, and why that cannot be done now. A lookup that fails,
+ *  or an answer that makes no sense, is this one's alone: it stops neither the draw nor another payment. */
+async function assetNow(now: Now, issue: ReadIssue): Promise<GroupAsset> {
+  try {
+    const onChain = await assetOnChain(now.chain, issue.name);
+    const why = whyNotNow(issueChainFor(now.access.net)!, issue, onChain);
+    return { onChain, whyNot: why && assetWords(why, issue.name) };
+  } catch {
+    return { onChain: null, whyNot: notLookedUp(issue.name) };
+  }
+}
+
 /** Bumped by open() and close(): an answer for a screen that has gone changes nothing. */
 let turn = 0;
 let asked: () => Promise<GroupAccess> = walletAccess;
@@ -382,13 +446,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
 
   /** What the engine reads of `record`, the transactions it spends read from the chain. Throws the engine's
    *  reason, or ChainUnread. */
-  const read = async (now: Now, group: Group, record: unknown) => {
-    const review = await reviewFromChain(group, record, (txid) => rawOf(now.chain, txid), now.access.net);
-    // The screens say a payment. Shown as one, an asset being made would have its burn as what is paid and the asset
-    // as what comes back: refused here while no screen says what is made.
-    if (review.issue) throw new Error('unreadable');
-    return review;
-  };
+  const read = (now: Now, group: Group, record: unknown) =>
+    reviewFromChain(group, record, (txid) => rawOf(now.chain, txid), now.access.net);
 
   /** The transaction that spent `coin`, looked for in the shared wallet's own history, and the payment it is. */
   async function spenderOf(now: Now, group: Group, coin: P2shUtxo): Promise<{ txid: string; id: string | null } | null> {
@@ -452,6 +511,10 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       }
     }
 
+    // Asked only while it waits: once it is sent, its name is taken by the very asset it made.
+    const asset = review?.issue && state === 'waiting' ? await assetNow(now, review.issue) : null;
+    const open = state === 'waiting' && !asset?.whyNot;
+
     const { proposerPubkey, description, createdAt } = copies[0];
     const proposer = typeof proposerPubkey === 'string' ? proposerPubkey.toLowerCase() : '';
     const signers = review?.signers ?? [];
@@ -459,6 +522,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       id,
       review,
       unreadable: review ? null : (unreadable ?? 'unreadable'),
+      asset,
       onPhone: !!copy.kept,
       onRelay: !!copy.relay,
       inMagic: !!copy.magic,
@@ -467,8 +531,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       description: typeof description === 'string' ? description : null,
       createdAt: typeof createdAt === 'string' ? createdAt : '',
       saidNo: group.pubkeys.filter((key) => said.includes(key)),
-      signer: review && state === 'waiting' ? (group.pubkeys.find((key) => now.myKeys.includes(key) && !signers.includes(key)) ?? null) : null,
-      waits: !!review && state === 'waiting' && waitsForKey(group, signers, said, now.myKeys) !== null,
+      signer: review && open ? (group.pubkeys.find((key) => now.myKeys.includes(key) && !signers.includes(key)) ?? null) : null,
+      waits: !!review && open && waitsForKey(group, signers, said, now.myKeys) !== null,
       state,
       txid,
     };
@@ -632,6 +696,42 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     if (turn === mine) set({ loading: false });
   }
 
+  /** A new payment, or a new asset or change of one, read by the engine, for a confirm step. `make` writes it from the
+   *  shared wallet's coin (`from`), or says in words why there is none; `words` says what else stopped it. */
+  async function proposed(
+    make: (
+      now: Now,
+      ref: GroupRef,
+      from: () => Promise<Omit<SpendRequest, 'to' | 'asset' | 'amount' | 'description'>>,
+    ) => Promise<string | { record: ProposalRecord; asset: GroupAsset | null }>,
+    words: (err: unknown) => string,
+  ): Promise<GroupProposed> {
+    const { ref } = get();
+    if (!ref) return { ok: false, message: CHANGED };
+    try {
+      const now = await nowFor(ref);
+      const { group } = ref;
+      const { net } = now.access;
+      const member = group.pubkeys.find((key) => now.myKeys.includes(key));
+      if (!member) return { ok: false, message: NOT_MEMBER };
+      const made = await make(now, ref, async () => ({
+        group,
+        coins: await readP2shUtxos(now.chain, group.script, net),
+        satPerByte: feePolicyFor(net).defaultSatPerByte,
+        proposerPubkey: member,
+        createdAt: new Date(),
+        net,
+      }));
+      if (typeof made === 'string') return { ok: false, message: made };
+      const { record, asset } = made;
+      if (!fits(record)) return { ok: false, message: asset ? ASSET_TOO_LARGE : TOO_LARGE };
+      // Its own maker's too: what the confirm step shows is what the engine reads back.
+      return { ok: true, draft: { review: await read(now, group, record), asset, member, wallet: now.wallet, chainId: now.chainId } };
+    } catch (err) {
+      return { ok: false, message: words(err) };
+    }
+  }
+
   const refused = (message: string, changed?: boolean): GroupDone => ({ ok: false, message, ...(changed ? { changed } : {}) });
   /** Why nothing was done, for a person: words of this store, never a code of the engine's or the wallet's. */
   const failed = (err: unknown): GroupDone => {
@@ -662,50 +762,67 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       set(EMPTY);
     },
 
-    async propose({ to, asset, amount, description }) {
-      const { ref } = get();
-      if (!ref) return { ok: false, message: CHANGED };
-      try {
-        const now = await nowFor(ref);
-        const { group } = ref;
-        const { net } = now.access;
-        const member = group.pubkeys.find((key) => now.myKeys.includes(key));
-        if (!member) return { ok: false, message: NOT_MEMBER };
-        const target = to.trim();
-        if (ref.neverPayInto.includes(target)) return { ok: false, message: NEVER_PAY };
-        if (asset !== undefined && amount !== 'all') {
-          // An asset moves in steps of its own, as the wallet's own send holds it to.
-          const meta = await now.chain.request<{ divisions?: unknown }>(ELECTRUM_METHODS.assetGetMeta, [asset]);
-          const divisions = meta?.divisions;
-          if (typeof divisions !== 'number' || !Number.isInteger(divisions) || divisions < 0 || divisions > 8) return { ok: false, message: UNREAD };
-          if (amount % 10n ** BigInt(8 - divisions) !== 0n) {
-            return { ok: false, message: divisions ? `${asset} has ${divisions} decimal places at most.` : `${asset} moves in whole numbers only.` };
+    propose({ to, asset, amount, description }) {
+      return proposed(
+        async (now, ref, from) => {
+          const target = to.trim();
+          if (ref.neverPayInto.includes(target)) return NEVER_PAY;
+          if (asset !== undefined && amount !== 'all') {
+            // An asset moves in steps of its own, as the wallet's own send holds it to.
+            const meta = await now.chain.request<{ divisions?: unknown }>(ELECTRUM_METHODS.assetGetMeta, [asset]);
+            const divisions = meta?.divisions;
+            if (typeof divisions !== 'number' || !Number.isInteger(divisions) || divisions < 0 || divisions > 8) return UNREAD;
+            if (amount % 10n ** BigInt(8 - divisions) !== 0n) {
+              return divisions ? `${asset} has ${divisions} decimal places at most.` : `${asset} moves in whole numbers only.`;
+            }
           }
-        }
-        const record = proposeSpend({
-          group,
-          coins: await readP2shUtxos(now.chain, group.script, net),
-          to: target,
-          asset,
-          amount,
-          satPerByte: feePolicyFor(net).defaultSatPerByte,
-          proposerPubkey: member,
-          description: description?.trim() || undefined,
-          createdAt: new Date(),
-          net,
-        });
-        if (!fits(record)) return { ok: false, message: TOO_LARGE };
-        // Its own maker's too: what the confirm step shows is what the engine reads back.
-        return { ok: true, draft: { review: await read(now, group, record), member, wallet: now.wallet, chainId: now.chainId } };
-      } catch (err) {
-        return { ok: false, message: WHY_NOT_PROPOSED[messageOf(err)] ?? UNREAD };
-      }
+          const spend = { ...(await from()), to: target, asset, amount, description: description?.trim() || undefined };
+          return { record: proposeSpend(spend), asset: null };
+        },
+        (err) => {
+          const why = messageOf(err);
+          return why.startsWith('fee-too-high') ? `${FEE_TOO_HIGH} Pay a smaller amount first.` : (WHY_NOT_PROPOSED[why] ?? UNREAD);
+        },
+      );
+    },
+
+    proposeAsset(request) {
+      const { name } = request;
+      return proposed(
+        async (now, _ref, from) => {
+          const chain = issueChainFor(now.access.net)!;
+          const issue = await issueOf(now.chain, chain, request);
+          // Said before the chain is asked for a new name: of one it does not take, the answer means nothing.
+          const problem = issueProblem(chain, issue);
+          if (problem) return problem;
+          // And a name that is taken, before the owner token and the coin are looked for.
+          const asset = await assetNow(now, issue);
+          if (asset.whyNot) return asset.whyNot;
+          const base = await from();
+          try {
+            return { record: proposeIssue({ ...base, issue }), asset };
+          } catch (err) {
+            const why = messageOf(err);
+            if (why === 'no-owner-token') {
+              const token = ownerTokenSpent(issue)!;
+              return `${token.slice(0, -1)} is not this shared wallet's to change: it does not hold ${token}, the token for that.`;
+            }
+            if (why === 'insufficient-evr-for-burn') {
+              const burn = formatAmount(issueBurnSats(chain, issue), 8, { grouping: true });
+              return `The shared wallet does not hold enough EVR. This destroys ${burn} EVR for good and pays a network fee on top.`;
+            }
+            if (why.startsWith('fee-too-high')) return `${FEE_TOO_HIGH} ${LARGER_FIRST}`;
+            throw err;
+          }
+        },
+        (err) => assetWords(err, name),
+      );
     },
 
     draft(id) {
       const row = get().payments.find((p) => p.id === id);
       if (!row?.review || !row.signer || !drawnFor) return null;
-      return { review: row.review, member: row.signer, ...drawnFor };
+      return { review: row.review, asset: row.asset, member: row.signer, ...drawnFor };
     },
 
     async sign(draft) {
@@ -724,6 +841,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         }
         const row = payments.find((p) => p.id === record.id);
         if (row && row.state !== 'waiting') return refused(CHANGED, true);
+        if (row?.asset?.whyNot) return refused(row.asset.whyNot, true);
         // The record as it stands now: one that is no longer the reviewed bytes signs nothing. A new one is its own.
         const fresh = row ? (row.review?.record ?? null) : record;
         const signed = signProposal(draft.review, fresh, key.privateKey);
@@ -769,6 +887,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         const row = payments.find((p) => p.id === id);
         if (!ref || !row?.review) return refused(CHANGED, true);
         if (row.state !== 'waiting') return refused(NOT_WAITING[row.state]);
+        if (row.asset?.whyNot) return refused(row.asset.whyNot);
         const now = await nowFor(ref);
         if (!sameWallet(now)) return refused(CHANGED, true);
         const { review } = row;
@@ -795,10 +914,13 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
           }
           // It left and nothing came back: kept as maybe sent and looked for, not offered again meanwhile.
           sent = { txid, unsure: true, at: Date.now() };
+        } finally {
+          // Whatever came of it, what the wallet had read of the asset may no longer be true (mintAsset.ts).
+          if (review.issue) svc.forgetAssetMeta(review.issue.name);
         }
         // It has left. Nothing from here on may turn that into a failure.
         const state = sent.unsure ? 'maybe-sent' : 'sent';
-        if (turn === mine) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? { ...p, state, txid, signer: null, waits: false } : p)) }));
+        if (turn === mine) set((s) => ({ payments: s.payments.map((p) => (p.id === id ? { ...p, state, txid, asset: null, signer: null, waits: false } : p)) }));
         await changeKept(now.key, (rows) => keep(rows, review.record, { sent })).catch(() => undefined);
         if (turn === mine && sent.unsure) follow(mine, now, ref, id, sent);
         // Read again now, not waited for, and later.
