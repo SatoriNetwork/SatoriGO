@@ -501,12 +501,24 @@ describe('the list', () => {
     magic.unreadable = ['multisigs:evrmore_mainnet'];
     await show();
     expect(t('live-groups-magic-unread').textContent).toContain('the phone could not open that copy');
-    expect(t('live-groups-magic-unread').textContent).toContain('They are not shown here');
     cleanup();
     magic.unreadable = [];
     magic.fail = true;
     await show();
     expect(t('live-groups-magic-failed').textContent).toContain('may be missing here');
+  });
+
+  it("the old version's whole list, locked or unreadable, says how to have a shared wallet back", async () => {
+    const rest =
+      "What a shared wallet holds is untouched by this. To have one here again, make it new with the same members' keys and the same number who must sign: it gets the same address.";
+    magic.unreadable = ['multisigs:evrmore_mainnet'];
+    await show();
+    expect(t('live-groups-magic-unread').textContent).toBe(`The old version kept shared wallets on this phone, and the phone could not open that copy. ${rest}`);
+    cleanup();
+    magic.unreadable = [];
+    magic.values = { 'multisigs:evrmore_mainnet': 'not JSON' };
+    await show();
+    expect(t('live-groups-magic-unread').textContent).toBe(`The old version kept shared wallets on this phone, and that list could not be read. ${rest}`);
   });
 
   it('no words of it name the version before by a name nobody saw', async () => {

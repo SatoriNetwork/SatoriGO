@@ -20,6 +20,9 @@ import { LiveNewGroup } from './LiveNewGroup';
 type View = { name: 'list' } | { name: 'new' } | { name: 'one'; address: string };
 
 const UNTOUCHED = 'What a shared wallet holds is untouched by this.';
+/** For when none of the old version's can be read: the keys and the number are all an address is made of. */
+const WAY_BACK =
+  "To have one here again, make it new with the same members' keys and the same number who must sign: it gets the same address.";
 
 /** One thing of Magic's that is not on the list, said. It is named by the ends of its address, enough to know it
  *  by and not enough to pay into: no address is shown whole but the one to receive at. */
@@ -27,8 +30,8 @@ function magicWords(u: MagicGroupUnread): string {
   const name = u.name && addressEnds(u.name);
   if (name === null) {
     return u.why === 'locked'
-      ? `The old version kept shared wallets on this phone, and the phone could not open that copy. They are not shown here. ${UNTOUCHED}`
-      : `The old version kept shared wallets on this phone, and that list could not be read. They are not shown here. ${UNTOUCHED}`;
+      ? `The old version kept shared wallets on this phone, and the phone could not open that copy. ${UNTOUCHED} ${WAY_BACK}`
+      : `The old version kept shared wallets on this phone, and that list could not be read. ${UNTOUCHED} ${WAY_BACK}`;
   }
   if (u.why === 'wrong') {
     return `The old version kept a shared wallet whose keys do not give its address (${name}). It is not shown here, and it is not safe to pay into.`;

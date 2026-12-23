@@ -79,6 +79,21 @@ describe('a group (rule 1)', () => {
     }
   });
 
+  it("made again from the keys and number of the old version's own record, has its address", () => {
+    // Magic's createMultisig and toJson, run for keys made for this test, given to it as pub(0), pub(1), pub(2). A
+    // phone that lost its copy has a shared wallet back by making it new: this is what makes that true.
+    const old = JSON.parse(
+      '{"e79bX6Z1LUntiDjq5UfvFacatkaUdsei5L":{"blockchain":"evrmore_mainnet","participantPubkeys":["02cbd37cf131c8299b97fd319fc5d5ac768d21b3f5efae1679d795b69b40eef39b","0310517d6319227c86743a4695240a5f90a1ad9bf62a5ad8bd47c0c80d84981024","035f26ba2320239b9113aeaf492744e053c1559c25f39af4e2f27014ca3d392cf0"],"threshold":2,"label":"Flat rent","utxos":[],"createdAt":"2026-12-23T09:29:01.873583","hidden":false}}',
+    ) as Record<string, { participantPubkeys: string[]; threshold: number }>;
+    const [[address, record]] = Object.entries(old);
+    const group = makeGroup(2, [pub(1), pub(2), pub(0)], EVRMORE_MAINNET);
+    expect(group.address).toBe(address);
+    expect(group.pubkeys).toEqual(record.participantPubkeys);
+    expect(record.threshold).toBe(2);
+    // The old version put them in an order of its own, or no order is tested.
+    expect(record.participantPubkeys).not.toEqual([pub(0), pub(1), pub(2)]);
+  });
+
   it('has 2 to 15 members, 1 to all of them signing, no key twice, Evrmore only', () => {
     const bad: [number, string[]][] = [
       [1, pubs(1)],
