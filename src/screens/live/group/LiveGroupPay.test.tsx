@@ -13,10 +13,19 @@ const wallet = vi.hoisted(() => ({
   client: null as null | { request(method: string, params: unknown[]): Promise<unknown> },
   held: null as string | null,
 }));
+const camera = vi.hoisted(() => ({ read: vi.fn<() => Promise<string | null>>() }));
 
+// The camera button is in the phone apps only, which a test build is not: the field as a phone draws it, over a
+// stand-in for the camera.
+vi.mock('../ScanQrField', async (original) => {
+  const actual = await original<typeof import('../ScanQrField')>();
+  return { ...actual, ScanQrField: actual.FieldWithScan };
+});
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   nativeMagicRecords: { read: async () => ({ values: {}, unreadable: [] }) },
+  nativeScanQr: camera.read,
+  nativeHaptic: () => undefined,
 }));
 vi.mock('../../../services/chain/liveWallet', async () => (await import('../../../test/fakeGroupPayments')).fakeLiveWallet(wallet));
 vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
@@ -24,7 +33,7 @@ vi.mock('../../../services/nostr/relays', async () => await import('../../../tes
 import { LiveGroupPayments } from './LiveGroupPayments';
 import { NavProvider } from '../LiveNav';
 import { formatAmount } from '../../../services/chain/amounts';
-import { EVRMORE_MAINNET, feePolicyFor, type ChainNetwork } from '../../../services/chain/chainParams';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, feePolicyFor, type ChainNetwork } from '../../../services/chain/chainParams';
 import { pubkeyToP2pkhAddress } from '../../../services/chain/keys';
 import { makeGroup, proposeSpend, reviewProposal, signProposal, type Group } from '../../../services/chain/multisig';
 import { readP2shUtxos } from '../../../services/chain/p2sh';
@@ -139,6 +148,7 @@ beforeEach(() => {
   chain.pay(assetsOnly.script, 0n, { GOLD: 7n * EVR });
   chain.divisions.GOLD = 0;
   useGroupPayments.setState(real);
+  camera.read.mockReset();
   useLiveStore.setState({
     activeWalletId: 'w1',
     address: 'mine',
@@ -255,6 +265,70 @@ describe('the form', () => {
     expect(t('live-grouppay-form-error').textContent).toBe('This is not an address on this network.');
     expect(q('live-channel-review')).toBeNull();
     type('live-grouppay-to', payee);
+    expect(q('live-grouppay-form-error')).toBeNull();
+  });
+});
+
+describe('the camera on "To"', () => {
+  const field = (id: string) => (t(id) as HTMLInputElement).value;
+  const press = () =>
+    act(async () => {
+      fireEvent.click(t('live-grouppay-scan'));
+    });
+  /** The camera button, and the code it is pointed at. */
+  const scan = async (code: string) => {
+    camera.read.mockResolvedValueOnce(code);
+    await press();
+  };
+
+  it('fills "To" with the address it reads, and the review pays that very address', async () => {
+    await openForm();
+    type('live-channel-amount', '1');
+    await scan(payee);
+    expect(field('live-grouppay-to')).toBe(payee);
+    await review();
+    expect(row('to-0')).toBe(`To${payee}`);
+  });
+
+  it('takes the address of a payment link and nothing else: the amount and "All of it" stay as they were', async () => {
+    await openForm();
+    type('live-channel-amount', '1.5');
+    await scan(`evrmore:${payee}?amount=3`);
+    expect(field('live-grouppay-to')).toBe(payee);
+    expect(field('live-channel-amount')).toBe('1.5');
+    fireEvent.click(t('live-grouppay-all'));
+    await scan(`evrmore:${another}?amount=3`);
+    expect(field('live-grouppay-to')).toBe(another);
+    expect(t('live-grouppay-all').getAttribute('aria-pressed')).toBe('true');
+    expect(field('live-channel-amount')).toBe('5');
+  });
+
+  it('an address of another chain is refused in the words a typed one gets, and the next scan takes them away', async () => {
+    const raven = pubkeyToP2pkhAddress(X[1].publicKey, RAVENCOIN_MAINNET);
+    await openForm();
+    type('live-channel-amount', '1');
+    await scan(`raven:${raven}`);
+    expect(field('live-grouppay-to')).toBe(raven);
+    fireEvent.click(t('live-grouppay-review-open'));
+    await waitFor(() => expect(q('live-grouppay-form-error')).not.toBeNull());
+    expect(t('live-grouppay-form-error').textContent).toBe('This is not an address on this network.');
+    expect(q('live-channel-review')).toBeNull();
+    await scan(payee);
+    expect(q('live-grouppay-form-error')).toBeNull();
+  });
+
+  it('a refused camera is told under the field, and a scanner that could not start on the form', async () => {
+    const failed = 'The scanner could not read a code. Try again, or paste the address.';
+    await openForm();
+    camera.read.mockRejectedValueOnce(Object.assign(new Error('Camera access is off.'), { camera: 'ask' }));
+    await press();
+    expect(t('live-camera-refused').previousElementSibling!.contains(t('live-grouppay-to'))).toBe(true);
+    expect(q('live-grouppay-form-error')).toBeNull();
+    camera.read.mockRejectedValueOnce(new Error(failed));
+    await press();
+    expect(t('live-grouppay-form-error').textContent).toBe(failed);
+    expect(q('live-camera-refused')).toBeNull();
+    await scan(payee);
     expect(q('live-grouppay-form-error')).toBeNull();
   });
 });

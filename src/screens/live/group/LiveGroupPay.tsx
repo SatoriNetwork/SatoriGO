@@ -10,6 +10,7 @@ import { useGroupPayments, type GroupDraft } from '../../../store/groupPayments'
 import { AmountFields, Header, Review, Warning, type ReviewRow } from '../channelParts';
 import { payAmount } from '../channelWords';
 import { LiveNav } from '../LiveNav';
+import { ScanQrField } from '../ScanQrField';
 import { LiveGroupSigned } from './LiveGroupSigned';
 import { amountWords, reviewRows, SIGN_FINAL, SIGNING, tickWords } from './paymentWords';
 
@@ -98,7 +99,7 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
         <form onSubmit={handleReview}>
           <div className="send-scroll">
             {noFee && <Warning testId="live-grouppay-no-fee">{NO_FEE}</Warning>}
-            <TextField
+            <ScanQrField
               label="To"
               placeholder="Evrmore address"
               value={to}
@@ -108,6 +109,9 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
               autoComplete="off"
               spellCheck={false}
               testId="live-grouppay-to"
+              onScan={edit(setTo)}
+              onError={setFormError}
+              scanTestId="live-grouppay-scan"
             />
             <AmountFields
               ticker="EVR"
