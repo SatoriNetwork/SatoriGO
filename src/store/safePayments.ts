@@ -526,10 +526,14 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     return { safe };
   }
 
-  const failed = (err: unknown): { ok: false; message: string } => ({
-    ok: false,
-    message: err instanceof Error && err.message ? err.message : String(err),
-  });
+  const failed = (err: unknown): { ok: false; message: string } => {
+    // A node that did not answer: the node client's own words for it carry its servers' addresses.
+    if (loaded && err instanceof loaded.EvmRpcUnavailableError) {
+      const network = get().chain?.displayName ?? 'The network';
+      return { ok: false, message: `${network} could not be reached. Check your connection and try again.` };
+    }
+    return { ok: false, message: err instanceof Error && err.message ? err.message : String(err) };
+  };
 
   /** Put a signed payment on Safe's list. Null when it is there, or why not. */
   async function post(evm: Evm, ref: SafeRef, tx: SafeTx, signatures: readonly string[], onService: boolean): Promise<string | null> {

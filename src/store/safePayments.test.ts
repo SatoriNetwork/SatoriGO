@@ -406,6 +406,31 @@ describe('signing', () => {
   });
 });
 
+describe('a node that does not answer', () => {
+  const UNREACHED = 'Base could not be reached. Check your connection and try again.';
+
+  it('is said in plain words when signing, with no server\'s address', async () => {
+    await state().open(ref);
+    const drawn = draft(pay());
+    fake.nodeDown = true;
+    expect(await state().sign(drawn)).toEqual({ ok: false, message: UNREACHED });
+  });
+
+  it('is said in plain words when pricing a sending', async () => {
+    fake.wait(pay(), [K2]);
+    await state().open(ref);
+    fake.nodeDown = true;
+    expect(await state().quoteSend(state().payments[0].hash)).toEqual({ ok: false, message: UNREACHED });
+  });
+
+  it('is not said of a node that answers, with an error: that reads in its own words', async () => {
+    fake.wait(pay(), [K2]);
+    await state().open(ref);
+    nodeSays((method, params) => (method === 'eth_getBalance' && params[0] === O1 ? { error: 'the node is busy' } : undefined));
+    expect(await state().quoteSend(state().payments[0].hash)).toMatchObject({ ok: false, message: expect.stringContaining('the node is busy') });
+  });
+});
+
 describe('leaving for another shared wallet while one is at work', () => {
   it('puts nothing of the first on the second one\'s screen when Safe\'s service answers late', async () => {
     fake.down = 500;
