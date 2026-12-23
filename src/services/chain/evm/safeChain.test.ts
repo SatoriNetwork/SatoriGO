@@ -218,6 +218,13 @@ describe('reading a Safe', () => {
     await expect(read({ refuses: ['getModulesPaginated(address,uint256)'] })).rejects.toThrow();
   });
 
+  it.each(['getOwners()', 'getThreshold()', 'nonce()'])(
+    'takes a refusal of %s by a Safe it signs for as the node\'s, not as no Safe',
+    async (question) => {
+      await expect(readSafe(node({ refuses: [question] }).rpc, SAFE)).rejects.toBeInstanceOf(EvmRpcError);
+    },
+  );
+
   it('names a module, a guard and a handler that is not one of Safe\'s', async () => {
     expect(await read({ modules: [O3], guard: USDC, handler: O2 })).toMatchObject({
       modules: [O3],

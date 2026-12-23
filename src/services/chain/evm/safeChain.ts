@@ -146,13 +146,16 @@ export async function readSafe(rpc: EvmRpcClient, address: string): Promise<Safe
   if (!SAFE_PROXY_CODE_HASHES.has(`0x${bytesToHex(keccak_256(hexToBytes(code.slice(2))))}`)) return 'not-a-safe';
 
   const [singleton, guard, handler] = [got[1], got[2], got[3]].map((a) => addressOfWord(words(a)?.[0] ?? ''));
+  const version = singleton ? safeVersionOfSingleton(singleton) : null;
+  // One of Safe's own versions always says who its owners are, how many sign and its number: a refusal of one is the
+  // node's too.
+  if (version) for (const a of answers.slice(5, 8)) if (!a.ok) throw a.error;
   const owners = addressesOf(got[5], 1);
   const threshold = uintOf(got[6]);
   const nonce = uintOf(got[7]);
   if (!singleton || !guard || !handler || !owners || threshold === null || nonce === null) return 'not-a-safe';
   if (threshold < 1n || threshold > BigInt(owners.length)) return 'not-a-safe';
 
-  const version = safeVersionOfSingleton(singleton);
   // Two words before the list: where it starts, and where the next page would.
   const modules = addressesOf(got[8], 2);
   if (!modules && version) throw new Error('safe: its modules could not be read');

@@ -17,8 +17,9 @@ import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { resetSafeFloorsForTests, useSafePayments } from './safePayments';
+import { useSafeList } from './safeList';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
-import { fakeSafe, K1, K2, K3, O1, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
+import { fakeSafe, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
 import { safePayment, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
 import { writeSafeShare } from '../services/chain/evm/safeShare';
 import { decodeSignedTx, recoverTxPublicKey } from '../services/chain/evm/tx';
@@ -980,5 +981,39 @@ describe('when more signatures are needed than the page shows', () => {
     await safe().refresh();
     expect(await safe().send(quote)).toEqual(CHANGED);
     expect(fake.broadcast).toEqual([]);
+  });
+});
+
+/** This phone's account and one other make a shared wallet, 2 of 2, priced and ready to be made. */
+async function quotedNewOne() {
+  onTestFinished(() => useSafeList.getState().close());
+  await useSafeList.getState().open('base');
+  const got = await useSafeList.getState().quote([O1, O2], 2);
+  if (!got.ok) throw new Error(got.message);
+  return got.quote;
+}
+
+describe('a node that refuses one of the questions a new shared wallet is read back with', () => {
+  it('does not make it a different one for good: it is made once the node answers', async () => {
+    const quote = await quotedNewOne();
+    let refusing = true;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const answer = await fake.fetch(input, init);
+      const asked = JSON.parse(String(init?.body ?? 'null')) as Array<{ method: string; params: Array<{ data?: string }> }> | null;
+      const at = Array.isArray(asked) ? asked.findIndex((r) => r.params[0]?.data?.startsWith(selector('getOwners()'))) : -1;
+      if (!refusing || at < 0) return answer;
+      const answers = (await answer.json()) as Array<{ id: number }>;
+      answers[at] = { id: answers[at].id, error: { code: -32000, message: 'header not found' } } as { id: number };
+      return new Response(JSON.stringify(answers), { status: 200 });
+    });
+    resetEvmProvidersForTests();
+    vi.useFakeTimers();
+    fake.receipt = 'success';
+    expect(await useSafeList.getState().make(quote, 'Family')).toEqual({ ok: true, note: null });
+    await vi.advanceTimersByTimeAsync(1_000);
+    refusing = false;
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(useSafeList.getState().making).toMatchObject([{ kind: 'made', address: quote.address }]);
+    expect(useSafeList.getState().rows).toMatchObject([{ address: quote.address, name: 'Family' }]);
   });
 });
