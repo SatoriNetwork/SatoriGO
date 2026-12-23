@@ -236,7 +236,14 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 21. **The Satori Network tab reports, it does not verify.** Its figures come from
     satorinet.io, are cached briefly, and a failing endpoint leaves its own tile
     showing "n/a" rather than blanking the screen. Nothing there is cross-checked
-    against the chain.
+    against the chain. That is the extension's tab. **In the Android app the tab
+    is the website app.satorinet.io itself** (see PRIVACY.md), with two limits:
+    - A load of it downloads about 23 MB today (measured 2026-12-23), mostly the
+      relays' list of streams. It loads the first time the tab is opened after the
+      app starts, so on mobile data that is paid after every start.
+    - Android never grants the site persisted storage, so it may clear what the
+      site keeps when the phone runs short of space. Connecting again brings back
+      the same alias and Nostr key, not the history and models it had.
 22. **Assets are Evrmore-only, and there are two unrelated kinds of staking.**
     Five of the eight UTXO chains have no asset layer at all, and the wallet says
     so rather than showing an empty asset list. (Neoxa has one, but the wallet

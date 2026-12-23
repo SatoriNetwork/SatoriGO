@@ -6,6 +6,7 @@ Satori GO is a non-custodial multi-chain wallet distributed as a browser extensi
 This policy describes exactly what data the extension handles, what leaves your
 device, and who can see it. It also covers what only the Satori app for Android
 does, which holds the same wallet: [shared wallets on Evrmore](#5-message-relays-only-for-shared-wallets-on-evrmore-in-the-android-app),
+[the Satori tab](#the-satori-tab-the-satori-app-for-android-only),
 [Notifications](#notifications-the-satori-app-for-android-only) and
 [Phone data](#phone-data-the-satori-app-for-android-only).
 
@@ -21,11 +22,14 @@ Every statement below was checked against the source code, which is public at
   phone's location to your own neuron. It is off until you turn it on, and what our
   servers keep for it is listed in its section. Shared wallets on Evrmore, in the
   Android app, leave sealed notes on [message relays](#5-message-relays-only-for-shared-wallets-on-evrmore-in-the-android-app),
-  two of them ours.
+  two of them ours. The Satori tab, in the Android app, is the Satori website:
+  connected to your wallet it registers with our Satori Service and publishes
+  what it predicts, as [its section](#the-satori-tab-the-satori-app-for-android-only) says.
 - **Your keys never leave your device.** Your recovery phrase and private keys are
   stored only on your own computer, only as AES-256-GCM ciphertext, and are never
   transmitted anywhere: not to us, not to a website, not even to the extension's
-  own background process.
+  own background process. In the Android app, the [Satori tab](#the-satori-tab-the-satori-app-for-android-only)'s
+  site is handed two other keys, made from an account's key, once you connect it.
 - **For the wallet we run a relay**, described in full below. It never sees
   your keys or your password, but it does see which addresses the wallet is asking
   about, because that is what a relay does.
@@ -170,7 +174,8 @@ used the same way.
   The request says nothing about you.
 - **The Network tab.** Opening it fetches the public Satori network statistics
   (predictions, holders, distribution). Nothing about you is sent, and nothing is
-  fetched unless you open that tab.
+  fetched unless you open that tab. In the Android app the tab is the Satori
+  site instead: see [The Satori tab](#the-satori-tab-the-satori-app-for-android-only).
 - **Your Satori rewards (`network.satorinet.io`), whenever you open Base.** To show
   whether you have rewards to claim, the wallet asks this server for your reward
   proof each time you open an account on Base, whether or not you hold SATORI, and
@@ -261,13 +266,68 @@ as your own balance is.
 ### That is the whole list
 
 There are no other outbound requests, apart from
-[Phone data](#phone-data-the-satori-app-for-android-only) in the Android app. In
+[Phone data](#phone-data-the-satori-app-for-android-only) and
+[what the Satori tab's site does](#the-satori-tab-the-satori-app-for-android-only) in the Android app. In
 particular Satori GO has **no analytics,
 no telemetry, no crash or error reporting, no advertising, and no update or
 licence check**. Fonts and images are inside the package, so nothing is loaded from
 a content delivery network. Links to block explorers and project websites are
 ordinary links: nothing is fetched unless you click one, and clicking one opens your
 normal browser tab, where that site sees you as any visitor.
+
+## The Satori tab (the Satori app for Android only)
+
+The Satori tab shows the Satori website, `https://app.satorinet.io`, itself, in a
+web view of its own inside the app. It is a website we run, apart from the
+wallet's code, so what it does can change when we update the site. Nothing of it
+is loaded until you open the tab. Once loaded it stays while the app runs, and may
+go on working while you are on another tab. A link to anywhere else opens in your
+browser.
+
+**What the site connects to.** It is loaded from `app.satorinet.io`. Until you
+connect it to your wallet, or set up a wallet inside the site, it registers
+nothing and opens no relay. From then on it is your Satori neuron, and talks to:
+
+- **The Satori Service** (`network.satorinet.io`, ours). It registers the public
+  halves of the alias and the Nostr key below, your Base address and the message
+  you signed to link them, gets the data to predict and sends its predictions.
+- **Message relays**, listed by the Satori Service, today `relay.satorinet.io` and
+  `nostr.satorinet.io` (ours). It publishes its predictions there under its Nostr
+  key, with the alias's public key. **What it publishes there is public**: anyone
+  can read and copy it.
+- **Other neurons**, over direct links (WebRTC) that pass streams along. The other
+  end of such a link sees your IP address.
+- **Base**, through a public server (`mainnet.base.org` or
+  `base-rpc.publicnode.com`), to read balances and the Satori contract, and once
+  you stake, to send the alias's daily calls, which are public like any
+  transaction.
+
+Each server it reaches sees your IP address, as any website's does.
+
+**What the wallet hands it, and when.**
+
+- **Your Base address**, when you press Connect and approve it on the wallet's own
+  screen. Like any connected site it can then ask for that account's balances.
+- **Two private keys made from that account's private key**, the alias and the
+  Nostr key. They are given without a further question, to `app.satorinet.io`
+  alone, for the account you connected, while it is the open account of an
+  unlocked wallet. Your recovery phrase and the account's own key are never given.
+  The same account always makes the same two, so they come back with your wallet.
+- **A signature or a transaction** only when you approve it on the wallet's own
+  screen, which the app draws over the site. While the wallet is locked the
+  request waits.
+- The camera, if the site asks for it and you allow it in Android, to scan a code,
+  and a file only when you pick one.
+
+**What stays on the phone.** The site has its own storage in the app's web view,
+apart from the wallet's: the alias and the Nostr key (sealed with a key the web
+view keeps, where it can; your password does not protect them), your Base address,
+and its database of streams, their history, its predictions and what it has
+learned. If you set up a wallet inside the site instead of connecting yours, that
+wallet too, sealed with the passphrase you give the site. The site goes on working
+with its two keys while your wallet is locked. Locking the wallet, or removing it
+from the app, leaves all this in place. Clearing the app's data in Android's
+settings, or uninstalling the app, deletes it. Cloud backup of the app is off.
 
 ## Notifications (the Satori app for Android only)
 
