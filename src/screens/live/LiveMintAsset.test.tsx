@@ -274,6 +274,24 @@ describe('the review', () => {
     expect(screen.getByTestId('live-mint-review').textContent).toContain('destroys 500 EVR for good');
   });
 
+  it('with "Require password to send" off, names what is destroyed in the banner and its row alone, and sends at one tap', async () => {
+    state().setRequirePasswordToSend(false);
+    await openReview();
+    const review = screen.getByTestId('live-mint-review');
+    expect(review.textContent?.match(/500 EVR/g)).toHaveLength(2);
+    expect(screen.getByTestId('live-mint-review-burn').textContent).toContain('500 EVR');
+    expect(review.querySelector('.banner.warning')?.textContent).toContain('500 EVR');
+    expect(screen.queryByTestId('live-send-notice')).toBeNull();
+    expect(screen.queryByTestId('live-mint-tick')).toBeNull();
+    expect(screen.queryByTestId('live-mint-password')).toBeNull();
+    // Nothing at all, an empty card included, stands between the table and the buttons.
+    expect(sendButton().closest('.send-cta')?.children).toHaveLength(1);
+
+    fireEvent.click(sendButton());
+    await screen.findByTestId('live-mint-result-made');
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
   it('says an asset that cannot be changed is fixed for good', async () => {
     openForm();
     type('live-mint-name', 'NEWTHING');

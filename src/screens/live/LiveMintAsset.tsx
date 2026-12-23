@@ -4,7 +4,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle, ChevronLeft, ChevronRight, Clock, Minus, Plus, XCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { PasswordField, TextField } from '../../components/TextField';
 import { Toggle } from '../../components/Toggle';
@@ -346,8 +345,8 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
             </div>
           </div>
           <div className="send-cta">
-            <div className="card" style={{ marginBottom: 14 }}>
-              {askConfirmTick ? (
+            {askConfirmTick && (
+              <div className="card" style={{ marginBottom: 14 }}>
                 <div
                   role="checkbox"
                   aria-checked={ticked}
@@ -383,10 +382,8 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
                     I understand that {burn} is destroyed for good and cannot be returned.
                   </span>
                 </div>
-              ) : (
-                <SendFinalNotice>{burn} is destroyed for good and cannot be returned.</SendFinalNotice>
-              )}
-            </div>
+              </div>
+            )}
             {requirePassword && (
               <div style={{ marginBottom: 14 }}>
                 <PasswordField
