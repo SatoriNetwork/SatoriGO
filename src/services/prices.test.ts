@@ -114,6 +114,51 @@ describe('gateway prices (the release shape: one host, every build)', () => {
     for (const t of PRICED_TICKERS) expect(p.quotes[t], t).toBeDefined();
   });
 
+  it("dates each price by its source's last answer, not by when the document was put together", () => {
+    // The document is put together at the moment it is asked for; a source that
+    // has been refusing the gateway for days leaves its prices inside it. The
+    // two clocks differ: the age is measured on the gateway's and placed on
+    // the phone's.
+    const DOC = 1_755_000_000_000;
+    const READ = DOC + 3_600_000; // the phone's clock runs an hour ahead
+    const DAY = 86_400_000;
+    const p = parseGatewayPrices(
+      {
+        fetchedAt: DOC,
+        prices: {
+          ETH: { usd: 1449.34, source: 'coingecko' },
+          WJK: { usd: 0.0003, source: 'custom' },
+          BTCB2: { usd: 185.42, source: 'custom' },
+          SATORIEVR: { usd: 0.19, source: 'safetrade' },
+        },
+        sources: {
+          coingecko: { ok: false, at: DOC - 8 * DAY, error: 'HTTP 429' },
+          satori: { ok: true, at: DOC - 2000 },
+          custom: {
+            WJK: { ok: true, at: DOC - 1000 },
+            BTCB2: { ok: false, at: DOC - 20 * DAY },
+          },
+        },
+      },
+      READ,
+    );
+    expect(p.quotes.ETH.asOf).toBe(READ - 8 * DAY);
+    expect(p.quotes.WJK.asOf).toBe(READ - 1000);
+    expect(p.quotes.BTCB2.asOf).toBe(READ - 20 * DAY);
+    expect(p.quotes.SATORIEVR.asOf).toBe(READ - 2000);
+    // The renamed coin reads the old key's price, and its age with it.
+    expect(p.quotes.XBT.asOf).toBe(READ - 20 * DAY);
+  });
+
+  it('gives no date to a price the document does not date', () => {
+    const p = parseGatewayPrices(
+      { fetchedAt: 1_755_000_000_000, prices: { ETH: { usd: 1, source: 'coingecko' }, WJK: { usd: 1 } }, sources: {} },
+      1_755_000_000_000,
+    );
+    expect(p.quotes.ETH.asOf).toBeUndefined();
+    expect(p.quotes.WJK.asOf).toBeUndefined();
+  });
+
   it('keeps the WHOLE quote table, including tickers this build has no field for', () => {
     // The owner configures per-ticker sources in the panel, so the response can
     // carry tickers a shipped wallet has never heard of. They must survive into

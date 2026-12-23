@@ -782,6 +782,8 @@ body {
 .tnum { font-variant-numeric: tabular-nums; }
 .text-dim { color: var(--text-dim); }
 .text-faint { color: var(--text-faint); }
+/* The one line under money figures that rest on an old price (OldPriceNote). */
+.old-price-note { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 2px 0 6px; font-size: 11.5px; line-height: 14px; color: var(--warning); }
 .text-danger { color: var(--danger); }
 .text-success { color: var(--success); }
 

@@ -67,6 +67,8 @@ import { selectNotifications } from '../../services/notifications';
 import type { PriceMap, PriceQuote } from '../../services/prices';
 import { formatFiatValue, quoteInCurrency, sumFiat, type FiatValue } from '../../services/fiat';
 import { useFiat } from './useFiat';
+import { OldPriceNote } from './OldPriceNote';
+import { isOldPrice } from '../../services/priceAge';
 import { networkFor, isYoungChain } from '../../services/chain/chainParams';
 import { copyText } from '../../services/clipboard';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -1858,6 +1860,12 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     fiatCtx.fx,
   );
   const hasPrice = totalFiat !== null;
+  // The times of the prices the figures rest on: none of a coin, no part of its
+  // price in any figure.
+  const shownPriceTimes = displayAssets
+    .filter((a) => a.amountBase > 0n)
+    .map((a) => quoteForAsset(a, fiatCtx.quoteFor, officialSatori))
+    .flatMap((q) => (q?.usd === undefined ? [] : [q.asOf]));
 
   // ONE status surface: the block pill's dot + the sync-status text beside it,
   // both driven by deriveSyncStatus. The separate brand-row LED was removed
@@ -2542,6 +2550,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                     {heroNativeText}
                     <span className="hero-native-ticker">{nativeTicker}</span>
                   </div>
+                  {!hideBalances && <OldPriceNote asOfs={shownPriceTimes} />}
                 </>
               ) : (
                 <div className="hero-value" data-testid="live-balance-hero" title={heroNativeTitle} ref={heroFitRef}>
@@ -2996,7 +3005,11 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                       key={asset.name}
                       asset={asset}
                       fiatPrice={quoteInCurrency(quoteForAsset(asset, fiatCtx.quoteFor, officialSatori), fiatCtx.currency, fiatCtx.fx)}
-                      change24h={priceChanges24h[pricedTickerFor(asset.name, asset.isNative, officialSatori) ?? asset.name]}
+                      change24h={
+                        isOldPrice(quoteForAsset(asset, fiatCtx.quoteFor, officialSatori)?.asOf)
+                          ? undefined // not today's move
+                          : priceChanges24h[pricedTickerFor(asset.name, asset.isNative, officialSatori) ?? asset.name]
+                      }
                       onSelect={onSelectAsset}
                       nativeTicker={nativeTicker}
                       compact={tightList}

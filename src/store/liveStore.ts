@@ -5658,7 +5658,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const priceTable: Record<string, PriceQuote> = { ...get().priceTable };
       const priceChanges24h = { ...get().priceChanges24h, ...next.changes24h };
       for (const [name, quote] of Object.entries(next.quotes)) {
-        priceTable[name] = { ...priceTable[name], ...quote };
+        // A new price carries its own time (undated: the read's), so one the
+        // gateway stops answering for grows old on screen (services/priceAge).
+        priceTable[name] = { ...priceTable[name], ...quote, ...(quote.usd !== undefined && { asOf: quote.asOf ?? next.fetchedAt }) };
         if (quote.usd !== undefined) prices[name] = quote.usd;
       }
       set({ prices, priceTable, priceChanges24h });

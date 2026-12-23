@@ -19,6 +19,7 @@ import { ACTIVITY_PER_PAGE, paginate } from '../../services/activityFeed';
 import type { LiveAssetBalance, LiveTransaction } from '../../services/chain/electrumProvider';
 import { LiveNav } from './LiveNav';
 import { useAssetFiat } from './useFiat';
+import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
 import { amountToNumber } from '../../services/chain/amounts';
 import { stakingRowLabel } from './stakingRowLabel';
@@ -185,7 +186,7 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
   );
   const [page, setPage] = useState(1);
   // Price, value and 24h move, under the Home list's own pricing rule.
-  const { unit: unitFiat, change24h } = useAssetFiat(asset.name, asset.isNative);
+  const { unit: unitFiat, change24h, asOf: priceAsOf } = useAssetFiat(asset.name, asset.isNative);
   const change = change24h == null ? null : Math.round(change24h * 10) / 10;
   const pageOfTxs = useMemo(() => paginate(assetTxs, page, ACTIVITY_PER_PAGE), [assetTxs, page]);
 
@@ -357,6 +358,7 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
               )}
             </div>
           )}
+          {unitFiat && <OldPriceNote asOfs={[priceAsOf]} />}
         </div>
 
         {/* Primary actions */}

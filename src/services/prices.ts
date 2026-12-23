@@ -67,6 +67,10 @@ export interface PriceQuote {
   /** Which source the gateway used for this ticker, when it says. Free-form:
    *  a custom source can be configured per ticker. */
   source?: string;
+  /** When that source last gave this price, epoch ms on this device's clock.
+   *  Absent where the document does not say: the store then dates the price
+   *  by when it was read. */
+  asOf?: number;
 }
 
 /** Latest prices. A ticker is absent when its source failed or was blocked —
@@ -196,8 +200,11 @@ export async function fetchSatorinetQuote(): Promise<PriceQuote | undefined> {
 // --- the gateway path -------------------------------------------------------
 
 /** `GET <gateway>/prices` ->
- *  { fetchedAt, ttlSec, prices: { EVR: {usd, eur, pln, change24h}, ... },
- *    sources: { coingecko: {...}, satori: {...} } }
+ *  { fetchedAt, ttlSec, prices: { EVR: {usd, eur, pln, change24h, source}, ... },
+ *    sources: { coingecko: { ok, at, error }, satori: {...},
+ *               custom: { WJK: { ok, at, ... } } } }
+ *  A source's `at` is its last good answer: one that is refused keeps its old
+ *  prices in the document while `fetchedAt` stays the moment it was asked for.
  *  Tickers may be missing (a source was down); an absent ticker simply carries
  *  no price this round and the store keeps whatever it had. Unknown fields and
  *  unknown TICKERS are both fine: extra tickers are kept as published. */
@@ -206,8 +213,29 @@ export async function fetchSatorinetQuote(): Promise<PriceQuote | undefined> {
  *  wallets keep asking for BTCB2, so the gateway serves both for a while. */
 export const RENAMED_TICKERS: Readonly<Record<string, string>> = { XBT: 'BTCB2' };
 
+/** How long before the document was put together the source of `ticker` last
+ *  answered (both on the gateway's clock), in ms; undefined when unsaid. */
+function sourceLag(
+  sources: Record<string, unknown> | undefined,
+  source: string | undefined,
+  ticker: string,
+  documentAt: number,
+): number | undefined {
+  if (!sources || !source) return undefined;
+  const entry =
+    source === 'custom'
+      ? (sources.custom as Record<string, unknown> | undefined)?.[ticker]
+      : (sources[source] ?? (ticker === 'SATORIEVR' ? sources.satori : undefined));
+  const at = (entry as { at?: unknown } | undefined)?.at;
+  return typeof at === 'number' && at > 0 ? Math.max(0, documentAt - at) : undefined;
+}
+
 export function parseGatewayPrices(json: unknown, fetchedAt: number): AssetPrices {
-  const body = json && typeof json === 'object' ? (json as { prices?: unknown }) : undefined;
+  const body =
+    json && typeof json === 'object'
+      ? (json as { prices?: unknown; sources?: Record<string, unknown>; fetchedAt?: unknown })
+      : undefined;
+  const documentAt = typeof body?.fetchedAt === 'number' ? body.fetchedAt : fetchedAt;
   const raw = body?.prices;
   if (!raw || typeof raw !== 'object') return emptyPrices(fetchedAt);
   const quotes: Record<string, PriceQuote> = {};
@@ -226,6 +254,8 @@ export function parseGatewayPrices(json: unknown, fetchedAt: number): AssetPrice
     const change = row.change24h === null ? undefined : toPercent(row.change24h);
     if (change !== undefined) quote.change24h = change;
     if (typeof row.source === 'string' && row.source) quote.source = row.source;
+    const lag = sourceLag(body?.sources, quote.source, ticker, documentAt);
+    if (lag !== undefined && usd !== undefined) quote.asOf = fetchedAt - lag;
     // A ticker with nothing usable in it is not worth carrying.
     if (Object.keys(quote).length > 0) quotes[ticker.trim().toUpperCase()] = quote;
   }

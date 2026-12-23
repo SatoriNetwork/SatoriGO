@@ -10,6 +10,7 @@ import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, computeDisplayedAssets, walletsOnChain } from '../../store/liveStore';
 import { useAssetFiat, typedAmountFiat } from './useFiat';
+import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
 import { isValidAddress, isSpendableAddress } from '../../services/chain/keys';
 import { assessRecipient, type RecipientRisk } from '../../services/recipientRisk';
@@ -181,7 +182,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   // `assetId` is the IDENTITY (it is what buildSend is given and what the
   // balance is looked up by); `shownAsset` is the same name made safe to draw.
   const shownAsset = displaySymbol(assetId);
-  const assetUnitFiat = useAssetFiat(assetId, !isAsset).unit;
+  const { unit: assetUnitFiat, asOf: priceAsOf } = useAssetFiat(assetId, !isAsset);
 
   // Displayed (spendable) balance for the selected asset — the same list the
   // home screen shows. The native coin is always present; an asset falls back to
@@ -906,6 +907,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
               </span>
             )}
           </div>
+          {typedAmountFiat(amount, assetUnitFiat) && <OldPriceNote asOfs={[priceAsOf]} />}
 
           {/* Quick-amount chips (25 / 50 / 75 / Max), MetaMask-style. */}
           <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>

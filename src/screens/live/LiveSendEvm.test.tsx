@@ -213,6 +213,30 @@ afterEach(cleanup);
 
 // --- tests ---------------------------------------------------------------------
 
+describe('LiveSendEvm and a price that is old', () => {
+  const priced = (age: number) =>
+    useLiveStore.setState({ prices: { ETH: 1449.34 }, priceTable: { ETH: { usd: 1449.34, asOf: Date.now() - age } } });
+  const type = () => fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '0.01' } });
+  afterEach(() => useLiveStore.setState({ prices: {}, priceTable: {} }));
+
+  it('says how old it is under the amount in dollars, and not before there is one', () => {
+    priced(3 * 3_600_000);
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+    type();
+    expect(screen.getByTestId('live-send-fiat')).toHaveTextContent('$14.49');
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 3 hours old.');
+  });
+
+  it('says nothing while it is fresh', () => {
+    priced(60_000);
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    type();
+    expect(screen.getByTestId('live-send-fiat')).toHaveTextContent('$14.49');
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+  });
+});
+
 describe('LiveSendEvm, form step', () => {
   it('1. names the chain in the header and shows the available native balance', () => {
     render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);

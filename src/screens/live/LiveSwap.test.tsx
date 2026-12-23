@@ -179,6 +179,42 @@ afterEach(() => {
   cleanup();
 });
 
+describe('LiveSwap and a price that is old', () => {
+  const DAY = 86_400_000;
+  const prices = (ethAge: number, satAge: number) =>
+    storeMod.useLiveStore.setState({
+      prices: { ETH: 1449.34, SATORIEVR: 0.2 },
+      priceTable: {
+        ETH: { usd: 1449.34, asOf: Date.now() - ethAge },
+        SATORIEVR: { usd: 0.2, asOf: Date.now() - satAge },
+      },
+    } as never);
+  const payEth = () => {
+    pick('live-swap-token-out', SATORI_KEY);
+    fireEvent.change(screen.getByTestId('live-swap-amount'), { target: { value: '0.01' } });
+  };
+  afterEach(() => storeMod.useLiveStore.setState({ prices: {}, priceTable: {} } as never));
+
+  it('says once how old the price behind the dollars is', () => {
+    setup();
+    act(() => void prices(8 * DAY, 0));
+    payEth();
+    expect(screen.getByTestId('live-swap-pay-fiat')).toHaveTextContent('$14.49');
+    expect(screen.getAllByTestId('live-old-price')).toHaveLength(1);
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 8 days old.');
+  });
+
+  it('says nothing while it is fresh, or before any dollars are on the screen', () => {
+    setup();
+    act(() => void prices(8 * DAY, 0));
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+    act(() => void prices(60_000, 0));
+    payEth();
+    expect(screen.getByTestId('live-swap-pay-fiat')).toHaveTextContent('$14.49');
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+  });
+});
+
 describe('LiveSwap', () => {
   it('says so on a chain with no pinned Uniswap deployment, and asks for nothing', () => {
     setup({}, { ...BASE, key: 'epix', displayName: 'Epix', swap: false });

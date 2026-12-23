@@ -33,6 +33,7 @@ import {
 import type { EvmFeeLevel } from '../../services/chain/evm/fees';
 import { LiveNav } from './LiveNav';
 import { typedAmountFiat, useAssetFiat } from './useFiat';
+import { OldPriceNote } from './OldPriceNote';
 
 interface LiveSwapProps {
   onBack(): void;
@@ -165,8 +166,8 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
   const balanceIn = balanceOf(tokenIn);
   // A price is looked up by symbol, so only a token the wallet vouches for gets one.
   const priced = (t: SwapToken | null) => (t && vouched.has(tokenKey(t)) ? t.symbol : '');
-  const fiatIn = useAssetFiat(priced(tokenIn), tokenIn?.address === null).unit;
-  const fiatOut = useAssetFiat(priced(tokenOut), tokenOut?.address === null).unit;
+  const { unit: fiatIn, asOf: asOfIn } = useAssetFiat(priced(tokenIn), tokenIn?.address === null);
+  const { unit: fiatOut, asOf: asOfOut } = useAssetFiat(priced(tokenOut), tokenOut?.address === null);
   const overBalance = amountIn !== null && balanceIn !== null && amountIn > balanceIn;
 
   // A clean slate on leaving: an armed plan must never survive a navigation.
@@ -783,6 +784,8 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
             </div>
           </div>
         </div>
+
+        <OldPriceNote asOfs={[...(payFiat ? [asOfIn] : []), ...(receiveFiat ? [asOfOut] : [])]} />
 
         {quote && (
           <div data-testid="live-swap-quote">

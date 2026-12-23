@@ -150,6 +150,31 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+describe('LiveSend and a price that is old', () => {
+  const priced = (age: number) => {
+    useLiveStore.setState({
+      ...walletState('mainnet', 'EVR'),
+      prices: { EVR: 0.01 },
+      priceTable: { EVR: { usd: 0.01, asOf: Date.now() - age } },
+    });
+    render(<LiveSend onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '2' } });
+  };
+  afterEach(() => useLiveStore.setState({ prices: {}, priceTable: {} }));
+
+  it('says how old it is under the amount in dollars', () => {
+    priced(8 * 86_400_000);
+    expect(screen.getByTestId('live-send-fiat')).toHaveTextContent('$0.02');
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 8 days old.');
+  });
+
+  it('says nothing while it is fresh', () => {
+    priced(60_000);
+    expect(screen.getByTestId('live-send-fiat')).toHaveTextContent('$0.02');
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+  });
+});
+
 describe('LiveSend fee choice — differentiated chain (real per-target curve)', () => {
   beforeEach(() => {
     h.network = 'bitcoin-mainnet';

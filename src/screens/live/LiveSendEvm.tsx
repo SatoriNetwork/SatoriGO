@@ -32,6 +32,7 @@ import { shortAccountAddress, filterAccountsForChain } from './walletGroups';
 import { LiveNav } from './LiveNav';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { useAssetFiat, typedAmountFiat } from './useFiat';
+import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 
@@ -100,7 +101,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
   // sits after early returns). Native = no asset given, or the chain's coin.
   const fiatChainTicker = useLiveStore((st) => activeEvmChain(st)?.nativeTicker ?? '');
   const fiatIsNative = !asset || asset.toUpperCase() === fiatChainTicker.toUpperCase();
-  const assetUnitFiat = useAssetFiat(fiatIsNative ? fiatChainTicker : (asset ?? ''), fiatIsNative).unit;
+  const { unit: assetUnitFiat, asOf: priceAsOf } = useAssetFiat(fiatIsNative ? fiatChainTicker : (asset ?? ''), fiatIsNative);
   const [level, setLevel] = useState<FeeLevel>('normal');
   const [fieldError, setFieldError] = useState('');
   const [maxLoading, setMaxLoading] = useState(false);
@@ -687,6 +688,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
                 </span>
               )}
             </div>
+            {amountFiat && <OldPriceNote asOfs={[priceAsOf]} />}
 
             <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
               {[25, 50, 75].map((pct) => (

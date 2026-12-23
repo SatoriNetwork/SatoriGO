@@ -85,6 +85,36 @@ afterEach(() => {
   useLiveStore.setState({ txs: [], olderHistory: { canLoadOlder: null, cursor: null, loading: false, error: null } });
 });
 
+describe("a coin's page when its price is old", () => {
+  const ETH: LiveAssetBalance = { name: 'ETH', amountBase: 10n ** 16n, scale: 18, decimals: 18, isNative: true };
+  const show = (age: number) => {
+    useLiveStore.setState({
+      prices: { ETH: 1449.34 },
+      priceTable: { ETH: { usd: 1449.34, asOf: Date.now() - age } },
+      priceChanges24h: { ETH: -1.3 },
+    });
+    render(
+      <NavProvider value={NAV_VALUE}>
+        <LiveAssetDetail asset={ETH} onBack={() => {}} onReceive={() => {}} onSend={() => {}} onSelectTx={() => {}} />
+      </NavProvider>,
+    );
+  };
+  afterEach(() => useLiveStore.setState({ prices: {}, priceTable: {}, priceChanges24h: {} }));
+
+  it('says how old it is, and shows no 24h move', () => {
+    show(20 * 60_000);
+    expect(screen.getByTestId('live-asset-detail-fiat')).toHaveTextContent('$14.49');
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 20 minutes old.');
+    expect(screen.queryByTestId('live-asset-detail-change')).toBeNull();
+  });
+
+  it('says nothing while it is fresh', () => {
+    show(60_000);
+    expect(screen.getByTestId('live-asset-detail-change')).toHaveTextContent('-1.3% 24h');
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+  });
+});
+
 describe('the per-asset Activity list', () => {
   it('shows ONE page of rows, not every transaction the wallet holds', () => {
     useLiveStore.setState({ txs: Array.from({ length: 25 }, (_, i) => tx(i + 1)) });

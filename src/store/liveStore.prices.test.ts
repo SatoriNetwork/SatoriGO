@@ -20,9 +20,11 @@ vi.mock('../services/prices', () => ({
 
 import { useLiveStore } from './liveStore';
 
+const READ_AT = 1_755_000_000_000;
+
 /** Build what services/prices.ts hands back from a quote table. */
 function result(quotes: Record<string, { usd?: number; eur?: number; pln?: number; change24h?: number; source?: string }>) {
-  const flat: Record<string, unknown> = { quotes, changes24h: {}, fetchedAt: Date.now() };
+  const flat: Record<string, unknown> = { quotes, changes24h: {}, fetchedAt: READ_AT };
   const changes24h = flat.changes24h as Record<string, number>;
   for (const [ticker, quote] of Object.entries(quotes)) {
     if (quote.usd !== undefined) flat[ticker] = quote.usd;
@@ -66,7 +68,14 @@ describe('loadPrices', () => {
     });
     expect(s.priceChanges24h).toEqual({ EVR: 1.2, SATORIEVR: 5.56, RVN: -2.9, ETH: 2.05 });
     // The whole quote survives, not just the USD number the UI reads today.
-    expect(s.priceTable.EVR).toEqual({ usd: 0.0142, eur: 0.0131, pln: 0.056, change24h: 1.2, source: 'coingecko' });
+    expect(s.priceTable.EVR).toEqual({
+      usd: 0.0142,
+      eur: 0.0131,
+      pln: 0.056,
+      change24h: 1.2,
+      source: 'coingecko',
+      asOf: READ_AT,
+    });
   });
 
   it('keeps a ticker the wallet has no typed field for, so a chain added later is priced with no code change', async () => {
@@ -81,7 +90,7 @@ describe('loadPrices', () => {
     expect(s.prices.BTGS).toBeCloseTo(1.75, 10);
     expect(s.prices.WJK).toBeCloseTo(0.5, 10);
     expect(s.priceChanges24h.BTGS).toBeCloseTo(3.5, 10);
-    expect(s.priceTable.WJK).toEqual({ usd: 0.5, source: 'custom' });
+    expect(s.priceTable.WJK).toEqual({ usd: 0.5, source: 'custom', asOf: READ_AT });
   });
 
   it('MERGES: a ticker missing from this round keeps the value already on screen', async () => {
@@ -97,6 +106,30 @@ describe('loadPrices', () => {
     expect(s.prices.RVN).toBeCloseTo(0.0041, 10); // updated
     expect(s.priceChanges24h.EVR).toBeCloseTo(1.2, 10); // the chip does not flicker away
     expect(s.priceChanges24h.RVN).toBeCloseTo(-0.5, 10);
+  });
+
+  it('keeps the time of each price: the one the document gave, or else when it was read', async () => {
+    fetchPricesMock.mockResolvedValue({
+      quotes: { ETH: { usd: 1449.34, asOf: 1_000 }, RVN: { usd: 0.0005 } },
+      changes24h: {},
+      fetchedAt: 5_000,
+    });
+    await useLiveStore.getState().loadPrices();
+    expect(useLiveStore.getState().priceTable.ETH.asOf).toBe(1_000);
+    // Undated: from here on it is as old as the read, so a price the gateway
+    // stops answering for grows old on screen instead of staying "fresh".
+    expect(useLiveStore.getState().priceTable.RVN.asOf).toBe(5_000);
+
+    // A newer price carries its own time; a round with no price for a coin, or
+    // only its 24h move, leaves the time of the price still on screen.
+    fetchPricesMock.mockResolvedValue({
+      quotes: { ETH: { usd: 1500 }, RVN: { change24h: 1 } },
+      changes24h: { RVN: 1 },
+      fetchedAt: 9_000,
+    });
+    await useLiveStore.getState().loadPrices();
+    expect(useLiveStore.getState().priceTable.ETH.asOf).toBe(9_000);
+    expect(useLiveStore.getState().priceTable.RVN.asOf).toBe(5_000);
   });
 
   it('an empty result (the fetch failed) changes nothing', async () => {

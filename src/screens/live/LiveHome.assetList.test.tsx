@@ -437,6 +437,59 @@ describe('LiveHome fiat figures follow the display currency', () => {
   });
 });
 
+describe('LiveHome and a price that is old', () => {
+  const DAY = 86_400_000;
+  const set = (evrAge: number, satAge = 0, over: Record<string, unknown> = {}) =>
+    storeMod.useLiveStore.setState({
+      assets: [asset('EVR', 100, true), asset('SATORIEVR', 10)],
+      pinnedAssets: [],
+      hiddenAssets: [],
+      hideBalances: false,
+      prices: { EVR: 0.01, SATORIEVR: 0.2 },
+      priceTable: {
+        EVR: { usd: 0.01, asOf: Date.now() - evrAge },
+        SATORIEVR: { usd: 0.2, asOf: Date.now() - satAge },
+      },
+      priceChanges24h: { EVR: -4.9, SATORIEVR: 2 },
+      ...over,
+    });
+
+  it('says how old it is once, under the total, and still shows the figures', () => {
+    set(8 * DAY, 20 * DAY);
+    renderHome();
+    expect(screen.getAllByTestId('live-old-price')).toHaveLength(1);
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('Prices here are up to 20 days old.');
+    expect(screen.getByTestId('total-balance')).toHaveTextContent('$3.00');
+    expect(screen.getByTestId('live-asset-usd-EVR')).toHaveTextContent('$1.00');
+  });
+
+  it("shows no 24h move for a coin whose price is old: it is not today's", () => {
+    set(8 * DAY);
+    renderHome();
+    expect(screen.queryByTestId('live-asset-change-EVR')).toBeNull();
+    expect(screen.getByTestId('live-asset-change-SATORIEVR')).toHaveTextContent('2.0%');
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('Prices here are up to 8 days old.');
+  });
+
+  it('says nothing of age while the prices are fresh', () => {
+    set(60_000);
+    renderHome();
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+    expect(screen.getByTestId('live-asset-change-EVR')).toHaveTextContent('4.9%');
+  });
+
+  it('says nothing where no figure rests on the old price: hidden balances, or none of that coin', () => {
+    set(8 * DAY, 0, { hideBalances: true });
+    renderHome();
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+    cleanup();
+
+    set(8 * DAY, 0, { assets: [asset('EVR', 0, true), asset('SATORIEVR', 10)] });
+    renderHome();
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+  });
+});
+
 describe('LiveHome header wallet name', () => {
   it('drops the chain tag in the header only, keeping the full name as the tooltip and accessible name', () => {
     storeMod.useLiveStore.setState({

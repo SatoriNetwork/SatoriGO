@@ -5,6 +5,7 @@ import { satoriRowIsOfficial } from '../../store/satoriRewards';
 import { pricedTickerFor } from '../../services/assetNotes';
 import { useSettingsStore } from '../../store/settingsStore';
 import { deriveFxRates, quoteInCurrency, type FiatCurrency, type FiatValue, type FxRates } from '../../services/fiat';
+import { isOldPrice } from '../../services/priceAge';
 import type { PriceQuote } from '../../services/prices';
 
 export interface FiatContext {
@@ -43,18 +44,25 @@ export function useFiat(): FiatContext {
 /** One asset's unit price in the display currency and its 24h move, under the
  *  SAME rule the Home list prices a row by (services/assetNotes pricedTickerFor:
  *  the chain's own coin and the official SATORI, never a name collision). Both
- *  are undefined for an asset the feed does not carry. Used by the screens that
- *  show one asset: its detail screen and Send. */
-export function useAssetFiat(name: string, isNative: boolean): { unit: FiatValue | undefined; change24h: number | undefined } {
+ *  are undefined for an asset the feed does not carry. `asOf` is that price's
+ *  time, for the screen's note; an old price has no 24h move, which would not
+ *  be today's. Used by the screens that show one asset: its detail screen,
+ *  Send and Swap. */
+export function useAssetFiat(
+  name: string,
+  isNative: boolean,
+): { unit: FiatValue | undefined; change24h: number | undefined; asOf: number | undefined } {
   const ctx = useFiat();
   const evm = useLiveStore((s) => s.evm);
   const evmTokens = useLiveStore((s) => s.evmTokens);
   const changes = useLiveStore((s) => s.priceChanges24h);
   const official = useMemo(() => satoriRowIsOfficial(activeEvmChain({ evm })?.defaultTokens, evmTokens), [evm, evmTokens]);
   const ticker = pricedTickerFor(name, isNative, official);
+  const quote = ticker === null ? undefined : ctx.quoteFor(ticker);
   return {
-    unit: ticker === null ? undefined : quoteInCurrency(ctx.quoteFor(ticker), ctx.currency, ctx.fx),
-    change24h: ticker === null ? undefined : changes[ticker],
+    unit: quoteInCurrency(quote, ctx.currency, ctx.fx),
+    change24h: ticker === null || isOldPrice(quote?.asOf) ? undefined : changes[ticker],
+    asOf: quote?.asOf,
   };
 }
 
