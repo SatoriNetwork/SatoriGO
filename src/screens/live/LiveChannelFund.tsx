@@ -340,7 +340,7 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
               />
             )}
             {held.length > 0 && (
-              <div style={{ marginBottom: 14 }} data-testid="live-channel-asset">
+              <div style={{ margin: '6px 0 14px' }} data-testid="live-channel-asset">
                 <div className="section-label" style={{ marginTop: 0 }}>What to put in</div>
                 <Segmented
                   wrap
