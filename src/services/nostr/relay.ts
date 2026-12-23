@@ -41,6 +41,8 @@ export interface AskOptions extends CallOptions {
   heard?: Heard;
   /** The most to hear, where that is less than one call takes. */
   most?: number;
+  /** The notes of the same read that have passed [readNote], which is handed them. */
+  passed?: Map<string, Note>;
 }
 
 export type Told = 'taken' | 'refused' | 'silent';
@@ -105,7 +107,7 @@ function fits(filter: Filter, note: Note): boolean {
 /** What the relay holds that fits any of the filters. One that does not answer in full gives what had
  *  verified by then, with `answered` false. */
 export async function ask(url: string, filters: readonly Filter[], options: AskOptions): Promise<Answer> {
-  const { timeoutMs, most = MAX_HEARD, heard = { events: 0, size: 0, ended: false } } = options;
+  const { timeoutMs, most = MAX_HEARD, heard = { events: 0, size: 0, ended: false }, passed } = options;
   const found = new Map<string, Note>();
   let cut = false;
   await visit(url, timeoutMs, [['REQ', REQUEST, ...filters]], (data) => {
@@ -116,7 +118,7 @@ export async function ask(url: string, filters: readonly Filter[], options: AskO
     if (request !== REQUEST) return false;
     if (type === 'EVENT') {
       if (++heard.events > MAX_EVENTS) return (cut = true);
-      const note = readNote(event);
+      const note = readNote(event, passed);
       if (note && filters.some((filter) => fits(filter, note))) found.set(note.id, note);
       return false;
     }

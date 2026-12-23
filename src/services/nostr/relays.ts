@@ -99,10 +99,10 @@ export interface NotesRead {
 
 /** One question to one relay. */
 const asks =
-  (url: string, timeoutMs: number): Ask =>
+  (url: string, timeoutMs: number, passed: Map<string, Note>): Ask =>
   async (filter, ms = timeoutMs, most) => {
     const heard = { events: 0, size: 0, ended: false };
-    const answer = await ask(url, [filter], { timeoutMs: Math.min(timeoutMs, ms), most, heard });
+    const answer = await ask(url, [filter], { timeoutMs: Math.min(timeoutMs, ms), most, heard, passed });
     return { ...answer, ...heard };
   };
 
@@ -115,7 +115,9 @@ async function read(query: Query, toEnd: boolean, options?: RelayOptions): Promi
   const filters = filtersOf(query);
   if (!filters.length) return { notes: [], whole: true };
   const { urls, timeoutMs } = await used(options);
-  const reads = (await Promise.all(urls.map((url) => readFrom(filters, asks(url, timeoutMs), toEnd)))).flat();
+  // One for all the relays and all their pages, and for this read alone: a note is checked once in it.
+  const passed = new Map<string, Note>();
+  const reads = (await Promise.all(urls.map((url) => readFrom(filters, asks(url, timeoutMs, passed), toEnd)))).flat();
   const notes = new Map(reads.flatMap((each) => each.notes).map((note) => [note.id, note]));
   // Notes that came from a relay that never said that was all are given too.
   if (!notes.size && !reads.some((each) => each.answered)) throw new NostrError('unreachable');

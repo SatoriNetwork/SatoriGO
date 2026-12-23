@@ -312,6 +312,58 @@ describe('opening a note', () => {
   });
 });
 
+describe('a note checked once in a read: what has passed is kept by the hand that reads', () => {
+  function checks() {
+    const spy = vi.spyOn(schnorr, 'verify');
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  }
+  const badly = (note: Note) => ({ ...note, sig: '0'.repeat(128) });
+
+  it('has its signature checked once, however many times it is given', () => {
+    const note = forged();
+    const passed = new Map<string, Note>();
+    const verify = checks();
+    expect([readNote({ ...note }, passed), readNote({ ...note }, passed), readNote({ ...note }, passed)]).toEqual([note, note, note]);
+    expect(verify).toHaveBeenCalledTimes(1);
+  });
+
+  it('is checked each time by a hand that keeps nothing', () => {
+    const note = forged();
+    const verify = checks();
+    readNote(note);
+    readNote(note);
+    expect(verify).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not taken on another text under a passed id: an id counts only once it is the hash', () => {
+    const note = forged();
+    const passed = new Map<string, Note>();
+    readNote(note, passed);
+    for (const other of [{ content: 'other' }, { created_at: NOW + 1 }, { pubkey: nameOf(CAROL) }, { tags: [['p', nameOf(CAROL)]] }]) {
+      expect(readNote({ ...note, ...other }, passed)).toBeNull();
+    }
+  });
+
+  it('comes back as it first passed, whatever signature it comes with later', () => {
+    const [first, again] = [forged(), forged()];
+    expect([again.id, again.sig === first.sig]).toEqual([first.id, false]);
+    const passed = new Map<string, Note>();
+    const kept = readNote(first, passed);
+    expect(readNote(again, passed)).toBe(kept);
+    expect(readNote(badly(first), passed)).toBe(kept);
+    expect(kept!.sig).toBe(first.sig);
+  });
+
+  it('is not remembered when its signature fails: the same id signed right passes after', () => {
+    const note = forged();
+    const passed = new Map<string, Note>();
+    expect(readNote(badly(note), passed)).toBeNull();
+    expect(readNote(badly(note), passed)).toBeNull();
+    expect(readNote(note, passed)).toEqual(note);
+  });
+});
+
 describe('opening many notes with one key', () => {
   /** The keys two of them share, as they are worked out from here on. */
   function shared() {

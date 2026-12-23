@@ -64,8 +64,12 @@ const isTags = (value: unknown): value is string[][] =>
 
 /** A note from a relay, or null: not the shape of one, over [MAX_NOTE_BYTES], its id not its hash,
  *  or its signature not its writer's. Its time is not held against this phone's clock: a phone that is
- *  behind would lose every new note, and say nothing. */
-export function readNote(value: unknown): Note | null {
+ *  behind would lose every new note, and say nothing.
+ *
+ *  `passed` holds, by id, the notes of one read whose signature passed, and is added to: several relays give the
+ *  same ones, and a signature costs time. A note that hashes to one of those ids says what that one says, and that
+ *  one is given, with the signature that passed. Keep it for one read and no longer. */
+export function readNote(value: unknown, passed?: Map<string, Note>): Note | null {
   try {
     // Each field is taken once: what is checked is what is returned.
     const { id, pubkey, created_at, kind, tags, content, sig } = value as Record<keyof Note, unknown>;
@@ -75,7 +79,12 @@ export function readNote(value: unknown): Note | null {
     // Size first: what is over it is neither hashed nor verified.
     if (sizeOf(note) > MAX_NOTE_BYTES) return null;
     if (idOf(note) !== id) return null;
-    return schnorr.verify(sig, id, pubkey) ? note : null;
+    // Looked up only now: a relay can write any id on any text.
+    const had = passed?.get(id);
+    if (had) return had;
+    if (!schnorr.verify(sig, id, pubkey)) return null;
+    passed?.set(id, note);
+    return note;
   } catch {
     // Junk of any shape is no note.
     return null;

@@ -17,9 +17,9 @@ import { DELETION, deletionNote } from '../../test/deletionNote';
 const slow = vi.hoisted(() => ({ ms: 0, spent: 0 }));
 vi.mock('./note', async (importOriginal) => {
   const real = await importOriginal<typeof import('./note')>();
-  const readNote: typeof real.readNote = (value) => {
+  const readNote: typeof real.readNote = (...args) => {
     slow.spent += slow.ms;
-    return real.readNote(value);
+    return real.readNote(...args);
   };
   return { ...real, readNote };
 });
@@ -831,5 +831,63 @@ describe('14. a read of one answer', () => {
     memory.fakeRelays.given(history(600));
     const got = await memory.readNotes(FROM);
     expect([got.notes.length, got.whole]).toEqual([500, false]);
+  });
+});
+
+describe('15. a note is checked once in a read, though two relays give it', () => {
+  /** Signatures checked from here on. */
+  const checks = () => vi.spyOn(schnorr, 'verify');
+  /** After the first relay has been heard. */
+  const LATER = 500;
+
+  it('two relays, the same 50 notes: 50 checks and 50 notes, and the next read checks them again', async () => {
+    const notes = history(50);
+    a.put(...notes);
+    b.put(...notes);
+    const verify = checks();
+    const got = await readNotes(TO_BOB, through(LONG, a, b));
+    expect([got.notes.length, got.whole, verify.mock.calls.length]).toEqual([50, true, 50]);
+    await readNotes(TO_BOB, through(LONG, a, b));
+    expect(verify).toHaveBeenCalledTimes(100);
+  });
+
+  it('one check a note over all the pages of a read to the end', async () => {
+    const notes = history(600);
+    a.put(...notes);
+    b.put(...notes);
+    const verify = checks();
+    const got = await readAllNotes(FROM, through(LONG, a, b));
+    expect([got.notes.length, got.whole, verify.mock.calls.length]).toEqual([600, true, 600]);
+  });
+
+  it('a passed id on other text from the second relay is out, and the first stays', async () => {
+    const note = byHand('one');
+    a.put(note);
+    b.put({ ...note, content: 'other' });
+    b.manners.delayMs = LATER;
+    expect((await readNotes(TO_BOB, through(LONG, a, b))).notes).toStrictEqual([note]);
+  });
+
+  it.each([
+    ['another good one', () => byHand('one').sig],
+    ['a bad one', () => '0'.repeat(128)],
+  ])('a passed note given again with another signature, %s, comes back with the first', async (_, sig) => {
+    const note = byHand('one');
+    const again = { ...note, sig: sig() };
+    expect(again.sig).not.toBe(note.sig);
+    a.put(note);
+    b.put(again);
+    b.manners.delayMs = LATER;
+    expect((await readNotes(TO_BOB, through(LONG, a, b))).notes).toStrictEqual([note]);
+  });
+
+  it('a bad signature first does not keep the other relay’s good one out', async () => {
+    const note = byHand('one');
+    a.put({ ...note, sig: '0'.repeat(128) });
+    b.put(note);
+    b.manners.delayMs = LATER;
+    const verify = checks();
+    expect((await readNotes(TO_BOB, through(LONG, a, b))).notes).toStrictEqual([note]);
+    expect(verify).toHaveBeenCalledTimes(2);
   });
 });

@@ -12,10 +12,10 @@ import { ask, tell, type Filter } from './relay';
 const slow = vi.hoisted(() => ({ ms: 0, spent: 0, read: 0 }));
 vi.mock('./note', async (importOriginal) => {
   const real = await importOriginal<typeof import('./note')>();
-  const readNote: typeof real.readNote = (value) => {
+  const readNote: typeof real.readNote = (...args) => {
     slow.read++;
     slow.spent += slow.ms;
-    return real.readNote(value);
+    return real.readNote(...args);
   };
   return { ...real, readNote };
 });
