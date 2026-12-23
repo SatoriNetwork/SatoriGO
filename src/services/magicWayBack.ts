@@ -5,13 +5,13 @@
 // address is in and checked. Then ONE write swaps the locked wallets for the ones the move made, and each
 // of those is read back from the phone and opened. One that does not open: a second write puts all back.
 //
-// The screen's part, not done here: asking the phone's lock, reading the keys, and the move's note.
+// The screen's part (LiveMagicImport): asking the phone's lock, reading the keys, and the move's note.
 
 import { forgetSavedPasswords } from './biometricUnlock';
-import { genWalletId, LiveWalletService, type LiveWalletsStore, type WalletEntry } from './chain/liveWallet';
+import { genWalletId, LiveWalletService, type LiveWalletsStore, type WalletEntry, type WalletSummary } from './chain/liveWallet';
 import { onChain, withAddressesOf } from './chain/sameWallet';
 import { isVaultRecordV2 } from './chain/vault';
-import { isIn, runMagicImport, type MagicItem, type MagicResult } from './magicImport';
+import { isIn, magicMakes, runMagicImport, type MagicItem, type MagicResult } from './magicImport';
 import { addMagicUsed } from './magicUsed';
 import { forgetDeclinedOffer } from './phoneLock';
 import { MemoryStorageAdapter, type KeyValueStorage } from './storage';
@@ -20,7 +20,15 @@ import { MemoryStorageAdapter, type KeyValueStorage } from './storage';
  *  one. 'failed': something went wrong before the write. 'undone': a new wallet did not open, and all is as
  *  it was. 'stuck': one did not open and putting all back failed; what was locked is still set aside.
  *  After 'short' and 'failed' nothing was written. */
-type WayBackEnd = 'done' | 'short' | 'failed' | 'undone' | 'stuck';
+export type WayBackEnd = 'done' | 'short' | 'failed' | 'undone' | 'stuck';
+
+/** The wallets the app password locks that the way back does not bring: no key makes one like it, on its
+ *  chain at its address, and none that stays here is one. */
+export function leftBehind(items: MagicItem[], wallets: WalletSummary[]): WalletSummary[] {
+  const at = (w: ReturnType<typeof magicMakes>[number]) => `${w.family} ${w.network} ${w.kind} ${w.address.toLowerCase()}`;
+  const here = new Set([...wallets.filter((w) => !w.appProtected), ...items.flatMap(magicMakes)].map(at));
+  return wallets.filter((w) => w.appProtected && !(w.address && here.has(at(w))));
+}
 
 export interface WayBack {
   end: WayBackEnd;

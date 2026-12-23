@@ -1514,7 +1514,7 @@ export function LiveOnboarding() {
                 <Button
                   block
                   variant="ghost"
-                  onClick={askOldVersionAgain}
+                  onClick={() => askOldVersionAgain()}
                   data-testid="live-choose-old-version"
                   className="wow-in"
                   style={{ animationDelay: '490ms' }}

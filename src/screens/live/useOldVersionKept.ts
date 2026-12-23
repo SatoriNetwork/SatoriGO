@@ -7,14 +7,15 @@ import { nativeMagicKeys } from '#platform-native';
 export const BRING_AGAIN = "Bring in the old version's wallets again";
 
 /** Did the old version keep something on this phone? Null until the phone answers. Only an answer of none
- *  says it did not. */
-export function useOldVersionKept(): boolean | null {
+ *  says it did not. `sure`: for what is shown only on a phone that says it has it, so a failed answer is no
+ *  yes. */
+export function useOldVersionKept({ sure = false } = {}): boolean | null {
   const [kept, setKept] = useState<boolean | null>(nativeMagicKeys ? null : false);
   useEffect(() => {
     nativeMagicKeys?.read().then(
-      (answer) => setKept(answer.status !== 'none'),
-      () => setKept(true),
+      (answer) => setKept(answer.status !== 'none' && !(sure && answer.status === 'failed')),
+      () => setKept(!sure),
     );
-  }, []);
+  }, [sure]);
   return kept;
 }

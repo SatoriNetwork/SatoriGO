@@ -5,7 +5,9 @@
 // changed, so every way off this screen leaves the keys where they were. A later open shows it only
 // when it has something new to tell. A set app password is asked first, so the wallets move under it.
 // Asked for again (`again`), it goes through all of them once more and always says what it found; no later
-// open follows from that, so it promises none.
+// open follows from that, so it promises none. Asked for on the locked screen, past a forgotten app password
+// (`pastPassword`, services/magicWayBack.ts), nothing runs until they have read what will not come back and
+// said so, and only an end that brought the wallets in leaves anything written.
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -32,10 +34,14 @@ import {
   type MagicResult,
   type MagicTarget,
 } from '../../services/magicImport';
+import type { WalletSummary } from '../../services/chain/liveWallet';
+import { bringBackPastPassword, leftBehind } from '../../services/magicWayBack';
+import { forgetPhoneLock } from '../../services/phoneLock';
 import { liveService } from '../../store/liveStore';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock, type Opened } from './useBiometricUnlock';
 import { BRING_AGAIN } from './useOldVersionKept';
+import { END_HEADING, WayBackNotDone, WontComeBack, type NotDone } from './LiveWayBack';
 
 const APP_SLOT = passwordSlot('app');
 
@@ -43,6 +49,9 @@ type View =
   | { kind: 'reading'; again?: boolean }
   | { kind: 'password'; items: MagicItem[]; unreadable: string[] }
   | { kind: 'found'; items: MagicItem[]; unreadable: string[]; results: Record<string, MagicResult>; finished: boolean }
+  /** Past the password: the page before the press, and an end that did not bring them in. */
+  | { kind: 'ask'; items: MagicItem[]; unreadable: string[]; left: WalletSummary[] }
+  | { kind: 'back'; end: NotDone; items: MagicItem[]; results: Record<string, MagicResult> }
   | { kind: 'lost' }
   | { kind: 'failed' };
 
@@ -113,6 +122,29 @@ function working(items: MagicItem[], results: Record<string, MagicResult>): stri
   return done < items.length ? `Still working. ${done} of ${wallets(items.length)} done.` : 'Still working. Finishing up.';
 }
 
+/** A key of the old version: its name and address, and what became of it where something is to be said. */
+function Row({ item, result, bare = false }: { item: MagicItem; result?: MagicResult; bare?: boolean }) {
+  return (
+    <div className="card" data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0 }}>
+      <strong style={{ overflowWrap: 'anywhere' }}>{item.name}</strong>
+      {item.address && (
+        <div className="mono text-dim" style={{ wordBreak: 'break-all' }}>
+          {item.address}
+        </div>
+      )}
+      {bare ? null : result === 'not-moved' || isHalf(result) ? (
+        <div className="banner warning" style={{ marginTop: 6 }}>
+          {rowText(result)}
+        </div>
+      ) : (
+        <div className="text-dim">{rowText(result)}</div>
+      )}
+    </div>
+  );
+}
+
+const BACK = 'Back to the password';
+
 /** The one line above the rows: first that it is working, then the answer, in the same spot. */
 const LEAD = { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 14, flexShrink: 0 } as const;
 const PARA = { marginTop: 12 } as const;
@@ -123,10 +155,14 @@ interface LiveMagicImportProps {
   service?: MagicTarget;
   /** The person asked for the old version's wallets once more: what was moved or told before is set aside. */
   again?: boolean;
+  /** Asked on the locked screen by one who forgot the app password, the phone's lock just passed. */
+  pastPassword?: boolean;
 }
 
-export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMagicImportProps) {
-  const [view, setView] = useState<View>({ kind: 'reading' });
+export function LiveMagicImport({ keys, onDone, service, again: askedAgain = false, pastPassword = false }: LiveMagicImportProps) {
+  /** Past the password they asked for them once more too. */
+  const again = askedAgain || pastPassword;
+  const [view, setView] = useState<View>({ kind: 'reading', again: pastPassword });
   const [busy, setBusy] = useState(false);
   /** The first run is under way: two at once would make every wallet twice. */
   const started = useRef(false);
@@ -138,6 +174,13 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
   /** The app's copy of what else Magic held is made (the keys do not wait for it). */
   const copied = useRef(true);
 
+  /** Off the screen with nothing brought in. Past the password, the phone's lock counts as not passed again:
+   *  whoever holds the phone by the next press is asked. */
+  const turnBack = () => {
+    if (pastPassword) forgetPhoneLock();
+    onDone();
+  };
+
   /** The one way out that keeps something: over for good, or what the person has now been told. */
   const settle = async (over: boolean, told: string, moved: string[] = [], owed = note.current?.owed) => {
     setBusy(true);
@@ -148,6 +191,8 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
     onDone();
   };
   const leave = () => {
+    // Past the password, a note that calls a key "in" would keep it from ever coming: written once they are.
+    if (pastPassword && !(view.kind === 'found' && view.items.length > 0)) return turnBack();
     if (view.kind === 'found') {
       const { items, unreadable, results } = view;
       const moved = inNow(items, results).map((i) => i.key);
@@ -161,7 +206,7 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
   const move = async () => {
     try {
       const answer = await keys.read(again);
-      if (answer.status === 'none' || answer.status === 'done') return onDone();
+      if (answer.status === 'none' || answer.status === 'done') return turnBack();
       note.current = await readMagicNote();
       if (answer.status !== 'found') return end(answer.status);
       copied.current = answer.copied !== false;
@@ -171,6 +216,11 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
         // Asked for, it is answered; else there is nothing to say.
         return again ? setView({ kind: 'found', items, unreadable, results: {}, finished: true }) : await settle(copied.current, '');
       }
+      if (pastPassword) {
+        // A damaged entry gives no address, so no wallet comes of it: with no other there is none to bring.
+        if (!items.some((i) => i.address !== null)) return end('lost');
+        return setView({ kind: 'ask', items, unreadable, left: leftBehind(items, await liveService().listWallets()) });
+      }
       if ((await target().hasAppPassword()) && !target().appUnlocked() && (again || !note.current || (await magicWaits(target(), items, note.current))))
         return setView({ kind: 'password', items, unreadable });
       await run(items, unreadable);
@@ -179,19 +229,28 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
     }
   };
 
+  const onRow = (key: string, result: MagicResult) =>
+    setView((v) => (v.kind === 'found' ? { ...v, results: { ...v.results, [key]: result } } : v));
+
+  /** Past the password, once they have said so. Pressed twice, it is the one run (magicWayBack.ts). */
+  const bringIn = async (items: MagicItem[], unreadable: string[]) => {
+    setView({ kind: 'found', items, unreadable, results: {}, finished: false });
+    const { end: how, results } = await bringBackPastPassword(liveService(), items, onRow);
+    setView(how === 'done' ? { kind: 'found', items, unreadable, results, finished: true } : { kind: 'back', end: how, items, results });
+  };
+
+  const tryAgain = () => {
+    setView({ kind: 'reading' });
+    void move();
+  };
+
   const run = async (items: MagicItem[], unreadable: string[]) => {
     const before = again ? null : note.current;
     try {
       // A later open works behind the spinner until it has something new. No button stays to press:
       // a second run beside this one would take away what it had just made.
       setView(before ? { kind: 'reading', again: true } : { kind: 'found', items, unreadable, results: {}, finished: false });
-      const results = await runMagicImport(
-        target(),
-        items,
-        (key, result) => setView((v) => (v.kind === 'found' ? { ...v, results: { ...v.results, [key]: result } } : v)),
-        before,
-        again,
-      );
+      const results = await runMagicImport(target(), items, onRow, before, again);
       const told = magicTold(items, results, unreadable);
       // A wallet removed while its Ravencoin one was owed: a removal too, and no news.
       const gone = (before?.owed ?? []).filter((key) => results[key] === 'removed');
@@ -231,6 +290,20 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The page before the press has no idle lock over it (LiveApp's is not mounted here), so leaving the app
+  // while it is up is "Back to the password". Listened for only once it is drawn, which is after the phone's
+  // lock has answered: its prompt cannot throw the person out, whether or not it hides the page.
+  useEffect(() => {
+    if (view.kind !== 'ask') return;
+    const gone = () => {
+      if (document.visibilityState === 'hidden') turnBack();
+    };
+    document.addEventListener('visibilitychange', gone);
+    return () => document.removeEventListener('visibilitychange', gone);
+    // Only the page's coming and going: `turnBack` is new each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.kind]);
+
   if (view.kind === 'reading') {
     return (
       <div className="app-frame" data-testid="live-magic-import-reading">
@@ -247,10 +320,16 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
   const notOver = view.kind === 'found' && view.finished && !magicIsOver(view.items, view.results, view.unreadable, copied.current);
   /** A wallet of Magic's is not in, or may not even be listed. */
   const missing = view.kind === 'found' && (view.unreadable.length > 0 || inNow(view.items, view.results).length < view.items.length);
-  const listed = view.kind === 'found' || view.kind === 'password' ? view.items.length : 0;
+  const hasList = view.kind === 'found' || view.kind === 'password' || view.kind === 'ask';
+  /** The page before the press counts and lists what comes back: a key with no address does not. */
+  const coming = view.kind === 'ask' ? view.items.filter((i) => i.address !== null) : [];
+  const listed = view.kind === 'ask' ? coming.length : hasList ? view.items.length : 0;
   const retry = `To try again, add a wallet, then tap “${BRING_AGAIN}”.`;
-  const heading =
-    view.kind === 'found' || view.kind === 'password'
+  /** What is read scrolls, and the buttons stay at the bottom. */
+  const pinned = view.kind === 'found' || view.kind === 'ask' || view.kind === 'back';
+  const heading = view.kind === 'back'
+    ? END_HEADING[view.end]
+    : hasList
       ? listed > 0
         ? `We found ${wallets(listed)} from the old version`
         : 'The old version kept no wallets on this phone'
@@ -262,9 +341,9 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
     <div className="live-scope">
       <div className="app-frame screen-enter" data-testid={`live-magic-import-${view.kind}`}>
         <ConstellationField variant="calm" />
-        <div className="lock-screen" style={{ justifyContent: 'flex-start', paddingTop: 22, ...(view.kind === 'found' && { overflow: 'hidden' }) }}>
+        <div className="lock-screen" style={{ justifyContent: 'flex-start', paddingTop: 22, ...(pinned && { overflow: 'hidden' }) }}>
           {/* The send screens' pair: what there is to read scrolls, Continue stays at the bottom. */}
-          <div className={view.kind === 'found' ? 'send-scroll' : undefined} style={{ display: 'flex', flexDirection: 'column' }}>
+          <div className={pinned ? 'send-scroll' : undefined} style={{ display: 'flex', flexDirection: 'column' }}>
             <div className="lock-brand" style={{ marginBottom: 12 }}>
               <BrandLogo slot="satori" size={56} alt="Satori Network" />
               <span className="brand-title">{appName()}</span>
@@ -288,26 +367,9 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
                     {KEPT}
                   </div>
                 )}
-                {view.items.map((item) => {
-                  const result = view.results[item.key];
-                  return (
-                    <div className="card" key={item.key} data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0 }}>
-                      <strong style={{ overflowWrap: 'anywhere' }}>{item.name}</strong>
-                      {item.address && (
-                        <div className="mono text-dim" style={{ wordBreak: 'break-all' }}>
-                          {item.address}
-                        </div>
-                      )}
-                      {result === 'not-moved' || isHalf(result) ? (
-                        <div className="banner warning" style={{ marginTop: 6 }}>
-                          {rowText(result)}
-                        </div>
-                      ) : (
-                        <div className="text-dim">{rowText(result)}</div>
-                      )}
-                    </div>
-                  );
-                })}
+                {view.items.map((item) => (
+                  <Row key={item.key} item={item} result={view.results[item.key]} />
+                ))}
                 {view.finished && (
                   <>
                     {/* Not of a Ravencoin wallet that is not there yet. */}
@@ -325,6 +387,38 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
                   </>
                 )}
               </>
+            )}
+
+            {view.kind === 'ask' && (
+              <>
+                <p style={{ marginBottom: 14 }}>
+                  {coming.length === 1 ? 'It comes' : 'They come'} back without the app password. After that, the app offers to set a
+                  new one.
+                </p>
+                {view.left.length > 0 && <WontComeBack left={view.left} names={[...view.items, ...view.left].map((w) => w.name)} />}
+                {(view.unreadable.length > 0 || coming.length < view.items.length) && (
+                  <div className="banner warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>
+                    {UNREAD}
+                  </div>
+                )}
+                {/* Said over the rows, so that none of them is read as one of those above. */}
+                {view.left.length > 0 && (
+                  <p style={{ marginBottom: 8 }}>
+                    <strong>{coming.length === 1 ? 'This one comes back:' : 'These come back:'}</strong>
+                  </p>
+                )}
+                {coming.map((item) => (
+                  <Row key={item.key} item={item} bare />
+                ))}
+              </>
+            )}
+
+            {view.kind === 'back' && (
+              <WayBackNotDone
+                end={view.end}
+                kept={KEPT}
+                missing={view.items.filter((i) => !isIn(view.results[i.key])).map((i) => <Row key={i.key} item={i} result={view.results[i.key]} />)}
+              />
             )}
 
             {view.kind === 'password' && (
@@ -374,11 +468,11 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
               <>
                 <p className="text-dim">The old version&apos;s keys are on this phone but cannot be opened, so no wallet was made from them.</p>
                 <p className="text-dim" style={PARA}>
-                  {KEPT} {again ? retry : 'The app looks again each time it opens.'}
+                  {KEPT} {pastPassword ? 'The app password still locks your wallets.' : again ? retry : 'The app looks again each time it opens.'}
                 </p>
-                <p style={PARA}>If you wrote down your words or keys, that is the way back: add them yourself in the wallet.</p>
+                {!pastPassword && <p style={PARA}>If you wrote down your words or keys, that is the way back: add them yourself in the wallet.</p>}
                 <Button block style={{ marginTop: 14 }} disabled={busy} onClick={leave}>
-                  Continue
+                  {pastPassword ? BACK : 'Continue'}
                 </Button>
               </>
             )}
@@ -387,20 +481,17 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
               <>
                 <p className="text-dim">
                   {KEPT}{' '}
-                  {again ? 'Try again now, or cancel.' : 'Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.'}
+                  {pastPassword
+                    ? 'Try again now, or go back to the password.'
+                    : again
+                      ? 'Try again now, or cancel.'
+                      : 'Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.'}
                 </p>
-                <Button
-                  block
-                  style={{ marginTop: 14 }}
-                  onClick={() => {
-                    setView({ kind: 'reading' });
-                    void move();
-                  }}
-                >
+                <Button block style={{ marginTop: 14 }} onClick={tryAgain}>
                   Try again
                 </Button>
                 <Button block variant="secondary" style={{ marginTop: 8 }} disabled={busy} onClick={leave}>
-                  {again ? 'Cancel' : 'Skip for now'}
+                  {pastPassword ? BACK : again ? 'Cancel' : 'Skip for now'}
                 </Button>
               </>
             )}
@@ -408,7 +499,30 @@ export function LiveMagicImport({ keys, onDone, service, again = false }: LiveMa
           {view.kind === 'found' && view.finished && (
             <div className="send-cta">
               <Button block disabled={busy} onClick={leave}>
-                Continue
+                {pastPassword && view.items.length === 0 ? BACK : 'Continue'}
+              </Button>
+            </div>
+          )}
+          {view.kind === 'ask' && (
+            <div className="send-cta">
+              <Button block onClick={() => void bringIn(view.items, view.unreadable)}>
+                Bring them in
+              </Button>
+              <Button block variant="secondary" style={{ marginTop: 8 }} onClick={leave}>
+                {BACK}
+              </Button>
+            </div>
+          )}
+          {view.kind === 'back' && (
+            <div className="send-cta">
+              {view.end === 'failed' && (
+                <Button block style={{ marginBottom: 8 }} onClick={tryAgain}>
+                  Try again
+                </Button>
+              )}
+              {/* Stuck, what was written has no app password to go back to. */}
+              <Button block variant={view.end === 'failed' ? 'secondary' : 'primary'} onClick={leave}>
+                {view.end === 'stuck' ? 'Continue' : BACK}
               </Button>
             </div>
           )}

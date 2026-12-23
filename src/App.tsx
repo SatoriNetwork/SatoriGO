@@ -72,6 +72,7 @@ function MainApp() {
   const [magicDone, setMagicDone] = useState(nativeMagicKeys === null);
   /** The person asked for them once more. */
   const magicAgain = useOldVersionAgain((s) => s.asked);
+  const pastPassword = useOldVersionAgain((s) => s.pastPassword);
   /** A dApp request the background worker asked THIS open wallet window to
    *  decide (see hostInOpenWalletUi in the worker). Rendered as an overlay so
    *  the wallet underneath keeps its state and its connections. */
@@ -173,7 +174,7 @@ function MainApp() {
 
   if (nativeMagicKeys && (!magicDone || magicAgain)) {
     const done = () => (magicAgain ? leaveOldVersionAgain() : setMagicDone(true));
-    return <LiveMagicImport keys={nativeMagicKeys} again={magicAgain} onDone={done} />;
+    return <LiveMagicImport keys={nativeMagicKeys} again={magicAgain} pastPassword={pastPassword} onDone={done} />;
   }
 
   return (

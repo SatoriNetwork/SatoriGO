@@ -22,6 +22,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type ChainNetwork } from './chain/chainParams';
+import { EVM_NETWORK } from './chain/engine';
 import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
 import { siblingName } from './chain/siblings';
 import { recordMagicUsed } from './magicUsed';
@@ -248,6 +249,14 @@ function onRavencoin(item: MagicItem): MagicItem {
   const payload = b58c.decode(item.address!);
   payload[0] = RAVENCOIN_P2PKH;
   return { ...item, name: siblingName(item.name, RAVENCOIN_MAINNET.displayName), address: b58c.encode(payload) };
+}
+
+/** What the move makes of a key, each said as a wallet's summary says itself. */
+export function magicMakes(item: MagicItem): Pick<WalletSummary, 'family' | 'network' | 'kind' | 'address'>[] {
+  if (item.address === null) return [];
+  const on = (of: MagicItem, network: string) =>
+    ({ family: familyOf(item.kind), network, kind: isPhrase(item.kind) ? ('seed' as const) : ('pk' as const), address: of.address! });
+  return isEvm(item.kind) ? [on(item, EVM_NETWORK)] : [on(item, 'mainnet'), on(onRavencoin(item), 'ravencoin-mainnet')];
 }
 
 /** Is there a wallet a run could still make, or has to open? What a later open asks the app password for. */

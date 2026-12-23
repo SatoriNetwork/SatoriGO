@@ -13,7 +13,7 @@ vi.mock('./biometricUnlock', async (importOriginal) => ({
 }));
 
 import { bringBackPastPassword } from './magicWayBack';
-import { planMagicImport, type MagicItem } from './magicImport';
+import { magicMakes, planMagicImport, runMagicImport, type MagicItem } from './magicImport';
 import { forgetSavedPasswords } from './biometricUnlock';
 import { LiveWalletService, type LiveWalletsStore } from './chain/liveWallet';
 import { readBackup } from './chain/backup';
@@ -21,7 +21,7 @@ import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { encodeWif } from './chain/keys';
 import type { ElectrumClient } from './chain/electrumTypes';
 import { isVaultRecordV2 } from './chain/vault';
-import { setStorageForTests } from './storage';
+import { MemoryStorageAdapter, setStorageForTests } from './storage';
 import { WatchedStorage } from '../test/watchedStorage';
 
 // BIP39's own vectors.
@@ -521,4 +521,22 @@ describe('the way back past a forgotten app password', () => {
     await later;
     expect((await phone.record()).setAside).toHaveLength(1);
   }, 180_000);
+});
+
+describe('what the move makes of a key, which the page before the press stands on', () => {
+  it('is exactly what a run makes of one key of each kind', async () => {
+    setStorageForTests(new MemoryStorageAdapter());
+    const { items } = planMagicImport({
+      mnemonics: JSON.stringify([LETTER]),
+      // Made up for this test, never to be funded: one compressed, one not.
+      wifs: JSON.stringify([WIF, encodeWif(new Uint8Array(32).fill(9), EVRMORE_MAINNET, false)]),
+      'daily.evmMnemonic': LEGAL,
+      'daily.evmPrivateKey': `0x${'11'.repeat(32)}`,
+    });
+    expect(items.map((i) => i.key)).toEqual(['words-0', 'wif-0', 'wif-1', 'daily-words', 'daily-key']);
+    const svc = service();
+    await runMagicImport(svc, items);
+    const each = (w: ReturnType<typeof magicMakes>[number]) => `${w.family} ${w.network} ${w.kind} ${w.address}`;
+    expect((await svc.listWallets()).map(each).sort()).toEqual(items.flatMap(magicMakes).map(each).sort());
+  }, 120_000);
 });

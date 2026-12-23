@@ -36,6 +36,7 @@ import { apartFromNamesake } from './walletGroups';
 import { walletsBySecret } from './walletsBySecret';
 import { useTypedInView } from './useTypedInView';
 import { useOldVersionKept } from './useOldVersionKept';
+import { BringAgainPastPassword } from './BringAgainPastPassword';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
  *  someone else may hold is the one place a short password is worst. */
@@ -1092,6 +1093,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
       >
         I have a backup file
       </Button>
+      <BringAgainPastPassword />
       {/* The honest floor. Everything above needs something the user made in
           advance; this is what is left when they did not. */}
       <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }} data-testid="live-recover-floor">

@@ -24,6 +24,7 @@ import { isStoreWriteFailed } from '../services/chain/storeWrite';
 import { inApp } from '../platform/shell';
 import { NotABackupFileError } from '../services/chain/backup';
 import { getStorage } from '../services/storage';
+import { unlockBegins } from './unlockAtWork';
 import { declineOffer, forgetPhoneLock, offerDeclined, opensByPhoneLock, passPhoneLock, phoneLockRefusal } from '../services/phoneLock';
 import { fetchPrices, type PriceMap, type PriceQuote } from '../services/prices';
 import { HAS_GATEWAY } from '../services/gateway';
@@ -7766,6 +7767,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   async unlockApp(password: string) {
     set({ error: null });
+    const unlockEnds = unlockBegins();
     try {
       const ok = await svc.unlockApp(password);
       if (!ok) {
@@ -7778,6 +7780,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
       return false;
+    } finally {
+      unlockEnds();
     }
   },
 
@@ -7879,6 +7883,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   async unlockWithRecoveryCode(code: string, newPassword: string) {
     set({ error: null });
+    const unlockEnds = unlockBegins();
     try {
       const result = await svc.unlockWithRecoveryCode(code, newPassword);
       if (!result.ok) {
@@ -7904,6 +7909,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      unlockEnds();
     }
   },
 
