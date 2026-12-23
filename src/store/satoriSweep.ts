@@ -11,7 +11,7 @@
 // failure is told before the chain was asked whether the thing happened all the same.
 
 import { loadEvmModules } from '../services/chain/engine';
-import { formatAmount } from '../services/chain/amounts';
+import { formatAmount, formatListAmount } from '../services/chain/amounts';
 import { SATORI_BASE_TOKEN } from '../services/assetNotes';
 import { lastSendUnknownText } from '../services/chain/unansweredSend';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
@@ -20,10 +20,10 @@ import type { EvmNonceTracker } from '../services/chain/evm/nonce';
 import type { SatoriPermit } from '../services/chain/evm/satoriSweep';
 import type { EvmTxRequest, SignedEvmTx } from '../services/chain/evm/tx';
 import type { SatoriEvrKey } from '../services/chain/satoriEvrKeys';
-import { planEvmCall } from './evmCall';
+import { planEvmCall, type EvmCallPlan } from './evmCall';
 import type { EvmChainInfo } from './evmChains';
 import { decoded, readTogether } from './evmReads';
-import { EvmSendError, EvmUnansweredSendError, broadcastEvmPlan, settleUnansweredEvmSend } from './evmSend';
+import { EvmSendError, EvmUnansweredSendError, broadcastEvmPlan, revertReason, settleUnansweredEvmSend } from './evmSend';
 import { notRead, readSatoriAllotments, type SatoriAllotment } from './satoriAllotments';
 import { refuseMovedContracts } from './satoriRewards';
 
@@ -63,6 +63,46 @@ export interface SatoriSweepState {
   /** Transactions of the run that are through. */
   done: number;
   error: string | null;
+  /** The node's own words, where it refused a step: for whoever helps, never for the person alone. */
+  reason: string | null;
+}
+
+/** A node refused a step, when it was simulated or when it was handed over. Nothing was sent for it, and
+ *  no person reads the node's own words, so these are said in their place. */
+class StepRefusedError extends EvmSendError {
+  constructor(
+    chainName: string,
+    readonly reason: string,
+  ) {
+    super('quote-failed', `${chainName} refused this step, and nothing was sent for it. All there is to do is to try again later.`);
+    this.name = 'StepRefusedError';
+  }
+}
+
+/** `err`, or a StepRefusedError where a node's refusal is behind it. */
+function plainly(evm: EvmMods, chain: EvmChainInfo, err: unknown): unknown {
+  const cause = err instanceof EvmSendError ? err.cause : null;
+  if (cause instanceof evm.EvmFeeQuoteError && cause.reason === 'estimate-reverted') {
+    return new StepRefusedError(chain.displayName, revertReason(cause.detail ?? ''));
+  }
+  return cause instanceof evm.EvmRpcError ? new StepRefusedError(chain.displayName, revertReason(cause.message)) : err;
+}
+
+/** What is told of a failure. Of a run also what is through, and one thing to do: what the button does,
+ *  which is to plan again from what the chain shows. */
+export function sweepFailure(err: unknown, run?: { chain: EvmChainInfo; done: number; transactions: number }): { error: string; reason: string | null } {
+  const why = err instanceof Error ? err.message : String(err);
+  const reason = err instanceof StepRefusedError ? err.reason : null;
+  if (!run) return { error: why, reason };
+  const { chain, done, transactions } = run;
+  const some = done > 0;
+  const through = some ? `${done} of ${transactions} transactions are through and stay so. ` : '';
+  if (err instanceof EvmUnansweredSendError) {
+    const unknown = `${chain.displayName} did not answer, so it is not known yet whether ${some ? 'the next one' : 'this'} was sent.`;
+    return { error: `${through}${unknown} Try again to check it${some ? ' and bring the rest' : ''}. Nothing is sent twice.`, reason };
+  }
+  // Not twice: some of these say it themselves.
+  return { error: `${through}${why}${some && !/try again/i.test(why) ? ' Try again to bring the rest.' : ''}`, reason };
 }
 
 /** Addresses in one claim: about 5.7 million gas, where Base takes no transaction over 16.7. */
@@ -128,11 +168,19 @@ async function payerBalance(provider: EvmWalletDataProvider, chain: EvmChainInfo
 function shortfallOf(chain: EvmChainInfo, maxFeeBase: bigint, balance: bigint): Pick<SatoriSweepPlan, 'missingBase' | 'shortfall'> {
   const missingBase = maxFeeBase > balance ? maxFeeBase - balance : 0n;
   if (missingBase === 0n) return { missingBase, shortfall: null };
-  const eth = (v: bigint) => `${formatAmount(v, chain.nativeDecimals)} ${chain.nativeTicker}`;
+  const { nativeDecimals, nativeTicker } = chain;
+  const upTo = (v: bigint) => `${formatFeeUp(v, nativeDecimals)} ${nativeTicker}`;
   return {
     missingBase,
-    shortfall: `Not enough ${chain.nativeTicker} to pay the network fees: they can reach ${eth(maxFeeBase)}, this account has ${eth(balance)}. Add ${eth(missingBase)}.`,
+    shortfall: `Not enough ${nativeTicker} to pay the network fees: they can reach ${upTo(maxFeeBase)}, this account has ${formatListAmount(balance, nativeDecimals)} ${nativeTicker}. Add ${upTo(missingBase)}.`,
   };
+}
+
+/** An amount of the chain's coin that must be there, short enough to type: 8 places, rounded UP, so that
+ *  who adds what is said has enough. */
+export function formatFeeUp(base: bigint, decimals: number): string {
+  const step = 10n ** BigInt(Math.max(0, decimals - 8));
+  return formatAmount(((base + step - 1n) / step) * step, decimals);
 }
 
 /** Reads of the token, each a number. Null for one not answered. */
@@ -147,9 +195,12 @@ async function askToken(evm: EvmMods, provider: EvmWalletDataProvider, calls: re
   return out;
 }
 
+/** Every address was read, and none has any: after a run that stopped, all of it came after all. */
+export const NO_SATORI_LEFT = 'There is no SATORI left on your Evrmore addresses.';
+
 function nothingToBring(places: number, unread: number): EvmSendError {
   if (unread > 0) return new EvmSendError('quote-failed', `${unread} of your ${places} Evrmore addresses could not be read right now. Try again.`);
-  return new EvmSendError('invalid-amount', 'There is no SATORI on your Evrmore addresses.');
+  return new EvmSendError('invalid-amount', NO_SATORI_LEFT);
 }
 
 /** Null once `left` says the answer is no longer wanted. Throws EvmSendError, whose words are shown. */
@@ -183,7 +234,9 @@ export async function planSatoriSweep(args: {
   if (owed.length > 0) await refuseMovedContracts(evm);
 
   const price = async (callee: string, data: Uint8Array): Promise<EvmFeeQuote> => {
-    const priced = await planEvmCall({ provider, chain, from: to, input: { to: callee, data, value: 0n, description: '' } });
+    const priced: EvmCallPlan = await planEvmCall({ provider, chain, from: to, input: { to: callee, data, value: 0n, description: '' } }).catch((err: unknown) => {
+      throw plainly(evm, chain, err);
+    });
     if (priced.capRefusal) throw new EvmSendError('fee-cap', priced.capRefusal);
     return priced.quote;
   };
@@ -312,7 +365,7 @@ export async function runSatoriSweep(args: {
     );
     if (!planned) {
       if (await didHappen()) return through();
-      throw refusal;
+      throw plainly(evm, chain, refusal);
     }
     const most = planned.quote.maxTotal;
     if (spent + most > plan.maxFeeBase) throw new EvmSendError('fee-cap', 'The network fee rose above the one you reviewed.');
@@ -332,7 +385,7 @@ export async function runSatoriSweep(args: {
     } catch (err) {
       if (!(err instanceof EvmUnansweredSendError)) {
         if (await didHappen()) return through();
-        throw err;
+        throw plainly(evm, chain, err);
       }
       txid = err.txid;
       const fate = await until(SHOWN_WITHIN_MS, async () => {

@@ -257,6 +257,40 @@ describe('an address that was not answered', () => {
   });
 });
 
+describe('an amount once read', () => {
+  it('stays when a later read has no answer for it, which is counted; a new answer replaces it, 0 too', async () => {
+    claimable.set(key('0/1'), 4n * ONE);
+    held.set(key('0/1'), 2n * ONE);
+    await openWith({ addressCount: 3 });
+    await read();
+    expect(found()!.unread).toBe(0);
+
+    spoil = (address) => (address === key('0/1') || address === key('0/2') ? 'reverts' : undefined);
+    held.set(key('0/1'), 9n * ONE);
+    await read();
+    expect(place('0/1')).toMatchObject({ claimableBase: 4n * ONE, heldBase: 2n * ONE, outcome: 'something' });
+    // Read as empty before, and not answered now: not "nothing".
+    expect(place('0/2')).toMatchObject({ claimableBase: null, heldBase: null, outcome: 'unanswered' });
+    expect(found()!.unread).toBe(2);
+
+    spoil = () => undefined;
+    claimable.set(key('0/1'), 0n);
+    await read();
+    expect(place('0/1')).toMatchObject({ claimableBase: 0n, heldBase: 9n * ONE });
+    expect(found()!.unread).toBe(0);
+  });
+
+  it('is of its own account: another one starts with nothing known', async () => {
+    held.set(key('0/0'), 3n * ONE);
+    await openWith({ addressCount: 1 });
+    await read();
+    const { withKnown } = await import('./satoriAllotments');
+    const silent = found()!.places.map((p) => ({ ...p, claimableBase: null, heldBase: null, outcome: 'unanswered' as const }));
+    expect(withKnown(state().address!, silent, found()).places[0].outcome).toBe('something');
+    expect(withKnown(`0x${'11'.repeat(20)}`, silent, found()).places[0].outcome).toBe('unanswered');
+  });
+});
+
 describe('what it costs', () => {
   it('500 used addresses are ten requests a read, and no request is one address', async () => {
     held.set(key('1/99'), ONE);

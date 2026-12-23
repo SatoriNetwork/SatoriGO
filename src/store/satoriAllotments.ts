@@ -27,6 +27,9 @@ export interface SatoriAllotments {
   mainAddress: string;
   /** One for each address, none for an imported key. */
   places: SatoriAllotment[];
+  /** How many of them the last read had no answer for, in whole or in part. An amount read before
+   *  stays in `places` all the same. */
+  unread: number;
   /** Date.now() of the last answers. */
   readAt: number;
 }
@@ -48,6 +51,17 @@ function allotment(key: SatoriEvrKey, claimableBase: bigint | null, heldBase: bi
         ? 'unanswered'
         : 'nothing';
   return { path: key.path, address: key.address, claimableBase, heldBase, outcome };
+}
+
+/** A read as the screen keeps it. Where it has no answer, an amount read before in this session stays;
+ *  a 0 does not, since what was not answered is never "nothing". Any answer replaces what was there. */
+export function withKnown(mainAddress: string, read: readonly SatoriAllotment[], before: SatoriAllotments | null): SatoriAllotments {
+  const known = new Map(before?.mainAddress === mainAddress ? before.places.map((p) => [p.path, p]) : []);
+  const places = read.map((now) => {
+    const was = known.get(now.path);
+    return allotment(now, now.claimableBase ?? (was?.claimableBase || null), now.heldBase ?? (was?.heldBase || null));
+  });
+  return { mainAddress, places, unread: read.filter(notRead).length, readAt: Date.now() };
 }
 
 /** One ask about `keys`, fifty to a request. A node out of reach ends it there. */

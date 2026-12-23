@@ -77,8 +77,8 @@ export class EvmSendError extends Error {
     | 'locked'
     | 'broadcast-failed'
     | 'maybe-sent';
-  constructor(code: EvmSendError['code'], message: string) {
-    super(message);
+  constructor(code: EvmSendError['code'], message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'EvmSendError';
     this.code = code;
   }
@@ -482,7 +482,7 @@ export async function broadcastEvmPlan(args: {
         txid = signed.hash;
       } else if (refused && !err.afterSilence) {
         // The first node asked, with none silent before it: a plain refusal, nothing was sent.
-        throw new EvmSendError('broadcast-failed', `${provider.chain.displayName} rejected the transaction: ${err.message}`);
+        throw new EvmSendError('broadcast-failed', `${provider.chain.displayName} rejected the transaction: ${err.message}`, { cause: err });
       } else if (refused || err instanceof evm.EvmRpcUnavailableError) {
         // No answer, or a refusal that came after another node went silent on these bytes.
         unansweredSends.set(accountOn(plan.chainId, plan.from), {

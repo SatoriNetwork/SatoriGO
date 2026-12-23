@@ -10,6 +10,7 @@ vi.mock('../services/chain/engine', async (original) => ({
 
 import { ONE, fakeTime, openSweepWallet, quickly, type SweepWallet } from '../test/satoriSweepWallet';
 import type { SatoriChain } from '../test/satoriChain';
+import { parseAmount } from '../services/chain/amounts';
 
 let t: SweepWallet;
 let chain: SatoriChain;
@@ -165,7 +166,9 @@ describe('the plan, before anything is signed', () => {
     const signs = [vi.spyOn(t.svc, 'signSatoriPermit'), vi.spyOn(t.svc, 'signEvmTransaction')];
     const plan = (await quickly(t.state().planSatoriSweep()))!;
     expect(plan.missingBase).toBe(plan.maxFeeBase - eth);
-    expect(plan.shortfall).toMatch(/Not enough ETH .* Add 0\.\d+ ETH\./);
+    // Short enough to type, and never less than is missing.
+    const add = plan.shortfall!.match(/^Not enough ETH .* Add (0\.\d{1,8}) ETH\.$/)![1];
+    expect(parseAmount(add, 18)).toBeGreaterThanOrEqual(plan.missingBase);
     t.state().arm(true);
     await expect(quickly(t.state().confirmSatoriSweep())).rejects.toThrow(/Not enough ETH/);
     for (const sign of signs) expect(sign).not.toHaveBeenCalled();

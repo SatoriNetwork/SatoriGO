@@ -36,6 +36,7 @@ afterEach(() => {
 });
 
 const ALL = ['claim', 'permit', 'move', 'permit', 'move'];
+const REFUSED = 'Base refused this step, and nothing was sent for it. All there is to do is to try again later.';
 const kinds = () => chain.mined.map((tx) => tx.kind);
 /** Everything arrived, each thing done once. */
 function allOnce() {
@@ -108,9 +109,38 @@ describe('an answer lost', () => {
       if (n === 1) t.w.node.offline = true;
     };
     t.w.node.lost = true;
-    await expect(t.press()).rejects.toThrow(/not known yet whether this was sent/);
+    // One instruction, and it is what the button does.
+    const words = 'Base did not answer, so it is not known yet whether this was sent. Try again to check it. Nothing is sent twice.';
+    await expect(t.press()).rejects.toThrow(words);
+    expect(t.sweep()).toMatchObject({ error: words, reason: null });
     t.w.node.lost = false;
     t.w.node.offline = false;
+    await t.press();
+    allOnce();
+  });
+
+  it('never answered after some are through: what is through is said too, and still one thing to do', async () => {
+    chain.onMined = (_tx, n) => {
+      if (n === 3) t.w.node.lost = t.w.node.offline = true;
+    };
+    await expect(t.press()).rejects.toThrow();
+    expect(t.sweep().error).toBe(
+      '2 of 5 transactions are through and stay so. Base did not answer, so it is not known yet whether the next one was sent. ' +
+        'Try again to check it and bring the rest. Nothing is sent twice.',
+    );
+    t.w.node.lost = false;
+    t.w.node.offline = false;
+    await t.press();
+    allOnce();
+  });
+
+  it('its fate still not known when the next step is due: one thing to do there too', async () => {
+    chain.onMined = (_tx, n) => {
+      if (n === 2) t.w.node.lost = true;
+    };
+    await expect(t.press()).rejects.toThrow(/^2 of 5 .* not known yet whether your last transaction on Base was sent/);
+    expect(t.sweep().error!.match(/again/gi)).toHaveLength(1);
+    t.w.node.lost = false;
     await t.press();
     allOnce();
   });
@@ -162,9 +192,10 @@ describe('what stops it', () => {
   ] as const)('a %s the token refuses when it is simulated: no transaction is signed for it or after it, and the next press goes on', async (kind, through) => {
     chain.refuses = kind;
     const [sign, permit] = [vi.spyOn(t.svc, 'signEvmTransaction'), vi.spyOn(t.svc, 'signSatoriPermit')];
-    await expect(t.press()).rejects.toThrow(
-      new RegExp(`^${through} of 5 transactions are through and stay so\\. Base refused to simulate this transaction: .*not now\\. Start again to bring the rest\\.$`),
-    );
+    await expect(t.press()).rejects.toThrow();
+    // The node's own words are kept apart: they are for whoever helps.
+    expect(t.sweep().error).toBe(`${through} of 5 transactions are through and stay so. ${REFUSED}`);
+    expect(t.sweep().reason).toMatch(/execution reverted: not now/);
     expect(t.sweep()).toMatchObject({ plan: null, sending: false, done: through });
     expect(sign).toHaveBeenCalledTimes(through);
     // The first key's, which has to be made to be simulated. None for the key behind it.
@@ -174,6 +205,24 @@ describe('what stops it', () => {
     chain.refuses = null;
     const plan = await t.press();
     expect(plan.transactions).toBe(5 - through);
+    allOnce();
+  });
+
+  it('a claim the airdrop refuses when the plan simulates it: said the same way, and the next plan forgets it', async () => {
+    chain.refuses = 'claim';
+    expect(await quickly(t.state().planSatoriSweep())).toBeNull();
+    expect(t.sweep()).toMatchObject({ error: REFUSED, planning: false });
+    expect(t.sweep().reason).toMatch(/execution reverted: not now/);
+    chain.refuses = null;
+    await quickly(t.state().planSatoriSweep());
+    expect(t.sweep()).toMatchObject({ error: null, reason: null });
+  });
+
+  it('a transaction the node will not take: said the same way', async () => {
+    t.w.node.refuseNext = 'transaction underpriced';
+    await expect(t.press()).rejects.toThrow(REFUSED);
+    expect(t.sweep().reason).toMatch(/transaction underpriced/);
+    await t.press();
     allOnce();
   });
 
@@ -261,6 +310,21 @@ describe('the fee reviewed is the most a run may cost', () => {
   });
 });
 
+describe('what the Rewards screen holds of the addresses', () => {
+  const places = () => t.state().satoriRewards.allotments?.places ?? [];
+
+  it('is read again after a run; what was read before it is not told as still there when that fails', async () => {
+    await quickly(t.state().refreshSatoriRewards());
+    await quickly(vi.waitFor(() => expect(places().filter((p) => p.outcome === 'something')).toHaveLength(2)));
+    chain.onMined = (_tx, n) => {
+      if (n === 5) chain.spoil = () => true;
+    };
+    await expect(t.press()).rejects.toThrow();
+    await quickly(vi.waitFor(() => expect(places()).toHaveLength(6)));
+    expect(places().map((p) => p.outcome)).toEqual(places().map(() => 'unanswered'));
+  });
+});
+
 // Last: these leave the wallet they were given.
 describe('the wallet left', () => {
   it('another account opened while the plan was read: its answer is dropped', async () => {
@@ -309,6 +373,26 @@ describe('the wallet left', () => {
       if (n === 1) t.state().lock();
     };
     await expect(t.press()).rejects.toThrow(/locked/);
+    expect(kinds()).toEqual(['claim']);
+  });
+
+  it('locked and opened again while a step is waited for, it stops too, and until then the next press is told to wait', async () => {
+    expect(await t.state().unlock('')).toBe(true);
+    await t.until(() => expect(t.state().address).toBeTruthy());
+    chain.owe(t.key('0/0'), 5n * ONE);
+    let opened: Promise<unknown> | null = null;
+    let told: string | null = null;
+    const permit = vi.spyOn(t.svc, 'signSatoriPermit');
+    chain.onMined = (_tx, n) => {
+      if (n !== 1) return;
+      t.state().lock();
+      opened = t.state().unlock('').then(() => t.state().planSatoriSweep()).then(() => (told = t.sweep().error));
+    };
+    chain.behind = 6;
+    await expect(t.press()).rejects.toThrow(/locked/);
+    await quickly(opened!);
+    expect(told).toBe('What you started before is still being sent. Try again in a moment.');
+    expect(permit).not.toHaveBeenCalled();
     expect(kinds()).toEqual(['claim']);
   });
 });

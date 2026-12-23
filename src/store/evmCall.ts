@@ -156,7 +156,7 @@ export async function planEvmCall(args: {
           : err.reason === 'unavailable'
             ? `${chain.displayName} is unreachable right now; the fee cannot be quoted.`
             : `${chain.displayName} returned unusable fee data${err.detail ? ` (${err.detail})` : ''}; try again.`;
-      throw new EvmSendError('quote-failed', text);
+      throw new EvmSendError('quote-failed', text, { cause: err });
     }
     throw new EvmSendError('quote-failed', err instanceof Error ? err.message : String(err));
   }

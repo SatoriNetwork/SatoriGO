@@ -138,8 +138,8 @@ import {
   type SatoriClaimPlan,
   type SatoriRewardsState,
 } from './satoriRewards';
-import { readSatoriAllotments } from './satoriAllotments';
-import { planSatoriSweep, runSatoriSweep, type SatoriSweepPlan, type SatoriSweepState } from './satoriSweep';
+import { readSatoriAllotments, withKnown } from './satoriAllotments';
+import { planSatoriSweep, runSatoriSweep, sweepFailure, type SatoriSweepPlan, type SatoriSweepState } from './satoriSweep';
 import { withCallGasHeadroom, withEvmCallFeeLevel } from './evmCall';
 import {
   buildSwapApprovePlan,
@@ -7056,7 +7056,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       if (!provider) return;
       await readSatoriAllotments(provider, keys, left, (places) =>
         set((s) => ({
-          satoriRewards: { ...s.satoriRewards, allotments: { mainAddress: address, places, readAt: Date.now() } },
+          satoriRewards: { ...s.satoriRewards, allotments: withKnown(address, places, s.satoriRewards.allotments) },
         })),
       );
     } catch {
@@ -7237,9 +7237,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const left = () => run !== satoriSweepRun || !stillOpen();
     const tell = (sweep: Partial<SatoriSweepState>) =>
       set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, ...sweep } } }));
-    tell({ plan: null, planning: true, error: null });
+    tell({ plan: null, planning: true, error: null, reason: null });
     try {
-      if (satoriClaimSending) throw new EvmSendError('gated', 'This is already being sent.');
+      if (satoriClaimSending) throw new EvmSendError('gated', 'What you started before is still being sent. Try again in a moment.');
       const chain = activeEvmChain(get());
       const to = get().address;
       const walletId = svc.activeWalletId();
@@ -7255,7 +7255,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       return plan;
     } catch (err) {
       if (left()) return null;
-      tell({ planning: false, error: err instanceof Error ? err.message : String(err) });
+      tell({ planning: false, ...sweepFailure(err) });
       return null;
     }
   },
@@ -7272,13 +7272,15 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const { allowBroadcast } = svc;
     svc.allowBroadcast = false;
     const stillOpen = evmStillOpen(get);
-    const still = () => stillOpen() && svc.isUnlocked();
+    // Locked and opened again while a step was waited for, it stops too: the lock has emptied `sweep`,
+    // and nobody would see it go on.
+    const still = () => stillOpen() && svc.isUnlocked() && get().satoriRewards.sweep.sending;
     const tell = (sweep: Partial<SatoriSweepState>) => {
       if (stillOpen()) set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, ...sweep } } }));
     };
     let done = 0;
     satoriClaimSending = true;
-    tell({ sending: true, done, error: null });
+    tell({ sending: true, done, error: null, reason: null });
     try {
       const provider = await evmProviderFor(chain.key);
       const evm = await loadEvmModules();
@@ -7296,12 +7298,15 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       });
       tell({ plan: null, sending: false, error: null });
     } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      const error = done > 0 ? `${done} of ${plan.transactions} transactions are through and stay so. ${why} Start again to bring the rest.` : why;
-      tell({ plan: null, sending: false, error });
-      throw new EvmSendError(err instanceof EvmSendError ? err.code : 'broadcast-failed', error);
+      const failure = sweepFailure(err, { chain, done, transactions: plan.transactions });
+      tell({ plan: null, sending: false, ...failure });
+      throw new EvmSendError(err instanceof EvmSendError ? err.code : 'broadcast-failed', failure.error);
     } finally {
       satoriClaimSending = false;
+      // What was read before the run holds no more: were the read below to fail, it would tell of SATORI
+      // as still there that has come.
+      allotmentsRun = null;
+      set((s) => ({ satoriRewards: { ...s.satoriRewards, allotments: null } }));
       void get().refreshSatoriRewards();
       void get().refresh({ silent: true });
     }
@@ -7309,7 +7314,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   clearSatoriSweep() {
     satoriSweepRun++;
-    set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, plan: null, planning: false, error: null } } }));
+    set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, plan: null, planning: false, error: null, reason: null } } }));
     svc.allowBroadcast = false;
   },
 
