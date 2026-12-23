@@ -1998,12 +1998,15 @@ export function describeHistoryIssue(failure: HistoryFetchFailure): HistoryIssue
  * with no network call at all (it works even before the tx has propagated).
  *
  * Module scope (like txSyncRun) so it survives the `set` calls that replace
- * `txs` wholesale; keyed by the address that sent it so a wallet switch can
- * never show one wallet's send on another's screen.
+ * `txs` wholesale; keyed by the address that sent it and the network it was sent
+ * on, so a switch can never show one wallet's send on another's screen, nor a
+ * payment on a network where none was made.
  */
 interface LocalPendingTx {
   /** Primary address of the wallet that broadcast it. */
   address: string;
+  /** The network it was sent on, as activeChainTarget() names it. */
+  chain: string;
   tx: LiveTransaction;
   /** When it was broadcast (for the expiry below). */
   at: number;
@@ -2026,8 +2029,17 @@ function withLocalPending(address: string, txs: LiveTransaction[]): LiveTransact
   localPendingTxs = localPendingTxs.filter(
     (p) => now - p.at < LOCAL_PENDING_TTL_MS && !(p.address === address && known.has(p.tx.txid)),
   );
-  const mine = localPendingTxs.filter((p) => p.address === address).map((p) => p.tx);
+  const chain = activeChainTarget();
+  const mine = localPendingTxs.filter((p) => p.address === address && p.chain === chain).map((p) => p.tx);
   return mine.length > 0 ? [...mine, ...txs].sort(compareLiveTx) : txs;
+}
+
+/** List a payment `address` just sent on `chain`: at once while both are still the open ones, else when
+ *  they are opened again. */
+function listLocalPending(address: string, chain: string, tx: LiveTransaction): void {
+  localPendingTxs = [{ address, chain, tx, at: Date.now() }, ...localPendingTxs.filter((p) => p.tx.txid !== tx.txid)];
+  if (useLiveStore.getState().address !== address || activeChainTarget() !== chain) return;
+  useLiveStore.setState((s) => ({ txs: [tx, ...s.txs.filter((t) => t.txid !== tx.txid)].sort(compareLiveTx) }));
 }
 
 /** Build the pending row for a just-broadcast plan, relative to the sending
@@ -6529,7 +6541,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async confirmEvmSend() {
-    const stillOpen = evmStillOpen(get);
     const plan = get().evmSend;
     const chain = activeEvmChain(get());
     if (!plan || !chain) throw new EvmSendError('gated', 'Nothing to send.');
@@ -6566,11 +6577,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       nativeTicker: chain.nativeTicker,
       timestamp: Date.now(),
     });
-    localPendingTxs = [
-      { address: plan.from, tx: pending, at: Date.now() },
-      ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
-    ];
-    if (stillOpen()) set({ txs: [pending, ...get().txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx) });
+    listLocalPending(plan.from, evmChainTarget(chain.key), pending);
     // One send at a time: the plan is consumed, the gate closes, balances refresh.
     set({ evmSend: null });
     svc.allowBroadcast = false;
@@ -6867,7 +6874,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async confirmEvmStake() {
-    const stillOpen = evmStillOpen(get);
     const plan = get().evmStaking.plan;
     const chain = activeEvmChain(get());
     if (!plan || !chain) throw new EvmSendError('gated', 'Nothing to confirm.');
@@ -6906,11 +6912,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       timestamp: Date.now(),
       ...(decoded ? { staking: decoded } : {}),
     });
-    localPendingTxs = [
-      { address: plan.from, tx: pending, at: Date.now() },
-      ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
-    ];
-    if (stillOpen()) set({ txs: [pending, ...get().txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx) });
+    listLocalPending(plan.from, evmChainTarget(chain.key), pending);
     // One action at a time: the plan is consumed and the gate closes. The
     // staking figures and the balance both moved, so both are re-read (the
     // Cosmos LCD lags a block or two, hence the later ticks).
@@ -7109,14 +7111,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       direction: 'in' as const,
       satoriSource: plan.kind === 'move' ? ('transfer' as const) : plan.kind,
     };
-    localPendingTxs = [
-      { address: plan.from, tx: pending, at: Date.now() },
-      ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
-    ];
-    set((s) => ({
-      txs: [pending, ...s.txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx),
-      satoriRewards: { ...s.satoriRewards, plan: null },
-    }));
+    listLocalPending(plan.from, evmChainTarget(chain.key), pending);
+    set((s) => ({ satoriRewards: { ...s.satoriRewards, plan: null } }));
     svc.allowBroadcast = false;
     void get().refresh({ silent: true });
     void get().refreshSatoriRewards();
@@ -7318,16 +7314,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         nativeTicker: chain.nativeTicker,
         timestamp: Date.now(),
       });
-      localPendingTxs = [
-        { address: plan.from, tx: approving, at: Date.now() },
-        ...localPendingTxs.filter((p) => p.tx.txid !== approving.txid),
-      ];
+      listLocalPending(plan.from, evmChainTarget(chain.key), approving);
       // The quote stays: the screen asks for it again until the allowance is
       // mined, and the swap step opens then.
-      set((s) => ({
-        txs: [approving, ...s.txs.filter((t) => t.txid !== approving.txid)].sort(compareLiveTx),
-        swap: { ...s.swap, plan: null },
-      }));
+      set((s) => ({ swap: { ...s.swap, plan: null } }));
       followEvmBroadcast(chain.key, result.txid);
       return done;
     }
@@ -7344,12 +7334,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       nativeTicker: chain.nativeTicker,
       timestamp: Date.now(),
     });
-    localPendingTxs = [
-      { address: plan.from, tx: pending, at: Date.now() },
-      ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
-    ];
+    listLocalPending(plan.from, evmChainTarget(chain.key), pending);
     set((s) => ({
-      txs: [pending, ...s.txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx),
       swap: EMPTY_SWAP,
       swapStatus: {
         txid: result.txid,
@@ -7401,6 +7387,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // service derives it defensively otherwise.
       const planned = get().sendPlan;
       const knownTxid = planned && planned.built.rawHex === rawHex ? planned.built.txid : undefined;
+      const address = get().address;
+      const chainId = activeChainId();
       const txid = await svc.broadcast(rawHex, knownTxid);
 
       // SHOW IT NOW. The refreshes below cannot: the tx-sync guard skips a
@@ -7409,16 +7397,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // multi-minute sync finished. The plan holds everything the pending row
       // needs, so it is built locally and displayed with no network call, then
       // retired by whichever sync first reports the real transaction.
-      const address = get().address;
       if (planned && planned.built.rawHex === rawHex && address) {
-        const pending = localPendingFromPlan(planned, activeChainId());
-        localPendingTxs = [
-          { address, tx: pending, at: Date.now() },
-          ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
-        ];
-        set({
-          txs: [pending, ...get().txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx),
-        });
+        listLocalPending(address, chainId, localPendingFromPlan(planned, chainId));
       }
 
       // Refresh now, then a couple of delayed passes: the just-broadcast tx takes

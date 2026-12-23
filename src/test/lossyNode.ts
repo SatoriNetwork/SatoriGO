@@ -25,16 +25,28 @@ export interface LossyNode {
   refuseNext: string | null;
   /** Every DISTINCT signed transaction the node took, in order: one entry is one payment. */
   taken: string[];
+  /** The node keeps back its answer to the next `method` until released; `asked` resolves once it has the
+   *  request. */
+  holdNext(method: string): { asked: Promise<void>; release: () => void };
 }
 
 const hashOf = (raw: string) => `0x${bytesToHex(keccak_256(hexToBytes(raw.slice(2))))}`;
 
 export function lossyNode(inner: (url: string | URL | Request, init?: RequestInit) => Promise<Response>): LossyNode {
+  let held: { method: string; arrived: () => void; gate: Promise<void> } | null = null;
   const node: LossyNode = {
     lost: false,
     offline: false,
     refuseNext: null,
     taken: [],
+    holdNext(method) {
+      let arrived!: () => void;
+      let release!: () => void;
+      const asked = new Promise<void>((resolve) => (arrived = resolve));
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      held = { method, arrived, gate };
+      return { asked, release };
+    },
     fetch: (async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
       if (init?.method !== 'POST' || typeof init.body !== 'string') return inner(url, init);
       let body: Req | Req[];
@@ -68,6 +80,12 @@ export function lossyNode(inner: (url: string | URL | Request, init?: RequestIni
       };
       const answers: unknown[] = [];
       for (const req of reqs) answers.push(await one(req));
+      if (held && reqs.some((r) => r.method === held?.method)) {
+        const { arrived, gate } = held;
+        held = null;
+        arrived();
+        await gate;
+      }
       if (node.lost && hands) throw new TypeError('Failed to fetch');
       return new Response(JSON.stringify(Array.isArray(body) ? answers : answers[0]), { status: 200 });
     }) as typeof fetch,

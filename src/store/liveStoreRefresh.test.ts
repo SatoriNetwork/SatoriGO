@@ -16,6 +16,9 @@ const hoisted = vi.hoisted(() => ({
     getAssetMeta: vi.fn(),
     getAssetBalance: vi.fn(),
   },
+  network: 'mainnet',
+  /** The node's answer to a broadcast waits on this. */
+  taking: null as Promise<void> | null,
 }));
 
 vi.mock('../services/chain/liveWallet', () => {
@@ -40,11 +43,12 @@ vi.mock('../services/chain/liveWallet', () => {
     // refresh() keys the tx cache by chain, so it asks the service which chain
     // is active. Evrmore's legacy id keeps these fixtures on the default chain.
     network() {
-      return 'mainnet';
+      return hoisted.network;
     }
     // NEVER touches a network: returns the txid the caller already computed, so
     // the send tests exercise the store's post-broadcast path and nothing else.
     async broadcast(_rawHex: string, knownTxid?: string) {
+      await hoisted.taking;
       return knownTxid ?? 'txid-from-service';
     }
     lock() {}
@@ -551,6 +555,27 @@ describe('liveStore.broadcast - the just-sent tx appears without waiting for the
     expect(rows[0].feeEvr).toBeCloseTo(0.01, 8);
 
     d.resolve(null);
+  });
+
+  it('lists it under the wallet that sent it, not the one opened while the node took it', async () => {
+    const d = await walletMidSync();
+    const taken = deferred<void>();
+    hoisted.taking = taken.promise;
+    const sending = useLiveStore.getState().broadcast('deadbeef');
+    // A wallet of another coin is opened.
+    hoisted.network = 'ravencoin';
+    useLiveStore.setState({ address: 'Rother000000000000000000000000000', txs: [] });
+    taken.resolve();
+    await sending;
+    hoisted.taking = null;
+    expect(useLiveStore.getState().txs).toEqual([]);
+
+    // And the first one again.
+    hoisted.network = 'mainnet';
+    useLiveStore.setState({ address: ADDR, txs: [] });
+    d.resolve(mkTx('old', 100));
+    await vi.waitFor(() => expect(useLiveStore.getState().txs.map((t) => t.txid)).toEqual([SENT_TXID, 'old']));
+    expect(useLiveStore.getState().txs[0].asset).toBe('EVR');
   });
 
   it('keeps the row when a sync that does not know the tx yet completes', async () => {

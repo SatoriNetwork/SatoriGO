@@ -255,25 +255,19 @@ describe('a send whose answer was lost, pressed again', () => {
   });
 });
 
-/** The node keeps back its answer to `method` until released; `asked` resolves once it has the request. */
-function holdAnswer(method: string): { asked: Promise<void>; release: () => void } {
-  let release = () => {};
-  let arrived = () => {};
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  const asked = new Promise<void>((resolve) => (arrived = resolve));
-  vi.stubGlobal('fetch', (async (url: string, init?: RequestInit) => {
-    // The history source answers here, with nothing: rows are listed only once it has.
-    if (init?.method !== 'POST') return new Response('{"status":"0","message":"No transactions found","result":[]}');
-    const answer = await node.fetch(url, init);
-    if (String(init.body).includes(`"${method}"`)) {
-      arrived();
-      await gate;
-    }
-    return answer;
-  }) as typeof fetch);
+/** The history source answers, with nothing: rows are listed only once it has. */
+function emptyHistory(): void {
+  vi.stubGlobal('fetch', (async (url: string, init?: RequestInit) =>
+    init?.method === 'POST'
+      ? node.fetch(url, init)
+      : new Response('{"status":"0","message":"No transactions found","result":[]}')) as typeof fetch);
   resetEvmProvidersForTests();
   resetEvmIndexersForTests();
-  return { asked, release: () => release() };
+}
+
+function holdAnswer(method: string): { asked: Promise<void>; release: () => void } {
+  emptyHistory();
+  return node.holdNext(method);
 }
 
 describe('the account switched while the node takes the transaction', () => {
@@ -312,6 +306,43 @@ describe('the account switched while the node takes the transaction', () => {
     expect(rowFor(txid)).toBeUndefined();
 
     await state().switchWallet(main.id);
+    await state().refresh();
+    await vi.waitFor(() => expect(rowFor(txid)?.status).toBe('pending'));
+  });
+});
+
+describe('the network a payment was sent on', () => {
+  it('is the only one that lists it', async () => {
+    await importOn('evm:base');
+    expect(await state().quoteEvmSend({ to: TO, amountText: '0.5', assetId: 'ETH' })).not.toBe(null);
+    state().arm(true);
+    emptyHistory();
+    const { txid } = await state().confirmEvmSend();
+    expect(rowFor(txid)?.status).toBe('pending');
+
+    await state().switchEvmChain('epix');
+    await state().refresh();
+    await vi.waitFor(() => expect(state().historyLoading).toBe(false));
+    expect(rowFor(txid)).toBeUndefined();
+
+    await state().switchEvmChain('base');
+    await state().refresh();
+    await vi.waitFor(() => expect(rowFor(txid)?.status).toBe('pending'));
+  });
+
+  it('is the only one that lists it, also when another was opened while the node took it', async () => {
+    await importOn('evm:base');
+    expect(await state().quoteEvmSend({ to: TO, amountText: '0.5', assetId: 'ETH' })).not.toBe(null);
+    state().arm(true);
+    const { asked, release } = holdAnswer('eth_sendRawTransaction');
+    const sending = state().confirmEvmSend();
+    await asked;
+    await state().switchEvmChain('epix');
+    release();
+    const { txid } = await sending;
+    expect(rowFor(txid)).toBeUndefined();
+
+    await state().switchEvmChain('base');
     await state().refresh();
     await vi.waitFor(() => expect(rowFor(txid)?.status).toBe('pending'));
   });
