@@ -436,6 +436,18 @@ describe('adding one by its address', () => {
     gone('live-safes-add-save');
   });
 
+  it('can look up another address when the first was typed over before its answer came', async () => {
+    await open();
+    await lookUp(SAFE);
+    type('live-safes-address', THIRD);
+    // Time for the answer about the first address to arrive.
+    await new Promise((r) => setTimeout(r, 200));
+    gone('live-safes-found-card');
+    expect(byId('live-safes-check')).toBeEnabled();
+    tap('live-safes-check');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/nothing at this address on Base/));
+  });
+
   it('says one is on the list already, and opens it', async () => {
     await open();
     await addByAddress(SAFE, 'Family');

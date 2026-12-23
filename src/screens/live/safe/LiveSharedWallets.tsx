@@ -445,6 +445,8 @@ function Add({ onBack, onOpen }: { onBack(): void; onOpen(address: string): void
     setText(value);
     setError('');
     setFound(null);
+    // The read under way is for the old text: nothing waits for it, and the new one can be looked up.
+    setReading(false);
   };
   const lookUp = async (value: string) => {
     const mine = ++asked.current;
