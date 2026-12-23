@@ -192,7 +192,7 @@ export async function saveZcashHistory(walletId: string, cache: ZcashHistoryCach
 }
 
 /** Drop the entry (wallet removed). Best effort. */
-export async function deleteZcashHistory(walletId: string): Promise<void> {
+export async function deleteZcashHistory(walletId: string, storage = getStorage()): Promise<void> {
   let key: string;
   try {
     key = zcashHistoryKey(walletId);
@@ -200,7 +200,7 @@ export async function deleteZcashHistory(walletId: string): Promise<void> {
     return;
   }
   try {
-    await getStorage().remove(key);
+    await storage.remove(key);
   } catch {
     /* ignore */
   }

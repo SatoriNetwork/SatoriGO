@@ -171,6 +171,9 @@ function fakeService(opts: { wrongAddressFor?: string; throwFor?: string; noRave
       wallets.forEach((w) => (w.active = w.id === id));
     }),
     lock: vi.fn(),
+    get storage() {
+      return getStorage();
+    },
   };
   return { svc: svc as typeof svc & MagicTarget, wallets };
 }

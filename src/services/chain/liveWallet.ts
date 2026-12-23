@@ -7,7 +7,7 @@
 // The unlocked seed lives only in memory here; only the encrypted VaultRecord
 // is persisted (via the app's storage adapter). No plaintext seed touches disk.
 
-import { getStorage } from '../storage';
+import { getStorage, type KeyValueStorage } from '../storage';
 import {
   EVRMORE_MAINNET,
   EVRMORE_TESTNET,
@@ -1313,7 +1313,7 @@ export class LiveWalletService implements WalletEngine {
 
   constructor(
     client: ElectrumClient = createElectrumClient(),
-    options?: { broadcastPollDelaysMs?: number[] },
+    private readonly options?: { broadcastPollDelaysMs?: number[]; storage?: KeyValueStorage },
   ) {
     this.client = client;
     this.provider = new ElectrumWalletDataProvider(client, {
@@ -1325,10 +1325,16 @@ export class LiveWalletService implements WalletEngine {
 
   // --- multi-wallet store -------------------------------------------------
 
+  /** Where this service reads and writes its wallets: the storage in its options, or else the app's own,
+   *  asked for at each use. */
+  get storage(): KeyValueStorage {
+    return this.options?.storage ?? getStorage();
+  }
+
   /** Load the multi-wallet store, migrating a legacy single-wallet install on
    *  first access. Always refreshes the cached active id. */
   private async loadStore(): Promise<LiveWalletsStore> {
-    const existing = await getStorage().get<LiveWalletsStore>(WALLETS_KEY);
+    const existing = await this.storage.get<LiveWalletsStore>(WALLETS_KEY);
     if (existing && Array.isArray(existing.wallets)) {
       // THE PAGE KEEPS ITS OWN WALLET (see `activeId`). A page that has not
       // activated one yet adopts the store's, and so does one whose wallet has
@@ -1347,7 +1353,7 @@ export class LiveWalletService implements WalletEngine {
     // Migration: a pre-multi-wallet install has a single `liveWallet` record.
     // Wrap it as "Wallet 1" and persist under the new key. The old key is left
     // untouched (harmless) so a downgrade wouldn't lose data.
-    const legacy = await getStorage().get<LiveWalletMeta>(LEGACY_KEY);
+    const legacy = await this.storage.get<LiveWalletMeta>(LEGACY_KEY);
     if (legacy && legacy.vault) {
       const id = genWalletId(new Set());
       const store: LiveWalletsStore = {
@@ -1364,7 +1370,7 @@ export class LiveWalletService implements WalletEngine {
         activeId: id,
         rev: 1,
       };
-      await getStorage().set(WALLETS_KEY, store);
+      await this.storage.set(WALLETS_KEY, store);
       this.activeId = id;
       return store;
     }
@@ -1453,10 +1459,10 @@ export class LiveWalletService implements WalletEngine {
    * snapshot across a write by accident.
    */
   private async writeStore(store: LiveWalletsStore, baseRev: number): Promise<void> {
-    const current = await getStorage().get<LiveWalletsStore>(WALLETS_KEY);
+    const current = await this.storage.get<LiveWalletsStore>(WALLETS_KEY);
     if (storeRev(current) !== baseRev) throw new StoreConflictError();
     store.rev = baseRev + 1;
-    await getStorage().set(WALLETS_KEY, store);
+    await this.storage.set(WALLETS_KEY, store);
     // DELIBERATELY DOES NOT TOUCH `this.activeId`. A write is not an
     // activation: `store.activeId` here is whatever the SHARED store said,
     // which for a rename or an address-count bump is another page's choice.
@@ -2614,7 +2620,7 @@ export class LiveWalletService implements WalletEngine {
       );
     }
     const now = new Date();
-    const records = await readRecords(getStorage());
+    const records = await readRecords(this.storage);
     // The old version's copies too, whether or not a list was ever made of them.
     const oldVersionMissed = await addOwnCopies(records);
     return {
@@ -2789,13 +2795,13 @@ export class LiveWalletService implements WalletEngine {
         }
       }
       for (const id of droppedZcash) {
-        await deleteZcashHistory(id).catch(() => {});
-        await getStorage()
+        await deleteZcashHistory(id, this.storage).catch(() => {});
+        await this.storage
           .remove(`zec:sends:${id}`)
           .catch(() => {});
       }
-      for (const id of droppedSubstrate) await deleteTaoHistory(id).catch(() => {});
-      for (const id of droppedNeb) await deleteNebSends(id).catch(() => {});
+      for (const id of droppedSubstrate) await deleteTaoHistory(id, this.storage).catch(() => {});
+      for (const id of droppedNeb) await deleteNebSends(id, this.storage).catch(() => {});
     }
     return { ok: true, wallets: written === NO_WRITE ? 0 : written };
   }
@@ -2809,7 +2815,7 @@ export class LiveWalletService implements WalletEngine {
   private async finishRestore(): Promise<void> {
     const records = (await this.loadStore()).restoring;
     if (!records) return;
-    await putBackRecords(getStorage(), records);
+    await putBackRecords(this.storage, records);
     const done = JSON.stringify(records);
     await this.updateStore((store) => {
       // Another page's restore has written its own since: those are its to finish.
@@ -3752,14 +3758,14 @@ export class LiveWalletService implements WalletEngine {
     // it; so does a Bittensor wallet's local send history (`taoHistory:<id>`).
     // Best effort, same as the Monero cache above.
     if (removed.wasZcash) {
-      await deleteZcashHistory(id).catch(() => {});
-      await getStorage()
+      await deleteZcashHistory(id, this.storage).catch(() => {});
+      await this.storage
         .remove(`zec:sends:${id}`)
         .catch(() => {});
     }
-    if (removed.wasSubstrate) await deleteTaoHistory(id).catch(() => {});
+    if (removed.wasSubstrate) await deleteTaoHistory(id, this.storage).catch(() => {});
     // A NEB wallet's local send log (`neb:sends:<id>`, public data).
-    if (removed.wasNeb) await deleteNebSends(id).catch(() => {});
+    if (removed.wasNeb) await deleteNebSends(id, this.storage).catch(() => {});
   }
 
   // --- reveal secrets (password-gated) ------------------------------------
@@ -5443,7 +5449,7 @@ export class LiveWalletService implements WalletEngine {
     const stopped = () => this.locks !== locks;
     try {
       // Not loadStore(): that points the session at what it reads.
-      const store = await getStorage().get<LiveWalletsStore>(WALLETS_KEY);
+      const store = await this.storage.get<LiveWalletsStore>(WALLETS_KEY);
       const entry = store?.wallets.find((w) => w.id === walletId);
       if (!store || !entry || (entry.family ?? 'utxo') !== 'utxo' || (entry.kind ?? 'seed') !== 'seed') return null;
       const chain = this.utxoNetworkOf(entry.network);
@@ -6603,8 +6609,8 @@ export class LiveWalletService implements WalletEngine {
    *  and lockApp() zeroes the master key that record derived. */
   async reset(): Promise<void> {
     this.lockApp();
-    await getStorage().remove(WALLETS_KEY);
-    await getStorage().remove(LEGACY_KEY);
+    await this.storage.remove(WALLETS_KEY);
+    await this.storage.remove(LEGACY_KEY);
     this.activeId = null;
     // The Monero scan caches (IndexedDB, the Monero engine design notes §6.5)
     // are keyed by wallet id, and every id just went with the store: nothing

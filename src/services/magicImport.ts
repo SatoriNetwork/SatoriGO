@@ -225,7 +225,7 @@ export async function writeMagicNote(note: MagicNote): Promise<void> {
 
 export type MagicTarget = Pick<
   LiveWalletService,
-  'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet' | 'hasAppPassword' | 'appUnlocked' | 'unlockApp' | 'unlock' | 'getAddress' | 'adoptWallet' | 'lock'
+  'storage' | 'import' | 'importPrivateKey' | 'listWallets' | 'removeWallet' | 'switchWallet' | 'hasAppPassword' | 'appUnlocked' | 'unlockApp' | 'unlock' | 'getAddress' | 'adoptWallet' | 'lock'
 >;
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -357,7 +357,7 @@ async function moveAll(
    *  id is handed out for 'already' too: an app closed between the wallet's write and this one finds it so
    *  at the next open. A record that cannot be written loses that line alone: the wallets are there. */
   const keep = (id: string, network: ChainNetwork, there: MagicItem) =>
-    recordMagicUsed(id, network, there.address!, there.kind === 'words' ? squash(there.secret) : undefined).catch(() => undefined);
+    recordMagicUsed(svc.storage, id, network, there.address!, there.kind === 'words' ? squash(there.secret) : undefined).catch(() => undefined);
   for (const item of items) {
     const left = note?.in.includes(item.key);
     // A read that fails is this key's "not moved" alone: the next open tries it again.
@@ -394,16 +394,16 @@ async function moveAll(
   return results;
 }
 
-/** The run at work on a store of wallets. The app has the one store, so there is one run at a time. */
+/** The run at work on a store of wallets: one at a time for each, by the storage its service is on. */
 const running = new WeakMap<KeyValueStorage, ReturnType<typeof moveAll>>();
 
 /** One run at a time, whoever calls: a call made while one works makes and removes nothing of its own, and
  *  gets that run's results. Two at once would make keys twice, each moving the other's wallet under its check. */
 export function runMagicImport(...args: Parameters<typeof moveAll>): ReturnType<typeof moveAll> {
-  const store = getStorage();
+  const [svc] = args;
+  const store = svc.storage;
   let run = running.get(store);
   if (!run) {
-    const [svc] = args;
     // A run opens wallets with no phone's lock asked: however it ends, it leaves none open.
     run = moveAll(...args).finally(() => {
       running.delete(store);

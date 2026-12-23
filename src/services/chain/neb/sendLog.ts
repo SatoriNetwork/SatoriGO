@@ -167,7 +167,7 @@ export function pendingNebSend(records: readonly NebSendRecord[]): NebSendRecord
 
 /** Remove the wallet's records (with the wallet). Queued behind any write in
  *  flight, so a write cannot land after the delete and resurrect the key. */
-export async function deleteNebSends(walletId: string): Promise<void> {
+export async function deleteNebSends(walletId: string, storage = getStorage()): Promise<void> {
   const key = nebSendsKey(walletId);
-  await serialized(walletId, () => getStorage().remove(key));
+  await serialized(walletId, () => storage.remove(key));
 }

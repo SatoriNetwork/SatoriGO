@@ -70,7 +70,7 @@ import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed } from './chain/keys';
 import { electrumServersStorageKey, setElectrumServers, withGatewayBridgeUrls } from './chain/network';
 import { evmAddressOfWords, planMagicImport, runMagicImport, type MagicNote } from './magicImport';
-import { forgetMagicUsed, lookUpMagicUsed, magicUsedFound } from './magicUsed';
+import { forgetMagicUsed, lookUpMagicUsed, magicSatoriOf, magicUsedFound } from './magicUsed';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
 
 const b58c = base58check(sha256);
@@ -186,6 +186,9 @@ describe('what the move keeps of the wallets it makes', () => {
     for (const word of WORDS.split(' ')) expect(JSON.stringify(await whole())).not.toContain(word);
     // No server is asked in the move.
     expect(hoisted.asked).toEqual([]);
+    // Read one after the other, both reads are of the record.
+    const asBase = { base: evmAddressOfWords(WORDS), found: false };
+    expect([await magicSatoriOf(evrmore), await magicSatoriOf(evrmore)]).toEqual([asBase, asBase]);
   }, 180_000);
 
   it('for a single key: each wallet with its one address, and no key', async () => {

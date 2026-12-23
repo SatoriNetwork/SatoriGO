@@ -13,7 +13,7 @@ import { ElectrumWalletDataProvider, hasHistory } from './chain/electrumProvider
 import { deriveAddress, mnemonicToSeed } from './chain/keys';
 import type { WalletSummary } from './chain/liveWallet';
 import { applyStoredElectrumServers } from './chain/network';
-import { getStorage } from './storage';
+import { getStorage, type KeyValueStorage } from './storage';
 import { evmProviderFor } from '../store/evmBalances';
 import { liveService } from '../store/liveStore';
 import { askSatoriAllotments } from '../store/satoriAllotments';
@@ -31,8 +31,8 @@ interface Entry {
   found?: true;
 }
 
-async function read(): Promise<Entry[]> {
-  const entries = await getStorage().get<Entry[]>(RECORD_KEY);
+async function read(storage: KeyValueStorage = getStorage()): Promise<Entry[]> {
+  const entries = await storage.get<Entry[]>(RECORD_KEY);
   return Array.isArray(entries) ? entries : [];
 }
 
@@ -40,12 +40,12 @@ const inTurn = writeQueue();
 
 /** One change at a time, each to the record as it is then: answers come in together, and a wallet taken
  *  off while a server was being asked stays off. Nothing is written where nothing changes. */
-function change(edit: (entries: Entry[]) => Entry[]): Promise<void> {
+function change(edit: (entries: Entry[]) => Entry[], storage: KeyValueStorage = getStorage()): Promise<void> {
   return inTurn(async () => {
-    const entries = await read();
+    const entries = await read(storage);
     const next = edit(entries);
     if (next.length === entries.length && next.every((e, i) => e === entries[i])) return;
-    await getStorage().set(RECORD_KEY, next);
+    await storage.set(RECORD_KEY, next);
   });
 }
 
@@ -60,8 +60,9 @@ async function baseAddressOf(seed: Uint8Array): Promise<string | null> {
 
 /** `address` is the wallet's first. Of its `words`, Magic could leave a send's change on a wallet that
  *  never received: the first change address. On Ravencoin it had coins at Bitcoin's coin type too. An
- *  Evrmore wallet of words has a second entry, of the words' Base address. */
-export async function recordMagicUsed(id: string, network: ChainNetwork, address: string, words?: string): Promise<void> {
+ *  Evrmore wallet of words has a second entry, of the words' Base address. Kept in `storage`, the one the
+ *  wallet is in. */
+export async function recordMagicUsed(storage: KeyValueStorage, id: string, network: ChainNetwork, address: string, words?: string): Promise<void> {
   const addresses = [address];
   const kept: Entry[] = [{ id, chain: network.chainId, addresses }];
   if (words) {
@@ -75,7 +76,7 @@ export async function recordMagicUsed(id: string, network: ChainNetwork, address
     }
   }
   // A move run again comes to the same wallet: it is kept once, as it was.
-  await change((entries) => (entries.some((e) => e.id === id) ? entries : [...entries, ...kept]));
+  await change((entries) => (entries.some((e) => e.id === id) ? entries : [...entries, ...kept]), storage);
 }
 
 /** Asks one chain's servers, the ones the wallet asks when opened there, about its wallets of `open`. */
@@ -144,7 +145,7 @@ export interface MagicSatori {
 /** What is kept for `wallet`: an Evrmore wallet of words that the move made, or a Base account of the
  *  same words. Null for anybody else. Read after whatever is being written. */
 export async function magicSatoriOf(wallet: { id: string; seedGroup?: string }): Promise<MagicSatori | null> {
-  const entry = (await inTurn(read).catch(() => [])).find(
+  const entry = (await inTurn(() => read()).catch(() => [])).find(
     (e) => e.chain === 'base' && (e.id === wallet.id || (!!wallet.seedGroup && sameWords(e, wallet.seedGroup))),
   );
   return entry ? { base: entry.addresses[0], found: !!entry.found } : null;

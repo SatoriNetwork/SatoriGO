@@ -155,10 +155,10 @@ export async function saveTaoHistory(walletId: string, rows: TaoTransfer[]): Pro
   await getStorage().set(key, normalizeTaoHistory(rows).map(toStored));
 }
 
-export async function deleteTaoHistory(walletId: string): Promise<void> {
+export async function deleteTaoHistory(walletId: string, storage = getStorage()): Promise<void> {
   const key = taoHistoryKey(walletId);
   pending.delete(key);
-  await getStorage().remove(key);
+  await storage.remove(key);
 }
 
 function serialized<T>(walletId: string, fn: () => Promise<T>): Promise<T> {

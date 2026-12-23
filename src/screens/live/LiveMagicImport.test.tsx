@@ -14,7 +14,7 @@ import { deriveAddress, encodeWif, mnemonicToSeed, parsePrivateKey, privateKeyTo
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import type { MagicKeysAnswer } from '../../platform/types';
 import type { WalletSummary } from '../../services/chain/liveWallet';
-import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { LiveWalletService } from '../../services/chain/liveWallet';
 import type { ElectrumClient } from '../../services/chain/electrumTypes';
 
@@ -71,6 +71,9 @@ function walletService(failing: string[] = []) {
       wallets.forEach((w) => (w.active = w.id === id));
     }),
     lock: vi.fn(),
+    get storage() {
+      return getStorage();
+    },
   };
   return { wallets, service: service as typeof service & MagicTarget };
 }
