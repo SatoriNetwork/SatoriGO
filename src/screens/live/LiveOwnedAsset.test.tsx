@@ -726,3 +726,22 @@ describe('a unique one', () => {
     expect(screen.getByText('ABC#a1 was made')).toBeTruthy();
   });
 });
+
+describe('under an asset that is itself under one', () => {
+  it.each([
+    ['live-owned-under', '/'],
+    ['live-owned-unique', '#'],
+  ] as const)('the new name goes after its whole name: %s', async (row, mark) => {
+    taken = ['ABC/SUB'];
+    open('ABC/SUB');
+    fireEvent.click(await screen.findByTestId(row));
+    expect(screen.getByText(`ABC/SUB${mark}`)).toBeTruthy();
+    type('live-mint-name', 'X');
+    if (row === 'live-owned-under') type('live-mint-amount', '10');
+    await screen.findByText('This name is free');
+    expect(onChain).toHaveBeenLastCalledWith(`ABC/SUB${mark}X`);
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('live-mint-review');
+    expect(buildIssue.mock.calls[0][0].name).toBe(`ABC/SUB${mark}X`);
+  });
+});

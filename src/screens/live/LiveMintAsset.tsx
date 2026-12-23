@@ -1,19 +1,40 @@
-// The tool "Create an asset": its menu. Each form is a component of its own, so
+// The tool "Create an asset": its menu, with the way to a new asset and to the
+// page of each one the wallet may change. Each form is a component of its own, so
 // that one which was left is gone, with whatever answers it late.
 
 import { useState } from 'react';
 import { ChevronRight, Plus } from 'lucide-react';
+import { TokenIcon } from '../../components/BrandLogo';
+import { displaySymbol } from '../../services/displaySymbol';
+import { useLiveStore } from '../../store/liveStore';
 import { LiveNav } from './LiveNav';
 import type { ChainToolProps } from './chainTools';
 import { LiveNewAsset, MintUnavailable, NEW_ASSET_BURN } from './LiveNewAsset';
+import { LiveOwnedAsset } from './LiveOwnedAsset';
 import { mintChain } from './mintAsset';
 import { Header } from './mintParts';
 
 export function LiveMintAsset({ onBack }: ChainToolProps) {
   const [making, setMaking] = useState(false);
+  // The asset whose page is open, and the wallet and network it was opened on: on another it is not shown.
+  const [opened, setOpened] = useState<{ name: string; on: string } | null>(null);
+  const walletId = useLiveStore((s) => s.activeWalletId);
+  const assets = useLiveStore((s) => s.assets);
+  const here = `${walletId} ${mintChain()}`;
 
   if (making) return <LiveNewAsset onBack={() => setMaking(false)} onDone={onBack} />;
+  // The open page does not hang on what is held: a read that came without the token would take with it what the
+  // page is telling of a send.
+  if (opened?.on === here) {
+    return <LiveOwnedAsset name={opened.name} onBack={() => setOpened(null)} onDone={onBack} />;
+  }
   if (mintChain() === null) return <MintUnavailable onBack={onBack} />;
+
+  // Whoever holds ABC! may change ABC. One hidden from the wallet's list is here all the same.
+  const yours = assets
+    .filter((asset) => asset.name.endsWith('!') && asset.amountBase > 0n)
+    .map((asset) => asset.name.slice(0, -1))
+    .sort((a, b) => a.localeCompare(b));
 
   return (
     <div className="app-frame screen-enter">
@@ -35,6 +56,29 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
             <ChevronRight size={16} className="text-faint" />
           </button>
         </div>
+        {yours.length > 0 && (
+          <>
+            <div className="section-label">Yours to change</div>
+            <div className="stack">
+              {yours.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className="list-row"
+                  onClick={() => setOpened({ name, on: here })}
+                  data-testid={`live-mint-yours-${name}`}
+                >
+                  <TokenIcon assetId={name} size={34} />
+                  <span className="row-main">
+                    {/* A long name takes a second line: it is told apart by its end. */}
+                    <span className="row-title" style={{ overflowWrap: 'anywhere' }}>{displaySymbol(name)}</span>
+                  </span>
+                  <ChevronRight size={16} className="text-faint" />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
       <LiveNav />
     </div>

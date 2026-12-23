@@ -618,3 +618,166 @@ describe('a name typed with a tag', () => {
     expect((screen.getByTestId('live-mint-name') as HTMLInputElement).value).toBe('ABC#Tag7a');
   });
 });
+
+describe('the form of a new asset', () => {
+  it('says what making it destroys', () => {
+    openForm();
+    expect(screen.getByText('Making it destroys 500 EVR for good, plus a small network fee.')).toBeTruthy();
+  });
+});
+
+describe('yours to change', () => {
+  // A second wallet's words: BIP39's own vector.
+  const OTHER_MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+  const TODAY = { units: 0, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS };
+  const ONE = ASSET_SATS;
+
+  beforeEach(() => {
+    // The chain knows the assets whose token is held here; any other name is free.
+    onChain.mockImplementation(async (name) => (['ABC', 'XYZ'].includes(name) ? TODAY : null));
+  });
+
+  /** What the wallet's last read found, as the store holds it. */
+  function holds(assets: Record<string, bigint>) {
+    act(() => {
+      storeMod.useLiveStore.setState({
+        assets: Object.entries(assets).map(([name, amountBase]) => ({
+          name, amountBase, scale: 8, decimals: 0, isNative: false,
+        })),
+      });
+    });
+  }
+
+  function openMenu() {
+    render(
+      <NavProvider value={NAV}>
+        <LiveMintAsset onBack={onBack} />
+      </NavProvider>,
+    );
+  }
+
+  const menu = () => screen.getByTestId('live-mint-menu');
+  /** The names in the rows of the section, top to bottom. */
+  const rows = () =>
+    Array.from(menu().querySelectorAll('[data-testid^="live-mint-yours-"] .row-title'), (title) => title.textContent);
+  const openPage = async (name: string) => {
+    fireEvent.click(screen.getByTestId(`live-mint-yours-${name}`));
+    await screen.findByTestId('live-owned-facts');
+  };
+  const pageName = () => screen.getByRole('heading', { level: 2 }).textContent;
+
+  it('is not there when no asset is the wallet\'s to change: the menu says nothing of it', () => {
+    holds({ EVR: 500n * ONE, ABC: 5n * ONE });
+    openMenu();
+    expect(menu().textContent).toBe(
+      'An asset is a token of your own on Evrmore, under a name nobody else can use. Making one destroys EVR for good.' +
+        'New assetA name of your own, and how many to make. Destroys 500 EVR.',
+    );
+    expect(menu().querySelectorAll('button')).toHaveLength(1);
+  });
+
+  it('has a row for the one held, under its heading and without the "!"', () => {
+    holds({ EVR: 500n * ONE, ABC: 1000n * ONE, 'ABC!': ONE });
+    openMenu();
+    expect(screen.getByText('Yours to change')).toBeTruthy();
+    expect(rows()).toEqual(['ABC']);
+    expect(menu().textContent).not.toContain('!');
+  });
+
+  it('has one that was hidden from the wallet\'s list', () => {
+    holds({ ABC: 1000n * ONE, 'ABC!': ONE });
+    act(() => state().removeAssets(['ABC', 'ABC!']));
+    expect(state().hiddenAssets).toEqual(expect.arrayContaining(['ABC', 'ABC!']));
+    openMenu();
+    expect(rows()).toEqual(['ABC']);
+  });
+
+  it('has none for a holding of zero', () => {
+    holds({ 'ABC!': 0n });
+    openMenu();
+    expect(screen.queryByText('Yours to change')).toBeNull();
+    expect(rows()).toEqual([]);
+  });
+
+  it('goes by the token, not by how much of the asset is held', () => {
+    holds({ ABC: 5n * ONE, 'ABC!': 0n, XYZ: 0n, 'XYZ!': ONE });
+    openMenu();
+    expect(rows()).toEqual(['XYZ']);
+  });
+
+  it('is in the order of the names as shown, one under another asset by its whole name', () => {
+    holds({ 'ZED!': ONE, 'AB_C!': ONE, 'ABC/SUB!': ONE, 'AB!': ONE });
+    openMenu();
+    expect(rows()).toEqual(['AB', 'AB_C', 'ABC/SUB', 'ZED']);
+  });
+
+  it('opens the page of the one tapped', async () => {
+    holds({ 'ABC!': ONE, 'XYZ!': ONE });
+    openMenu();
+    await openPage('XYZ');
+    expect(pageName()).toBe('XYZ');
+    expect(onChain).toHaveBeenCalledWith('XYZ');
+    expect(onChain).not.toHaveBeenCalledWith('ABC');
+  });
+
+  it('is where Back from the page goes', async () => {
+    holds({ 'ABC!': ONE });
+    openMenu();
+    await openPage('ABC');
+    fireEvent.click(screen.getByLabelText('Back'));
+    expect(rows()).toEqual(['ABC']);
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('is left, with the whole tool, at Done after a send from the page', async () => {
+    holds({ 'ABC!': ONE });
+    openMenu();
+    await openPage('ABC');
+    fireEvent.click(screen.getByTestId('live-owned-unique'));
+    type('live-mint-name', 'Card1');
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('live-mint-review');
+    confirmAndSend();
+    await screen.findByTestId('live-mint-result-made');
+    expect(onBack).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('live-mint-done'));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  // While the wallet's own change is on its way the token is in the air: the page, and what it tells, stays.
+  it('does not take an open page away when a read of the balances comes without its token', async () => {
+    holds({ 'ABC!': ONE });
+    openMenu();
+    await openPage('ABC');
+    holds({ EVR: 1n });
+    expect(pageName()).toBe('ABC');
+    expect(screen.getByTestId('live-owned-facts')).toBeTruthy();
+  });
+
+  it.each(['mainnet', 'testnet', 'ravencoin-mainnet'] as const)(
+    'does not leave the page of one wallet\'s asset standing when the wallet is switched: to one on %s',
+    async (chain) => {
+      // An import does not wait for the list of wallets, which is where the active one's id comes from.
+      await state().loadWallets();
+      const first = state().activeWalletId!;
+      await state().importWallet(OTHER_MNEMONIC, PW, 'Other', chain);
+      await state().loadWallets();
+      const other = state().activeWalletId!;
+      expect(other).not.toBe(first);
+      await state().switchWallet(first);
+      holds({ 'ABC!': ONE });
+      openMenu();
+      await openPage('ABC');
+      await act(() => state().switchWallet(other));
+      expect(state().activeWalletId).toBe(other);
+      expect(screen.queryByTestId('live-owned-facts')).toBeNull();
+      if (chain === 'ravencoin-mainnet') {
+        expect(screen.getByTestId('live-mint-unavailable')).toBeTruthy();
+        return;
+      }
+      holds({ 'XYZ!': ONE });
+      expect(rows()).toEqual(['XYZ']);
+    },
+  );
+});
