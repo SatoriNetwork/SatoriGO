@@ -366,6 +366,9 @@ const NOT_SAFE = {
 const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
 const CHANGED = 'Something changed since this was drawn. Check it again.';
+/** Said instead where the number of what was drawn has gone by: "check it again" could have it paid twice. */
+const usedSince = (nonce: bigint) =>
+  `Number ${nonce} was used in the meantime: the payment may already have been made. Check what the shared wallet holds before paying again.`;
 const NOT_REREAD = 'This page could not be read again: refresh the shared wallet to see it.';
 const NOT_SIGNED =
   'No owner of this shared wallet has signed this payment, so it was not added. It may have been changed on the way: ask for it again.';
@@ -619,7 +622,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     if (typeof safe === 'string') return { ok: false, message: NOT_SAFE[safe] };
     if (seenOf(safe) !== draft.seen || evm.safeTxHash(rpc.chain.chainId, safe.address, draft.tx) !== draft.hash) {
       await fromChain(ref, mine);
-      return { ok: false, message: CHANGED, changed: true };
+      return { ok: false, message: safe.nonce > draft.tx.nonce ? usedSince(draft.tx.nonce) : CHANGED, changed: true };
     }
     return { safe };
   }

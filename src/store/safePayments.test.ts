@@ -617,6 +617,7 @@ describe('signing', () => {
   });
 
   it.each([
+    ['who its owners are', (): void => void (fake.owners = [O1, O2])],
     ['how many must sign', (): void => void (fake.threshold = 3)],
     ['the number of its next payment', (): void => void (fake.nonce = 1n)],
     ['its modules', (): void => void fake.modules.push(PAYEE)],
@@ -627,7 +628,45 @@ describe('signing', () => {
     await state().open(ref);
     const drawn = draft(pay(5n));
     change();
-    expect(await state().sign(drawn)).toMatchObject({ ok: false, changed: true });
+    expect(await state().sign(drawn)).toEqual({ ok: false, message: CHANGED, changed: true });
+    expect(signer.signedTyped).toBe(0);
+  });
+
+  /** Said where the number of what was drawn has gone by: it may have been used by this very payment. */
+  const USED = 'Number 7 was used in the meantime: the payment may already have been made. Check what the shared wallet holds before paying again.';
+
+  it.each([
+    ['a payment', pay(7n)],
+    ['a rejection', safeRejection(SAFE, 7n)],
+  ])('says that its number was used, when it was used before %s was signed', async (_what, tx) => {
+    fake.nonce = 7n;
+    await state().open(ref);
+    const drawn = draft(tx);
+    fake.nonce = 8n;
+    expect(await state().sign(drawn)).toEqual({ ok: false, message: USED, changed: true });
+    expect(signer.signedTyped).toBe(0);
+    expect(fake.posted).toEqual([]);
+  });
+
+  it('says that its number was used, when it was used before it was sent', async () => {
+    fake.nonce = 7n;
+    fake.wait(pay(7n), [K2]);
+    await state().open(ref);
+    const got = await state().quoteSend(state().payments[0].hash);
+    if (!got.ok) throw new Error(got.message);
+    fake.nonce = 8n;
+    expect(await state().send(got.quote)).toEqual({ ok: false, message: USED, changed: true });
+    expect(signer.signedTx).toBe(0);
+    expect(fake.posted).toEqual([]);
+  });
+
+  // A payment can be drawn for a number ahead of the wallet's: reaching it leaves it unused.
+  it('does not say a number was used that the shared wallet has only come to', async () => {
+    fake.nonce = 7n;
+    await state().open(ref);
+    const drawn = draft(pay(8n));
+    fake.nonce = 8n;
+    expect(await state().sign(drawn)).toEqual({ ok: false, message: CHANGED, changed: true });
     expect(signer.signedTyped).toBe(0);
   });
 

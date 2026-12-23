@@ -722,6 +722,22 @@ describe('paying out of it', () => {
     expect(signer.signedTyped).toBe(0);
   }
 
+  // Filled in as it was, it asks to be signed again: the words must not read as "try again".
+  it('says above the form that the number was used, when it was used between Review and Sign', async () => {
+    fake.nonce = 7n;
+    await reviewed(1, '2.5');
+    fake.nonce = 8n;
+    confirm();
+    await waitFor(() =>
+      expect(byId('live-safe-notice')).toHaveTextContent(
+        'Number 7 was used in the meantime: the payment may already have been made. Check what the shared wallet holds before paying again.',
+      ),
+    );
+    expect(typed()).toEqual(['USDC', PAYEE, '2.5']);
+    expect(byId('live-safe-notice').compareDocumentPosition(byId('live-safe-to'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(signer.signedTyped).toBe(0);
+  });
+
   it('keeps what was typed through Back from the review, and starts empty from the wallet page', async () => {
     await reviewed(1, '2.5');
     tap('live-safe-back');

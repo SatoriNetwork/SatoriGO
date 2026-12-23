@@ -916,7 +916,9 @@ describe('a number that was seen used, and then a node that answers with the old
     const quote = await quoted();
     const drawn = safe().draft(safe().rejection(0n)!)!;
     await seenPaid(quote);
-    expect(await safe().sign(drawn)).toEqual(CHANGED);
+    // By its number gone by, which the node's older one does not hide.
+    const message = 'Number 0 was used in the meantime: the payment may already have been made. Check what the shared wallet holds before paying again.';
+    expect(await safe().sign(drawn)).toEqual({ ...CHANGED, message });
     expect(fake.posted).toEqual([]);
   });
 
