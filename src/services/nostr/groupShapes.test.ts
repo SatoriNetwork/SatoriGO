@@ -1,7 +1,8 @@
 // The shape of a shared wallet's record and of a payment's (groupShapes.ts): what is read, and what never is.
 
 import { describe, expect, it } from 'vitest';
-import { readGroup, readProposal, type ProposalToPublish, type RelayGroup } from './groupShapes';
+import { readGroup, readProposal, type ProposalToPublish } from './groupShapes';
+import type { GroupRecord } from '../chain/multisig';
 
 const ME = '02' + 'ab'.repeat(32);
 const OTHER = '03' + 'cd'.repeat(32);
@@ -11,7 +12,7 @@ const ID = '5c'.repeat(32);
 /** `count` different public keys. */
 const keys = (count: number) => Array.from({ length: count }, (_, i) => '02' + (i + 1).toString(16).padStart(2, '0').repeat(32));
 
-const GROUP: RelayGroup = {
+const GROUP: GroupRecord = {
   blockchain: 'evrmore_mainnet',
   p2shAddress: ADDRESS,
   threshold: 2,

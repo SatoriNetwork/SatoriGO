@@ -1,40 +1,11 @@
 // The shape of a shared wallet's record and of a payment's, as a note says it (groupNotes.ts) and as it is given to
 // the relays (groupRelay.ts): what is sent goes through the same checks as what is read. Whether a record is true is
-// for its reader (chain/multisig.ts): only its shape is seen here.
+// for its reader (chain/multisig.ts), where the two records are written down: only their shape is seen here.
 
-export interface RelayGroup {
-  /** As Magic names it: 'evrmore_mainnet', 'evrmore_testnet'. */
-  blockchain: string;
-  p2shAddress: string;
-  threshold: number;
-  /** In the script's order: Magic derives the address from them as given. */
-  participantPubkeys: string[];
-  proposerPubkey: string;
-  /** ISO 8601. */
-  createdAt: string;
-}
+import type { GroupRecord, ProposalRecord } from '../chain/multisig';
 
-export interface ProposalToPublish {
-  /** The double SHA-256 of the unsigned transaction, its bytes not reversed, as Magic writes it. */
-  id: string;
-  blockchain: string;
-  p2shAddress: string;
-  partialTxHex: string;
-  proposerPubkey: string;
-  /** At most 2000 characters. */
-  description: string | null;
-  /** One map an input: public key to signature, the sighash byte last. */
-  signatures: Record<string, string>[];
-  threshold: number;
-  createdAt: string;
-  /** All the group's keys: a note of the payment goes to each. */
-  participantPubkeys: string[];
-}
-
-export interface RelayProposal extends ProposalToPublish {
-  /** Who said no. */
-  rejectorPubkeys: string[];
-}
+/** A payment as its own note says it: who said no is in notes of their own. */
+export type ProposalToPublish = Omit<ProposalRecord, 'rejectorPubkeys'>;
 
 /** 15 keys are the most that can be paid from; Magic can also make a group of 16. */
 const MAX_MEMBERS = 16;
@@ -70,7 +41,7 @@ function readShared(value: unknown) {
   return { blockchain, p2shAddress, threshold, proposerPubkey: proposerPubkey.toLowerCase(), createdAt };
 }
 
-export function readGroup(value: unknown): RelayGroup | null {
+export function readGroup(value: unknown): GroupRecord | null {
   const shared = readShared(value);
   if (!shared) return null;
   const participantPubkeys = readKeys((value as Record<string, unknown>).participantPubkeys);
@@ -91,7 +62,7 @@ function readSignatures(value: unknown): Record<string, string>[] | null {
   return maps;
 }
 
-export function readProposal(value: unknown): RelayProposal | null {
+export function readProposal(value: unknown): ProposalRecord | null {
   const shared = readShared(value);
   if (!shared) return null;
   const fields = value as Record<string, unknown>;

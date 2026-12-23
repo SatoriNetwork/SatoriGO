@@ -5,10 +5,11 @@
 
 import { bytesToHex } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
+import type { GroupRecord, ProposalRecord } from '../chain/multisig';
 import { txFromHex } from '../chain/p2sh';
 import { NostrError } from './errors';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetters, walletsFrom, type Opened } from './groupNotes';
-import { readGroup, readProposal, type ProposalToPublish, type RelayGroup, type RelayProposal } from './groupShapes';
+import { readGroup, readProposal, type ProposalToPublish } from './groupShapes';
 import { KIND } from './kinds';
 import { nameOnRelays, openNote, sealNote, type Draft, type Note } from './note';
 import { publish, readNotes } from './relays';
@@ -38,7 +39,7 @@ function opened(notes: readonly Note[], mine: readonly Mine[]): Opened[] {
   });
 }
 
-export async function publishGroup(group: RelayGroup, mine: readonly Mine[]): Promise<void> {
+export async function publishGroup(group: GroupRecord, mine: readonly Mine[]): Promise<void> {
   // Its keys in lowercase, as they are matched; Magic's records are not all written so.
   const record = readGroup(group);
   if (!record) throw new Error('not a shared wallet the relays may be given');
@@ -47,7 +48,7 @@ export async function publishGroup(group: RelayGroup, mine: readonly Mine[]): Pr
   await publish(sealed(walletLetters(record), writer));
 }
 
-export async function groupsFor(mine: readonly Mine[]): Promise<RelayGroup[]> {
+export async function groupsFor(mine: readonly Mine[]): Promise<GroupRecord[]> {
   const { notes } = await readNotes({ kinds: [KIND.SHARED_WALLET], to: mine.map(written) });
   return walletsFrom(opened(notes, mine));
 }
@@ -70,9 +71,9 @@ export async function publishProposal(proposal: ProposalToPublish, mine: readonl
 /** The payments of one shared wallet. Only its members are asked about, so that nothing a stranger writes can crowd
  *  theirs out. */
 export async function proposalsFor(
-  group: Pick<RelayGroup, 'p2shAddress' | 'participantPubkeys'>,
+  group: Pick<GroupRecord, 'p2shAddress' | 'participantPubkeys'>,
   mine: readonly Mine[],
-): Promise<RelayProposal[]> {
+): Promise<ProposalRecord[]> {
   const members = among(group.participantPubkeys, mine);
   if (!members.length) return [];
   const { notes } = await readNotes({

@@ -7,9 +7,9 @@
 // of the shared wallet wrote it, and a signature or a no only when its writer is the member it is of.
 
 import { EVRMORE_MAINNET, EVRMORE_TESTNET } from '../chain/chainParams';
-import { proposalIdOf, readGroupRecord } from '../chain/multisig';
+import { proposalIdOf, readGroupRecord, type GroupRecord, type ProposalRecord } from '../chain/multisig';
 import { txFromHex } from '../chain/p2sh';
-import { readGroup, readProposal, type ProposalToPublish, type RelayGroup, type RelayProposal } from './groupShapes';
+import { readGroup, readProposal, type ProposalToPublish } from './groupShapes';
 import { KIND } from './kinds';
 import type { Draft } from './note';
 
@@ -29,7 +29,7 @@ function letters(kind: Draft['kind'], members: readonly string[], name: string, 
   return members.map((to) => ({ kind, to, name, content }));
 }
 
-export function walletLetters({ blockchain, p2shAddress, threshold, participantPubkeys, createdAt }: RelayGroup): Draft[] {
+export function walletLetters({ blockchain, p2shAddress, threshold, participantPubkeys, createdAt }: GroupRecord): Draft[] {
   const says = { blockchain, p2shAddress, threshold, participantPubkeys, createdAt };
   return letters(KIND.SHARED_WALLET, participantPubkeys, p2shAddress, says);
 }
@@ -71,7 +71,7 @@ const writersKey = (keys: unknown, writer: string): string | undefined =>
 
 /** One a note, so a wallet two members told comes twice. Its proposer is who wrote the note: of one who is no member
  *  there is none, and it does not pass. */
-export function walletsFrom(opened: readonly Opened[]): RelayGroup[] {
+export function walletsFrom(opened: readonly Opened[]): GroupRecord[] {
   return ofKind(opened, KIND.SHARED_WALLET).flatMap(({ note, says }) => {
     const proposerPubkey = writersKey(says.participantPubkeys, note.writer);
     return readGroup({ ...says, proposerPubkey }) ?? [];
@@ -103,12 +103,12 @@ function telling({ note, says }: ReturnType<typeof ofKind>[number]) {
 }
 
 /** `pubkey`, when it is a member's and the note's writer's own. */
-function ofWriter({ participantPubkeys }: RelayProposal, writer: string, pubkey: unknown): string | undefined {
+function ofWriter({ participantPubkeys }: ProposalRecord, writer: string, pubkey: unknown): string | undefined {
   const key = String(pubkey).toLowerCase();
   return participantPubkeys.includes(key) && key.slice(2) === writer ? key : undefined;
 }
 
-export function paymentsFrom(opened: readonly Opened[]): RelayProposal[] {
+export function paymentsFrom(opened: readonly Opened[]): ProposalRecord[] {
   // A member may tell another's payment again, as its proposer in that note. The proposer's own telling is read
   // before any other, then the oldest.
   const told = new Map<string, NonNullable<ReturnType<typeof telling>>>();

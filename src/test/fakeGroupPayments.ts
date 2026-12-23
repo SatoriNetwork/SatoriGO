@@ -8,7 +8,6 @@ import { scriptToElectrumScripthash } from '../services/chain/keys';
 import type { ProposalRecord } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shAssetScript, p2shOutputScript, txFromHex } from '../services/chain/p2sh';
-import type { RelayProposal } from '../services/nostr/groupShapes';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters } from '../services/nostr/groupNotes';
 import { KIND, type Kind } from '../services/nostr/kinds';
 import { nameOnRelays } from '../services/nostr/note';
@@ -32,7 +31,7 @@ export function fakeProposalRelay() {
       ]);
     },
     /** The payments the relays hold, by id, as a member reads them. */
-    held: (): Map<string, RelayProposal> => new Map(paymentsFrom(fakeRelays.notes().flatMap(openedNote)).map((p) => [p.id, p])),
+    held: (): Map<string, ProposalRecord> => new Map(paymentsFrom(fakeRelays.notes().flatMap(openedNote)).map((p) => [p.id, p])),
     /** Each time this phone told a payment. */
     posts: (): RelayCall[] => fakeRelays.calls.filter((call) => 'publish' in call && call.publish.some((n) => n.kind === KIND.SHARED_PAYMENT)),
     /** Every relay loses what `writer` wrote of this kind. */

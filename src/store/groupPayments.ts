@@ -36,7 +36,6 @@ import {
 } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shOutputScript, readP2shCoins, readP2shUtxos, sumCoins, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
-import type { RelayProposal } from '../services/nostr/groupShapes';
 import { serializeSignedTx } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTransaction, UnansweredCoinSendError } from '../services/chain/unansweredSend';
 import { readMagicRecords } from '../services/magicRecords';
@@ -328,7 +327,7 @@ let asked: () => Promise<GroupAccess> = () => liveService().channelAccess();
 /** The wallet and chain the rows on screen were drawn for. */
 let drawnFor: { wallet: string; chainId: ChainId } | null = null;
 /** What the relays hold, as last read or told. */
-let listed: RelayProposal[] = [];
+let listed: ProposalRecord[] = [];
 /** Magic's waiting payments of this shared wallet, as records. */
 let magicHeld: ProposalRecord[] = [];
 const raws = new Map<string, Promise<unknown>>();
@@ -418,7 +417,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
   }
 
   /** One payment from every copy of it: the phone's, Magic's, the relays'. */
-  async function rowOf(now: Now, group: Group, id: string, copy: { kept?: Kept; magic?: ProposalRecord; relay?: RelayProposal }): Promise<GroupPayment> {
+  async function rowOf(now: Now, group: Group, id: string, copy: { kept?: Kept; magic?: ProposalRecord; relay?: ProposalRecord }): Promise<GroupPayment> {
     const copies: Partial<ProposalRecord>[] = [copy.kept?.record, copy.magic, copy.relay].filter((c) => !!c).map((c) => c!);
     let review: Review | null = null;
     let unreadable: string | null = null;
@@ -482,7 +481,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     const { group } = ref;
     try {
       const kept = await readKept(now.key);
-      const copies = new Map<string, { kept?: Kept; magic?: ProposalRecord; relay?: RelayProposal }>();
+      const copies = new Map<string, { kept?: Kept; magic?: ProposalRecord; relay?: ProposalRecord }>();
       for (const k of kept) copies.set(k.record.id, { kept: k });
       for (const m of magicHeld) copies.set(m.id, { ...copies.get(m.id), magic: m });
       // What the phone holds is never among those left out. `listed` is oldest first: of the rest the newest are read.

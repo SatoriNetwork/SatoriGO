@@ -8,7 +8,8 @@ import { p2shOutputScript } from '../chain/p2sh';
 import { serializeSignedTx, unsignedTx } from '../chain/txBuilder';
 import { fakeKey, recordOf, type FakeKey } from '../../test/fakeGroups';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetters, walletsFrom, type Opened } from './groupNotes';
-import type { ProposalToPublish, RelayGroup } from './groupShapes';
+import type { ProposalToPublish } from './groupShapes';
+import type { GroupRecord } from '../chain/multisig';
 import { KIND } from './kinds';
 import type { Draft } from './note';
 
@@ -17,7 +18,7 @@ const BOB = fakeKey('bob');
 const CAT = fakeKey('cat');
 const EVE = fakeKey('eve');
 
-const WALLET: RelayGroup = recordOf(2, [ANN.hex, BOB.hex, CAT.hex], ANN.hex);
+const WALLET: GroupRecord = recordOf(2, [ANN.hex, BOB.hex, CAT.hex], ANN.hex);
 const MEMBERS = WALLET.participantPubkeys;
 
 /** A payment from WALLET of two inputs, signed by Ann and Bob. */

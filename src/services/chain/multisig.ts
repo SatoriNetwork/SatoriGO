@@ -41,13 +41,16 @@ export interface Group {
   address: string;
 }
 
-/** A group's record, as Magic keeps it. */
+/** A group's record, as Magic keeps it and as a note of it says it. */
 export interface GroupRecord {
+  /** As Magic names it: 'evrmore_mainnet', 'evrmore_testnet'. */
   blockchain: string;
   p2shAddress: string;
   threshold: number;
+  /** In the script's order: Magic derives the address from them as given. */
   participantPubkeys: string[];
   proposerPubkey: string;
+  /** ISO 8601. */
   createdAt: string;
 }
 
@@ -141,21 +144,24 @@ export function readGroupRecord(record: unknown, myKeys: readonly string[], net:
   return { kind: 'group', group: { ...checked, script, address } };
 }
 
-/** A proposed payment's record, as Magic keeps it. */
+/** A proposed payment's record, as Magic keeps it and as its notes say it. */
 export interface ProposalRecord {
-  /** The double hash of partialTxHex, not reversed as a txid is. */
+  /** The double SHA-256 of partialTxHex, its bytes not reversed as a txid's are. */
   id: string;
   p2shAddress: string;
   blockchain: string;
   /** The transaction with every input script empty. */
   partialTxHex: string;
   proposerPubkey: string;
+  /** At most 2000 characters on the relays. */
   description: string | null;
-  /** One map for each input: a member's key to their signature. */
+  /** One map for each input: a member's key to their signature, the sighash byte last. */
   signatures: Record<string, string>[];
   threshold: number;
   createdAt: string;
+  /** Who said no. */
   rejectorPubkeys: string[];
+  /** All the group's keys: a note of the payment goes to each. */
   participantPubkeys: string[];
 }
 

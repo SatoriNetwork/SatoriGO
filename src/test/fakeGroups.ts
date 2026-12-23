@@ -12,7 +12,6 @@ import { hash160, scriptToElectrumScripthash } from '../services/chain/keys';
 import { groupRecord, makeGroup, relayChain, type GroupRecord } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shAssetScript, p2shOutputScript } from '../services/chain/p2sh';
-import type { RelayGroup } from '../services/nostr/groupShapes';
 import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
 import { walletLetters, walletsFrom, type Opened } from '../services/nostr/groupNotes';
 import { KIND } from '../services/nostr/kinds';
@@ -112,11 +111,11 @@ export function fakeRelay() {
     asked: (): string[][] =>
       fakeRelays.calls.flatMap((call) => ('read' in call && call.read.kinds.includes(KIND.SHARED_WALLET) ? [[...(call.read.to ?? [])]] : [])),
     /** Each shared wallet this phone told, as a member reads it. */
-    told: (): RelayGroup[] => fakeRelays.calls.flatMap((call) => ('publish' in call ? wallets(call.publish.slice(0, 1)) : [])),
+    told: (): GroupRecord[] => fakeRelays.calls.flatMap((call) => ('publish' in call ? wallets(call.publish.slice(0, 1)) : [])),
     /** The shared wallets the relays hold, each once. */
-    records: (): RelayGroup[] => [...new Map(wallets(fakeRelays.notes()).map((w) => [w.p2shAddress, w])).values()],
+    records: (): GroupRecord[] => [...new Map(wallets(fakeRelays.notes()).map((w) => [w.p2shAddress, w])).values()],
     /** What another member's phone does: the one `record` names as its proposer. */
-    register(record: RelayGroup) {
+    register(record: GroupRecord) {
       fakeRelays.given(writtenBy(record.proposerPubkey, walletLetters(record)));
     },
   });
