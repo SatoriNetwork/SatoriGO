@@ -93,7 +93,7 @@ export function RecoverySettings() {
       ) : (
         <>
           {opensByPhoneLock && !appPasswordSet ? (
-            <div className="card">
+            <div className="card" style={{ marginBottom: 10 }}>
               <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.55 }} data-testid="live-rec-code-needs-password">
                 A recovery code needs an app password. You can set one in Settings, Security.
               </p>

@@ -36,6 +36,14 @@ describe('recovery with no app password', () => {
     expect(screen.queryByTestId('live-rec-phrase-note')).toBeNull();
   });
 
+  it('keeps that card apart from the Backup file card, by the gap of the cards on Security', () => {
+    useLiveStore.setState({ appPasswordSet: false });
+    render(<RecoverySettings />);
+    const first = screen.getByTestId('live-rec-code-needs-password').parentElement!;
+    expect(first.nextElementSibling).toBe(screen.getByTestId('live-rec-backup-card'));
+    expect(first.style.marginBottom).toBe('10px');
+  });
+
   it('saves the file under its own password, and says what it opens', async () => {
     const exportBackup = vi.fn(async () => ({ ok: false as const, error: 'stopped here' }));
     useLiveStore.setState({ appPasswordSet: false, exportBackup });
