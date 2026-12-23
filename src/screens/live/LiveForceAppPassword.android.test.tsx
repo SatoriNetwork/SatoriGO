@@ -89,7 +89,8 @@ describe('the offer of an app password, in the Android app', () => {
     show(['Wallet 1', 'Wallet 2']);
     const means = screen.getByTestId('live-force-app-pw-not-now-means').textContent ?? '';
     expect(means).toMatch(/anyone who can unlock this phone can open Satori\./);
-    expect(means).toMatch(/Settings, Security/);
+    // By the row's own name: Security also has "Set password", which is another thing.
+    expect(means).toMatch(/You can set an app password later in Settings, Security\./);
     expect(means).toMatch(/leaves your wallets as they are/);
   });
 

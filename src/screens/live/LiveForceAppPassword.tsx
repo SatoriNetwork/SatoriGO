@@ -443,7 +443,7 @@ export function LiveForceAppPassword() {
           {opensByPhoneLock && (
             <p className="text-faint force-pw-text" data-testid="live-force-app-pw-not-now-means" style={{ marginTop: 8 }}>
               Not now leaves your {n === 1 ? 'wallet as it is' : 'wallets as they are'}: anyone who can unlock this
-              phone can open {appName()}. You can set a password later in Settings, Security.
+              phone can open {appName()}. You can set an app password later in Settings, Security.
             </p>
           )}
         </form>
