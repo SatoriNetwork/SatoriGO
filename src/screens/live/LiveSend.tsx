@@ -22,6 +22,7 @@ import {
 import { displaySymbol } from '../../services/displaySymbol';
 import { supportsSegwit } from '../../services/chain/chainParams';
 import { networkFor } from '../../services/chain/chainParams';
+import { isCleanBroadcastRejection, nodeReason } from '../../services/chain/unansweredSend';
 import { distinctFeeOptions } from '../../services/chain/feePolicy';
 import { isLegacyAsset, getAssetNote } from '../../services/assetNotes';
 import type { FeeEstimate, LiveSendPlan, LiveNetworkId } from '../../services/chain/liveWallet';
@@ -601,7 +602,10 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
       setStep('success');
       clearSendPlan();
     } catch (err) {
-      setBroadcastError(err instanceof Error ? err.message : String(err));
+      const reason = isCleanBroadcastRejection(err) ? nodeReason(err) : null;
+      // A refusal's own text ends with the whole transaction: the reason alone is told.
+      if (reason !== null) setBroadcastError(`The network did not take it, so nothing was sent.${reason && ` The reason it gave: ${reason}`}`);
+      else setBroadcastError(err instanceof Error ? err.message : String(err));
     } finally {
       setBroadcasting(false);
       broadcastStarted.current = false;

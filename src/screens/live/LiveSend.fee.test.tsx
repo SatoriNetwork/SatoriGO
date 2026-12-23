@@ -462,6 +462,18 @@ describe('LiveSend confirm step and Require password to send', () => {
     await screen.findByTestId('live-send-review');
   }
 
+  it('a refusal by the network is told with its reason, and none of the bytes the server sends after it', async () => {
+    const { broadcast } = setUp(false);
+    const raw = '0200000001'.repeat(40);
+    broadcast.mockRejectedValue(
+      new Error(`Electrum error: the transaction was rejected by network rules.\n\nmin relay fee not met\n[${raw}] (code 1)`),
+    );
+    await toReview();
+    fireEvent.click(screen.getByTestId('live-broadcast'));
+    const told = await screen.findByTestId('live-send-error');
+    expect(told.textContent).toBe('The network did not take it, so nothing was sent. The reason it gave: min relay fee not met');
+  });
+
   it('off: a plain notice instead of the tick, no password field, and one click arms the gate and sends', async () => {
     const { calls, broadcast, verifyPassword } = setUp(false);
     await toReview();
