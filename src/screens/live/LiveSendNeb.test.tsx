@@ -281,4 +281,14 @@ describe('LiveSendNeb', () => {
     await waitFor(() => expect(hoisted.state.arm).toHaveBeenCalledWith(true));
   });
 
+  it('left before the review is answered, gives it up', async () => {
+    hoisted.state.buildNebSend.mockReturnValue(new Promise(() => {}));
+    const { unmount } = renderScreen();
+    fill();
+    fireEvent.click(screen.getByTestId('live-neb-send-submit'));
+    await waitFor(() => expect(hoisted.state.buildNebSend).toHaveBeenCalled());
+    expect(hoisted.state.clearNebSend).not.toHaveBeenCalled();
+    unmount();
+    expect(hoisted.state.clearNebSend).toHaveBeenCalledTimes(1);
+  });
 });

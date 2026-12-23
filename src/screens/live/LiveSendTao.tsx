@@ -161,6 +161,9 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
   const [successHash, setSuccessHash] = useState('');
   const [inclusion, setInclusion] = useState<'pending' | 'included' | 'expired' | null>(null);
 
+  // Leaving gives up the review, one still being asked for too.
+  useEffect(() => () => clearTaoSend(), [clearTaoSend]);
+
   const handleDone = useCallback(() => {
     clearTaoSend();
     void refresh({ silent: true });

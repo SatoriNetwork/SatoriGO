@@ -141,6 +141,7 @@ describe.each([
     other: 'epix',
     ask: () => state().quoteEvmSend({ to: '0x1111111111111111111111111111111111111111' } as never),
     shown: () => state().evmSend,
+    leave: () => state().clearEvmSend(),
   },
   {
     what: 'a staking action',
@@ -148,8 +149,9 @@ describe.each([
     other: 'base',
     ask: () => state().planEvmStake({} as never),
     shown: () => state().evmStaking.plan,
+    leave: () => state().clearEvmStake(),
   },
-])('the review of $what, answered late', ({ network, other, ask, shown }) => {
+])('the review of $what, answered late', ({ network, other, ask, shown, leave }) => {
   async function asked() {
     let answer!: () => void;
     let fail!: (err: Error) => void;
@@ -213,6 +215,17 @@ describe.each([
     expect(await slow).toBeNull();
     expect(state().error).toBe(before);
   });
+
+  it('says nothing once it was left, when it failed', async () => {
+    await add(PHRASE_A, 'Alpha', network);
+    const { slow, fail } = await asked();
+    leave();
+
+    fail(new Error('the node refused it'));
+
+    expect(await slow).toBeNull();
+    expect(state().error).toBeNull();
+  });
 });
 
 describe.each([
@@ -223,6 +236,7 @@ describe.each([
     ask: () => state().quoteEvmSend({ to: '0x1111111111111111111111111111111111111111' } as never),
     shown: () => state().evmSend,
     busy: () => state().loadingEvmSend,
+    leave: () => state().clearEvmSend(),
   },
   {
     what: 'a staking action',
@@ -231,6 +245,7 @@ describe.each([
     ask: () => state().planEvmStake({} as never),
     shown: () => state().evmStaking.plan,
     busy: () => state().evmStaking.planning,
+    leave: () => state().clearEvmStake(),
   },
   {
     what: 'a Nebulai send',
@@ -243,8 +258,9 @@ describe.each([
     ask: () => state().buildNebSend({ to: 'neb1' } as never),
     shown: () => state().nebSend,
     busy: () => state().loadingNebSend,
+    leave: () => state().clearNebSend(),
   },
-])('$what asked for twice', ({ network, first, ask, shown, busy }) => {
+])('$what asked for twice, or left', ({ network, first, ask, shown, busy, leave }) => {
   async function asked() {
     let answer!: () => void;
     node.hold = new Promise<void>((resolve) => (answer = resolve));
@@ -275,6 +291,38 @@ describe.each([
   it('shows nothing for the older answer, and still waits for the newer', async () => {
     await first();
     const old = await asked();
+    const newer = await asked();
+
+    old.answer();
+    await over(old.slow);
+    expect(shown()).toBeNull();
+    expect(busy()).toBe(true);
+
+    newer.answer();
+    const plan = await newer.slow;
+    expect(plan).not.toBeNull();
+    expect(shown()).toBe(plan);
+    expect(busy()).toBe(false);
+  });
+
+  it('left before the answer, does not come back', async () => {
+    await first();
+    const { slow, answer } = await asked();
+    leave();
+    expect(busy()).toBe(false);
+
+    answer();
+    await over(slow);
+
+    expect(shown()).toBeNull();
+    expect(busy()).toBe(false);
+    expect(state().error).toBeNull();
+  });
+
+  it('left and asked for again, shows the new answer and not the old', async () => {
+    await first();
+    const old = await asked();
+    leave();
     const newer = await asked();
 
     old.answer();

@@ -110,6 +110,9 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   const [broadcastError, setBroadcastError] = useState('');
   const [successTxid, setSuccessTxid] = useState('');
 
+  // Leaving gives up the review, one still being asked for too.
+  useEffect(() => () => clearNebSend(), [clearNebSend]);
+
   const handleDone = useCallback(() => {
     clearNebSend();
     void refresh({ silent: true });

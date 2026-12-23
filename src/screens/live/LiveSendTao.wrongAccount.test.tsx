@@ -321,3 +321,44 @@ describe('a review made while another wallet’s payment is with the node', () =
     expect(screen.getByTestId('live-tao-send-review')).toBeTruthy();
   });
 });
+
+describe('a Bittensor review left before the node answers', () => {
+  async function leftWaiting() {
+    const a = await taoWallet(PHRASE_A, 'Alpha');
+    await open(a.id);
+    let answer!: () => void;
+    node.hold = new Promise<void>((resolve) => (answer = resolve));
+    const screenLeft = openSend();
+    await review(TO_A, '1');
+    await waitFor(() => expect(node.hold).toBeNull());
+    expect(state().loadingTaoSend).toBe(true);
+    screenLeft.unmount();
+    return async () => {
+      answer();
+      await new Promise((r) => setTimeout(r, 50));
+    };
+  }
+
+  it('does not come back', async () => {
+    const answer = await leftWaiting();
+    expect(state().loadingTaoSend).toBe(false);
+
+    await act(answer);
+
+    expect(state().taoSend).toBeNull();
+    expect(state().loadingTaoSend).toBe(false);
+    expect(state().error).toBeNull();
+  });
+
+  it('leaves room for the one asked for next', async () => {
+    const answer = await leftWaiting();
+    openSend();
+    await review(TO_A, '2');
+    await screen.findByTestId('live-tao-send-review');
+
+    await act(answer);
+
+    expect(state().taoSend?.amountTao).toBe('2');
+    expect(state().loadingTaoSend).toBe(false);
+  });
+});

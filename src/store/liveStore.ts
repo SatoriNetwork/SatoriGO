@@ -1375,8 +1375,8 @@ export interface ServerStatus {
 let satoriClaimSending = false;
 /** Bumped by each new review and by leaving one: a slower one must not land. */
 let satoriPlanRun = 0;
-/** Bumped by each ask for that review: only the latest ask's answer lands. A Confirm empties the review
- *  only while its number stands: past that, a newer one is there. */
+/** Bumped by each ask for that review and by leaving it: only the latest ask's answer lands, and none once
+ *  it was left. A Confirm empties the review only while its number stands: past that, it was left or is a newer one. */
 let evmSendRun = 0;
 let evmStakeRun = 0;
 let taoSendRun = 0;
@@ -6606,7 +6606,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   clearEvmSend() {
-    set({ evmSend: null, error: null });
+    evmSendRun++;
+    set({ evmSend: null, loadingEvmSend: false, error: null });
     svc.allowBroadcast = false;
   },
 
@@ -6697,7 +6698,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   clearTaoSend() {
-    set({ taoSend: null, error: null });
+    taoSendRun++;
+    set({ taoSend: null, loadingTaoSend: false, error: null });
     svc.allowBroadcast = false;
   },
 
@@ -6751,7 +6753,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   clearNebSend() {
-    set({ nebSend: null, error: null });
+    nebSendRun++;
+    set({ nebSend: null, loadingNebSend: false, error: null });
     svc.allowBroadcast = false;
   },
 
@@ -6949,7 +6952,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   clearEvmStake() {
-    set((s) => ({ evmStaking: { ...s.evmStaking, plan: null }, error: null }));
+    evmStakeRun++;
+    set((s) => ({ evmStaking: { ...s.evmStaking, plan: null, planning: false }, error: null }));
     svc.allowBroadcast = false;
   },
 
