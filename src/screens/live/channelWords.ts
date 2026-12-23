@@ -29,7 +29,7 @@ export function payAmount(text: string): ReadAmount {
 /** So much of the coin, or of an asset when one is named. */
 export const amountOf = (sats: bigint, asset: string): Amounts => (asset === '' ? { coin: sats, assets: {} } : { coin: 0n, assets: { [asset]: sats } });
 
-/** A channel key by its two ends, for a row. */
+/** A public key by its two ends, for a row. */
 export const shortKey = (key: string) => `${key.slice(0, 8)}…${key.slice(-6)}`;
 
 const count = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n.toLocaleString()} ${one}s`);

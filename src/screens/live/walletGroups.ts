@@ -184,8 +184,8 @@ export function siblingAccounts<T extends GroupableWallet>(
   return wallets.filter((w) => w.id !== wallet.id && isSeedAccount(w) && groupKeyOf(w) === key);
 }
 
-/** Short 0x form for a picker row: `0x9858…da94` (6 + 4). Non-EVM or short
- *  strings come back untouched, so this is safe to call on any address. */
+/** An address by its two ends, for a row: `0x9858…da94` (6 + 4). One of 12
+ *  characters or fewer comes back as it is. */
 export function shortAccountAddress(address: string): string {
   if (!address || address.length <= 12) return address;
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
