@@ -158,18 +158,21 @@ describe('LiveSend and a price that is old', () => {
       priceTable: { EVR: { usd: 0.01, asOf: Date.now() - age } },
     });
     render(<LiveSend onBack={() => {}} onDone={() => {}} />);
-    fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '2' } });
   };
+  const type = () => fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '2' } });
   afterEach(() => useLiveStore.setState({ prices: {}, priceTable: {} }));
 
-  it('says how old it is under the amount in dollars', () => {
+  it('says how old it is under the amount in dollars, and not before there is one', () => {
     priced(8 * 86_400_000);
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+    type();
     expect(screen.getByTestId('live-send-fiat')).toHaveTextContent('$0.02');
     expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 8 days old.');
   });
 
   it('says nothing while it is fresh', () => {
     priced(60_000);
+    type();
     expect(screen.getByTestId('live-send-fiat')).toHaveTextContent('$0.02');
     expect(screen.queryByTestId('live-old-price')).toBeNull();
   });

@@ -273,6 +273,8 @@ export function parseGatewayPrices(json: unknown, fetchedAt: number): AssetPrice
     if (change !== undefined) quote.change24h = change;
     if (typeof row.source === 'string' && row.source) quote.source = row.source;
     const lag = sourceLag(body?.sources, quote.source, ticker, documentAt);
+    // The dollar price's time: the store lays each quote over the one it has,
+    // time and all, so a row without one must bring none.
     if (lag !== undefined && usd !== undefined) quote.asOf = fetchedAt - lag;
     // A ticker with nothing usable in it is not worth carrying.
     if (Object.keys(quote).length > 0) quotes[ticker.trim().toUpperCase()] = quote;

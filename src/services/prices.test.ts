@@ -151,6 +151,19 @@ describe('gateway prices (the release shape: one host, every build)', () => {
     expect(p.quotes.XBT.asOf).toBe(READ - 20 * DAY);
   });
 
+  it('dates a dollar price only: a row without one must not re-date the one already on screen', () => {
+    const DOC = 1_755_000_000_000;
+    const p = parseGatewayPrices(
+      {
+        fetchedAt: DOC,
+        prices: { ETH: { eur: 1, change24h: 2, source: 'coingecko' } },
+        sources: { coingecko: { ok: true, at: DOC } },
+      },
+      DOC,
+    );
+    expect(p.quotes.ETH.asOf).toBeUndefined();
+  });
+
   it('gives no date to a price the document does not date', () => {
     const p = parseGatewayPrices(
       { fetchedAt: 1_755_000_000_000, prices: { ETH: { usd: 1, source: 'coingecko' }, WJK: { usd: 1 } }, sources: {} },

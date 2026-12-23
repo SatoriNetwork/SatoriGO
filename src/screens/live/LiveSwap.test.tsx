@@ -227,10 +227,10 @@ describe('LiveSwap and a price that is old', () => {
   const DAY = 86_400_000;
   const prices = (ethAge: number, satAge: number) =>
     storeMod.useLiveStore.setState({
-      prices: { ETH: 1449.34, SATORIEVR: 0.2 },
+      prices: { ETH: 1449.34, SATORIBASE: 0.2 },
       priceTable: {
         ETH: { usd: 1449.34, asOf: Date.now() - ethAge },
-        SATORIEVR: { usd: 0.2, asOf: Date.now() - satAge },
+        SATORIBASE: { usd: 0.2, asOf: Date.now() - satAge },
       },
     } as never);
   const payEth = () => {
@@ -246,6 +246,17 @@ describe('LiveSwap and a price that is old', () => {
     expect(screen.getByTestId('live-swap-pay-fiat')).toHaveTextContent('$14.49');
     expect(screen.getAllByTestId('live-old-price')).toHaveLength(1);
     expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 8 days old.');
+  });
+
+  it('counts the side received: an old price there is said though the one paid is fresh', () => {
+    const eth: SwapToken = { address: null, symbol: 'ETH', decimals: 18 };
+    setup({ quote: { ...QUOTE, tokenIn: eth, amountIn: 10n ** 16n } });
+    act(() => void prices(60_000, 8 * DAY));
+    payEth();
+    expect(screen.getByTestId('live-swap-pay-fiat')).toHaveTextContent('$14.49');
+    expect(document.querySelectorAll('.swap-leg-sub')[1]).toHaveTextContent('$1.30');
+    expect(screen.getAllByTestId('live-old-price')).toHaveLength(1);
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('Prices here are up to 8 days old.');
   });
 
   it('says nothing while it is fresh, or before any dollars are on the screen', () => {
