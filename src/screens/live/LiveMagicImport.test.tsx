@@ -9,7 +9,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveMagicImport } from './LiveMagicImport';
-import { evrmoreAddressOfWords, type MagicTarget } from '../../services/magicImport';
+import { evrmoreAddressOfWif, evrmoreAddressOfWords, type MagicTarget } from '../../services/magicImport';
 import { deriveAddress, encodeWif, mnemonicToSeed } from '../../services/chain/keys';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import type { MagicKeysAnswer } from '../../platform/types';
@@ -84,8 +84,15 @@ function show(keys: ReturnType<typeof keysAnswering>, service = walletService().
 
 const text = () => document.body.textContent ?? '';
 
-beforeEach(() => setStorageForTests(new MemoryStorageAdapter()));
-afterEach(cleanup);
+beforeEach(() => {
+  setStorageForTests(new MemoryStorageAdapter());
+  // The screen is only ever on the phone, where the app calls itself "Satori".
+  document.documentElement.dataset.native = 'true';
+});
+afterEach(() => {
+  cleanup();
+  delete document.documentElement.dataset.native;
+});
 
 describe('LiveMagicImport', () => {
   it.each(['none', 'done'] as const)('goes straight on when the answer is %s, writing nothing', async (status) => {
@@ -96,10 +103,10 @@ describe('LiveMagicImport', () => {
     expect(screen.getByTestId('live-magic-import-reading')).toBeTruthy();
   });
 
-  it('says "All 3 checked" of three: only two are "Both"', async () => {
+  it('says "All 3 wallets" of three: only two are "Both"', async () => {
     show(keysAnswering(found([LETTER, LEGAL, ZOO])));
-    await screen.findByText("All 3 checked. Magic's copies stay on your phone.");
-    expect(text()).not.toContain('Both checked');
+    await screen.findByText("All 3 wallets are now in Satori. Magic's copies stay on your phone.");
+    expect(text()).not.toContain('Both wallets');
   });
 
   it('lists what Magic held, moves it once, and Continue says it is over', async () => {
@@ -117,7 +124,7 @@ describe('LiveMagicImport', () => {
     await screen.findByText('Checked');
     expect(screen.queryByText('Continue')).toBeNull();
     release();
-    await screen.findByText("Both checked. Magic's copies stay on your phone.");
+    await screen.findByText("Both wallets are now in Satori. Magic's copies stay on your phone.");
     expect(text()).toContain('We found 2 wallets from Magic');
     for (const part of ['Wallet 1', 'Wallet 2', ADDRESSES[LETTER], ADDRESSES[LEGAL]]) expect(text()).toContain(part);
     expect(text()).not.toContain('winner');
@@ -134,7 +141,7 @@ describe('LiveMagicImport', () => {
     const { service, wallets } = walletService();
     wallets.push({ id: 'old', kind: 'seed', family: 'utxo', address: ADDRESSES[LETTER], active: true } as WalletSummary);
     show(keysAnswering(found([LETTER])), service);
-    await screen.findByText("Checked. Magic's copy stays on your phone.");
+    await screen.findByText("Your wallet is now in Satori. Magic's copy stays on your phone.");
     expect(text()).toContain('We found 1 wallet from Magic');
     // Only its Ravencoin wallet was still to make.
     expect(service.import.mock.calls.map((call) => call[2])).toEqual(['ravencoin-mainnet']);
@@ -142,7 +149,7 @@ describe('LiveMagicImport', () => {
 
   it('shows the one not moved, and that more could not be read', async () => {
     show(keysAnswering(found([LETTER, LEGAL], { unreadable: ['wifs'] })), walletService([LEGAL]).service);
-    await screen.findByText('1 of 2 checked.');
+    await screen.findByText('1 of 2 wallets is now in Satori.');
     expect(text()).toContain('Not moved.');
     expect(screen.getByTestId('live-magic-import-more').textContent).toContain('could not be read');
   });
@@ -182,7 +189,7 @@ describe('LiveMagicImport', () => {
     const keys = keysAnswering({ status: 'failed' }, found([LETTER]));
     show(keys);
     fireEvent.click(await screen.findByText('Try again'));
-    await screen.findByText("Checked. Magic's copy stays on your phone.");
+    await screen.findByText("Your wallet is now in Satori. Magic's copy stays on your phone.");
     expect(keys.read).toHaveBeenCalledTimes(2);
   });
 
@@ -260,7 +267,7 @@ describe('over only when everything Magic held is in', () => {
     failing.length = 0; // room on the disk again
     at = await open(keys, service);
     expect(at.seen).toBe('found');
-    expect(text()).toContain('Both checked.');
+    expect(text()).toContain('Both wallets are now in Satori.');
     expect(wallets.map((w) => w.address)).toEqual([ADDRESSES[LETTER], await onRavencoin(LETTER), ADDRESSES[LEGAL], await onRavencoin(LEGAL)]);
     await at.leave('Continue');
     expect(keys.finish).toHaveBeenCalledTimes(1);
@@ -389,7 +396,7 @@ describe('what each end says', () => {
 
   it('a key that was not moved, with not a word about words on it', async () => {
     show(withAKey());
-    await screen.findByText('0 of 1 checked.');
+    await screen.findByText('This wallet is not in Satori yet.');
     const card = screen.getByTestId('live-magic-wallet-wif-0').textContent;
     expect(card).toContain('Not moved.');
     expect(card).not.toMatch(/words/i);
@@ -436,5 +443,105 @@ describe('what each end says', () => {
     show(keysAnswering(found([LETTER])));
     await screen.findByTestId('live-magic-import-summary');
     expect(text()).not.toContain('uninstall');
+  });
+});
+
+describe('says where the wallets are, once the move has ended', () => {
+  const RAVENCOIN =
+    'In Magic one wallet showed both Evrmore and Ravencoin. Here they are separate wallets: a name with "(Ravencoin)" after it is that same wallet on Ravencoin.';
+  const summary = async () => (await screen.findByTestId('live-magic-import-summary')).textContent;
+  const ravencoin = () => screen.queryByTestId('live-magic-import-ravencoin')?.textContent ?? null;
+  /** A stand-in that does make a wallet of a single key. */
+  const takingAKey = () => {
+    const { service, wallets } = walletService();
+    service.importPrivateKey.mockImplementation(async () => {
+      wallets.forEach((w) => (w.active = false));
+      wallets.push({ id: `w${wallets.length}`, passwordless: true, kind: 'pk', family: 'utxo', address: evrmoreAddressOfWif(WIF), active: true } as WalletSummary);
+    });
+    return service;
+  };
+
+  it.each([
+    [[LETTER], "Your wallet is now in Satori. Magic's copy stays on your phone."],
+    [[LETTER, LEGAL], "Both wallets are now in Satori. Magic's copies stay on your phone."],
+    [[LETTER, LEGAL, ZOO], "All 3 wallets are now in Satori. Magic's copies stay on your phone."],
+  ])('everything in: they are in Satori now and Magic keeps its copies', async (phrases, words) => {
+    show(keysAnswering(found(phrases)));
+    expect(await summary()).toBe(words);
+  });
+
+  it('some not moved: how many are in, and that the other is still on the phone and tried again', async () => {
+    show(keysAnswering(found([LETTER, LEGAL, ZOO])), walletService([LEGAL]).service);
+    expect(await summary()).toBe('2 of 3 wallets are now in Satori.');
+    expect(screen.getByTestId('live-magic-wallet-words-1').textContent).toContain('Not moved. It is still on your phone.');
+    expect(text()).toContain("Nothing of Magic's was deleted.");
+    expect(text()).toContain('The app tries again each time it opens.');
+    expect(text()).not.toMatch(/All 3|Both/);
+  });
+
+  it('none moved: not a word of being in Satori', async () => {
+    show(keysAnswering(found([LETTER, LEGAL])), walletService([LETTER, LEGAL]).service);
+    expect(await summary()).toBe('None of these wallets is in Satori yet.');
+    expect(text()).not.toContain('now in Satori');
+    expect(text()).toContain('The app tries again each time it opens.');
+    expect(ravencoin()).toBeNull();
+  });
+
+  it('a single key that is in: a wallet in Satori, with not a word about Ravencoin', async () => {
+    show(withAKey(), takingAKey());
+    expect(await summary()).toBe("Your wallet is now in Satori. Magic's copy stays on your phone.");
+    expect(text()).not.toContain('Ravencoin');
+  });
+
+  it('a wallet of words that is in: Ravencoin is a wallet of its own here', async () => {
+    show(keysAnswering(found([LETTER])));
+    await summary();
+    expect(ravencoin()).toBe(RAVENCOIN);
+  });
+
+  it('says so of the wallet of words also when a single key beside it was not moved', async () => {
+    show(keysAnswering(found([], { values: { mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) } })));
+    expect(await summary()).toBe('1 of 2 wallets is now in Satori.');
+    expect(ravencoin()).toBe(RAVENCOIN);
+  });
+
+  it('not a word about Ravencoin when the only wallet of words was not moved', async () => {
+    show(keysAnswering(found([], { values: { mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) } })), (() => {
+      const service = takingAKey();
+      service.import.mockRejectedValue(new Error('no room'));
+      return service;
+    })());
+    expect(await summary()).toBe('1 of 2 wallets is now in Satori.');
+    expect(text()).not.toContain('Ravencoin');
+  });
+
+  it.each(['lost', 'failed'] as const)('says nothing of it when the keys are %s', async (status) => {
+    show(keysAnswering({ status }));
+    await screen.findByTestId(`live-magic-import-${status}`);
+    expect(text()).not.toMatch(/in Satori|Ravencoin/);
+    expect(screen.queryByTestId('live-magic-import-summary')).toBeNull();
+  });
+
+  it('says nothing of it before the move has ended: at the app password, and while a wallet is still being checked', async () => {
+    const locked = walletService().service;
+    locked.hasAppPassword.mockResolvedValue(true);
+    show(keysAnswering(found([LETTER])), locked);
+    await screen.findByTestId('live-magic-import-password');
+    expect(text()).not.toMatch(/in Satori|Ravencoin/);
+    cleanup();
+
+    const { service } = walletService();
+    const make = service.import.getMockImplementation()!;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    service.import.mockImplementation(async (words, ...rest) => {
+      if (words === LEGAL) await held;
+      await make(words, ...rest);
+    });
+    show(keysAnswering(found([LETTER, LEGAL])), service);
+    await screen.findByText('Checked');
+    expect(text()).not.toMatch(/in Satori|Ravencoin/);
+    release();
+    expect(await summary()).toBe("Both wallets are now in Satori. Magic's copies stay on your phone.");
   });
 });

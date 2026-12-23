@@ -13,6 +13,8 @@ import { ConstellationField } from '../../components/ConstellationField';
 import { PasswordField } from '../../components/TextField';
 import { appName } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
+import { siblingName } from '../../services/chain/siblings';
 import type { NativeMagicKeys } from '../../platform/types';
 import {
   magicIsOver,
@@ -45,13 +47,25 @@ const KEPT = "Nothing of Magic's was deleted. Do not uninstall this app or clear
 
 const wallets = (n: number) => `${n} ${n === 1 ? 'wallet' : 'wallets'}`;
 
+/** The wallets that are in: made and checked at this look, or found already there. */
+const inNow = (items: MagicItem[], results: Record<string, MagicResult>) => items.filter((i) => results[i.key] && results[i.key] !== 'not-moved');
+
+/** Where the wallets are once the move has ended, saying only what is true of that end. */
 function summary(items: MagicItem[], results: Record<string, MagicResult>): string {
   const n = items.length;
-  const checked = items.filter((i) => results[i.key] && results[i.key] !== 'not-moved').length;
-  if (checked < n) return `${checked} of ${n} checked.`;
-  if (n === 1) return "Checked. Magic's copy stays on your phone.";
-  return `${n === 2 ? 'Both' : `All ${n}`} checked. Magic's copies stay on your phone.`;
+  const moved = inNow(items, results).length;
+  const app = appName();
+  if (moved === 0) return n === 1 ? `This wallet is not in ${app} yet.` : `None of these wallets is in ${app} yet.`;
+  if (moved < n) return `${moved} of ${n} wallets ${moved === 1 ? 'is' : 'are'} now in ${app}.`;
+  if (n === 1) return `Your wallet is now in ${app}. Magic's copy stays on your phone.`;
+  return `${n === 2 ? 'Both' : `All ${n}`} wallets are now in ${app}. Magic's copies stay on your phone.`;
 }
+
+/** The move makes a wallet of words its Ravencoin wallet beside it (runMagicImport): rows the person did not
+ *  make. This says what such a row is and promises none, since the screen is not told whether each was made. */
+const RAVENCOIN_ROWS =
+  `In Magic one wallet showed both ${EVRMORE_MAINNET.displayName} and ${RAVENCOIN_MAINNET.displayName}. Here they are separate wallets: ` +
+  `a name with "${siblingName('', RAVENCOIN_MAINNET.displayName).trim()}" after it is that same wallet on ${RAVENCOIN_MAINNET.displayName}.`;
 
 interface LiveMagicImportProps {
   keys: NativeMagicKeys;
@@ -213,6 +227,11 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
               {view.finished && (
                 <>
                   <p data-testid="live-magic-import-summary">{summary(view.items, view.results)}</p>
+                  {inNow(view.items, view.results).some((i) => i.kind === 'words') && (
+                    <p className="text-dim" data-testid="live-magic-import-ravencoin">
+                      {RAVENCOIN_ROWS}
+                    </p>
+                  )}
                   {!magicIsOver(view.items, view.results, view.unreadable) && (
                     <p className="text-dim">
                       {KEPT} The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can
