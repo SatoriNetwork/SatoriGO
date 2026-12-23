@@ -1,7 +1,7 @@
 // The parts every shared wallet screen is drawn with: the frame, a banner, a row of a summary, what an address is
 // called here, and the confirm step with the tick and the password a send asks for.
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AlertTriangle, ChevronLeft, Info } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { SendFinalNotice } from '../../../components/SendFinalNotice';
@@ -9,6 +9,7 @@ import { PasswordField } from '../../../components/TextField';
 import { useLiveStore } from '../../../store/liveStore';
 import { sameAddress } from '../../../store/safePayments';
 import { LiveNav } from '../LiveNav';
+import type { useSending } from '../useSending';
 
 /** What an address is called in this wallet, or null. */
 export function useNameOf() {
@@ -44,9 +45,11 @@ export function Row({ label, children, mono }: { label: string; children: ReactN
   );
 }
 
-export function Frame({ title, onBack, right, children, rootRef, footer }: {
+export function Frame({ title, onBack, held, right, children, rootRef, footer }: {
   title: string;
   onBack(): void;
+  /** Something is out: the arrow waits for its answer, and with it the phone's Back. */
+  held?: boolean;
   right?: ReactNode;
   children: ReactNode;
   rootRef?: React.RefObject<HTMLDivElement>;
@@ -55,7 +58,7 @@ export function Frame({ title, onBack, right, children, rootRef, footer }: {
   return (
     <div className="app-frame screen-enter" ref={rootRef}>
       <div className="sub-header">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back" data-testid="live-safe-back">
+        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back" data-testid="live-safe-back" disabled={held}>
           <ChevronLeft size={20} />
         </button>
         <h2 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</h2>
@@ -72,7 +75,9 @@ export function Frame({ title, onBack, right, children, rootRef, footer }: {
 // The confirm step, for a signature as for a send
 // ---------------------------------------------------------------------------
 
-export function Confirm({ label, rejecting, undone, blocked, onBack, onConfirm }: {
+export function Confirm({ act, label, rejecting, undone, blocked, onBack, onConfirm }: {
+  /** The step's own, which holds its Back too. */
+  act: ReturnType<typeof useSending>;
   label: string;
   rejecting?: boolean;
   /** What cannot be undone, when it is neither a payment nor a rejection. */
@@ -88,26 +93,15 @@ export function Confirm({ label, rejecting, undone, blocked, onBack, onConfirm }
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [working, setWorking] = useState(false);
   const final = undone ?? (rejecting ? 'A rejection that is sent cannot be undone.' : 'This moves real money and cannot be undone.');
-  // A second tap while the password is being checked must not sign or send twice.
-  const started = useRef(false);
 
   const go = async () => {
-    if (started.current) return;
-    started.current = true;
     setError('');
-    try {
-      if (needsPassword && !(await verifyPassword(password))) {
-        setError('Incorrect password');
-        return;
-      }
-      setWorking(true);
-      await onConfirm();
-    } finally {
-      started.current = false;
-      setWorking(false);
+    if (needsPassword && !(await verifyPassword(password))) {
+      setError('Incorrect password');
+      return;
     }
+    await onConfirm();
   };
 
   return (
@@ -145,13 +139,13 @@ export function Confirm({ label, rejecting, undone, blocked, onBack, onConfirm }
         </div>
       )}
       <div style={{ display: 'flex', gap: 9 }}>
-        <Button variant="secondary" onClick={onBack}>Back</Button>
+        <Button variant="secondary" onClick={onBack} disabled={act.sending}>Back</Button>
         <Button
           block
           variant="danger"
           disabled={blocked || (requirePasswordToSend && !armed)}
-          loading={working}
-          onClick={() => void go()}
+          loading={act.sending}
+          onClick={() => void act.send(go)}
           data-testid="live-safe-confirm"
         >
           {label}

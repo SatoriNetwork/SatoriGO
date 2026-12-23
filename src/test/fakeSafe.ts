@@ -91,6 +91,8 @@ export interface FakeSafe {
   wait(tx: SafeTx, keys: Uint8Array[], extra?: { extra?: string[]; safeTxHash?: string }): void;
   /** The payment last sent gets its receipt now. */
   mine(how: FakeReceipt): void;
+  /** From now on a request with `what` in its address or body is not answered till letGo(). */
+  hold(what: string): { asked(): boolean; letGo(): void };
 }
 
 /** What the node says no to, in its own words: an error for that one request, in a batch too. */
@@ -121,6 +123,7 @@ export function fakeSafe(): FakeSafe {
   /** The transactions the node has, by hash. */
   const has = new Set<string>();
   let making: { txid: string; address: string; owners: string[]; threshold: number } | null = null;
+  let held: { what: string; until: Promise<void>; asked: boolean } | null = null;
 
   const at = (address: string): (OtherSafe & { code: string }) | null => {
     if (address.toLowerCase() === SAFE.toLowerCase()) return fake;
@@ -334,8 +337,18 @@ export function fakeSafe(): FakeSafe {
       sent = { ...last, how };
       if (how !== 'reverted') fake.nonce += 1n;
     },
+    hold(what) {
+      let letGo = () => {};
+      const until = new Promise<void>((resolve) => (letGo = resolve));
+      const now = (held = { what, until, asked: false });
+      return { asked: () => now.asked, letGo };
+    },
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
+      if (held && `${url} ${init?.body}`.includes(held.what)) {
+        held.asked = true;
+        await held.until;
+      }
       if (url.host === 'api.safe.global') return service(url, init);
       type Req = { id: number; method: string; params?: unknown[] };
       const body = JSON.parse(String(init?.body)) as Req | Req[];

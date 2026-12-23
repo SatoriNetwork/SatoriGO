@@ -36,6 +36,7 @@ import { CameraRefused, cameraRefusal, useCameraRefusal } from '../CameraRefused
 import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
+import { useSending } from '../useSending';
 import { shortAccountAddress } from '../walletGroups';
 import { Banner, Confirm, Frame, onlyOn, Row, useNameOf } from './parts';
 
@@ -675,6 +676,7 @@ function SignStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
   const safe = useSafePayments((s) => s.safe)!;
   const sign = useSafePayments((s) => s.sign);
   const [error, setError] = useState('');
+  const act = useSending();
   const { draft, rejecting } = view;
   // Drawn from the very transaction that is signed.
   const { meaning } = draft;
@@ -698,7 +700,7 @@ function SignStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
   };
 
   return (
-    <Frame title={rejecting ? 'Reject payment' : 'Check and sign'} onBack={() => go(view.back)}>
+    <Frame title={rejecting ? 'Reject payment' : 'Check and sign'} onBack={() => go(view.back)} held={act.sending}>
       <div data-testid="live-safe-review">
         {rejecting && (
           <Banner tone="warning">
@@ -727,7 +729,7 @@ function SignStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
         {said.to && <Recipient to={said.to} />}
         {draft.tx.nonce > safe.nonce && <Banner tone="info">It can be sent after the payments before it.</Banner>}
         {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
-        <Confirm label={rejecting ? 'Sign rejection' : 'Sign'} rejecting={rejecting} onBack={() => go(view.back)} onConfirm={confirm} />
+        <Confirm act={act} label={rejecting ? 'Sign rejection' : 'Sign'} rejecting={rejecting} onBack={() => go(view.back)} onConfirm={confirm} />
       </div>
     </Frame>
   );
@@ -739,6 +741,7 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
   const safe = useSafePayments((s) => s.safe)!;
   const send = useSafePayments((s) => s.send);
   const [error, setError] = useState('');
+  const act = useSending();
   const { quote } = view;
   const { plan } = quote;
   const { meaning } = quote;
@@ -757,7 +760,7 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
   };
 
   return (
-    <Frame title="Check and send" onBack={() => go(view.back)}>
+    <Frame title="Check and send" onBack={() => go(view.back)} held={act.sending}>
       <div data-testid="live-safe-review">
         <div className="card solid" style={{ marginBottom: 14 }}>
           <div className="summary-table">
@@ -784,6 +787,7 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
         {problem && <Banner tone="danger">{problem}</Banner>}
         {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
         <Confirm
+          act={act}
           label={quote.signsToo ? 'Sign and send' : 'Send'}
           rejecting={meaning.kind === 'cancel'}
           blocked={!!problem}

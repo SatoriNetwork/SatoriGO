@@ -5,7 +5,7 @@
  * (test/fakeSafe.ts): what a person sees and taps.
  */
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTyped: 0, signedTx: 0 }));
 
@@ -53,6 +53,7 @@ import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { safePayment, safeRejection, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
 import { fakeSafe, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
+import { pressEveryBack, pressPhoneBack, unanswered } from '../../../test/pressBack';
 
 const ETH = 10n ** 18n;
 let fake: FakeSafe;
@@ -718,15 +719,14 @@ describe('sending', () => {
       return fake.fetch(input, init);
     });
     resetEvmProvidersForTests();
-    await openPayment();
-    tap('live-safe-send');
-    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
-    confirm();
+    // The other payment of that number is open. The step of a sending holds its Back till the answer, so this one is
+    // sent through the store, as that step sends it.
+    await openPayment(1);
+    const { payments, quoteSend, send } = useSafePayments.getState();
+    const quoted = await quoteSend(payments[0].hash);
+    if (!quoted.ok) throw new Error(quoted.message);
+    act(() => void send(quoted.quote));
     await waitFor(() => expect(held).toBe(true));
-    // Back twice while it is being sent, and on to the other payment of that number.
-    tap('live-safe-back');
-    tap('live-safe-back');
-    fireEvent.click(screen.getAllByTestId('live-safe-waiting')[1]);
     expect(byId('live-safe-payment')).toHaveTextContent(O3);
     expect(byId('live-safe-payment')).toHaveTextContent(NUMBER_TAKEN);
     gone('live-safe-send');
@@ -783,5 +783,80 @@ describe('sending', () => {
     confirm();
     await waitFor(() => expect(byId('live-safe-sent')).toHaveTextContent(words));
     expect(byId('live-safe-sent')).not.toHaveTextContent('Paid:');
+  });
+});
+
+/** From the press that signs or sends till its answer is on the screen, no Back leaves the step: what came of it
+ *  would be told on a step that is gone. */
+describe.each([
+  {
+    act: 'a signature',
+    button: 'live-safe-sign',
+    // What is not answered yet, and what the screen then says.
+    goes: { at: '"signatures"', told: 'live-safe-notice', words: /^Signed\./ },
+    fails: { at: 'eth_getStorageAt', how: () => (fake.nodeDown = true), words: /Base could not be reached/ },
+  },
+  {
+    act: 'a rejection',
+    button: 'live-safe-reject',
+    goes: { at: '"signatures"', told: 'live-safe-notice', words: /^Signed\./ },
+    fails: { at: 'eth_getStorageAt', how: () => (fake.nodeDown = true), words: /Base could not be reached/ },
+  },
+  {
+    act: 'a sending',
+    button: 'live-safe-send',
+    goes: { at: 'eth_sendRawTransaction', told: 'live-safe-sent', words: /Waiting for the network/ },
+    fails: { at: 'eth_sendRawTransaction', how: () => (fake.refuse = 'insufficient funds for gas'), words: /insufficient funds/ },
+  },
+])('$act that is out', ({ button, goes, fails }) => {
+  /** Press it on its step, hold the answer back, and press every Back there is. */
+  async function pressAndLeave(at: string) {
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap(button);
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    const answer = fake.hold(at);
+    onTestFinished(answer.letGo);
+    confirm();
+    await waitFor(() => expect(answer.asked()).toBe(true));
+    pressEveryBack();
+    expect(byId('live-safe-review')).toBeInTheDocument();
+    return answer;
+  }
+
+  it('keeps its step whatever Back is pressed, and the screen then tells that it went', async () => {
+    (await pressAndLeave(goes.at)).letGo();
+    await waitFor(() => expect(byId(goes.told)).toHaveTextContent(goes.words));
+  });
+
+  it('keeps its step whatever Back is pressed, tells a refusal there, and Back works again', async () => {
+    const answer = await pressAndLeave(fails.at);
+    fails.how();
+    answer.letGo();
+    await waitFor(() => expect(byId('live-safe-error')).toHaveTextContent(fails.words));
+    expect(screen.getByText('Back', { selector: 'button' })).toBeEnabled();
+    pressPhoneBack();
+    gone('live-safe-review');
+    expect(byId('live-safe-payment')).toBeInTheDocument();
+  });
+});
+
+describe('a password that is being checked', () => {
+  it('holds Back already, and a wrong one is told, after which Back works again', async () => {
+    const check = unanswered<boolean>();
+    useLiveStore.setState({ verifyPassword: () => check.answer });
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-sign');
+    confirm();
+    pressEveryBack();
+    expect(byId('live-safe-review')).toBeInTheDocument();
+    expect(byId('live-safe-confirm')).toBeDisabled();
+    check.sent(false);
+    await waitFor(() => expect(byId('live-safe-password-error')).toHaveTextContent('Incorrect password'));
+    expect(screen.getByText('Back', { selector: 'button' })).toBeEnabled();
+    pressPhoneBack();
+    gone('live-safe-review');
+    expect(byId('live-safe-payment')).toBeInTheDocument();
   });
 });

@@ -12,6 +12,7 @@ import { ADDRESS_TYPO, useSafeList, type NewSafeQuote } from '../../../store/saf
 import { safeSigner, sameAddress } from '../../../store/safePayments';
 import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
+import { useSending } from '../useSending';
 import { shortAccountAddress } from '../walletGroups';
 import { Banner, Confirm, Frame, Row, useNameOf } from './parts';
 
@@ -44,6 +45,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
   const [error, setError] = useState('');
   const [pricing, setPricing] = useState(false);
   const [reviewed, setReviewed] = useState<NewSafeQuote | null>(null);
+  const act = useSending();
   if (!chain) return null;
 
   const threshold = Math.min(asked ?? 2, owners.length);
@@ -101,7 +103,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
       setReviewed(null);
     };
     return (
-      <Frame title="Check and make" onBack={back}>
+      <Frame title="Check and make" onBack={back} held={act.sending}>
         <div data-testid="live-newsafe-review">
           <div className="card solid" style={{ marginBottom: 14 }}>
             <div className="summary-table">
@@ -127,6 +129,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
           {problem && <Banner tone="danger">{problem}</Banner>}
           {error && <Banner tone="danger" testId="live-newsafe-error">{error}</Banner>}
           <Confirm
+            act={act}
             label="Make shared wallet"
             undone="Making a shared wallet costs the network fee and cannot be undone."
             blocked={!!problem}

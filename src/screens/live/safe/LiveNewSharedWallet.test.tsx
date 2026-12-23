@@ -4,7 +4,7 @@
  * Making a new shared wallet: who owns it, how many must sign, what it costs, and the tick and password before it is
  * sent. Over the real store and engine, with a stand-in for the node and for Safe's service (test/fakeSafe.ts).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTx: 0 }));
@@ -60,6 +60,7 @@ import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, type FakeSafe } from '../../../test/fakeSafe';
+import { pressEveryBack, pressPhoneBack, unanswered } from '../../../test/pressBack';
 
 let fake: FakeSafe;
 const verifyPassword = vi.fn(async (pw: string) => pw === 'right');
@@ -546,5 +547,62 @@ describe('the cost and the confirm step', () => {
     tap('live-safe-back');
     expect(all('live-newsafe-owner')).toHaveLength(2);
     expect(all('live-newsafe-owner')[1]).toHaveTextContent(PAYEE);
+  });
+});
+
+/** From the press till its answer is on the screen, no Back leaves the review: what came of it would be told on a
+ *  review that is gone. */
+describe('a making that is out', () => {
+  async function reviewed() {
+    open();
+    addOwner(O2);
+    await review();
+  }
+  const stillThere = () => {
+    expect(byId('live-newsafe-review')).toBeInTheDocument();
+    expect(onBack).not.toHaveBeenCalled();
+  };
+  const backWorks = () => {
+    expect(screen.getByText('Back', { selector: 'button' })).toBeEnabled();
+    pressPhoneBack();
+    gone('live-newsafe-review');
+    expect(byId('live-newsafe-review-button')).toBeInTheDocument();
+  };
+  /** Press it, hold the node's answer back, and press every Back there is. */
+  async function pressAndLeave() {
+    await reviewed();
+    const answer = fake.hold('eth_sendRawTransaction');
+    onTestFinished(answer.letGo);
+    confirm();
+    await waitFor(() => expect(answer.asked()).toBe(true));
+    pressEveryBack();
+    stillThere();
+    return answer;
+  }
+
+  it('keeps its review whatever Back is pressed, and then goes on to the list', async () => {
+    (await pressAndLeave()).letGo();
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith(null));
+  });
+
+  it('keeps its review whatever Back is pressed, tells a refusal there, and Back works again', async () => {
+    const answer = await pressAndLeave();
+    fake.refuse = 'insufficient funds for gas';
+    answer.letGo();
+    await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(/insufficient funds/));
+    backWorks();
+  });
+
+  it('is held already while the password is checked, and a wrong one is told, after which Back works again', async () => {
+    const check = unanswered<boolean>();
+    useLiveStore.setState({ verifyPassword: () => check.answer });
+    await reviewed();
+    confirm();
+    pressEveryBack();
+    stillThere();
+    expect(byId('live-safe-confirm')).toBeDisabled();
+    check.sent(false);
+    await waitFor(() => expect(byId('live-safe-password-error')).toHaveTextContent('Incorrect password'));
+    backWorks();
   });
 });
