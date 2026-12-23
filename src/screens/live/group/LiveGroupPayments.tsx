@@ -8,11 +8,11 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
+import type { Group } from '../../../services/chain/multisig';
 import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { Banner } from '../safe/parts';
 import { addressEnds } from './groups';
-import type { PaymentsOf } from './LiveGroup';
 import { LiveGroupPay } from './LiveGroupPay';
 import { LiveGroupPayment } from './LiveGroupPayment';
 import { amountWords, standsWords } from './paymentWords';
@@ -23,8 +23,14 @@ const RELAY_FAILED = {
   unasked: 'The relays have not been asked',
 } as const;
 
-/** The seam's node (LiveGroups.tsx `payments`). Another wallet, network or shared wallet starts it over, so that
- *  nothing of the old one stays. */
+/** What a shared wallet's payments are opened with (store/groupPayments.ts, open()). */
+interface PaymentsOf {
+  group: Group;
+  /** The addresses of this person's shared wallets that can never pay out. */
+  neverPayInto: string[];
+}
+
+/** Another wallet, network or shared wallet starts it over, so that nothing of the old one stays. */
 export function LiveGroupPayments({ group, neverPayInto }: PaymentsOf) {
   const walletId = useLiveStore((s) => s.activeWalletId);
   const address = useLiveStore((s) => s.address);

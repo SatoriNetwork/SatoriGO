@@ -133,7 +133,7 @@ describe('what is opened, and for which wallet', () => {
     return { open, unwatch: () => useGroupPayments.setState({ open: real }) };
   }
 
-  it('the shared wallets that can never pay out reach open() as the seam gives them', async () => {
+  it('the shared wallets that can never pay out reach open() as the page gives them', async () => {
     const { open, unwatch } = watched();
     await show(['never one', 'never two']);
     expect(open).toHaveBeenCalledTimes(1);

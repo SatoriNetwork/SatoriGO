@@ -1,34 +1,25 @@
-// One shared wallet on Evrmore: its name, where to receive, what it holds, who must sign, its members' keys, and
-// hiding it. Its payments are not built here: they hang in the one place marked below.
+// One shared wallet on Evrmore: its name, where to receive, what it holds, who must sign, its payments
+// (LiveGroupPayments.tsx), its members' keys, and hiding it.
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
 import { TextField } from '../../../components/TextField';
-import type { Group } from '../../../services/chain/multisig';
 import { useGroupList, type GroupRow } from '../../../store/groupList';
 import { Banner, Frame, Row } from '../safe/parts';
 import { leftOutWords } from '../leftOut';
 import { holdsWords, nameOf, NEVER_PAY, NOT_KEPT, NOT_TOLD } from './groups';
-
-/** What a shared wallet's payments are opened with (store/groupPayments.ts, open()). */
-export interface PaymentsOf {
-  group: Group;
-  /** The addresses of this person's shared wallets that can never pay out. */
-  neverPayInto: string[];
-}
+import { LiveGroupPayments } from './LiveGroupPayments';
 
 interface Props {
   row: GroupRow;
   onBack(): void;
-  /** Draws the shared wallet's payments. Called only for one that is the person's own and can pay out. */
-  payments?: (of: PaymentsOf) => ReactNode;
 }
 
 const MONO = { fontSize: 11, overflowWrap: 'anywhere' } as const;
 
-export function LiveGroup({ row, onBack, payments }: Props) {
+export function LiveGroup({ row, onBack }: Props) {
   const keep = useGroupList((s) => s.keep);
   const rename = useGroupList((s) => s.rename);
   const hide = useGroupList((s) => s.hide);
@@ -131,10 +122,10 @@ export function LiveGroup({ row, onBack, payments }: Props) {
           )}
         </div>
 
-        {/* The one place its payments hang: those that wait, a new one, what was sent (store/groupPayments.ts). */}
+        {/* Only for one that is the person's own and can pay out. */}
         {row.mine && row.group && (
           <div data-testid="live-group-payments">
-            {payments?.({ group: row.group, neverPayInto: neverPayInto ? neverPayInto.split(' ') : [] })}
+            <LiveGroupPayments group={row.group} neverPayInto={neverPayInto ? neverPayInto.split(' ') : []} />
           </div>
         )}
 

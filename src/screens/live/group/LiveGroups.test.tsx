@@ -27,9 +27,9 @@ vi.mock('#platform-native', async (original) => ({
 vi.mock('../LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveGroups } from './LiveGroups';
-import type { PaymentsOf } from './LiveGroup';
 import { liveService, useLiveStore } from '../../../store/liveStore';
 import { useGroupList } from '../../../store/groupList';
+import { useGroupPayments } from '../../../store/groupPayments';
 import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork } from '../../../services/chain/chainParams';
 import { makeGroup, type GroupRecord } from '../../../services/chain/multisig';
@@ -78,9 +78,9 @@ const words = () => document.body.textContent ?? '';
 const loaded = () => waitFor(() => expect(useGroupList.getState()).toMatchObject({ loading: false, chainId: expect.any(String) }));
 const type = (id: string, value: string) => fireEvent.change(t(id), { target: { value } });
 
-async function show(payments?: (of: PaymentsOf) => React.ReactNode) {
+async function show() {
   const onBack = vi.fn();
-  render(<LiveGroups onBack={onBack} payments={payments} />);
+  render(<LiveGroups onBack={onBack} />);
   await loaded();
   return onBack;
 }
@@ -280,8 +280,7 @@ describe('one I did not keep never looks like mine', () => {
     const theirs = recordOf(2, [ANN, ME[0].hex], ANN);
     relay.register(theirs);
     chain.pay(makeGroup(2, [ANN, ME[0].hex], EVRMORE_MAINNET).script, 5n * EVR);
-    const payments = vi.fn(() => <span>payments here</span>);
-    await show(payments);
+    await show();
 
     expect(q('live-groups-mine')).toBeNull();
     expect(q('live-groups-row')).toBeNull();
@@ -298,7 +297,7 @@ describe('one I did not keep never looks like mine', () => {
     expect(q('live-group-rename')).toBeNull();
     expect(q('live-group-holds')).toBeNull();
     expect(q('live-group-payments')).toBeNull();
-    expect(payments).not.toHaveBeenCalled();
+    expect(useGroupPayments.getState().ref).toBeNull();
     fireEvent.click(screen.getByTestId('live-safe-back'));
 
     fireEvent.click(t('live-groups-keep'));
@@ -544,15 +543,14 @@ describe('one shared wallet', () => {
     expect(t('live-groups-row').textContent).toContain('Holiday fund');
   });
 
-  it('its payments hang in one place, given the shared wallet and those never to pay into', async () => {
+  it('its payments are on its page, opened for this shared wallet and told those never to pay into', async () => {
     const sixteen = recordOfSixteen([ME[0].hex, ...Array.from({ length: 15 }, (_, i) => fakeKey(`member ${i}`).hex)]);
     magicKept(magicOf(sixteen));
-    const payments = vi.fn((_of: PaymentsOf) => <span data-testid="their-payments">payments</span>);
-    await show(payments);
+    await show();
     const address = await made(2, [ANN, ME[0].hex], 'Family');
     fireEvent.click(screen.getAllByTestId('live-groups-open').find((b) => b.textContent?.includes('Family'))!);
-    expect(within(t('live-group-payments')).getByTestId('their-payments')).toBeTruthy();
-    expect(payments.mock.calls.at(-1)![0]).toMatchObject({ group: { address, threshold: 2 }, neverPayInto: [sixteen.p2shAddress] });
+    expect(within(t('live-group-payments')).getByTestId('live-grouppay')).toBeTruthy();
+    expect(useGroupPayments.getState().ref).toMatchObject({ group: { address, threshold: 2 }, neverPayInto: [sixteen.p2shAddress] });
   });
 
   it('one the relay does not have yet says that the others do not see it, in the list and on its page', async () => {

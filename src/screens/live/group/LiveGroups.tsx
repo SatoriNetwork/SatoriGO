@@ -3,7 +3,7 @@
 // this screen draws it. One of them (LiveGroup.tsx) and making one (LiveNewGroup.tsx) open inside this screen, so
 // coming back asks nothing more. Nothing is asked of anyone before this screen is opened.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, RefreshCw, Users } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { EmptyState } from '../../../components/EmptyState';
@@ -14,13 +14,8 @@ import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { Banner, Frame } from '../safe/parts';
 import { leftOutWords } from '../leftOut';
 import { addressEnds, groupsChain, holdsWords, mustSignWords, nameOf } from './groups';
-import { LiveGroup, type PaymentsOf } from './LiveGroup';
+import { LiveGroup } from './LiveGroup';
 import { LiveNewGroup } from './LiveNewGroup';
-
-interface Props extends ChainToolProps {
-  /** Draws one shared wallet's payments on its page (see LiveGroup.tsx). */
-  payments?: (of: PaymentsOf) => ReactNode;
-}
 
 type View = { name: 'list' } | { name: 'new' } | { name: 'one'; address: string };
 
@@ -44,7 +39,7 @@ function magicWords(u: MagicGroupUnread): string {
   return `One shared wallet the old version kept (${name}) could not be read, and is not shown here. ${UNTOUCHED}`;
 }
 
-export function LiveGroups({ onBack, payments }: Props) {
+export function LiveGroups({ onBack }: ChainToolProps) {
   // What tells that the wallet, or its network, is another one now.
   const walletId = useLiveStore((s) => s.activeWalletId);
   const address = useLiveStore((s) => s.address);
@@ -81,7 +76,7 @@ export function LiveGroups({ onBack, payments }: Props) {
   const list = () => setView({ name: 'list' });
   if (view.name === 'one') {
     const row = [...rows, ...added].find((r) => r.address === view.address);
-    if (row) return <LiveGroup row={row} onBack={list} payments={payments} />;
+    if (row) return <LiveGroup row={row} onBack={list} />;
   }
   if (view.name === 'new' && myKey) return <LiveNewGroup onBack={list} />;
 
