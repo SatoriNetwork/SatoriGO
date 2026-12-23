@@ -64,3 +64,5 @@ export function installGatewayFetch(): void {}
 export const pageFreezesInBackground = false;
 /** Only the Android app's early test builds did. */
 export const picturesWereReadAsText = false;
+/** The channels' and shared wallets' relay answers no browser. */
+export const reachesRelay = false;
