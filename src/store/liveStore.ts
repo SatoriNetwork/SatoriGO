@@ -33,7 +33,7 @@ import {
   type NotificationItem,
 } from '../services/notifications';
 import { isValidAddress } from '../services/chain/keys';
-import { sameWordsByAddress, siblingName, withoutChainTag } from '../services/chain/siblings';
+import { sameSecretByAddress, siblingName, withoutChainTag } from '../services/chain/siblings';
 import {
   feePolicyFor,
   isNewChain,
@@ -668,8 +668,9 @@ export function belongsToSeedGroup(w: Pick<WalletSummary, 'kind'> & { moneroKeyS
   return w.kind === 'seed' && w.moneroKeySource !== 'words';
 }
 
-/** Whether `a` and `b` are wallets of the SAME recovery phrase: their addresses
- *  say so where they can (sameWordsByAddress); otherwise they share a
+/** Whether `a` and `b` are wallets of the SAME recovery phrase, or of the same
+ *  single key: their addresses say so where they can (sameSecretByAddress);
+ *  otherwise they share a
  *  `seedGroup` when both carry one (a Monero sibling and its source, the
  *  accounts of one EVM seed), or the same seed-group base name (enableChain
  *  names a sibling `<base> (<chain>)`, and siblingBaseName roots a renamed
@@ -677,10 +678,11 @@ export function belongsToSeedGroup(w: Pick<WalletSummary, 'kind'> & { moneroKeyS
  *  carry DIFFERENT group ids (each is keyed by its own index-0 address), so
  *  the name rule is what joins the families. */
 export function sameSeed(wallets: WalletSummary[], a: WalletSummary, b: WalletSummary): boolean {
-  // Where the two addresses can tell (sameWordsByAddress: Evrmore and
-  // Ravencoin), they are the proof, and neither a group nor a name is asked:
-  // two phrases named alike are never joined there, with or without a group.
-  const told = sameWordsByAddress(a, b);
+  // Where the two addresses can tell (sameSecretByAddress: a phrase on Evrmore
+  // and Ravencoin, a single key on any two chains of coins), they are the
+  // proof, and neither a group nor a name is asked: two phrases or keys named
+  // alike are never joined there, with or without a group.
+  const told = sameSecretByAddress(a, b);
   if (told !== null) return told;
   // Seed groups live in TWO namespaces: a group keyed by a UTXO address (a
   // UTXO seed wallet and the engine siblings added FROM it) and a group keyed
@@ -727,7 +729,9 @@ function seedGroupNamespace(w: Pick<WalletSummary, 'seedGroup' | 'family' | 'kin
  *  says the switcher acts on the active wallet's own phrase, so picking
  *  another phrase's Monero or Bitcoin wallet was the X01/X02 bug. A wallet
  *  outside any seed group (an imported key, a Monero wallet from 25 words)
- *  keeps the old rule and falls back to the FIRST wallet on the chain. */
+ *  keeps the old rule and falls back to the FIRST wallet on the chain, but
+ *  never to one its address says is another's (sameSecretByAddress): a single
+ *  key on a chain of coins gets its own wallet on another, or null. */
 export function walletOnChain(wallets: WalletSummary[], chainId: string): WalletSummary | null {
   const candidates = walletsOnChain(wallets, chainId);
   if (candidates.length === 0) return null;
@@ -741,7 +745,7 @@ export function walletOnChain(wallets: WalletSummary[], chainId: string): Wallet
   if (isEvmChainTarget(chainId) && walletFamily(active) === 'evm') return active;
   const sibling = candidates.find((c) => c.id === active.id) ?? candidates.find((c) => sameSeed(wallets, active, c));
   if (sibling) return sibling;
-  return belongsToSeedGroup(active) ? null : candidates[0];
+  return belongsToSeedGroup(active) ? null : (candidates.find((c) => sameSecretByAddress(active, c) !== false) ?? null);
 }
 
 /** Whether Satori pool staking applies on this chain: the chain that lists the

@@ -1,10 +1,10 @@
-// Wallets of the same words on other chains: how one is named, and how two are
-// known to be of the same words by their addresses alone.
+// Wallets of the same words, or of the same single key, on other chains: how one
+// is named, and how two are known to be the same by their addresses alone.
 
 import { bytesToHex } from '@noble/hashes/utils';
 import { derivationPath, networkFor, type ChainId } from './chainParams';
 import { walletFamily, type WalletFamily } from './engine';
-import { addressToScript } from './keys';
+import { addressToHash160, addressToScript, decodeSegwitAddress } from './keys';
 
 const tag = (chain: string) => ` (${chain})`;
 
@@ -31,21 +31,43 @@ interface Addressed {
   account?: number;
 }
 
+const onCoins = (w: Addressed) => walletFamily(w) === 'utxo';
+
 /** The path a wallet of words takes its first key from, on a chain of coins. */
 function firstKeyPath(w: Addressed): string | null {
-  if (walletFamily(w) !== 'utxo' || w.kind !== 'seed' || !w.address) return null;
+  if (!onCoins(w) || w.kind !== 'seed' || !w.address) return null;
   return derivationPath(networkFor(w.network as ChainId), w.account ?? 0, 0, 0);
 }
 
-/** Are these two wallets of the same words? Answered where their addresses can
- *  tell: two chains that take the first key from the same path (Evrmore and
- *  Ravencoin, both at coin type 175) give the same words the same key, so the
- *  two addresses pay to one key, or the words are not the same. null where they
- *  cannot tell: another path or account, a single key, no address kept. */
-export function sameWordsByAddress(a: Addressed, b: Addressed): boolean | null {
-  const path = firstKeyPath(a);
-  if (path === null || path !== firstKeyPath(b)) return null;
+/** The hash of the public key a single key's address pays to: the same on every
+ *  chain of coins, in either form an address has there. null for an address
+ *  that is not its chain's address of a key. */
+function keyHash(w: Addressed): string | null {
+  const witness = decodeSegwitAddress(w.address);
+  if (witness) return witness.witnessVersion === 0 && witness.program.length === 20 ? bytesToHex(witness.program) : null;
+  const { version, hash } = addressToHash160(w.address);
+  return version === networkFor(w.network as ChainId).pubKeyHash ? bytesToHex(hash) : null;
+}
+
+/** Are these two wallets of the same words, or of the same single key? Answered
+ *  where their addresses can tell. Two single keys on chains of coins are the
+ *  same key, compressed or not alike, when both addresses pay to one key hash.
+ *  Two wallets of words on chains that take the first key from the same path
+ *  (Evrmore and Ravencoin, both at coin type 175) pay to one key, or the words
+ *  are not the same. A wallet of words and a single key are never the same,
+ *  the key at the words' first address included: that wallet has that one
+ *  address of theirs and no other. null where the addresses cannot tell:
+ *  words at another path or account, another family, no address kept. */
+export function sameSecretByAddress(a: Addressed, b: Addressed): boolean | null {
+  if (!onCoins(a) || !onCoins(b)) return null;
+  if (a.kind !== b.kind) return false;
   try {
+    if (a.kind === 'pk') {
+      const [one, other] = [keyHash(a), keyHash(b)];
+      return one === null || other === null ? null : one === other;
+    }
+    const path = firstKeyPath(a);
+    if (path === null || path !== firstKeyPath(b)) return null;
     return bytesToHex(addressToScript(a.address)) === bytesToHex(addressToScript(b.address));
   } catch {
     return null;

@@ -202,18 +202,32 @@ describe('walletOnChain', () => {
     expect(mod.walletOnChain(wallets, 'ravencoin-mainnet')).toBe(null);
   });
 
-  it('a wallet OUTSIDE any seed group (imported key) keeps the old rule: FIRST wallet on the chain', () => {
+  it("a single imported key gets its OWN wallet on the chain or null, never a phrase's nor another key's", () => {
+    // Two keys made up for this test, as they stand on the two chains.
+    const at = (byte: number, net: typeof EVRMORE_MAINNET) => privateKeyToDerived(new Uint8Array(32).fill(byte), net).address;
+    const key = summary({ id: 'p1', network: 'mainnet', name: 'Satori key', kind: 'pk', address: at(5, EVRMORE_MAINNET), active: true });
+    const phrase = summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Satori key (Ravencoin)' });
+    const anothers = summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Satori key (Ravencoin)', kind: 'pk', address: at(6, RAVENCOIN_MAINNET) });
+    // Its own, whatever it is called and wherever it stands.
+    const own = summary({ id: 'r3', network: 'ravencoin-mainnet', name: 'Renamed', kind: 'pk', address: at(5, RAVENCOIN_MAINNET) });
+    expect(mod.walletOnChain([key, phrase, anothers, own], 'ravencoin-mainnet')?.id).toBe('r3');
+    // None of its own: null, so the switcher offers Add for this key.
+    expect(mod.walletOnChain([key, phrase, anothers], 'ravencoin-mainnet')).toBe(null);
+    expect(mod.walletOnChain([key, phrase], 'ravencoin-mainnet')).toBe(null);
+  });
+
+  it('a single key whose address was never kept keeps the old rule among single keys: its name, then the FIRST', () => {
     const wallets = [
       summary({ id: 'p1', network: 'mainnet', name: 'Satori key', kind: 'pk', active: true }),
-      summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Alpha' }),
-      summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Beta' }),
+      summary({ id: 'r1', network: 'ravencoin-mainnet', name: 'Alpha', kind: 'pk' }),
+      summary({ id: 'r2', network: 'ravencoin-mainnet', name: 'Beta', kind: 'pk' }),
     ];
     expect(mod.walletOnChain(wallets, 'ravencoin-mainnet')?.id).toBe('r1');
-    // ...and "first" means first in the given order — no hidden sort.
+    // ...and "first" means first in the given order, with no hidden sort.
     const reversed = [wallets[0], wallets[2], wallets[1]];
     expect(mod.walletOnChain(reversed, 'ravencoin-mainnet')?.id).toBe('r2');
     // Its own enableChain sibling still wins over "first".
-    const withSibling = [wallets[0], wallets[1], summary({ id: 'r3', network: 'ravencoin-mainnet', name: 'Satori key (Ravencoin)' })];
+    const withSibling = [wallets[0], wallets[1], summary({ id: 'r3', network: 'ravencoin-mainnet', name: 'Satori key (Ravencoin)', kind: 'pk' })];
     expect(mod.walletOnChain(withSibling, 'ravencoin-mainnet')?.id).toBe('r3');
   });
 

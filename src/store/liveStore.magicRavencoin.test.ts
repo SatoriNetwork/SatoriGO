@@ -1,8 +1,9 @@
 // A wallet moved from Magic, and its Ravencoin: Magic showed every wallet of
 // words on Ravencoin too, kept at Bitcoin's coin type (m/44'/0'/0'), so the
 // move makes the words' Ravencoin wallet and the coins it showed are there.
-// The real move, store and wallet service over a scripted server, gone the
-// person's way.
+// Magic showed every single key there as well, at the key's own address, and
+// the move makes that wallet too. The real move, store and wallet service over
+// a scripted server, gone the person's way.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -53,11 +54,15 @@ vi.mock('../services/chain/electrumClient', async (original) => ({
 
 vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { ripemd160 } from '@noble/hashes/ripemd160';
+import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { base58check } from '@scure/base';
 import { liveService, useLiveStore, walletOnChain } from './liveStore';
 import { evrmoreAddressOfWords, planMagicImport, runMagicImport } from '../services/magicImport';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
-import { RAVENCOIN_MAINNET } from '../services/chain/chainParams';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../services/chain/chainParams';
 import {
   addressToHash160,
   addressToScript,
@@ -335,5 +340,182 @@ describe('two wallets of Magic, of different words, whatever they are called', (
     await openEvrmoreOf(OTHER_WORDS);
     await state().switchChain('ravencoin-mainnet');
     expect(state().address).toBe(await ravencoinOf(OTHER_WORDS));
+  }, 240_000);
+});
+
+/** A single key made up for these tests, never to be funded. */
+const KEY = Uint8Array.from({ length: 32 }, (_, i) => 0x51 + 3 * i);
+const b58c = base58check(sha256);
+/** The key as Magic keeps it: a WIF, of either version byte Magic takes. */
+const wifOf = (compressed: boolean, version = 0x80) => b58c.encode(Uint8Array.from([version, ...KEY, ...(compressed ? [1] : [])]));
+/** Its address under a chain's version byte, worked out here from the curve:
+ *  not by the wallet's code, nor by the move's. */
+const addressOf = (compressed: boolean, version: number) =>
+  b58c.encode(Uint8Array.from([version, ...ripemd160(sha256(secp256k1.getPublicKey(KEY, compressed)))]));
+const EVRMORE = 0x21;
+const RAVENCOIN = 0x3c;
+const WIF = wifOf(true);
+const KEY_EVRMORE = addressOf(true, EVRMORE);
+const KEY_RAVENCOIN = addressOf(true, RAVENCOIN);
+
+/** Magic held these; the move ran, nothing asked of any server, and the app has its password. */
+async function moveHeld(held: Record<string, string>, expected: Record<string, string>): Promise<void> {
+  expect(await runMagicImport(liveService(), planMagicImport(held).items)).toEqual(expected);
+  expect(hoisted.asked.value).toBe(0);
+  await state().init();
+  expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+  await state().finishForcedAppPassword();
+  expect(state().phase).toBe('ready');
+}
+
+const shown = async () => (await liveService().listWallets()).map((w) => [w.name, w.kind, w.address]);
+/** The wallet in use: of words or a single key, and at which address. */
+const inUse = () => {
+  const w = state().wallets.find((x) => x.id === state().activeWalletId)!;
+  return [w.kind, w.address];
+};
+/** The person opens a wallet from the list of wallets. */
+async function open(kind: 'seed' | 'pk', address: string): Promise<void> {
+  await state().switchWallet(state().wallets.find((w) => w.kind === kind && w.address === address)!.id);
+  expect(state().phase).toBe('ready');
+  expect(inUse()).toEqual([kind, address]);
+}
+/** From the wallet in use, Ravencoin in the list of chains, then Evrmore there:
+ *  each opens with no password asked. */
+async function thereAndBack(kind: 'seed' | 'pk', evrmore: string, ravencoin: string): Promise<void> {
+  await open(kind, evrmore);
+  await state().switchChain('ravencoin-mainnet');
+  expect(state().phase).toBe('ready');
+  expect(inUse()).toEqual([kind, ravencoin]);
+  await state().switchChain('mainnet');
+  expect(state().phase).toBe('ready');
+  expect(inUse()).toEqual([kind, evrmore]);
+}
+const coinsShown = (amount: bigint) =>
+  vi.waitFor(() => expect(state().assets.find((a) => a.name === 'RVN')?.amountBase).toBe(amount), { timeout: 30_000 });
+
+describe("a single key moved from Magic, and its Ravencoin wallet", () => {
+  it.each([
+    ['the names Magic gave them', undefined, undefined],
+    ['the same name', 'Savings', 'Savings'],
+    ['names that differ only in case', 'savings', 'Savings'],
+  ])(
+    "beside a wallet of words, under %s: each has its own on Ravencoin, the words' first in the list, and the list of chains opens each its own",
+    async (_case, wordsName, keyName) => {
+      fund(KEY_RAVENCOIN, 700_000_000, 'e');
+      const [words, key] = [wordsName ?? 'Wallet 1', keyName ?? 'Keypair 1'];
+      await moveHeld(
+        {
+          mnemonics: JSON.stringify([WORDS]),
+          wifs: JSON.stringify([WIF]),
+          ...(wordsName ? { walletNames: JSON.stringify({ [WORDS]: wordsName, [WIF]: keyName }) } : {}),
+        },
+        { 'words-0': 'moved', 'wif-0': 'moved' },
+      );
+      expect(await shown()).toEqual([
+        [words, 'seed', evrmoreAddressOfWords(WORDS)],
+        [`${words} (Ravencoin)`, 'seed', OWN],
+        [key, 'pk', KEY_EVRMORE],
+        [`${key} (Ravencoin)`, 'pk', KEY_RAVENCOIN],
+      ]);
+
+      await thereAndBack('pk', KEY_EVRMORE, KEY_RAVENCOIN);
+      await thereAndBack('seed', evrmoreAddressOfWords(WORDS), OWN);
+      await thereAndBack('pk', KEY_EVRMORE, KEY_RAVENCOIN);
+      // The coins Magic showed at the key on Ravencoin are in that wallet.
+      await state().switchChain('ravencoin-mainnet');
+      await coinsShown(700_000_000n);
+    },
+    240_000,
+  );
+
+  it('an uncompressed key has the uncompressed address there, beside the same key compressed and named alike', async () => {
+    const [evrmore, ravencoin] = [addressOf(false, EVRMORE), addressOf(false, RAVENCOIN)];
+    expect(ravencoin).not.toBe(KEY_RAVENCOIN);
+    fund(ravencoin, 900_000_000, 'f');
+    await moveHeld(
+      { wifs: JSON.stringify([wifOf(false), WIF]), walletNames: JSON.stringify({ [wifOf(false)]: 'Cold', [WIF]: 'Cold' }) },
+      { 'wif-0': 'moved', 'wif-1': 'moved' },
+    );
+    expect(await shown()).toEqual([
+      ['Cold', 'pk', evrmore],
+      ['Cold (Ravencoin)', 'pk', ravencoin],
+      ['Cold', 'pk', KEY_EVRMORE],
+      ['Cold (Ravencoin)', 'pk', KEY_RAVENCOIN],
+    ]);
+
+    await thereAndBack('pk', KEY_EVRMORE, KEY_RAVENCOIN);
+    await thereAndBack('pk', evrmore, ravencoin);
+    await state().switchChain('ravencoin-mainnet');
+    await coinsShown(900_000_000n);
+  }, 240_000);
+
+  it('a key Magic holds twice, under both version bytes it takes, gets one wallet on each chain', async () => {
+    await moveHeld({ wifs: JSON.stringify([WIF, WIF, wifOf(true, 0xef)]) }, { 'wif-0': 'moved', 'wif-2': 'already' });
+    expect(await shown()).toEqual([
+      ['Keypair 1', 'pk', KEY_EVRMORE],
+      ['Keypair 1 (Ravencoin)', 'pk', KEY_RAVENCOIN],
+    ]);
+  }, 240_000);
+
+  it("is in all the same when its Ravencoin wallet cannot be made: no half of one is left, the words' is not opened for it, and it is offered", async () => {
+    const svc = liveService();
+    const real = svc.importPrivateKey.bind(svc);
+    // Saved, then the call fails: half an import.
+    const failing = vi.spyOn(svc, 'importPrivateKey').mockImplementation(async (...args) => {
+      await real(...args);
+      if (args[2] === 'ravencoin-mainnet') throw new Error('disk full');
+    });
+    try {
+      await moveHeld({ mnemonics: JSON.stringify([WORDS]), wifs: JSON.stringify([WIF]) }, { 'words-0': 'moved', 'wif-0': 'moved' });
+    } finally {
+      failing.mockRestore();
+    }
+    expect(await shown()).toEqual([
+      ['Wallet 1', 'seed', evrmoreAddressOfWords(WORDS)],
+      ['Wallet 1 (Ravencoin)', 'seed', OWN],
+      ['Keypair 1', 'pk', KEY_EVRMORE],
+    ]);
+
+    await open('pk', KEY_EVRMORE);
+    expect(walletOnChain(state().wallets, 'ravencoin-mainnet')).toBeNull();
+    await state().switchChain('ravencoin-mainnet');
+    expect(inUse()).toEqual(['pk', KEY_EVRMORE]);
+  }, 240_000);
+
+  it("offers Ravencoin anew to a key whose own the person removed, makes it with no password, and never opens the words' for it", async () => {
+    await moveHeld({ mnemonics: JSON.stringify([WORDS]), wifs: JSON.stringify([WIF]) }, { 'words-0': 'moved', 'wif-0': 'moved' });
+    await state().removeWallet(state().wallets.find((w) => w.kind === 'pk' && w.address === KEY_RAVENCOIN)!.id);
+
+    await open('pk', KEY_EVRMORE);
+    expect(walletOnChain(state().wallets, 'ravencoin-mainnet')).toBeNull();
+    await state().switchChain('ravencoin-mainnet');
+    expect(inUse()).toEqual(['pk', KEY_EVRMORE]);
+    // What the list of chains then does: the key's own, made under the app password without asking for it.
+    expect(await state().refreshEnableChainWithoutPassword()).toBe(true);
+    expect(await state().enableChain('ravencoin-mainnet', '')).toEqual({ ok: true });
+    expect(inUse()).toEqual(['pk', KEY_RAVENCOIN]);
+    await thereAndBack('pk', KEY_EVRMORE, KEY_RAVENCOIN);
+    // The words' is where it was, for the words.
+    await thereAndBack('seed', evrmoreAddressOfWords(WORDS), OWN);
+  }, 240_000);
+
+  it("a key that is the words' first address, in before the words: each of the two wallets there has its own on Ravencoin, the key's first in the list", async () => {
+    const first = deriveAddress(await mnemonicToSeed(WORDS), EVRMORE_MAINNET, 0, 0, 0);
+    expect(first.address).toBe(evrmoreAddressOfWords(WORDS));
+    const held = { mnemonics: JSON.stringify([WORDS]), wifs: JSON.stringify([first.wif]) };
+    // A look at which the words could not be read yet, then one at which they could.
+    expect(await runMagicImport(liveService(), planMagicImport({ wifs: held.wifs }).items)).toEqual({ 'wif-0': 'moved' });
+    await moveHeld(held, { 'words-0': 'moved', 'wif-0': 'already' });
+    expect(await shown()).toEqual([
+      ['Keypair 1', 'pk', first.address],
+      ['Keypair 1 (Ravencoin)', 'pk', OWN],
+      ['Wallet 1', 'seed', first.address],
+      ['Wallet 1 (Ravencoin)', 'seed', OWN],
+    ]);
+
+    await thereAndBack('seed', first.address, OWN);
+    await thereAndBack('pk', first.address, OWN);
+    await thereAndBack('seed', first.address, OWN);
   }, 240_000);
 });

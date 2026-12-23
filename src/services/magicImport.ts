@@ -273,7 +273,7 @@ async function moveOne(svc: MagicTarget, item: MagicItem, network: LiveNetworkId
   try {
     const family = isEvm(item.kind) ? { family: 'evm' as const } : undefined;
     if (isPhrase(item.kind)) await svc.import(item.secret, '', network, item.name, '', family);
-    else await svc.importPrivateKey(item.secret, '', 'mainnet', item.name, family);
+    else await svc.importPrivateKey(item.secret, '', network, item.name, family);
     const made = (await svc.listWallets()).filter((w) => !known.has(w.id));
     if (made.length === 1 && holds(made[0], item) && (await checked(svc, made[0].id, item))) return 'moved';
   } catch {
@@ -287,9 +287,13 @@ async function moveOne(svc: MagicTarget, item: MagicItem, network: LiveNetworkId
   return 'not-moved';
 }
 
-/** Magic showed every wallet of words on Ravencoin too: the same key there, named as the wallet names
- *  another chain of the same words. The list of chains ties it to these words by that key, never by
- *  the name (sameWordsByAddress). */
+/** Magic showed every wallet of words and every single key on Ravencoin too (its wallets.dart, one wallet
+ *  on each of its mainnets); Daily's key it kept for Base alone. */
+export const magicShowedOnRavencoin = (item: MagicItem) => !isEvm(item.kind);
+
+/** The same key there, compressed or not as it is here, named as the wallet names another chain of the
+ *  same words. The list of chains ties it to its Evrmore wallet by that key, never by the name
+ *  (sameSecretByAddress). */
 function onRavencoin(item: MagicItem): MagicItem {
   const payload = b58c.decode(item.address!);
   payload[0] = RAVENCOIN_P2PKH;
@@ -312,7 +316,7 @@ export async function runMagicImport(
     // Its Ravencoin wallet, made here so that the coins Magic showed there are a wallet to open and not a
     // chain to know of. No server is asked: that wallet's own scan finds them when it is opened. Whatever
     // comes of it, the key is in: one that cannot be made is taken away and the list of chains still offers it.
-    if (item.kind === 'words' && !left && isIn(results[item.key])) {
+    if (magicShowedOnRavencoin(item) && !left && isIn(results[item.key])) {
       await moveOne(svc, onRavencoin(item), 'ravencoin-mainnet').catch(() => undefined);
     }
   }
