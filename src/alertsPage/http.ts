@@ -1,5 +1,5 @@
-// The page's requests to the gateway and the relay, made by the phone: neither answers a web
-// origin (../platform/nativeFetch.ts). The answer comes back by the request's number.
+// The page's requests to the gateway, made by the phone: it does not answer a web origin
+// (../platform/nativeFetch.ts). The answer comes back by the request's number.
 
 import type { PhoneAnswer, PhoneHttp } from '../platform/nativeFetch';
 import type { AlertsBridge } from './bridge';

@@ -3,16 +3,12 @@
 
 import { gatewayFetch } from '../platform/nativeFetch';
 import { runCheck } from '../services/alerts';
-import { SATORI_RELAY_URL } from '../services/chain/satoriRelay';
 import { GATEWAY_URL } from '../services/gateway';
 import './bridge';
 import { bridgeHttp } from './http';
 import { run } from './run';
 
-// As the app does at its start (main.tsx): these two are asked by the phone, not by the page.
-const http = bridgeHttp(window.AlertsBridge, window);
-for (const url of [GATEWAY_URL, SATORI_RELAY_URL]) {
-  if (url) window.fetch = gatewayFetch(url, window.fetch.bind(window), http);
-}
+// As the app does at its start (main.tsx): the gateway is asked by the phone, not by the page.
+if (GATEWAY_URL) window.fetch = gatewayFetch(GATEWAY_URL, window.fetch.bind(window), bridgeHttp(window.AlertsBridge, window));
 
 void run(window.AlertsBridge, runCheck);

@@ -11,7 +11,7 @@ import kotlin.math.min
 private const val MAX_TIMEOUT_MS = 30_000
 
 /**
- * The page's way to the gateway and the relay, which list no web origin: one request by the
+ * The page's way to the gateway, which lists no web origin: one request by the
  * phone's own HTTP ([PhoneHttp]; src/platform/nativeFetch.ts says what [request] holds and what
  * comes back). Https only, the answer capped. Never throws: `{status, headers, body}` or `{error}`.
  */
