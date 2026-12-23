@@ -307,6 +307,37 @@ describe('liveStore: there is no way around the forced setup', () => {
 });
 
 // ---------------------------------------------------------------------------
+// "Not now" is the Android app's alone
+// ---------------------------------------------------------------------------
+
+describe('liveStore: the iPhone, the extension and the web build keep the password required', () => {
+  // This file runs as the extension and the web build do, with no phone's lock to ask
+  // (native.off.ts); the iPhone's app has none either (native.phoneLock.test.ts). The Android
+  // app's own rules: liveStore.phoneLock.test.ts.
+  it('there is no "Not now": saying it, or one kept from elsewhere, changes nothing, and no wallet opens', async () => {
+    const { opensByPhoneLock } = await import('../services/phoneLock');
+    const { getStorage } = await import('../services/storage');
+    expect(opensByPhoneLock).toBe(false);
+
+    seedWallets([{ id: 'w-1', name: 'Open', passwordless: true }]);
+    await state().init();
+    expect(state().phase).toBe('force-app-password');
+
+    await state().declineAppPassword();
+    expect(state().phase).toBe('force-app-password');
+    expect(await getStorage().get('appPasswordOfferDeclined')).toBeUndefined();
+    expect(hoisted.decrypted).toEqual([]);
+
+    // Even an answer kept by some other build of the app is not read here.
+    await getStorage().set('appPasswordOfferDeclined', true);
+    useLiveStore.setState({ phase: 'boot' });
+    await state().init();
+    expect(state().phase).toBe('force-app-password');
+    expect(hoisted.decrypted).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // What setting it does, and what the screen is then told to say
 // ---------------------------------------------------------------------------
 

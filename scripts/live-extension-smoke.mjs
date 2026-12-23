@@ -1935,8 +1935,8 @@ try {
     'forced setup: carries the loss warning the Settings setup screen has always shown',
   );
   check(
-    /Removing the app password is not supported in this release/i.test(forceText),
-    'forced setup: says removing it is not supported in this release',
+    /You can change it later in Settings, but you cannot take it off again/i.test(forceText),
+    'forced setup: says it can be changed later but not taken off',
   );
   check(!forceText.includes('—'), 'forced setup: no em-dash in the copy');
   // The screen fades in (screen-enter): shoot after it, or the capture is a

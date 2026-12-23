@@ -27,6 +27,12 @@
 // out loud rather than leaving them to discover it at a lock screen. It is also
 // the property that makes forcing safe: forgetting the new app password does not
 // cost those wallets, because their own passwords still open them.
+//
+// THE ANDROID APP IS THE ONE EXCEPTION (services/phoneLock.ts): there the vault is
+// sealed by the phone's Keystore and the app is an update of Magic, whose wallets
+// opened by the phone's own lock. So there this screen is an OFFER with a "Not now",
+// which is kept, and the wallet then opens by the phone's lock. Everything above
+// stands for every other build, where the screen has no such button.
 
 import { useState } from 'react';
 import { KeyRound, AlertTriangle, ShieldAlert, Eye } from 'lucide-react';
@@ -38,6 +44,7 @@ import { ConstellationField } from '../../components/ConstellationField';
 import { useLiveStore } from '../../store/liveStore';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
 import { appName, inApp } from '../../platform/shell';
+import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
@@ -69,11 +76,14 @@ export function LiveForceAppPassword() {
   const completeForcedAppPassword = useLiveStore((s) => s.completeForcedAppPassword);
   const finishForcedAppPassword = useLiveStore((s) => s.finishForcedAppPassword);
   const revealPasswordlessBackup = useLiveStore((s) => s.revealPasswordlessBackup);
+  const declineAppPassword = useLiveStore((s) => s.declineAppPassword);
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /** "Not now" was tapped: the phone's lock is being asked. */
+  const [leaving, setLeaving] = useState(false);
   /** Which wallet's backup is on screen, if any. */
   const [revealId, setRevealId] = useState<string | null>(null);
   /** Set once the password is in place: what moved, and what still asks. */
@@ -128,7 +138,7 @@ export function LiveForceAppPassword() {
   const headline = !mixed
     ? total === 1
       ? 'Your wallet opens with no password at all.'
-      : `All ${count(total)} of your wallets open with no password at all.`
+      : `${total === 2 ? 'Both' : `All ${count(total)}`} of your wallets open with no password at all.`
     : n === 1
       ? `One of your ${count(total)} wallets opens with no password at all.`
       : `${count(n).replace(/^./, (c) => c.toUpperCase())} of your ${count(total)} wallets open with no password at all.`;
@@ -207,6 +217,20 @@ export function LiveForceAppPassword() {
     );
   }
 
+  const setButton = (style: React.CSSProperties) => (
+    <Button
+      type="submit"
+      block={!opensByPhoneLock}
+      loading={busy}
+      disabled={leaving}
+      icon={busy ? undefined : <KeyRound size={15} />}
+      style={style}
+      data-testid="live-force-app-pw-submit"
+    >
+      Set app password
+    </Button>
+  );
+
   // ---- the blocking screen ---------------------------------------------------
   return (
     <div className="app-frame screen-enter" data-testid="live-force-app-password">
@@ -227,7 +251,7 @@ export function LiveForceAppPassword() {
           <p>
             {headline}{' '}
             <span className="text-dim">
-              Anyone who can use {inApp('this device', 'this computer')} can open {appName()} and spend from {them}.
+              Anyone who can {opensByPhoneLock ? 'unlock this phone' : `use ${inApp('this device', 'this computer')}`} can open {appName()} and spend from {them}.
             </span>
           </p>
         </div>
@@ -313,8 +337,8 @@ export function LiveForceAppPassword() {
               amber box. */}
           <p className="text-dim force-pw-text force-pw-note" data-testid="live-force-app-password-warning">
             If you lose this password, the wallets it protects can only be restored from their
-            recovery phrases. Removing the app password is not supported in this release. You can
-            change it at any time in Settings.
+            recovery phrases. You can change it later in Settings, but you cannot take it off
+            again.
           </p>
 
           {error && (
@@ -327,17 +351,43 @@ export function LiveForceAppPassword() {
             </span>
           )}
 
-          {/* ONE button. No cancel, no "later", no close: see the header. */}
-          <Button
-            type="submit"
-            block
-            loading={busy}
-            icon={busy ? undefined : <KeyRound size={15} />}
-            style={{ marginTop: 12 }}
-            data-testid="live-force-app-pw-submit"
-          >
-            Set app password
-          </Button>
+          {/* ONE button. No cancel, no "later", no close: see the header. The Android
+              app alone has "Not now" beside it, so the choice is seen without scrolling. */}
+          {opensByPhoneLock ? (
+            <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
+              <Button
+                type="button"
+                variant="secondary"
+                loading={leaving}
+                disabled={busy}
+                style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                data-testid="live-force-app-pw-not-now"
+                onClick={() => {
+                  setLeaving(true);
+                  // On to the wallet, or to its lock screen: either way this screen goes.
+                  void declineAppPassword().finally(() => setLeaving(false));
+                }}
+              >
+                Not now
+              </Button>
+              {setButton({ flex: 1 })}
+            </div>
+          ) : (
+            setButton({ marginTop: 12 })
+          )}
+          {/* The move takes seconds on a phone, and a spinner alone does not say it is working. */}
+          {busy && (
+            <p className="text-dim force-pw-text" role="status" data-testid="live-force-app-pw-busy" style={{ marginTop: 8, textAlign: 'center' }}>
+              Encrypting your {n === 1 ? 'wallet' : 'wallets'} with this password. This takes a little while: keep{' '}
+              {appName()} open.
+            </p>
+          )}
+          {opensByPhoneLock && (
+            <p className="text-faint force-pw-text" data-testid="live-force-app-pw-not-now-means" style={{ marginTop: 8 }}>
+              Not now leaves your {n === 1 ? 'wallet as it is' : 'wallets as they are'}: anyone who can unlock this
+              phone can open {appName()}. You can set a password later in Settings, Security.
+            </p>
+          )}
         </form>
       </div>
 
@@ -348,6 +398,12 @@ export function LiveForceAppPassword() {
           noPasswordNote="This wallet has no password yet, so the secret is shown directly."
           reveal={async () => {
             const found = await revealPasswordlessBackup(revealTarget.id);
+            // The phone's lock kept it shut (the Android app): back to this screen, which says so.
+            const refusal = found ? null : phoneLockRefusal();
+            if (refusal) {
+              setRevealId(null);
+              setError(refusal);
+            }
             return found ? found.secret : null;
           }}
           onClose={() => setRevealId(null)}

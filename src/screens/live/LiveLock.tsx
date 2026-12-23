@@ -5,6 +5,7 @@ import { nativeHaptic } from '#platform-native';
 import { Button } from '../../components/Button';
 import { appName } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
+import { phoneLockRefusal } from '../../services/phoneLock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock } from './useBiometricUnlock';
 import { PasswordField } from '../../components/TextField';
@@ -160,7 +161,8 @@ export function LiveLock(_props: LiveLockProps) {
     const ok = await unlock('', { migrate });
     setLoading(false);
     if (!ok) {
-      setLocalError('Could not open this wallet. Try again.');
+      // The Android app: the phone's own lock kept it shut, and its words say what happened.
+      setLocalError(phoneLockRefusal() ?? 'Could not open this wallet. Try again.');
       triggerShake();
     }
   };

@@ -117,6 +117,21 @@ describe('LiveApp auto-lock', () => {
     expect(useLiveStore.getState().phase).toBe('locked');
   });
 
+  it('does not lock an idle wallet that has no password, which would open again with nothing asked', async () => {
+    // Every build but the Android app's, where the phone's own lock is asked (LiveApp.phoneLock.test.tsx).
+    await mountReady('idle');
+    act(() => {
+      useLiveStore.setState({
+        wallets: [{ id: 'w-1', name: 'Open', passwordless: true } as never],
+        activeWalletId: 'w-1',
+      });
+    });
+    act(() => {
+      vi.advanceTimersByTime(IDLE_MS + 20_000);
+    });
+    expect(useLiveStore.getState().phase).toBe('ready');
+  });
+
   it('does NOT lock while the first full sync is running (syncing === "initial")', async () => {
     await mountReady('initial');
 

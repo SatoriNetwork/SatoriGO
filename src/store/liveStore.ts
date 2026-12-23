@@ -21,6 +21,7 @@ import { buildFeeEstimate } from '../services/chain/feePolicy';
 import { forgetSavedPasswords, setBiometricUnlockEnabled } from '../services/biometricUnlock';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
 import { getStorage } from '../services/storage';
+import { declineOffer, forgetPhoneLock, offerDeclined, opensByPhoneLock, passPhoneLock, phoneLockRefusal } from '../services/phoneLock';
 import { fetchPrices, type PriceMap, type PriceQuote } from '../services/prices';
 import { HAS_GATEWAY } from '../services/gateway';
 import {
@@ -2516,6 +2517,9 @@ interface LiveState {
   /** Leave the forced setup screen once the password is set: open the active
    *  wallet, or fall through to its own prompt when it still has a password. */
   finishForcedAppPassword(): Promise<void>;
+  /** The Android app alone, where the password is an offer (services/phoneLock.ts): "Not now". Kept, and
+   *  the wallet opens by the phone's own lock. Does nothing in a build that requires the password. */
+  declineAppPassword(): Promise<void>;
   /** Turn the ACTIVE wallet's "do not ask when sending" off or on (§6).
    *  Turning it ON switches off the pre-broadcast password check, so it costs
    *  the current app password; turning it off is free.
@@ -3241,7 +3245,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // app password to protect it with (the app-password design notes §12)? False
       // on every install that has neither, and then nothing below this line
       // differs from what it has always done.
-      const forceAppPassword = exists && (await svc.appPasswordRequired());
+      // The Android app: an offer, not made again once "Not now" was said (services/phoneLock.ts).
+      const forceAppPassword = exists && (await svc.appPasswordRequired()) && !(await offerDeclined());
       if (!exists) {
         set({ phase: 'onboarding' });
       } else if (forceAppPassword) {
@@ -3613,6 +3618,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   async unlock(password: string, opts?: { migrate?: boolean }) {
     set({ error: null });
     try {
+      // Nothing typed and no app password held: only a wallet with NO password opens so, and in
+      // the Android app it opens by the phone's own lock (services/phoneLock.ts).
+      if (password === '' && opensByPhoneLock && !svc.appUnlocked() && !(await passPhoneLock())) {
+        set({ error: phoneLockRefusal() });
+        return false;
+      }
       const ok = await svc.unlock(password, opts);
       if (ok) {
         const address = svc.getAddress(0);
@@ -3651,6 +3662,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // --- lock -----------------------------------------------------------------
   lock() {
     lockGeneration++;
+    forgetPhoneLock();
     get().stopAutoRefresh();
     // Abandon any in-flight background classification: the address guard would
     // discard its results anyway, but clear the marker so the next wallet's sync
@@ -7448,6 +7460,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   async revealPasswordlessBackup(walletId: string) {
     try {
+      if (!(await passPhoneLock())) return null;
       return await svc.revealNoPasswordBackup(walletId);
     } catch {
       return null;
@@ -7458,6 +7471,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const none = { migrated: [] as string[], kept: [] as string[] };
     try {
       if (!password) return { ok: false, error: 'Enter an app password.', ...none };
+      // Moving them reads their secrets: the phone's lock first (the Android app).
+      if (!(await passPhoneLock())) return { ok: false, error: phoneLockRefusal() ?? undefined, ...none };
       // The wallets that open with no password, NAMED BEFORE THE MOVE: after it
       // they are ordinary app-protected wallets and nothing on the entry says
       // which ones this flow just protected.
@@ -7507,6 +7522,15 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // password lands on its own prompt, which is exactly what the summary above
     // this told the user to expect.
     await get().openActiveWalletAfterAppUnlock();
+  },
+
+  async declineAppPassword() {
+    if (!opensByPhoneLock || get().phase !== 'force-app-password') return;
+    await declineOffer();
+    // What init() does where no password is asked for: the active wallet, if it is one of these,
+    // opens with nothing typed, past the phone's lock; shut, it waits on its lock screen.
+    const active = get().wallets.find((w) => w.id === get().activeWalletId);
+    if (!(active?.passwordless && (await get().unlock('')))) set({ phase: 'locked' });
   },
 
   async unlockApp(password: string) {

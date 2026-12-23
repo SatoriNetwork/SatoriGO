@@ -151,7 +151,8 @@ describe('the blocking screen', () => {
     expect(body).toMatch(/An app password fixes that/i);
     // The existing sentences from the Settings setup screen, verbatim in meaning.
     expect(body).toMatch(/can only be restored from their recovery phrases/i);
-    expect(body).toMatch(/Removing the app password is not supported in this release/i);
+    expect(body).toMatch(/You can change it later in Settings, but you cannot take it off again\./);
+    expect(body).not.toMatch(/not supported|this release/i);
   });
 
   it('counts correctly for ONE wallet and for the mixed install', async () => {
@@ -169,6 +170,41 @@ describe('the blocking screen', () => {
     // And it says the guarded ones are not being changed.
     expect(text()).toMatch(/Two wallets already have their own passwords and are not changed here/i);
     expect(text()).not.toMatch(/Guarded One/);
+  });
+
+  it('says "Both" of two wallets, never "All two"', () => {
+    seed([
+      wallet({ id: 'w-1', name: 'Wallet 1', passwordless: true, active: true }),
+      wallet({ id: 'w-2', name: 'Wallet 2', passwordless: true }),
+    ]);
+    render(<LiveForceAppPassword />);
+    expect(text()).toMatch(/Both of your wallets open with no password at all\./);
+    expect(text()).not.toMatch(/All two/i);
+    cleanup();
+
+    seed(['w-1', 'w-2', 'w-3'].map((id) => wallet({ id, name: id, passwordless: true })));
+    render(<LiveForceAppPassword />);
+    expect(text()).toMatch(/All three of your wallets open with no password at all\./);
+  });
+
+  it('says what it is doing while the password is being set, which takes seconds on a phone', async () => {
+    let done: () => void = () => {};
+    single();
+    useLiveStore.setState({
+      completeForcedAppPassword: vi.fn(
+        () => new Promise<{ ok: boolean; migrated: string[]; kept: string[] }>((resolve) => {
+          done = () => resolve({ ok: true, migrated: ['Open Wallet'], kept: [] });
+        }),
+      ),
+    });
+    render(<LiveForceAppPassword />);
+    expect(screen.queryByTestId('live-force-app-pw-busy')).toBeNull();
+    fireEvent.change(screen.getByTestId('live-force-app-pw-new'), { target: { value: 'a long enough password' } });
+    fireEvent.change(screen.getByTestId('live-force-app-pw-confirm'), { target: { value: 'a long enough password' } });
+    fireEvent.click(screen.getByTestId('live-force-app-pw-submit'));
+    await waitFor(() => expect(screen.getByTestId('live-force-app-pw-busy')).toHaveTextContent(/Encrypting your wallet with this password/));
+    done();
+    await waitFor(() => expect(state().finishForcedAppPassword).toHaveBeenCalled());
   });
 
   it('uses no em-dash anywhere', () => {

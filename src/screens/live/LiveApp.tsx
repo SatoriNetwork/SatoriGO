@@ -33,6 +33,7 @@ import { LiveReceiveNeb } from './LiveReceiveNeb';
 import { NavProvider, type HomeTab, type NavSection } from './LiveNav';
 import { useAlertTap } from './useAlertTap';
 import { inFront, joinAlerts } from '../../services/alerts/app';
+import { phoneLockGuards } from '../../services/phoneLock';
 
 // THE MONERO SCREENS ARE LAZY, AND ONLY BEHIND THE FLAG. LiveSendMonero (via
 // store/moneroSend.ts) and LiveReceiveMonero import VALUES from
@@ -116,6 +117,9 @@ export function LiveApp() {
   // A passwordless wallet has no password to re-enter, so auto-locking it would
   // just auto-unlock again on the next boot — pointless. Skip the idle timer for
   // it. Derived to a boolean so the effect below only re-runs when it flips.
+  //
+  // IN THE ANDROID APP it opens by the phone's own lock, which is something to
+  // pass again: the timer runs there (phoneLockGuards), but on a phone with no lock.
   //
   // ONCE AN APP PASSWORD EXISTS this stops being true even for a passwordless
   // wallet: locking then returns to the APP lock screen, which is a real gate
@@ -201,7 +205,7 @@ export function LiveApp() {
     if (phase !== 'ready' && !appUnlocked) return;
     // A passwordless wallet has nothing to re-enter, but an unlocked APP does:
     // locking returns to the app lock screen, which is a real gate.
-    if (activePasswordless && !appUnlocked) return;
+    if (activePasswordless && !appUnlocked && !phoneLockGuards()) return;
     if (autoLockMinutes <= 0) return;
     if (typeof document === 'undefined') return; // non-DOM env guard (jsdom-safe)
 
