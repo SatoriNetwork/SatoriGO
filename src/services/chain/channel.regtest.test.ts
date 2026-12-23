@@ -3,7 +3,6 @@
 // holding coin, started with -regtest -txindex -addressindex -assetindex -acceptnonstdtxn=0:
 //   EVR_CLI="/path/to/evrmore-cli -regtest -datadir=... -rpcport=..." npx vitest run channel.regtest
 // It moves the node's clock forward (setmocktime), so give it a node of its own.
-import { execFileSync } from 'node:child_process';
 import { describe, it, expect, beforeAll } from 'vitest';
 import * as secp256k1 from '@noble/secp256k1';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
@@ -30,44 +29,10 @@ import type { ElectrumClient } from './electrumTypes';
 import { hash160, p2pkhScript, pubkeyToAddress } from './keys';
 import { p2shAddress, p2shOutputScript, p2shScriptSig, readP2shUtxos, signP2shInput, txFromHex } from './p2sh';
 import { serializeSignedTx, signP2pkhInput, unsignedTx, type SignableUtxo, type TxOut } from './txBuilder';
+import { CLI, judge, mine, node, rows, send, tip } from '../../test/regtestNode';
 
-const CLI = (process.env.EVR_CLI ?? '').split(' ').filter(Boolean);
 const COIN = 100_000_000n;
 const money = (coin: bigint, assets: Record<string, bigint> = {}): Amounts => ({ coin, assets });
-
-function node<T = string>(...args: unknown[]): T {
-  const out = execFileSync(CLI[0], [...CLI.slice(1), ...args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a)))], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
-  try {
-    return JSON.parse(out) as T;
-  } catch {
-    return out as T;
-  }
-}
-const mine = (blocks = 1) => node('generatetoaddress', blocks, node('getnewaddress'));
-const tip = () => node<{ blocks: number; mediantime: number }>('getblockchaininfo');
-
-/** Sends it if the node's mempool takes it, and mines it; the node's reason if not. */
-function send(rawHex: string): string {
-  const [result] = node<{ allowed: boolean; 'reject-reason'?: string }[]>('testmempoolaccept', [rawHex]);
-  if (!result.allowed) return result['reject-reason'] ?? 'refused';
-  node('sendrawtransaction', rawHex);
-  mine();
-  return 'accepted';
-}
-const judge = (rawHex: string) => !!node<{ allowed: boolean }[]>('testmempoolaccept', [rawHex])[0].allowed;
-
-interface Row {
-  txid: string;
-  outputIndex: number;
-  satoshis: number;
-  script: string;
-  height: number;
-}
-const rows = (address: string, assetName?: string) =>
-  node<Row[]>('getaddressutxos', { addresses: [address], ...(assetName ? { assetName } : {}) });
 
 function person() {
   const key = secp256k1.utils.randomPrivateKey();
