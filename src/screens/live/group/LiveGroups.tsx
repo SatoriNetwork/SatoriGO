@@ -8,12 +8,13 @@ import { ChevronDown, ChevronRight, Plus, RefreshCw, Users } from 'lucide-react'
 import { Button } from '../../../components/Button';
 import { EmptyState } from '../../../components/EmptyState';
 import { useLiveStore } from '../../../store/liveStore';
-import { useGroupList, type GroupRow, type MagicGroupUnread } from '../../../store/groupList';
+import { useGroupList, type GroupRow } from '../../../store/groupList';
 import type { ChainToolProps } from '../chainTools';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { Banner, Frame } from '../safe/parts';
 import { leftOutWords } from '../leftOut';
 import { shortKey } from '../channelWords';
+import { OldVersionCards, type OldKind } from '../oldVersion';
 import { shortAccountAddress } from '../walletGroups';
 import { groupsChain, holdsWords, mustSignWords, nameOf } from './groups';
 import { LiveGroup } from './LiveGroup';
@@ -28,49 +29,13 @@ const WAY_BACK =
 
 const NEVER_PAY_ROW = 'Never pay into it: money sent to it is stuck for good.';
 
-/** One thing of Magic's that is not on the list, said. It is named by the ends of its address, enough to know it
- *  by and not enough to pay into: no address is shown whole but the one to receive at. */
-function magicWords(u: MagicGroupUnread): string {
-  const name = u.name && shortAccountAddress(u.name);
-  if (name === null) {
-    return u.why === 'locked'
-      ? `The old version kept shared wallets on this phone, and the phone could not open that copy. ${UNTOUCHED} ${WAY_BACK}`
-      : `The old version kept shared wallets on this phone, and that list could not be read. ${UNTOUCHED} ${WAY_BACK}`;
-  }
-  if (u.why === 'wrong') {
-    return `The old version kept a shared wallet whose keys do not give its address (${name}). It is not shown here, and it is not safe to pay into.`;
-  }
-  return `One shared wallet the old version kept (${name}) could not be read, and is not shown here. ${UNTOUCHED}`;
-}
-
-/** One of Magic's that is another wallet's: by the name the person gave it, and in which wallet it is. */
-function elsewhereWords(u: MagicGroupUnread): string {
-  const what = u.label ? `${u.label}, a shared wallet of the old version,` : `A shared wallet of the old version (${shortAccountAddress(u.name!)})`;
-  return u.wallet ? `${what} is in your wallet ${u.wallet}.` : `${what} was made with a key of another wallet.`;
-}
-
-/** All of them in one card, a line each, and once how to get to one. News, not a fault. */
-function Elsewhere({ found }: { found: readonly MagicGroupUnread[] }) {
-  if (!found.length) return null;
-  const several = found.length > 1;
-  const how = several
-    ? 'To see one, switch to its wallet.'
-    : found[0].wallet
-      ? 'Switch to that wallet to see it.'
-      : 'Switch to the wallet you made it with to see it.';
-  return (
-    <Banner tone="info" testId="live-groups-magic-elsewhere">
-      {several
-        ? found.map((u) => (
-            <span key={u.name} data-testid="live-groups-magic-line" style={{ display: 'block', marginBottom: 6 }}>
-              {elsewhereWords(u)}
-            </span>
-          ))
-        : `${elsewhereWords(found[0])} `}
-      {how}
-    </Banner>
-  );
-}
+const OLD: OldKind = {
+  thing: 'shared wallet',
+  untouched: UNTOUCHED,
+  wayBack: WAY_BACK,
+  whose: 'Switch to the wallet you made it with to see it.',
+  testId: 'live-groups-magic',
+};
 
 export function LiveGroups({ onBack }: ChainToolProps) {
   // What tells that the wallet, or its network, is another one now.
@@ -113,7 +78,6 @@ export function LiveGroups({ onBack }: ChainToolProps) {
   }
   if (view.name === 'new' && myKey) return <LiveNewGroup onBack={list} />;
 
-  const elsewhere = magicUnread.filter((u) => u.why === 'not-mine');
   // Under a card that says the old version kept some, there are not "none yet".
   const nothing = !rows.length && !added.length && !hidden.length && !magicUnread.length;
 
@@ -153,14 +117,7 @@ export function LiveGroups({ onBack }: ChainToolProps) {
             The phone could not be asked for what the old version kept. Shared wallets you made in the old version may be missing here. {UNTOUCHED}
           </Banner>
         )}
-        {magicUnread
-          .filter((u) => u.why !== 'not-mine')
-          .map((u, i) => (
-            <Banner key={`${u.name}:${u.why}:${i}`} tone={u.why === 'wrong' ? 'danger' : 'warning'} testId="live-groups-magic-unread">
-              {magicWords(u)}
-            </Banner>
-          ))}
-        <Elsewhere found={elsewhere} />
+        <OldVersionCards unread={magicUnread} kind={OLD} />
 
         {!problem && (
           <>
