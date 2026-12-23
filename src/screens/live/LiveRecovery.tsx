@@ -638,6 +638,10 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
                   testId="live-rec-restore-code"
                 />
                 <div style={{ height: 9 }} />
@@ -869,6 +873,10 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
           onChange={(e) => setCode(e.target.value)}
           placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
           autoFocus
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
           testId="live-recover-code-input"
         />
         <div style={{ height: 9 }} />

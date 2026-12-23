@@ -152,6 +152,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** What the box a recovery phrase is typed into tells the keyboard (LiveOnboarding.tsx): a code opens
+ *  every wallet, so its boxes tell it the same, and the keyboard neither learns nor offers one. */
+function expectUnlearned(box: HTMLElement) {
+  expect(box.getAttribute('spellcheck')).toBe('false');
+  expect(box.getAttribute('autocomplete')).toBe('off');
+  expect(box.getAttribute('autocorrect')).toBe('off');
+  expect(box.getAttribute('autocapitalize')).toBe('off');
+}
+
 // ---------------------------------------------------------------------------
 // The section as a whole
 // ---------------------------------------------------------------------------
@@ -495,6 +504,12 @@ describe('recovery settings: restoring', () => {
     expect(screen.getByTestId('live-rec-restore-key').textContent).toMatch(/recovery phrase/i);
   });
 
+  it('keeps the code typed for a restore out of what the keyboard learns', async () => {
+    await openPreview(preview({ deviceEmpty: true, hasAppPassword: true, hasRecoveryCode: true }));
+    fireEvent.click(screen.getByTestId('live-rec-restore-use-code'));
+    expectUnlearned(screen.getByTestId('live-rec-restore-code'));
+  });
+
   it('takes the recovery code with a NEW password, and refuses a short or mistyped one before restoring', async () => {
     await openPreview(preview({ deviceEmpty: true, hasAppPassword: true, hasRecoveryCode: true }));
     fireEvent.click(screen.getByTestId('live-rec-restore-use-code'));
@@ -648,6 +663,13 @@ describe('forgot password: the panel behind the lock screen', () => {
     expect(menu).not.toMatch(/erase|wipe|delete everything/i);
     // What it says instead: the honest floor.
     expect(menu).toMatch(/nothing we can reset for you/i);
+  });
+
+  it('keeps the code typed here out of what the keyboard learns', () => {
+    seed({ recoveryCodeSet: true });
+    render(<AppRecoverPanel onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId('live-recover-use-code'));
+    expectUnlearned(screen.getByTestId('live-recover-code-input'));
   });
 
   it('takes a code and a NEW password, and refuses to skip the password', async () => {
