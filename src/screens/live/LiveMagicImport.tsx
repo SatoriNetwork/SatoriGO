@@ -1,6 +1,7 @@
 // MAGIC'S KEYS, MOVED IN (services/magicImport.ts). The Android app is an update of Magic, so on its
 // first open this screen stands before the wallet: it lists what Magic held, makes each wallet and
-// checks its address. With nothing to move it is only the boot spinner. Magic's files are never
+// checks its address. On the screen Magic is "the old version": the app those people had called itself
+// Satori everywhere they saw it, and it is one app updated, so never "the old app". With nothing to move it is only the boot spinner. Magic's files are never
 // changed, so every way off this screen leaves the keys where they were. keys.finish, "never offer it
 // again", is written only when everything Magic held is in. Short of that, each open looks again and
 // shows this screen only when there is something new to tell. When an app password is set by then, it
@@ -17,6 +18,7 @@ import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainPa
 import type { NativeMagicKeys } from '../../platform/types';
 import {
   magicIsOver,
+  magicShowedOnRavencoin,
   magicTold,
   magicWaits,
   planMagicImport,
@@ -42,9 +44,9 @@ type View =
   | { kind: 'failed' };
 
 /** Said wherever something of Magic's is not in: it is all still there, and uninstalling is what would lose it. */
-const KEPT = "Nothing of Magic's was deleted. Do not uninstall this app or clear its data: that would delete what Magic kept.";
+const KEPT = "Nothing was deleted. Do not uninstall this app or clear its data: that would delete what the old version kept.";
 /** The list is not all of it: said before KEPT, so a person who counts their rows knows one may be absent. */
-const UNREAD = "Some of Magic's keys could not be read, so a wallet may be missing here.";
+const UNREAD = "Some of the old version's keys could not be read, so a wallet may be missing here.";
 /** Magic's records of these can be the only way to their money, and only Magic's files hold them until the
  *  copy is made. */
 const UNCOPIED = 'Your shared wallets and payment channels, if you have any, could not be copied yet.';
@@ -54,21 +56,21 @@ const wallets = (n: number) => `${n} ${n === 1 ? 'wallet' : 'wallets'}`;
 /** The wallets that are in: made and checked at this look, or found already there. */
 const inNow = (items: MagicItem[], results: Record<string, MagicResult>) => items.filter((i) => results[i.key] && results[i.key] !== 'not-moved');
 
-/** Where the wallets are once the move has ended, saying only what is true of that end. */
-function summary(items: MagicItem[], results: Record<string, MagicResult>): string {
+/** Where the wallets are once the move has ended, saying only what is true of that end. `warned`: the warning
+ *  under it says that nothing was deleted, so it is not said here too. */
+function summary(items: MagicItem[], results: Record<string, MagicResult>, warned: boolean): string {
   const n = items.length;
   const moved = inNow(items, results).length;
-  const app = appName();
-  if (moved === 0) return n === 1 ? `This wallet is not in ${app} yet.` : `None of these wallets is in ${app} yet.`;
-  if (moved < n) return `${moved} of ${n} wallets ${moved === 1 ? 'is' : 'are'} now in ${app}.`;
-  if (n === 1) return `Your wallet is now in ${app}. Magic's copy stays on your phone.`;
-  return `${n === 2 ? 'Both' : `All ${n}`} wallets are now in ${app}. Magic's copies stay on your phone.`;
+  if (moved === 0) return n === 1 ? 'This wallet is not in the new version yet.' : 'None of these wallets is in the new version yet.';
+  if (moved < n) return `${moved} of ${n} wallets ${moved === 1 ? 'is' : 'are'} now in the new version.`;
+  const here = `${n === 1 ? 'Your wallet is' : `${n === 2 ? 'Both' : `All ${n}`} wallets are`} now in the new version.`;
+  return warned ? here : `${here} The old version's ${n === 1 ? 'copy stays' : 'copies stay'} on your phone.`;
 }
 
-/** The move makes a wallet of words its Ravencoin wallet beside it (runMagicImport), and the addresses listed
- *  here are the Evrmore ones. This says so, and how to reach the other from home (ChainSwitcher). */
+/** The move makes each wallet Magic showed on Ravencoin its Ravencoin wallet beside it (runMagicImport), and
+ *  the addresses listed here are the Evrmore ones. This says so, and how to reach the other from home (ChainSwitcher). */
 const RAVENCOIN_ROWS =
-  `In Magic one wallet showed both ${EVRMORE_MAINNET.displayName} and ${RAVENCOIN_MAINNET.displayName}. ` +
+  `In the old version one wallet showed both ${EVRMORE_MAINNET.displayName} and ${RAVENCOIN_MAINNET.displayName}. ` +
   `The addresses listed here are the ${EVRMORE_MAINNET.displayName} ones. To see your ${RAVENCOIN_MAINNET.displayName} wallet, ` +
   `tap ${EVRMORE_MAINNET.displayName} at the top of the home screen, then tap ${RAVENCOIN_MAINNET.displayName}.`;
 
@@ -189,7 +191,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
       <div className="app-frame" data-testid="live-magic-import-reading">
         <div className="result-screen">
           <span className="spinner lg" style={{ color: 'var(--accent)' }} />
-          {view.again && <p className="text-dim">Looking for your Magic wallets again.</p>}
+          {view.again && <p className="text-dim">Looking for the old version&apos;s wallets again.</p>}
         </div>
       </div>
     );
@@ -202,10 +204,10 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   const missing = view.kind === 'found' && (view.unreadable.length > 0 || inNow(view.items, view.results).length < view.items.length);
   const heading =
     view.kind === 'found' || view.kind === 'password'
-      ? `We found ${wallets(view.items.length)} from Magic`
+      ? `We found ${wallets(view.items.length)} from the old version`
       : view.kind === 'lost'
-        ? "Magic's keys cannot be opened"
-        : "Magic's keys could not be read right now";
+        ? "The old version's keys cannot be opened"
+        : "The old version's keys could not be read right now";
 
   return (
     <div className="live-scope">
@@ -223,7 +225,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
             {view.kind === 'found' && (
               <>
                 {view.finished ? (
-                  <p data-testid="live-magic-import-summary" style={LEAD}>{summary(view.items, view.results)}</p>
+                  <p data-testid="live-magic-import-summary" style={LEAD}>{summary(view.items, view.results, notOver)}</p>
                 ) : (
                   <p data-testid="live-magic-import-working" style={LEAD}>
                     <span className="spinner" aria-hidden style={{ color: 'var(--accent)' }} />
@@ -259,7 +261,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 })}
                 {view.finished && (
                   <>
-                    {inNow(view.items, view.results).some((i) => i.kind === 'words') && (
+                    {inNow(view.items, view.results).some(magicShowedOnRavencoin) && (
                       <p className="text-dim" data-testid="live-magic-import-ravencoin" style={PARA}>
                         {RAVENCOIN_ROWS}
                       </p>
@@ -289,8 +291,8 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 }}
               >
                 <p className="text-dim" style={{ marginBottom: 12 }}>
-                  {note.current && 'A wallet from Magic is still waiting to be moved in. '}
-                  Your app password protects your wallets. Enter it and these are moved in under it.
+                  {note.current && 'Not everything from the old version is in yet. '}
+                  Your app password protects your wallets. Enter it to move the old version&apos;s wallets in under it.
                 </p>
                 <PasswordField
                   label="Password"
@@ -317,7 +319,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
 
             {view.kind === 'lost' && (
               <>
-                <p className="text-dim">Magic&apos;s keys are on this phone but cannot be opened, so no wallet was made from them.</p>
+                <p className="text-dim">The old version&apos;s keys are on this phone but cannot be opened, so no wallet was made from them.</p>
                 <p className="text-dim" style={PARA}>{KEPT} The app looks again each time it opens.</p>
                 <p style={PARA}>If you wrote down your words or keys, that is the way back: add them yourself in the wallet.</p>
                 <Button block style={{ marginTop: 14 }} disabled={busy} onClick={leave}>
