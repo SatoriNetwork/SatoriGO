@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, Coins, RefreshCw } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
-import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment, type GroupRef } from '../../../store/groupPayments';
+import { unreadableWords, useGroupPayments, type GroupPayment, type GroupRef } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { LiveMintAsset } from '../LiveMintAsset';
 import { Banner } from '../safe/parts';
@@ -52,8 +52,8 @@ function Payments({ group, neverPayInto }: GroupRef) {
   const waiting = payments.filter((p) => p.state === 'waiting');
   const unsure = payments.filter((p) => p.state === 'maybe-sent');
   const done = payments.filter((p) => p.state === 'sent' || p.state === 'dead');
-  const notFromRelay = relay === 'ok' ? null : relay === null ? (loading ? null : 'unasked') : relay;
-  const whole = relay === 'ok' && !relayLeftOut && !magicUnread && !magicFailed;
+  const notFromRelay = relay === 'ok' || relay === 'partial' ? null : relay === null ? (loading ? null : 'unasked') : relay;
+  const whole = relay === 'ok' && !magicUnread && !magicFailed;
   const holdsSomething = !!holds && (holds.coin > 0n || Object.values(holds.assets).some((sats) => sats > 0n));
   const opened = over?.id ? payments.find((p) => p.id === over.id)?.review : null;
 
@@ -80,11 +80,6 @@ function Payments({ group, neverPayInto }: GroupRef) {
               Ask again
             </Button>
           </span>
-        </Banner>
-      )}
-      {relayLeftOut > 0 && (
-        <Banner tone="warning" testId="live-grouppay-more">
-          Only the {RELAY_PAYMENTS_READ} newest payments on the relays are read. {relayLeftOut} more {relayLeftOut === 1 ? 'is' : 'are'} not shown.
         </Banner>
       )}
       {magicUnread > 0 && (
@@ -142,6 +137,11 @@ function Payments({ group, neverPayInto }: GroupRef) {
       )}
       {loading ? (
         <p className="text-dim" style={{ fontSize: 12.5 }} data-testid="live-grouppay-looking">Looking for payments…</p>
+      ) : relay === 'partial' ? (
+        // In the place of "No payment is waiting.", which is said alone only of a whole read, or under those that do.
+        <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5 }} data-testid="live-grouppay-partial">
+          Not everything on the relays could be read, so an older payment, or a signature on one, may be missing.
+        </p>
       ) : (
         !problem &&
         !waiting.length && (
@@ -164,6 +164,11 @@ function Payments({ group, neverPayInto }: GroupRef) {
             {showDone ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Sent, or can no longer happen ({done.length})
           </button>
           {showDone && done.map((p) => <PaymentRow key={p.id} payment={p} onOpen={openOver(p.id)} />)}
+          {showDone && relayLeftOut > 0 && (
+            <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5 }} data-testid="live-grouppay-more">
+              {relayLeftOut === 1 ? '1 older payment that was' : `${relayLeftOut} older payments that were`} sent or can no longer happen {relayLeftOut === 1 ? 'is' : 'are'} not shown.
+            </p>
+          )}
         </div>
       )}
 

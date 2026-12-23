@@ -63,7 +63,7 @@ import { NO_WALLET, publicKeysOf, useGroupList, walletAccess, type GroupAccess, 
 import { liveService } from './liveStore';
 import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, writeQueue } from './writeAndFollow';
 
-/** The most payments only the relays name that are read at an open: the newest. */
+/** Of the payments only the relays name that can no longer happen, the most that are read at an open: the newest. */
 export const RELAY_PAYMENTS_READ = 50;
 
 export interface GroupRef {
@@ -154,9 +154,10 @@ interface GroupPaymentsView {
   holds: GroupBalance | null;
   payments: GroupPayment[];
   /** null until the relays were asked this time. `unreachable`: none answered, so the payments are the phone's own,
-   *  and are not all there may be. */
-  relay: null | 'ok' | 'unreachable';
-  /** Payments only the relays name, older than the RELAY_PAYMENTS_READ newest. */
+   *  and are not all there may be. `partial`: they did not all give all they hold, so a payment, or a signature on
+   *  one, may be missing. */
+  relay: null | 'ok' | 'partial' | 'unreachable';
+  /** Payments only the relays name that can no longer happen, older than the RELAY_PAYMENTS_READ newest of those. */
   relayLeftOut: number;
   /** Magic's waiting payments on this chain that could not be read; they may be this shared wallet's. */
   magicUnread: number;
@@ -596,13 +597,17 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       const copies = new Map<string, { kept?: Kept; magic?: ProposalRecord; relay?: ProposalRecord }>();
       for (const k of kept) copies.set(k.record.id, { kept: k });
       for (const m of magicHeld) copies.set(m.id, { ...copies.get(m.id), magic: m });
-      // What the phone holds is never among those left out. `listed` is oldest first: of the rest the newest are read.
-      const theirs = listed.filter((r) => !copies.has(r.id));
-      const older = new Set(theirs.slice(0, -RELAY_PAYMENTS_READ).map((r) => r.id));
-      for (const r of listed) if (!older.has(r.id)) copies.set(r.id, { ...copies.get(r.id), relay: r });
-
+      // As they stand now: after the wait below they may be those of a page opened since.
+      const named = listed;
       const { coins, leftOut: unread } = await readP2shCoins(now.chain, group.script, now.access.net);
       const holds: GroupBalance = { ...sumCoins(coins), leftOut: unread };
+      // A payment can still happen while every coin it spends is listed there, one this wallet cannot read too. Such
+      // a one is never left out, nor is what the phone holds. `named` is oldest first: of the rest the newest are read.
+      const unspent = new Set([...coins, ...unread].map((c) => `${c.txid}:${c.vout}`));
+      const gone = (r: ProposalRecord) => txFromHex(r.partialTxHex).inputs.some((c) => !unspent.has(`${c.txid}:${c.vout}`));
+      const theirs = named.filter((r) => !copies.has(r.id) && gone(r));
+      const older = new Set(theirs.slice(0, -RELAY_PAYMENTS_READ).map((r) => r.id));
+      for (const r of named) if (!older.has(r.id)) copies.set(r.id, { ...copies.get(r.id), relay: r });
       const payments: GroupPayment[] = [];
       for (const [id, copy] of copies) payments.push(await rowOf(now, group, id, copy));
       if (turn !== mine) return null;
@@ -742,8 +747,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     await gather(mine, now, ref);
     const answer = await asking;
     if (turn !== mine) return;
-    if (answer) listed = answer;
-    set({ relay: answer ? 'ok' : 'unreachable' });
+    if (answer) listed = answer.payments;
+    set({ relay: !answer ? 'unreachable' : answer.whole ? 'ok' : 'partial' });
     const read = await gather(mine, now, ref);
     if (read && answer) await shareAgain(mine, now, ref, read);
     if (turn === mine) set({ loading: false });

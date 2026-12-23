@@ -41,6 +41,9 @@ export const fakeRelays = {
   /** The relay that holds the notes answers no read, and still hears what is written. The other one, which
    *  holds [behind], answers, and takes what is written too. A read is not whole then. */
   silent: false,
+  /** The relay that holds the notes is heard for this many, the newest, and a read to the end has no room for more:
+   *  it stops short there. */
+  stopsAfter: undefined as number | undefined,
   notes: (): Note[] => near.held.filter((note) => note.kind !== DELETION),
   /** What another phone wrote: held as its newest, with no call of this one's. */
   given(notes: readonly Note[]) {
@@ -52,7 +55,7 @@ export const fakeRelays = {
   reset() {
     near.clear();
     far.clear();
-    Object.assign(fakeRelays, { down: false, refusing: false, latest: Infinity, hold: Promise.resolve(), holdWrites: Promise.resolve(), calls: [], silent: false, onCall: () => undefined });
+    Object.assign(fakeRelays, { down: false, refusing: false, latest: Infinity, hold: Promise.resolve(), holdWrites: Promise.resolve(), calls: [], silent: false, stopsAfter: undefined, onCall: () => undefined });
   },
 };
 
@@ -100,8 +103,9 @@ async function read(query: Query, toEnd: boolean): Promise<NotesRead> {
     (relay: typeof near): Ask =>
     async (filter) => {
       if (relay === near && fakeRelays.silent) return { answered: false, ended: false, events: 0, size: 0, notes: [] };
-      const sent = relay.answer([filter]);
-      return { answered: true, ended: true, events: sent.length, size: 0, notes: sent.filter((note) => !!readNote(note)) };
+      const stops = relay === near ? fakeRelays.stopsAfter : undefined;
+      const sent = relay.answer([filter]).slice(0, stops);
+      return { answered: true, ended: true, events: sent.length, size: stops === undefined ? 0 : Infinity, notes: sent.filter((note) => !!readNote(note)) };
     };
   const reads = (await Promise.all([near, far].map((relay) => readFrom(filters, asks(relay), toEnd)))).flat();
   const all = new Map(reads.flatMap((each) => each.notes).map((note) => [note.id, note]));

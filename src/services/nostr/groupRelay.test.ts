@@ -52,7 +52,7 @@ const signed = (proposal: ProposalToPublish, ...keys: FakeKey[]): ProposalToPubl
   ...proposal,
   signatures: proposal.signatures.map((held, i) => ({ ...held, ...Object.fromEntries(keys.map((k) => [k.hex, mark(k, i)])) })),
 });
-const read = async (mine: FakeKey[] = [CAT]) => proposalsFor(WALLET, mine);
+const read = async (mine: FakeKey[] = [CAT]) => (await proposalsFor(WALLET, mine)).payments;
 /** Who wrote each note of `kind` the relays hold. */
 const writers = (kind: number) => fakeRelays.notes().filter((n) => n.kind === kind).map((n) => n.pubkey);
 const three = (key: FakeKey) => Array.from({ length: 3 }, () => nameOnRelays(key.hex));
@@ -96,6 +96,23 @@ describe('1. a shared wallet is found by its members, with their own keys alone'
     expect(await groupsFor([BOB])).toEqual({ groups: [WALLET], cut: false });
     fakeRelays.given(flood(BOB.hex));
     expect(await groupsFor([BOB])).toEqual({ groups: [], cut: true });
+  });
+});
+
+describe('a read of payments says whether it is all there is', () => {
+  const said = async () => {
+    const { payments, whole } = await proposalsFor(WALLET, [CAT]);
+    return { payments: payments.length, whole };
+  };
+
+  it('all of it; a relay that does not answer; a relay that stops short', async () => {
+    await publishProposal(signed(payment(), ANN), [ANN], []);
+    expect(await said()).toEqual({ payments: 1, whole: true });
+    fakeRelays.silent = true;
+    expect(await said()).toEqual({ payments: 0, whole: false });
+    fakeRelays.silent = false;
+    fakeRelays.stopsAfter = 1;
+    expect(await said()).toMatchObject({ whole: false });
   });
 });
 

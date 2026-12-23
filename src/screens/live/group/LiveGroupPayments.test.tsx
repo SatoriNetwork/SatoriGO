@@ -40,6 +40,7 @@ import { useGroupPayments, type GroupPayment } from '../../../store/groupPayment
 import { useLiveStore } from '../../../store/liveStore';
 import { fakeKeys, type FakeKey } from '../../../test/fakeGroups';
 import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
+import { fakeRelays } from '../../../test/fakeRelays';
 
 const NET = EVRMORE_MAINNET;
 const EVR = 100_000_000n;
@@ -288,11 +289,21 @@ describe('what cannot be shown whole is said', () => {
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
   });
 
-  it('only the 50 newest read from the relay', async () => {
+  it.each([
+    [1, '1 older payment that was sent or can no longer happen is not shown.'],
+    [3, '3 older payments that were sent or can no longer happen are not shown.'],
+  ])('%i left unread, of what was sent or can no longer happen: said under that list, once opened', async (relayLeftOut, words) => {
+    const paid = await onRelay([A[0], B[0]]);
+    chain.accept(finalTransaction(paid).rawHex);
     await show();
-    reports({ relayLeftOut: 3 });
-    expect(t('live-grouppay-more').textContent).toContain('Only the 50 newest payments on the relays are read. 3 more are not shown.');
-    expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
+    reports({ relayLeftOut });
+    // None of those left out can be waiting.
+    expect(t('live-grouppay-none').textContent).toBe('No payment is waiting.');
+    expect(q('live-grouppay-more')).toBeNull();
+    fireEvent.click(t('live-grouppay-done-toggle'));
+    expect(t('live-grouppay-more').textContent).toBe(words);
+    expect(t('live-grouppay-done').contains(t('live-grouppay-more'))).toBe(true);
+    expect(rows()[0].compareDocumentPosition(t('live-grouppay-more'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('what Magic kept and could not be read', async () => {
@@ -332,6 +343,38 @@ describe('what cannot be shown whole is said', () => {
     await show();
     expect(t('live-grouppay-problem')).toBeTruthy();
     expect(q('live-grouppay-none')).toBeNull();
+  });
+});
+
+describe('a read of the relays that stopped short is said', () => {
+  const PARTIAL = 'Not everything on the relays could be read, so an older payment, or a signature on one, may be missing.';
+
+  it('with none waiting, in the place of "No payment is waiting.", and with no banner', async () => {
+    await onRelay();
+    fakeRelays.silent = true;
+    await show();
+    expect(t('live-grouppay-partial').textContent).toBe(PARTIAL);
+    expect(said()).not.toContain('No payment is waiting');
+    expect(q('live-grouppay-relay')).toBeNull();
+  });
+
+  it('under the payments that wait', async () => {
+    await onRelay();
+    fakeRelays.behind = [...fakeRelays.notes()];
+    fakeRelays.silent = true;
+    await show();
+    expect(rows()).toHaveLength(1);
+    expect(t('live-grouppay-waiting').compareDocumentPosition(t('live-grouppay-partial'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(t('live-grouppay-partial').textContent).toBe(PARTIAL);
+  });
+
+  it('not while it is still looking, nor of a whole read', async () => {
+    await onRelay();
+    await show();
+    expect(q('live-grouppay-partial')).toBeNull();
+    reports({ relay: 'partial', loading: true });
+    expect(q('live-grouppay-partial')).toBeNull();
+    expect(t('live-grouppay-looking')).toBeTruthy();
   });
 });
 

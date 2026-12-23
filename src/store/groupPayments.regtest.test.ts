@@ -109,7 +109,7 @@ let net: Awaited<ReturnType<typeof closeTheNetwork>>;
 
 /** What the shared wallet's relays hold, asked as any member would. */
 async function onRelays(id: string, of = group): Promise<ProposalRecord> {
-  return (await proposalsFor({ p2shAddress: of.address, participantPubkeys: of.pubkeys }, c.keys)).find((r) => r.id === id)!;
+  return (await proposalsFor({ p2shAddress: of.address, participantPubkeys: of.pubkeys }, c.keys)).payments.find((r) => r.id === id)!;
 }
 const signedBy = (held: ProposalRecord, who: Person) =>
   held.signatures.every((of, i) => verifyP2shSignature(txFromHex(held.partialTxHex), i, group.script, hexToBytes(of[who.hex] ?? ''), who.keys[0].publicKey));
@@ -296,11 +296,12 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
   });
 
   const second = [
-    ['both relays answering, to compare with', () => two.up()],
-    ['one relay down, refusing connections', () => two.down()],
-    ['one relay hung, taking connections and never answering', () => two.hang()],
+    ['both relays answering, to compare with', () => two.up(), 'ok'],
+    ['one relay down, refusing connections', () => two.down(), 'partial'],
+    ['one relay hung, taking connections and never answering', () => two.hang(), 'partial'],
   ] as const;
-  for (const [how, set] of second) {
+  // The list asks only who a note is for and says `ok`; the page reads all there is and says when it could not.
+  for (const [how, set, read] of second) {
     it(`makes, signs and sends a payment with ${how}`, async ({ task }) => {
       await set();
       fund(1);
@@ -315,7 +316,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
       const [, listOpen] = await timed(() => B.openList());
       const [, open] = await timed(() => B.open());
       expect(B.list().relay).toBe('ok');
-      expect(B.state().relay).toBe('ok');
+      expect(B.state().relay).toBe(read);
       expect(B.row(id).review!.signers).toEqual([a.hex]);
       const draft = B.state().draft(id)!;
       const [, sign] = await timed(async () => expect(await B.sign(draft)).toEqual({ ok: true, id, note: null }));
@@ -348,7 +349,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
     // The maker's phone, and the third member's, which never had it.
     const [late, third] = [await start(a), await start(c)];
     for (const phone of [late, third]) {
-      expect(phone.state()).toMatchObject({ relay: 'ok', problem: null });
+      expect(phone.state()).toMatchObject({ relay: 'partial', problem: null });
       expect(phone.row(id)).toMatchObject({ state: 'waiting', unreadable: null, saidNo: [], shared: true, txid: null });
       expect(phone.row(id).review).toMatchObject({ signers: [a.hex], enough: false });
     }

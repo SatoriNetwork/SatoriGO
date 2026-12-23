@@ -948,10 +948,26 @@ describe('the relay down, or lying (rule 9)', () => {
     expect(good(relay.held().get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
   });
 
-  it('reads no more than a page of what only the relay names, the phone own never among those left out', async () => {
+  const unspentNow = () => readP2shUtxos(chain.client, group.script, NET);
+  /** A second coin beside the one there is: what is over the first can be made to never happen, and not the other. */
+  async function twoCoins() {
+    const [first] = await unspentNow();
+    chain.pay(group.script, 3n * EVR);
+    const both = await unspentNow();
+    return { first, second: both.filter((c) => c.txid !== first.txid), both };
+  }
+  /** Another transaction takes `coin`: every payment over it can no longer happen. */
+  async function spend(coins: Awaited<ReturnType<typeof unspentNow>>) {
+    chain.accept(finalTransaction(await proposal([B[0], C[0]], { coins, amount: EVR / 2n })).rawHex);
+  }
+  const at = (second: number) => new Date(Date.parse('2026-05-07T00:00:00Z') + second * 1000);
+
+  it('reads no more than a page of what only the relay names and can no longer happen, the phone own never among those left out', async () => {
     const p = await signed();
+    const { second } = await twoCoins();
     const more: ProposalRecord[] = [];
-    for (let i = 0; i < RELAY_PAYMENTS_READ + 3; i++) more.push((await proposal([], { amount: EVR + BigInt(i + 1) })).record);
+    for (let i = 0; i < RELAY_PAYMENTS_READ + 3; i++) more.push((await proposal([], { coins: second, amount: EVR + BigInt(i + 1) })).record);
+    await spend(second);
     relay.clear();
     for (const record of more) relay.post(record);
     relay.post(p.record);
@@ -959,18 +975,61 @@ describe('the relay down, or lying (rule 9)', () => {
     expect(state().payments).toHaveLength(RELAY_PAYMENTS_READ + 1);
     expect(state().relayLeftOut).toBe(3);
     expect(state().payments[0]).toMatchObject({ id: p.record.id, unreadable: null, shared: true });
-  });
+  }, 30_000);
 
-  it('reads the newest of what only the relays name, and lists them oldest first', async () => {
+  // The three oldest spend both coins, one of them still unspent: one spent coin is enough for never.
+  it('of what can no longer happen, reads the newest only the relays name, and lists them oldest first', async () => {
+    const { first, both } = await twoCoins();
     const made: ProposalRecord[] = [];
-    const from = Date.now() - 3_600_000;
     for (let i = 0; i < RELAY_PAYMENTS_READ + 3; i++) {
-      made.push((await proposal([], { amount: EVR + BigInt(i + 1), createdAt: new Date(from + i * 1000) })).record);
+      const over = i < 3 ? { coins: both, amount: 6n * EVR + BigInt(i) } : { coins: [first], amount: EVR + BigInt(i) };
+      made.push((await proposal([], { ...over, createdAt: at(i) })).record);
     }
+    await spend([first]);
     for (const record of [...made].reverse()) relay.post(record);
     await state().open(ref);
     expect(state().payments.map((p) => p.id)).toEqual(made.slice(3).map((r) => r.id));
     expect(state().relayLeftOut).toBe(3);
+  }, 30_000);
+
+  it('a payment whose coins are all unspent is read however old it is', async () => {
+    const { first, second } = await twoCoins();
+    const old = (await proposal([B[0]], { coins: second, createdAt: at(0) })).record;
+    relay.post(old);
+    for (let i = 1; i <= RELAY_PAYMENTS_READ; i++) relay.post((await proposal([], { coins: [first], createdAt: at(i), amount: EVR + BigInt(i) })).record);
+    await spend([first]);
+    await state().open(ref);
+    expect(row(old.id)).toMatchObject({ state: 'waiting', signer: A[0].hex });
+    expect(state().payments).toHaveLength(RELAY_PAYMENTS_READ + 1);
+    expect(state().relayLeftOut).toBe(0);
+  }, 30_000);
+
+  it('a coin the server lists and this wallet cannot read is not taken for spent: its payment is read, however old', async () => {
+    const [first] = await unspentNow();
+    // The server names one more output of that transaction, which the transaction does not show to be this one's.
+    const request = chain.client.request.bind(chain.client);
+    const at_ = scriptToElectrumScripthash(p2shOutputScript(group.script));
+    chain.client.request = (async (method: string, params: unknown[] = []) => {
+      const answer = await request<object[]>(method, params);
+      return method === ELECTRUM_METHODS.listUnspent && params[0] === at_ ? [...answer, { tx_hash: first.txid, tx_pos: 9, height: 1, value: 1 }] : answer;
+    }) as never;
+    const { group: of } = ref;
+    const old = proposeSpend({ group: of, coins: [{ ...first, vout: 9 }], to: payee, amount: EVR, satPerByte: 1100n, proposerPubkey: B[0].hex, createdAt: at(0), net: NET });
+    relay.post(old);
+    for (let i = 1; i <= RELAY_PAYMENTS_READ + 1; i++) relay.post({ ...(await proposal([], { coins: [first], createdAt: at(i), amount: EVR + BigInt(i) })).record });
+    await spend([first]);
+    await state().open(ref);
+    expect(state().holds!.leftOut).toHaveLength(1);
+    expect(row(old.id)).toMatchObject({ review: null, unreadable: 'input-verify-failed' });
+    expect(state().relayLeftOut).toBe(1);
+  }, 30_000);
+
+  it('says whether the relays gave all they hold', async () => {
+    await state().open(ref);
+    expect(state().relay).toBe('ok');
+    fakeRelays.silent = true;
+    await restart();
+    expect(state().relay).toBe('partial');
   });
 
   it('shows nothing it could not read from the chain', async () => {
@@ -980,6 +1039,39 @@ describe('the relay down, or lying (rule 9)', () => {
     expect(state().problem).toMatch(/could not be read/);
     expect(state().payments).toEqual([]);
     expect(state().holds).toBeNull();
+  });
+});
+
+describe('what is told again after a read that is not whole', () => {
+  /** Every note this phone has given to be written. */
+  const written = () => relay.calls.flatMap((call) => ('publish' in call ? call.publish : [])).length;
+  const minute = (n: number) => vi.setSystemTime(Date.parse('2026-05-07T00:00:00Z') + n * 60_000);
+
+  it('a signature the relays never got is given though every read is cut short, and once: it is then the newest', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    minute(0);
+    const mine = await proposal([B[0]]);
+    relay.post(mine.record);
+    await state().open(ref);
+    relay.fault = 'down';
+    arm();
+    await state().sign(state().draft(mine.record.id)!);
+    relay.fault = null;
+    // Newer notes of another payment, and room in a read for two: mine is not named.
+    minute(1);
+    relay.post((await proposal([B[0]], { amount: 2n * EVR })).record);
+    fakeRelays.stopsAfter = 2;
+    const openedAt = async (n: number) => {
+      minute(n);
+      const before = written();
+      await restart();
+      return written() - before;
+    };
+    // The payment and my signature, each to the three members.
+    expect(await openedAt(2)).toBe(6);
+    expect(await openedAt(3)).toBe(0);
+    // Still cut short: the other payment is out of it, and mine is what it names.
+    expect(only()).toMatchObject({ id: mine.record.id, onRelay: true, shared: true });
   });
 });
 

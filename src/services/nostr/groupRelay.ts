@@ -72,22 +72,24 @@ export async function publishProposal(proposal: ProposalToPublish, mine: readonl
 }
 
 /** The payments of one shared wallet, all the relays hold: one that waits may be older than any number sent. Only its
- *  members are asked about, so that nothing a stranger writes can crowd theirs out. */
+ *  members are asked about, so that nothing a stranger writes can crowd theirs out. `whole` is the read's (relays.ts):
+ *  without it a payment, or a signature on one, may be missing. */
 export async function proposalsFor(
   group: Pick<GroupRecord, 'p2shAddress' | 'participantPubkeys'>,
   mine: readonly Mine[],
-): Promise<ProposalRecord[]> {
+): Promise<{ payments: ProposalRecord[]; whole: boolean }> {
   const members = among(group.participantPubkeys, mine);
-  if (!members.length) return [];
-  const { notes } = await readAllNotes({
+  if (!members.length) return { payments: [], whole: true };
+  const { notes, whole } = await readAllNotes({
     kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE, KIND.SHARED_NO],
     to: members.map(written),
     from: group.participantPubkeys,
   });
   // Notes come in no order: a payment is listed as it was made, the oldest first.
-  return paymentsFrom(opened(notes, members))
+  const payments = paymentsFrom(opened(notes, members))
     .filter((payment) => payment.p2shAddress === group.p2shAddress)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  return { payments, whole };
 }
 
 /** Whether a payment and a member's signatures on it can both be told: the layer makes each note or says it is too
