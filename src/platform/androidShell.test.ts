@@ -43,8 +43,17 @@ describe('Recents on Android', () => {
   // Opened over the app, Recents draws its live window, not a saved picture, and does not even
   // pause it: all the app is told is that it is no longer the top one.
   it('covers the wallet as soon as the app is no longer the one in front', () => {
-    // Android 10 and newer say which app is in front; an older one only pauses.
-    expect(activity).toMatch(/void onTopResumedActivityChanged\(boolean \w+\) \{[^}]*else leave\(\);/);
+    // Android 10 and newer say which app is in front, and a loss of the window's focus can be the only
+    // word of it; an older one only pauses. When each word counts is FrontReturn's (FrontReturnTest):
+    // here, that the activity asks it, and does nothing on its own.
+    expect(activity).toMatch(
+      /void onTopResumedActivityChanged\(boolean isTop\) \{\s*super\.onTopResumedActivityChanged\(isTop\);\s*boolean back = frontReturn\.top\(isTop\);\s*if \(!isTop\) leave\(\);\s*else if \(back\) comeBack\(\);\s*\}/,
+    );
+    expect(activity).toMatch(
+      /void onWindowFocusChanged\(boolean hasFocus\) \{\s*super\.onWindowFocusChanged\(hasFocus\);\s*if \(frontReturn\.focusLeaves\(hasFocus\)\) leave\(\);\s*else if \(frontReturn\.focusReturns\(hasFocus\)\) comeBack\(\);\s*\}/,
+    );
+    // Told before the way out for a prompt: untold of one loss, FrontReturn owes no return ever again.
+    expect(activity).toMatch(/void leave\(\) \{\s*frontReturn\.left\(\);\s*if \(promptNext\) \{/);
     expect(activity).toMatch(/VERSION_CODES\.Q\) leave\(\);/);
     expect(activity).toMatch(/cover\.setVisibility\(View\.VISIBLE\)/);
   });
