@@ -39,6 +39,12 @@ export interface BiometricStore {
   removeAll(): Promise<void>;
 }
 
+/** What the phone's own lock said (SecureVaultPlugin.kt, `phoneLock`): 'none' on a phone that has no lock at all. */
+export type PhoneLockAnswer = 'passed' | 'none' | 'cancelled' | 'failed';
+
+/** Asks the phone's own lock: a fingerprint or face, or its PIN, pattern or password. The prompt is titled `reason`. */
+export type NativePhoneLock = (reason: string) => Promise<PhoneLockAnswer>;
+
 /** Puts a text file where the user chooses: the iPhone's share sheet (FileSharePlugin.swift),
  *  Android's save dialog (FileSavePlugin.kt). Answers true when the file was saved (the iPhone: or
  *  sent), false when the user closed the sheet or dialog; rejects when it could not be written. */

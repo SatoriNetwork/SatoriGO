@@ -19,6 +19,7 @@ import type {
   NativeMagicKeys,
   NativeMagicRecords,
   NativePhoneData,
+  NativePhoneLock,
   NativeScanQr,
   NativeShareFile,
   StringStore,
@@ -58,6 +59,8 @@ export const nativeMagicRecords: NativeMagicRecords | null = null;
 /** The location is sent by the Android app's own service. */
 export const nativePhoneData: NativePhoneData | null = null;
 export const nativeAlerts: NativeAlerts | null = null;
+/** Only the Android app opens a wallet by the phone's own lock. */
+export const nativePhoneLock: NativePhoneLock | null = null;
 /** Outside the app every request is the page's own. */
 export function installGatewayFetch(): void {}
 /** Nothing is frozen outside the app: the page's own visibility is what it is. */

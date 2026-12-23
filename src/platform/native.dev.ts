@@ -4,6 +4,7 @@
 // `#platform-native` here only while it serves, so no build carries this file. Without `?native`
 // there is no phone, as in the extension. "Open settings" acts as the person allowing everything
 // there and coming back. Settings > Notifications likewise: `&alerts=<state>`, the states in ALERTS.
+// The phone's own lock answers `&lock=<answer>` (passed when not said, none, cancelled, failed).
 
 import type {
   AlertsStatus,
@@ -11,11 +12,13 @@ import type {
   NativeCamera,
   NativeHaptic,
   NativePhoneData,
+  NativePhoneLock,
   NativeScanQr,
   PermissionAnswer,
   PhoneDataPermissions,
   PhoneDataProblem,
   PhoneDataStatus,
+  PhoneLockAnswer,
 } from './types';
 
 export * from './native.off';
@@ -185,6 +188,8 @@ export const nativeCamera: NativeCamera = {
   openSettings: async () => fake?.camera.openSettings(),
 };
 export const nativeHaptic: NativeHaptic = () => undefined;
+const LOCK: PhoneLockAnswer[] = ['none', 'cancelled', 'failed'];
+export const nativePhoneLock: NativePhoneLock | null = fake && (async () => LOCK.find((answer) => answer === said('lock')) ?? 'passed');
 
 if (fake) {
   window.addEventListener('hashchange', () => {

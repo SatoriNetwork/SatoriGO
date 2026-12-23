@@ -1,5 +1,6 @@
 package com.satori.wallet
 
+import android.app.KeyguardManager
 import android.content.pm.PackageManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -25,6 +26,8 @@ import java.security.GeneralSecurityException
  * Unlock by fingerprint or face (the methods from `biometry` down): the user's password, kept where
  * only the phone's biometric prompt opens it ([BiometricVault], [BiometricKey]), in a folder of its
  * own so the vault's list never includes it and reading the vault never shows a prompt.
+ *
+ * A wallet with no password at all opens by the phone's own lock ([phoneLock]), as it did in Magic.
  */
 @CapacitorPlugin(name = "SecureVault")
 class SecureVaultPlugin : Plugin() {
@@ -149,6 +152,41 @@ class SecureVaultPlugin : Plugin() {
                 .build()
             BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback)
                 .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        }
+    }
+
+    /**
+     * Asks the phone's own lock, for a wallet that has no password: any fingerprint or face the phone
+     * knows, or its PIN, pattern or password. Answers "passed", "none" (the phone has no lock, so
+     * there is nothing to ask), "cancelled" or "failed" ([BiometricAnswers.phoneLock]). Every path
+     * answers, a prompt that cannot be shown too: the page waits on it to open the wallet or to ask again.
+     */
+    @PluginMethod
+    fun phoneLock(call: PluginCall) {
+        val reason = call.getString("reason") ?: "Open your wallet"
+        val hasLock = { context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true }
+        val answer = { outcome: String -> call.resolve(JSObject().put("outcome", outcome)) }
+        if (!hasLock()) return answer("none")
+        val host = activity as? FragmentActivity ?: return answer("failed")
+        host.runOnUiThread {
+            // BiometricPrompt drops a request made once the activity has saved its state, and calls nothing back.
+            if (host.supportFragmentManager.isStateSaved) return@runOnUiThread answer("failed")
+            val callback = object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = answer("passed")
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) =
+                    answer(BiometricAnswers.phoneLock(hasLock(), errorCode))
+            }
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(reason)
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                .setConfirmationRequired(false)
+                .build()
+            try {
+                BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback).authenticate(info)
+            } catch (e: Exception) {
+                answer("failed")
+            }
         }
     }
 

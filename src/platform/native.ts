@@ -28,9 +28,11 @@ import type {
   MagicKeysAnswer,
   NativeMagicRecords,
   NativePhoneData,
+  NativePhoneLock,
   PermissionAnswer,
   PhoneDataPermissions,
   PhoneDataStatus,
+  PhoneLockAnswer,
   NativeScanQr,
   NativeShareFile,
   StringStore,
@@ -51,6 +53,7 @@ interface SecureVaultPlugin {
   hasBiometric(options: { key: string }): Promise<{ exists: boolean }>;
   getBiometric(options: { key: string; reason: string }): Promise<{ value: string | null; outcome?: 'cancelled' | 'failed' | 'gone' }>;
   removeAllBiometric(): Promise<void>;
+  phoneLock(options: { reason: string }): Promise<{ outcome: PhoneLockAnswer }>;
 }
 
 const SecureVault = registerPlugin<SecureVaultPlugin>('SecureVault');
@@ -128,6 +131,10 @@ export const nativeBiometric: BiometricStore = {
   },
   removeAll: () => SecureVault.removeAllBiometric(),
 };
+
+/** The phone's own lock, by which the Android app opens a wallet that has no password (services/phoneLock.ts),
+ *  as Magic did. Not the iPhone's app, where such a wallet is given an app password first. */
+export const nativePhoneLock: NativePhoneLock | null = isAndroid ? async (reason) => (await SecureVault.phoneLock({ reason })).outcome : null;
 
 /** FileSharePlugin.swift, FileSavePlugin.kt: a web view cannot download. */
 const FileShare = registerPlugin<{ share(options: { fileName: string; text: string }): Promise<{ completed: boolean }> }>('FileShare');

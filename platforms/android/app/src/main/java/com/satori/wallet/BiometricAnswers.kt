@@ -32,4 +32,16 @@ object BiometricAnswers {
         BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> "gone"
         else -> "failed"
     }
+
+    /**
+     * What the phone's own lock answered for a wallet that has no password (`phoneLock`). "none" only
+     * on a phone with no lock at all: there is nothing to ask, and the wallet opens as it did in
+     * Magic. On a phone that has one, no error reads as "none": "cancelled" when the person closed
+     * the prompt, "failed" for the rest, and the wallet stays shut until it is asked again.
+     */
+    fun phoneLock(hasLock: Boolean, errorCode: Int): String = when {
+        !hasLock -> "none"
+        outcome(errorCode) == "cancelled" -> "cancelled"
+        else -> "failed"
+    }
 }
