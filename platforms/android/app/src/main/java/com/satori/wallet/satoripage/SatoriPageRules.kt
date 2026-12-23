@@ -51,6 +51,30 @@ object SatoriPageRules {
     /** How the page stands. */
     enum class Load { LOADING, SHOWN, FAILED }
 
+    /** What happens to the page: asked for again, then the web view's own telling of it. */
+    enum class Event { ASKED, STARTED, ARRIVED, FAILED }
+
+    /**
+     * A page that failed stays failed until it is asked for again: the web view tells of an HTTP
+     * error before it tells of the page's start, and goes on to draw the error as a page.
+     */
+    fun after(load: Load, event: Event) = when (event) {
+        Event.ASKED -> Load.LOADING
+        Event.STARTED -> if (load == Load.FAILED) load else Load.LOADING
+        Event.ARRIVED -> if (load == Load.LOADING) Load.SHOWN else load
+        Event.FAILED -> Load.FAILED
+    }
+
+    /** Whether a request that failed was for the site's own page: not a picture or a call, and not a frame. */
+    fun isSitesPage(url: String, isMainFrame: Boolean) = isMainFrame && url.startsWith(START)
+
+    /**
+     * Asked of a page as it arrives: whether it is an error. The site's service worker hands on the
+     * server's 4xx and 5xx as they are, and of those the web view says nothing.
+     */
+    const val IS_ERROR = "location.protocol === 'chrome-error:' || " +
+        "performance.getEntriesByType('navigation')[0]?.responseStatus >= 400"
+
     /**
      * Whether the page is on the screen and whether it goes on. [tab]: the app is on its tab;
      * [front]: the app is the one in use; [covered]: the wallet asks the person something over it.

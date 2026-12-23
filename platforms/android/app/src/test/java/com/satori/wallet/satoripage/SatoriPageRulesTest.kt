@@ -1,5 +1,6 @@
 package com.satori.wallet.satoripage
 
+import com.satori.wallet.satoripage.SatoriPageRules.Event
 import com.satori.wallet.satoripage.SatoriPageRules.Load
 import com.satori.wallet.satoripage.SatoriPageRules.Sight
 import com.satori.wallet.satoripage.SatoriPageRules.Where
@@ -143,5 +144,35 @@ class SatoriPageRulesTest {
     fun aFrameInsideThePageLoadsWhereItIs() {
         assertEquals(Where.IN_VIEW, where("https://www.youtube.com/embed/x", mainFrame = false))
         assertEquals(Where.IN_VIEW, where("https://app.satorinet.io/frame", mainFrame = false))
+    }
+
+    private fun after(vararg events: Event, from: Load = Load.LOADING) = events.fold(from, SatoriPageRules::after)
+
+    // The web view tells of an HTTP error before it tells of the page's start, and then draws the error.
+    @Test
+    fun anErrorFromTheSiteStandsThroughWhatTheWebViewDrawsAfterIt() {
+        assertEquals(Load.FAILED, after(Event.FAILED, Event.STARTED, Event.ARRIVED))
+        assertEquals(Load.FAILED, after(Event.FAILED, Event.STARTED, from = Load.SHOWN))
+    }
+
+    @Test
+    fun aPageThatFailedOpensWhenAskedForAgain() {
+        assertEquals(Load.LOADING, after(Event.ASKED, from = Load.FAILED))
+        assertEquals(Load.SHOWN, after(Event.ASKED, Event.STARTED, Event.ARRIVED, from = Load.FAILED))
+    }
+
+    @Test
+    fun aPageOpensAndOneGoneToFromItOpensOrFails() {
+        assertEquals(Load.SHOWN, after(Event.STARTED, Event.ARRIVED))
+        assertEquals(Load.LOADING, after(Event.STARTED, from = Load.SHOWN))
+        assertEquals(Load.FAILED, after(Event.STARTED, Event.FAILED, Event.ARRIVED, from = Load.SHOWN))
+    }
+
+    @Test
+    fun onlyTheSitesOwnPageFailingCounts() {
+        assertTrue(SatoriPageRules.isSitesPage(SatoriPageRules.START, true))
+        assertTrue(SatoriPageRules.isSitesPage("https://app.satorinet.io/streams", true))
+        assertFalse(SatoriPageRules.isSitesPage("https://app.satorinet.io/assets/logo.png", false))
+        assertFalse(SatoriPageRules.isSitesPage("https://elsewhere.example/", true))
     }
 }

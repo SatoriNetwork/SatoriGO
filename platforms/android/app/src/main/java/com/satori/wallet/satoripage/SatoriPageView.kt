@@ -29,6 +29,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.satori.wallet.satoripage.SatoriPageRules.Event
 import com.satori.wallet.satoripage.SatoriPageRules.Load
 import com.satori.wallet.satoripage.SatoriPageRules.Sight
 import com.satori.wallet.satoripage.SatoriPageRules.Where
@@ -148,7 +149,9 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     }
 
     fun reload() {
-        if (able) view.loadUrl(SatoriPageRules.START)
+        if (!able) return
+        happened(Event.ASKED)
+        view.loadUrl(SatoriPageRules.START)
     }
 
     fun destroy() {
@@ -169,7 +172,9 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         back.isEnabled = next.visible && view.canGoBack()
     }
 
-    private fun stand(load: Load) {
+    private fun happened(event: Event) {
+        val load = SatoriPageRules.after(sight.load, event)
+        if (load == sight.load) return
         see(sight.copy(load = load))
         app.stands(load)
     }
@@ -193,7 +198,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
             return WebResourceResponse("text/plain", "utf-8", 403, "Not here", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
 
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = stand(Load.LOADING)
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = happened(Event.STARTED)
 
         // Whichever comes first: a view not yet on the screen may draw nothing until it is.
         override fun onPageCommitVisible(view: WebView, url: String) = arrived()
@@ -201,15 +206,19 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         override fun onPageFinished(view: WebView, url: String) = arrived()
 
         private fun arrived() {
-            if (sight.load == Load.LOADING) stand(Load.SHOWN)
+            if (sight.load != Load.LOADING) return
+            view.evaluateJavascript(SatoriPageRules.IS_ERROR) { error ->
+                happened(if (error == "true") Event.FAILED else Event.ARRIVED)
+            }
         }
 
-        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) stand(Load.FAILED)
-        }
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) = failed(request)
 
-        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: WebResourceResponse) {
-            if (request.isForMainFrame) stand(Load.FAILED)
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: WebResourceResponse) =
+            failed(request)
+
+        private fun failed(request: WebResourceRequest) {
+            if (SatoriPageRules.isSitesPage(request.url.toString(), request.isForMainFrame)) happened(Event.FAILED)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
