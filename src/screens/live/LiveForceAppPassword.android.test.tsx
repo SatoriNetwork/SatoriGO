@@ -51,10 +51,13 @@ const realDecline = useLiveStore.getState().declineAppPassword;
 const text = () => screen.getByTestId('live-force-app-password').textContent ?? '';
 const EM_DASH = String.fromCharCode(0x2014);
 
+/** First addresses of different words: wallets of different words never share one. */
+const ADDRESSES = ['EXfUwzGUCJp3AjmxqRVKV8DnpJhTGiuGqU', 'EL5C8gr3BSLizPgcinprrGYaNAsA5smB7b'];
+
 function show(names: string[]) {
   const wallets = names.map(
     (name, i) =>
-      ({ id: `w-${i}`, name, network: 'mainnet', createdAt: 1, active: i === 0, kind: 'seed', address: 'EXfUwzGUCJp3AjmxqRVKV8DnpJhTGiuGqU', passwordless: true, family: 'utxo' }) as WalletSummary,
+      ({ id: `w-${i}`, name, network: 'mainnet', createdAt: 1, active: i === 0, kind: 'seed', address: ADDRESSES[i], passwordless: true, family: 'utxo' }) as WalletSummary,
   );
   useLiveStore.setState({ wallets, activeWalletId: 'w-0', phase: 'force-app-password', appPasswordSet: false, appUnlocked: false, error: null });
   render(<LiveForceAppPassword />);

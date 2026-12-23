@@ -41,7 +41,8 @@ import { PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
-import { useLiveStore } from '../../store/liveStore';
+import { belongsToSeedGroup, sameSeed, useLiveStore } from '../../store/liveStore';
+import type { WalletSummary } from '../../services/chain/liveWallet';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
 import { appName, inApp, isNativeShell } from '../../platform/shell';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
@@ -58,6 +59,21 @@ function count(n: number): string {
 function nameList(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** The list's entries gathered into wallets AS THE PERSON COUNTS THEM. A wallet of words has an
+ *  entry on each chain it is used on (the move from Magic makes "<name> (Ravencoin)" beside each of
+ *  its wallets), and those are one wallet with one recovery phrase. Which entries are of the same
+ *  words is the store's to say (sameSeed); a single key, and Monero from its own 25 words, is of no
+ *  other entry's (belongsToSeedGroup). In the list's order, each wallet led by its first entry. */
+function bySecret(wallets: WalletSummary[]): WalletSummary[][] {
+  const gathered: WalletSummary[][] = [];
+  for (const w of wallets) {
+    const same = belongsToSeedGroup(w) ? gathered.find((g) => belongsToSeedGroup(g[0]) && sameSeed(wallets, g[0], w)) : undefined;
+    if (same) same.push(w);
+    else gathered.push([w]);
+  }
+  return gathered;
 }
 
 /** What the BACKUP of these wallets is called. A 'pk' wallet (a Satori-style
@@ -128,8 +144,15 @@ export function LiveForceAppPassword() {
     if (error && isNativeShell()) errorLine.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
-  const unprotected = wallets.filter((w) => w.passwordless);
-  const ownPassword = wallets.filter((w) => !w.passwordless);
+  // WHAT IS SAID IS BY WALLET, NOT BY ENTRY (bySecret): counted once, under its first entry's
+  // name, with one backup to show, the one of an entry that opens with nothing typed (`id`).
+  // Setting the password still moves every entry.
+  const counted = bySecret(wallets).map((entries) => {
+    const open = entries.filter((w) => w.passwordless);
+    return { id: (open[0] ?? entries[0]).id, name: entries[0].name, kind: entries[0].kind, open };
+  });
+  const unprotected = counted.filter((c) => c.open.length > 0);
+  const ownPassword = counted.filter((c) => c.open.length === 0);
   const revealTarget = unprotected.find((w) => w.id === revealId) ?? null;
 
   const submit = async (e: React.FormEvent) => {
@@ -158,15 +181,25 @@ export function LiveForceAppPassword() {
     setConfirm('');
     // ONE wallet, all of it moved, nothing left to explain: go straight in.
     // Anything else and the user is owed the state they are now in.
-    if (wallets.length <= 1 && result.kept.length === 0) {
+    if (counted.length <= 1 && result.kept.length === 0) {
       await finishForcedAppPassword();
       return;
     }
-    setDone({ migrated: result.migrated, kept: result.kept, own: ownNames });
+    // A wallet is protected once every entry of it that opened with no password has moved. The
+    // store names what moved entry by entry, and each name answers for one entry. An entry that
+    // could not be moved is named by itself (`kept`).
+    const moved = [...result.migrated];
+    const took = (name: string) => {
+      const at = moved.indexOf(name);
+      if (at >= 0) moved.splice(at, 1);
+      return at >= 0;
+    };
+    const migrated = unprotected.filter((c) => c.open.map((w) => took(w.name)).every(Boolean)).map((c) => c.name);
+    setDone({ migrated, kept: result.kept, own: ownNames });
   };
 
   // ---- what is happening, in the user's own arithmetic ----------------------
-  const total = wallets.length;
+  const total = counted.length;
   const n = unprotected.length;
   const mixed = n < total;
   const headline = !mixed

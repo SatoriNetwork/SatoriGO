@@ -676,7 +676,7 @@ export function belongsToSeedGroup(w: Pick<WalletSummary, 'kind'> & { moneroKeyS
  *  member at its group's first wallet). A UTXO source and its EVM account
  *  carry DIFFERENT group ids (each is keyed by its own index-0 address), so
  *  the name rule is what joins the families. */
-function sameSeed(wallets: WalletSummary[], a: WalletSummary, b: WalletSummary): boolean {
+export function sameSeed(wallets: WalletSummary[], a: WalletSummary, b: WalletSummary): boolean {
   // Where the two addresses can tell (sameWordsByAddress: Evrmore and
   // Ravencoin), they are the proof, and neither a group nor a name is asked:
   // two phrases named alike are never joined there, with or without a group.
