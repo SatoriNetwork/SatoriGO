@@ -322,7 +322,8 @@ async function moveAll(
   let first: string | undefined;
   for (const item of items) {
     const left = note?.in.includes(item.key);
-    const end = left ? undefined : await moveOne(svc, item, shut);
+    // A read that fails is this key's "not moved" alone: the next open tries it again.
+    const end = left ? undefined : await moveOne(svc, item, shut).catch((): MoveEnd => ({ result: 'not-moved' }));
     results[item.key] = end ? end.result : 'already';
     first ??= end?.id;
     onResult(item.key, results[item.key]);
@@ -365,7 +366,12 @@ export function runMagicImport(...args: Parameters<typeof moveAll>): ReturnType<
   const store = getStorage();
   let run = running.get(store);
   if (!run) {
-    run = moveAll(...args).finally(() => running.delete(store));
+    const [svc] = args;
+    // A run opens wallets with no phone's lock asked: however it ends, it leaves none open.
+    run = moveAll(...args).finally(() => {
+      running.delete(store);
+      svc.lock();
+    });
     running.set(store, run);
   }
   return run;

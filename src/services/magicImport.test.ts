@@ -343,6 +343,7 @@ describe('moving them into the real wallet service', () => {
     const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
     expect((await runMagicImport(svc, items))['words-0']).toBe('not-moved');
     expect(await svc.listWallets()).toEqual([]);
+    expect(svc.isUnlocked()).toBe(false);
   }, 120_000);
 
   it('does not say moved when the wallet could not be put under the app password', async () => {
@@ -551,6 +552,49 @@ describe('moving them into the real wallet service', () => {
       expect((await inUse(new LiveWalletService(offline()))).name).toBe('Wallet 1');
     }, 120_000);
 
+    it('is none when a read fails on a later key, which alone is not moved, and the next open tries it again', async () => {
+      class Unread extends MemoryStorageAdapter {
+        once = false;
+        async get<T>(key: string) {
+          if (this.once && key === 'liveWallets') {
+            this.once = false;
+            throw new Error('storage');
+          }
+          return super.get<T>(key);
+        }
+      }
+      const store = new Unread();
+      setStorageForTests(store);
+      const svc = new LiveWalletService(offline());
+      const { items } = planMagicImport({ 'daily.evmMnemonic': ABANDON, 'daily.evmPrivateKey': KEY });
+      // Daily's keys have no Ravencoin wallet: the read after the first result is the second key's.
+      const results = await runMagicImport(svc, items, (key) => (store.once = key === 'daily-words'));
+      expect(results).toEqual({ 'daily-words': 'moved', 'daily-key': 'not-moved' });
+      expect(svc.isUnlocked()).toBe(false);
+      const again = await runMagicImport(svc, items, undefined, { in: ['daily-words'], told: 'before' });
+      expect(again).toEqual({ 'daily-words': 'already', 'daily-key': 'moved' });
+    }, 120_000);
+
+    it('is none when the run ends in an error', async () => {
+      const svc = new LiveWalletService(offline());
+      const { items } = planMagicImport({ 'daily.evmPrivateKey': KEY });
+      const run = runMagicImport(svc, items, () => {
+        throw new Error('at the end');
+      });
+      await expect(run).rejects.toThrow('at the end');
+      expect(svc.isUnlocked()).toBe(false);
+    }, 120_000);
+
+    it('is none when the only wallet opens to another key and cannot be taken away', async () => {
+      const other = await createVault(LEGAL, '');
+      setStorageForTests(new Spoiled((all) => all.forEach((w) => (w.vault = other))));
+      const svc = new LiveWalletService(offline());
+      vi.spyOn(svc, 'removeWallet').mockRejectedValue(new Error('no space left'));
+      const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+      expect(await runMagicImport(svc, items)).toEqual({ 'words-0': 'not-moved' });
+      expect(svc.isUnlocked()).toBe(false);
+    }, 120_000);
+
     it('tells each key that is in as in when the disk refuses every write', async () => {
       const store = new Full();
       setStorageForTests(store);
@@ -676,6 +720,7 @@ describe('moving them into the real wallet service', () => {
       ['Satori Daily', false, true],
     ]);
     expect(wallets.find((w) => w.active)?.name).toBe('Wallet 1');
+    expect([svc.isUnlocked(), svc.appUnlocked()]).toEqual([false, true]);
     const locked = new LiveWalletService(offline());
     for (const made of wallets.slice(1)) {
       await locked.switchWallet(made.id);
