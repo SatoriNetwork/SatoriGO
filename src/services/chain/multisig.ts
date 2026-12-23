@@ -69,7 +69,7 @@ function addressOf(version: number, hash: Uint8Array): string {
 }
 
 /** A compressed public key, on the curve. */
-function isPubkey(hex: unknown): hex is string {
+export function isPubkey(hex: unknown): hex is string {
   if (typeof hex !== 'string' || !/^0[23][0-9a-fA-F]{64}$/.test(hex)) return false;
   try {
     secp256k1.ProjectivePoint.fromHex(hex.toLowerCase());

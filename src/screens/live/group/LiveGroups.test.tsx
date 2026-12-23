@@ -1,0 +1,675 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The screens of the shared wallets on Evrmore (the list, one, making one) over the real store and engine, with the
+ * relay's server behind fetch, a stand-in for the Electrum server and for what Magic kept (test/fakeGroups.ts): what
+ * a person sees and taps. The keys are made for this test.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+const magic = vi.hoisted(() => ({ values: {} as Record<string, string>, unreadable: [] as string[], fail: false }));
+// Where the screens run: the relay answers the Android app alone (platform/native.ts).
+const app = vi.hoisted(() => ({ reachesRelay: true }));
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  get reachesRelay() {
+    return app.reachesRelay;
+  },
+  nativeMagicRecords: {
+    read: async () => {
+      if (magic.fail) throw new Error('the phone cannot be asked');
+      return { values: magic.values, unreadable: magic.unreadable };
+    },
+  },
+}));
+vi.mock('../LiveNav', () => ({ LiveNav: () => null }));
+
+import { LiveGroups } from './LiveGroups';
+import type { PaymentsOf } from './LiveGroup';
+import { liveService, useLiveStore } from '../../../store/liveStore';
+import { useGroupList } from '../../../store/groupList';
+import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
+import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork } from '../../../services/chain/chainParams';
+import { makeGroup, type GroupRecord } from '../../../services/chain/multisig';
+import { fakeChain, fakeKey, fakeKeys, fakeRelay, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../../../test/fakeGroups';
+
+const EVR = 100_000_000n;
+const ME = fakeKeys('me');
+const OTHER = fakeKeys('another wallet of mine');
+const ANN = fakeKey('ann').hex;
+const BOB = fakeKey('bob').hex;
+const BATCH = '/multisig/addresses/batch';
+const PUBLISH = '/multisig/address';
+const NETWORK_ID = { 'evrmore-mainnet': 'mainnet', 'evrmore-testnet': 'testnet', 'ravencoin-mainnet': 'ravencoin-mainnet' } as Record<string, string>;
+
+let relay: FakeRelay;
+let chain: FakeChain;
+/** The wallet on screen. */
+const wallet = { keys: ME as readonly FakeKey[], net: EVRMORE_MAINNET as ChainNetwork, family: 'utxo' };
+let asked: ReturnType<typeof vi.spyOn>;
+
+/** Another wallet, or another network of the same one, is on screen now. */
+function as(keys: readonly FakeKey[], net: ChainNetwork = EVRMORE_MAINNET, family = 'utxo', id = 'w1') {
+  Object.assign(wallet, { keys, net, family });
+  useLiveStore.setState({
+    activeWalletId: id,
+    address: `address of ${keys[0].hex.slice(0, 8)}`,
+    wallets: [{ id, name: 'Wallet', address: 'a', network: NETWORK_ID[net.chainId], family }] as never,
+  });
+}
+
+const magicOf = (record: GroupRecord, more: object = {}) => ({
+  [record.p2shAddress]: {
+    blockchain: record.blockchain,
+    participantPubkeys: record.participantPubkeys,
+    threshold: record.threshold,
+    utxos: [],
+    createdAt: '2026-01-02T03:04:05.000',
+    ...more,
+  },
+});
+function magicKept(records: object) {
+  magic.values = { ...magic.values, 'multisigs:evrmore_mainnet': JSON.stringify(records) };
+}
+
+const t = (id: string) => screen.getByTestId(id);
+const q = (id: string) => screen.queryByTestId(id);
+const words = () => document.body.textContent ?? '';
+const calls = (path: string) => relay.calls.filter((c) => c.path === path);
+const loaded = () => waitFor(() => expect(useGroupList.getState()).toMatchObject({ loading: false, chainId: expect.any(String) }));
+const type = (id: string, value: string) => fireEvent.change(t(id), { target: { value } });
+
+async function show(payments?: (of: PaymentsOf) => React.ReactNode) {
+  const onBack = vi.fn();
+  render(<LiveGroups onBack={onBack} payments={payments} />);
+  await loaded();
+  return onBack;
+}
+/** One of mine, made on this phone. */
+async function made(threshold: number, keys: string[], name: string) {
+  let address = '';
+  await act(async () => {
+    const done = await useGroupList.getState().make(threshold, keys, name);
+    if (done.ok) address = done.address;
+  });
+  return address;
+}
+
+beforeEach(() => {
+  setStorageForTests(new MemoryStorageAdapter());
+  relay = fakeRelay();
+  chain = fakeChain();
+  vi.stubGlobal('fetch', relay.fetch);
+  Object.assign(magic, { values: {}, unreadable: [], fail: false });
+  app.reachesRelay = true;
+  asked = vi.spyOn(liveService(), 'channelAccess').mockImplementation((async () => {
+    if (wallet.family !== 'utxo') throw new Error('not a wallet of this kind');
+    return { client: chain.client, net: wallet.net, keys: wallet.keys, coins: async () => [] };
+  }) as never);
+  vi.spyOn(liveService(), 'activeWalletFamily').mockImplementation(() => wallet.family as never);
+  vi.spyOn(liveService(), 'network').mockImplementation(() => NETWORK_ID[wallet.net.chainId] as never);
+  as(ME);
+});
+
+afterEach(() => {
+  cleanup();
+  useGroupList.getState().close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('nothing is asked before the screen is opened, and a changed wallet is asked afresh', () => {
+  it('no question of anyone until the screen is on, then one for all my keys', async () => {
+    relay.register(recordOf(2, [ANN, ME[0].hex], ANN));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(relay.calls).toEqual([]);
+    expect(asked).not.toHaveBeenCalled();
+    await show();
+    expect(relay.calls).toHaveLength(1);
+    expect(relay.calls[0]).toMatchObject({ method: 'POST', path: BATCH });
+    expect((relay.calls[0].body as { pubkeys: string[] }).pubkeys.sort()).toEqual(ME.map((k) => k.hex).sort());
+  });
+
+  it('bringing the screens into the app opens no list and asks nobody', async () => {
+    relay.register(recordOf(2, [ANN, ME[0].hex], ANN));
+    vi.resetModules();
+    const fresh = await import('../../../store/liveStore');
+    const access = vi.spyOn(fresh.liveService(), 'channelAccess').mockImplementation((async () => ({
+      client: chain.client,
+      net: EVRMORE_MAINNET,
+      keys: ME,
+      coins: async () => [],
+    })) as never);
+    vi.spyOn(fresh.liveService(), 'activeWalletFamily').mockImplementation(() => 'utxo' as never);
+    vi.spyOn(fresh.liveService(), 'network').mockImplementation(() => 'mainnet' as never);
+    const screens = await import('./LiveGroups');
+    await import('./LiveGroup');
+    await import('./LiveNewGroup');
+    await import('./groups');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screens.LiveGroups).toBeTypeOf('function');
+    expect(access).not.toHaveBeenCalled();
+    expect(relay.calls).toEqual([]);
+  });
+
+  it("another wallet: the first one's shared wallets are gone at once, its open page too, and the new wallet's are asked for", async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    fireEvent.click(await screen.findByTestId('live-groups-open'));
+    expect(t('live-group')).toBeTruthy();
+    expect(words()).toContain('Family');
+
+    relay.register(recordOf(2, [BOB, OTHER[0].hex], BOB));
+    let release = () => {};
+    relay.hold = new Promise<void>((r) => (release = r));
+    act(() => as(OTHER, EVRMORE_MAINNET, 'utxo', 'w2'));
+    // Before the relay has said a word of the new wallet.
+    expect(q('live-group')).toBeNull();
+    expect(words()).not.toContain('Family');
+    release();
+    await loaded();
+    const last = calls(BATCH).at(-1)!;
+    expect((last.body as { pubkeys: string[] }).pubkeys.sort()).toEqual(OTHER.map((k) => k.hex).sort());
+    expect(words()).not.toContain('Family');
+    expect(screen.getAllByTestId('live-groups-added-row')).toHaveLength(1);
+  });
+
+  it('the same wallet on another network: asked again, and the first network\'s are gone', async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    expect(words()).toContain('Family');
+    const before = asked.mock.calls.length;
+    // Only the wallet's network is other than it was.
+    act(() => {
+      wallet.net = EVRMORE_TESTNET;
+      useLiveStore.setState({ wallets: [{ id: 'w1', name: 'Wallet', address: 'a', network: 'testnet', family: 'utxo' }] as never });
+    });
+    expect(words()).not.toContain('Family');
+    await loaded();
+    expect(asked.mock.calls.length).toBeGreaterThan(before);
+    expect(useGroupList.getState().chainId).toBe('evrmore-testnet');
+    expect(words()).not.toContain('Family');
+  });
+
+  it('leaving the screen closes the list', async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    cleanup();
+    expect(useGroupList.getState()).toMatchObject({ rows: [], myKey: null, chainId: null });
+  });
+});
+
+describe('an address to receive is shown only where the list gives one', () => {
+  it('none for one somebody added me to, in the list or on its page; once kept, its page shows it', async () => {
+    const theirs = recordOf(2, [ANN, ME[0].hex], ANN);
+    relay.register(theirs);
+    await show();
+    expect(screen.getAllByTestId('live-groups-added-row')).toHaveLength(1);
+    expect(words()).not.toContain(theirs.p2shAddress);
+    fireEvent.click(t('live-groups-look'));
+    expect(t('live-group-not-kept')).toBeTruthy();
+    expect(q('live-group-address')).toBeNull();
+    expect(words()).not.toContain(theirs.p2shAddress);
+
+    fireEvent.click(t('live-group-keep'));
+    await waitFor(() => expect(t('live-group-address').textContent).toBe(theirs.p2shAddress));
+    expect(useGroupList.getState().rows[0].receiveAt).toBe(theirs.p2shAddress);
+  });
+
+  it('none for one of 16 keys, which says never to pay into it', async () => {
+    const sixteen = recordOfSixteen([ME[0].hex, ...Array.from({ length: 15 }, (_, i) => fakeKey(`member ${i}`).hex)]);
+    magicKept(magicOf(sixteen, { label: 'Too big' }));
+    await show();
+    expect(useGroupList.getState().rows).toMatchObject([{ address: sixteen.p2shAddress, mine: true, unpayable: true, receiveAt: null }]);
+    expect(within(t('live-groups-mine')).getByTestId('live-groups-never-pay').textContent).toContain('Never pay into it');
+    expect(words()).not.toContain(sixteen.p2shAddress);
+
+    fireEvent.click(t('live-groups-open'));
+    expect(t('live-group-never-pay').textContent).toContain('Never pay into this shared wallet');
+    expect(t('live-group-never-pay').textContent).toContain('stuck for good');
+    expect(q('live-group-address')).toBeNull();
+    expect(q('live-group-payments')).toBeNull();
+    expect(words()).not.toContain(sixteen.p2shAddress);
+  });
+
+  it('a new one shows the address the list gives for it, and none when the list gives none', async () => {
+    await show();
+    fireEvent.click(t('live-groups-new'));
+    type('live-newgroup-key', ANN);
+    fireEvent.click(t('live-newgroup-key-add'));
+    const real = useGroupList.getState().make;
+    // Made, says the store, and the list has no such row to receive at.
+    const nowhere = recordOf(2, [BOB, ME[0].hex]).p2shAddress;
+    act(() => useGroupList.setState({ make: async () => ({ ok: true, address: nowhere, published: true }) }));
+    try {
+      fireEvent.click(t('live-newgroup-make'));
+      await screen.findByTestId('live-newgroup-made');
+      expect(q('live-newgroup-address')).toBeNull();
+      expect(words()).not.toContain(nowhere);
+    } finally {
+      useGroupList.setState({ make: real });
+    }
+  });
+
+  it('a hidden one shows none either', async () => {
+    await show();
+    const address = await made(2, [ANN, ME[0].hex], 'Family');
+    await act(() => useGroupList.getState().hide(address));
+    fireEvent.click(t('live-groups-hidden-toggle'));
+    expect(screen.getAllByTestId('live-groups-hidden-row')).toHaveLength(1);
+    expect(words()).not.toContain(address);
+  });
+});
+
+describe('one I did not keep never looks like mine', () => {
+  it('listed apart with no name and nothing it holds; on its page no name to change and no payments; kept, it is mine', async () => {
+    const theirs = recordOf(2, [ANN, ME[0].hex], ANN);
+    relay.register(theirs);
+    chain.pay(makeGroup(2, [ANN, ME[0].hex], EVRMORE_MAINNET).script, 5n * EVR);
+    const payments = vi.fn(() => <span>payments here</span>);
+    await show(payments);
+
+    expect(q('live-groups-mine')).toBeNull();
+    expect(q('live-groups-row')).toBeNull();
+    const apart = within(t('live-groups-added'));
+    expect(apart.getAllByTestId('live-groups-added-row')).toHaveLength(1);
+    expect(t('live-groups-added').textContent).toContain('Somebody added you (1)');
+    expect(t('live-groups-added').textContent).toContain('That does not make it yours');
+    expect(apart.queryByTestId('live-groups-holds')).toBeNull();
+    expect(words()).not.toContain('5 EVR');
+
+    fireEvent.click(t('live-groups-look'));
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Not on your list');
+    expect(t('live-group-not-kept').textContent).toContain('not on your list');
+    expect(q('live-group-rename')).toBeNull();
+    expect(q('live-group-holds')).toBeNull();
+    expect(q('live-group-payments')).toBeNull();
+    expect(payments).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('live-safe-back'));
+
+    fireEvent.click(t('live-groups-keep'));
+    await waitFor(() => expect(within(t('live-groups-mine')).getAllByTestId('live-groups-row')).toHaveLength(1));
+    expect(q('live-groups-added')).toBeNull();
+    await waitFor(() => expect(t('live-groups-holds').textContent).toBe('5 EVR'));
+  });
+
+  it('beside one of mine it is not among mine', async () => {
+    relay.register(recordOf(2, [BOB, ME[0].hex], BOB));
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    const mine = within(t('live-groups-mine'));
+    expect(mine.getAllByTestId('live-groups-row')).toHaveLength(1);
+    expect(mine.queryByTestId('live-groups-added-row')).toBeNull();
+    expect(t('live-groups-mine').textContent).toContain('Family');
+    expect(within(t('live-groups-added')).getAllByTestId('live-groups-added-row')).toHaveLength(1);
+    expect(within(t('live-groups-added')).queryByTestId('live-groups-row')).toBeNull();
+  });
+
+  it('hidden unkept, it is still not called mine', async () => {
+    const theirs = recordOf(2, [ANN, ME[0].hex], ANN);
+    relay.register(theirs);
+    await show();
+    fireEvent.click(t('live-groups-look'));
+    fireEvent.click(t('live-group-hide'));
+    fireEvent.click(t('live-group-hide-yes'));
+    await waitFor(() => expect(q('live-groups-added')).toBeNull());
+    fireEvent.click(t('live-groups-hidden-toggle'));
+    expect(t('live-groups-hidden-row').textContent).toContain('Not on your list');
+    fireEvent.click(t('live-groups-show'));
+    await waitFor(() => expect(screen.getAllByTestId('live-groups-added-row')).toHaveLength(1));
+    expect(q('live-groups-mine')).toBeNull();
+  });
+});
+
+describe('only on an Evrmore wallet in the Android app', () => {
+  it.each([
+    ['a Ravencoin wallet', () => as(ME, RAVENCOIN_MAINNET)],
+    ['an Ethereum-type account', () => as(ME, EVRMORE_MAINNET, 'evm')],
+    ['the extension, or the iPhone app', () => (app.reachesRelay = false)],
+  ])('%s: nothing of them is shown and nobody is asked', async (_what, set) => {
+    relay.register(recordOf(2, [ANN, ME[0].hex], ANN));
+    set();
+    render(<LiveGroups onBack={() => {}} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(t('live-groups-unavailable')).toBeTruthy();
+    expect(q('live-groups')).toBeNull();
+    expect(q('live-groups-new')).toBeNull();
+    expect(q('live-groups-added-row')).toBeNull();
+    expect(relay.calls).toEqual([]);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Evrmore', EVRMORE_MAINNET],
+    ["Evrmore's test network", EVRMORE_TESTNET],
+  ])('%s on Android: the list', async (_what, net) => {
+    as(ME, net);
+    await show();
+    expect(q('live-groups-unavailable')).toBeNull();
+    expect(t('live-groups-empty').textContent).toContain('No shared wallets yet');
+    expect(t('live-groups-new')).toBeTruthy();
+    expect(calls(BATCH)).toHaveLength(1);
+  });
+});
+
+describe('the list', () => {
+  it('one of mine: its name, how many must sign, the coin and each asset it holds, and how many amounts were left out', async () => {
+    const group = makeGroup(2, [ANN, BOB, ME[0].hex], EVRMORE_MAINNET);
+    chain.pay(group.script, 5n * EVR, { SATORI: 250_000_000n, ABC: 1n * EVR }, 2);
+    await show();
+    await made(2, [ANN, BOB, ME[0].hex], 'Family');
+    const row = within(t('live-groups-row'));
+    await waitFor(() => expect(row.getByTestId('live-groups-holds').textContent).toBe('5 EVR, 1 ABC, 2.5 SATORI'));
+    expect(t('live-groups-row').textContent).toContain('Family');
+    expect(t('live-groups-row').textContent).toContain('2 of 3 must sign');
+    expect(row.getByTestId('live-groups-left-out').textContent).toContain('2 amounts paid into it cannot be read by this app');
+    expect(q('live-groups-not-told')).toBeNull();
+  });
+
+  it('what it holds could not be read: said, never shown as nothing', async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    chain.down = true;
+    await act(() => useGroupList.getState().refresh());
+    expect(t('live-groups-holds').textContent).toBe('What it holds could not be read just now.');
+    expect(words()).not.toContain('0 EVR');
+  });
+
+  it.each(['down', 500, 'not an answer'] as const)('the relay could not be asked (%s): said, and what the phone keeps is still there', async (fault) => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    expect(q('live-groups-relay')).toBeNull();
+    relay.fault = fault;
+    await act(() => useGroupList.getState().refresh());
+    expect(t('live-groups-relay').textContent).toContain('The Satori server could not be asked just now');
+    expect(t('live-groups-relay').textContent).toContain('may be missing');
+    expect(t('live-groups-row').textContent).toContain('Family');
+    relay.fault = null;
+    fireEvent.click(t('live-groups-relay-again'));
+    await waitFor(() => expect(q('live-groups-relay')).toBeNull());
+  });
+
+  it('what Magic kept and could not be read is said, each in its own words', async () => {
+    const notMine = recordOf(2, [ANN, BOB]);
+    const wrong = { ...recordOf(2, [BOB, ME[0].hex]), p2shAddress: recordOf(2, [BOB, fakeKey('carol').hex]).p2shAddress };
+    const noCount = recordOf(2, [ANN, ME[1].hex]);
+    magicKept({ ...magicOf(notMine), ...magicOf(wrong), ...magicOf(noCount, { threshold: undefined }) });
+    await show();
+    const said = screen.getAllByTestId('live-groups-magic-unread').map((b) => b.textContent ?? '');
+    expect(said).toHaveLength(3);
+    expect(said.find((s) => s.includes(notMine.p2shAddress))).toContain("none of this wallet's keys belong to");
+    expect(said.find((s) => s.includes(wrong.p2shAddress))).toContain('not safe to pay into');
+    expect(said.find((s) => s.includes(noCount.p2shAddress))).toContain('could not be read');
+    // Said, and not an empty list with no word of it.
+    expect(t('live-groups-empty')).toBeTruthy();
+  });
+
+  it("Magic's whole list that the phone cannot open, and a phone that cannot be asked, are said", async () => {
+    magic.unreadable = ['multisigs:evrmore_mainnet'];
+    await show();
+    expect(t('live-groups-magic-unread').textContent).toContain('the phone could not open that copy');
+    expect(t('live-groups-magic-unread').textContent).toContain('They are not shown here');
+    cleanup();
+    magic.unreadable = [];
+    magic.fail = true;
+    await show();
+    expect(t('live-groups-magic-failed').textContent).toContain('may be missing here');
+  });
+
+  it('a hidden one is off the list, counted under Hidden, and comes back at a tap', async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    expect(q('live-groups-hidden')).toBeNull();
+    fireEvent.click(t('live-groups-open'));
+    fireEvent.click(t('live-group-hide'));
+    expect(t('live-group-hide-ask').textContent).toContain('what it holds are untouched');
+    fireEvent.click(t('live-group-hide-yes'));
+    await waitFor(() => expect(q('live-groups-row')).toBeNull());
+    expect(t('live-groups-hidden-toggle').textContent).toContain('Hidden (1)');
+    expect(q('live-groups-hidden-row')).toBeNull();
+    fireEvent.click(t('live-groups-hidden-toggle'));
+    expect(t('live-groups-hidden-row').textContent).toContain('Family');
+    fireEvent.click(t('live-groups-show'));
+    await waitFor(() => expect(t('live-groups-row').textContent).toContain('Family'));
+    expect(q('live-groups-hidden')).toBeNull();
+  });
+
+  it('many that somebody added me to: a page of them with their count, and the rest at a tap', async () => {
+    for (let i = 0; i < 60; i++) relay.register(recordOf(1, [fakeKey(`stranger ${i}`).hex, ME[0].hex]));
+    await show();
+    expect(screen.getAllByTestId('live-groups-added-row')).toHaveLength(50);
+    expect(t('live-groups-added').textContent).toContain('Somebody added you (60)');
+    expect(t('live-groups-more').textContent).toContain('10 more');
+    fireEvent.click(t('live-groups-more'));
+    await waitFor(() => expect(screen.getAllByTestId('live-groups-added-row')).toHaveLength(60));
+    expect(q('live-groups-more')).toBeNull();
+  });
+
+  it('no Evrmore wallet to ask: the store says why, and there is no list', async () => {
+    asked.mockImplementation((async () => {
+      throw new Error('Live wallet is locked');
+    }) as never);
+    render(<LiveGroups onBack={() => {}} />);
+    await waitFor(() => expect(t('live-groups-problem').textContent).toContain('Evrmore'));
+    expect(q('live-groups-new')).toBeNull();
+    expect(q('live-groups-empty')).toBeNull();
+  });
+});
+
+describe('one shared wallet', () => {
+  it('its address to receive at, who must sign, what it holds, its members with mine marked', async () => {
+    const group = makeGroup(2, [ANN, BOB, ME[0].hex], EVRMORE_MAINNET);
+    chain.pay(group.script, 5n * EVR, {}, 1);
+    await show();
+    const address = await made(2, [ANN, BOB, ME[0].hex], 'Family');
+    fireEvent.click(t('live-groups-open'));
+    expect(t('live-group-address').textContent).toBe(address);
+    expect(t('live-group').textContent).toContain('2 of 3 members, for every payment');
+    await waitFor(() => expect(t('live-group-holds').textContent).toBe('5 EVR'));
+    expect(t('live-group-left-out').textContent).toContain('1 amount paid into it cannot be read by this app');
+    const members = screen.getAllByTestId('live-group-member').map((m) => m.textContent ?? '');
+    expect(members).toHaveLength(3);
+    expect(members.filter((m) => m.startsWith('You'))).toEqual([`You${ME[0].hex}`]);
+    expect(members.map((m) => m.replace(/^(You|Another member)/, ''))).toEqual(group.pubkeys);
+  });
+
+  it('a new name is kept and shown', async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], '');
+    fireEvent.click(t('live-groups-open'));
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Shared wallet');
+    fireEvent.click(t('live-group-rename'));
+    type('live-group-name-input', '  Holiday fund ');
+    fireEvent.click(t('live-group-name-save'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Holiday fund'));
+    fireEvent.click(screen.getByTestId('live-safe-back'));
+    expect(t('live-groups-row').textContent).toContain('Holiday fund');
+  });
+
+  it('its payments hang in one place, given the shared wallet and those never to pay into', async () => {
+    const sixteen = recordOfSixteen([ME[0].hex, ...Array.from({ length: 15 }, (_, i) => fakeKey(`member ${i}`).hex)]);
+    magicKept(magicOf(sixteen));
+    const payments = vi.fn((_of: PaymentsOf) => <span data-testid="their-payments">payments</span>);
+    await show(payments);
+    const address = await made(2, [ANN, ME[0].hex], 'Family');
+    fireEvent.click(screen.getAllByTestId('live-groups-open').find((b) => b.textContent?.includes('Family'))!);
+    expect(within(t('live-group-payments')).getByTestId('their-payments')).toBeTruthy();
+    expect(payments.mock.calls.at(-1)![0]).toMatchObject({ group: { address, threshold: 2 }, neverPayInto: [sixteen.p2shAddress] });
+  });
+
+  it('one the relay does not have yet says that the others do not see it, in the list and on its page', async () => {
+    await show();
+    relay.fault = 'down';
+    await made(2, [ANN, ME[0].hex], 'Family');
+    expect(t('live-groups-not-told').textContent).toContain('The other members do not see it yet');
+    fireEvent.click(t('live-groups-open'));
+    expect(t('live-group-not-told').textContent).toContain('the Satori server could not be told');
+    // Usable all the same.
+    expect(t('live-group-address').textContent).toBe(useGroupList.getState().rows[0].receiveAt);
+  });
+});
+
+describe('making one', () => {
+  const NOT_A_KEY = 'This is not a key';
+  async function form() {
+    await show();
+    fireEvent.click(t('live-groups-new'));
+  }
+  const add = (text: string) => {
+    type('live-newgroup-key', text);
+    fireEvent.click(t('live-newgroup-key-add'));
+  };
+  const members = () => screen.queryAllByTestId('live-newgroup-member').map((m) => (m.textContent ?? '').replace(/^(You|Another member)/, ''));
+  const problem = () => q('live-newgroup-problem')?.textContent ?? '';
+  const keyError = () => t('live-newgroup-key').closest('.field')?.textContent ?? '';
+  const makeButton = () => t('live-newgroup-make') as HTMLButtonElement;
+
+  it('shows my key to give to the others, and starts with it as the one member', async () => {
+    await form();
+    expect(t('live-newgroup-my-key').textContent).toBe(ME[0].hex);
+    expect(t('live-newgroup-copy-key')).toBeTruthy();
+    expect(members()).toEqual([ME[0].hex]);
+    expect(problem()).toContain('Add the key of at least one other member');
+    expect(makeButton().disabled).toBe(true);
+    expect(calls(PUBLISH)).toEqual([]);
+  });
+
+  it.each([
+    ['an address', 'EXfq7dv5eyFxhiVWZ9kMXHdsZ8G9Ws1Hsm'],
+    ['a key cut short', ANN.slice(0, 60)],
+    ['an uncompressed key', `04${'11'.repeat(64)}`],
+    ['66 characters that are no point on the curve', `02${'ff'.repeat(32)}`],
+  ])('a wrong key (%s) is said and not added', async (_what, text) => {
+    await form();
+    add(text);
+    expect(keyError()).toContain(NOT_A_KEY);
+    expect(members()).toEqual([ME[0].hex]);
+  });
+
+  it('the same key twice is said, mine too, whatever its letters\' case', async () => {
+    await form();
+    add(ANN);
+    expect(members()).toEqual([ME[0].hex, ANN]);
+    add(ANN.toUpperCase());
+    expect(keyError()).toContain('already one of them');
+    add(ME[0].hex);
+    expect(keyError()).toContain('already one of them');
+    expect(members()).toEqual([ME[0].hex, ANN]);
+  });
+
+  it('my own key missing is said, nothing can be made, and it comes back at a tap', async () => {
+    await form();
+    add(`${ANN} ${BOB}`);
+    fireEvent.click(screen.getAllByTestId('live-newgroup-member-remove')[0]);
+    expect(members()).toEqual([ANN, BOB]);
+    expect(problem()).toContain('Your own key is not one of them');
+    expect(makeButton().disabled).toBe(true);
+    fireEvent.click(t('live-newgroup-add-mine'));
+    expect(members()).toEqual([ME[0].hex, ANN, BOB]);
+    expect(q('live-newgroup-problem')).toBeNull();
+    expect(makeButton().disabled).toBe(false);
+  });
+
+  it('more to sign than there are keys is said, and nothing can be made until it is put right', async () => {
+    await form();
+    add(`${ANN}\n${BOB}`);
+    fireEvent.click(t('live-newgroup-sign-3'));
+    expect(t('live-newgroup-must-sign').textContent).toContain('3 of 3 must sign');
+    fireEvent.click(screen.getAllByTestId('live-newgroup-member-remove')[2]);
+    expect(problem()).toContain('3 must sign, but there are only 2 keys');
+    expect(makeButton().disabled).toBe(true);
+    fireEvent.click(makeButton());
+    expect(calls(PUBLISH)).toEqual([]);
+    fireEvent.click(t('live-newgroup-sign-2'));
+    expect(q('live-newgroup-problem')).toBeNull();
+    expect(t('live-newgroup-must-sign').textContent).toContain('2 of 2 must sign');
+  });
+
+  it('15 members at most: a paste that would make 16 adds none and says why, and at 15 no more can be typed', async () => {
+    const others = Array.from({ length: 15 }, (_, i) => fakeKey(`member ${i}`).hex);
+    await form();
+    add(others.join(', '));
+    expect(keyError()).toContain('at most 15 members');
+    expect(keyError()).toContain('stuck for good');
+    expect(members()).toEqual([ME[0].hex]);
+    add(others.slice(0, 14).join(' '));
+    expect(members()).toHaveLength(15);
+    expect(q('live-newgroup-key')).toBeNull();
+    expect(t('live-newgroup-full').textContent).toContain('15 members is the most');
+  });
+
+  it('several keys pasted at once are each added, parted by spaces, commas, or lines the field has dropped', async () => {
+    const carol = fakeKey('carol').hex;
+    await form();
+    add(`${ANN}, ${BOB.toUpperCase()}`);
+    // The line end between two keys is gone by the time a one-line field holds them.
+    add(`${carol}${fakeKey('dan').hex}`);
+    expect(members()).toEqual([ME[0].hex, ANN, BOB, carol, fakeKey('dan').hex]);
+  });
+
+  it('several keys pasted at once with one wrong among them: none is added, and it says which', async () => {
+    await form();
+    add(`${ANN}, nonsense, ${BOB}`);
+    expect(keyError()).toContain('Key 2 of 3');
+    expect(keyError()).toContain(NOT_A_KEY);
+    expect(members()).toEqual([ME[0].hex]);
+  });
+
+  it('made and told to the relay: its name, who must sign, its address from the list, and it is on the list', async () => {
+    await form();
+    type('live-newgroup-name', 'Family');
+    add(`${ANN} ${BOB}`);
+    expect(t('live-newgroup-must-sign').textContent).toContain('2 of 3 must sign');
+    fireEvent.click(makeButton());
+    await screen.findByTestId('live-newgroup-made');
+    const group = makeGroup(2, [ANN, BOB, ME[0].hex], EVRMORE_MAINNET);
+    expect(t('live-newgroup-made').textContent).toContain('Family is made');
+    expect(t('live-newgroup-made').textContent).toContain('2 of 3 must sign');
+    expect(t('live-newgroup-told')).toBeTruthy();
+    expect(q('live-newgroup-not-told')).toBeNull();
+    expect(t('live-newgroup-address').textContent).toBe(group.address);
+    expect(calls(PUBLISH)).toHaveLength(1);
+    expect(calls(PUBLISH)[0].body).toMatchObject({ p2shAddress: group.address, threshold: 2, proposerPubkey: ME[0].hex });
+    fireEvent.click(t('live-newgroup-done'));
+    expect(t('live-groups-row').textContent).toContain('Family');
+  });
+
+  it('made but not yet told to the relay: said, and it can be received at all the same', async () => {
+    await form();
+    add(ANN);
+    relay.fault = 'down';
+    fireEvent.click(makeButton());
+    await screen.findByTestId('live-newgroup-made');
+    expect(t('live-newgroup-not-told').textContent).toContain('The other members do not see it yet');
+    expect(t('live-newgroup-not-told').textContent).toContain('told again the next time');
+    expect(q('live-newgroup-told')).toBeNull();
+    expect(t('live-newgroup-address').textContent).toBe(makeGroup(2, [ANN, ME[0].hex], EVRMORE_MAINNET).address);
+    fireEvent.click(t('live-newgroup-done'));
+    expect(t('live-groups-not-told')).toBeTruthy();
+  });
+
+  it('what the store refuses is said in its words, and nothing is made', async () => {
+    await form();
+    add(ANN);
+    const real = useGroupList.getState().make;
+    act(() => useGroupList.setState({ make: async () => ({ ok: false, message: 'It could not be kept on this phone, so it was not made.' }) }));
+    try {
+      fireEvent.click(makeButton());
+      await waitFor(() => expect(t('live-newgroup-error').textContent).toContain('It could not be kept on this phone'));
+      expect(q('live-newgroup-made')).toBeNull();
+    } finally {
+      useGroupList.setState({ make: real });
+    }
+  });
+
+  it('one of all, or all of all, to sign carries a word of what that means', async () => {
+    await form();
+    add(`${ANN} ${BOB}`);
+    expect(q('live-newgroup-advice')).toBeNull();
+    fireEvent.click(t('live-newgroup-sign-1'));
+    expect(t('live-newgroup-advice').textContent).toContain('any one of them can take it all');
+    fireEvent.click(t('live-newgroup-sign-3'));
+    expect(t('live-newgroup-advice').textContent).toContain('one lost key and the money is stuck for good');
+  });
+});
