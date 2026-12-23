@@ -41,19 +41,19 @@ function symbolOf(account: WatchAccount, asset: string, words: ChainWords): stri
 
 /** A shared wallet on an EVM chain (Safe) says it in words of its own. */
 const safeWaits = (name: string, words: ChainWords) => ({
-  title: 'A payment is waiting for your signature',
+  title: 'Payment needs your signature',
   text: `In ${displayTokenName(name)} on ${words.chainName}. Open Shared wallets to see it.`,
 });
 
 /** A shared wallet (multisig): what a member wrote is sealed, so this does not say that the person is wanted. */
 const memberSigned = (name: string) => ({
-  title: 'Another member signed a shared wallet payment',
+  title: 'A member signed a payment',
   text: `Open Shared wallets in ${displayTokenName(name)} to see if it needs you.`,
 });
 
 /** A payment channel: its payer's note is sealed, so this does not say that money came, or how much. */
 const channelUpdated = (name: string) => ({
-  title: 'A payment channel to you was updated',
+  title: 'Payment channel updated',
   text: `Open ${displayTokenName(name)} to see it.`,
 });
 

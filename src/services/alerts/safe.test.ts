@@ -356,11 +356,11 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     const named = await looked(shared(O1, 'w1', { name: 'Family' }));
     fake.wait(pay(0n), [K2]);
     expect((await named.run()).told).toEqual([
-      { id: `${shared().key}|${hashOf(pay(0n))}`, walletId: 'w1', title: 'A payment is waiting for your signature', text: 'In Family on Base. Open Shared wallets to see it.' },
+      { id: `${shared().key}|${hashOf(pay(0n))}`, walletId: 'w1', title: 'Payment needs your signature', text: 'In Family on Base. Open Shared wallets to see it.' },
     ]);
     later();
     const unnamed = await looked();
     fake.wait(pay(1n), [K2]);
-    expect((await unnamed.run()).told.map((a) => [a.title, a.text])).toEqual([['A payment is waiting for your signature', 'In Main on Base. Open Shared wallets to see it.']]);
+    expect((await unnamed.run()).told.map((a) => [a.title, a.text])).toEqual([['Payment needs your signature', 'In Main on Base. Open Shared wallets to see it.']]);
   });
 });

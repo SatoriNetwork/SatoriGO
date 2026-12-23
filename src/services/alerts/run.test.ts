@@ -727,7 +727,7 @@ describe('runCheck: another member signed a shared wallet payment', () => {
   const X = fakeKeys('alerts stranger');
   const [PAY, MORE] = ['11'.repeat(32), '22'.repeat(32)];
   const KEY = 'w1:mainnet:group';
-  const SIGNED = 'Another member signed a shared wallet payment';
+  const SIGNED = 'A member signed a payment';
 
   beforeEach(() => fakeRelays.reset());
 
@@ -876,7 +876,7 @@ describe('runCheck: a payment channel that pays you was updated', () => {
   const X = fakeKeys('alerts stranger');
   const [ONE, TWO] = ['channel one', 'channel two'];
   const KEY = 'w1:mainnet:channel';
-  const UPDATED = 'A payment channel to you was updated';
+  const UPDATED = 'Payment channel updated';
   const NOW = Math.floor(Date.now() / 1000) - 1000;
 
   beforeEach(() => fakeRelays.reset());

@@ -1023,7 +1023,7 @@ describe('writeWatch: the shared wallets (multisig) of each wallet', () => {
     expect(await look()).toEqual([]);
     await signs(B, '33'.repeat(32));
     expect(await look()).toEqual([
-      { walletId: named('Savings').id, title: 'Another member signed a shared wallet payment', text: 'Open Shared wallets in Savings to see if it needs you.' },
+      { walletId: named('Savings').id, title: 'A member signed a payment', text: 'Open Shared wallets in Savings to see if it needs you.' },
     ]);
   });
 });
@@ -1182,7 +1182,7 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
     await says(B2, S);
     expect(await look()).toEqual([]);
     await says(B, S);
-    expect(await look()).toEqual([{ walletId: named('Savings').id, title: 'A payment channel to you was updated', text: 'Open Savings to see it.' }]);
+    expect(await look()).toEqual([{ walletId: named('Savings').id, title: 'Payment channel updated', text: 'Open Savings to see it.' }]);
   });
 
   it('the check asks the relays for the notes to a later key too, and tells its update', async () => {
@@ -1208,7 +1208,7 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
     const now = Math.floor(Date.now() / 1000);
     const says = (from: { privateKey: Uint8Array }, to: { publicKey: Uint8Array }, at = now - 100) =>
       publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, to: hex(to), name: 'the channel', content: '{}', at }, from.privateKey)]);
-    const updated = [`${named('Savings').id} A payment channel to you was updated`];
+    const updated = [`${named('Savings').id} Payment channel updated`];
     expect(await look()).toEqual([]);
     // Bob pays on the first key, not on this one.
     await says(B, L);
