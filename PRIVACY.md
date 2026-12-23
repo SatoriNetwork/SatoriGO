@@ -127,7 +127,10 @@ always the one for the Evrmore key that goes with the account. It is asked how
 much SATORI each can claim or already holds, each time your rewards are read:
 when you open Base, about every five minutes while Home stays open, and when you
 open Rewards. So the gateway can see that they belong together, and with your
-Base address.
+Base address. After an update from the old version (Android), those addresses are
+sent with no Base account too: Home of a moved Evrmore wallet made from a recovery
+phrase asks the same about them, once each time the app runs, until SATORI is found
+there or every one of them has answered with none.
 
 After an update from the old version (Android), Home also asks Evrmore and
 Ravencoin, through the blockchain bridge, whether the moved wallets' first receive
@@ -352,6 +355,11 @@ nothing and opens no relay. From then on it is your Satori neuron, and talks to:
 - **Address-finding (STUN) servers**, listed by the Satori Service, today one of
   ours and Google's (`stun.l.google.com`). A direct link asks them what address
   the internet sees your phone at. That question carries nothing of your wallet.
+- **Our relay for direct links (TURN)**, listed by the Satori Service too. Each
+  direct link asks it, as it is set up, to stand ready to carry it, with a pass
+  that names the alias, and goes through it where the two ends cannot reach each
+  other. It sees the internet addresses of both ends and how much passes through it,
+  not what is sent: the link is encrypted from one end to the other.
 - **Base**, through a public server (`mainnet.base.org` or
   `base-rpc.publicnode.com`), to read balances and the Satori contract, and once
   you stake, to send the alias's daily calls, which are public like any
