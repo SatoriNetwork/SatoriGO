@@ -14,6 +14,8 @@ import {
   evmAddressOfWords,
   evrmoreAddressOfWif,
   evrmoreAddressOfWords,
+  magicIsOver,
+  magicTold,
   planMagicImport,
   runMagicImport,
   type MagicItem,
@@ -429,6 +431,27 @@ describe('moving them into the real wallet service', () => {
     expect(await addresses(later)).toEqual([lettersTwo[0]]);
     expect(await runMagicImport(later, items)).toEqual({ 'words-0': 'already' });
     expect(await addresses(later)).toEqual(lettersTwo);
+  }, 120_000);
+
+  it('finds that a wallet which got in is here no more when a backup file took its place, and does not make it again', async () => {
+    const offered = new LiveWalletService(offline());
+    await offered.import(LEGAL, '', 'mainnet', 'Other phone');
+    const file = (await offered.exportBackup('file password')).text;
+    setStorageForTests(new MemoryStorageAdapter());
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) });
+    await runMagicImport(svc, items);
+    const keys = items.map((i) => i.key);
+    const later = () => runMagicImport(new LiveWalletService(offline()), items, undefined, { in: keys, told: '' });
+    expect(await later()).toEqual({ 'words-0': 'already', 'wif-0': 'already' });
+    expect((await svc.readBackupFile(file, 'file password')).ok).toBe(true);
+    expect((await svc.applyRestore('replace')).ok).toBe(true);
+    const results = await later();
+    expect(results).toEqual({ 'words-0': 'removed', 'wif-0': 'removed' });
+    expect((await svc.listWallets()).map((w) => w.address)).toEqual([evrmoreAddressOfWords(LEGAL)]);
+    // Nothing is left to do, and nothing to tell: it is what was told when it was in.
+    expect(magicIsOver(items, results, [])).toBe(true);
+    expect(magicTold(items, results, [])).toBe(magicTold(items, { 'words-0': 'moved', 'wif-0': 'moved' }, []));
   }, 120_000);
 
   it('runs once when a second call comes while one works, and tells both the same', async () => {

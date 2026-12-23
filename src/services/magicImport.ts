@@ -1,7 +1,8 @@
 // Magic's keys, moved into the wallet once (the Android app is an update of Magic: its keys are in
 // this app's own storage, read by platforms/android/.../MagicKeysPlugin.kt).
 //
-// It is over only when everything Magic held is in (magicIsOver); until then each open looks again, and
+// It is over only when everything Magic held is in, or was in and has been removed since (magicIsOver);
+// until then each open looks again, and
 // the MagicNote says what the person was already told.
 //
 // planMagicImport says what Magic held and what each key becomes; runMagicImport makes the wallets
@@ -174,17 +175,22 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
   return { items, unreadable: bad };
 }
 
-export type MagicResult = 'moved' | 'already' | 'not-moved';
+/** 'removed': it got in at an earlier look and no wallet here holds it now. */
+export type MagicResult = 'moved' | 'already' | 'removed' | 'not-moved';
 
+/** Is a wallet of it here? */
 export const isIn = (result: MagicResult | undefined) => result === 'moved' || result === 'already';
+/** Is nothing left to do for it? A wallet the person removed since is no more to do. */
+const isSettled = (result: MagicResult | undefined) => result === 'removed' || isIn(result);
 
-/** Is it over, for good? Only when everything Magic held is in: nothing short of that is ever final. */
+/** Is it over, for good? Only when everything Magic held is settled: nothing short of that is ever final. */
 export const magicIsOver = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[], copied = true) =>
-  copied && unreadable.length === 0 && items.every((item) => isIn(results[item.key]));
+  copied && unreadable.length === 0 && items.every((item) => isSettled(results[item.key]));
 
-/** What one look found, to compare with what was told before. */
+/** What one look found, to compare with what was told before. A removal changes nothing here: it is the
+ *  person's own doing and no news. */
 export const magicTold = (items: MagicItem[], results: Record<string, MagicResult>, unreadable: string[]) =>
-  JSON.stringify([items.map((item) => [item.key, isIn(results[item.key])]), [...unreadable].sort()]);
+  JSON.stringify([items.map((item) => [item.key, isSettled(results[item.key])]), [...unreadable].sort()]);
 
 /** Kept beside the wallets while it is not over. `told`: what the person was last shown and went on from.
  *  `in`: the keys that got in, never made again (a wallet since removed stays removed). */
@@ -315,7 +321,8 @@ async function moveAll(
   note: MagicNote | null = null,
 ): Promise<Record<string, MagicResult>> {
   const results: Record<string, MagicResult> = {};
-  const inUse = (await svc.listWallets()).find((w) => w.active)?.id;
+  const atStart = await svc.listWallets();
+  const inUse = atStart.find((w) => w.active)?.id;
   /** The wallets this run found not to open to their key. */
   const shut = new Set<string>();
   /** The wallet that passed the check for the first of Magic's keys this run found in. */
@@ -329,7 +336,8 @@ async function moveAll(
     const left = note?.in.includes(item.key);
     // A read that fails is this key's "not moved" alone: the next open tries it again.
     const end = left ? undefined : await moveOne(svc, item, shut).catch((): MoveEnd => ({ result: 'not-moved' }));
-    results[item.key] = end ? end.result : 'already';
+    // What is in is not made again, only looked for: it may have been removed since.
+    results[item.key] = end ? end.result : atStart.some((w) => holds(w, item)) ? 'already' : 'removed';
     first ??= end?.id;
     onResult(item.key, results[item.key]);
     if (end?.id && !isEvm(item.kind)) await keep(end.id, EVRMORE_MAINNET, item);

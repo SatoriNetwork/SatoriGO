@@ -357,6 +357,55 @@ describe('over only when everything Magic held is in', () => {
   });
 });
 
+describe('a wallet that got in and is here no more: removed, or replaced by a backup file', () => {
+  const REMOVED = 'The wallet at this address was removed, or a backup file took its place. The app does not add it back.';
+  const row = (i: number) => screen.getByTestId(`live-magic-wallet-words-${i}`).textContent;
+  const summary = () => screen.getByTestId('live-magic-import-summary').textContent;
+
+  it('is said not to be in, and not counted, at the next look with news; it is not made again, and the move can be over', async () => {
+    const failing = [LEGAL];
+    const { service, wallets } = walletService(failing);
+    const keys = keysAnswering(found([LETTER, LEGAL]));
+    await (await open(keys, service)).leave('Continue');
+    wallets.length = 0; // the person removed what got in
+    failing.length = 0;
+    const at = await open(keys, service);
+    expect(at.seen).toBe('found');
+    expect(summary()).toBe('1 of 2 wallets is now in the new version.');
+    expect(row(0)).toContain(REMOVED);
+    expect(row(0)).not.toContain('Checked');
+    expect(row(1)).toContain('Checked');
+    expect(wallets.map((w) => w.address)).toEqual([ADDRESSES[LEGAL], await onRavencoin(LEGAL)]);
+    await at.leave('Continue');
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it('alone is no news and no obstacle: the move is over at the next open, with no screen', async () => {
+    const keys = keysAnswering(found([LETTER], { copied: false }), found([LETTER]));
+    const { service, wallets } = walletService();
+    await (await open(keys, service)).leave('Continue');
+    wallets.length = 0;
+    expect((await open(keys, service)).seen).toBe('nothing');
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+    expect(wallets).toEqual([]);
+  });
+
+  it.each([
+    [[LETTER], 'This wallet is not in the new version.'],
+    [[LETTER, LEGAL], 'None of these wallets is in the new version.'],
+  ])('is not said to be coming: no "yet" of %#', async (phrases, words) => {
+    // News of another kind brings the screen: something is now unreadable.
+    const keys = keysAnswering(found(phrases), found(phrases, { unreadable: ['wifs'] }));
+    const { service, wallets } = walletService();
+    keys.finish.mockRejectedValue(new Error('disk full')); // so the next open looks again
+    await (await open(keys, service)).leave('Continue');
+    wallets.length = 0;
+    expect((await open(keys, service)).seen).toBe('found');
+    expect(summary()).toBe(words);
+    expect(text()).not.toContain('Ravencoin');
+  });
+});
+
 /** The stand-in makes nothing of a single key, so this one is not moved. */
 const WIF = encodeWif(new Uint8Array(32).fill(7), EVRMORE_MAINNET, true);
 const withAKey = () => keysAnswering(found([], { values: { wifs: JSON.stringify([WIF]) } }));

@@ -60,10 +60,27 @@ const inNow = (items: MagicItem[], results: Record<string, MagicResult>) => item
 function summary(items: MagicItem[], results: Record<string, MagicResult>, warned: boolean): string {
   const n = items.length;
   const moved = inNow(items, results).length;
-  if (moved === 0) return n === 1 ? 'This wallet is not in the new version yet.' : 'None of these wallets is in the new version yet.';
+  // Not "yet" where one was removed: that one is not coming.
+  const yet = items.some((i) => results[i.key] === 'removed') ? '' : ' yet';
+  if (moved === 0) return n === 1 ? `This wallet is not in the new version${yet}.` : `None of these wallets is in the new version${yet}.`;
   if (moved < n) return `${moved} of ${n} wallets ${moved === 1 ? 'is' : 'are'} now in the new version.`;
   const here = `${n === 1 ? 'Your wallet is' : `${n === 2 ? 'Both' : `All ${n}`} wallets are`} now in the new version.`;
   return warned ? here : `${here} The old version's ${n === 1 ? 'copy stays' : 'copies stay'} on your phone.`;
+}
+
+/** What a row says of its wallet. */
+function rowText(result: MagicResult | undefined): string {
+  switch (result) {
+    case undefined:
+      return 'Checking…';
+    case 'moved':
+    case 'already':
+      return 'Checked';
+    case 'removed':
+      return 'The wallet at this address was removed, or a backup file took its place. The app does not add it back.';
+    case 'not-moved':
+      return 'Not moved. It is still on your phone.';
+  }
 }
 
 /** The move makes each wallet Magic showed on Ravencoin its Ravencoin wallet beside it (runMagicImport), and
@@ -250,10 +267,10 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                       )}
                       {result === 'not-moved' ? (
                         <div className="banner warning" style={{ marginTop: 6 }}>
-                          Not moved. It is still on your phone.
+                          {rowText(result)}
                         </div>
                       ) : (
-                        <div className="text-dim">{result ? 'Checked' : 'Checking…'}</div>
+                        <div className="text-dim">{rowText(result)}</div>
                       )}
                     </div>
                   );
