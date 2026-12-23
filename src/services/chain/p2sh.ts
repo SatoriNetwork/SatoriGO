@@ -214,7 +214,7 @@ export function readP2shOutput(
 }
 
 /** The transaction of these bytes, which must be the one named `id`. */
-function transactionOf(rawHex: string, id: string): ParsedTx {
+export function transactionOf(rawHex: string, id: string): ParsedTx {
   const prev = parseTx(rawHex);
   if (txid(prev.strippedHex) !== id) throw new Error('input-verify-failed');
   return prev;

@@ -52,8 +52,7 @@ import {
 } from '../services/chain/multisig';
 import type { ReadIssue } from '../services/chain/multisigIssue';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shOutputScript, readP2shCoins, readP2shUtxos, sumCoins, txFromHex, TXS_AT_ONCE, type P2shUtxo } from '../services/chain/p2sh';
-import { serializeSignedTx } from '../services/chain/txBuilder';
+import { p2shOutputScript, readP2shCoins, readP2shUtxos, sumCoins, transactionOf, txFromHex, TXS_AT_ONCE, type P2shUtxo } from '../services/chain/p2sh';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTransaction, UnansweredCoinSendError } from '../services/chain/unansweredSend';
 import { eachAtOnce } from '../services/eachAtOnce';
 import { readMagicRecords } from '../services/magicRecords';
@@ -320,7 +319,10 @@ class ChainUnread extends Error {}
 /** The wallet is locked, or is no Evrmore wallet of the person's. */
 class NoWallet extends Error {}
 
-/** `client`, each question put to it once. A transaction's bytes never change: those stay in `raws`. */
+const questionOf = (method: string, params: unknown[]) => JSON.stringify([method, params]);
+
+/** `client`, each question put to it once. A transaction's bytes never change: those stay in `raws`, once they hash
+ *  to the txid asked for. */
 function onceEach(client: ElectrumClient, raws: Map<string, Promise<unknown>>): ElectrumClient {
   const answers = new Map<string, Promise<unknown>>();
   return {
@@ -330,13 +332,14 @@ function onceEach(client: ElectrumClient, raws: Map<string, Promise<unknown>>): 
     endpoint: () => client.endpoint(),
     request<T>(method: string, params: unknown[] = []): Promise<T> {
       const kept = method === ELECTRUM_METHODS.txGet ? raws : answers;
-      const question = JSON.stringify([method, params]);
+      const question = questionOf(method, params);
       let answer = kept.get(question);
       if (!answer) {
         answer = client.request(method, params);
         kept.set(question, answer);
-        // What failed is asked again.
-        answer.catch(() => kept.delete(question));
+        // What failed is asked again, and so is an answer that is not the transaction asked for.
+        const good = kept === raws ? answer.then((raw) => transactionOf(raw as string, params[0] as string)) : answer;
+        good.catch(() => kept.delete(question));
       }
       return answer as Promise<T>;
     },
@@ -356,6 +359,36 @@ async function rawOf(chain: ElectrumClient, txid: string): Promise<string | null
 
 /** A coin by its name: the transaction that made it, and which of its outputs. */
 const coinKey = ({ txid, vout }: { txid: string; vout: number }) => `${txid}:${vout}`;
+
+/** What is kept of a transaction of a shared wallet's history: the coins it spends, and the payment it is. Not its
+ *  bytes: a year of large payouts is tens of MB. */
+interface Spending {
+  spends: string[];
+  id: string | null;
+}
+
+/** By txid, while the page is open. */
+const spendings = new Map<string, Promise<Spending>>();
+
+/** What the transaction `txid` spends, asked of the server unless it has been read. Its bytes are taken from `raws`
+ *  when they were asked for anyway, and are not put there. */
+function spendingOf(client: ElectrumClient, raws: Map<string, Promise<unknown>>, txid: string): Promise<Spending> {
+  let read = spendings.get(txid);
+  if (!read) {
+    const held = raws.get(questionOf(ELECTRUM_METHODS.txGet, [txid])) as Promise<string> | undefined;
+    read = (held ?? client.request<string>(ELECTRUM_METHODS.txGet, [txid])).then((raw) => {
+      const spends = transactionOf(raw, txid).inputs.map(coinKey);
+      try {
+        return { spends, id: proposalIdOf(raw) };
+      } catch {
+        return { spends, id: null };
+      }
+    });
+    spendings.set(txid, read);
+    read.catch(() => spendings.delete(txid));
+  }
+  return read;
+}
 
 // ---------------------------------------------------------------------------
 // The store
@@ -416,6 +449,7 @@ function forget() {
   listed = [];
   magicHeld = [];
   raws.clear();
+  spendings.clear();
   following.clear();
 }
 
@@ -520,18 +554,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       .reverse();
     await eachAtOnce(newest, TXS_AT_ONCE, async ({ tx_hash }) => {
       if (!sought.size) return;
-      const raw = await now.chain.request<string>(ELECTRUM_METHODS.txGet, [tx_hash]);
-      const tx = txFromHex(raw);
-      if (serializeSignedTx(tx).txid !== tx_hash) throw new ChainUnread();
-      const spent = tx.inputs.map(coinKey).filter((coin) => sought.delete(coin));
-      if (!spent.length) return;
-      let id: string | null = null;
-      try {
-        id = proposalIdOf(raw);
-      } catch {
-        // Not of a payment's shape: it spent the coin all the same.
-      }
-      for (const coin of spent) found.set(coin, { txid: tx_hash, id });
+      const { spends, id } = await spendingOf(now.access.client, raws, tx_hash);
+      for (const coin of spends) if (sought.delete(coin)) found.set(coin, { txid: tx_hash, id });
     });
     return found;
   }

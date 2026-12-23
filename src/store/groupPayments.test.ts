@@ -2188,4 +2188,31 @@ describe('how a draw reads the chain (rule 12)', () => {
     restore();
     expect(seen.filter((s) => s === 'payment')).toHaveLength(1);
   });
+
+  it("reads a payment at the next Refresh after the server answered with another transaction's bytes", async () => {
+    const paid = chain.pay(group.script, 7n * EVR + 1n);
+    const another = chain.pay(group.script, 8n * EVR + 1n);
+    const p = await proposal([B[0]], { coins: await coinOf(paid), amount: EVR });
+    relay.post(p.record);
+    const right = chain.raws.get(paid)!;
+    chain.raws.set(paid, chain.raws.get(another)!);
+    await state().open(ref);
+    expect(only().review).toBeNull();
+    chain.raws.set(paid, right);
+    await state().refresh();
+    expect(only()).toMatchObject({ state: 'waiting', signer: A[0].hex });
+    expect(only().review).not.toBeNull();
+  });
+
+  it("reads the history at the next Refresh after the server answered with another transaction's bytes", async () => {
+    const [{ spentBy }] = await sentOnes(1);
+    const right = chain.raws.get(spentBy)!;
+    chain.raws.set(spentBy, chain.raws.get(chain.pay(group.script, 9n * EVR + 1n))!);
+    await state().open(ref);
+    expect(state().problem).toMatch(/could not be read/);
+    chain.raws.set(spentBy, right);
+    await state().refresh();
+    expect(state().problem).toBeNull();
+    expect(states()).toEqual(['sent']);
+  });
 });
