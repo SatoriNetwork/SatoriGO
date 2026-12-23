@@ -219,6 +219,27 @@ async function paidByOther(coin = 3n * COIN, days = 30) {
   return quoted.draft.address;
 }
 
+/** The same with a lock of any kind, and more money put in later, whose own lock ends later. */
+async function paidOver(timeout: number, coin: bigint) {
+  const key = myKey();
+  const me = state().activeWalletId!;
+  await open(other);
+  const script = channelScript({ senderPubkey: hexToBytes(myKey()), receiverPubkey: hexToBytes(key), timeout });
+  const address = p2shAddress(script, EVRMORE_MAINNET);
+  await storage.set(`channels:evrmore-mainnet:${myKey()}`, [
+    { script: bytesToHex(script), from: 'here', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] },
+  ]);
+  world.chain.give(bytesToHex(p2shOutputScript(script)), 10n * COIN);
+  world.chain.mine();
+  await channels.loadChannels();
+  if (coin > 0n) await payment(address, coin);
+  world.chain.mine(5);
+  world.chain.give(bytesToHex(p2shOutputScript(script)), 2n * COIN);
+  await open(me);
+  Object.assign(store, { opens: [], sent: [], acts: [] });
+  return address;
+}
+
 /** Moves the chain's clock: its median time is a few seconds past `time` after this. */
 function clockTo(time: number) {
   world.chain.mine(1, time - world.chain.clock);
@@ -312,10 +333,10 @@ describe('the words for a lock', () => {
   });
 
   it('for when the money can go back: after a block, from a day or a block, and now', () => {
-    expect(backWords({ lock: days, takeBackFrom: null, canTakeBack: false })).toBe('90 days after the money is in a block');
-    expect(backWords({ lock: days, takeBackFrom: from, canTakeBack: false })).toBe('From Mar 23, 2027');
-    expect(backWords({ lock: { blocks: 1440 }, takeBackFrom: 1_234_567, canTakeBack: false })).toBe('From block 1,234,567');
-    expect(backWords({ lock: days, takeBackFrom: from, canTakeBack: true })).toBe('Now: the lock has ended');
+    expect(backWords({ lock: days, takeBackFrom: null, lockEnded: false })).toBe('90 days after the money is in a block');
+    expect(backWords({ lock: days, takeBackFrom: from, lockEnded: false })).toBe('From Mar 23, 2027');
+    expect(backWords({ lock: { blocks: 1440 }, takeBackFrom: 1_234_567, lockEnded: false })).toBe('From block 1,234,567');
+    expect(backWords({ lock: days, takeBackFrom: from, lockEnded: true })).toBe('Now: the lock has ended');
   });
 });
 
@@ -934,6 +955,52 @@ describe('a channel page', () => {
     fireEvent.click(card(paying));
     expect(page().getByTestId('live-channels-claim-soon')).toHaveTextContent(words);
     expect(offered()).toEqual(['claim', 'hide']);
+  });
+
+  describe.each([
+    ['days', timeoutOfDays(30)],
+    ['blocks', 200],
+  ])('MONEY: with a lock in %s, once it has ended for the first of its money', (_, timeout) => {
+    /** The one who is paid sees it on the card and on the page. */
+    async function says(address: string, back: string, red: string | null) {
+      cleanup();
+      renderList();
+      await settled();
+      expect(row(address, 'live-channels-back')).toBe(back);
+      const line = within(card(address)).queryByTestId('live-channels-claim-soon');
+      expect(line && line.textContent).toBe(red);
+      fireEvent.click(card(address));
+      expect(page().getByTestId('live-channels-back')).toHaveTextContent(back);
+      const own = page().queryByTestId('live-channels-claim-soon');
+      expect(own && own.textContent).toBe(red);
+    }
+    /** To the last second, or block, before the end of it: one block more, a second later, is the end. */
+    async function lastBefore(address: string) {
+      const { chain } = world;
+      const { takeBackFrom, lock } = await viewOf(address);
+      if ('blocks' in lock) return chain.mine(takeBackFrom! - chain.height - 1);
+      clockTo(takeBackFrom! - 6);
+      expect(chain.medianTime(chain.height)).toBe(takeBackFrom! - 1);
+    }
+
+    it('the one who is paid reads that it is now, and to claim now; a second before, from when', async () => {
+      const address = await paidOver(timeout, 3n * COIN);
+      await lastBefore(address);
+      const day = backDay(await viewOf(address));
+      await says(address, `Can go back to themFrom ${day}`, `Claim it soon: from ${day} they can take back what you have not claimed.`);
+      expect(offered()).toEqual(['claim', 'hide']);
+      world.chain.mine(1, 1);
+      await says(address, 'Can go back to themNow: the lock has ended', 'Claim it now: they can already take back what you have not claimed.');
+      expect(offered()).toEqual(['claim', 'hide']);
+    });
+
+    it('with nothing to claim there is no such line, and never a way to take it back', async () => {
+      const address = await paidOver(timeout, 0n);
+      await lastBefore(address);
+      world.chain.mine(1, 1);
+      await says(address, 'Can go back to themNow: the lock has ended', null);
+      expect(offered()).toEqual(['hide']);
+    });
   });
 });
 

@@ -85,7 +85,9 @@ export function Figures({ view, ticker, opens }: { view: ChannelView; ticker: st
       {leftOut && <p style={{ ...NOTE, color: 'var(--warning)' }} data-testid="live-channels-left-out">{leftOut}</p>}
       {view.claimSoon && (
         <p style={{ ...NOTE, color: 'var(--danger)', fontWeight: 600 }} data-testid="live-channels-claim-soon">
-          Claim it soon: from {backDay(view)} they can take back what you have not claimed.
+          {view.lockEnded
+            ? 'Claim it now: they can already take back what you have not claimed.'
+            : `Claim it soon: from ${backDay(view)} they can take back what you have not claimed.`}
         </p>
       )}
       {view.unpublished && (

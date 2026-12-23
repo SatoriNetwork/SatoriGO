@@ -2523,6 +2523,28 @@ describe('rule 7: the day the payer can take the money back', () => {
     expect((await view(receiver, week)).claimSoon).toBe(true);
   });
 
+  it.each([['days', timeoutOfDays(30)], ['blocks', 200]])('MONEY: that it has ended is told to both by the chain, from the first moment for the first of the money: a lock in %s', async (_, timeout) => {
+    const script = channelScript({ senderPubkey: payer.deriveKey(0).publicKey, receiverPubkey: receiver.deriveKey(0).publicKey, timeout });
+    const address = p2shAddress(script, EVRMORE_MAINNET);
+    const row = { script: bytesToHex(script), from: 'here', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
+    for (const who of [payer, receiver]) await storage.set(nameOf(who), [row]);
+    chain.give(bytesToHex(p2shOutputScript(script)), 10n * COIN);
+    chain.mine(5);
+    chain.give(bytesToHex(p2shOutputScript(script)), 2n * COIN);
+    await paid(address, COIN);
+
+    const from = (await view(receiver, address)).takeBackFrom!;
+    if (timeout === 200) chain.mine(from - chain.height - 1);
+    else clockTo(from - 6);
+    expect(timeout === 200 ? chain.height : chain.medianTime(chain.height)).toBe(from - 1);
+    const phone = vi.spyOn(Date, 'now').mockReturnValue((chain.clock + 365 * DAY) * 1000);
+    for (const who of [payer, receiver]) expect(await view(who, address)).toMatchObject({ lockEnded: false, canTakeBack: false });
+    phone.mockRestore();
+    chain.mine(1, 1);
+    expect(await view(payer, address)).toMatchObject({ lockEnded: true, canTakeBack: true });
+    expect(await view(receiver, address)).toMatchObject({ lockEnded: true, canTakeBack: false, canClaim: true, claimSoon: true });
+  });
+
   it('rule 8: the take-back is not sent unless armed, nor from another wallet', async () => {
     const address = await opened();
     clockTo((await view(payer, address)).takeBackFrom!);

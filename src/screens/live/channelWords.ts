@@ -55,8 +55,8 @@ export function noMoreWords(view: Pick<ChannelView, 'noMore' | 'lock' | 'takeBac
 }
 
 /** When the money that was not paid can go back to the one who put it in. */
-export function backWords(view: Pick<ChannelView, 'lock' | 'takeBackFrom' | 'canTakeBack'>): string {
-  if (view.canTakeBack) return 'Now: the lock has ended';
+export function backWords(view: Pick<ChannelView, 'lock' | 'takeBackFrom' | 'lockEnded'>): string {
+  if (view.lockEnded) return 'Now: the lock has ended';
   const day = backDay(view);
   return day === null ? `${lockWords(view.lock)} after the money is in a block` : `From ${day}`;
 }

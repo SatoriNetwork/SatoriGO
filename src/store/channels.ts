@@ -685,7 +685,9 @@ export interface ChannelView {
   /** When the payer can first take money back, by the chain's clock: seconds since 1970, or a block
    *  height for a lock in blocks. The oldest coin's. Null until a coin is in a block. */
   takeBackFrom: number | null;
-  /** The payer: there is money whose lock has ended. */
+  /** There is money whose lock has ended, by the chain's clock: the payer can take it back now. */
+  lockEnded: boolean;
+  /** The payer: there is such money. */
   canTakeBack: boolean;
   /** The receiver: there is a payment to claim. */
   canClaim: boolean;
@@ -733,6 +735,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   const held = sumCoins(coins);
   const takeBackFrom = claimDeadline(k.channel, coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
   const now = tip && nowFor(k, tip);
+  const lockEnded = now !== null && maturedCoins(k.channel, coins, now).length > 0;
   const soon = 'seconds' in lock ? Math.max(CLAIM_SOON_SECONDS, lock.seconds / 4) : Math.max(CLAIM_SOON_BLOCKS, lock.blocks / 4);
   return {
     address: k.address,
@@ -749,7 +752,8 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     needsCoin: payment?.read.needsCoin ?? 0n,
     paidConfirmed: payment?.read.confirmed ?? false,
     takeBackFrom,
-    canTakeBack: k.role === 'payer' && now !== null && maturedCoins(k.channel, coins, now).length > 0,
+    lockEnded,
+    canTakeBack: k.role === 'payer' && lockEnded,
     canClaim,
     claimSoon: canClaim && now !== null && takeBackFrom !== null && now >= takeBackFrom - soon,
     unpublished: k.role === 'payer' && !!row.unpublished,
