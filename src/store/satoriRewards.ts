@@ -19,6 +19,7 @@ import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
 import type { SatoriClaimKind, SatoriLock } from '../services/chain/evm/satoriRewards';
 import type { LiveTransaction } from '../services/chain/electrumProvider';
 import type { EvmChainInfo } from './evmChains';
+import type { SatoriAllotments } from './satoriAllotments';
 
 type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
 
@@ -66,6 +67,8 @@ export type SatoriClaimPlan = EvmCallPlan & {
 export interface SatoriRewardsState {
   snapshot: SatoriRewardsSnapshot | null;
   evrKey: SatoriEvrKeyAccount | null;
+  /** Every Evrmore address of the words, `evrKey`'s among them. Null until first read. */
+  allotments: SatoriAllotments | null;
   loading: boolean;
   plan: SatoriClaimPlan | null;
   planning: boolean;
@@ -75,6 +78,7 @@ export interface SatoriRewardsState {
 export const EMPTY_SATORI_REWARDS: SatoriRewardsState = Object.freeze({
   snapshot: null,
   evrKey: null,
+  allotments: null,
   loading: false,
   plan: null,
   planning: false,

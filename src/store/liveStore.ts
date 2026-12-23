@@ -138,6 +138,7 @@ import {
   type SatoriClaimPlan,
   type SatoriRewardsState,
 } from './satoriRewards';
+import { readSatoriAllotments } from './satoriAllotments';
 import { withCallGasHeadroom, withEvmCallFeeLevel } from './evmCall';
 import {
   buildSwapApprovePlan,
@@ -250,6 +251,9 @@ function rewardKeysRotate(): boolean {
  *  it uses that up, so an address the server never answers is not asked at every poll. Only ever
  *  the open wallet's own scan, so a lock or another wallet leaves nothing to take back. */
 let owedScanMayRun = false;
+
+/** The latest refreshSatoriAllotments: an earlier one still at it stops there. */
+let allotmentsRun: object | null = null;
 
 /** The scan an unlock runs by itself: every time where the reward key moves, and
  *  once on a wallet that is owed it and has not had it whole (needsWiderScan).
@@ -2463,6 +2467,8 @@ interface LiveState {
   /** Read what the active Base account can claim from the Satori reward contracts.
    *  Never throws: failures land in `satoriRewards.snapshot.issue`. */
   refreshSatoriRewards(): Promise<void>;
+  /** Read `satoriRewards.allotments`: started by each refreshSatoriRewards. Never throws. */
+  refreshSatoriAllotments(): Promise<void>;
   /** Price one reward claim for review. Sets `satoriRewards.plan`, or `.error`. */
   planSatoriClaim(kind: SatoriClaimKind, fromEvrKey?: boolean): Promise<SatoriClaimPlan | null>;
   /** Price moving all SATORI from the Evrmore key's address to this account. */
@@ -6954,7 +6960,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const chain = activeEvmChain(get());
     const address = get().address;
     if (!chain || !address || activeFamily() !== 'evm' || !stakingSupported()) {
-      set((s) => ({ satoriRewards: { ...s.satoriRewards, snapshot: null, evrKey: null, loading: false } }));
+      set((s) => ({ satoriRewards: { ...s.satoriRewards, snapshot: null, evrKey: null, allotments: null, loading: false } }));
       return;
     }
     set((s) => ({ satoriRewards: { ...s.satoriRewards, loading: true } }));
@@ -6973,10 +6979,33 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         return;
       }
       set((s) => ({ satoriRewards: { ...s.satoriRewards, snapshot, evrKey, loading: false } }));
+      // After what the screen waits for, and not waited for itself.
+      void get().refreshSatoriAllotments();
     } catch {
       // Timers land here too, say on a wallet locked meanwhile. Stuck on loading,
       // Home would never read again.
       set((s) => ({ satoriRewards: { ...s.satoriRewards, loading: false } }));
+    }
+  },
+
+  async refreshSatoriAllotments() {
+    const chain = activeEvmChain(get());
+    const { address } = get();
+    if (!chain || !address || activeFamily() !== 'evm' || !stakingSupported()) return;
+    const run = {};
+    allotmentsRun = run;
+    const left = () => allotmentsRun !== run || activeEvmChain(get())?.key !== chain.key || get().address !== address;
+    try {
+      const provider = await evmProviderFor(chain.key);
+      const keys = await svc.satoriEvrKeyAddresses();
+      if (!provider) return;
+      await readSatoriAllotments(provider, keys, left, (places) =>
+        set((s) => ({
+          satoriRewards: { ...s.satoriRewards, allotments: { mainAddress: address, places, readAt: Date.now() } },
+        })),
+      );
+    } catch {
+      // The wallet was locked or left while its keys were derived: the next open reads.
     }
   },
 

@@ -55,6 +55,7 @@ import {
 } from './keys';
 import { signMessageWithKey } from './message';
 import { StoreWriteFailedError, isStoreWriteFailed } from './storeWrite';
+import { evrmoreAddressesOfWords, type SatoriEvrKey } from './satoriEvrKeys';
 import { siblingName } from './siblings';
 import { verifyInputAmounts, parseTx } from './verifyUtxo';
 import { assetOnChain, planIssue, type AssetOnChain, type IssuePlan, type IssueRequest } from './assetIssuePlan';
@@ -1108,6 +1109,8 @@ export class LiveWalletService implements WalletEngine {
   readonly family = 'utxo' as const;
   /** ACTIVE seed-wallet: BIP39 seed in memory (null when locked or a pk-wallet). */
   private seed: Uint8Array | null = null;
+  /** What satoriEvrKeyAddresses has derived, all of it public, for as long as that seed is open. */
+  private readonly evrAsEvm = new WeakMap<Uint8Array, Map<string, import('./evm').EvrmoreAddressAsEvm[]>>();
   /** ACTIVE pk-wallet: raw private key in memory (null when locked or a seed-wallet). */
   private pk: Uint8Array | null = null;
   /**
@@ -4929,6 +4932,24 @@ export class LiveWalletService implements WalletEngine {
     } finally {
       key.privateKey.fill(0);
     }
+  }
+
+  /** The same for every Evrmore address of these words that a wallet here covers,
+   *  receive and change, that key always among them (satoriEvrKeys.ts). None for
+   *  an imported key. Throws when the wallet is locked or left meanwhile. */
+  async satoriEvrKeyAddresses(): Promise<SatoriEvrKey[]> {
+    if (this.activeFamily !== 'evm' || this.activeKind === 'pk') return [];
+    const evm = this.evmModules();
+    const seed = this.requireSeed();
+    const hdIndex = this.activeHdIndex;
+    const known = this.evrAsEvm.get(seed) ?? new Map();
+    this.evrAsEvm.set(seed, known);
+    const { wallets } = await this.loadStore();
+    return evrmoreAddressesOfWords(wallets, hdIndex, known, ({ account, change }, from, count) => {
+      // A lock wipes the seed in place: from then on it would give addresses of no one.
+      if (this.seed !== seed) throw new Error('Live wallet is locked');
+      return evm.evrmoreAddressesAsEvm(seed, account, change, from, count);
+    });
   }
 
   /** Sign with that Evrmore key instead of the account's own, for Satori claims

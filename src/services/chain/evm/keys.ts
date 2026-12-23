@@ -165,10 +165,55 @@ export function deriveEvrmoreKeyAsEvm(seed: Uint8Array, index: number): EvmDeriv
   if (!Number.isInteger(index) || index < 0 || index >= HARDENED_OFFSET) {
     throw new Error(`address index must be an integer in 0..${HARDENED_OFFSET - 1}, got ${index}`);
   }
-  const path = `m/44'/175'/0'/0/${index}`;
+  const path = evrmorePath(0, 0, index);
   const child = HDKey.fromMasterSeed(seed).derive(path);
   if (!child.privateKey) throw new Error(`derivation produced no key material at ${path}`);
   return buildEvmKey(child.privateKey, path, index);
+}
+
+const evrmorePath = (account: number, change: 0 | 1, index: number) => `m/44'/175'/${account}'/${change}/${index}`;
+
+/** An Evrmore address of a seed by what is public of its key. */
+export interface EvrmoreAddressAsEvm {
+  path: string;
+  /** The key's address on Base, EIP-55. */
+  address: string;
+  /** Hex of the hash the Evrmore address itself is made of. */
+  pubKeyHash: string;
+}
+
+/**
+ * `count` Evrmore addresses of one chain of an account, from `from` on, as
+ * deriveEvrmoreKeyAsEvm has the first receive chain's. They come from the chain's own
+ * node, not each from the seed: a sixth of the work. Every key on the way is
+ * wiped before this returns.
+ */
+export function evrmoreAddressesAsEvm(
+  seed: Uint8Array,
+  account: number,
+  change: 0 | 1,
+  from: number,
+  count: number,
+): EvrmoreAddressAsEvm[] {
+  const nodes = [HDKey.fromMasterSeed(seed)];
+  const child = (of: HDKey, index: number): HDKey => {
+    const node = of.deriveChild(index);
+    nodes.push(node);
+    return node;
+  };
+  try {
+    const chain = [HARDENED_OFFSET + 44, HARDENED_OFFSET + 175, HARDENED_OFFSET + account, change].reduce(child, nodes[0]);
+    return Array.from({ length: count }, (_, i) => {
+      const { publicKey, pubKeyHash } = child(chain, from + i);
+      return {
+        path: evrmorePath(account, change, from + i),
+        address: publicKeyToEvmAddress(publicKey!),
+        pubKeyHash: bytesToHex(pubKeyHash!),
+      };
+    });
+  } finally {
+    for (const node of nodes) node.wipePrivateData();
+  }
 }
 
 /**
