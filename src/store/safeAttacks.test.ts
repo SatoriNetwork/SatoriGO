@@ -965,3 +965,20 @@ describe('a number that was seen used, and then a node that answers with the old
     expect(safe().payments).toHaveLength(1);
   });
 });
+
+describe('when more signatures are needed than the page shows', () => {
+  it('does not count the sender as having signed, and shows on the page what refused it', async () => {
+    const quote = await quoted();
+    fake.threshold = 3;
+    expect(await safe().quoteSend(quote.hash)).toEqual({ ok: false, message: CHANGED.message });
+    expect(safe().safe!.threshold).toBe(3);
+  });
+
+  it('goes back to the payment when a signature it was priced with is gone at the tap', async () => {
+    const quote = await quoted();
+    fake.rows[0].confirmations = [];
+    await safe().refresh();
+    expect(await safe().send(quote)).toEqual(CHANGED);
+    expect(fake.broadcast).toEqual([]);
+  });
+});

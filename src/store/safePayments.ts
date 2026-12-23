@@ -592,11 +592,17 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
 
   /** The call that sends `tx`, or why there is none. prepareSafeExec reads the shared wallet itself, so what it says
    *  of the number is held to the floor too. */
-  async function prepare(evm: Evm, rpc: EvmRpcClient, ref: SafeRef, tx: SafeTx, candidates: string[], sender: string) {
+  async function prepare(evm: Evm, rpc: EvmRpcClient, ref: SafeRef, tx: SafeTx, candidates: string[], sender: string, mine: number) {
     const ready = await evm.prepareSafeExec(rpc, ref.address, tx, candidates, sender);
     const floor = floorOf(ref);
     if (tx.nonce < floor) return whyNotSent({ why: 'number-used' }, tx);
     if (!('why' in ready)) return ready;
+    // No sending is offered until enough have signed, so what it was offered from is older than the chain: one more is
+    // needed now, or an owner was removed.
+    if (ready.why === 'too-few') {
+      await fromChain(ref, mine);
+      return CHANGED;
+    }
     // An old number from the node: no payment is waiting to go before this one.
     return ready.why === 'earlier-first' && tx.nonce === floor ? UNREAD : whyNotSent(ready, tx);
   }
@@ -762,9 +768,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       if (!account) return { ok: false, message: NO_ACCOUNT };
       const taken = safeNumberTaken(get(), hash, payment.tx.nonce);
       if (taken) return { ok: false, message: taken };
+      const mine = turn;
       try {
         const { evm, rpc, provider } = await engine(ref);
-        const ready = await prepare(evm, rpc, ref, payment.tx, payment.candidates, account);
+        const ready = await prepare(evm, rpc, ref, payment.tx, payment.candidates, account, mine);
         if (typeof ready === 'string') return { ok: false, message: ready };
         const balance = BigInt(await rpc.call<string>('eth_getBalance', [account, 'latest']));
         const plan = await planEvmCall({
@@ -799,8 +806,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const drawn = await asDrawn(ref, quote, mine);
         if (!('safe' in drawn)) return drawn;
         const { evm, rpc, provider } = await engine(ref);
-        const ready = await prepare(evm, rpc, ref, quote.tx, payment.candidates, quote.account);
-        if (typeof ready === 'string') return { ok: false, message: ready };
+        const ready = await prepare(evm, rpc, ref, quote.tx, payment.candidates, quote.account, mine);
+        if (typeof ready === 'string') return { ok: false, message: ready, changed: ready === CHANGED || undefined };
         // The signatures that go may have changed (an owner signed meanwhile): the fee was quoted for these bytes.
         if (evm.toHexData(ready.data) !== evm.toHexData(quote.plan.data)) return { ok: false, message: CHANGED, changed: true };
         const refused = await evm.trySafeExec(rpc, quote.account, ready, quote.plan.unsigned.gasLimit);
@@ -874,14 +881,12 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
   };
 });
 
-function whyNotSent(problem: { why: string; have?: number; need?: number }, tx: SafeTx): string {
+function whyNotSent(problem: { why: string }, tx: SafeTx): string {
   switch (problem.why) {
     case 'number-used':
       return `Payment number ${tx.nonce} is already used, so this one can no longer happen.`;
     case 'earlier-first':
       return `The payment before number ${tx.nonce} has to be sent or rejected first.`;
-    case 'too-few':
-      return `${problem.have} of ${problem.need} owners have signed. More have to sign before it can be sent.`;
     case 'not-enough':
       return 'The shared wallet does not hold enough for this payment.';
     case 'not-signable':

@@ -1050,12 +1050,6 @@ describe('sending', () => {
     expect(signer.signedTx).toBe(0);
   });
 
-  it('says why when too few have signed', async () => {
-    as(STRANGER_KEY);
-    const hash = await ready();
-    expect(await state().quoteSend(hash)).toMatchObject({ ok: false, message: expect.stringMatching(/1 of 2/) });
-  });
-
   it('a rejection is a payment of the same number that does nothing', async () => {
     const tx = pay();
     fake.wait(tx, [K2]);
