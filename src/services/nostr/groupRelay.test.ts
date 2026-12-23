@@ -214,3 +214,11 @@ describe('10. what the relays do not do is told as they tell it', () => {
     await expect(read()).rejects.toMatchObject({ kind: 'unreachable' });
   });
 });
+
+describe('payments come in the order they were made', () => {
+  it('oldest first, in whatever order the relays give their notes', async () => {
+    const made = (inputs: number, minute: number): ProposalToPublish => ({ ...payment(inputs), createdAt: `2026-03-04T05:0${minute}:00.000Z` });
+    for (const proposal of [made(1, 3), made(2, 1), made(3, 2)]) await publishProposal(proposal, [ANN], []);
+    expect((await read()).map((p) => p.createdAt.slice(14, 16))).toEqual(['01', '02', '03']);
+  });
+});

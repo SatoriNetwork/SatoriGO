@@ -18,6 +18,7 @@ vi.mock('#platform-native', async (original) => ({
   nativeMagicRecords: { read: async () => ({ values: {}, unreadable: [] }) },
 }));
 vi.mock('../../../services/chain/liveWallet', async () => (await import('../../../test/fakeGroupPayments')).fakeLiveWallet(wallet));
+vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
 
 import { LiveGroupPayments } from './LiveGroupPayments';
 import { NavProvider } from '../LiveNav';
@@ -118,6 +119,12 @@ async function onRelay(signers: FakeKey[] = [B[0]], over: Partial<SpendRequest> 
   const p = await proposal(signers, over);
   relay.post(p.record);
   return p;
+}
+
+/** One that spends another shared wallet's coins, told as this one's: it cannot be read. */
+async function unreadable(over: Partial<SpendRequest> = {}) {
+  const p = await proposal([B[0]], over, second);
+  relay.post({ ...p.record, p2shAddress: group.address, participantPubkeys: group.pubkeys });
 }
 
 const NAV = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
@@ -341,7 +348,7 @@ describe('MONEY: what is shown is what is signed', () => {
         ]);
       },
     ],
-    ['one that cannot be read', [], async () => { relay.post({ ...(await proposal([B[0]])).record, id: 'f'.repeat(64) }); }],
+    ['one that cannot be read', [], () => unreadable()],
   ] as const)('3. %s has the buttons %j', async (_, offered, make) => {
     await make();
     await show();
@@ -571,11 +578,11 @@ describe('the press', () => {
   });
 
   it('9. one that cannot be read: the reason, no amount, no button', async () => {
-    relay.post({ ...(await proposal([B[0]], { description: 'Rent, 5 EVR' })).record, id: 'f'.repeat(64) });
+    await unreadable({ description: 'Rent, 5 EVR' });
     await show();
     openRow();
     expect(t('live-grouppay-one-stands').textContent).toBe('A payment that cannot be read');
-    expect(said()).toContain('What it pays was changed after it was made.');
+    expect(said()).toContain('It spends coins this shared wallet does not have.');
     expect(said()).not.toContain('EVR');
     expect(q('live-grouppay-one-rows')).toBeNull();
     expect(buttons()).toEqual([]);
@@ -655,7 +662,7 @@ describe('what came of it', () => {
     press('sign');
     await here('live-grouppay-signed');
     expect(t('live-grouppay-signed').querySelector('h3')!.textContent).toBe('Signed, waiting to reach the others');
-    expect(t('live-grouppay-signed-note').textContent).toContain('The relay could not be reached');
+    expect(t('live-grouppay-signed-note').textContent).toContain('The relays could not be reached');
   });
 
   it('11. the note that comes with a no is shown', async () => {
@@ -663,7 +670,7 @@ describe('what came of it', () => {
     relay.fault = 'down';
     sayNo();
     await here('live-grouppay-one-message');
-    expect(t('live-grouppay-one-message').textContent).toContain('The relay could not be reached');
+    expect(t('live-grouppay-one-message').textContent).toContain('The relays could not be reached');
   });
 
   it('a no refused is said where it was asked, to try again', async () => {

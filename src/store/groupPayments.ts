@@ -2,13 +2,14 @@
 // signature, a no, the sending, and what was sent. The list of shared wallets is store/groupList.ts.
 //
 // A payment is found in three places: what this phone keeps, what Magic kept (services/magicRecords.ts) and the
-// relay. Whatever names one, it is what the engine reads from its own bytes and from the transactions it spends,
+// relays (services/nostr/groupRelay.ts). Whatever names one, it is what the engine reads from its own bytes and from the transactions it spends,
 // read from the chain (chain/multisig.ts reviewProposal): amounts, fee and signatures are the engine's answer,
 // never the record's own words. One the engine refuses is listed with the reason and can be neither signed nor sent.
 //
-// The relay takes anything from anyone and anyone can delete what it holds. So a new payment and every signature
-// are on the phone before the relay is told, the relay's answer is searched for what was sent to it, and what it
-// does not show is given again at the next open. A payment is never deleted here.
+// Relays lose notes, are down, or never had one. So a new payment and every signature are on the phone before the
+// relays are told, and what of this wallet's own they do not show is told again at the next open. A note is its
+// writer's alone: this phone tells the payment and what its own keys say of it, and each other member theirs. A
+// payment is never deleted here.
 //
 // How a payment ended is the chain's to say: sent when a transaction of its own bytes spent its coins, whoever
 // signed that one; dead when another transaction did.
@@ -35,30 +36,23 @@ import {
 } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shOutputScript, readP2shCoins, readP2shUtxos, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
-import {
-  proposalsFor,
-  publishProposal,
-  rejectProposal,
-  removeProposal,
-  RelayError,
-  type RelayProposal,
-} from '../services/chain/satoriRelay';
+import type { RelayProposal } from '../services/chain/satoriRelay';
 import { serializeSignedTx } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTransaction, UnansweredCoinSendError } from '../services/chain/unansweredSend';
 import { readMagicRecords } from '../services/magicRecords';
+import { NostrError } from '../services/nostr/errors';
+import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
 import type { GroupAccess, GroupBalance } from './groupList';
 import { liveService } from './liveStore';
 
 /** Between two looks for a payment the network never answered, and how long after its sending they go on. */
 const FOLLOW_EVERY_MS = 3_000;
 const FOLLOW_FOR_MS = 5 * 60_000;
-/** The most payments only the relay names that are read at an open. */
+/** The most payments only the relays name that are read at an open. */
 export const RELAY_PAYMENTS_READ = 50;
 
-/** What the payments need of the open wallet: the list's, and the keys to sign with. */
-export interface GroupSigningAccess extends GroupAccess {
-  keys: readonly { publicKey: Uint8Array; privateKey: Uint8Array }[];
-}
+/** What the payments need of the open wallet: what the list does, whose keys sign. */
+export type GroupSigningAccess = GroupAccess;
 
 export interface GroupRef {
   /** The list's row.group. */
@@ -80,7 +74,8 @@ export interface GroupPayment {
   onPhone: boolean;
   onRelay: boolean;
   inMagic: boolean;
-  /** The relay showed all this phone holds of it. False while the relay could not be asked. */
+  /** The relays showed it, and each signature and no of this wallet's own keys that is held here. False while
+   *  they could not be asked. */
   shared: boolean;
   /** Unproved, anyone can write these: the member it names as proposer, its note, its date, the members who said no. */
   proposer: string | null;
@@ -132,10 +127,10 @@ interface GroupPaymentsView {
   /** What the shared wallet holds; null until read. */
   holds: GroupBalance | null;
   payments: GroupPayment[];
-  /** null until the relay was asked this time. Else `ok`, or why it gave nothing: the payments are then the
+  /** null until the relays were asked this time. Else `ok`, or why they gave nothing: the payments are then the
    *  phone's own, and are not all there may be. */
-  relay: null | 'ok' | RelayError['kind'];
-  /** Payments only the relay names, beyond the first RELAY_PAYMENTS_READ. */
+  relay: null | 'ok' | Exclude<NostrError['kind'], 'too-large'>;
+  /** Payments only the relays name, beyond the first RELAY_PAYMENTS_READ. */
   relayLeftOut: number;
   /** Magic's waiting payments on this chain that could not be read; they may be this shared wallet's. */
   magicUnread: number;
@@ -177,13 +172,11 @@ const CHANGED = 'Something changed since this was drawn. Check it again.';
 const NOT_ARMED = 'Confirm first.';
 const NOT_MEMBER = 'This wallet is not a member of this shared wallet.';
 const NEVER_PAY = 'This is a shared wallet of yours that can never pay out. Nothing sent to it could be spent again.';
-const NOT_LANDED = 'The relay did not keep your signature, so the others do not see it yet. It is safe on this phone and is given again when you open this.';
 const MAYBE_SENT = 'The network did not answer, so it is not known yet whether this was sent. It is looked for here, and it cannot be paid twice.';
-const NOT_SHARED: Record<RelayError['kind'] | 'other', string> = {
-  unreachable: 'The relay could not be reached, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
-  refused: 'The relay did not take it, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
-  answer: 'The relay did not answer as it should, so the others may not see it yet. It is safe on this phone and is given again when you open this.',
-  other: 'The relay cannot be given this one, so the others do not see it.',
+const NOT_SHARED: Record<'unreachable' | 'refused' | 'other', string> = {
+  unreachable: 'The relays could not be reached, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
+  refused: 'The relays did not take it, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
+  other: 'The relays cannot be given this one, so the others do not see it.',
 };
 
 const NOT_WAITING: Record<Exclude<GroupPaymentState, 'waiting'>, string> = {
@@ -209,8 +202,10 @@ const WHY_NOT_PROPOSED: Record<string, string> = {
   'amount-too-small': 'This amount is too small to send.',
   'insufficient-funds': 'The shared wallet does not hold enough for this payment and its network fee.',
   'insufficient-asset': 'The shared wallet does not hold that much.',
-  'insufficient-evr-for-fee': 'The shared wallet does not hold enough EVR for the network fee.',
+  'insufficient-evr-for-fee': 'The shared wallet does not hold enough EVR for the network fee. Send a little EVR to it first.',
 };
+
+const TOO_LARGE = 'This payment would gather too many small amounts to be told to the other members. Pay a smaller amount first.';
 
 // ---------------------------------------------------------------------------
 // What this phone keeps
@@ -335,7 +330,7 @@ let turn = 0;
 let asked: () => Promise<GroupSigningAccess> = () => liveService().channelAccess();
 /** The wallet and chain the rows on screen were drawn for. */
 let drawnFor: { wallet: string; chainId: ChainId } | null = null;
-/** The relay's list as last read. */
+/** What the relays hold, as last read or told. */
 let listed: RelayProposal[] = [];
 /** Magic's waiting payments of this shared wallet, as records. */
 let magicHeld: ProposalRecord[] = [];
@@ -361,7 +356,7 @@ const blank = (review: Review): Review => ({
   enough: false,
 });
 
-/** Whether `answer`, the relay's copy, is these bytes with a good signature of each of `signers`. */
+/** Whether `answer`, the relays' copy, is these bytes with a good signature of each of `signers`. */
 function shows(review: Review, answer: unknown, signers: readonly string[]): boolean {
   try {
     const theirs = joinSignatures(blank(review), answer).signers;
@@ -425,7 +420,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     return null;
   }
 
-  /** One payment from every copy of it: the phone's, Magic's, the relay's. */
+  /** One payment from every copy of it: the phone's, Magic's, the relays'. */
   async function rowOf(now: Now, group: Group, id: string, copy: { kept?: Kept; magic?: ProposalRecord; relay?: RelayProposal }): Promise<GroupPayment> {
     const copies: Partial<ProposalRecord>[] = [copy.kept?.record, copy.magic, copy.relay].filter((c) => !!c).map((c) => c!);
     let review: Review | null = null;
@@ -445,9 +440,11 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     const myNo = copy.kept?.no ?? [];
     const relayNo = texts(copy.relay?.rejectorPubkeys);
     const said = [...myNo, ...texts(copy.magic?.rejectorPubkeys), ...relayNo];
+    // Another member's signature that the relays do not show is not this phone's to give.
+    const mine = onPhone?.signers.filter((key) => now.myKeys.includes(key)) ?? [];
     const shared = !copy.relay
       ? false
-      : !copy.kept || (!!onPhone && shows(onPhone, copy.relay, onPhone.signers) && myNo.every((key) => relayNo.includes(key)));
+      : !copy.kept || (!!onPhone && shows(onPhone, copy.relay, mine) && myNo.every((key) => relayNo.includes(key)));
 
     const sent = copy.kept?.sent;
     let state: GroupPaymentState = sent ? (sent.unsure ? 'maybe-sent' : 'sent') : 'waiting';
@@ -494,7 +491,6 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       let leftOut = 0;
       let fromRelay = 0;
       for (const r of listed) {
-        if (r.p2shAddress !== group.address) continue;
         // What the phone holds is never among those left out.
         if (!copies.has(r.id) && ++fromRelay > RELAY_PAYMENTS_READ) leftOut++;
         else copies.set(r.id, { ...copies.get(r.id), relay: r });
@@ -553,41 +549,30 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     void look();
   }
 
-  /** Give the relay a payment with all this phone holds of it. Null when its answer shows it; else why not. */
-  async function post(mine: number, review: Review, no: readonly string[]): Promise<string | null> {
+  /** Tell the relays a payment with all this phone holds of it. Null when they took it; else why not. */
+  async function post(mine: number, now: Now, review: Review, no: readonly string[]): Promise<string | null> {
+    const { record } = review;
     try {
-      const { record } = review;
-      let answer = await publishProposal(record);
-      if (!shows(review, answer, review.signers)) {
-        // The relay keeps the first signature posted under a key, and the last body under an id: either holds
-        // ours out. Anyone can delete, so it is taken off and given whole, with only the signatures that verify.
-        let good = review;
-        try {
-          good = joinSignatures(review, answer);
-        } catch {
-          // Another body: nothing of it counts.
-        }
-        await removeProposal(record.id);
-        answer = await publishProposal(good.record);
-        if (!shows(review, answer, review.signers)) return NOT_LANDED;
-      }
-      for (const key of no) if (!answer.rejectorPubkeys.includes(key)) answer = await rejectProposal(record.id, key);
-      const merged = answer;
-      if (turn === mine) listed = [...listed.filter((r) => r.id !== merged.id), merged];
-      return null;
+      await publishProposal(record, now.access.keys, no);
     } catch (err) {
-      return NOT_SHARED[err instanceof RelayError ? err.kind : 'other'];
+      return NOT_SHARED[err instanceof NostrError && err.kind !== 'too-large' ? err.kind : 'other'];
     }
+    // They have it now: it is shown so without asking them again.
+    if (turn === mine) {
+      const said = listed.find((r) => r.id === record.id)?.rejectorPubkeys ?? [];
+      listed = [...listed.filter((r) => r.id !== record.id), { ...record, rejectorPubkeys: [...new Set([...said, ...no])] }];
+    }
+    return null;
   }
 
-  /** What the phone holds and the relay did not show, given again. */
+  /** What the phone holds and the relays did not show, told again. */
   async function shareAgain(mine: number, now: Now, ref: GroupRef) {
     const kept = await readKept(now.key);
     let posted = false;
     for (const p of get().payments) {
       if (turn !== mine) return;
       if (!p.onPhone || p.shared || !p.review || p.state !== 'waiting') continue;
-      await post(mine, p.review, kept.find((k) => k.record.id === p.id)?.no ?? []);
+      await post(mine, now, p.review, kept.find((k) => k.record.id === p.id)?.no ?? []);
       posted = true;
     }
     if (posted && turn === mine) await gather(mine, now, ref);
@@ -631,10 +616,10 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       return;
     }
     if (turn !== mine) return;
-    // Asked at once, and not waited for: what the phone holds is drawn whatever the relay does.
-    const asking = proposalsFor(now.myKeys).then(
+    // Asked at once, and not waited for: what the phone holds is drawn whatever the relays do.
+    const asking = proposalsFor({ p2shAddress: ref.group.address, participantPubkeys: ref.group.pubkeys }, now.access.keys).then(
       (records) => ({ ok: true as const, records }),
-      (err: unknown) => ({ ok: false as const, why: err instanceof RelayError ? err.kind : ('answer' as const) }),
+      (err: unknown) => ({ ok: false as const, why: err instanceof NostrError && err.kind === 'refused' ? err.kind : ('unreachable' as const) }),
     );
     await fromMagic(mine, now, ref);
     if (turn !== mine) return;
@@ -710,6 +695,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
           createdAt: new Date(),
           net,
         });
+        if (!fits(record)) return { ok: false, message: TOO_LARGE };
         // Its own maker's too: what the confirm step shows is what the engine reads back.
         return { ok: true, draft: { review: await read(now, group, record), member, wallet: now.wallet, chainId: now.chainId } };
       } catch (err) {
@@ -742,9 +728,9 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         // The record as it stands now: one that is no longer the reviewed bytes signs nothing. A new one is its own.
         const fresh = row ? (row.review?.record ?? null) : record;
         const signed = signProposal(draft.review, fresh, key.privateKey);
-        // On the phone first: whatever the relay does, this payment and this signature are not lost.
+        // On the phone first: whatever the relays do, this payment and this signature are not lost.
         await changeKept(now.key, (rows) => keep(rows, signed.record));
-        const note = await post(mine, signed, []);
+        const note = await post(mine, now, signed, []);
         if (turn === mine) await gather(mine, now, ref);
         return { ok: true, id: record.id, note };
       } catch (err) {
@@ -767,7 +753,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         if (!member) return refused(NOT_MEMBER);
         const { review } = row;
         await changeKept(now.key, (rows) => keep(rows, review.record, { no: member }));
-        const note = await post(mine, review, [member]);
+        const note = await post(mine, now, review, [member]);
         if (turn === mine) await gather(mine, now, ref);
         return { ok: true, id, note };
       } catch (err) {

@@ -80,7 +80,10 @@ export async function proposalsFor(
     to: members.map(written),
     from: group.participantPubkeys,
   });
-  return paymentsFrom(opened(notes, members)).filter((payment) => payment.p2shAddress === group.p2shAddress);
+  // Notes come in no order: a payment is listed as it was made, the oldest first.
+  return paymentsFrom(opened(notes, members))
+    .filter((payment) => payment.p2shAddress === group.p2shAddress)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
 /** Whether a payment and a member's signatures on it can both be told: the layer makes each note or says it is too

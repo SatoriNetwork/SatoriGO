@@ -14,6 +14,7 @@ const wallet = vi.hoisted(() => ({
   held: null as string | null,
 }));
 
+vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   nativeMagicRecords: { read: async () => ({ values: {}, unreadable: [] }) },
@@ -236,11 +237,12 @@ describe('the payments', () => {
   });
 
   it("one that cannot be read shows the store's words for it and no amount", async () => {
-    const p = await proposal([B[0]]);
-    relay.post({ ...p.record, id: 'f'.repeat(64) });
+    // One that spends another shared wallet's coins.
+    const p = await proposal([B[0]], {}, second);
+    relay.post({ ...p.record, p2shAddress: group.address, participantPubkeys: group.pubkeys });
     await show();
     expect(rows()).toHaveLength(1);
-    expect(rows()[0].textContent).toBe('A payment that cannot be readWhat it pays was changed after it was made.');
+    expect(rows()[0].textContent).toBe('A payment that cannot be readIt spends coins this shared wallet does not have.');
     expect(said()).not.toContain('EVR');
   });
 
@@ -278,8 +280,7 @@ describe('what cannot be shown whole is said', () => {
   it.each([
     ['unreachable', 'could not be reached'],
     ['refused', 'refused to answer'],
-    ['answer', 'did not answer as it should'],
-    [null, 'has not been asked'],
+    [null, 'have not been asked'],
   ] as const)('the relay: %s', async (relayed, words) => {
     await show();
     reports({ relay: relayed });
@@ -291,18 +292,27 @@ describe('what cannot be shown whole is said', () => {
   it('only the first 50 read from the relay', async () => {
     await show();
     reports({ relayLeftOut: 3 });
-    expect(t('live-grouppay-more').textContent).toContain('Only the first 50 payments on the Satori server are read. 3 more are not shown.');
+    expect(t('live-grouppay-more').textContent).toContain('Only the first 50 payments on the relays are read. 3 more are not shown.');
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
   });
 
   it('what Magic kept and could not be read', async () => {
     await show();
     reports({ magicUnread: 2 });
-    expect(t('live-grouppay-magic-unread').textContent).toContain('2 payments the Magic app kept on this phone could not be read');
+    expect(t('live-grouppay-magic-unread').textContent).toContain('2 payments the old version kept on this phone could not be read');
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
     reports({ magicUnread: 0, magicFailed: true });
     expect(t('live-grouppay-magic-failed').textContent).toContain('could not be asked for');
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
+  });
+
+  it('no words of it name the version before by a name nobody saw', async () => {
+    await show();
+    for (const state of [{ magicUnread: 1 }, { magicUnread: 2 }, { magicUnread: 0, magicFailed: true }]) {
+      reports(state);
+      expect(said()).toContain('old version kept on this phone');
+      expect(said()).not.toMatch(/magic/i);
+    }
   });
 
   it('the chain not read: the rows stay as they last were', async () => {

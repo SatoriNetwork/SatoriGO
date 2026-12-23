@@ -1,5 +1,6 @@
-// For one shared wallet's payments on Evrmore (store/groupPayments.ts): a relay that keeps proposals as the Satori
-// app's own server does, behind fetch, and an Electrum server whose coins can be spent. The keys are fakeGroups.ts's.
+// For one shared wallet's payments on Evrmore (store/groupPayments.ts): what other members' phones leave on the
+// relays (fakeRelays.ts, for the test's vi.mock of services/nostr/relays), and an Electrum server whose coins can be
+// spent. The keys are fakeGroups.ts's.
 
 import { EVRMORE_MAINNET, type ChainNetwork } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
@@ -7,82 +8,42 @@ import { scriptToElectrumScripthash } from '../services/chain/keys';
 import type { ProposalRecord } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shAssetScript, p2shOutputScript, txFromHex } from '../services/chain/p2sh';
-import { SATORI_RELAY_URL } from '../services/chain/satoriRelay';
+import type { RelayProposal } from '../services/chain/satoriRelay';
+import { noLetters, paymentLetters, paymentsFrom, signatureLetters } from '../services/nostr/groupNotes';
+import { KIND, type Kind } from '../services/nostr/kinds';
+import { nameOnRelays } from '../services/nostr/note';
 import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, saysAlreadyOut, UnansweredCoinSendError } from '../services/chain/unansweredSend';
+import { openedNote, RelaySettings, writtenBy } from './fakeGroups';
+import { fakeRelays, type RelayCall } from './fakeRelays';
 
-interface RelayCall {
-  method: string;
-  path: string;
-  body?: unknown;
-}
-
-type Held = Omit<ProposalRecord, 'participantPubkeys'> & { participantPubkeys?: string[] };
-
-/** The relay's proposals. As the server: a second post under an id replaces the body and adds signatures, the
- *  first one posted under a key staying; a no stays; anyone can delete. */
+/** The relays as the payments see them: made anew, holding nothing. */
 export function fakeProposalRelay() {
-  const held = new Map<string, Held>();
-  const answer = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
-  const relay = {
-    calls: [] as RelayCall[],
-    /** `down`: no answer. A number: that HTTP status. */
-    fault: null as null | 'down' | number,
-    /** Each answer waits for this. */
-    hold: Promise.resolve() as Promise<unknown>,
-    /** Called as a request arrives, before it is answered. */
-    onCall: (() => undefined) as (call: RelayCall) => unknown,
-    held,
-    /** What anyone can do: post a record. */
-    post(record: Held): Held {
-      const was = held.get(record.id);
-      const merged: Held = was
-        ? {
-            ...was,
-            partialTxHex: record.partialTxHex || was.partialTxHex,
-            description: record.description ?? was.description,
-            signatures: Array.from({ length: Math.max(was.signatures.length, record.signatures.length) }, (_, i) => ({
-              ...(record.signatures[i] ?? {}),
-              ...(was.signatures[i] ?? {}),
-            })),
-            participantPubkeys: record.participantPubkeys?.length ? record.participantPubkeys : was.participantPubkeys,
-            rejectorPubkeys: [...new Set([...(was.rejectorPubkeys ?? []), ...(record.rejectorPubkeys ?? [])])],
-          }
-        : { ...record, rejectorPubkeys: record.rejectorPubkeys ?? [] };
-      held.set(merged.id, merged);
-      return merged;
+  fakeRelays.reset();
+  return Object.assign(new RelaySettings(), {
+    /** What other members' phones write of a payment: the payment by the member it names as proposer, else by its
+     *  first member, and each signature and no by the phone of the member it is of. */
+    post(record: ProposalRecord) {
+      const members = record.participantPubkeys;
+      fakeRelays.given([
+        ...writtenBy(members.includes(record.proposerPubkey) ? record.proposerPubkey : members[0], paymentLetters(record)),
+        ...Object.keys(record.signatures[0] ?? {}).flatMap((signer) => writtenBy(signer, signatureLetters(record, signer))),
+        ...(record.rejectorPubkeys ?? []).flatMap((rejector) => writtenBy(rejector, noLetters(record.id, members, rejector))),
+      ]);
     },
-    posts: () => relay.calls.filter((c) => c.method === 'POST' && c.path === '/multisig/transaction'),
-    fetch: async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const url = String(input);
-      if (!url.startsWith(SATORI_RELAY_URL)) throw new Error(`not the relay: ${url}`);
-      const call = { method: init?.method ?? 'GET', path: url.slice(SATORI_RELAY_URL.length), body: init?.body ? JSON.parse(String(init.body)) : undefined };
-      relay.calls.push(call);
-      const { fault } = relay;
-      await relay.onCall(call);
-      await relay.hold;
-      if (fault === 'down') throw new TypeError('fetch failed');
-      if (typeof fault === 'number') return answer({ error: 'no' }, fault);
-      const one = call.path.match(/^\/multisig\/transaction\/([^/]+)(\/reject)?$/);
-      if (call.method === 'POST' && call.path === '/multisig/transaction') return answer(relay.post(call.body as Held));
-      if (call.method === 'POST' && call.path === '/multisig/transactions/batch') {
-        const asked = new Set((call.body as { pubkeys?: string[] }).pubkeys ?? []);
-        return answer([...held.values()].filter((r) => r.participantPubkeys?.some((key) => asked.has(key))));
-      }
-      if (call.method === 'POST' && one?.[2]) {
-        const record = held.get(one[1]);
-        if (!record) return answer({ error: 'Not found' }, 404);
-        record.rejectorPubkeys = [...new Set([...record.rejectorPubkeys, (call.body as { rejectorPubkey: string }).rejectorPubkey])];
-        return answer(record);
-      }
-      if (call.method === 'DELETE' && one && !one[2]) {
-        held.delete(one[1]);
-        return answer({ ok: true });
-      }
-      return answer({ error: 'Not found' }, 404);
+    /** The payments the relays hold, by id, as a member reads them. */
+    held: (): Map<string, RelayProposal> => new Map(paymentsFrom(fakeRelays.notes().flatMap(openedNote)).map((p) => [p.id, p])),
+    /** Each time this phone told a payment. */
+    posts: (): RelayCall[] => fakeRelays.calls.filter((call) => 'publish' in call && call.publish.some((n) => n.kind === KIND.SHARED_PAYMENT)),
+    /** Every relay loses what `writer` wrote of this kind. */
+    lose(kind: Kind, writer: string) {
+      fakeRelays.notes().filter((n) => n.kind === kind && n.pubkey === nameOnRelays(writer)).forEach(fakeRelays.lose);
     },
-  };
-  return relay;
+    /** Every relay loses all it had. */
+    clear() {
+      fakeRelays.notes().forEach(fakeRelays.lose);
+    },
+  });
 }
 
 export type FakeProposalRelay = ReturnType<typeof fakeProposalRelay>;

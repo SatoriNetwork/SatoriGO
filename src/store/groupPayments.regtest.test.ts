@@ -1,17 +1,11 @@
 // Two members of one shared wallet, each a phone of its own (its own store, its own storage), on a real Evrmore
-// node and the Satori app's own relay server: propose, the other signs, send, with the coin and with an asset;
-// the relay dead when a signature is made and the app restarted before it is back; a junk signature posted first
-// under a member's key.
+// node, the relays in memory (test/fakeRelays.ts): propose, the other signs, send, with the coin and with an
+// asset; no relay answering when a signature is made and the app restarted before one does; junk signed by the
+// third member.
 //
-// Skipped unless both are given. The node as chain/channel.regtest.test.ts asks (test/regtestNode.ts); the relay
-// as the command that starts its server, which is given PORT and STATE_FILE here:
-//   EVR_CLI="/path/to/evrmore-cli -regtest -datadir=... -rpcport=..." RELAY_SERVER="node /path/to/slim-server.ts" \
-//     npx vitest run groupPayments.regtest
-import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+// Skipped unless a node is given, as chain/channel.regtest.test.ts asks (test/regtestNode.ts):
+//   EVR_CLI="/path/to/evrmore-cli -regtest -datadir=... -rpcport=..." npx vitest run groupPayments.regtest
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const wallet = vi.hoisted(() => ({
   access: null as null | (() => Promise<unknown>),
@@ -19,22 +13,25 @@ const wallet = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/chain/liveWallet', async () => (await import('../test/fakeGroupPayments')).fakeLiveWallet(wallet));
+// A mocked module is made once and outlives a phone's restart: so do the notes, and the one class of the errors.
+vi.mock('../services/nostr/relays', async () => await import('../test/fakeRelays'));
+vi.mock('../services/nostr/errors', async () => await vi.importActual('../services/nostr/errors'));
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
 import { EVRMORE_TESTNET as NET } from '../services/chain/chainParams';
 import { makeGroup, type ProposalRecord } from '../services/chain/multisig';
 import { p2shOutputScript, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
-import { SATORI_RELAY_URL } from '../services/chain/satoriRelay';
+import { signatureLetters } from '../services/nostr/groupNotes';
+import { proposalsFor } from '../services/nostr/groupRelay';
+import { sealNote } from '../services/nostr/note';
 import { MemoryStorageAdapter } from '../services/storage';
+import type { fakeRelays } from '../test/fakeRelays';
 import { nodeElectrum } from '../test/nodeElectrum';
 import { CLI, mine, node } from '../test/regtestNode';
 import type { GroupDraft, GroupPayment, GroupRef } from './groupPayments';
 
-const RELAY = (process.env.RELAY_SERVER ?? '').split(' ').filter(Boolean);
-const PORT = Number(process.env.RELAY_PORT ?? 18861);
 const EVR = 100_000_000n;
-const HERE = `http://127.0.0.1:${PORT}/v1`;
 
 const server = nodeElectrum();
 
@@ -78,30 +75,11 @@ async function start(who: Person) {
   };
 }
 
-let relay: ChildProcess | null = null;
-let stateFile = '';
+let relays: typeof fakeRelays;
 
-async function relayUp() {
-  stateFile ||= join(mkdtempSync(join(tmpdir(), 'group-payments-relay-')), 'state.json');
-  relay = spawn(RELAY[0], RELAY.slice(1), { env: { ...process.env, PORT: String(PORT), STATE_FILE: stateFile }, stdio: 'ignore' });
-  for (let i = 0; i < 100; i++) {
-    if (await fetch(`http://127.0.0.1:${PORT}/health`).then((r) => r.ok, () => false)) return;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error('the relay did not start');
-}
-
-async function relayDown() {
-  const gone = new Promise((resolve) => relay!.once('exit', resolve));
-  relay!.kill('SIGKILL');
-  await gone;
-  relay = null;
-}
-
-/** What the relay holds for this shared wallet, asked as any member would. */
+/** What the relays hold for this shared wallet, asked as any member would. */
 async function onRelay(id: string): Promise<ProposalRecord> {
-  const res = await fetch(`${HERE}/multisig/transactions/batch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pubkeys: [c.hex] }) });
-  return ((await res.json()) as ProposalRecord[]).find((r) => r.id === id)!;
+  return (await proposalsFor({ p2shAddress: group.address, participantPubkeys: group.pubkeys }, c.keys)).find((r) => r.id === id)!;
 }
 const signedBy = (record: ProposalRecord, who: Person) =>
   record.signatures.every((of, i) => verifyP2shSignature(txFromHex(record.partialTxHex), i, group.script, hexToBytes(of[who.hex] ?? ''), who.keys[0].publicKey));
@@ -112,18 +90,11 @@ function fund(coins: number) {
 }
 const received = (address: string) => node<number>('getreceivedbyaddress', address, 0);
 
-describe.skipIf(CLI.length === 0 || RELAY.length === 0)('a shared wallet of two phones, a real node and the relay server', { timeout: 300_000 }, () => {
+describe.skipIf(CLI.length === 0)('a shared wallet of two phones and a real node', { timeout: 300_000 }, () => {
   beforeAll(async () => {
     server.watch(p2shOutputScript(group.script));
     wallet.client = server.client;
-    const real = fetch;
-    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => real(String(input).replace(SATORI_RELAY_URL, HERE), init));
-    await relayUp();
-  });
-
-  afterAll(async () => {
-    if (relay) await relayDown();
-    vi.unstubAllGlobals();
+    relays = ((await import('../services/nostr/relays')) as unknown as { fakeRelays: typeof fakeRelays }).fakeRelays;
   });
 
   it('pays coin, 2 of 3: one proposes, the other signs, the first sends; a second payment over the same coin is dead', async () => {
@@ -188,7 +159,7 @@ describe.skipIf(CLI.length === 0 || RELAY.length === 0)('a shared wallet of two 
     expect(A.state().holds!.assets).toEqual({ [asset]: 3n * EVR });
   });
 
-  it('keeps a signature made while the relay was dead, across a restart of the app, gives it once the relay is back, and the payment is sent', async () => {
+  it('keeps a signature made while no relay answered, across a restart of the app, gives it once one does, and the payment is sent', async () => {
     fund(1);
     const payee = node('getnewaddress');
     const A = await start(a);
@@ -196,7 +167,7 @@ describe.skipIf(CLI.length === 0 || RELAY.length === 0)('a shared wallet of two 
     let B = await start(b);
     const draft = B.state().draft(id)!;
 
-    await relayDown();
+    relays.down = true;
     expect(await B.sign(draft)).toMatchObject({ ok: true, id, note: expect.stringMatching(/could not be reached/) });
     expect(B.row(id)).toMatchObject({ shared: false, onPhone: true });
 
@@ -208,7 +179,7 @@ describe.skipIf(CLI.length === 0 || RELAY.length === 0)('a shared wallet of two 
     expect(A.state().relay).toBe('unreachable');
     expect(A.row(id).review).toMatchObject({ signers: [a.hex], enough: false });
 
-    await relayUp();
+    relays.down = false;
     B = await start(b);
     expect(B.state().relay).toBe('ok');
     expect(B.row(id)).toMatchObject({ shared: true });
@@ -220,17 +191,17 @@ describe.skipIf(CLI.length === 0 || RELAY.length === 0)('a shared wallet of two 
     expect(received(payee)).toBe(0.5);
   });
 
-  it('gets its signature onto the relay though a junk one was posted first under its key, and the payment is sent', async () => {
+  it('counts nothing of junk the third member signed, and the payment is sent', async () => {
     fund(1);
     const payee = node('getnewaddress');
     const A = await start(a);
     const id = await A.pay({ to: payee, amount: EVR / 4n });
     const held = await onRelay(id);
     const junk = '3006020101020101' + '01';
-    const spoiled = { ...held, signatures: held.signatures.map(() => ({ [b.hex]: junk })) };
-    await fetch(`${HERE}/multisig/transaction`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(spoiled) });
-    // The relay took it: it holds the junk under the member's key.
-    expect((await onRelay(id)).signatures.map((of) => of[b.hex])).toEqual(held.signatures.map(() => junk));
+    const spoiled = { ...held, signatures: held.signatures.map(() => ({ [c.hex]: junk })) };
+    relays.given(signatureLetters(spoiled, c.hex).map((letter) => sealNote(letter, c.keys[0].privateKey)));
+    // The relays took it: they hold the junk as the third member's.
+    expect((await onRelay(id)).signatures.map((of) => of[c.hex])).toEqual(held.signatures.map(() => junk));
 
     const B = await start(b);
     expect(B.row(id).review!.signers).toEqual([a.hex]);

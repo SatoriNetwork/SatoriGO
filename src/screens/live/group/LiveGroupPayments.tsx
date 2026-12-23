@@ -18,11 +18,10 @@ import { LiveGroupPayment } from './LiveGroupPayment';
 import { amountWords, standsWords } from './paymentWords';
 
 const RELAY_FAILED = {
-  unreachable: 'The Satori server could not be reached',
-  refused: 'The Satori server refused to answer',
-  answer: 'The Satori server did not answer as it should',
+  unreachable: 'The relays could not be reached',
+  refused: 'The relays refused to answer',
   /** Never asked: the wallet could not be read first. */
-  unasked: 'The Satori server has not been asked',
+  unasked: 'The relays have not been asked',
 } as const;
 
 /** The seam's node (LiveGroups.tsx `payments`). Another wallet, network or shared wallet starts it over, so that
@@ -85,19 +84,19 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
       )}
       {relayLeftOut > 0 && (
         <Banner tone="warning" testId="live-grouppay-more">
-          Only the first {RELAY_PAYMENTS_READ} payments on the Satori server are read. {relayLeftOut} more {relayLeftOut === 1 ? 'is' : 'are'} not shown.
+          Only the first {RELAY_PAYMENTS_READ} payments on the relays are read. {relayLeftOut} more {relayLeftOut === 1 ? 'is' : 'are'} not shown.
         </Banner>
       )}
       {magicUnread > 0 && (
         <Banner tone="warning" testId="live-grouppay-magic-unread">
           {magicUnread === 1
-            ? 'One payment the Magic app kept on this phone could not be read, and is not shown. It may be of this shared wallet.'
-            : `${magicUnread} payments the Magic app kept on this phone could not be read, and are not shown. They may be of this shared wallet.`}
+            ? 'One payment the old version kept on this phone could not be read, and is not shown. It may be of this shared wallet.'
+            : `${magicUnread} payments the old version kept on this phone could not be read, and are not shown. They may be of this shared wallet.`}
         </Banner>
       )}
       {magicFailed && (
         <Banner tone="warning" testId="live-grouppay-magic-failed">
-          The payments the Magic app kept on this phone could not be asked for. One of them may be missing.
+          The payments the old version kept on this phone could not be asked for. One of them may be missing.
         </Banner>
       )}
 

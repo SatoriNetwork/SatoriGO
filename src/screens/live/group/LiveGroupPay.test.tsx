@@ -19,6 +19,7 @@ vi.mock('#platform-native', async (original) => ({
   nativeMagicRecords: { read: async () => ({ values: {}, unreadable: [] }) },
 }));
 vi.mock('../../../services/chain/liveWallet', async () => (await import('../../../test/fakeGroupPayments')).fakeLiveWallet(wallet));
+vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
 
 import { LiveGroupPayments } from './LiveGroupPayments';
 import { NavProvider } from '../LiveNav';
@@ -576,7 +577,7 @@ describe('after it is signed', () => {
     // The waiting icon, not the tick.
     expect(icon()).not.toContain('success');
     expect(t('live-grouppay-signed-note').textContent).toBe(
-      'The relay could not be reached, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
+      'The relays could not be reached, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
     );
     expect(t('live-grouppay-signed-next').textContent).toBe('1 more member must sign before it can be sent.');
   });

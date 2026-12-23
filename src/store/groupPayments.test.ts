@@ -1,5 +1,5 @@
 // One shared wallet's payments on Evrmore (store/groupPayments.ts) over the real engine, with stand-ins for the
-// Electrum server, the relay behind fetch, Magic's records and the wallet's own broadcast. The keys are made here.
+// Electrum server, the relays in memory, Magic's records and the wallet's own broadcast. The keys are made here.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +10,7 @@ const wallet = vi.hoisted(() => ({
 }));
 const magic = vi.hoisted(() => ({ values: {} as Record<string, string>, unreadable: [] as string[], fail: false }));
 
+vi.mock('../services/nostr/relays', async () => await import('../test/fakeRelays'));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<typeof import('#platform-native')>()),
   nativeMagicRecords: {
@@ -39,9 +40,13 @@ import {
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shOutputScript, readP2shUtxos, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../services/storage';
-import { fakeKeys, recordOfSixteen, type FakeKey } from '../test/fakeGroups';
+import { fakeKeys, recordOfSixteen, writtenBy, type FakeKey } from '../test/fakeGroups';
 import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../test/fakeGroupPayments';
 import { RELAY_PAYMENTS_READ, useGroupPayments, type GroupRef } from './groupPayments';
+import { publishProposal } from '../services/nostr/groupRelay';
+import { noLetters, paymentLetters, signatureLetters } from '../services/nostr/groupNotes';
+import { KIND } from '../services/nostr/kinds';
+import { fakeRelays } from '../test/fakeRelays';
 import { liveService } from './liveStore';
 
 const NET = EVRMORE_MAINNET;
@@ -105,7 +110,6 @@ function sentBy(p: Review, signers: FakeKey[]) {
   return finalTransaction(review);
 }
 const broadcasts = () => chain.calls.filter((c) => c.method === ELECTRUM_METHODS.txBroadcast);
-const deletes = () => relay.calls.filter((c) => c.method === 'DELETE');
 /** Close the app and open it again: what the phone kept is all that is left. */
 async function restart(keys: FakeKey[] = A, to: GroupRef = ref) {
   state().close();
@@ -136,7 +140,7 @@ afterEach(() => {
 describe('what is shown is what the engine read (rule 1)', () => {
   it('reads amounts and fee from the payment itself and the coins it spends, read from the chain', async () => {
     const p = await proposal([B[0]]);
-    relay.post({ ...p.record, threshold: 1, amount: '999', fee: 0, to: 'someone else' } as ProposalRecord);
+    relay.post({ ...p.record, amount: '999', fee: 0, to: 'someone else' } as ProposalRecord);
     await state().open(ref);
     const shown = only();
     expect(shown.review!.outputs[0]).toEqual({ address: payee, valueSats: EVR, change: false });
@@ -151,19 +155,16 @@ describe('what is shown is what the engine read (rule 1)', () => {
   it('lists one the engine refuses with the reason, with no amount, never to be signed or sent', async () => {
     const p = await proposal([B[0], C[0]]);
     const elsewhere = await proposal([], { amount: 2n * EVR });
-    // Another body under the id; coins that are not this shared wallet's; a record that is nothing.
+    // Another body under the id, which is no payment at all; coins that are not this shared wallet's.
     relay.post({ ...p.record, partialTxHex: elsewhere.record.partialTxHex });
     chain.pay(other.script, 3n * EVR);
     const foreign = await proposal([], {}, other);
     relay.post({ ...foreign.record, p2shAddress: group.address, participantPubkeys: group.pubkeys });
     await state().open(ref);
-    expect(state().payments.map((x) => [x.review, x.unreadable])).toEqual([
-      [null, 'id-mismatch'],
-      [null, 'input-verify-failed'],
-    ]);
-    expect(state().draft(p.record.id)).toBeNull();
+    expect(state().payments.map((x) => [x.id, x.review, x.unreadable])).toEqual([[foreign.record.id, null, 'input-verify-failed']]);
+    expect(state().draft(foreign.record.id)).toBeNull();
     arm();
-    expect(await state().send(p.record.id)).toMatchObject({ ok: false });
+    expect(await state().send(foreign.record.id)).toMatchObject({ ok: false });
     expect(broadcasts()).toEqual([]);
     expect(await kept()).toEqual([]);
   });
@@ -275,7 +276,7 @@ describe('what is signed is what was shown (rule 2)', () => {
     const [mine] = await kept();
     expect(mine.record.partialTxHex).toBe(p.record.partialTxHex);
     expect(good(mine.record, A[0])).toBe(true);
-    expect(good(relay.held.get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
+    expect(good(relay.held().get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
     expect(only()).toMatchObject({ signer: null, shared: true, onPhone: true });
     expect(only().review).toMatchObject({ signers: [A[0].hex, B[0].hex].sort((a, b) => group.pubkeys.indexOf(a) - group.pubkeys.indexOf(b)), enough: true });
   });
@@ -294,16 +295,15 @@ describe('what is signed is what was shown (rule 2)', () => {
     expect(await state().sign(draft)).toMatchObject({ ok: false });
   });
 
-  it('a record that changed since says so and signs nothing', async () => {
+  it('signs nothing when what was reviewed is not the bytes listed under its id', async () => {
     const p = await proposal([B[0]]);
     const elsewhere = await proposal([], { amount: 4n * EVR });
     relay.post(p.record);
     await state().open(ref);
     const draft = state().draft(p.record.id)!;
-    relay.held.get(p.record.id)!.partialTxHex = elsewhere.record.partialTxHex;
-    await state().refresh();
+    const other = { ...draft, review: { ...draft.review, record: { ...draft.review.record, partialTxHex: elsewhere.record.partialTxHex } } };
     arm();
-    expect(await state().sign(draft)).toMatchObject({ ok: false, changed: true });
+    expect(await state().sign(other)).toMatchObject({ ok: false, changed: true });
     expect(await kept()).toEqual([]);
     expect(relay.posts()).toEqual([]);
     expect(liveService().allowBroadcast).toBe(false);
@@ -350,18 +350,19 @@ describe('what is signed is what was shown (rule 2)', () => {
 
   it('gives a wallet that is no member nothing to sign', async () => {
     const p = await proposal([B[0]]);
-    relay.post({ ...p.record, participantPubkeys: [...group.pubkeys, X[0].hex] });
-    as([X[0]]);
+    relay.post(p.record);
     await state().open(ref);
-    expect(only()).toMatchObject({ signer: null });
+    const { review } = only();
+    await restart([X[0]]);
+    expect(state().payments).toEqual([]);
     expect(state().draft(p.record.id)).toBeNull();
     arm();
-    expect(await state().sign({ review: only().review!, member: X[0].hex, wallet: X[0].hex, chainId: 'evrmore-mainnet' })).toMatchObject({ ok: false });
+    expect(await state().sign({ review: review!, member: X[0].hex, wallet: X[0].hex, chainId: 'evrmore-mainnet' })).toMatchObject({ ok: false });
     expect(await kept([X[0]])).toEqual([]);
   });
 });
 
-describe('a signature and the relay (rule 3)', () => {
+describe('a signature and the relays (rule 3)', () => {
   it('has the signature on the phone before the relay is told', async () => {
     const p = await proposal([B[0]]);
     relay.post(p.record);
@@ -369,47 +370,53 @@ describe('a signature and the relay (rule 3)', () => {
     const draft = state().draft(p.record.id)!;
     const onPhoneThen: boolean[] = [];
     relay.onCall = async (call) => {
-      if (call.method === 'POST' && call.path === '/multisig/transaction') onPhoneThen.push((await kept()).some((k) => good(k.record, A[0])));
+      if ('publish' in call) onPhoneThen.push((await kept()).some((k) => good(k.record, A[0])));
     };
     arm();
     await state().sign(draft);
     expect(onPhoneThen).toEqual([true]);
   });
 
-  it('takes the proposal off and gives it whole when a junk signature was posted first under our key', async () => {
+  it("gives mine to the others, and another member's that the relays lost is not mine to give", async () => {
     const p = await proposal([B[0]]);
-    relay.post({ ...p.record, signatures: [{ ...p.record.signatures[0], [A[0].hex]: '3006020101020101' + '01' }] });
+    relay.post(p.record);
     await state().open(ref);
-    expect(only().review!.signers).toEqual([B[0].hex]);
     arm();
     expect(await state().sign(state().draft(p.record.id)!)).toEqual({ ok: true, id: p.record.id, note: null });
-    const there = relay.held.get(p.record.id)! as ProposalRecord;
-    expect(good(there, A[0])).toBe(true);
-    expect(good(there, B[0])).toBe(true);
-    expect(deletes()).toHaveLength(1);
+    expect(good(relay.held().get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
     expect(only()).toMatchObject({ shared: true });
+
+    relay.lose(KIND.SHARED_SIGNATURE, B[0].hex);
+    await restart();
+    expect(only()).toMatchObject({ shared: true });
+    expect(only().review!.signers).toHaveLength(2);
+    expect(relay.posts()).toHaveLength(1);
+    expect(good(relay.held().get(p.record.id)! as ProposalRecord, B[0])).toBe(false);
   });
 
-  it('says it did not land when the relay still does not show it', async () => {
-    const p = await proposal([B[0]]);
-    const junk = { ...p.record, signatures: [{ [A[0].hex]: '3006020101020101' + '01' }] };
-    relay.post(junk);
-    // Someone posts the junk again each time the proposal is taken off.
-    relay.onCall = (call) => {
-      if (call.method === 'POST' && call.path === '/multisig/transaction' && !relay.held.has(p.record.id)) relay.post(junk);
-    };
+  it('two phones that sign at the same moment both stand, on both, and it can be sent', async () => {
+    const p = await proposal([]);
+    relay.post(p.record);
     await state().open(ref);
+    const draft = state().draft(p.record.id)!;
+    // Bob's phone, telling what it signed while this one signs.
+    const theirs = signProposal(draft.review, draft.review.record, B[0].privateKey).record;
     arm();
-    const done = await state().sign(state().draft(p.record.id)!);
-    expect(done).toMatchObject({ ok: true, note: expect.stringMatching(/did not keep your signature/) });
-    expect(only()).toMatchObject({ shared: false, onPhone: true });
-    expect(good((await kept())[0].record, A[0])).toBe(true);
+    await Promise.all([state().sign(draft), publishProposal(theirs, B, [])]);
+    await state().refresh();
+    expect(only().review!.signers).toHaveLength(2);
+
+    setStorageForTests(new MemoryStorageAdapter());
+    await restart(B);
+    expect(only().review!.signers).toHaveLength(2);
+    arm();
+    expect(await state().send(p.record.id)).toMatchObject({ ok: true });
   });
 
   it.each([
     ['down' as const, /could not be reached/, 'unreachable'],
-    [400, /did not take it/, 'refused'],
-  ])('keeps it when the relay is %s, never tells it as shared, and gives it again at the next open', async (fault, words, kind) => {
+    ['refusing' as const, /did not take it/, 'ok'],
+  ])('keeps it when the relays are %s, never tells it as shared, and gives it again at the next open', async (fault, words, kind) => {
     const p = await proposal([B[0]]);
     relay.post(p.record);
     await state().open(ref);
@@ -423,10 +430,10 @@ describe('a signature and the relay (rule 3)', () => {
     expect(state().relay).toBe(kind);
     expect(only()).toMatchObject({ shared: false });
     expect(only().review!.signers).toContain(A[0].hex);
-    expect(good(relay.held.get(p.record.id)! as ProposalRecord, A[0])).toBe(false);
+    expect(good(relay.held().get(p.record.id)! as ProposalRecord, A[0])).toBe(false);
     relay.fault = null;
     await restart();
-    expect(good(relay.held.get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
+    expect(good(relay.held().get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
     expect(only()).toMatchObject({ shared: true });
   });
 });
@@ -639,7 +646,6 @@ describe('sent or dead (rules 5 and 8)', () => {
     arm();
     expect(await state().send(one.record.id)).toMatchObject({ ok: false, message: expect.stringMatching(/Another payment used its coins/) });
     expect((await kept()).map((k) => k.record.id)).toEqual([one.record.id, two.record.id]);
-    expect(deletes()).toEqual([]);
     chain.mine();
     await restart();
     expect(state().payments.map((p) => p.state)).toEqual(['dead', 'sent']);
@@ -699,11 +705,12 @@ describe('a no and a proposer name are unproved (rule 6)', () => {
     const p = await proposal([B[0]]);
     relay.post({ ...p.record, proposerPubkey: X[0].hex, rejectorPubkeys: [X[0].hex, C[0].hex, A[0].hex, B[0].hex] });
     await state().open(ref);
-    expect(only()).toMatchObject({ proposer: null, saidNo: group.pubkeys, signer: A[0].hex });
-    relay.held.get(p.record.id)!.rejectorPubkeys = [X[0].hex];
+    // A stranger is nobody's proposer: the member who told it is.
+    expect(only()).toMatchObject({ proposer: group.pubkeys[0], saidNo: group.pubkeys, signer: A[0].hex });
+    for (const member of [C[0], A[0], B[0]]) relay.lose(KIND.SHARED_NO, member.hex);
     await state().refresh();
     expect(only()).toMatchObject({ saidNo: [] });
-    relay.held.get(p.record.id)!.rejectorPubkeys = [X[0].hex, C[0].hex, A[0].hex, B[0].hex];
+    relay.post({ ...p.record, rejectorPubkeys: [C[0].hex, A[0].hex, B[0].hex] });
     await state().refresh();
     arm();
     expect(await state().sign(state().draft(p.record.id)!)).toMatchObject({ ok: true });
@@ -736,7 +743,7 @@ describe('a no and a proposer name are unproved (rule 6)', () => {
     expect(only()).toMatchObject({ saidNo: [A[0].hex], shared: false, signer: A[0].hex });
     relay.fault = null;
     await restart();
-    expect(relay.held.get(p.record.id)!.rejectorPubkeys).toEqual([A[0].hex]);
+    expect(relay.held().get(p.record.id)!.rejectorPubkeys).toEqual([A[0].hex]);
     expect(only()).toMatchObject({ saidNo: [A[0].hex], shared: true, signer: A[0].hex });
     expect(state().draft(p.record.id)).not.toBeNull();
   });
@@ -753,7 +760,7 @@ describe('a new payment (rule 7)', () => {
     expect(relay.posts()).toEqual([]);
     const onPhoneThen: boolean[] = [];
     relay.onCall = async (call) => {
-      if (call.method === 'POST' && call.path === '/multisig/transaction') onPhoneThen.push((await kept()).some((k) => k.record.id === made.draft.review.record.id));
+      if ('publish' in call) onPhoneThen.push((await kept()).some((k) => k.record.id === made.draft.review.record.id));
     };
     arm();
     expect(await state().sign(made.draft)).toMatchObject({ ok: true, note: null });
@@ -774,7 +781,7 @@ describe('a new payment (rule 7)', () => {
     relay.fault = null;
     await restart();
     expect(only()).toMatchObject({ shared: true, onRelay: true });
-    expect(good(relay.held.get(made.draft.review.record.id)! as ProposalRecord, A[0])).toBe(true);
+    expect(good(relay.held().get(made.draft.review.record.id)! as ProposalRecord, A[0])).toBe(true);
   });
 
   it('refuses to pay into a shared wallet of mine that can never pay out', async () => {
@@ -814,9 +821,7 @@ describe('the relay down, or lying (rule 9)', () => {
 
   it.each([
     ['down' as const, 'unreachable'],
-    [500, 'unreachable'],
-    [403, 'refused'],
-  ])('lists what the phone holds when the relay is %s, and says it could not be asked', async (fault, kind) => {
+  ])('lists what the phone holds when the relays are %s, and says it could not be asked', async (fault, kind) => {
     const p = await signed();
     relay.fault = fault;
     await restart();
@@ -826,51 +831,33 @@ describe('the relay down, or lying (rule 9)', () => {
     expect(only().review!.signers).toHaveLength(2);
   });
 
-  it('keeps what the phone holds when the relay answers another body, junk or nothing under its id', async () => {
+  it("keeps what the phone holds when another member tells it in other words, or the relays lose it", async () => {
     const p = await signed();
     const before = JSON.stringify(await kept());
-    const elsewhere = await proposal([], { amount: 4n * EVR });
-    const lie = relay.held.get(p.record.id)!;
-    lie.partialTxHex = elsewhere.record.partialTxHex;
-    lie.signatures = [{ [A[0].hex]: '00', [B[0].hex]: '00' }];
-    // The lie is taken off when this phone gives its own again: what counts is what is drawn from it.
-    relay.onCall = (call) => {
-      if (call.method !== 'POST' || call.path !== '/multisig/transactions/batch') relay.fault = 'down';
-    };
-    await restart();
-    expect(only()).toMatchObject({ id: p.record.id, unreadable: null, shared: false });
-    expect(only().review!.outputs[0].valueSats).toBe(EVR);
-    // The same bytes with other words beside them: what the phone kept is what is shown.
-    relay.onCall = () => undefined;
-    relay.fault = null;
-    relay.held.set(p.record.id, { ...p.record, description: 'not what was agreed', proposerPubkey: C[0].hex });
-    relay.onCall = (call) => {
-      if (call.method !== 'POST' || call.path !== '/multisig/transactions/batch') relay.fault = 'down';
-    };
+    relay.post({ ...p.record, description: 'not what was agreed', proposerPubkey: C[0].hex });
     await restart();
     expect(only()).toMatchObject({ description: null, proposer: B[0].hex, onRelay: true });
     expect(only().review!.signers).toHaveLength(2);
     expect(JSON.stringify(await kept())).toBe(before);
-    relay.onCall = () => undefined;
-    relay.fault = null;
-    relay.held.clear();
+
+    relay.clear();
     await restart();
     expect(only().review!.signers).toHaveLength(2);
     expect(only()).toMatchObject({ shared: true });
-    expect(good(relay.held.get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
+    expect(good(relay.held().get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
   });
 
   it('reads no more than a page of what only the relay names, the phone own never among those left out', async () => {
     const p = await signed();
-    const junk = Array.from({ length: RELAY_PAYMENTS_READ + 3 }, (_, i) => ({ ...p.record, id: i.toString(16).padStart(64, '0') }));
-    relay.held.clear();
-    for (const j of junk) relay.post(j);
+    const more: ProposalRecord[] = [];
+    for (let i = 0; i < RELAY_PAYMENTS_READ + 3; i++) more.push((await proposal([], { amount: EVR + BigInt(i + 1) })).record);
+    relay.clear();
+    for (const record of more) relay.post(record);
     relay.post(p.record);
     await restart();
     expect(state().payments).toHaveLength(RELAY_PAYMENTS_READ + 1);
     expect(state().relayLeftOut).toBe(3);
     expect(state().payments[0]).toMatchObject({ id: p.record.id, unreadable: null, shared: true });
-    expect(state().payments[1]).toMatchObject({ review: null, unreadable: 'id-mismatch' });
   });
 
   it('shows nothing it could not read from the chain', async () => {
@@ -955,7 +942,7 @@ describe('rows belong to one wallet, chain and shared wallet (rule 10)', () => {
     await state().open(ref);
     const draft = state().draft(p.record.id)!;
     let go = () => {};
-    relay.onCall = (call) => (call.method === 'POST' && call.path === '/multisig/transaction' ? new Promise<void>((resolve) => (go = resolve)) : undefined);
+    relay.onCall = (call) => ('publish' in call ? new Promise<void>((resolve) => (go = resolve)) : undefined);
     arm();
     const signing = state().sign(draft);
     await soon();
@@ -967,5 +954,51 @@ describe('rows belong to one wallet, chain and shared wallet (rule 10)', () => {
     expect(state().payments).toEqual([]);
     expect(await kept(A, other)).toEqual([]);
     expect(await kept(A, group)).toHaveLength(1);
+  });
+});
+
+describe('what the relays are told and what reaches the screen', () => {
+  it('no relay is asked and no key is read before open()', async () => {
+    const given = vi.fn(async () => ({ client: chain.client, net: NET, keys: A }));
+    await state().refresh();
+    expect(state().draft('0'.repeat(64))).toBeNull();
+    expect(given).not.toHaveBeenCalled();
+    expect(relay.calls).toEqual([]);
+    await state().open(ref, given);
+    expect(given).toHaveBeenCalled();
+    expect(relay.calls.filter((c) => 'read' in c)).toHaveLength(1);
+  });
+
+  it('refuses a payment too large to be told to the others before anything is signed or kept', async () => {
+    // Of one signer, whose inputs are small: with two, the fee's own limit stops a payment first.
+    const pair = makeGroup(1, [A[0].hex, B[0].hex], NET);
+    for (let i = 0; i < 300; i++) chain.pay(pair.script, EVR / 1000n);
+    chain.pay(pair.script, 5n * EVR);
+    await state().open({ group: pair, neverPayInto: [] });
+    expect(await state().propose({ to: payee, amount: 'all' })).toEqual({
+      ok: false,
+      message: 'This payment would gather too many small amounts to be told to the other members. Pay a smaller amount first.',
+    });
+    expect(await kept()).toEqual([]);
+    expect(relay.posts()).toEqual([]);
+    expect(await state().propose({ to: payee, amount: EVR })).toMatchObject({ ok: true });
+  });
+
+  it("a stranger's notes to my key about this shared wallet change nothing", async () => {
+    const p = await proposal([B[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    const before = state().payments;
+    const theirs = (await proposal([], { amount: 4n * EVR })).record;
+    const members = [X[0].hex, ...group.pubkeys];
+    fakeRelays.given([
+      ...writtenBy(X[0].hex, paymentLetters({ ...theirs, proposerPubkey: X[0].hex, participantPubkeys: members })),
+      ...writtenBy(X[0].hex, paymentLetters(theirs)),
+      ...writtenBy(X[0].hex, signatureLetters({ ...p.record, signatures: [{ [X[0].hex]: 'aa' }] }, X[0].hex)),
+      ...writtenBy(X[0].hex, noLetters(p.record.id, group.pubkeys, X[0].hex)),
+    ]);
+    await state().refresh();
+    expect(state().payments).toEqual(before);
+    expect(state().relayLeftOut).toBe(0);
   });
 });
