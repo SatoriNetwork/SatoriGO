@@ -111,6 +111,9 @@ import {
   electrumListUnspent,
 } from './electrumClient';
 import { ElectrumWalletDataProvider, hasHistory } from './electrumProvider';
+import { walkGap, type GapWalkResult } from './gapWalk';
+import { walkWatched, type WatchedAddresses, type WordsChains } from './watchedAddresses';
+import { phoneLockPassed } from '../phoneLock';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import {
   selectCoins,
@@ -487,10 +490,7 @@ const NOTHING_ADDED = {
 } as const;
 
 /** How one chain's walk under the gap rule ended. */
-interface ChainScan {
-  highestUsedIndex: number;
-  endedOnGapLimit: boolean;
-}
+type ChainScan = Pick<GapWalkResult, 'highestUsedIndex' | 'endedOnGapLimit'>;
 
 /** What the scan saw of one account. */
 interface AccountWalk {
@@ -1279,6 +1279,9 @@ export class LiveWalletService implements WalletEngine {
 
   /** The UTXO account of the active entry (WalletEntry.account). */
   private activeAccount = 0;
+
+  /** How often lockApp() has run: what began before a lock can tell. */
+  private locks = 0;
 
   /** HARD SAFETY GATE. Must be set true by an explicit user action before any
    *  real broadcast. Defaults false; building/signing for review is always ok. */
@@ -2351,6 +2354,7 @@ export class LiveWalletService implements WalletEngine {
    *  This is the user-facing "lock", and the only thing that drops the master
    *  key. A wallet switch uses lock(), which deliberately keeps it. */
   lockApp(): void {
+    this.locks++;
     this.setMasterKey(null);
     this.lock();
   }
@@ -5300,6 +5304,88 @@ export class LiveWalletService implements WalletEngine {
     return held;
   }
 
+  /**
+   * The addresses of one words wallet of a coin chain that the alerts watch
+   * (watchedAddresses.ts), for a wallet that opens with nothing asked. null:
+   * any other, and one that could not be read.
+   *
+   * NOTHING OF THIS PAGE'S SESSION OR OF THE STORE CHANGES: the wallet is not
+   * activated, unlocked, migrated or written. Its seed is held only while the
+   * public halves of its chains are made, and is wiped before any server is
+   * asked. A lock ends it.
+   */
+  async watchedAddresses(walletId: string, connect: (chain: LiveNetworkId) => ElectrumClient): Promise<WatchedAddresses | null> {
+    const locks = this.locks;
+    const stopped = () => this.locks !== locks;
+    try {
+      // Not loadStore(): that points the session at what it reads.
+      const store = await getStorage().get<LiveWalletsStore>(WALLETS_KEY);
+      const entry = store?.wallets.find((w) => w.id === walletId);
+      if (!store || !entry || (entry.family ?? 'utxo') !== 'utxo' || (entry.kind ?? 'seed') !== 'seed') return null;
+      const chain = this.utxoNetworkOf(entry.network);
+      const net = this.netFor(chain);
+      const account = entry.account ?? 0;
+
+      const seed = await this.seedWithNothingAsked(store, entry);
+      if (!seed) return null;
+      let chains: WordsChains;
+      try {
+        if (stopped()) return null;
+        const both = (legacy: boolean) => ({
+          receive: publicChain(seed, net, account, 0, legacy),
+          change: publicChain(seed, net, account, 1, legacy),
+        });
+        chains = { ...both(false), ...(net.legacyBip44 ? { legacy: both(true) } : {}) };
+      } finally {
+        seed.fill(0);
+      }
+      // Words that do not make this wallet's own first address are not its words.
+      if (entry.address && chains.receive(0).address !== entry.address) return null;
+
+      const client = connect(chain);
+      try {
+        return await walkWatched(
+          chains,
+          { receive: Math.max(1, entry.addressCount ?? 1), change: entry.changeCount ?? 0, legacy: entry.legacy },
+          new ElectrumWalletDataProvider(client, { network: net }),
+          { gap: GAP_LIMIT, max: MAX_RECEIVE_ADDRESSES, failures: MAX_CONSECUTIVE_READ_FAILURES },
+          stopped,
+        );
+      } finally {
+        client.close();
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The BIP39 seed of a words wallet, the caller's to wipe, where it can be had
+   * with nothing asked of the person; else null. That is: the words this session
+   * has open (the wallet itself or another account of them); a wallet under the
+   * app password while the app is unlocked; a wallet with no password, while the
+   * app is unlocked or, with no app password, once the phone's lock let one open.
+   * A wallet with its own password that is not the open one is none of these.
+   */
+  private async seedWithNothingAsked(store: LiveWalletsStore, entry: WalletEntry): Promise<Uint8Array | null> {
+    const open = store.wallets.find((w) => w.id === this.activeId);
+    const sameWords = (w: WalletEntry) =>
+      w.id === entry.id || (!!entry.seedGroup && w.seedGroup === entry.seedGroup && w.network === entry.network);
+    if (this.seed && open && sameWords(open)) return Uint8Array.from(this.seed);
+
+    let secret: string;
+    if (isVaultRecordV2(entry.vault)) {
+      if (!(await this.masterKeyBelongsTo(store))) return null;
+      secret = await unlockVaultV2String(entry.vault, this.masterKey!);
+    } else {
+      if (!entry.passwordless) return null;
+      if (!(store.appKey ? await this.masterKeyBelongsTo(store) : phoneLockPassed())) return null;
+      secret = await unlockVaultString(entry.vault, NO_PASSWORD);
+    }
+    const { mnemonic, passphrase } = decodeSeedSecret(secret);
+    return mnemonicToSeed(mnemonic, passphrase);
+  }
+
   /** Derive one more receive address for the ACTIVE seed wallet (persisted).
    *  Throws for pk wallets (single-address by construction) and at the cap.
    *
@@ -5445,11 +5531,6 @@ export class LiveWalletService implements WalletEngine {
     // chain: 0 = receive (external), 1 = change (internal).
     const scanChain = async (account: number, change: 0 | 1, type: ScanType = 'native'): Promise<ChainScan> => {
       const ownNative = account === ownAccount && type === 'native';
-      let highestUsedIndex = -1;
-      let consecutiveEmpty = 0;
-      let consecutiveFailures = 0;
-      let endedOnGapLimit = false;
-
       const chain = `${account}/${type}/${change}`;
       // true = has history, false = provably empty, null = could not be read.
       const ask = async (index: number): Promise<boolean | null> => {
@@ -5463,55 +5544,24 @@ export class LiveWalletService implements WalletEngine {
         return used;
       };
 
-      walk: for (let next = 0; next <= MAX_SCAN_INDEX && !endedOnGapLimit; ) {
-        if (sessionMoved()) {
-          stopped = true;
-          break;
-        }
-        // Asked together: the addresses the gap rule must read whatever they
-        // answer, as it cannot end before this many more empty ones.
-        const first = next;
-        next = Math.min(first + GAP_LIMIT - consecutiveEmpty, MAX_SCAN_INDEX + 1);
-        const indexes = Array.from({ length: next - first }, (_, i) => first + i);
-        const kept = indexes.map((index) => notes?.known(chain, index));
-        const answers = await Promise.all(indexes.map((index, i) => kept[i] ?? ask(index)));
-
-        // The rule is applied in the addresses' order, whatever order they came in.
-        for (const [i, used] of answers.entries()) {
+      const walk = await walkGap((index) => notes?.known(chain, index) ?? ask(index), {
+        gap: GAP_LIMIT,
+        last: MAX_SCAN_INDEX,
+        failures: MAX_CONSECUTIVE_READ_FAILURES,
+        stopped: sessionMoved,
+        answered: (used, highestUsedIndex) => {
           if (!ownNative) otherScanned++;
           else if (change === 0) scanned++;
           else changeScanned++;
-
-          if (used === null) {
-            failedReads++;
-            consecutiveFailures++;
-          } else {
-            consecutiveFailures = 0;
-          }
-
-          if (used === true) {
-            highestUsedIndex = indexes[i];
-            consecutiveEmpty = 0;
-          } else if (used === false) {
-            consecutiveEmpty++;
-          }
-          // used === null deliberately touches neither gap counter.
-
+          if (used === null) failedReads++;
           opts?.onProgress?.({
             scanned: scanned + changeScanned + otherScanned,
             highestUsedIndex: ownNative && change === 0 ? highestUsedIndex : receiveHighest,
           });
-
-          if (used === false && consecutiveEmpty >= GAP_LIMIT) endedOnGapLimit = true;
-          if (used === null && consecutiveFailures >= MAX_CONSECUTIVE_READ_FAILURES) {
-            stopped = true; // the connection is gone; keep whatever was proven before it died
-            break walk;
-          }
-        }
-        // A lock or a switch while those were out: what they brought is kept, and the scan is cut.
-        if (sessionMoved()) stopped = true;
-      }
-      return { highestUsedIndex, endedOnGapLimit };
+        },
+      });
+      if (walk.cut) stopped = true;
+      return walk;
     };
 
     const added = this.addedScanTypes();

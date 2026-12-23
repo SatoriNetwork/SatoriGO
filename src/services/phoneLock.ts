@@ -49,6 +49,12 @@ export function passPhoneLock(): Promise<boolean> {
   return asking;
 }
 
+/** Has the phone let a wallet with no password open in this session? Asks nothing: for what is done
+ *  unasked. Always true outside the Android app. */
+export function phoneLockPassed(): boolean {
+  return !nativePhoneLock || session !== null;
+}
+
 /** Every lock ends the session: the next open asks again. */
 export function forgetPhoneLock(): void {
   session = null;
