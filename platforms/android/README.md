@@ -66,7 +66,7 @@ cancels them, and the app sets them again when it is opened. `Runs` lets one run
 job that comes during a run waits and is run when that one ends. A `Run` opens `CheckPage`, a web
 view drawn nowhere, which loads `alerts.html` (`src/alertsPage/`, the check of
 `src/services/alerts`) from the app's own files and goes nowhere else. The page asks what to look
-at, reads the message relays and the chains' servers (those that list no web origin through `PageHttp`, the phone's own
+at, reads the message relays and the chains' servers (the gateway through `PageHttp`, the phone's own
 HTTP of `PhoneHttp`: https only, the answer capped) and reports each account: `PhoneNotices` posts
 its notices and then its state is kept. A run has 5 minutes at most, and 30
 seconds where the page's script never starts. Nothing is run while the switch is off, while Android
@@ -87,16 +87,16 @@ states listed there).
 
 ## What differs from iOS
 
-- The gateway (network.satorigo.app) lists the iPhone app's origin, not Android's
-  (`https://localhost`), so the app reaches it through the phone's own HTTP (`src/platform/nativeFetch.ts`,
-  `PhoneHttpPlugin`): a body goes out and an answer comes back as the bytes they are, on a thread
-  of its own, and a redirect is not followed. A request the page stops waiting for is ended on the
-  phone too, its line closed.
-  The Monero engine runs in a worker that makes its own requests, which would leave from the web
-  view and be refused: its wrapper (`public/xmr-worker.js`) hands each to the page over a line of
-  that worker's own, and the page sends it by the same HTTP (`src/platform/workerHttp.ts`), the
-  node's address and no other. A node's block answer may be up to 32 MB there, 8 MB anywhere else.
-  A lock ends the worker, its line and what it had out.
+- The app reaches the gateway (network.satorigo.app) through the phone's own HTTP
+  (`src/platform/nativeFetch.ts`, `PhoneHttpPlugin`): a body goes out and an answer comes back as
+  the bytes they are, on a thread of its own, and a redirect is not followed. A request the page
+  stops waiting for is ended on the phone too, its line closed. The gateway also allows the built
+  app's own origin (`https://localhost`); a page served over plain http, a dev server's, it refuses.
+  The Monero engine runs in a worker that makes its own requests and cannot reach the phone's HTTP:
+  its wrapper (`public/xmr-worker.js`) hands each to the page over a line of that worker's own, and
+  the page sends it by the same HTTP (`src/platform/workerHttp.ts`), the node's address and no
+  other. A node's block answer may be up to 32 MB there, 8 MB anywhere else. A lock ends the
+  worker, its line and what it had out.
 - The token swap (Base, Ethereum, BNB Chain, Avalanche) is in the Android app, the same code as the
   extension's, and left out of the iPhone app, which Apple allows no exchange (`swapOff()` in
   `vite.config.ts`). Its requests all go to the gateway, so they leave through the phone's own HTTP.

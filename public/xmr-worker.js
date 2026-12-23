@@ -23,11 +23,10 @@
 // Nothing else is changed. No logging here: request bodies can carry signed
 // transactions and response bodies carry chain data tied to this wallet.
 //
-// THE ANDROID APP ONLY: the gateway refuses the Android web view's origin, so a
-// request that leaves from this worker is refused there. In that app the page
-// puts a MessagePort in the token message, and each request is handed to the
-// page by it; the page sends it by the phone's own HTTP
-// (src/platform/workerHttp.ts) and what comes back is put on the
+// THE ANDROID APP ONLY: that app asks the gateway by the phone's own HTTP, which
+// a worker cannot reach. There the page puts a MessagePort in the token message,
+// and each request is handed to the page by it; the page sends it by the phone's
+// own HTTP (src/platform/workerHttp.ts) and what comes back is put on the
 // XMLHttpRequest as if it had fetched it. With no port (the extension, the
 // iPhone app) none of that code runs.
 (function () {

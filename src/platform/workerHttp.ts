@@ -1,7 +1,7 @@
 // The Android app's way out for a worker that makes its own requests: the Monero engine's
-// (public/xmr-worker.js). The gateway refuses the Android web view's origin (nativeFetch.ts), and a
-// worker cannot reach the phone's own HTTP, so its wrapper hands each request to the page over a
-// port of its own, and the page sends it by the phone as it sends its own.
+// (public/xmr-worker.js). The app asks the gateway by the phone (nativeFetch.ts), and a worker
+// cannot reach the phone's own HTTP, so its wrapper hands each request to the page over a port of
+// its own, and the page sends it by the phone as it sends its own.
 //
 // Nothing of a request or an answer is written anywhere: one can carry a signed transaction, the
 // other is tied to the wallet.

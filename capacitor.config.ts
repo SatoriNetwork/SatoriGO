@@ -13,11 +13,10 @@ import { KeyboardResize } from '@capacitor/keyboard';
 // SATORI_TARGET=android picks the Android side (`npm run sync:android`), and
 // without it every command is the iOS one it always was.
 //
-// The iOS web view's origin is `capacitor://localhost`, which the gateway
-// (network.satorigo.app) allows. Android's is `https://localhost` (a secure
-// context, which crypto.subtle needs), which it does not allow: the Android
-// app reaches the gateway through the phone's own HTTP stack instead
-// (src/platform/nativeFetch.ts).
+// The iOS web view's origin is `capacitor://localhost` and Android's is
+// `https://localhost` (a secure context, which crypto.subtle needs). The
+// gateway (network.satorigo.app) allows both. The Android app reaches it
+// through the phone's own HTTP stack (src/platform/nativeFetch.ts).
 const target = process.env.SATORI_TARGET === 'android' ? 'android' : 'ios';
 
 const config: CapacitorConfig = {

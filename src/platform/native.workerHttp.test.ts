@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * Which phone gives a worker a way out by its own HTTP (native.ts's nativeWorkerHttp): Android,
- * whose web view the gateway refuses. The iPhone app's worker keeps the requests it makes itself.
+ * which asks the gateway that way. The iPhone app's worker keeps the requests it makes itself.
  */
 
 import { describe, expect, it, vi } from 'vitest';

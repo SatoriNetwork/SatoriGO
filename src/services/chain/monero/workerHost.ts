@@ -27,12 +27,12 @@
 // The prefix DOES go in the URL: it is public routing, and the wrapper needs it
 // synchronously before monero.worker.js loads.
 //
-// THE ANDROID APP. The gateway refuses the Android web view's origin, so there
-// the worker's own requests would be refused. The page hands the wrapper one
-// end of a line of its own with the token, and serves the other by the phone's
-// own HTTP (src/platform/workerHttp.ts): the node's address and no other. A new
-// line for each worker, closed with it, so nothing a worker asked for can reach
-// the next one.
+// THE ANDROID APP. It asks the gateway by the phone's own HTTP
+// (src/platform/nativeFetch.ts), which a worker cannot reach. The page hands the
+// wrapper one end of a line of its own with the token, and serves the other that
+// way (src/platform/workerHttp.ts): the node's address and no other. A new line
+// for each worker, closed with it, so nothing a worker asked for can reach the
+// next one.
 
 import { nativeWorkerHttp } from '#platform-native';
 

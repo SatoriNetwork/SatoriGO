@@ -109,9 +109,8 @@ export const picturesWereReadAsText = isAndroid;
 /** platforms/android/.../PhoneHttpPlugin.kt: a request by the phone's own HTTP, its body and the answer's as base64. Android only. */
 const PhoneHttp = /* @__PURE__ */ registerPlugin<PhonePlugin>('PhoneHttp');
 
-/** Android reaches the gateway through the phone's own HTTP stack (nativeFetch.ts: the gateway
- *  does not list Android's web view origin). Not iOS, whose origin the gateway lists. Called once,
- *  before any request, with the gateway's URL. */
+/** Android reaches the gateway through the phone's own HTTP stack (nativeFetch.ts). Not iOS, whose
+ *  web view asks it itself. Called once, before any request, with the gateway's URL. */
 export function installGatewayFetch(gatewayUrl: string): void {
   if (!isAndroid || !gatewayUrl) return;
   const webFetch = window.fetch.bind(window);

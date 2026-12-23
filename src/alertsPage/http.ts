@@ -1,4 +1,4 @@
-// The page's requests to the gateway, made by the phone: it does not answer a web origin
+// The page's requests to the gateway, made by the phone as the app's own are
 // (../platform/nativeFetch.ts). The answer comes back by the request's number.
 
 import type { PhoneAnswer, PhoneHttp } from '../platform/nativeFetch';

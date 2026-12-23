@@ -1,12 +1,13 @@
 // The Android app's way to the gateway (network.satorigo.app), through the phone's own HTTP stack.
 //
-// The gateway answers a browser only when the page's origin is on its list, and the list holds the
-// iPhone app's `capacitor://localhost`. Android's web view runs at `https://localhost` (a secure
-// context, which crypto.subtle needs), which is not on it: the gateway answers that preflight 403,
-// and prices and every EVM read fail. A request made by the phone itself carries no Origin, and the
-// gateway lets it in on the client token alone (X-Satori-Client), as it does an extension's GET.
+// The gateway answers a browser only when the page's origin is on its list. The list holds the
+// iPhone app's `capacitor://localhost` and the built Android app's `https://localhost` (a secure
+// context, which crypto.subtle needs); a page served over plain http, a dev server's, is refused.
+// The Android app asks by the phone all the same: a request made by the phone itself carries no
+// Origin, and the gateway lets it in on the client token alone (X-Satori-Client), as it does an
+// extension's GET.
 //
-// So `fetch` is wrapped: a request to the gateway's origin goes out by the phone (the shell's own
+// `fetch` is wrapped: a request to the gateway's origin goes out by the phone (the shell's own
 // PhoneHttp plugin) and comes back as an ordinary Response; every other request is the page's own.
 // A body crosses to the phone and back as base64, so it arrives as the bytes it was: text, JSON
 // with a number past 2^53, a picture. No Capacitor import here: native.ts hands in the transport,
