@@ -43,6 +43,7 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { belongsToSeedGroup, sameSeed, useLiveStore } from '../../store/liveStore';
 import type { WalletSummary } from '../../services/chain/liveWallet';
+import { sameSecretByAddress } from '../../services/chain/siblings';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
 import { appName, inApp, isNativeShell } from '../../platform/shell';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
@@ -61,15 +62,22 @@ function nameList(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** The list's entries gathered into wallets AS THE PERSON COUNTS THEM. A wallet of words has an
- *  entry on each chain it is used on (the move from Magic makes "<name> (Ravencoin)" beside each of
- *  its wallets), and those are one wallet with one recovery phrase. Which entries are of the same
- *  words is the store's to say (sameSeed); a single key, and Monero from its own 25 words, is of no
- *  other entry's (belongsToSeedGroup). In the list's order, each wallet led by its first entry. */
+/** The list's entries gathered into wallets AS THE PERSON COUNTS THEM. A wallet of words, and a
+ *  single key, has an entry on each chain it is used on (the move from Magic makes
+ *  "<name> (Ravencoin)" beside each of its wallets), and those are one wallet with one thing to write
+ *  down. Which entries are of the same words is the store's to say (sameSeed). Two single keys are
+ *  one only where their addresses prove it, never by a name: a key left out of the count is a key
+ *  nobody wrote down. A phrase and a single key are never one, and Monero from its own 25 words is
+ *  of no other entry's (belongsToSeedGroup). In the list's order, each wallet led by its first
+ *  entry. */
 function bySecret(wallets: WalletSummary[]): WalletSummary[][] {
   const gathered: WalletSummary[][] = [];
   for (const w of wallets) {
-    const same = belongsToSeedGroup(w) ? gathered.find((g) => belongsToSeedGroup(g[0]) && sameSeed(wallets, g[0], w)) : undefined;
+    const same = gathered.find(([first]) =>
+      belongsToSeedGroup(w)
+        ? belongsToSeedGroup(first) && sameSeed(wallets, first, w)
+        : sameSecretByAddress(first, w) === true,
+    );
     if (same) same.push(w);
     else gathered.push([w]);
   }

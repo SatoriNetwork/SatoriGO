@@ -66,6 +66,8 @@ import { useLiveStore } from '../../store/liveStore';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { installReturnClosesKeyboard } from '../../services/phoneGestures';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
+import { privateKeyToDerived } from '../../services/chain/keys';
 
 const state = () => useLiveStore.getState();
 
@@ -490,6 +492,64 @@ describe('wallets are counted by their words or key, not by entry', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Hide' }));
     fireEvent.click(screen.getByTestId('live-force-app-password-reveal-1'));
     await waitFor(() => expect(state().revealPasswordlessBackup).toHaveBeenCalledWith('w-3'));
+  });
+
+  // Two keys made up for tests: each one's address on Evrmore and on Ravencoin.
+  const keyOn = (first: number, step: number) => {
+    const key = Uint8Array.from({ length: 32 }, (_, i) => first + step * i);
+    return {
+      evrmore: privateKeyToDerived(key, EVRMORE_MAINNET, true).address,
+      ravencoin: privateKeyToDerived(key, RAVENCOIN_MAINNET, true).address,
+    };
+  };
+
+  it('one phrase and one single key from Magic, each with its Ravencoin entry, are two wallets', async () => {
+    seed([...withCopy(1, 'Wallet 1', LETTER), ...withCopy(3, 'Key', keyOn(0x51, 3), { kind: 'pk' })]);
+    render(<LiveForceAppPassword />);
+    expect(text()).toMatch(/Both of your wallets open with no password at all\./);
+    expect(buttons()).toEqual(['Wallet 1: show recovery phrase', 'Key: show private key']);
+    fireEvent.click(screen.getByTestId('live-force-app-password-reveal-1'));
+    await waitFor(() => expect(state().revealPasswordlessBackup).toHaveBeenCalledWith('w-3'));
+  });
+
+  it('a single key on Evrmore and the same key on Ravencoin are one wallet, whatever the two are named', () => {
+    const [evrmore, ravencoin] = withCopy(1, 'Key', keyOn(0x51, 3), { kind: 'pk' });
+    seed([evrmore, { ...ravencoin, name: 'Renamed since' }]);
+    render(<LiveForceAppPassword />);
+    expect(text()).toMatch(/Your wallet opens with no password at all\./);
+    expect(buttons()).toEqual(['Show my private key first']);
+  });
+
+  it('two different single keys stay two, though named alike, and so do keys whose addresses cannot tell', () => {
+    const evm = (n: number, address: string) =>
+      wallet({ id: `w-${n}`, name: 'Key', kind: 'pk', network: 'evm', family: 'evm', address, passwordless: true });
+    seed([
+      ...withCopy(1, 'Key', keyOn(0x51, 3), { kind: 'pk' }),
+      ...withCopy(3, 'Key', keyOn(0x17, 5), { kind: 'pk' }),
+      evm(5, '0x3e27BD2d6aA596E118b2fBb12A381513Ac044841'),
+      evm(6, '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'),
+    ]);
+    render(<LiveForceAppPassword />);
+    expect(text()).toMatch(/All four of your wallets open with no password at all\./);
+    expect(buttons()).toEqual(Array(4).fill('Key: show private key'));
+  });
+
+  it('a phrase and the single key at that phrase\'s first address are two wallets', () => {
+    seed([
+      ...withCopy(1, 'Wallet 1', LETTER),
+      wallet({ id: 'w-3', name: 'Wallet 1', kind: 'pk', address: LETTER.evrmore, passwordless: true }),
+    ]);
+    render(<LiveForceAppPassword />);
+    expect(text()).toMatch(/Both of your wallets open with no password at all\./);
+    expect(buttons()).toEqual(['Wallet 1: show recovery phrase', 'Wallet 1: show private key']);
+    cleanup();
+
+    // Where the addresses cannot tell (EVM), a key listed before a phrase named like it stays its own.
+    const evm = (n: number, kind: 'pk' | 'seed', address: string) =>
+      wallet({ id: `w-${n}`, name: 'Main', kind, network: 'evm', family: 'evm', address, passwordless: true });
+    seed([evm(1, 'pk', '0x3e27BD2d6aA596E118b2fBb12A381513Ac044841'), evm(2, 'seed', '0x9858EfFD232B4033E47d90003D41EC34EcaEda94')]);
+    render(<LiveForceAppPassword />);
+    expect(buttons()).toEqual(['Main: show private key', 'Main: show recovery phrase']);
   });
 
   it('a single key is a wallet of its own, whatever it is named', () => {
