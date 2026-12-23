@@ -38,7 +38,7 @@ import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToElectrumScripthash, addressToHash160, type DerivedKey } from '../services/chain/keys';
 import { BroadcastGatedError, type LiveWalletService } from '../services/chain/liveWallet';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shAddress, readP2shUtxos, txFromHex } from '../services/chain/p2sh';
+import { p2shAddress, readP2shCoins, txFromHex } from '../services/chain/p2sh';
 import {
   RelayError,
   commitmentOf,
@@ -92,6 +92,8 @@ interface Row {
   commitments: Commitment[];
   /** Every coin ever read on its address, spent ones too. */
   coins: KeptCoin[];
+  /** How many outputs the chain last listed on its address that the wallet does not read. */
+  leftOut?: number;
   /** The step of each asset it has held, as the server last said (the engine's AssetSteps, in digits). */
   steps?: Record<string, string>;
   /** The payer's newest payment while the relay is not known to have it, with what a publish says
@@ -341,12 +343,21 @@ const inTime = (k: Known) => 'seconds' in timeoutLength(k.terms.timeout);
 /** Now, in what the channel's lock counts. */
 const nowFor = (k: Known, tip: Tip) => (inTime(k) ? tip.time : tip.height);
 
+/** What the chain has on a channel's address: its coins, and how many outputs there the wallet does
+ *  not read. */
+interface Read {
+  coins: Coin[];
+  leftOut: number;
+}
+
 /** The coins on a channel's address as the chain has them, each confirmed one with where its lock
- *  counts from. `before` saves asking again for a coin still in the same block. */
-async function readCoins(me: Me, k: Known, before: readonly KeptCoin[], clock: Clock): Promise<Coin[]> {
+ *  counts from. An output there that the wallet does not read is counted and stops nothing: anyone
+ *  can send one. `before` saves asking again for a coin still in the same block. */
+async function readCoins(me: Me, k: Known, before: readonly KeptCoin[], clock: Clock): Promise<Read> {
   const was = new Map(before.map((b) => [outpoint(b), b]));
   const coins: Coin[] = [];
-  for (const coin of await readP2shUtxos(me.client, k.channel.script, me.net)) {
+  const read = await readP2shCoins(me.client, k.channel.script, me.net);
+  for (const coin of read.coins) {
     if (coin.height === undefined) {
       coins.push(coin);
       continue;
@@ -355,12 +366,14 @@ async function readCoins(me: Me, k: Known, before: readonly KeptCoin[], clock: C
     const same = old?.height === coin.height && old.since !== undefined;
     coins.push({ ...coin, since: !inTime(k) ? coin.height : same ? old.since : await clock.medianTime(coin.height - 1) });
   }
-  return coins;
+  return { coins, leftOut: read.leftOut.length };
 }
 
 /** Puts what the chain has now into the row: a coin it no longer lists is marked spent, never
  *  dropped. True when a coin is new. */
-function takeCoins(row: Row, fresh: readonly Coin[]): boolean {
+function takeCoins(row: Row, { coins: fresh, leftOut }: Read): boolean {
+  if (leftOut > 0) row.leftOut = leftOut;
+  else delete row.leftOut;
   const now = new Map(fresh.map((c) => [outpoint(c), c]));
   const coins = row.coins.map((k): KeptCoin => {
     const coin = now.get(outpoint(k));
@@ -401,14 +414,14 @@ function takeSteps(row: Row, steps: Record<string, string>): void {
 async function refreshed(me: Me, address: string, clock = chainClock(me.client)) {
   const at = rowAt(me, await readRows(me.rows), address);
   if (!at) return null;
-  const coins = await readCoins(me, at.known, at.row.coins, clock);
-  const steps = await assetSteps(me, assetNames(coins));
+  const read = await readCoins(me, at.known, at.row.coins, clock);
+  const steps = await assetSteps(me, assetNames(read.coins));
   return changeRows(me.rows, (rows) => {
     const now = rowAt(me, rows, address);
     if (!now) return null;
-    if (takeCoins(now.row, coins)) now.row.hidden = false;
+    if (takeCoins(now.row, read)) now.row.hidden = false;
     takeSteps(now.row, steps);
-    return { row: now.row, known: known(me, now.row)!, coins };
+    return { row: now.row, known: known(me, now.row)!, coins: read.coins };
   });
 }
 
@@ -507,6 +520,9 @@ export interface ChannelView {
   lock: { seconds: number } | { blocks: number };
   /** What is on the channel's address, as last read from the chain. */
   holds: Amounts;
+  /** How many outputs the chain last listed there that the wallet does not read. They are in no
+   *  amount here and no act touches them. */
+  leftOut: number;
   /** What the best payment kept gives the receiver, read from its transaction and those coins. */
   paid: Amounts;
   /** Coin of their own the receiver has to bring to claim it. */
@@ -561,6 +577,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     otherKey: bytesToHex(k.role === 'payer' ? k.terms.receiverPubkey : k.terms.senderPubkey),
     lock,
     holds: holds(coins),
+    leftOut: row.leftOut ?? 0,
     // Below zero is a fee the receiver brings: said in needsCoin.
     paid: { coin: paid.coin > 0n ? paid.coin : 0n, assets: paid.assets },
     needsCoin: payment?.read.needsCoin ?? 0n,
@@ -586,7 +603,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   const before = await readRows(me.rows);
   const found = ask ? await fromRelay(me, before) : { brought: [], note: null };
   const scripts = [...new Set([...before.map((row) => row.script), ...found.brought.map((b) => b.script)])];
-  const read = new Map<string, Coin[]>();
+  const read = new Map<string, Read>();
   let steps: Record<string, string> = {};
   let tip: Tip | null = null;
   if (ask) {
@@ -600,22 +617,22 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
         // Shown as last seen.
       }
     }
-    steps = await assetSteps(me, assetNames([...read.values()].flat()));
+    steps = await assetSteps(me, assetNames([...read.values()].flatMap((r) => r.coins)));
   }
   const rows = await changeRows(me.rows, (all) => {
     for (const script of scripts) {
-      const coins = read.get(script);
+      const chain = read.get(script);
       const brought = found.brought.filter((b) => b.script === script);
       let row = all.find((r) => r.script === script);
       if (!row) {
         // Anyone can leave a payment at the relay: a channel only it speaks of is taken up once the
         // chain shows money on it.
-        if (brought.length === 0 || (brought.every((b) => b.from === 'relay') && !coins?.length)) continue;
+        if (brought.length === 0 || (brought.every((b) => b.from === 'relay') && !chain?.coins.length)) continue;
         const { from, hidden = false, createdAt = new Date().toISOString() } = brought[0];
         row = { script, from, hidden, createdAt, commitments: [], coins: [] };
         all.push(row);
       }
-      if (coins && takeCoins(row, coins)) row.hidden = false;
+      if (chain && takeCoins(row, chain)) row.hidden = false;
       takeSteps(row, steps);
       const k = known(me, row);
       if (!k) continue;

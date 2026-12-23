@@ -834,10 +834,10 @@ describe('rule 7: the day the payer can take the money back', () => {
   });
 });
 
-describe('a channel that holds an asset and no coin', () => {
-  const whole = (who: LiveWalletService, amount: bigint) =>
-    bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(who.deriveKey(0).address).hash, 'WHOLE', amount));
+const whole = (who: LiveWalletService, amount: bigint) =>
+  bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(who.deriveKey(0).address).hash, 'WHOLE', amount));
 
+describe('a channel that holds an asset and no coin', () => {
   it("is claimed with the receiver's own coin for the fee, and taken back with the payer's", async () => {
     chain.divisions.WHOLE = 0;
     chain.give(whole(payer, 10n * COIN), 0n);
@@ -881,5 +881,40 @@ describe('a channel that holds an asset and no coin', () => {
     payer.allowBroadcast = true;
     expect(await takeBack(quoted.draft)).toMatchObject({ ok: true });
     expect(chain.unspent(lockOf(payer)).map((coin) => coin.scriptHex)).toContain(whole(payer, 4n * COIN));
+  });
+});
+
+describe('an output on the channel address that the wallet cannot read', () => {
+  /** Anyone can send one: what says asset, on the channel's own lock, where the wallet reads none. */
+  async function strange(): Promise<void> {
+    const script = hexToBytes((await kept(payer))[0].script as string);
+    chain.give(bytesToHex(p2shOutputScript(script)) + 'c004deadbeef75', 0n);
+  }
+  async function takenBack(address: string) {
+    clockTo((await view(payer, address)).takeBackFrom!);
+    as(payer);
+    const quoted = await quoteTakeBack(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    payer.allowBroadcast = true;
+    expect(await takeBack(quoted.draft)).toMatchObject({ ok: true });
+    return quoted.draft;
+  }
+
+  it('is counted, is in no amount, and a claim and a take back go on past it', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    expect((await view(receiver, address)).leftOut).toBe(0);
+    await strange();
+    expect(await view(receiver, address)).toMatchObject({ leftOut: 1, holds: money(10n * COIN), paid: money(COIN) });
+    const draft = await claimDrawn(address);
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: true });
+    chain.mine();
+    const left = money(9n * COIN - draft.fee);
+    expect(await view(payer, address)).toMatchObject({ leftOut: 1, holds: left });
+    // Said from what the phone keeps too, with nothing asked.
+    expect((await channelsOf(payer, false))[0].leftOut).toBe(1);
+    expect((await takenBack(address)).back).toEqual(left);
+    expect(await view(payer, address)).toMatchObject({ leftOut: 1, holds: money(0n) });
   });
 });
