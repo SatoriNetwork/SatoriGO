@@ -312,6 +312,8 @@ describe('a waiting payment', () => {
     const text = byId('live-safe-share-text').textContent!;
     expect(readSafeShare(text, { chainKey: 'base', safe: SAFE })).toMatchObject({ ok: true, signatures: [signSafeTx(8453, SAFE, pay(), K2)] });
     await waitFor(() => expect(byId('qr-code')).toBeInTheDocument());
+    // In the box every QR code of the wallet stands in: white round it, in the middle of its card.
+    expect(byId('qr-code').parentElement).toHaveClass('qr-card');
   });
 
   it('takes one in from text', async () => {

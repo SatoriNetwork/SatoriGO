@@ -622,7 +622,9 @@ function Payment({ payment, go, setNotice }: {
             Another owner opens this shared wallet and adds a payment from text or QR.
           </p>
           {payment.share.length <= MAX_QR_TEXT ? (
-            <QRCodeView value={payment.share} size={230} />
+            <div className="qr-card">
+              <QRCodeView value={payment.share} size={230} />
+            </div>
           ) : (
             <p className="text-dim" style={{ fontSize: 12 }}>Too long for a QR code: copy the text.</p>
           )}
