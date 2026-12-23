@@ -3,12 +3,14 @@
 // One file holding the whole `liveWallets` store: every wallet entry and its
 // vault record, names, order, address counts, and the app-key record itself. It
 // is the only route that survives losing the computer, which is the half a
-// recovery code cannot answer (§13.6).
+// recovery code cannot answer (§13.6). Sealed with it, the records the wallets'
+// money needs and their words do not bring back (backupRecords.ts).
 //
 // SAFETY-CRITICAL, and narrow on purpose. This module transforms bytes: it
 // never reads storage, never writes storage, and knows nothing about wallets
-// beyond "the store is a JSON value". Deciding what to do with a restored store
-// belongs to LiveWalletService, which owns the compare-and-swap write.
+// beyond "the store is a JSON value", and of the records only that they are
+// one more. Deciding what to do with a restored store belongs to
+// LiveWalletService, which owns the compare-and-swap write.
 //
 // WHY THE OUTER ENCRYPTION EXISTS AT ALL, given the vaults inside are already
 // encrypted:
@@ -56,6 +58,11 @@ export interface BackupEnvelope {
 interface BackupPayload<S> {
   v: 1;
   store: S;
+  /** What stands beside the wallets (backupRecords.ts). GROWN INTO THE SAME
+   *  `v`, not a new one: a build from before reads `v` and `store`, restores
+   *  the wallets and passes this by, where a `v` it does not know would be
+   *  refused whole. A file from before has none. */
+  records?: unknown;
 }
 
 /**
@@ -150,7 +157,7 @@ export function inspectBackup(text: string): { createdAt: string; version: numbe
  * timestamp and the function stays a pure transform, which is what makes it
  * testable without freezing time.
  */
-export async function createBackup<S>(store: S, password: string, now: Date): Promise<string> {
+export async function createBackup<S>(store: S, password: string, now: Date, records?: unknown): Promise<string> {
   if (typeof password !== 'string' || password.length === 0) {
     throw new Error('A backup password cannot be empty.');
   }
@@ -158,7 +165,7 @@ export async function createBackup<S>(store: S, password: string, now: Date): Pr
   const salt = randomBytes(SALT_LEN);
   const key = await fileKey(password, salt, N, r, p);
   try {
-    const payload: BackupPayload<S> = { v: 1, store };
+    const payload: BackupPayload<S> = { v: 1, store, records };
     const plaintext = new TextEncoder().encode(JSON.stringify(payload));
     let ct: ArrayBuffer;
     const iv = randomBytes(IV_LEN);
@@ -197,7 +204,7 @@ const CUT_SHORT = /^\s*\{\s*"format"\s*:\s*"satori-go-backup"/;
 export async function readBackup<S>(
   text: string,
   password: string,
-): Promise<{ store: S; createdAt: string }> {
+): Promise<{ store: S; createdAt: string; records?: unknown }> {
   const head = inspectBackup(text);
   if (!head) {
     // Ours by its first lines, yet not whole: the copy lost its end on the way.
@@ -237,7 +244,7 @@ export async function readBackup<S>(
     if (!payload || payload.v !== 1 || !payload.store) {
       throw new NotABackupFileError('This backup file is malformed.');
     }
-    return { store: payload.store, createdAt: env.createdAt };
+    return { store: payload.store, createdAt: env.createdAt, records: payload.records };
   } finally {
     plain.fill(0);
   }

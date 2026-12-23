@@ -222,7 +222,8 @@ interface Sent {
   at: number;
 }
 
-interface Kept {
+// A backup carries these rows: their key (nowFor) has its line in services/chain/backupRecords.ts.
+export interface Kept {
   /** The reviewed bytes and the signatures that verified. Read by the engine again at every draw. */
   record: ProposalRecord;
   /** The keys of this wallet that said no to it here. */

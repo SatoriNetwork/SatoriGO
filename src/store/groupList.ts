@@ -144,7 +144,7 @@ const EMPTY: GroupListView = {
 // What this phone keeps
 // ---------------------------------------------------------------------------
 
-interface Kept {
+export interface Kept {
   /** As it is, or would be, on the relay. Read by the engine at every draw. */
   record: GroupRecord;
   /** Where it was first found. One from the relay is mine only once `kept`. */
@@ -158,6 +158,7 @@ interface Kept {
 
 /** One list a wallet and chain. A wallet is known by its first public key: the same words brought in again find
  *  the same rows. */
+// A backup carries these rows: their key has its line in services/chain/backupRecords.ts.
 const listKey = (chainId: string, firstKey: string) => `groupList:${chainId}:${firstKey}`;
 
 // One write after another: each reads what the one before wrote.

@@ -1,0 +1,321 @@
+// A backup carries what a person's money needs and their words do not bring
+// back (backupRecords.ts): through the wallet service, from the file that is
+// saved to the phone it is restored on.
+//
+// The records here are rows shaped as the stores write them, put under keys of
+// the forms the stores use. What they are is the stores' own business and is
+// tested there; what is tested here is that they travel sealed, come back
+// whole under the same wallets, and never push back what the phone has.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { scryptAsync } from '@noble/hashes/scrypt';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
+import { base64ToBytes } from './base64';
+import { createBackup } from './backup';
+import type { ElectrumClient } from './electrumTypes';
+import { LiveWalletService } from './liveWallet';
+
+// Real scrypt, several times a test: see recovery.test.ts.
+vi.setConfig({ testTimeout: 120_000 });
+
+// BIP39's own test vectors.
+const VECTOR_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const OTHER_MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const WALLET_PW = 'wallet-password-one';
+const FILE_PW = 'the backup file password';
+
+const offlineClient = {
+  connect: async () => {},
+  isConnected: () => false,
+  endpoint: () => 'wss://fake',
+  close: () => {},
+  request: async () => {
+    throw new Error('no network in unit tests');
+  },
+  setPoolChain: () => {},
+} as unknown as ElectrumClient;
+
+const FIRST_KEY = `03${'cd'.repeat(32)}`;
+const GROUP = 'eHNUGzw8ZG9PGC8gKtnneyMaQXQTtAUm98';
+const SAFE = '0x00000000000000000000000000000000000000aa';
+const SCRIPT = `63${'5a'.repeat(40)}`;
+
+const commitment = (n: number) => ({ partialTxHex: `0200000${n}${'7e'.repeat(20)}`, senderSigs: [`30440${n}`] });
+
+/** A shared wallet, a payment on it under way, a channel with a payment not yet
+ *  claimed, a Safe, one being made and a payment on it: one list of each. */
+function recordsFor(): Record<string, unknown[]> {
+  return {
+    [`groupList:evrmore-mainnet:${FIRST_KEY}`]: [
+      { record: { p2shAddress: GROUP, threshold: 2, participantPubkeys: [FIRST_KEY, 'b', 'c'] }, from: 'here', name: 'Family' },
+    ],
+    [`groupPayments:evrmore-mainnet:${FIRST_KEY}:${GROUP}`]: [
+      { record: { id: 'p-1', partialTxHex: '0100', signatures: [{ [FIRST_KEY]: '3045aa' }] }, no: ['b'] },
+    ],
+    [`channels:evrmore-mainnet:${FIRST_KEY}`]: [
+      {
+        script: SCRIPT,
+        from: 'relay',
+        hidden: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        commitments: [commitment(1)],
+        coins: [{ txid: 'c1', vout: 0, value: '5000', height: 10, since: 10 }],
+      },
+    ],
+    'safeList:base': [{ address: SAFE, name: 'Team', added: true, owners: ['0x01', '0x02'], threshold: 2 }],
+    safeNew: [{ chainKey: 'base', txid: '0xnew', address: SAFE, owners: ['0x01'], threshold: 1, at: 7 }],
+    [`safePayments:base:${SAFE}`]: [{ share: 'satori-safe:1:AAECAwQ', sending: { txid: '0xs', unsure: true, from: '0x01', at: 9 } }],
+  };
+}
+
+interface Stored {
+  wallets: { id: string; name: string }[];
+  activeId: string;
+  restoring?: unknown;
+}
+
+const readStore = async () => (await getStorage().get<Stored>('liveWallets')) ?? { wallets: [], activeId: '' };
+
+async function write(records: Record<string, unknown[]>) {
+  for (const [key, rows] of Object.entries(records)) await getStorage().set(key, rows);
+}
+
+/** Everything on the phone but the wallets themselves. */
+async function onPhone(): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const key of await getStorage().keys()) if (key !== 'liveWallets') out[key] = await getStorage().get(key);
+  return out;
+}
+
+/** A phone with one wallet and its records, and the backup saved from it. */
+async function backedUp(records = recordsFor) {
+  setStorageForTests(new MemoryStorageAdapter());
+  const svc = new LiveWalletService(offlineClient);
+  await svc.import(VECTOR_MNEMONIC, WALLET_PW, 'mainnet', 'Wallet A');
+  const walletId = (await readStore()).wallets[0].id;
+  await write(records());
+  const { text } = await svc.exportBackup(FILE_PW);
+  return { text, walletId, svc };
+}
+
+/** A storage that refuses the writes `refuse` names, as a phone that is killed or full would. */
+class Refusing extends MemoryStorageAdapter {
+  refuse: (key: string) => boolean = () => false;
+  async set(key: string, value: unknown): Promise<void> {
+    if (this.refuse(key)) throw new Error('could not write');
+    await super.set(key, value);
+  }
+}
+
+beforeEach(() => {
+  setStorageForTests(new MemoryStorageAdapter());
+});
+
+describe('backup records: the file', () => {
+  it('brings every record back whole, under the same wallet, on an app that has none', async () => {
+    const { text, walletId } = await backedUp();
+
+    setStorageForTests(new MemoryStorageAdapter());
+    const fresh = new LiveWalletService(offlineClient);
+    const read = await fresh.readBackupFile(text, FILE_PW);
+    if (!read.ok) throw new Error('expected the file to open');
+    expect(read.preview.carriesRecords).toBe(true);
+    // Nothing is written until it is applied.
+    expect(await onPhone()).toEqual({});
+
+    expect(await fresh.applyRestore('replace')).toEqual({ ok: true, wallets: 1 });
+    const store = await readStore();
+    expect(store.wallets.map((w) => w.id)).toEqual([walletId]);
+    expect(await onPhone()).toEqual(recordsFor());
+    // Put back, and no longer waiting in the store.
+    expect(store.restoring).toBeUndefined();
+  });
+
+  it('shows nothing new in the clear, not even that there is a channel', async () => {
+    const { text } = await backedUp();
+    const envelope = JSON.parse(text) as Record<string, unknown>;
+    expect(Object.keys(envelope).sort()).toEqual(['ciphertext', 'createdAt', 'format', 'iv', 'kdf', 'version']);
+    expect(Object.keys(envelope.kdf as object).sort()).toEqual(['N', 'name', 'p', 'r', 'salt']);
+    for (const word of ['channel', 'groupList', 'groupPayments', 'safeList', 'safeNew', 'safePayments', 'record', SCRIPT, GROUP, SAFE, FIRST_KEY, commitment(1).partialTxHex]) {
+      expect(text.toLowerCase()).not.toContain(word.toLowerCase());
+    }
+  });
+
+  it('is still what a build from before reads: the same envelope version, the store where it was, in a payload of the same kind', async () => {
+    const { text } = await backedUp();
+    const envelope = JSON.parse(text) as { version: number; iv: string; ciphertext: string; kdf: { N: number; r: number; p: number; salt: string } };
+    expect(envelope.version).toBe(1);
+    // Opened as that build opens it.
+    const { N, r, p, salt } = envelope.kdf;
+    const raw = await scryptAsync(new TextEncoder().encode(FILE_PW), base64ToBytes(salt), { N, r, p, dkLen: 32 });
+    const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: base64ToBytes(envelope.iv) }, key, base64ToBytes(envelope.ciphertext));
+    const payload = JSON.parse(new TextDecoder().decode(plain)) as { v: number; store: Stored };
+    // It refuses a payload whose `v` is not 1, and takes `store` for the wallets.
+    expect(payload.v).toBe(1);
+    expect(payload.store).toEqual(await readStore());
+  });
+
+  it('restores a file from before, which has no records, and says that it has none', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    await svc.import(VECTOR_MNEMONIC, WALLET_PW, 'mainnet', 'Wallet A');
+    const old = await createBackup(await readStore(), FILE_PW, new Date('2026-12-20T10:00:00Z'));
+
+    setStorageForTests(new MemoryStorageAdapter());
+    const fresh = new LiveWalletService(offlineClient);
+    const read = await fresh.readBackupFile(old, FILE_PW);
+    if (!read.ok) throw new Error('expected the file to open');
+    expect(read.preview.carriesRecords).toBe(false);
+    expect(await fresh.applyRestore('replace')).toEqual({ ok: true, wallets: 1 });
+    expect((await readStore()).wallets.map((w) => w.name)).toEqual(['Wallet A']);
+    expect(await onPhone()).toEqual({});
+  });
+
+  it('never carries what a restore has not put back yet as part of the wallets', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    await svc.import(VECTOR_MNEMONIC, WALLET_PW, 'mainnet', 'Wallet A');
+    const store = await readStore();
+    // A restore cut short on this phone: its records still wait in the store.
+    await getStorage().set('liveWallets', { ...store, restoring: recordsFor() });
+
+    const { text } = await svc.exportBackup(FILE_PW);
+    // They were put back first, so the file has them as records.
+    expect(await onPhone()).toEqual(recordsFor());
+    expect((await readStore()).restoring).toBeUndefined();
+
+    setStorageForTests(new MemoryStorageAdapter());
+    const fresh = new LiveWalletService(offlineClient);
+    expect((await fresh.readBackupFile(text, FILE_PW)).ok).toBe(true);
+    await fresh.applyRestore('replace');
+    expect(await onPhone()).toEqual(recordsFor());
+    expect((await readStore()).restoring).toBeUndefined();
+  });
+});
+
+describe('backup records: all or nothing', () => {
+  it('has none of it when the wallets could not be written', async () => {
+    const { text } = await backedUp();
+    const phone = new Refusing();
+    setStorageForTests(phone);
+    const fresh = new LiveWalletService(offlineClient);
+    expect((await fresh.readBackupFile(text, FILE_PW)).ok).toBe(true);
+    phone.refuse = (key) => key === 'liveWallets';
+    expect(await fresh.applyRestore('replace')).toEqual({ ok: false, reason: 'write-failed' });
+    expect(await phone.keys()).toEqual([]);
+  });
+
+  it('finishes at the next start when it was cut short after the wallets', async () => {
+    const { text } = await backedUp();
+    const phone = new Refusing();
+    setStorageForTests(phone);
+    const fresh = new LiveWalletService(offlineClient);
+    expect((await fresh.readBackupFile(text, FILE_PW)).ok).toBe(true);
+    // The wallets go in, one list goes in, and then the phone writes no more.
+    let lists = 0;
+    phone.refuse = (key) => key !== 'liveWallets' && ++lists > 1;
+    expect(await fresh.applyRestore('replace')).toEqual({ ok: true, wallets: 1 });
+    expect((await readStore()).wallets).toHaveLength(1);
+    expect(Object.keys(await onPhone())).toHaveLength(1);
+    // What is missing still waits with the wallets, in the one write they share.
+    expect((await readStore()).restoring).toEqual(recordsFor());
+
+    // A start on a phone that still cannot write answers all the same, and they go on waiting.
+    expect(await new LiveWalletService(offlineClient).exists()).toBe(true);
+    expect((await readStore()).restoring).toEqual(recordsFor());
+
+    // The next start, on a phone that writes again.
+    phone.refuse = () => false;
+    const next = new LiveWalletService(offlineClient);
+    expect(await next.exists()).toBe(true);
+    expect(await onPhone()).toEqual(recordsFor());
+    expect((await readStore()).restoring).toBeUndefined();
+  });
+
+  it('leaves to another page the restore that page has written since', async () => {
+    const earlier = { safeNew: [{ chainKey: 'base', txid: '0xearlier', address: SAFE, owners: ['0x02'], threshold: 1 }] };
+    const theirs = { safeNew: [{ chainKey: 'base', txid: '0xtheirs', address: SAFE, owners: ['0x03'], threshold: 1 }] };
+    const phone = new MemoryStorageAdapter();
+    setStorageForTests(phone);
+    await phone.set('liveWallets', { version: 1, wallets: [], activeId: '', rev: 1, restoring: earlier });
+    // While this page puts its records back, another page restores a file of its own.
+    const set = phone.set.bind(phone);
+    vi.spyOn(phone, 'set').mockImplementation(async (key, value) => {
+      await set(key, value);
+      if (key === 'safeNew') await set('liveWallets', { version: 1, wallets: [], activeId: '', rev: 2, restoring: theirs });
+    });
+    await new LiveWalletService(offlineClient).exists();
+    expect((await readStore()).restoring).toEqual(theirs);
+  });
+
+  it('puts back what an earlier restore left before another restore takes its place', async () => {
+    const { text } = await backedUp();
+    const fresh = new LiveWalletService(offlineClient);
+    setStorageForTests(new MemoryStorageAdapter());
+    // An earlier restore was cut short here: one record of it still waits.
+    const earlier = { safeNew: [{ chainKey: 'base', txid: '0xearlier', address: SAFE, owners: ['0x02'], threshold: 1 }] };
+    await getStorage().set('liveWallets', { version: 1, wallets: [], activeId: '', restoring: earlier });
+
+    expect((await fresh.readBackupFile(text, FILE_PW)).ok).toBe(true);
+    expect(await fresh.applyRestore('replace')).toEqual({ ok: true, wallets: 1 });
+    const want = recordsFor();
+    expect(await onPhone()).toEqual({ ...want, safeNew: [...earlier.safeNew, ...want.safeNew] });
+    expect((await readStore()).restoring).toBeUndefined();
+  });
+});
+
+describe('backup records: onto a device that has wallets', () => {
+  it('an OLD file pushes nothing back on a channel that has moved on, and loses no row of a wallet that stays', async () => {
+    const { text, svc } = await backedUp();
+    const channels = `channels:evrmore-mainnet:${FIRST_KEY}`;
+    const groups = `groupList:evrmore-mainnet:${FIRST_KEY}`;
+    // Since the backup: a newer payment on the channel, a second channel, a shared wallet renamed and one added.
+    const now = recordsFor();
+    now[channels] = [
+      { ...(now[channels][0] as object), commitments: [commitment(3), commitment(2), commitment(1)], coins: [{ txid: 'c1', vout: 0, value: '5000', height: 10, since: 10, spent: true }] },
+      { script: `63${'6b'.repeat(40)}`, from: 'here', hidden: false, createdAt: '2026-12-22T00:00:00.000Z', commitments: [commitment(5)], coins: [] },
+    ];
+    now[groups] = [{ ...(now[groups][0] as object), name: 'Renamed since' }, { record: { p2shAddress: 'eLater' }, from: 'here' }];
+    await write(now);
+
+    const read = await svc.readBackupFile(text, FILE_PW);
+    if (!read.ok) throw new Error('expected the file to open');
+    expect(read.preview.losing).toEqual([]);
+    expect(await svc.applyRestore('replace')).toEqual({ ok: true, wallets: 1 });
+    expect(await onPhone()).toEqual(now);
+  });
+
+  it('adding what is missing puts the records back too, and with no wallet to add still does', async () => {
+    const { text, svc } = await backedUp();
+    // The same phone, its records gone and a wallet of its own added since.
+    for (const key of Object.keys(recordsFor())) await getStorage().remove(key);
+    await svc.import(OTHER_MNEMONIC, WALLET_PW, 'mainnet', 'Added later');
+    const read = await svc.readBackupFile(text, FILE_PW);
+    if (!read.ok) throw new Error('expected the file to open');
+    expect(read.preview.canMerge).toBe(true);
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 0 });
+    expect((await readStore()).wallets.map((w) => w.name)).toEqual(['Wallet A', 'Added later']);
+    expect(await onPhone()).toEqual(recordsFor());
+    expect((await readStore()).restoring).toBeUndefined();
+  });
+
+  it('writes and keeps nothing of a file\'s records that no store keeps', async () => {
+    const { walletId, svc } = await backedUp(() => ({}));
+    const before = await getStorage().get('liveWallets');
+    const text = await createBackup(await readStore(), FILE_PW, new Date('2026-12-20T10:00:00Z'), {
+      requirePasswordToSend: [false],
+      liveWallets: [{ wallets: [{ id: walletId }] }],
+    });
+    expect((await svc.readBackupFile(text, FILE_PW)).ok).toBe(true);
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 0 });
+    expect(await getStorage().get('liveWallets')).toEqual(before);
+    expect(await onPhone()).toEqual({});
+  });
+
+  it('with no record and no wallet to add, adding writes nothing', async () => {
+    const { text, svc } = await backedUp(() => ({}));
+    const before = await getStorage().get('liveWallets');
+    expect((await svc.readBackupFile(text, FILE_PW)).ok).toBe(true);
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 0 });
+    expect(await getStorage().get('liveWallets')).toEqual(before);
+  });
+});

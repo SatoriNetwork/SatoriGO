@@ -84,7 +84,7 @@ interface KeptCoin {
   spent?: true;
 }
 
-interface Row {
+export interface Row {
   /** The redeem script, hex: the channel itself. */
   script: string;
   from: ChannelSource;
@@ -109,7 +109,7 @@ interface Row {
 // By the chain and the wallet's first public key, as the shared wallets are kept (groupList.ts), and
 // not by the wallet's id, which is made anew with every import: a payer's channel is written nowhere
 // but here, and the same words brought in again, on this phone or from a backup on another, must
-// find it. The backup file reads this name: it stays as it is.
+// find it. The backup file reads this name (services/chain/backupRecords.ts): it stays as it is.
 const rowsKey = (chainId: string, firstKey: string) => `channels:${chainId}:${firstKey}`;
 
 async function readRows(key: string): Promise<Row[]> {

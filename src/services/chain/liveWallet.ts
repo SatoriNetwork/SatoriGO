@@ -100,6 +100,7 @@ import {
   WrongBackupPasswordError,
 } from './backup';
 import { openRestoreKey, type RestoreKey } from './restoreKey';
+import { putBackRecords, readRecords, recordsOf, type BackupRecords } from './backupRecords';
 import {
   createElectrumClient,
   electrumListUnspent,
@@ -613,6 +614,14 @@ interface LiveWalletsStore {
    * had it reads as revision 0 and gets its 1 on the next write.
    */
   rev?: number;
+  /**
+   * THE RECORDS OF A RESTORE THAT IS NOT FINISHED (backupRecords.ts). A restore
+   * writes them here in the SAME write as its wallets, puts them back under
+   * their own keys, then removes this. So it is all or nothing as the wallets
+   * are: killed before that write the phone has none of it, killed after it
+   * the next start finishes it (finishRestore). An older build passes it by.
+   */
+  restoring?: BackupRecords;
 }
 
 /** The revision a store is AT. A store that predates the field (or a key that is
@@ -804,6 +813,10 @@ export interface BackupPreview {
   hasAppPassword: boolean;
   /** That app password has a recovery code. */
   hasRecoveryCode: boolean;
+  /** The file is of the kind that holds the wallets' shared wallets and
+   *  channels (backupRecords.ts). False for one saved before: those are not in
+   *  it, and the person is told so. */
+  carriesRecords: boolean;
 }
 
 /** What restoring a backup answers. */
@@ -1146,7 +1159,7 @@ export class LiveWalletService implements WalletEngine {
    * Session-scoped and never persisted: closing the popup forgets it, which is
    * the correct outcome for a restore nobody confirmed.
    */
-  private pendingRestore: { store: LiveWalletsStore; preview: BackupPreview } | null = null;
+  private pendingRestore: { store: LiveWalletsStore; preview: BackupPreview; records: BackupRecords } | null = null;
   /** Compression flag of the active pk-wallet's key (matches its source WIF). */
   private pkCompressed = true;
   /** Kind of the ACTIVE wallet, so derive/reveal branch correctly. */
@@ -1704,6 +1717,9 @@ export class LiveWalletService implements WalletEngine {
   // --- lifecycle (operates on the ACTIVE wallet) --------------------------
 
   async exists(): Promise<boolean> {
+    // The start's first question. A restore that was cut short is finished
+    // here, before anything is shown of the wallets it brought.
+    await this.finishRestore().catch(() => undefined);
     const store = await this.loadStore();
     return store.wallets.length > 0;
   }
@@ -2528,10 +2544,13 @@ export class LiveWalletService implements WalletEngine {
    */
   async exportBackup(filePassword: string): Promise<{ text: string; fileName: string }> {
     if (!filePassword) throw new Error('A backup password cannot be empty.');
+    // What a restore has not put back yet is put back first: the file holds
+    // the records from under their own keys, never a restore's leftovers.
+    await this.finishRestore();
     const store = await this.loadStore();
     const now = new Date();
     return {
-      text: await createBackup(store, filePassword, now),
+      text: await createBackup(store, filePassword, now, await readRecords(getStorage())),
       fileName: backupFileName(now),
     };
   }
@@ -2550,7 +2569,7 @@ export class LiveWalletService implements WalletEngine {
     | { ok: true; preview: BackupPreview }
     | { ok: false; reason: 'not-a-backup' | 'wrong-password' | 'malformed'; message?: string }
   > {
-    let opened: { store: LiveWalletsStore; createdAt: string };
+    let opened: { store: LiveWalletsStore; createdAt: string; records?: unknown };
     try {
       opened = await readBackup<LiveWalletsStore>(text, filePassword);
     } catch (err) {
@@ -2582,8 +2601,9 @@ export class LiveWalletService implements WalletEngine {
       deviceEmpty: current.wallets.length === 0,
       hasAppPassword: !!restored.appKey,
       hasRecoveryCode: recordHasRecovery(restored.appKey),
+      carriesRecords: opened.records !== undefined,
     };
-    this.pendingRestore = { store: restored, preview };
+    this.pendingRestore = { store: restored, preview, records: recordsOf(opened.records) };
     return { ok: true, preview };
   }
 
@@ -2614,6 +2634,10 @@ export class LiveWalletService implements WalletEngine {
    * With `key` (what the file's wallets open with, restoreKey.ts) a replace is
    * written only once the key is proved, and ends OPEN under it, not locked: a
    * wrong one leaves the device as it was and the file still held.
+   *
+   * Either way the file's records (backupRecords.ts) go with the wallets, in
+   * the same write, and are put back among this device's own after it. A merge
+   * with no wallet to add still puts them back.
    */
   async applyRestore(mode: 'replace' | 'merge', key?: RestoreKey): Promise<BackupRestoreResult> {
     const pending = this.pendingRestore;
@@ -2633,13 +2657,18 @@ export class LiveWalletService implements WalletEngine {
     const droppedZcash: string[] = [];
     const droppedSubstrate: string[] = [];
     const droppedNeb: string[] = [];
+    const records = Object.keys(pending.records).length > 0 ? pending.records : null;
     try {
+      // One restore's records at a time: what an earlier one left is put back
+      // before this one's take their place.
+      await this.finishRestore();
       written = await this.updateStore((store) => {
         if (mode === 'merge') {
           const have = new Set(store.wallets.map((w) => w.id));
           const added = pending.store.wallets.filter((w) => !have.has(w.id));
-          if (added.length === 0) return NO_WRITE;
+          if (added.length === 0 && !records) return NO_WRITE;
           store.wallets.push(...added);
+          if (records) store.restoring = records;
           return added.length;
         }
         const kept = new Set(pending.store.wallets.map((w) => w.id));
@@ -2659,6 +2688,7 @@ export class LiveWalletService implements WalletEngine {
         store.activeId = pending.store.activeId || (pending.store.wallets[0]?.id ?? '');
         if (fileKey) store.appKey = opened?.record ?? fileKey;
         else delete store.appKey;
+        if (records) store.restoring = records;
         return store.wallets.length;
       });
     } catch {
@@ -2666,6 +2696,9 @@ export class LiveWalletService implements WalletEngine {
       return { ok: false, reason: 'write-failed' };
     }
     this.pendingRestore = null;
+    // The wallets are written and their records with them. Cut short here, or
+    // failing here, they are put back at the next start.
+    await this.finishRestore().catch(() => undefined);
     if (mode === 'replace') {
       // Everything this session knew is about a store that is gone: the wallet
       // it was on may not exist, and the master key it holds is a key to a
@@ -2691,6 +2724,25 @@ export class LiveWalletService implements WalletEngine {
       for (const id of droppedNeb) await deleteNebSends(id).catch(() => {});
     }
     return { ok: true, wallets: written === NO_WRITE ? 0 : written };
+  }
+
+  /**
+   * Puts back the records a restore wrote with its wallets (`restoring`), then
+   * removes them from the store. Run again it changes nothing, so it is safe
+   * at every start and before every backup and restore. Throws when the phone
+   * could not write: the records then wait in the store for the next run.
+   */
+  private async finishRestore(): Promise<void> {
+    const records = (await this.loadStore()).restoring;
+    if (!records) return;
+    await putBackRecords(getStorage(), records);
+    const done = JSON.stringify(records);
+    await this.updateStore((store) => {
+      // Another page's restore has written its own since: those are its to finish.
+      if (JSON.stringify(store.restoring) !== done) return NO_WRITE;
+      delete store.restoring;
+      return true;
+    });
   }
 
   /**

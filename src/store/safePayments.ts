@@ -219,7 +219,7 @@ interface Sending {
   at: number;
 }
 
-interface Kept {
+export interface Kept {
   /** The payment and its signatures as evm/safeShare.ts writes them: read back through the same strict reader. */
   share: string;
   sending?: Sending;
@@ -238,6 +238,7 @@ function sendingOf(row: Kept): Sending | undefined {
   return whole ? { txid: s.txid, unsure: s.unsure, from: s.from, at: s.at } : undefined;
 }
 
+// A backup carries these rows: their key has its line in services/chain/backupRecords.ts.
 const keptKey = (ref: SafeRef) => `safePayments:${ref.chainKey}:${ref.address.toLowerCase()}`;
 
 type Evm = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;

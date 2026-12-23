@@ -138,7 +138,7 @@ const EMPTY: SafeListView = {
 // What this phone keeps
 // ---------------------------------------------------------------------------
 
-interface Kept {
+export interface Kept {
   address: string;
   name?: string;
   /** Added by address, made here or kept: shown whichever account is open. One only found is shown to its owners. */
@@ -150,7 +150,7 @@ interface Kept {
   threshold: number;
 }
 
-interface Pending {
+export interface Pending {
   chainKey: string;
   txid: string;
   /** Where the factory said it would be; once `done` is 'made', where it was read back. */
@@ -164,6 +164,7 @@ interface Pending {
   done?: Exclude<MakingKind, 'pending'>;
 }
 
+// A backup carries these rows: each key has its line in services/chain/backupRecords.ts.
 const listKey = (chainKey: string) => `safeList:${chainKey}`;
 const PENDING_KEY = 'safeNew';
 
