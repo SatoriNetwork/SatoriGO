@@ -82,7 +82,7 @@ export const EMPTY_SATORI_REWARDS: SatoriRewardsState = Object.freeze({
   snapshot: null,
   evrKey: null,
   allotments: null,
-  sweep: { plan: null, planning: false, sending: false, done: 0, error: null, reason: null, unscanned: [] },
+  sweep: { plan: null, sending: false, done: 0, error: null, reason: null, unscanned: [] },
   loading: false,
   plan: null,
   planning: false,

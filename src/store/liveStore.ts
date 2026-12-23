@@ -7258,7 +7258,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const left = () => run !== satoriSweepRun || !stillOpen();
     const tell = (sweep: Partial<SatoriSweepState>) =>
       set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, ...sweep } } }));
-    tell({ plan: null, planning: true, error: null, reason: null });
+    tell({ plan: null, error: null, reason: null });
     try {
       if (satoriClaimSending) throw new EvmSendError('gated', 'What you started before is still being sent. Try again in a moment.');
       const chain = activeEvmChain(get());
@@ -7274,11 +7274,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       tell({ unscanned });
       const plan = await planSatoriSweep({ provider, chain, walletId, to, keys, left });
       if (!plan || left()) return null;
-      tell({ plan, planning: false, done: 0 });
+      tell({ plan, done: 0 });
       return plan;
     } catch (err) {
       if (left()) return null;
-      tell({ planning: false, ...sweepFailure(err) });
+      tell(sweepFailure(err));
       return null;
     }
   },
@@ -7338,7 +7338,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   clearSatoriSweep() {
     satoriSweepRun++;
-    set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, plan: null, planning: false, error: null, reason: null } } }));
+    set((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, plan: null, error: null, reason: null } } }));
     svc.allowBroadcast = false;
   },
 

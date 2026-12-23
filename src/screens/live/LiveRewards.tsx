@@ -18,14 +18,13 @@ import { SATORI_CLAIM_TITLE as KIND_TITLE, type SatoriRewardsSnapshot } from '..
 import type { EvmFeeLevel } from '../../services/chain/evm/fees';
 import { LiveNav } from './LiveNav';
 import { LiveRewardsHistory } from './LiveRewardsHistory';
-import { LiveSatoriSweep, SatoriOnEvrmore } from './LiveSatoriSweep';
+import { LiveSatoriSweep, SATORI_DECIMALS, SatoriOnEvrmore } from './LiveSatoriSweep';
 import { useSending } from './useSending';
 
 interface LiveRewardsProps {
   onBack(): void;
 }
 
-const SATORI_DECIMALS = 18;
 const FEE_LEVELS: readonly EvmFeeLevel[] = ['slow', 'normal', 'fast'];
 const FEE_LEVEL_LABEL: Record<EvmFeeLevel, string> = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
 

@@ -32,8 +32,6 @@ export interface SatoriAllotments {
   unread: number;
   /** SatoriEvrKeys.unscanned, of the read `places` went by. */
   unscanned: readonly string[];
-  /** Date.now() of the last answers. */
-  readAt: number;
 }
 
 /** Addresses in one request, two reads each: about 45 KB. A node may refuse a request over
@@ -68,7 +66,7 @@ export function withKnown(
     const was = known.get(now.path);
     return allotment(now, now.claimableBase ?? (was?.claimableBase || null), now.heldBase ?? (was?.heldBase || null));
   });
-  return { mainAddress, places, unread: read.filter(notRead).length, unscanned, readAt: Date.now() };
+  return { mainAddress, places, unread: read.filter(notRead).length, unscanned };
 }
 
 /** One ask about `keys`, fifty to a request. A node out of reach ends it there. */

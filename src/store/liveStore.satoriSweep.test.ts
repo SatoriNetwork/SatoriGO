@@ -191,7 +191,7 @@ describe('the plan, before anything is signed', () => {
     chain.owe(t.key('1/0'), 6n * ONE);
     const signs = [vi.spyOn(t.svc, 'signSatoriPermit'), vi.spyOn(t.svc, 'signEvmTransaction')];
     const plan = (await quickly(t.state().planSatoriSweep()))!;
-    expect(plan).toMatchObject({ to: t.me, amountBase: 11n * ONE, transactions: 5, shortfall: null, missingBase: 0n, unread: [] });
+    expect(plan).toMatchObject({ to: t.me, amountBase: 11n * ONE, transactions: 5, shortfall: null, unread: [] });
     expect(plan.feeBase).toBeGreaterThan(0n);
     expect(plan.maxFeeBase).toBeGreaterThan(plan.feeBase);
     for (const sign of signs) expect(sign).not.toHaveBeenCalled();
@@ -222,7 +222,7 @@ describe('the plan, before anything is signed', () => {
     chain.server = server;
     const signs = [vi.spyOn(t.svc, 'signSatoriPermit'), vi.spyOn(t.svc, 'signEvmTransaction')];
     await expect(t.press()).rejects.toThrow(words);
-    expect(t.sweep()).toMatchObject({ plan: null, planning: false });
+    expect(t.sweep()).toMatchObject({ plan: null });
     expect(t.sweep().error).toMatch(words);
     for (const sign of signs) expect(sign).not.toHaveBeenCalled();
     expect(chain.mined).toEqual([]);
@@ -236,10 +236,10 @@ describe('the plan, before anything is signed', () => {
     chain.eth = eth;
     const signs = [vi.spyOn(t.svc, 'signSatoriPermit'), vi.spyOn(t.svc, 'signEvmTransaction')];
     const plan = (await quickly(t.state().planSatoriSweep()))!;
-    expect(plan.missingBase).toBe(plan.maxFeeBase - eth);
+    const missing = plan.maxFeeBase - eth;
     // Short enough to type, and never less than is missing.
     const add = plan.shortfall!.match(/^Not enough ETH .* Add (0\.\d{1,8}) ETH\.$/)![1];
-    expect(parseAmount(add, 18)).toBeGreaterThanOrEqual(plan.missingBase);
+    expect(parseAmount(add, 18)).toBeGreaterThanOrEqual(missing);
     t.state().arm(true);
     await expect(quickly(t.state().confirmSatoriSweep())).rejects.toThrow(/Not enough ETH/);
     for (const sign of signs) expect(sign).not.toHaveBeenCalled();

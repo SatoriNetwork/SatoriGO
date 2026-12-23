@@ -90,7 +90,7 @@ describe('on Rewards', () => {
   const show = (places: SatoriAllotment[], unscanned: string[] = []) => {
     const unread = places.filter((p) => p.claimableBase === null || p.heldBase === null).length;
     const onBring = vi.fn();
-    const { container } = render(<SatoriOnEvrmore allotments={{ mainAddress: me, places, unread, unscanned, readAt: 0 }} onBring={onBring} />);
+    const { container } = render(<SatoriOnEvrmore allotments={{ mainAddress: me, places, unread, unscanned }} onBring={onBring} />);
     return { container, onBring };
   };
 

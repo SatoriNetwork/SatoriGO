@@ -210,7 +210,7 @@ describe('SATORI on the Evrmore addresses', () => {
     setUp(false);
     const planSatoriSweep = vi.fn(async () => null);
     useLiveStore.setState({
-      satoriRewards: { ...EMPTY_SATORI_REWARDS, allotments: { mainAddress, places: [place], unread: 0, unscanned: [], readAt: 0 } },
+      satoriRewards: { ...EMPTY_SATORI_REWARDS, allotments: { mainAddress, places: [place], unread: 0, unscanned: [] } },
       planSatoriSweep,
       clearSatoriSweep: vi.fn(),
     } as never);
@@ -249,7 +249,7 @@ describe('SATORI on the Evrmore addresses', () => {
               prediction: { claimableBase: 0n, complete: true },
             },
           },
-          allotments: { mainAddress: ADDRESS, places: [place, { ...place, address, ...onKey }], unread: 0, unscanned: [], readAt: 0 },
+          allotments: { mainAddress: ADDRESS, places: [place, { ...place, address, ...onKey }], unread: 0, unscanned: [] },
         },
       } as never);
       renderRewards();

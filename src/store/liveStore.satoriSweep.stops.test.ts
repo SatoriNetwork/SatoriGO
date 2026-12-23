@@ -244,7 +244,7 @@ describe('what stops it', () => {
   it('a claim the airdrop refuses when the plan simulates it: said the same way, and the next plan forgets it', async () => {
     chain.refuses = 'claim';
     expect(await quickly(t.state().planSatoriSweep())).toBeNull();
-    expect(t.sweep()).toMatchObject({ error: REFUSED, planning: false });
+    expect(t.sweep()).toMatchObject({ error: REFUSED });
     expect(t.sweep().reason).toMatch(/execution reverted: not now/);
     chain.refuses = null;
     await quickly(t.state().planSatoriSweep());

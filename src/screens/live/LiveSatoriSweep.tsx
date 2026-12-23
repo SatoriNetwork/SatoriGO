@@ -20,7 +20,7 @@ import { LiveNav } from './LiveNav';
 import { useSending } from './useSending';
 import { apartFromNamesake, nameList } from './walletGroups';
 
-const SATORI_DECIMALS = 18;
+export const SATORI_DECIMALS = 18;
 const someAddresses = (n: number) => `${n} of your Evrmore addresses`;
 
 /** Said while an Evrmore wallet of these words still owes its scan: not every address of theirs is

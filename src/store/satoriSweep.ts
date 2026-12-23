@@ -51,14 +51,12 @@ export interface SatoriSweepPlan {
   /** The likely fee of them all, and the most it can come to. */
   feeBase: bigint;
   maxFeeBase: bigint;
-  /** The ETH that `to` lacks for `maxFeeBase`, and the words for it. */
-  missingBase: bigint;
+  /** The words for the ETH that `to` lacks for `maxFeeBase`. Null where it has enough. */
   shortfall: string | null;
 }
 
 export interface SatoriSweepState {
   plan: SatoriSweepPlan | null;
-  planning: boolean;
   /** SatoriEvrKeys.unscanned, of the read the last review went by. It outlasts the plan, for the
    *  run's end. */
   unscanned: readonly string[];
@@ -168,15 +166,11 @@ async function payerBalance(provider: EvmWalletDataProvider, chain: EvmChainInfo
   return balance;
 }
 
-function shortfallOf(chain: EvmChainInfo, maxFeeBase: bigint, balance: bigint): Pick<SatoriSweepPlan, 'missingBase' | 'shortfall'> {
-  const missingBase = maxFeeBase > balance ? maxFeeBase - balance : 0n;
-  if (missingBase === 0n) return { missingBase, shortfall: null };
+function shortfallOf(chain: EvmChainInfo, maxFeeBase: bigint, balance: bigint): string | null {
+  if (maxFeeBase <= balance) return null;
   const { nativeDecimals, nativeTicker } = chain;
   const upTo = (v: bigint) => `${formatFeeUp(v, nativeDecimals)} ${nativeTicker}`;
-  return {
-    missingBase,
-    shortfall: `Not enough ${nativeTicker} to pay the network fees: they can reach ${upTo(maxFeeBase)}, this account has ${formatListAmount(balance, nativeDecimals)} ${nativeTicker}. Add ${upTo(missingBase)}.`,
-  };
+  return `Not enough ${nativeTicker} to pay the network fees: they can reach ${upTo(maxFeeBase)}, this account has ${formatListAmount(balance, nativeDecimals)} ${nativeTicker}. Add ${upTo(maxFeeBase - balance)}.`;
 }
 
 /** An amount of the chain's coin that must be there, short enough to type: 8 places, rounded UP, so that
@@ -285,7 +279,7 @@ export async function planSatoriSweep(args: {
     transactions: claims + permits + keys.length,
     feeBase,
     maxFeeBase,
-    ...shortfallOf(chain, maxFeeBase, balance),
+    shortfall: shortfallOf(chain, maxFeeBase, balance),
   };
 }
 
@@ -351,7 +345,7 @@ export async function runSatoriSweep(args: {
   };
   // Before the first signature: a permit is one too, and broadcastEvmPlan does not see it made.
   if (!args.allowBroadcast) throw new EvmSendError('gated', 'Broadcast is disabled. Live sending must be explicitly armed (mainnet safety gate).');
-  const { shortfall } = shortfallOf(chain, plan.maxFeeBase, await payerBalance(provider, chain, to));
+  const shortfall = shortfallOf(chain, plan.maxFeeBase, await payerBalance(provider, chain, to));
   if (shortfall) throw new EvmSendError('insufficient', shortfall);
 
   /** What the steps so far have cost. One with no receipt to go by counts as the most it could. */
