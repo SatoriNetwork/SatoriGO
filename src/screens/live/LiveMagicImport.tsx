@@ -213,7 +213,7 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 const result = view.results[item.key];
                 return (
                   <div className="card" key={item.key} data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0 }}>
-                    <strong>{item.name}</strong>
+                    <strong style={{ overflowWrap: 'anywhere' }}>{item.name}</strong>
                     {item.address && (
                       <div className="mono text-dim" style={{ wordBreak: 'break-all' }}>
                         {item.address}
