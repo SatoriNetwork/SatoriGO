@@ -1,0 +1,268 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * SATORI on the Evrmore addresses, as a person meets it: the real screen over the real store, wallet
+ * service and engine, on the fake Base of the sweep's own tests. No network.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+
+vi.mock('../../services/chain/engine', async (original) => ({
+  ...(await original<typeof import('../../services/chain/engine')>()),
+  loadEvmModules: async () => await import('../../services/chain/evm'),
+}));
+
+import { ONE, fakeTime, openSweepWallet, type SweepWallet } from '../../test/satoriSweepWallet';
+import { pressEveryBack, pressEveryTab } from '../../test/pressBack';
+import type { SatoriChain } from '../../test/satoriChain';
+import type { SatoriAllotment } from '../../store/satoriAllotments';
+import { formatFeeUp } from '../../store/satoriSweep';
+import { NavProvider } from './LiveNav';
+import { LiveSatoriSweep, SatoriOnEvrmore } from './LiveSatoriSweep';
+
+let t: SweepWallet;
+let chain: SatoriChain;
+let me: string;
+const onBack = vi.fn();
+const NAV = { tab: 'assets' as const, section: 'other' as const, openTab: vi.fn(), openSettings: vi.fn() };
+
+/** Time passes, a little at a time, until `shown` is on the screen. */
+async function seen(shown: string): Promise<HTMLElement> {
+  for (let i = 0; i < 400 && !screen.queryByTestId(shown); i++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+  }
+  return screen.getByTestId(shown);
+}
+const open = () =>
+  render(
+    <NavProvider value={NAV}>
+      <LiveSatoriSweep onBack={onBack} />
+    </NavProvider>,
+  );
+const press = (id: string) => fireEvent.click(screen.getByTestId(id));
+const text = (id: string) => screen.getByTestId(id).textContent!.replace(/\s+/g, ' ');
+const kinds = () => chain.mined.map((tx) => tx.kind);
+const ALL = ['claim', 'permit', 'move', 'permit', 'move'];
+
+beforeAll(async () => {
+  t = await openSweepWallet();
+  me = t.me.toLowerCase();
+});
+beforeEach(() => {
+  t.newChain();
+  ({ chain } = t.w);
+  // Two addresses, 14 SATORI, five transactions.
+  chain.owe(t.key('0/0'), 5n * ONE);
+  chain.owe(t.key('0/2'), 7n * ONE);
+  chain.hold(t.key('0/2'), 2n * ONE);
+  t.store.setState({ requirePasswordToSend: false });
+  vi.clearAllMocks();
+  fakeTime();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('on Rewards', () => {
+  const place = (claimableBase: bigint | null, heldBase: bigint | null): SatoriAllotment => ({
+    path: '',
+    address: '',
+    claimableBase,
+    heldBase,
+    outcome: (claimableBase ?? 0n) + (heldBase ?? 0n) > 0n ? 'something' : claimableBase === null || heldBase === null ? 'unanswered' : 'nothing',
+  });
+  const show = (places: SatoriAllotment[]) => {
+    const unread = places.filter((p) => p.claimableBase === null || p.heldBase === null).length;
+    const onBring = vi.fn();
+    const { container } = render(<SatoriOnEvrmore allotments={{ mainAddress: me, places, unread, readAt: 0 }} onBring={onBring} />);
+    return { container, onBring };
+  };
+
+  it('nothing on any address: no row, no line', () => {
+    expect(show([place(0n, 0n), place(0n, 0n)]).container).toBeEmptyDOMElement();
+  });
+
+  it('says how much in all, on how many addresses, with one button', () => {
+    const { onBring } = show([place(5n * ONE, 0n), place(0n, 0n), place(7n * ONE, 2n * ONE)]);
+    expect(text('live-sweep-found')).toBe('14 SATORI');
+    expect(text('live-sweep-card')).toContain('2 of your Evrmore addresses');
+    expect(screen.queryByTestId('live-sweep-card-unread')).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    press('live-sweep-open');
+    expect(onBring).toHaveBeenCalledTimes(1);
+  });
+
+  it('an address that did not answer is said, beside what was found and alone', () => {
+    show([place(5n * ONE, 0n), place(null, 0n)]);
+    expect(text('live-sweep-card-unread')).toMatch(/^1 of your Evrmore addresses could not be read just now, so this may not be all\. .*refresh/);
+    cleanup();
+    show([place(0n, 0n), place(null, null), place(null, 0n)]);
+    expect(text('live-sweep-card-unread')).toMatch(/^2 of your Evrmore addresses could not be read just now, so there may be SATORI there\./);
+    expect(screen.queryByTestId('live-sweep-open')).toBeNull();
+  });
+});
+
+describe('the review', () => {
+  it('says before anything is signed what lands, where, in how many transactions, and both fees, the higher one as what must be there', async () => {
+    const signs = [vi.spyOn(t.svc, 'signSatoriPermit'), vi.spyOn(t.svc, 'signEvmTransaction')];
+    open();
+    await seen('live-sweep-review');
+    const plan = t.sweep().plan!;
+    expect(text('live-sweep-amount')).toContain('14 SATORI');
+    expect(text('live-sweep-to')).toContain(t.me);
+    expect(text('live-sweep-transactions')).toContain('5');
+    expect(text('live-sweep-fee')).toBe(`Likely fee for allabout ${formatFeeUp(plan.feeBase, 18)} ETH`);
+    expect(text('live-sweep-max-fee')).toBe(`Must be on the account${formatFeeUp(plan.maxFeeBase, 18)} ETH`);
+    expect(plan.maxFeeBase).toBeGreaterThan(plan.feeBase);
+    expect(text('live-sweep-review')).toContain('The second figure is not the price.');
+    expect(screen.queryByTestId('live-sweep-unread')).toBeNull();
+    for (const sign of signs) expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('says what could not be read', async () => {
+    chain.spoil = (address) => address === t.key('0/2');
+    open();
+    await seen('live-sweep-review');
+    expect(text('live-sweep-amount')).toContain('5 SATORI');
+    expect(text('live-sweep-unread')).toMatch(/^1 of your Evrmore addresses could not be read just now/);
+  });
+
+  it('with Require password to send on: the tick and the password, and nothing goes for a wrong one', async () => {
+    const { wallets, verifyPassword } = t.state();
+    t.store.setState({
+      requirePasswordToSend: true,
+      wallets: wallets.map((w) => ({ ...w, passwordless: false })),
+      verifyPassword: async (typed: string) => typed === 'right',
+    });
+    open();
+    await seen('live-sweep-review');
+    expect(screen.getByTestId('live-sweep-confirm')).toBeDisabled();
+    press('live-sweep-arm');
+    fireEvent.change(screen.getByTestId('live-sweep-password'), { target: { value: 'wrong' } });
+    await act(async () => press('live-sweep-confirm'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Incorrect password');
+    expect(chain.mined).toEqual([]);
+    fireEvent.change(screen.getByTestId('live-sweep-password'), { target: { value: 'right' } });
+    press('live-sweep-confirm');
+    await seen('live-sweep-done');
+    expect(kinds()).toEqual(ALL);
+    t.store.setState({ wallets, verifyPassword });
+  });
+
+  it('no ETH: how much to add and to which address, no Confirm; with it there, the same button leads on', async () => {
+    chain.eth = 0n;
+    open();
+    await seen('live-sweep-shortfall');
+    expect(text('live-sweep-shortfall')).toMatch(/^Not enough ETH .* this account has 0 ETH\. Add 0\.\d{1,8} ETH\.$/);
+    expect(text('live-sweep-add-to')).toContain(t.me);
+    // Before the rest of the review, or a small phone shows it only to who scrolls.
+    expect(screen.getByTestId('live-sweep-check-again').compareDocumentPosition(screen.getByTestId('live-sweep-amount'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByTestId('live-sweep-confirm')).toBeNull();
+    chain.eth = ONE;
+    press('live-sweep-check-again');
+    await seen('live-sweep-confirm');
+    expect(screen.queryByTestId('live-sweep-shortfall')).toBeNull();
+  });
+
+  it('does not outlive leaving it', async () => {
+    const { unmount } = open();
+    await seen('live-sweep-review');
+    unmount();
+    expect(t.sweep().plan).toBeNull();
+  });
+});
+
+describe('the run', () => {
+  it('says how far it is; no Back and no tab leaves it; and at the end how much came', async () => {
+    const held = t.w.node;
+    let gate: ReturnType<typeof held.holdNext> | null = null;
+    chain.onMined = (_tx, n) => {
+      if (n === 2) gate = held.holdNext('eth_estimateGas');
+    };
+    open();
+    await seen('live-sweep-confirm');
+    press('live-sweep-confirm');
+    await seen('live-sweep-running');
+    for (let i = 0; i < 60 && t.sweep().done < 2; i++) await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+    expect(text('live-sweep-progress')).toBe('2 of 5 transactions are through');
+    expect(text('live-sweep-running')).toMatch(/takes a while\. Keep the app open/);
+    pressEveryBack();
+    pressEveryTab();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(NAV.openTab).not.toHaveBeenCalled();
+    expect(NAV.openSettings).not.toHaveBeenCalled();
+    expect(screen.getByTestId('live-sweep-running')).toBeInTheDocument();
+
+    gate!.release();
+    await seen('live-sweep-done');
+    expect(text('live-sweep-done')).toContain('14 SATORI came to this account. Your balance shows it in a moment.');
+    expect(chain.held(me)).toBe(14n * ONE);
+    fireEvent.click(screen.getByText('Done'));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  async function stopped() {
+    open();
+    await seen('live-sweep-confirm');
+    press('live-sweep-confirm');
+    await seen('live-sweep-stopped');
+  }
+
+  it('stopped halfway: what is through, that nothing is lost, and one button, which reviews what is left and signs nothing itself', async () => {
+    chain.onMined = (_tx, n) => {
+      if (n === 3) t.w.node.offline = true;
+    };
+    await stopped();
+    expect(text('live-sweep-error')).toMatch(/^2 of 5 transactions are through and stay so\. .* Try again to bring the rest\.$/);
+    expect(text('live-sweep-stopped')).toContain('Nothing is lost');
+    expect(screen.queryByTestId('live-sweep-confirm')).toBeNull();
+
+    t.w.node.offline = false;
+    press('live-sweep-again');
+    await seen('live-sweep-review');
+    expect(text('live-sweep-amount')).toContain('9 SATORI');
+    expect(text('live-sweep-transactions')).toContain('2');
+    expect(kinds()).toEqual(ALL.slice(0, 3));
+    press('live-sweep-confirm');
+    await seen('live-sweep-done');
+    expect(kinds()).toEqual(ALL);
+    expect(chain.held(me)).toBe(14n * ONE);
+  });
+
+  it('a step Base refuses: plain words, and the node\'s own behind them', async () => {
+    chain.refuses = 'move';
+    await stopped();
+    expect(text('live-sweep-error')).toBe(
+      '2 of 5 transactions are through and stay so. Base refused this step, and nothing was sent for it. All there is to do is to try again later.',
+    );
+    expect(text('live-sweep-reason')).toMatch(/^For whoever helps you: .*execution reverted: not now/);
+  });
+
+  it('the last answer lost, and through after all: Try again finds nothing left, and says that all of it came', async () => {
+    chain.onMined = (_tx, n) => {
+      if (n === 5) t.w.node.lost = t.w.node.offline = true;
+    };
+    await stopped();
+    expect(text('live-sweep-error')).toMatch(/^4 of 5 .* not known yet whether the next one was sent\. Try again to check it/);
+    expect(screen.queryByTestId('live-sweep-reason')).toBeNull();
+    t.w.node.lost = t.w.node.offline = false;
+    press('live-sweep-again');
+    await seen('live-sweep-done');
+    expect(text('live-sweep-done')).toContain('All of it came to this account.');
+    expect(kinds()).toEqual(ALL);
+  });
+
+  it('nothing there on opening is not called a success', async () => {
+    t.newChain();
+    ({ chain } = t.w);
+    open();
+    await seen('live-sweep-done');
+    expect(text('live-sweep-done')).toMatch(/^Nothing left to bringThere is no SATORI left on your Evrmore addresses\.Done$/);
+  });
+});
