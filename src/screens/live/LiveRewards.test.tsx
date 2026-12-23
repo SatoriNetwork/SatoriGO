@@ -202,3 +202,39 @@ describe('LiveRewards confirm step', () => {
     }
   });
 });
+
+describe('SATORI on the Evrmore addresses', () => {
+  const place = { path: "m/44'/175'/0'/0/3", address: CONTRACT, claimableBase: 0n, heldBase: 9n * 10n ** 18n, outcome: 'something' as const };
+  const withPlaces = (mainAddress: string) => {
+    setUp(false);
+    const planSatoriSweep = vi.fn(async () => null);
+    useLiveStore.setState({
+      satoriRewards: { ...EMPTY_SATORI_REWARDS, allotments: { mainAddress, places: [place], unread: 0, readAt: 0 } },
+      planSatoriSweep,
+      clearSatoriSweep: vi.fn(),
+    } as never);
+    renderRewards();
+    return planSatoriSweep;
+  };
+
+  it('is on Rewards with the way to it, which asks for a plan, and Back leads to Rewards again', () => {
+    const planSatoriSweep = withPlaces(ADDRESS);
+    expect(screen.getByTestId('live-sweep-found')).toHaveTextContent('9 SATORI');
+    expect(planSatoriSweep).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('live-sweep-open'));
+    expect(screen.getByTestId('live-sweep')).toBeInTheDocument();
+    expect(planSatoriSweep).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByLabelText('Back'));
+    expect(screen.getByTestId('live-rewards')).toBeInTheDocument();
+  });
+
+  it('is not shown for an account it was not read for, nor before it is read', () => {
+    withPlaces(CONTRACT);
+    expect(screen.queryByTestId('live-sweep-card')).toBeNull();
+    cleanup();
+    setUp(false);
+    useLiveStore.setState({ satoriRewards: EMPTY_SATORI_REWARDS } as never);
+    renderRewards();
+    expect(screen.queryByTestId('live-sweep-card')).toBeNull();
+  });
+});

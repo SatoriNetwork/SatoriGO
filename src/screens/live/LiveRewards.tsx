@@ -18,6 +18,7 @@ import { SATORI_CLAIM_TITLE as KIND_TITLE, type SatoriRewardsSnapshot } from '..
 import type { EvmFeeLevel } from '../../services/chain/evm/fees';
 import { LiveNav } from './LiveNav';
 import { LiveRewardsHistory } from './LiveRewardsHistory';
+import { LiveSatoriSweep, SatoriOnEvrmore } from './LiveSatoriSweep';
 import { useSending } from './useSending';
 
 interface LiveRewardsProps {
@@ -53,6 +54,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
   const [confirmError, setConfirmError] = useState('');
   const [claimed, setClaimed] = useState<{ txid: string; explorerUrl: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [bringing, setBringing] = useState(false);
 
   // First read on open, and a clean slate on leaving: an armed plan must never
   // survive a navigation.
@@ -68,7 +70,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
   // confirmation: a plain notice stands where the tick was, and pressing the
   // button arms the broadcast gate for that one attempt.
   const askConfirmTick = requirePasswordToSend;
-  const { snapshot, evrKey, plan, planning, loading, error } = rewards;
+  const { snapshot, evrKey, allotments, plan, planning, loading, error } = rewards;
   const planSatoriMove = useLiveStore((s) => s.planSatoriMove);
   const ticker = chain?.nativeTicker ?? 'ETH';
   const decimals = chain?.nativeDecimals ?? 18;
@@ -84,6 +86,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
   };
 
   if (showHistory) return <LiveRewardsHistory onBack={() => setShowHistory(false)} />;
+  if (bringing) return <LiveSatoriSweep onBack={() => setBringing(false)} />;
 
   if (claimed) {
     return (
@@ -411,6 +414,10 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
             <AlertTriangle size={14} />
             {error}
           </div>
+        )}
+
+        {allotments && allotments.mainAddress === address && (
+          <SatoriOnEvrmore allotments={allotments} onBring={() => setBringing(true)} />
         )}
 
         {noEth ? (
