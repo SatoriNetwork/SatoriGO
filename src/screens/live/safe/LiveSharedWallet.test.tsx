@@ -685,7 +685,8 @@ describe('sending', () => {
     followed();
   });
 
-  const SAFE_AGAIN = /Nothing has been paid\. It is safe to send again: the shared wallet pays a payment only once\./;
+  const SAFE_AGAIN =
+    /Nothing has been paid so far\. You can send this same payment again: the shared wallet pays it only once\. Do not make a new one: that could pay a second time\./;
 
   it('says only that the network did not take it and has no trace of it, with no link to an explorer, and offers it again', async () => {
     fake.wait(pay(), [K2]);
@@ -720,9 +721,9 @@ describe('sending', () => {
 
   it.each([
     ['failure', /payment failed inside the shared wallet.*Nobody was paid/],
-    ['beaten', /someone else used number 0 first.*before paying again/],
+    ['beaten', /This sending did not go through: number 0 was used by another one first\. The payment may already have been made\..*before paying again/],
     ['silent', /did not say what happened/],
-    ['reverted', /network refused it/],
+    ['reverted', /The network refused it\. Nothing was paid by it\./],
   ] as const)('says its own words when the receipt says %s', async (receipt, words) => {
     fake.wait(pay(), [K2]);
     fake.receipt = receipt;

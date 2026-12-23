@@ -142,7 +142,8 @@ function describe(meaning: SafeTxMeaning, nonce: bigint, words: ReturnType<typeo
   }
 }
 
-const SEND_AGAIN = 'Nothing has been paid. It is safe to send again: the shared wallet pays a payment only once.';
+const SEND_AGAIN =
+  'Nothing has been paid so far. You can send this same payment again: the shared wallet pays it only once. Do not make a new one: that could pay a second time.';
 
 /** "Paid 0.1 ETH to Bob (0x...)" and the other ways a sending ends. */
 function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | 'danger'; text: string } {
@@ -178,10 +179,10 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
     case 'number-used':
       return {
         tone: 'danger',
-        text: `Your sending did not go through: someone else used number ${n} first. It may already have been paid. Check what the shared wallet holds before paying again.`,
+        text: `This sending did not go through: number ${n} was used by another one first. The payment may already have been made. Check what the shared wallet holds before paying again.`,
       };
     case 'reverted':
-      return { tone: 'danger', text: 'The network refused it. Nothing was paid.' };
+      return { tone: 'danger', text: 'The network refused it. Nothing was paid by it.' };
     case 'unclear':
       return { tone: 'warning', text: 'It was confirmed, but the shared wallet did not say what happened. Check what it holds before paying again.' };
   }

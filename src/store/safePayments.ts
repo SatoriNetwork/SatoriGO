@@ -74,6 +74,9 @@ export interface SafePayment {
  *  sent, which is not to say it never will. Both have paid nothing and may be sent again. */
 export type SafeSentKind = 'pending' | 'not-sent' | 'no-trace' | 'done' | 'payment-failed' | 'reverted' | 'number-used' | 'unclear';
 
+/** The ends whose words say that nothing was paid: told only while the Safe's number is still free. */
+const SAYS_UNPAID: readonly SafeSentKind[] = ['not-sent', 'no-trace', 'reverted'];
+
 /** A payment sent from here, and how the chain says it went. */
 export interface SafeSent {
   hash: string;
@@ -409,6 +412,13 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       await holdings(ref, read, get().chain!, mine);
       // What was sent from here is followed, across a restart too, until the chain has said how it went.
       for (const p of before) if (p.sending) follow(evm, ref, p, p.sending, mine);
+      // The Safe is past the number of one told as unpaid, or left with no end since: one look, as for one sent long
+      // ago, which asks for its receipt and then the number.
+      for (const s of get().sent) {
+        if (read.nonce > s.tx.nonce && (s.kind === 'pending' || SAYS_UNPAID.includes(s.kind))) {
+          follow(evm, ref, s, { txid: s.txid, unsure: s.unsure, from: '', at: 0 }, mine);
+        }
+      }
       return read;
     } catch {
       if (turn === mine) set({ problem: UNREAD });
@@ -423,6 +433,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     let { unsure } = sending;
     if (following.has(txid)) return;
     following.add(txid);
+    /** The node would not take it again and has no trace of it. */
+    let refused = false;
     const overdue = () => Date.now() - at >= FOLLOW_FOR_MS;
     const tell = (kind: SafeSentKind, late: boolean) => {
       const explorerUrl = evmExplorerTxUrl(get().chain!, txid);
@@ -439,23 +451,26 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const { rpc, provider } = await engine(ref);
         // Its answer was lost: the wallet's own rule (evmSend.ts) says what became of it, before a receipt is looked for.
         const fate = unsure ? await settleUnansweredEvmSend(provider, from, txid) : null;
-        if (fate === 'not-sent') kind = 'not-sent';
-        else if (fate !== 'unknown') {
+        refused ||= fate === 'not-sent';
+        if (fate !== 'unknown') {
           if (fate === 'sent') {
             unsure = false;
             await keep({ ...sending, unsure });
           }
           const outcome = await evm.safeExecOutcome(rpc, txid, ref.address, tx);
           kind = outcome.kind === 'reverted' && outcome.numberUsed ? 'number-used' : outcome.kind;
-          const lost = kind === 'pending' && overdue() ? await evm.safeExecLost(rpc, txid, ref.address, tx) : null;
-          // No trace of it at the node this long after. It may land yet, and may be sent again all the same: the
-          // Safe's number is what keeps it from paying twice.
-          if (lost) kind = lost;
+          // Refused, or not heard of this long after: the Safe's number is read with the node's trace of it, so that
+          // nothing is called unpaid on the node's word alone. With no trace and the number free it may land yet, and
+          // may be sent again all the same: the number is what keeps it from paying twice.
+          const lost = kind === 'pending' && (refused || overdue()) ? await evm.safeExecLost(rpc, txid, ref.address, tx) : null;
+          if (lost) kind = lost === 'no-trace' && refused ? 'not-sent' : lost;
         }
       } catch {
         // An unreachable node is no reason to stop looking.
       }
       if (turn !== mine) return;
+      // The Safe as last read is past this number: an older answer does not say that nothing was paid.
+      if (SAYS_UNPAID.includes(kind) && (get().safe?.nonce ?? 0n) > tx.nonce) kind = 'pending';
       const late = kind === 'pending' && overdue();
       tell(kind, late);
       if (kind === 'pending') {

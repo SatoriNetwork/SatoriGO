@@ -12,6 +12,7 @@ vi.mock('../services/chain/engine', async (importOriginal) => {
   return { ...actual, loadEvmModules: async () => await import('../services/chain/evm') };
 });
 
+import * as liveModule from './liveStore';
 import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetUnansweredEvmSendsForTests } from './evmSend';
@@ -20,6 +21,7 @@ import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../service
 import { fakeSafe, K1, K2, K3, O1, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
 import { safePayment, safeTxHash, type SafeTx } from '../services/chain/evm/safe';
 import { decodeSignedTx, recoverTxPublicKey } from '../services/chain/evm/tx';
+import { selector } from '../services/chain/evm/erc20';
 import { deriveEvmKey, toChecksumAddress } from '../services/chain/evm/keys';
 import { mnemonicToSeed } from '../services/chain/keys';
 
@@ -262,5 +264,273 @@ describe('twice at once', () => {
     expect(safe().payments).toMatchObject([{ signed: [O1] }]);
     expect(safe().payments).toHaveLength(1);
     expect(fake.broadcast).toEqual([]);
+  });
+});
+
+/** The ends whose words say that nothing was paid. */
+const NOTHING_PAID = ['not-sent', 'no-trace', 'reverted'];
+
+/** Which of the words that say nothing was paid are told from here on: by a row written after this, not one that stands. */
+function everTold() {
+  const told = new Set<string>();
+  const stood = new Set(safe().sent);
+  const stop = useSafePayments.subscribe((s) => s.sent.forEach((x) => stood.has(x) || told.add(x.kind)));
+  return { told: () => NOTHING_PAID.filter((k) => told.has(k)), stop };
+}
+
+/** The request that asks for a sending's receipt, the transaction and the Safe's number together, so that one node
+ *  answers all three. Handing the transaction over again is a request of another kind. */
+const isLook = (body: string) =>
+  body.startsWith('[') && body.includes('eth_getTransactionByHash') && !body.includes('eth_sendRawTransaction');
+
+/** The node with something in the way: `before` may throw, `after` runs once a request has its answer. */
+function between(before: (body: string) => void, after: (body: string) => void = () => {}) {
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    const body = String(init?.body ?? '');
+    before(body);
+    const res = await fake.fetch(input, init);
+    after(body);
+    return res;
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+}
+
+/** How often, from here on, a request names one of `methods`. */
+function counting(...methods: string[]) {
+  let n = 0;
+  between((body) => {
+    if (methods.some((m) => body.includes(`"${m}"`))) n++;
+  });
+  return () => n;
+}
+
+/** This phone's sending is refused by the node that was handed it again, while the Safe's number is as `fake` has it. */
+async function refusedOnReplay() {
+  await sentIntoSilence();
+  fake.nodeDown = false;
+  fake.refuse = 'nonce too low';
+}
+
+/** The node answers that the number cannot be read, for as long as `still` says. */
+function numberUnread(still: () => boolean) {
+  const nonce = selector('nonce()');
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    const res = await fake.fetch(input, init);
+    type Call = { id: number; method: string; params?: Array<{ data?: string }> };
+    const asked = JSON.parse(String(init?.body)) as Call | Call[];
+    const got = (await res.json()) as unknown;
+    const one = (call: Call, answer: unknown) =>
+      call.method === 'eth_call' && call.params?.[0]?.data?.startsWith(nonce) && still()
+        ? { jsonrpc: '2.0', id: call.id, error: { code: -32000, message: 'missing trie node' } }
+        : answer;
+    const body = Array.isArray(asked) ? asked.map((c, i) => one(c, (got as unknown[])[i])) : one(asked, got);
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+}
+
+describe('nothing is said to be unpaid once another owner\'s sending of it has landed', () => {
+  it.each(['replacement transaction underpriced', 'nonce too low', 'insufficient funds for gas * price + value'])(
+    'not when the node then refuses this phone\'s transaction (%s)',
+    async (refusal) => {
+      await sentIntoSilence();
+      const ever = everTold();
+      othersSendingLands();
+      fake.nodeDown = false;
+      fake.refuse = refusal;
+      await vi.advanceTimersByTimeAsync(10_000);
+      ever.stop();
+      expect(ever.told()).toEqual([]);
+      expect(safe().sent).toMatchObject([{ kind: 'number-used' }]);
+    },
+  );
+
+  it.each(['not-sent', 'no-trace'] as const)('not from the next read on, when %s was told before it landed', async (end) => {
+    await sentIntoSilence();
+    fake.nodeDown = false;
+    if (end === 'not-sent') fake.refuse = 'replacement transaction underpriced';
+    else await restart();
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(safe().sent).toMatchObject([{ kind: end }]);
+    // Only now does the other owner's land. The person looks again.
+    othersSendingLands();
+    await safe().refresh();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(safe().payments).toEqual([]);
+    expect(safe().sent).toMatchObject([{ kind: 'number-used' }]);
+  });
+
+  it('not when it lands between the read before the words and the next one', async () => {
+    await refusedOnReplay();
+    let looks = 0;
+    between(
+      () => {},
+      (body) => {
+        if (isLook(body) && !looks++) othersSendingLands();
+      },
+    );
+    const ever = everTold();
+    await vi.advanceTimersByTimeAsync(10_000);
+    ever.stop();
+    // Free when it was read, so told; used at the read that follows the telling.
+    expect(ever.told()).toEqual(['not-sent']);
+    expect(safe().sent).toMatchObject([{ kind: 'number-used' }]);
+  });
+
+  it('tells no end while the node fails at the look, and the right one once it answers', async () => {
+    await refusedOnReplay();
+    let failing = true;
+    between((body) => {
+      if (failing && isLook(body)) throw new TypeError('fetch failed');
+    });
+    const ever = everTold();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ever.told()).toEqual([]);
+    expect(safe().sent).toMatchObject([{ kind: 'pending' }]);
+    failing = false;
+    await vi.advanceTimersByTimeAsync(4_000);
+    ever.stop();
+    expect(safe().sent).toMatchObject([{ kind: 'not-sent' }]);
+  });
+
+  it.each([
+    ['free', 0n, 'not-sent'],
+    ['used', 1n, 'number-used'],
+  ] as const)('says nothing until the number can be read, and it is %s', async (_what, nonce, kind) => {
+    await refusedOnReplay();
+    fake.nonce = nonce;
+    let unread = true;
+    numberUnread(() => unread);
+    const ever = everTold();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ever.told()).toEqual([]);
+    expect(safe().sent).toMatchObject([{ kind: 'pending' }]);
+    unread = false;
+    await vi.advanceTimersByTimeAsync(4_000);
+    ever.stop();
+    expect(safe().sent).toMatchObject([{ kind }]);
+  });
+
+  it('never says it while the number cannot be read at all, whatever else the node says', async () => {
+    await refusedOnReplay();
+    numberUnread(() => true);
+    const ever = everTold();
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    await safe().refresh();
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    ever.stop();
+    expect(ever.told()).toEqual([]);
+    expect(safe().sent).toMatchObject([{ kind: 'pending', late: true }]);
+  });
+
+  it('nor when the node that answers the look is behind the one that was read, and it goes round no more', async () => {
+    vi.spyOn(liveModule, 'followEvmBroadcast').mockImplementation(() => {});
+    await refusedOnReplay();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(safe().sent).toMatchObject([{ kind: 'not-sent' }]);
+    othersSendingLands();
+    // The look's own reading of the number is an old one.
+    let behind = true;
+    let looks = 0;
+    between(
+      (body) => {
+        if (!isLook(body)) return;
+        looks++;
+        if (behind) fake.nonce = 0n;
+      },
+      (body) => {
+        if (isLook(body)) fake.nonce = 1n;
+      },
+    );
+    const ever = everTold();
+    await safe().refresh();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(looks).toBe(1);
+    expect(ever.told()).toEqual([]);
+    expect(safe().sent).toMatchObject([{ kind: 'pending' }]);
+    // Left with no end, it is looked at again at the next read.
+    behind = false;
+    await safe().refresh();
+    await vi.advanceTimersByTimeAsync(10_000);
+    ever.stop();
+    expect(safe().sent).toMatchObject([{ kind: 'number-used' }]);
+  });
+});
+
+/** The node answers the calls `pick` chooses with what it gives, and the rest as before. */
+function nodeSays(pick: (method: string) => { result: unknown } | undefined) {
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    const res = await fake.fetch(input, init);
+    if (String(input).includes('api.safe.global')) return res;
+    type Call = { id: number; method: string };
+    const asked = JSON.parse(String(init?.body)) as Call | Call[];
+    const got = (await res.json()) as unknown;
+    const one = (call: Call, answer: unknown) => {
+      const said = pick(call.method);
+      return said ? { jsonrpc: '2.0', id: call.id, ...said } : answer;
+    };
+    const body = Array.isArray(asked) ? asked.map((c, i) => one(c, (got as unknown[])[i])) : one(asked, got);
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+}
+
+/** This phone's own transaction, told as paying nothing: `lands` makes it pay after all. */
+async function toldUnpaid(end: 'not-sent' | 'no-trace' | 'reverted') {
+  const quote = await quoted();
+  // The node asked does not see a transaction that waits elsewhere.
+  let unseen = end !== 'reverted';
+  nodeSays((method) => (unseen && method === 'eth_getTransactionByHash' ? { result: null } : undefined));
+  if (end === 'not-sent') {
+    fake.diesOnceSent = true;
+    fake.silent = 'lost';
+  }
+  if (end === 'reverted') fake.receipt = 'reverted';
+  vi.useFakeTimers();
+  await safe().send(quote);
+  if (end === 'not-sent') {
+    fake.silent = null;
+    fake.nodeDown = false;
+    fake.refuse = 'replacement transaction underpriced';
+  }
+  await vi.advanceTimersByTimeAsync(6 * 60_000);
+  expect(safe().sent).toMatchObject([{ kind: end }]);
+  const { txid } = safe().sent[0];
+  return {
+    txid,
+    lands: () => {
+      unseen = false;
+      fake.mine('success');
+    },
+  };
+}
+
+describe('told as paying nothing, and then this phone\'s own sending of it lands', () => {
+  beforeEach(() => void vi.spyOn(liveModule, 'followEvmBroadcast').mockImplementation(() => {}));
+
+  it.each(['not-sent', 'no-trace', 'reverted'] as const)('is told as paid, once, after %s', async (end) => {
+    const { txid, lands } = await toldUnpaid(end);
+    lands();
+    await safe().refresh();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(safe().payments).toEqual([]);
+    expect(safe().sent).toMatchObject([{ txid, kind: 'done' }]);
+    expect(safe().sent).toHaveLength(1);
+    // Its end is certain: a later read asks nothing about it.
+    const asked = counting('eth_getTransactionReceipt', 'eth_getTransactionByHash');
+    await safe().refresh();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked()).toBe(0);
+    expect(safe().sent).toMatchObject([{ txid, kind: 'done' }]);
+  });
+
+  it.each(['not-sent', 'no-trace', 'reverted'] as const)('is left as %s by a read that finds the number still free', async (end) => {
+    await toldUnpaid(end);
+    const before = safe().sent;
+    const asked = counting('eth_getTransactionReceipt', 'eth_getTransactionByHash');
+    await safe().refresh();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked()).toBe(0);
+    expect(safe().sent).toEqual(before);
   });
 });
