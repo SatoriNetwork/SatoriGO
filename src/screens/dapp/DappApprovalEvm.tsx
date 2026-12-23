@@ -74,6 +74,8 @@ export interface DappApprovalEvmProps {
   /** The app's Satori tab: Connect is for the open account alone, and says where Satori's keys come from. */
   satoriTab?: boolean;
   settle(payload: { result?: unknown; error?: unknown; approveOrigin?: string; walletId?: string }): Promise<void>;
+  /** Told while a send is out: Confirm was pressed and its end is not known yet. */
+  onSendOut?(out: boolean): void;
   frame(children: ReactNode): ReactNode;
 }
 
@@ -114,7 +116,7 @@ export function personalSignMessage(params: readonly unknown[]): unknown {
 
 const toWei = (v: unknown): bigint => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? BigInt(v) : 0n);
 
-export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, frame }: DappApprovalEvmProps) {
+export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, onSendOut, frame }: DappApprovalEvmProps) {
   const [wallet, setWallet] = useState<EvmWalletInfo | null>(null);
   const [choices, setChoices] = useState<EvmWalletInfo[]>([]);
   const [chain, setChain] = useState<EvmChainInfo | null>(null);
@@ -396,6 +398,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
     if (!review || working || !chain) return;
     setActionError('');
     setWorking(true);
+    onSendOut?.(true);
     try {
       if (!review.owned && shared?.sendNeedsPassword && !(await shared.verifyPassword(password))) {
         setActionError('Incorrect password.');
@@ -428,6 +431,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setWorking(false);
+      onSendOut?.(false);
     }
   };
 

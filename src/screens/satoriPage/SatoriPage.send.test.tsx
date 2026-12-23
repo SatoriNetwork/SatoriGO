@@ -203,4 +203,29 @@ describe('a transaction from the Satori tab', () => {
     expect(said).not.toContain('Satori GO');
     expect(said).not.toContain('trust');
   });
+
+  it('a lock while the send is out: after unlock it cannot be confirmed a second time', async () => {
+    const view = render(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await claims();
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    const out = node.holdNext('eth_sendRawTransaction');
+    await tap('dapp-confirm');
+    await out.asked;
+
+    view.rerender(<SatoriPageHost page={page.seam} session={session(false)} />);
+    expect(screen.queryByTestId('dapp-unlock-wait')?.closest('[hidden]') !== null).toBe(true); // nothing shown
+    view.rerender(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await waitFor(() => expect(approval()).toBeTruthy());
+    // As a person would who sees it asked again: whatever is offered is pressed.
+    if (screen.queryByTestId('dapp-approve')) await tap('dapp-approve');
+    await tap('dapp-confirm');
+    await act(async () => new Promise((r) => setTimeout(r, 100)));
+    expect(node.taken).toHaveLength(1);
+
+    out.release();
+    await waitFor(() => expect(page.heard).toEqual([{ id: 't', result: hashOfTaken() }]));
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(approval()).toBeNull();
+  });
 });

@@ -36,16 +36,23 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
   const asking = !!pending && session.unlocked;
   useEffect(() => page.cover(asking), [page, asking]);
 
-  if (!pending || !session.unlocked) return null;
+  // That a send is out is known to the screen it was confirmed on and to no other: that screen is
+  // kept through a lock, unshown. Asked anew, the same request could be confirmed and sent twice.
+  const [sending, setSending] = useState(false);
+
+  if (!pending || (!session.unlocked && !sending)) return null;
   return (
-    <DappApprovalEvm
-      key={pending.id}
-      pending={pending}
-      hosted
-      satoriTab
-      session={session}
-      settle={(outcome) => bridge.settle(pending.id, outcome)}
-      frame={(children) => hostedFrame(pending.id, children)}
-    />
+    <div hidden={!session.unlocked}>
+      <DappApprovalEvm
+        key={pending.id}
+        pending={pending}
+        hosted
+        satoriTab
+        session={session}
+        settle={(outcome) => bridge.settle(pending.id, outcome)}
+        onSendOut={setSending}
+        frame={(children) => hostedFrame(pending.id, children)}
+      />
+    </div>
   );
 }
