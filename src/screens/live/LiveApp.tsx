@@ -245,8 +245,10 @@ export function LiveApp() {
       // progress — confusing for a user who is just passively waiting for the
       // balance to appear. Read the CURRENT store state (not a captured value, to
       // avoid a new effect dependency) and refresh activity so the idle timer
-      // resumes cleanly once the sync completes.
-      if (useLiveStore.getState().syncing === 'initial') {
+      // resumes cleanly once the sync completes. And while SATORI is brought in from
+      // the Evrmore addresses, which takes minutes with nothing to press: a lock ends it.
+      const { syncing: now, satoriRewards } = useLiveStore.getState();
+      if (now === 'initial' || satoriRewards.sweep.sending) {
         lastActivity = Date.now();
         return;
       }

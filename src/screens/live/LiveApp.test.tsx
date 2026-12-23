@@ -142,6 +142,22 @@ describe('LiveApp auto-lock', () => {
     // Still ready: the idle timer is held for the duration of the initial sync.
     expect(useLiveStore.getState().phase).toBe('ready');
   });
+
+  it('does not lock while SATORI is brought in from the Evrmore addresses, and does once that has ended', async () => {
+    await mountReady('idle');
+    const running = (sending: boolean) =>
+      act(() => useLiveStore.setState((s) => ({ satoriRewards: { ...s.satoriRewards, sweep: { ...s.satoriRewards.sweep, sending } } })));
+    running(true);
+    act(() => void vi.advanceTimersByTime(3 * IDLE_MS));
+    expect(useLiveStore.getState().phase).toBe('ready');
+
+    // The idle time counts from its end.
+    running(false);
+    act(() => void vi.advanceTimersByTime(IDLE_MS - 20_000));
+    expect(useLiveStore.getState().phase).toBe('ready');
+    act(() => void vi.advanceTimersByTime(40_000));
+    expect(useLiveStore.getState().phase).toBe('locked');
+  });
 });
 
 // ---------------------------------------------------------------------------
