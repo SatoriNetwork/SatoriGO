@@ -1,7 +1,8 @@
-// Payment channels: how an amount, a key and a lock are worded on screen. Every figure worded here
-// is one the store gave (store/channels.ts): nothing is added up or taken away on the way.
+// Payment channels: how an amount, a key and a lock are worded on screen, and how a typed amount is
+// read. Every figure worded here is one the store gave (store/channels.ts): nothing is added up or
+// taken away on the way.
 
-import { formatAmount } from '../../services/chain/amounts';
+import { formatAmount, parseAmount } from '../../services/chain/amounts';
 import type { Amounts } from '../../services/chain/channel';
 import { displaySymbol } from '../../services/displaySymbol';
 import type { ChannelView } from '../../store/channels';
@@ -10,12 +11,27 @@ const figure = (sats: bigint) => formatAmount(sats, 8, { grouping: true });
 
 export const coinWords = (sats: bigint, ticker: string) => `${figure(sats)} ${ticker}`;
 
+export const isNothing = (amounts: Amounts) => amounts.coin <= 0n && Object.values(amounts.assets).every((sats) => sats <= 0n);
+
 /** "3 EVR", "3 EVR and 5 SATORI"; `none` when there is nothing. */
 export function amountWords(amounts: Amounts, ticker: string, none = 'Nothing'): string {
   const parts = amounts.coin > 0n ? [coinWords(amounts.coin, ticker)] : [];
   for (const [name, sats] of Object.entries(amounts.assets)) if (sats > 0n) parts.push(`${figure(sats)} ${displaySymbol(name)}`);
   return parts.length > 0 ? parts.join(' and ') : none;
 }
+
+/** The amount typed, in the chain's smallest unit; null when it is not one. */
+export function readAmount(text: string): bigint | null {
+  try {
+    const sats = parseAmount(text, 8);
+    return sats > 0n ? sats : null;
+  } catch {
+    return null;
+  }
+}
+
+/** So much of the coin, or of an asset when one is named. */
+export const amountOf = (sats: bigint, asset: string): Amounts => (asset === '' ? { coin: sats, assets: {} } : { coin: 0n, assets: { [asset]: sats } });
 
 /** A channel key by its two ends, for a row. */
 export const shortKey = (key: string) => `${key.slice(0, 8)}…${key.slice(-6)}`;
@@ -28,10 +44,16 @@ export function lockWords(lock: ChannelView['lock']): string {
   return lock.seconds >= 86_400 ? count(Math.round(lock.seconds / 86_400), 'day') : count(Math.max(1, Math.round(lock.seconds / 3600)), 'hour');
 }
 
+/** The day, or the block, the payer can first take money back; null until the money is in a block. */
+export function backDay({ lock, takeBackFrom }: Pick<ChannelView, 'lock' | 'takeBackFrom'>): string | null {
+  if (takeBackFrom === null) return null;
+  if ('blocks' in lock) return `block ${takeBackFrom.toLocaleString()}`;
+  return new Date(takeBackFrom * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
 /** When the money that was not paid can go back to the one who put it in. */
 export function backWords(view: Pick<ChannelView, 'lock' | 'takeBackFrom' | 'canTakeBack'>): string {
   if (view.canTakeBack) return 'Now: the lock has ended';
-  if (view.takeBackFrom === null) return `${lockWords(view.lock)} after the money is in a block`;
-  if ('blocks' in view.lock) return `From block ${view.takeBackFrom.toLocaleString()}`;
-  return `From ${new Date(view.takeBackFrom * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })}`;
+  const day = backDay(view);
+  return day === null ? `${lockWords(view.lock)} after the money is in a block` : `From ${day}`;
 }

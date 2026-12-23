@@ -1,0 +1,223 @@
+// Payment channels: one channel's own page. What its card shows, then what can be done with it: pay
+// and add money, claim, take back, hide. Each is offered only when the store says it can be.
+
+import { useState } from 'react';
+import { Button } from '../../components/Button';
+import {
+  claim,
+  hideChannel,
+  publishAgain,
+  quoteClaim,
+  quoteTakeBack,
+  takeBack,
+  type ChannelView,
+  type ClaimDraft,
+  type Done,
+  type TakeBackDraft,
+} from '../../store/channels';
+import { Figures, Header, Outcome, Review, Warning, type ReviewRow } from './channelParts';
+import { amountWords, coinWords, isNothing } from './channelWords';
+import { LiveChannelFund } from './LiveChannelFund';
+import { LiveChannelPay } from './LiveChannelPay';
+import { LiveNav } from './LiveNav';
+import { useSuccessHaptic } from './useSuccessHaptic';
+
+interface Props {
+  view: ChannelView;
+  ticker: string;
+  holdsAssets: boolean;
+  /** What the store says of the network and the relays, when either did not answer. */
+  notes: readonly (string | null)[];
+  onBack(): void;
+  /** Something was done on it: the list is read again. */
+  onChanged(): void;
+}
+
+type Drawn = { act: 'claim'; draft: ClaimDraft } | { act: 'take-back'; draft: TakeBackDraft };
+
+export function LiveChannel({ view, ticker, holdsAssets, notes, onBack, onChanged }: Props) {
+  const [step, setStep] = useState<'page' | 'pay' | 'add'>('page');
+  /** Which button is waiting for its answer. */
+  const [asking, setAsking] = useState<'claim' | 'take-back' | 'publish' | 'hide' | null>(null);
+  const [problem, setProblem] = useState('');
+  const [drawn, setDrawn] = useState<Drawn | null>(null);
+  const [sent, setSent] = useState<{ txid: string; note: string | null } | null>(null);
+  useSuccessHaptic(sent !== null);
+
+  /** One question to the store at a time; what it says no to is shown on the page. */
+  const ask = async (what: NonNullable<typeof asking>, run: () => Promise<{ message: string } | null>) => {
+    if (asking) return;
+    setAsking(what);
+    setProblem('');
+    try {
+      const stopped = await run();
+      if (stopped) setProblem(stopped.message);
+    } finally {
+      setAsking(null);
+    }
+  };
+
+  const back = () => {
+    setStep('page');
+    setDrawn(null);
+    setSent(null);
+  };
+  const done = () => {
+    back();
+    onChanged();
+  };
+
+  if (step === 'pay') return <LiveChannelPay view={view} ticker={ticker} onBack={back} onDone={done} />;
+  if (step === 'add') return <LiveChannelFund into={view} ticker={ticker} holdsAssets={holdsAssets} onBack={back} onDone={done} />;
+
+  if (drawn) {
+    const claims = drawn.act === 'claim';
+    const title = claims ? 'Claim' : 'Take back';
+    const arrives = amountWords(claims ? drawn.draft.paid : drawn.draft.arrives, ticker);
+    if (sent) {
+      return (
+        <Outcome title={title} heading="It is on its way" testId={`live-channel-${drawn.act}-sent`} txid={sent.txid} onDone={done}>
+          <p>{arrives} is going to this wallet. It counts once it is in a block, about a minute from now.</p>
+          {sent.note && <p data-testid="live-channel-sent-note">{sent.note}</p>}
+        </Outcome>
+      );
+    }
+    const fee = coinWords(drawn.draft.fee, ticker);
+    const rows: ReviewRow[] = [
+      { id: 'arrives', name: claims ? 'Arrives in this wallet' : 'Comes back to this wallet', value: arrives },
+      { id: 'fee', name: 'Network fee', value: fee },
+    ];
+    // Where the channel holds no coin for it, the fee is the wallet's own to pay.
+    if (drawn.draft.needsCoin > 0n) rows.push({ id: 'own', name: 'Of the fee, from this wallet', value: coinWords(drawn.draft.needsCoin, ticker) });
+    const warning = claims
+      ? view.paidConfirmed ? null : 'The money behind this payment is in no block yet. Until it is, they could still take it away.'
+      : isNothing(view.paid) ? null : 'They have not claimed all you paid them. Taking the money back can take that back too.';
+    return (
+      <Review
+        warning={warning}
+        rows={rows}
+        agree={`I understand that ${arrives} comes to this wallet, and that the fee of ${fee} is not returned.`}
+        notice={`${arrives} comes to this wallet. The fee of ${fee} is not returned.`}
+        action={title}
+        onBack={back}
+        act={async () => {
+          const answer: Done = drawn.act === 'claim' ? await claim(drawn.draft) : await takeBack(drawn.draft);
+          if (answer.ok) {
+            setSent({ txid: answer.txid, note: answer.note });
+            return null;
+          }
+          if (!answer.changed) return answer.message;
+          // What was reviewed is no longer so: it is asked for again from the page.
+          setDrawn(null);
+          setProblem(answer.message);
+          onChanged();
+          return null;
+        }}
+      />
+    );
+  }
+
+  const pays = view.role === 'payer';
+  return (
+    <div className="app-frame screen-enter">
+      <Header title={pays ? 'Channel you pay into' : 'Channel that pays you'} onBack={onBack} pill />
+      <div className="app-content" data-testid="live-channel">
+        {notes.map((note) => note && <Warning key={note} testId="live-channel-note">{note}</Warning>)}
+        {view.noMore && <Warning testId="live-channel-no-more">{view.noMore}</Warning>}
+        <div className="card solid" style={{ marginBottom: 14 }}>
+          <Figures view={view} ticker={ticker} />
+        </div>
+        {problem && (
+          <div className="banner danger" style={{ marginBottom: 12 }} data-testid="live-channel-problem">
+            {problem}
+          </div>
+        )}
+        <div className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          {view.unpublished && (
+            <Button
+              block
+              loading={asking === 'publish'}
+              onClick={() =>
+                ask('publish', async () => {
+                  const answer = await publishAgain(view.address);
+                  if (!answer.ok) return answer;
+                  onChanged();
+                  return null;
+                })
+              }
+              data-testid="live-channel-publish"
+            >
+              Send the payment again
+            </Button>
+          )}
+          {view.canClaim && (
+            <Button
+              block
+              loading={asking === 'claim'}
+              onClick={() =>
+                ask('claim', async () => {
+                  const quoted = await quoteClaim(view.address);
+                  if (!quoted.ok) return quoted;
+                  setDrawn({ act: 'claim', draft: quoted.draft });
+                  return null;
+                })
+              }
+              data-testid="live-channel-claim"
+            >
+              Claim
+            </Button>
+          )}
+          {pays && !view.noMore && !isNothing(view.left) && (
+            <Button block variant={view.unpublished ? 'secondary' : 'primary'} onClick={() => setStep('pay')} data-testid="live-channel-pay">
+              Pay
+            </Button>
+          )}
+          {pays && !view.noMore && (
+            <Button block variant="secondary" onClick={() => setStep('add')} data-testid="live-channel-add">
+              Add money
+            </Button>
+          )}
+          {view.canTakeBack && (
+            <Button
+              block
+              variant="secondary"
+              loading={asking === 'take-back'}
+              onClick={() =>
+                ask('take-back', async () => {
+                  const quoted = await quoteTakeBack(view.address);
+                  if (!quoted.ok) return quoted;
+                  setDrawn({ act: 'take-back', draft: quoted.draft });
+                  return null;
+                })
+              }
+              data-testid="live-channel-take-back"
+            >
+              Take the money back
+            </Button>
+          )}
+          <Button
+            block
+            variant="ghost"
+            loading={asking === 'hide'}
+            onClick={() =>
+              ask('hide', async () => {
+                const answer = await hideChannel(view.address, !view.hidden);
+                if (!answer.ok) return answer;
+                onChanged();
+                onBack();
+                return null;
+              })
+            }
+            data-testid="live-channel-hide"
+          >
+            {view.hidden ? 'Show it in the list again' : 'Hide this channel'}
+          </Button>
+        </div>
+        <p className="text-faint" style={{ fontSize: 11.5, lineHeight: 1.5, margin: '6px 2px 0', textAlign: 'center' }} data-testid="live-channel-hide-note">
+          {view.hidden ? 'It is hidden, and still on this phone.' : 'Hidden, it stays on this phone, and new money in it shows it again.'}
+        </p>
+      </div>
+      <LiveNav />
+    </div>
+  );
+}

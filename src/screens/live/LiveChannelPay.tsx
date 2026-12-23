@@ -1,0 +1,144 @@
+// Payment channels: a payment on one this wallet pays from. An amount now, the review of what the
+// other side can claim with it, and whether it reached them.
+
+import { useState } from 'react';
+import { Button } from '../../components/Button';
+import { pay, publishAgain, quotePay, type ChannelView, type PayDraft } from '../../store/channels';
+import { AmountFields, Header, Outcome, Review } from './channelParts';
+import { amountOf, amountWords, coinWords, readAmount } from './channelWords';
+import { LiveNav } from './LiveNav';
+import { useSuccessHaptic } from './useSuccessHaptic';
+
+interface Props {
+  view: ChannelView;
+  ticker: string;
+  /** Back to the channel, nothing signed. */
+  onBack(): void;
+  /** Back to the channel after a payment. */
+  onDone(): void;
+}
+
+export function LiveChannelPay({ view, ticker, onBack, onDone }: Props) {
+  // What there is left to pay with, the coin as ''.
+  const choices = [...(view.left.coin > 0n ? [''] : []), ...Object.keys(view.left.assets).filter((name) => view.left.assets[name] > 0n)];
+  const [asset, setAsset] = useState(choices[0] ?? '');
+  const [amountText, setAmountText] = useState('');
+  const [building, setBuilding] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [draft, setDraft] = useState<PayDraft | null>(null);
+  /** The payment is signed: whether it reached the other side, and if not, why. */
+  const [signed, setSigned] = useState<{ published: boolean; note: string | null } | null>(null);
+  const [resending, setResending] = useState(false);
+  useSuccessHaptic(signed?.published ?? false);
+
+  const amount = amountText.trim() === '' ? null : readAmount(amountText);
+
+  const handleReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (amount === null || building) return;
+    setFormError('');
+    setBuilding(true);
+    try {
+      const quoted = await quotePay(view.address, amountOf(amount, asset));
+      if (quoted.ok) setDraft(quoted.draft);
+      else setFormError(quoted.least ? `${quoted.message} The least now is ${amountWords(quoted.least, ticker)}.` : quoted.message);
+    } finally {
+      setBuilding(false);
+    }
+  };
+
+  const sendAgain = async () => {
+    if (resending) return;
+    setResending(true);
+    try {
+      const answer = await publishAgain(view.address);
+      setSigned(answer.ok ? { published: true, note: null } : { published: false, note: answer.message });
+    } finally {
+      setResending(false);
+    }
+  };
+
+  if (signed && draft) {
+    return signed.published ? (
+      <Outcome title="Pay" heading={`You paid ${amountWords(draft.add, ticker)}`} testId="live-channel-paid" onDone={onDone}>
+        <p>They can claim {amountWords(draft.gives, ticker)} in all from this channel.</p>
+      </Outcome>
+    ) : (
+      <Outcome title="Pay" heading="It has not reached them yet" waits testId="live-channel-undelivered" onDone={onDone}>
+        <p data-testid="live-channel-undelivered-note">{signed.note}</p>
+        <Button block loading={resending} onClick={sendAgain} style={{ marginTop: 20 }} data-testid="live-channel-send-again">
+          Send it again
+        </Button>
+      </Outcome>
+    );
+  }
+
+  if (draft) {
+    const add = amountWords(draft.add, ticker);
+    return (
+      <Review
+        warning={null}
+        rows={[
+          { id: 'amount', name: 'You pay now', value: add },
+          { id: 'total', name: 'They can claim, in all', value: amountWords(draft.gives, ticker) },
+          { id: 'fee', name: 'Held back for the fee of closing', value: coinWords(draft.fee, ticker) },
+          { id: 'receiver', name: 'Paid to', value: view.otherKey, code: true },
+        ]}
+        agree={`I understand that ${add} is theirs to claim once I pay it, and that I cannot undo it.`}
+        notice={`${add} is theirs to claim once you pay it. You cannot undo it.`}
+        action="Pay"
+        onBack={() => setDraft(null)}
+        act={async () => {
+          const paid = await pay(draft);
+          if (paid.ok) {
+            setSigned({ published: paid.published, note: paid.note });
+            return null;
+          }
+          if (!paid.changed) return paid.message;
+          setDraft(null);
+          setFormError(paid.message);
+          return null;
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="app-frame screen-enter">
+      <Header title="Pay" onBack={onBack} pill />
+      <div className="app-content send-pinned">
+        <form onSubmit={handleReview} data-testid="live-channel-pay-form">
+          <div className="send-scroll">
+            <AmountFields
+              ticker={ticker}
+              choices={choices}
+              asset={asset}
+              onAsset={(name) => {
+                setAsset(name);
+                setFormError('');
+              }}
+              text={amountText}
+              onText={(text) => {
+                setAmountText(text);
+                setFormError('');
+              }}
+              label="What to pay"
+              hint={`Left to pay: ${amountWords(view.left, ticker)}. This is paid on top of what you paid before.`}
+            />
+          </div>
+          <div className="send-cta">
+            {formError && (
+              <div className="banner danger" data-testid="live-channel-form-error" style={{ marginBottom: 10 }}>
+                {formError}
+              </div>
+            )}
+            <Button type="submit" block loading={building} disabled={amount === null} data-testid="live-channel-review-open">
+              Review
+            </Button>
+          </div>
+        </form>
+      </div>
+      <LiveNav />
+    </div>
+  );
+}

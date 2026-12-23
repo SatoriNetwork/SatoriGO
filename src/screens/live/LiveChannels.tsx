@@ -1,57 +1,34 @@
-// Payment channels: the list. The channels this wallet pays into and the ones that pay it, the key
-// to give a payer, and the way to open one or add money (LiveChannelFund.tsx). Every figure shown is
-// the store's (store/channels.ts).
+// Payment channels: the list. The channels this wallet pays into and the ones that pay it, each
+// opening its own page (LiveChannel.tsx), the key to give a payer, and the way to open a new one
+// (LiveChannelFund.tsx). Every figure shown is the store's (store/channels.ts).
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { CopyButton } from '../../components/CopyButton';
 import { EmptyState } from '../../components/EmptyState';
-import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { networkFor } from '../../services/chain/chainParams';
 import type { LiveNetworkId } from '../../services/chain/liveWallet';
-import { hideChannel, loadChannels, type ChannelsLoaded, type ChannelView } from '../../store/channels';
+import { loadChannels, type ChannelsLoaded, type ChannelView } from '../../store/channels';
 import { useLiveStore } from '../../store/liveStore';
-import { amountWords, backWords, shortKey } from './channelWords';
+import { Figures, Header, Warning } from './channelParts';
 import type { ChainToolProps } from './chainTools';
+import { LiveChannel } from './LiveChannel';
 import { LiveChannelFund } from './LiveChannelFund';
 import { LiveNav } from './LiveNav';
 
 const UNREAD: ChannelsLoaded = { ok: false, message: 'Your channels could not be read. Try again.' };
 
-function Channel({ view, ticker, children }: { view: ChannelView; ticker: string; children?: React.ReactNode }) {
-  const pays = view.role === 'payer';
+function Card({ view, ticker, onOpen }: { view: ChannelView; ticker: string; onOpen(): void }) {
   return (
-    <div className="card solid" style={{ marginBottom: 10 }} data-testid={`live-channels-channel-${view.address}`}>
-      <div className="summary-table">
-        <div className="sum-row">
-          <span className="sum-key" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {pays ? <ArrowUpRight size={14} /> : <ArrowDownLeft size={14} />}
-            {pays ? 'You pay' : 'Pays you'}
-          </span>
-          <span className="sum-val mono" data-testid="live-channels-other">{shortKey(view.otherKey)}</span>
-        </div>
-        <div className="sum-row" data-testid="live-channels-left">
-          <span className="sum-key">{pays ? 'Left to pay' : 'Left in the channel'}</span>
-          <span className="sum-val">{amountWords(view.left, ticker)}</span>
-        </div>
-        <div className="sum-row" data-testid="live-channels-paid">
-          <span className="sum-key">{pays ? 'Paid so far' : 'Paid to you'}</span>
-          <span className="sum-val">{amountWords(view.paid, ticker, 'Nothing yet')}</span>
-        </div>
-        <div className="sum-row" data-testid="live-channels-back">
-          <span className="sum-key">{pays ? 'Can come back to you' : 'Can go back to them'}</span>
-          <span className="sum-val">{backWords(view)}</span>
-        </div>
-      </div>
-      {view.leftOut > 0 && (
-        <p className="text-faint" style={{ fontSize: 11.5, lineHeight: 1.5, margin: '10px 2px 0' }} data-testid="live-channels-left-out">
-          {view.leftOut === 1
-            ? 'There is 1 more thing on this channel that this app cannot read. It is not counted here and is left alone.'
-            : `There are ${view.leftOut} more things on this channel that this app cannot read. They are not counted here and are left alone.`}
-        </p>
-      )}
-      {children && <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>{children}</div>}
-    </div>
+    <button
+      type="button"
+      className="card solid"
+      style={{ display: 'block', width: '100%', marginBottom: 10, color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}
+      onClick={onOpen}
+      data-testid={`live-channels-channel-${view.address}`}
+    >
+      <Figures view={view} ticker={ticker} opens />
+    </button>
   );
 }
 
@@ -62,14 +39,14 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
   // Counted up to read the list again.
   const [asks, setAsks] = useState(0);
   const [showHidden, setShowHidden] = useState(false);
-  /** The channel money is being added to, or 'new'. */
-  const [funding, setFunding] = useState<ChannelView | 'new' | null>(null);
+  /** The address of the channel whose page is open, or 'new' for the form of a new one. */
+  const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     let stale = false;
     setAsking(true);
     void (async () => {
-      // What the phone keeps shows at once; then the chain and the relay are asked.
+      // What the phone keeps shows at once; then the chain and the relays are asked.
       for (const ask of [false, true]) {
         const answer = await loadChannels(ask).catch(() => UNREAD);
         if (stale) return;
@@ -82,22 +59,33 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
     };
   }, [asks]);
 
-  const show = async (address: string) => {
-    await hideChannel(address, false);
-    setLoaded(await loadChannels(false).catch(() => UNREAD));
-  };
+  const toList = () => setOpen(null);
+  const again = () => setAsks((n) => n + 1);
 
-  if (funding && loaded?.ok) {
+  if (open === 'new' && loaded?.ok) {
     return (
       <LiveChannelFund
-        into={funding === 'new' ? null : funding}
+        into={null}
         ticker={ticker}
         holdsAssets={loaded.holdsAssets}
-        onBack={() => setFunding(null)}
+        onBack={toList}
         onDone={() => {
-          setFunding(null);
-          setAsks(asks + 1);
+          toList();
+          again();
         }}
+      />
+    );
+  }
+  const opened = loaded?.ok ? loaded.channels.find((c) => c.address === open) : undefined;
+  if (opened && loaded?.ok) {
+    return (
+      <LiveChannel
+        view={opened}
+        ticker={ticker}
+        holdsAssets={loaded.holdsAssets}
+        notes={[loaded.chainNote, loaded.relayNote]}
+        onBack={toList}
+        onChanged={again}
       />
     );
   }
@@ -106,32 +94,22 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
   const hidden = loaded?.ok ? loaded.channels.filter((c) => c.hidden) : [];
   const paying = shown.filter((c) => c.role === 'payer');
   const paid = shown.filter((c) => c.role === 'receiver');
+  const cards = (views: ChannelView[]) => views.map((view) => <Card key={view.address} view={view} ticker={ticker} onOpen={() => setOpen(view.address)} />);
 
   return (
     <div className="app-frame screen-enter">
-      <div className="sub-header">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back">
-          <ChevronLeft size={20} />
-        </button>
-        <h2>Payment channels</h2>
-        <SyncStatusPill compact />
-      </div>
+      <Header title="Payment channels" onBack={onBack} pill />
       <div className="app-content" data-testid="live-channels">
         <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px 12px' }}>
           A channel holds money for one person. You pay them from it a little at a time, and what you have not paid
           comes back to you after its lock ends.
         </p>
         {loaded === null && <p className="text-faint" style={{ fontSize: 12.5, margin: '0 2px' }}>Looking for your channels...</p>}
-        {loaded && !loaded.ok && (
-          <div className="banner warning" data-testid="live-channels-unavailable">
-            <AlertTriangle size={14} />
-            {loaded.message}
-          </div>
-        )}
+        {loaded && !loaded.ok && <Warning testId="live-channels-unavailable">{loaded.message}</Warning>}
         {loaded?.ok && (
           <>
             <div className="stack" style={{ marginBottom: 12 }}>
-              <button type="button" className="list-row" onClick={() => setFunding('new')} data-testid="live-channels-open">
+              <button type="button" className="list-row" onClick={() => setOpen('new')} data-testid="live-channels-open">
                 <span className="row-icon">
                   <Plus size={17} />
                 </span>
@@ -152,38 +130,17 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
               </div>
               <CopyButton value={loaded.key} label="Copy your channel key" text="Copy key" size={14} testId="live-channels-key-copy" />
             </div>
-            {[loaded.chainNote, loaded.relayNote].map(
-              (note, i) =>
-                note && (
-                  <div key={i} className="banner warning" style={{ marginBottom: 12 }} data-testid={i === 0 ? 'live-channels-chain-note' : 'live-channels-relay-note'}>
-                    <AlertTriangle size={14} />
-                    {note}
-                  </div>
-                ),
-            )}
+            {loaded.chainNote && <Warning testId="live-channels-chain-note">{loaded.chainNote}</Warning>}
+            {loaded.relayNote && <Warning testId="live-channels-relay-note">{loaded.relayNote}</Warning>}
             {asking && (
               <p className="text-faint" style={{ fontSize: 11.5, margin: '0 2px 10px' }} data-testid="live-channels-asking">
                 Checking the network for news of your channels...
               </p>
             )}
             {paying.length > 0 && <div className="section-label">Channels you pay into</div>}
-            {paying.map((view) => (
-              <Channel key={view.address} view={view} ticker={ticker}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ width: '100%' }}
-                  onClick={() => setFunding(view)}
-                  data-testid="live-channels-add"
-                >
-                  Add money
-                </button>
-              </Channel>
-            ))}
+            {cards(paying)}
             {paid.length > 0 && <div className="section-label">Channels that pay you</div>}
-            {paid.map((view) => (
-              <Channel key={view.address} view={view} ticker={ticker} />
-            ))}
+            {cards(paid)}
             {shown.length === 0 && !asking && (
               <div data-testid="live-channels-empty">
                 <EmptyState
@@ -209,20 +166,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
                   </span>
                   {showHidden ? <ChevronDown size={16} className="text-faint" /> : <ChevronRight size={16} className="text-faint" />}
                 </button>
-                {showHidden &&
-                  hidden.map((view) => (
-                    <Channel key={view.address} view={view} ticker={ticker}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ width: '100%' }}
-                        onClick={() => void show(view.address)}
-                        data-testid="live-channels-show"
-                      >
-                        Show again
-                      </button>
-                    </Channel>
-                  ))}
+                {showHidden && cards(hidden)}
               </>
             )}
           </>

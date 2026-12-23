@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Payment channels on screen: the list, and opening a channel or adding money to one. Over the real
+ * Payment channels on screen: the list, a channel's own page, and each thing done with one. Over the real
  * wallet store and the real channel store, with a chain and a relay in memory
  * (test/fakeChannelWorld.ts) where the wallet service takes its Electrum client.
  */
@@ -35,16 +35,23 @@ vi.mock('../../services/chain/electrumClient', async (importOriginal) => ({
 type Store = typeof import('../../store/channels');
 const store = vi.hoisted(() => ({
   loaded: null as null | ((answer: Awaited<ReturnType<Store['loadChannels']>>) => Awaited<ReturnType<Store['loadChannels']>>),
-  quoted: null as null | ((draft: import('../../store/channels').FundDraft) => import('../../store/channels').FundDraft),
+  quoted: null as null | ((draft: never) => object),
   opens: [] as unknown[][],
   funds: [] as unknown[][],
+  pays: [] as unknown[][],
   sent: [] as import('../../store/channels').FundDraft[],
+  /** Each act the screen asked for, by its name. */
+  acts: [] as string[],
 }));
 vi.mock('../../store/channels', async (importOriginal) => {
   const real = await importOriginal<Store>();
-  const drawn = async (asked: ReturnType<Store['quoteOpen']>) => {
+  const drawn = async (asked: Promise<{ ok: boolean; draft?: unknown }>) => {
     const answer = await asked;
-    return answer.ok && store.quoted ? { ok: true as const, draft: store.quoted(answer.draft) } : answer;
+    return answer.ok && store.quoted ? { ok: true, draft: store.quoted(answer.draft as never) } : answer;
+  };
+  const noted = <A extends unknown[], R>(name: string, act: (...args: A) => R) => (...args: A) => {
+    store.acts.push(name);
+    return act(...args);
   };
   return {
     ...real,
@@ -64,6 +71,15 @@ vi.mock('../../store/channels', async (importOriginal) => {
       store.sent.push(draft);
       return real.fund(draft);
     },
+    quotePay: (...args: Parameters<Store['quotePay']>) => {
+      store.pays.push(args);
+      return drawn(real.quotePay(...args));
+    },
+    quoteClaim: (address: string) => drawn(real.quoteClaim(address)),
+    quoteTakeBack: (address: string) => drawn(real.quoteTakeBack(address)),
+    pay: noted('pay', real.pay),
+    claim: noted('claim', real.claim),
+    takeBack: noted('takeBack', real.takeBack),
   };
 });
 
@@ -75,7 +91,7 @@ import { SATORI_RELAY_URL } from '../../services/chain/satoriRelay';
 import { resetUnansweredCoinSendsForTests } from '../../services/chain/unansweredSend';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { fakeChain, fakeRelay, type FakeRelay } from '../../test/fakeChannelWorld';
-import { amountWords, backWords, lockWords } from './channelWords';
+import { amountWords, backDay, backWords, lockWords } from './channelWords';
 import { NavProvider } from './LiveNav';
 
 class NoNetWebSocket {
@@ -124,6 +140,20 @@ const card = (address: string) => screen.getByTestId(`live-channels-channel-${ad
 const row = (address: string, id: string) => within(card(address)).getByTestId(id).textContent;
 const type = (id: string, text: string) => fireEvent.change(screen.getByTestId(id), { target: { value: text } });
 const tap = (id: string) => fireEvent.click(screen.getByTestId(id));
+const goBack = () => fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
+/** Opens a channel's own page from its card. */
+async function openPage(address: string) {
+  renderList();
+  await settled();
+  fireEvent.click(card(address));
+  await screen.findByTestId('live-channel');
+}
+/** The tick and the password, as asked, and the button. */
+async function confirm(password = PW) {
+  if (screen.getByTestId('live-channel-tick').getAttribute('aria-checked') !== 'true') tap('live-channel-tick');
+  type('live-channel-password', password);
+  tap('live-channel-send');
+}
 
 /** Makes a wallet the open one, unlocked. */
 async function open(id: string) {
@@ -144,6 +174,50 @@ async function opened(coin = 10n * COIN, days = 30) {
   store.sent.length = 0;
   return quoted.draft;
 }
+
+/** The open wallet pays so much on a channel, made through the store. */
+async function payment(address: string, coin: bigint) {
+  const quoted = await channels.quotePay(address, { coin, assets: {} });
+  if (!quoted.ok) throw new Error(quoted.message);
+  state().arm(true);
+  const answer = await channels.pay(quoted.draft);
+  store.pays.length = 0;
+  store.acts.length = 0;
+  return answer;
+}
+
+/** A channel of 10 coins from the other wallet to the open one, and what was paid on it. */
+async function paidByOther(coin = 3n * COIN, days = 30) {
+  const key = myKey();
+  const me = state().activeWalletId!;
+  await open(other);
+  world.chain.give(myLock(), 20n * COIN);
+  const quoted = await channels.quoteOpen(key, days, { coin: 10n * COIN, assets: {} });
+  if (!quoted.ok) throw new Error(quoted.message);
+  state().arm(true);
+  expect(await channels.fund(quoted.draft)).toMatchObject({ ok: true });
+  world.chain.mine();
+  await channels.loadChannels();
+  if (coin > 0n) await payment(quoted.draft.address, coin);
+  await open(me);
+  Object.assign(store, { opens: [], sent: [], acts: [] });
+  return quoted.draft.address;
+}
+
+/** Moves the chain's clock: its median time is a few seconds past `time` after this. */
+function clockTo(time: number) {
+  world.chain.mine(1, time - world.chain.clock);
+  world.chain.mine(10, 1);
+}
+const viewOf = async (address: string) => {
+  const loaded = await channels.loadChannels();
+  if (!loaded.ok) throw new Error(loaded.message);
+  return loaded.channels.find((c) => c.address === address)!;
+};
+/** The store's answer with something of every channel changed on its way to the screen. */
+const altered = (change: Partial<import('../../store/channels').ChannelView>) => {
+  store.loaded = (answer) => (answer.ok ? { ...answer, channels: answer.channels.map((c) => ({ ...c, ...change })) } : answer);
+};
 
 /** A channel that pays the open wallet, as the phone keeps one it found, with money on the chain. */
 async function paysMe(coin = 4n * COIN) {
@@ -191,7 +265,7 @@ beforeEach(async () => {
     String(input).startsWith(SATORI_RELAY_URL) ? relay.fetch(input, init) : Promise.reject(new TypeError('no network in unit tests')),
   );
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], sent: [] });
+  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], sent: [], acts: [] });
   await open(mine);
   state().setRequirePasswordToSend(true);
   state().arm(false);
@@ -226,16 +300,16 @@ describe('the list of channels', () => {
     const [paying, paid] = [draft.address, theirs].map((address) => loaded.channels.find((c) => c.address === address)!);
     expect(card(draft.address)).toHaveTextContent('You pay');
     expect(row(draft.address, 'live-channels-left')).toBe('Left to pay10 EVR');
-    expect(row(draft.address, 'live-channels-paid')).toBe('Paid so farNothing yet');
+    expect(row(draft.address, 'live-channels-paid')).toBe('Paid, not claimed yetNothing');
     expect(paying.takeBackFrom).not.toBeNull();
     expect(row(draft.address, 'live-channels-back')).toBe(`Can come back to you${backWords(paying)}`);
     expect(backWords(paying)).toMatch(/^From (?!block)/);
     expect(card(theirs)).toHaveTextContent('Pays you');
     expect(row(theirs, 'live-channels-left')).toBe('Left in the channel4 EVR');
     expect(row(theirs, 'live-channels-back')).toBe(`Can go back to them${backWords(paid)}`);
-    // Money is added only to a channel the wallet pays from.
-    expect(within(card(draft.address)).getByTestId('live-channels-add')).toBeInTheDocument();
-    expect(within(card(theirs)).queryByTestId('live-channels-add')).toBeNull();
+    expect(row(theirs, 'live-channels-paid')).toBe('Yours to claimNothing now');
+    // The list stays quiet: what can be done with a channel is on its own page.
+    for (const name of [/add money/i, /^pay$/i, /^claim$/i, /take .*back/i, /^hide/i]) expect(screen.queryByRole('button', { name }), String(name)).toBeNull();
     expect(screen.queryByTestId('live-channels-empty')).toBeNull();
   });
 
@@ -249,13 +323,16 @@ describe('the list of channels', () => {
               ...c,
               left: { coin: 698_765_432n, assets: { SATORI: 150_000_000n } },
               paid: { coin: 300_000_001n, assets: { SATORI: 25_000_000n } },
+              heldBack: 1_234_567n,
             })),
           }
         : answer;
     renderList();
     await settled();
     expect(row(draft.address, 'live-channels-left')).toBe('Left to pay6.98765432 EVR and 1.5 SATORI');
-    expect(row(draft.address, 'live-channels-paid')).toBe('Paid so far3.00000001 EVR and 0.25 SATORI');
+    expect(row(draft.address, 'live-channels-paid')).toBe('Paid, not claimed yet3.00000001 EVR and 0.25 SATORI');
+    // Why the two do not add up to what was put in.
+    expect(row(draft.address, 'live-channels-held-back')).toBe('0.01234567 EVR more is held back for the fee of closing it.');
     // What the channel holds on the chain is not a figure of the list.
     expect(card(draft.address)).not.toHaveTextContent('10 EVR');
   });
@@ -266,7 +343,7 @@ describe('the list of channels', () => {
     await settled();
     expect(within(card(draft.address)).queryByTestId('live-channels-left-out')).toBeNull();
     cleanup();
-    for (const [leftOut, words] of [[1, 'There is 1 more thing'], [3, 'There are 3 more things']] as const) {
+    for (const [leftOut, words] of [[1, '1 amount paid into it cannot be read by this app.'], [3, '3 amounts paid into it cannot be read by this app.']] as const) {
       store.loaded = (answer) => (answer.ok ? { ...answer, channels: answer.channels.map((c) => ({ ...c, leftOut })) } : answer);
       renderList();
       await settled();
@@ -275,7 +352,7 @@ describe('the list of channels', () => {
     }
   });
 
-  it('says in the store own words that the chain did not answer, and that the relay did not', async () => {
+  it('says in the store own words that the chain did not answer, and that the relays did not', async () => {
     const draft = await opened();
     world.chain.down = true;
     relay.down = true;
@@ -297,10 +374,13 @@ describe('the list of channels', () => {
     expect(screen.getByTestId('live-channels-hidden')).toHaveTextContent('Hidden channels (1)');
     tap('live-channels-hidden');
     expect(row(draft.address, 'live-channels-left')).toBe('Left to pay10 EVR');
-    tap('live-channels-show');
-    await waitFor(() => expect(screen.queryByTestId('live-channels-hidden')).toBeNull());
+    fireEvent.click(card(draft.address));
+    expect(await screen.findByTestId('live-channel-hide')).toHaveTextContent('Show it in the list again');
+    tap('live-channel-hide');
+    await waitFor(() => expect(screen.queryByTestId('live-channel')).toBeNull());
+    await settled();
+    expect(screen.queryByTestId('live-channels-hidden')).toBeNull();
     expect(card(draft.address)).toBeInTheDocument();
-    expect(within(card(draft.address)).getByTestId('live-channels-add')).toBeInTheDocument();
   });
 
   it('shows the other wallet own channels once the wallet or its network is changed, never the old ones', async () => {
@@ -356,7 +436,7 @@ describe('opening a channel', () => {
     renderList();
     await settled();
     // The store answers with other figures than were typed: the review can only be showing its own.
-    store.quoted = (draft) => ({ ...draft, pay: { coin: 499_999_999n, assets: { SATORI: 200_000_000n } }, fee: 123_456n, lock: { seconds: 7 * 86_400 } });
+    store.quoted = (draft: object) => ({ ...draft, pay: { coin: 499_999_999n, assets: { SATORI: 200_000_000n } }, fee: 123_456n, lock: { seconds: 7 * 86_400 } });
     await reviewNew('5');
     await screen.findByTestId('live-channel-review');
     expect(screen.getByTestId('live-channel-review-amount')).toHaveTextContent('4.99999999 EVR and 2 SATORI');
@@ -453,9 +533,21 @@ describe('opening a channel', () => {
     type('live-channel-password', PW);
     tap('live-channel-send');
     // What was drawn is no longer so: back to the form, with the store's words.
-    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('The network did not take it, so nothing was sent.');
+    const told = await screen.findByTestId('live-channel-form-error');
+    expect(told).toHaveTextContent('The network did not take it, so nothing was sent.');
+    expect(told).toHaveTextContent('bad-txns-inputs-missingorspent');
+    expect(told.textContent).not.toMatch(/[0-9a-f]{20}/);
     expect(screen.queryByTestId('live-channel-sent')).toBeNull();
     expect(world.chain.sent).toEqual([]);
+
+    // The channel is on the phone already, and its card says that nothing is in it.
+    goBack();
+    cleanup();
+    renderList();
+    await settled();
+    const { address } = store.sent[0];
+    expect(row(address, 'live-channels-nothing-in')).toBe('Nothing is in it yet.');
+    expect(within(card(address)).queryByTestId('live-channels-left')).toBeNull();
   });
 });
 
@@ -502,9 +594,8 @@ describe('what a channel can hold', () => {
 describe('more money into a channel the wallet pays from', () => {
   it('asks the amount alone, is reviewed and confirmed the same way, and adds to what is left', async () => {
     const first = await opened();
-    renderList();
-    await settled();
-    tap('live-channels-add');
+    await openPage(first.address);
+    tap('live-channel-add');
     expect(screen.queryByTestId('live-channel-key')).toBeNull();
     expect(screen.queryByTestId('live-channel-days')).toBeNull();
     expect(screen.getByTestId('live-channel-into')).toHaveTextContent('30 days');
@@ -527,7 +618,314 @@ describe('more money into a channel the wallet pays from', () => {
     await screen.findByTestId('live-channel-sent');
     expect(world.chain.sent).toEqual([first.rawHex, store.sent[0].rawHex]);
     tap('live-channel-done');
+    // Back on the channel's page, read again.
+    await waitFor(() => expect(within(screen.getByTestId('live-channel')).getByTestId('live-channels-left')).toHaveTextContent('Left to pay12.5 EVR'));
+  });
+});
+
+describe('a channel page', () => {
+  const page = () => within(screen.getByTestId('live-channel'));
+  const offered = () => ['pay', 'add', 'claim', 'take-back', 'hide'].filter((id) => screen.queryByTestId(`live-channel-${id}`));
+
+  it('shows what the card shows, and offers the payer to pay and add money, never to claim', async () => {
+    const { address } = await opened();
+    await openPage(address);
+    expect(page().getByTestId('live-channels-left')).toHaveTextContent('Left to pay10 EVR');
+    expect(page().getByTestId('live-channels-back')).toHaveTextContent(/From /);
+    expect(offered()).toEqual(['pay', 'add', 'hide']);
+    goBack();
+    expect(card(address)).toBeInTheDocument();
+  });
+
+  it('offers the one who is paid to claim once there is a payment, and nothing that is the payer\'s', async () => {
+    const theirs = await paysMe();
+    await openPage(theirs);
+    expect(offered()).toEqual(['hide']);
+    cleanup();
+    const paying = await paidByOther();
+    await openPage(paying);
+    expect(offered()).toEqual(['claim', 'hide']);
+    expect(page().getByTestId('live-channels-paid')).toHaveTextContent('Yours to claim3 EVR');
+  });
+
+  it('offers a claim and a take-back when the store says so, and not otherwise', async () => {
+    const { address } = await opened();
+    for (const canTakeBack of [true, false]) {
+      altered({ canTakeBack });
+      await openPage(address);
+      expect(offered().includes('take-back'), String(canTakeBack)).toBe(canTakeBack);
+      cleanup();
+    }
+    store.loaded = null;
+    const paying = await paidByOther();
+    altered({ canClaim: false });
+    await openPage(paying);
+    expect(offered()).toEqual(['hide']);
+  });
+
+  it('hides the channel, saying that it stays on the phone, and goes back to the list', async () => {
+    const { address } = await opened();
+    await openPage(address);
+    expect(screen.getByTestId('live-channel-hide-note')).toHaveTextContent('Hidden, it stays on this phone, and new money in it shows it again.');
+    tap('live-channel-hide');
+    await waitFor(() => expect(screen.queryByTestId('live-channel')).toBeNull());
     await settled();
-    expect(row(first.address, 'live-channels-left')).toBe('Left to pay12.5 EVR');
+    expect(screen.queryByTestId(`live-channels-channel-${address}`)).toBeNull();
+    expect(screen.getByTestId('live-channels-hidden')).toHaveTextContent('Hidden channels (1)');
+  });
+
+  it('where no more can be paid: no way to pay or add, and the way to take the money back once the lock allows', async () => {
+    const { address } = await opened();
+    altered({ noMore: 'The words of the store.' });
+    await openPage(address);
+    expect(screen.getByTestId('live-channel-no-more')).toHaveTextContent('The words of the store.');
+    expect(offered()).toEqual(['hide']);
+    cleanup();
+    store.loaded = null;
+    clockTo((await viewOf(address)).takeBackFrom!);
+    altered({ noMore: 'The words of the store.' });
+    await openPage(address);
+    expect(offered()).toEqual(['take-back', 'hide']);
+  });
+
+  it('tells the one who is paid to claim in good time, on the card and on the page, when the store says it is', async () => {
+    const paying = await paidByOther();
+    renderList();
+    await settled();
+    expect(screen.queryByTestId('live-channels-claim-soon')).toBeNull();
+    cleanup();
+    const { takeBackFrom, lock } = await viewOf(paying);
+    // A lock of 30 days: from a quarter of it before the end.
+    clockTo(takeBackFrom! - (lock as { seconds: number }).seconds / 4);
+    renderList();
+    await settled();
+    const words = `Claim it soon: from ${backDay({ lock, takeBackFrom })} they can take back what you have not claimed.`;
+    expect(row(paying, 'live-channels-claim-soon')).toBe(words);
+    fireEvent.click(card(paying));
+    expect(page().getByTestId('live-channels-claim-soon')).toHaveTextContent(words);
+    expect(offered()).toEqual(['claim', 'hide']);
+  });
+});
+
+describe('paying on a channel', () => {
+  async function reviewPay(address: string, amount = '1') {
+    await openPage(address);
+    tap('live-channel-pay');
+    type('live-channel-amount', amount);
+    tap('live-channel-review-open');
+    await screen.findByTestId('live-channel-review');
+  }
+  const signed = async (address: string) => {
+    const rows = (await storage.get<{ commitments: unknown[] }[]>(`channels:evrmore-mainnet:${myKey()}`)) ?? [];
+    return (await viewOf(address)) && rows[0].commitments.length;
+  };
+
+  it('is reviewed: the amount now, what they can claim in all and the fee, each the store\'s; nothing signed without the password', async () => {
+    const { address } = await opened();
+    await payment(address, 2n * COIN);
+    await reviewPay(address, '1.5');
+    expect(store.pays).toEqual([[address, { coin: 150_000_000n, assets: {} }]]);
+    expect(screen.getByTestId('live-channel-review-amount')).toHaveTextContent('1.5 EVR');
+    expect(screen.getByTestId('live-channel-review-total')).toHaveTextContent('3.5 EVR');
+    cleanup();
+    store.quoted = (draft: object) => ({ ...draft, add: { coin: 111n, assets: {} }, gives: { coin: 222n, assets: {} }, total: { coin: 999n, assets: {} }, fee: 333n });
+    await reviewPay(address, '1.5');
+    expect(screen.getByTestId('live-channel-review-amount')).toHaveTextContent('0.00000111 EVR');
+    expect(screen.getByTestId('live-channel-review-total')).toHaveTextContent('0.00000222 EVR');
+    expect(screen.getByTestId('live-channel-review-fee')).toHaveTextContent('0.00000333 EVR');
+    cleanup();
+    store.quoted = null;
+    await reviewPay(address, '1.5');
+    expect(screen.getByTestId('live-channel-send')).toBeDisabled();
+    await confirm('not the password');
+    await screen.findByText('Incorrect password');
+    expect(store.acts).toEqual([]);
+    expect(await signed(address)).toBe(1);
+    expect(relay.posts).toHaveLength(1);
+    await confirm();
+    expect(await screen.findByTestId('live-channel-paid')).toHaveTextContent('You paid 1.5 EVR');
+    expect(relay.posts).toHaveLength(2);
+    expect(svc().allowBroadcast).toBe(false);
+    tap('live-channel-done');
+    await waitFor(() => expect(within(screen.getByTestId('live-channel')).getByTestId('live-channels-paid')).toHaveTextContent('Paid, not claimed yet3.5 EVR'));
+  });
+
+  it('pays once when the button is tapped twice', async () => {
+    const { address } = await opened();
+    await reviewPay(address);
+    tap('live-channel-tick');
+    type('live-channel-password', PW);
+    const send = screen.getByTestId('live-channel-send');
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await screen.findByTestId('live-channel-paid');
+    expect(store.acts).toEqual(['pay']);
+    expect(await signed(address)).toBe(1);
+    expect((await viewOf(address)).paid.coin).toBe(COIN);
+  });
+
+  it('that the relays did not take, or did not answer, is never shown as sent, and can be sent again', async () => {
+    const { address } = await opened();
+    for (const [how, words] of [['refuse', 'the relays did not take it'], ['down', 'the relays did not answer']] as const) {
+      relay[how] = true;
+      await reviewPay(address);
+      await confirm();
+      expect(await screen.findByTestId('live-channel-undelivered-note'), how).toHaveTextContent(words);
+      expect(screen.queryByTestId('live-channel-paid')).toBeNull();
+      expect(screen.getByTestId('live-channel-undelivered')).not.toHaveTextContent(/you paid|is sent|was sent/i);
+      // Still not: said again.
+      tap('live-channel-send-again');
+      await waitFor(() => expect(screen.getByTestId('live-channel-send-again')).not.toBeDisabled());
+      expect(screen.queryByTestId('live-channel-paid')).toBeNull();
+      // On the channel's page and its card too, with the way to send it.
+      tap('live-channel-done');
+      await waitFor(() => expect(screen.getByTestId('live-channels-undelivered')).toHaveTextContent('Your newest payment has not reached them yet.'));
+      tap('live-channel-publish');
+      expect(await screen.findByTestId('live-channel-problem')).toHaveTextContent(words);
+      relay[how] = false;
+      const before = await signed(address);
+      tap('live-channel-publish');
+      await waitFor(() => expect(screen.queryByTestId('live-channels-undelivered')).toBeNull());
+      // The same payment, not another.
+      expect(await signed(address)).toBe(before);
+      cleanup();
+    }
+    relay.down = true;
+    await reviewPay(address);
+    await confirm();
+    await screen.findByTestId('live-channel-undelivered');
+    relay.down = false;
+    tap('live-channel-send-again');
+    expect(await screen.findByTestId('live-channel-paid')).toHaveTextContent('You paid 1 EVR');
+  });
+
+  it('says no in the store own words to more than is left', async () => {
+    const { address } = await opened();
+    await openPage(address);
+    tap('live-channel-pay');
+    expect(screen.getByTestId('live-channel-pay-form')).toHaveTextContent('Left to pay: 10 EVR');
+    type('live-channel-amount', '11');
+    tap('live-channel-review-open');
+    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('There is not enough for that.');
+    expect(screen.queryByTestId('live-channel-review')).toBeNull();
+  });
+});
+
+describe('claiming and taking back', () => {
+  it('a claim is reviewed with what arrives and the fee, both the store\'s, and sent only with the password', async () => {
+    const address = await paidByOther();
+    await openPage(address);
+    store.quoted = (draft: object) => ({ ...draft, paid: { coin: 111n, assets: {} }, fee: 222n, needsCoin: 333n });
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-arrives')).toHaveTextContent('0.00000111 EVR');
+    expect(screen.getByTestId('live-channel-review-fee')).toHaveTextContent('0.00000222 EVR');
+    expect(screen.getByTestId('live-channel-review-own')).toHaveTextContent('0.00000333 EVR');
+    goBack();
+    store.quoted = null;
+    const before = world.chain.sent.length;
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-arrives')).toHaveTextContent('Arrives in this wallet3 EVR');
+    expect(screen.queryByTestId('live-channel-review-own')).toBeNull();
+    await confirm('not the password');
+    await screen.findByText('Incorrect password');
+    expect(store.acts).toEqual([]);
+    expect(world.chain.sent).toHaveLength(before);
+    await confirm();
+    expect(await screen.findByTestId('live-channel-claim-sent')).toHaveTextContent('3 EVR is going to this wallet.');
+    expect(world.chain.sent).toHaveLength(before + 1);
+    expect(store.acts).toEqual(['claim']);
+    tap('live-channel-done');
+    await waitFor(() => expect(screen.queryByTestId('live-channel-claim')).toBeNull());
+    expect(within(screen.getByTestId('live-channel')).getByTestId('live-channels-paid')).toHaveTextContent('Yours to claimNothing now');
+  });
+
+  it('a take-back is not offered before the day, which is shown, and then is reviewed with what comes back', async () => {
+    const { address } = await opened();
+    const { takeBackFrom, lock } = await viewOf(address);
+    clockTo(takeBackFrom! - 60);
+    await openPage(address);
+    expect(screen.queryByTestId('live-channel-take-back')).toBeNull();
+    expect(screen.getByTestId('live-channels-back')).toHaveTextContent(`From ${backDay({ lock, takeBackFrom })}`);
+    cleanup();
+    clockTo(takeBackFrom!);
+    await openPage(address);
+    store.quoted = (draft: object) => ({ ...draft, back: { coin: 999n, assets: {} }, arrives: { coin: 111n, assets: {} }, fee: 222n });
+    tap('live-channel-take-back');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-arrives')).toHaveTextContent('Comes back to this wallet0.00000111 EVR');
+    expect(screen.getByTestId('live-channel-review-fee')).toHaveTextContent('0.00000222 EVR');
+    goBack();
+    store.quoted = null;
+    const before = world.chain.sent.length;
+    tap('live-channel-take-back');
+    await screen.findByTestId('live-channel-review');
+    await confirm('not the password');
+    await screen.findByText('Incorrect password');
+    expect(world.chain.sent).toHaveLength(before);
+    await confirm();
+    await screen.findByTestId('live-channel-take-back-sent');
+    expect(world.chain.sent).toHaveLength(before + 1);
+    tap('live-channel-done');
+    await waitFor(() => expect(screen.getByTestId('live-channels-nothing-in')).toHaveTextContent('Nothing is in it now.'));
+    expect(screen.queryByTestId('live-channel-pay')).toBeNull();
+  });
+
+  it('a take-back says so when what they were paid and have not claimed can go with it', async () => {
+    const { address } = await opened();
+    await payment(address, COIN);
+    clockTo((await viewOf(address)).takeBackFrom!);
+    await openPage(address);
+    tap('live-channel-take-back');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-warning')).toHaveTextContent('They have not claimed all you paid them.');
+  });
+
+  it('a refusal by the network is told with its reason and none of the bytes, back on the page', async () => {
+    const address = await paidByOther();
+    await openPage(address);
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    world.chain.refuse = 'min relay fee not met';
+    await confirm();
+    const told = await screen.findByTestId('live-channel-problem');
+    expect(told).toHaveTextContent('min relay fee not met');
+    expect(told.textContent).not.toMatch(/[0-9a-f]{20}/);
+    expect(screen.queryByTestId('live-channel-claim-sent')).toBeNull();
+  });
+});
+
+describe('the wallet or its network changed while a review is open', () => {
+  const reviews: [string, () => Promise<string>, () => void][] = [
+    ['pay', async () => (await opened()).address, () => {
+      tap('live-channel-pay');
+      type('live-channel-amount', '1');
+      tap('live-channel-review-open');
+    }],
+    ['claim', () => paidByOther(), () => tap('live-channel-claim')],
+    ['take-back', async () => {
+      const { address } = await opened();
+      clockTo((await viewOf(address)).takeBackFrom!);
+      return address;
+    }, () => tap('live-channel-take-back')],
+  ];
+  it.each(reviews)('a %s cannot be sent: the review is gone, and nothing was signed or sent', async (_name, make, ask) => {
+    const address = await make();
+    for (const id of [other, raven]) {
+      await openPage(address);
+      ask();
+      await screen.findByTestId('live-channel-review');
+      const [sent, posts] = [world.chain.sent.length, relay.posts.length];
+      await act(() => open(id));
+      await settled();
+      expect(screen.queryByTestId('live-channel-review'), id).toBeNull();
+      expect(screen.queryByTestId('live-channel-send'), id).toBeNull();
+      expect(store.acts).toEqual([]);
+      expect(world.chain.sent).toHaveLength(sent);
+      expect(relay.posts).toHaveLength(posts);
+      cleanup();
+      await open(mine);
+    }
   });
 });
