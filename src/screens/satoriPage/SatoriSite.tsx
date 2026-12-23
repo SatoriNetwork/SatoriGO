@@ -3,7 +3,7 @@
 // bottom bar), what the app says while it opens or cannot, and Back. The site
 // draws everything else; its requests of the wallet are SatoriPageHost's.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { nativeSatoriPage } from '#platform-native';
 import { Button } from '../../components/Button';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
@@ -38,9 +38,12 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
 
   useEffect(() => page.onLoad(setLoad), [page]);
 
-  useEffect(() => {
+  const put = useCallback(() => {
     const dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    const put = () => page.show({ ...place(), dark });
+    page.show({ ...place(), dark });
+  }, [page, theme]);
+
+  useEffect(() => {
     put();
     window.addEventListener('resize', put);
     // The warning above the bar (LiveNav) comes and goes while the tab is open, and the room the
@@ -52,7 +55,13 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
       window.removeEventListener('resize', put);
       page.hide();
     };
-  }, [page, theme]);
+  }, [page, put]);
+
+  // The page is asked for anew, then put: one that stopped has no view until it is.
+  const again = () => {
+    page.reload();
+    put();
+  };
 
   // Back, once the page has nothing of its own to go back to (the shell asks that first), leaves the tab.
   useEffect(() => {
@@ -68,10 +77,12 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
   // Behind the page's view, which covers this once it has something to show.
   return (
     <div ref={behind} className="result-screen" data-testid="satori-site">
-      {load === 'failed' ? (
+      {load === 'failed' || load === 'stopped' ? (
         <>
-          <div className="banner danger">Satori could not be reached. Check your connection.</div>
-          <Button variant="secondary" onClick={() => page.reload()}>
+          <div className="banner danger">
+            {load === 'stopped' ? 'The Satori page stopped last time.' : 'Satori could not be reached. Check your connection.'}
+          </div>
+          <Button variant="secondary" onClick={again}>
             Try again
           </Button>
         </>

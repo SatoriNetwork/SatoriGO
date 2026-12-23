@@ -30,6 +30,10 @@ const httpPlugin = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/PhoneHttpPlugin.kt', import.meta.url),
   'utf8',
 );
+const satoriPlugin = readFileSync(
+  new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPagePlugin.kt', import.meta.url),
+  'utf8',
+);
 const locationService = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/phonedata/LocationService.kt', import.meta.url),
   'utf8',
@@ -98,6 +102,23 @@ describe('A secret on the screen on Android', () => {
 describe('A lost web view process on Android', () => {
   it('does not end the app: the activity is made anew', () => {
     expect(activity).toMatch(/boolean onRenderProcessGone\([^)]*\) \{[^}]*\brecreate\(\);\s*return true;\s*\}/);
+  });
+});
+
+// A phone too small for the Satori site would lose the process at every loading of it, so it is
+// loaded again only when the person asks. The mark is the app process's: the activity is made anew.
+describe("The Satori page after its view's process was lost, on Android", () => {
+  it('is not made again by being shown, which says it stopped', () => {
+    expect(satoriPlugin).toMatch(
+      /fun show\(call: PluginCall\) = onScreen\(call\) \{\s*if \(stopped\) return@onScreen stands\(SatoriPageRules\.Load\.STOPPED\)/,
+    );
+    expect(satoriPlugin).toMatch(/override fun lost\(\) \{\s*stopped = true/);
+    expect(satoriPlugin).toMatch(/private companion object \{[^}]*var stopped = false\s*\}/);
+  });
+
+  it('is asked for again by Try again alone', () => {
+    expect(satoriPlugin).toMatch(/fun reload\(call: PluginCall\) = onScreen\(call\) \{\s*stopped = false/);
+    expect(satoriPlugin.match(/stopped = false/g)).toHaveLength(2);
   });
 });
 

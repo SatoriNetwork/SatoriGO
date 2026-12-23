@@ -130,6 +130,18 @@ describe('the Satori tab as the site', () => {
     expect(screen.getByTestId('satori-site').textContent).toContain('Opening Satori');
   });
 
+  it('says the page stopped last time, and asks for it anew only when told to', () => {
+    draw();
+    act(() => tell('stopped'));
+    expect(screen.getByTestId('satori-site').textContent).toContain('The Satori page stopped last time.');
+    page.show.mockClear();
+    expect(page.reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // The shell hears it is asked for, then where to put it: a view that is gone is made there.
+    expect(page.reload.mock.invocationCallOrder[0]).toBeLessThan(page.show.mock.invocationCallOrder[0]);
+    expect(page.show).toHaveBeenCalledWith({ top: 0, bottom: 70, dark: true });
+  });
+
   it('Back leaves the tab, unless something over it took it', () => {
     draw();
     expect(back()).toBe(true);

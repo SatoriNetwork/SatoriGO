@@ -211,8 +211,9 @@ export interface NativeAlerts {
   opened(): Promise<string | null>;
 }
 
-/** How the Satori page stands: on its way, on the screen, or not to be had (no network, the site down). */
-export type SatoriPageLoad = 'loading' | 'shown' | 'failed';
+/** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down), or
+ *  stopped with the process that drew it, to be loaded again only when asked. */
+export type SatoriPageLoad = 'loading' | 'shown' | 'failed' | 'stopped';
 
 /** The Satori page, which the Android app shows in a web view of its own with the wallet connected to it
  *  (services/satoriPage): what its relay says, the way back to it, and where it is. */

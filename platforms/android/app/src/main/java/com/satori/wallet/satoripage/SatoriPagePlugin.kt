@@ -12,9 +12,12 @@ import com.satori.wallet.MainActivity
 class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     private var page: SatoriPageView? = null
 
-    /** `{top, bottom, dark}`: onto the tab. The first time makes the view and loads the site. */
+    /** `{top, bottom, dark}`: onto the tab. The first time makes the view and loads the site, but not
+     *  one whose process was lost: a phone too small for it would lose the process at every loading,
+     *  so that one waits to be asked for. */
     @PluginMethod
     fun show(call: PluginCall) = onScreen(call) {
+        if (stopped) return@onScreen stands(SatoriPageRules.Load.STOPPED)
         val made = page ?: SatoriPageView(activity, this).also {
             page = it
             (activity as MainActivity).addUnderCover(it.view)
@@ -34,7 +37,10 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     fun send(call: PluginCall) = onScreen(call) { call.getString("text")?.let { page?.send(it) } }
 
     @PluginMethod
-    fun reload(call: PluginCall) = onScreen(call) { page?.reload() }
+    fun reload(call: PluginCall) = onScreen(call) {
+        stopped = false
+        page?.reload()
+    }
 
     override fun handleOnPause() {
         page?.front(false)
@@ -63,6 +69,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
 
     // The app's page was drawn by the same process: the activity is made anew (MainActivity).
     override fun lost() {
+        stopped = true
         page?.destroy()
         page = null
     }
@@ -72,5 +79,11 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
             then()
             call.resolve()
         }
+    }
+
+    private companion object {
+        // The app process's, not this plugin's: the activity, and the plugin with it, is made anew
+        // when the web view's process is lost.
+        var stopped = false
     }
 }
