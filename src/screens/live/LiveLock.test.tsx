@@ -251,6 +251,26 @@ describe('LiveLock wallet list view', () => {
   });
 });
 
+describe('LiveLock password tags', () => {
+  // The Android app says neither of a wallet its phone's lock opens (LiveLock.phoneLock.test.tsx).
+  it('says "No pw" of a wallet with no password: on the card, its row, a seed row and its accounts', () => {
+    const open = THREE_WALLETS.map((w) => ({ ...w, passwordless: true }));
+    seed(open, 'w-utxo');
+    useLiveStore.setState({ appPasswordSet: true });
+    try {
+      render(<LiveLock />);
+      expect(screen.getByTestId('live-lock-selected')).toHaveTextContent('No pw · Own pw');
+      fireEvent.click(screen.getByTestId('live-lock-change'));
+      fireEvent.click(screen.getByTestId('live-lock-group-toggle-1'));
+      for (const id of ['live-lock-wallet-0', 'live-lock-group-1', 'live-lock-wallet-1', 'live-lock-wallet-2']) {
+        expect(screen.getByTestId(id)).toHaveTextContent('No pw · Own pw');
+      }
+    } finally {
+      useLiveStore.setState({ appPasswordSet: false });
+    }
+  });
+});
+
 describe('LiveLock wordmark', () => {
   it('names the app: Satori GO in the extension, Satori in the phone app', () => {
     seed(THREE_WALLETS, 'w-utxo');

@@ -114,3 +114,38 @@ describe('the lock screen in the Android app: a wallet with no password', () => 
     expect(screen.getByRole('button', { name: 'Open wallet' })).toBeTruthy();
   });
 });
+
+/** A wallet with no password is what the app offered with "Not now": the phone's lock opens it, so
+ *  its tags say neither that it has no password, in red, nor that it has one of its own. */
+describe('the lock screen in the Android app: the password tags', () => {
+  const seedGroup = '0x9858effd232b4033e47d90003d41ec34ecaeda94';
+  const entry = (id: string, over: Partial<WalletSummary>): WalletSummary =>
+    ({ id, name: id, network: 'mainnet', createdAt: 1, active: false, kind: 'seed', address: 'EXfUwzGUCJp3AjmxqRVKV8DnpJhTGiuGqU', passwordless: false, family: 'utxo', ...over }) as WalletSummary;
+  const account = (id: string, hdIndex: number) =>
+    entry(id, { network: 'evm', family: 'evm', passwordless: true, hdIndex, seedGroup });
+  const WALLETS = [
+    entry('Phone', { passwordless: true }),
+    entry('Own', {}),
+    entry('App', { appProtected: true }),
+    entry('Sends', { appProtected: true, noSendPassword: true }),
+    account('First', 0),
+    account('Second', 1),
+  ];
+  const tags = (testId: string) => screen.getByTestId(testId).textContent ?? '';
+
+  it.each([false, true])('on the card, each row and a seed with its accounts (app password set: %s)', (appPasswordSet) => {
+    useLiveStore.setState({ wallets: WALLETS, activeWalletId: 'Phone', appPasswordSet });
+    render(<LiveLock />);
+    expect(tags('live-lock-selected')).not.toMatch(/No pw|Own pw|App pw/);
+
+    fireEvent.click(screen.getByTestId('live-lock-change'));
+    fireEvent.click(screen.getByTestId('live-lock-group-toggle-4'));
+    for (const id of ['live-lock-wallet-0', 'live-lock-group-4', 'live-lock-wallet-4', 'live-lock-wallet-5']) {
+      expect(tags(id), id).not.toMatch(/No pw|Own pw|App pw/);
+    }
+    // A wallet that has a password says which, and one that sends with none still says so.
+    expect(tags('live-lock-wallet-1').includes('Own pw')).toBe(appPasswordSet);
+    expect(tags('live-lock-wallet-2').includes('App pw')).toBe(appPasswordSet);
+    expect(tags('live-lock-wallet-3')).toContain('Sends without pw');
+  });
+});

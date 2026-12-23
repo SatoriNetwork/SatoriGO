@@ -5,7 +5,7 @@ import { nativeHaptic } from '#platform-native';
 import { Button } from '../../components/Button';
 import { appName } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
-import { phoneLockRefusal } from '../../services/phoneLock';
+import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock } from './useBiometricUnlock';
 import { PasswordField } from '../../components/TextField';
@@ -215,6 +215,15 @@ export function LiveLock(_props: LiveLockProps) {
   // only once an app password exists: after a migration some wallets open with
   // the app password and some still ask for their own, and a user must be able
   // to READ that off the list instead of finding out one lock screen at a time.
+  //
+  // In the Android app the phone's own lock opens a wallet with no password,
+  // which the app offered with "Not now": nothing to warn of at every lock, and
+  // no password of its own to name.
+  const whichPw = (w: { passwordless?: boolean; appProtected?: boolean }) => {
+    if (!appPasswordSet) return '';
+    if (w.appProtected) return 'App pw';
+    return w.passwordless && opensByPhoneLock ? '' : 'Own pw';
+  };
 
   /** The quiet SECOND line of a list row: chain, address, and which password
    *  opens it. These used to be chips on the name's own line and were crowding
@@ -224,13 +233,14 @@ export function LiveLock(_props: LiveLockProps) {
     chain: string,
     ids: { chain?: string; pw?: string },
   ) => {
-    const pw = w.passwordless ? 'No pw' : w.noSendPassword ? 'Sends without pw' : '';
+    const pw = w.passwordless ? (opensByPhoneLock ? '' : 'No pw') : w.noSendPassword ? 'Sends without pw' : '';
+    const opener = whichPw(w);
     return (
       <span className="lock-wallet-addr lock-wallet-sub">
         <span data-testid={ids.chain}>{chain}</span>
         {w.address && <span className="mono">{` · ${shortAccountAddress(w.address)}`}</span>}
         {pw && <span className="lock-wallet-warn">{` · ${pw}`}</span>}
-        {appPasswordSet && <span data-testid={ids.pw}>{` · ${w.appProtected ? 'App pw' : 'Own pw'}`}</span>}
+        {opener && <span data-testid={ids.pw}>{` · ${opener}`}</span>}
       </span>
     );
   };
@@ -285,9 +295,9 @@ export function LiveLock(_props: LiveLockProps) {
         <span className="lock-selected-sub">
           <span>{walletKindTag(activeWallet)}</span>
           <span data-testid="live-lock-selected-chain">{` · ${selectedTicker}`}</span>
-          {activeWallet.passwordless && <span className="lock-wallet-warn">{' · No pw'}</span>}
-          {appPasswordSet && (
-            <span data-testid="live-lock-selected-pw">{` · ${activeWallet.appProtected ? 'App pw' : 'Own pw'}`}</span>
+          {activeWallet.passwordless && !opensByPhoneLock && <span className="lock-wallet-warn">{' · No pw'}</span>}
+          {whichPw(activeWallet) && (
+            <span data-testid="live-lock-selected-pw">{` · ${whichPw(activeWallet)}`}</span>
           )}
           {/* §6's convenience half, made visible. A wallet that migrated from
               passwordless keeps "do not ask when sending" but loses the
@@ -420,9 +430,9 @@ export function LiveLock(_props: LiveLockProps) {
                       : target.address
                         ? `EVM · ${shortAccountAddress(target.address)}`
                         : 'EVM · 1 account'}
-                    {target.passwordless ? ' · No pw' : target.noSendPassword ? ' · Sends without pw' : ''}
-                    {appPasswordSet && (
-                      <span data-testid={`live-lock-group-pw-${ni}`}>{` · ${target.appProtected ? 'App pw' : 'Own pw'}`}</span>
+                    {target.passwordless ? (opensByPhoneLock ? '' : ' · No pw') : target.noSendPassword ? ' · Sends without pw' : ''}
+                    {whichPw(target) && (
+                      <span data-testid={`live-lock-group-pw-${ni}`}>{` · ${whichPw(target)}`}</span>
                     )}
                   </span>
                 </span>
