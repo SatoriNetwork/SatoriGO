@@ -620,7 +620,7 @@ describe('what came of it', () => {
     expect(rows().filter((line) => line!.startsWith('Pays'))).toHaveLength(3);
     fireEvent.click(t('live-grouppay-sign'));
     expect(t('live-channel-tick').textContent).toBe(
-      'This pays 3 addresses. I have checked each one and its amount. Once you sign, your signature cannot be taken back.',
+      'This makes 3 payments. I have checked each one and its amount. Once you sign, your signature cannot be taken back.',
     );
   });
 
@@ -630,7 +630,7 @@ describe('what came of it', () => {
     openRow();
     fireEvent.click(t('live-grouppay-send'));
     expect(t('live-channel-tick').textContent).toBe(
-      'This pays 3 addresses. I have checked each one and its amount. A payment that is sent cannot be taken back.',
+      'This makes 3 payments. I have checked each one and its amount. A payment that is sent cannot be taken back.',
     );
   });
 

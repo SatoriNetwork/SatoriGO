@@ -60,10 +60,11 @@ export function reviewRows(review: Review, mine?: readonly string[]): ReviewRow[
 }
 
 /** The words of the tick, and the same where no tick is asked. `final` says what cannot be undone. With more than
- *  one paid, they say how many: a line below the fold is then not missed. */
+ *  one "Pays" line they say how many, so that one below the fold is not missed. It is payments that are counted, not
+ *  addresses: one address can be paid twice. */
 export function tickWords(review: Review, final: string): { agree: string; notice: string } {
   const paid = paidBy(review).length;
-  const many = `This pays ${paid} addresses.`;
+  const many = `This makes ${paid} payments.`;
   return {
     agree: `${paid > 1 ? `${many} I have checked each one and its amount.` : 'I have checked what is paid and to whom.'} ${final}`,
     notice: paid > 1 ? `${many} ${final}` : final,

@@ -201,6 +201,16 @@ describe('the form', () => {
     expect(field.querySelector('.hint')!.textContent).toBe('The other members can read them.');
   });
 
+  it('under the amount is what is held of the asset chosen', async () => {
+    chain.pay(group.script, 0n, { GOLD: 7n * EVR });
+    chain.divisions.GOLD = 0;
+    await openForm();
+    const holds = () => screen.getByText(/^In the shared wallet:/).textContent;
+    expect(holds()).toBe('In the shared wallet: 5 EVR');
+    fireEvent.click(t('live-channel-asset-GOLD'));
+    expect(holds()).toBe('In the shared wallet: 7 GOLD');
+  });
+
   it('keeps what was typed when the review is left', async () => {
     await openForm();
     fill(payee, '1.5', 'Rent');
@@ -263,7 +273,7 @@ describe('the review', () => {
   });
 
   /** The next draft pays two, and keeps two of change: more than the form itself can make. */
-  function twoPaid() {
+  function twoPaid(second = another) {
     useGroupPayments.setState({
       propose: async (asked) => {
         const made = await real.propose(asked);
@@ -271,7 +281,7 @@ describe('the review', () => {
         const outputs = [
           { address: payee, valueSats: EVR, change: false },
           { address: group.address, valueSats: 11n * EVR, change: true },
-          { address: another, valueSats: 1_234n * EVR, assetName: 'GOLD', change: false },
+          { address: second, valueSats: 1_234n * EVR, assetName: 'GOLD', change: false },
           { address: group.address, valueSats: 22n * EVR, assetName: 'GOLD', change: true },
         ];
         return { ok: true, draft: { ...made.draft, review: { ...made.draft.review, outputs } } };
@@ -279,7 +289,7 @@ describe('the review', () => {
     });
   }
 
-  it('the tick says how many addresses are paid when more than one is', async () => {
+  it('the tick says how many payments it makes when it makes more than one', async () => {
     await openForm();
     fill();
     await review();
@@ -288,7 +298,18 @@ describe('the review', () => {
     twoPaid();
     await review();
     expect(t('live-channel-tick').textContent).toBe(
-      'This pays 2 addresses. I have checked each one and its amount. Once you sign, your signature cannot be taken back.',
+      'This makes 2 payments. I have checked each one and its amount. Once you sign, your signature cannot be taken back.',
+    );
+  });
+
+  it('one address paid twice is two payments, as two lines are shown', async () => {
+    twoPaid(payee);
+    await openForm();
+    fill();
+    await review();
+    expect([row('to-0'), row('to-1')]).toEqual([`To${payee}`, `To${payee}`]);
+    expect(t('live-channel-tick').textContent).toBe(
+      'This makes 2 payments. I have checked each one and its amount. Once you sign, your signature cannot be taken back.',
     );
   });
 
@@ -299,7 +320,7 @@ describe('the review', () => {
     fill();
     await review();
     expect(q('live-channel-tick')).toBeNull();
-    expect(t('live-channel-review').textContent).toContain('This pays 2 addresses. Once you sign, your signature cannot be taken back.');
+    expect(t('live-channel-review').textContent).toContain('This makes 2 payments. Once you sign, your signature cannot be taken back.');
   });
 
   it('every output that is not change is on it, and change is named as coming back, never as paid', async () => {
@@ -485,6 +506,8 @@ describe('after it is signed', () => {
   const signedSaid = () => t('live-grouppay-signed').textContent ?? '';
   const heading = () => within(t('live-grouppay-signed')).getByRole('heading').textContent;
 
+  const icon = () => t('live-grouppay-signed').querySelector('.result-icon')!.className;
+
   it('says how many more must sign, and never that anything left', async () => {
     await openForm();
     fill();
@@ -493,6 +516,7 @@ describe('after it is signed', () => {
     expect(heading()).toBe('Signed');
     expect(t('live-grouppay-signed-next').textContent).toBe('1 more member must sign before it can be sent.');
     expect(q('live-grouppay-signed-note')).toBeNull();
+    expect(icon()).toContain('success');
     expect(signedSaid()).not.toMatch(/was sent|paid|on its way/i);
     fireEvent.click(t('live-channel-done'));
     expect(q('live-grouppay-signed')).toBeNull();
@@ -549,6 +573,8 @@ describe('after it is signed', () => {
     relay.fault = 'down';
     await sign();
     expect(heading()).toBe('Signed, waiting to reach the others');
+    // The waiting icon, not the tick.
+    expect(icon()).not.toContain('success');
     expect(t('live-grouppay-signed-note').textContent).toBe(
       'The relay could not be reached, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
     );
