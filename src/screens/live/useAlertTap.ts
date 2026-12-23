@@ -4,6 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { nativeAlerts } from '#platform-native';
 import { useLiveStore } from '../../store/liveStore';
+import { backHeld } from '../../services/phoneGestures';
 
 export function useAlertTap(goHome: () => void): void {
   const phase = useLiveStore((s) => s.phase);
@@ -16,7 +17,9 @@ export function useAlertTap(goHome: () => void): void {
     const { phase: now, wallets, switchWallet } = useLiveStore.getState();
     if (id === null || now !== 'ready') return;
     tapped.current = null;
-    if (!wallets.some((w) => w.id === id)) return;
+    // While Back is held (a payment is out) the tap changes nothing, then or later: a screen that leaves as the
+    // answer lands loses the answer too.
+    if (backHeld(document) || !wallets.some((w) => w.id === id)) return;
     // Home, so that no screen of the wallet being left stays up over this one.
     goHome();
     void switchWallet(id);

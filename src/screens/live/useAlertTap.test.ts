@@ -81,6 +81,23 @@ describe('A tap on a notice', () => {
     expect(goHome).not.toHaveBeenCalled();
   });
 
+  it('changes nothing while a payment is out, and is not kept for when the answer is in', async () => {
+    await open();
+    // A sending screen's Back, as long as its payment is unanswered. jsdom lays nothing out.
+    const held = document.body.appendChild(document.createElement('button'));
+    held.setAttribute('aria-label', 'Back');
+    held.disabled = true;
+    const boxes = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    tapped = 'w2';
+    await act(async () => void window.dispatchEvent(new Event('satori-resume')));
+    boxes.mockRestore();
+    held.remove();
+    await phase('locked');
+    await phase('ready');
+    expect(goHome).not.toHaveBeenCalled();
+    expect(switchWallet).not.toHaveBeenCalled();
+  });
+
   // As in the app: going home draws the screen again, with a new way home each time, and the
   // switch writes the store at once, which is drawn ahead of anything the tap itself set.
   it('turns to the wallet once where the switch is drawn before the tap is put away', async () => {
