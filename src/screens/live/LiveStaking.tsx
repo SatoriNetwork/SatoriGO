@@ -308,6 +308,7 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
                 block
                 size="sm"
                 onClick={onRewards}
+                disabled={submitting}
                 data-testid="staking-rewards"
                 style={{ marginBottom: 16 }}
               >

@@ -145,4 +145,20 @@ describe('joining or leaving a pool that is not answered yet', () => {
     expect(openTab.mock.calls).toEqual([['assets'], ['activity'], ['network']]);
     expect(openSettings).toHaveBeenCalledTimes(1);
   });
+
+  it('Claim rewards does not leave, and does once what came of it is on the screen', () => {
+    const onRewards = vi.fn();
+    useLiveStore.setState((s) => ({ refreshStaking: async () => {}, staking: { ...s.staking, pools: POOLS, loaded: true, submitting: true } }));
+    render(
+      <NavProvider value={NAV_VALUE}>
+        <LiveStaking onBack={() => {}} onRewards={onRewards} />
+      </NavProvider>,
+    );
+    fireEvent.click(screen.getByTestId('staking-rewards'));
+    expect(onRewards).not.toHaveBeenCalled();
+
+    act(() => useLiveStore.setState((s) => ({ staking: { ...s.staking, submitting: false, error: 'the pool said no' } })));
+    fireEvent.click(screen.getByTestId('staking-rewards'));
+    expect(onRewards).toHaveBeenCalledTimes(1);
+  });
 });
