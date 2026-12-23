@@ -67,7 +67,7 @@ const used = async ({ relays, timeoutMs = TIMEOUT_MS }: RelayOptions = {}) => ({
  *  NostrError: `refused` when some relay said no to a note that none took, `unreachable` when none
  *  said a word on it. A relay says no to one dated over 15 minutes ahead, to one older than what it
  *  holds under that name (of two of one second the lower id is the newer, so a thing written again
- *  within a second may be refused), and to one a deletion took back (note.ts). */
+ *  within a second may be refused), and to one a deletion took back (NIP-09). */
 export async function publish(notes: readonly Note[], options?: RelayOptions): Promise<void> {
   const { urls, timeoutMs } = await used(options);
   const untaken = new Set(notes.map((note) => note.id));

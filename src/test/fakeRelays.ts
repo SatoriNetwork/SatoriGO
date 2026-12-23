@@ -3,7 +3,7 @@
 
 import { NostrError } from '../services/nostr/errors';
 import { filtersOf, type Query } from '../services/nostr/filters';
-import { DELETION } from '../services/nostr/kinds';
+import { DELETION } from './deletionNote';
 import { readNote, type Note } from '../services/nostr/note';
 import type { NotesRead } from '../services/nostr/relays';
 import { relayStore } from './relayRules';

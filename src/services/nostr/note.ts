@@ -12,7 +12,7 @@ import { hmac } from '@noble/hashes/hmac';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { NostrError } from './errors';
-import { DELETION, type Kind } from './kinds';
+import type { Kind } from './kinds';
 import { conversationKey, decrypt, encrypt } from './seal';
 
 /** A signed event, as relays carry it. `pubkey` is its writer's name: 32 bytes, hex. */
@@ -127,20 +127,4 @@ export function openNote(note: Note, secretKey: Uint8Array): string | null {
   } catch {
     return null;
   }
-}
-
-/** The note by which its writer takes `notes` back (NIP-09). Publish it: the relays that take it drop
- *  them, and every other note of their names dated no later than it, and take none of those again.
- *  One of such a name dated after it is taken: in the deletion's own second it is not. Only the
- *  writer's own: another's cannot be taken back. */
-export function deletionNote(notes: readonly Note[], secretKey: Uint8Array): Note {
-  const mine = writerOf(secretKey);
-  if (notes.some((note) => note.pubkey !== mine)) throw new Error('only its writer can take a note back');
-  const tags = notes.flatMap((note) => [
-    ['a', `${note.kind}:${mine}:${tagsNamed(note, 'd')[0]?.[1] ?? ''}`],
-    ['e', note.id],
-  ]);
-  // No earlier than what it takes back: by its `a` tag a relay drops only what is not later (NIP-09).
-  const created_at = Math.max(now(), ...notes.map((note) => note.created_at));
-  return signed({ created_at, kind: DELETION, tags, content: '' }, secretKey);
 }

@@ -18,6 +18,3 @@ export const KIND = {
 export type Kind = (typeof KIND)[keyof typeof KIND];
 
 export const KINDS: readonly Kind[] = Object.values(KIND);
-
-/** NIP-09: a writer takes its own notes back. */
-export const DELETION = 5;

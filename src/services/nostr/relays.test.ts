@@ -4,12 +4,13 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { fakeNostrRelay, type FakeRelay } from '../../test/fakeNostrRelay';
 import { NostrError } from './errors';
-import { DELETION, KIND, type Kind } from './kinds';
-import { deletionNote, nameOnRelays, sealNote, type Note } from './note';
+import { KIND, type Kind } from './kinds';
+import { nameOnRelays, sealNote, type Note } from './note';
 import type { Filter } from './relay';
 import { publish, readNotes, type Query, type RelayOptions } from './relays';
 import { waitingFrom } from './waiting';
 import * as memory from '../../test/fakeRelays';
+import { DELETION, deletionNote } from '../../test/deletionNote';
 
 const testSecret = (who: string) => sha256(utf8ToBytes(`relays test key of ${who}`));
 const ALICE = testSecret('alice');

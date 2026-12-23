@@ -6,10 +6,11 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { RELAYS } from '../../test/realRelays';
 import { NostrError } from './errors';
-import { DELETION, KIND, KINDS, type Kind } from './kinds';
-import { deletionNote, MAX_NOTE_BYTES, nameOnRelays, openNote, sealNote, type Note } from './note';
+import { KIND, KINDS, type Kind } from './kinds';
+import { MAX_NOTE_BYTES, nameOnRelays, openNote, sealNote, type Note } from './note';
 import { publish, readNotes, type Query } from './relays';
 import { waitingFrom } from './waiting';
+import { DELETION, deletionNote } from '../../test/deletionNote';
 
 const key = () => secp256k1.utils.randomPrivateKey();
 const publicKey = (secret: Uint8Array) => bytesToHex(secp256k1.getPublicKey(secret, true));
