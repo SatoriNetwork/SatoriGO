@@ -177,6 +177,34 @@ describe('a node behind its own receipt', () => {
   });
 });
 
+describe('done by someone else since the review', () => {
+  it('every address of a claim claimed: none is sent for nobody, and the run ends whole', async () => {
+    await quickly(t.state().planSatoriSweep());
+    // Anyone may claim for another: what was owed lies on the keys now.
+    for (const who of [t.key('0/0'), t.key('0/2')]) {
+      chain.hold(who, chain.held(who) + chain.owed(who));
+      chain.owe(who, 0n);
+    }
+    t.state().arm(true);
+    await quickly(t.state().confirmSatoriSweep());
+    expect(t.w.node.taken).toHaveLength(4);
+    expect(kinds()).toEqual(ALL.slice(1));
+    expect(chain.held(me)).toBe(14n * ONE);
+    expect(t.sweep()).toMatchObject({ sending: false, error: null, done: 4 });
+  });
+
+  it('a key emptied before its turn: no transfer of nothing is sent, and the run goes on to the next', async () => {
+    chain.onMined = (_tx, n) => {
+      if (n === 1) chain.hold(t.key('0/0'), 0n);
+    };
+    await t.press();
+    expect(t.w.node.taken).toHaveLength(3);
+    expect(kinds()).toEqual(['claim', 'permit', 'move']);
+    expect(chain.held(me)).toBe(9n * ONE);
+    expect(t.sweep()).toMatchObject({ sending: false, error: null, done: 3 });
+  });
+});
+
 describe('what stops it', () => {
   it.each([1, 2, 3])('a transaction signed by another account is not sent: number %i', async (count) => {
     const other = privateKeyToEvmKey(new Uint8Array(32).fill(7)).privateKey;
@@ -420,5 +448,39 @@ describe('the wallet left', () => {
     await expect(quickly(run)).rejects.toThrow(/locked/);
     expect(permit).not.toHaveBeenCalled();
     expect(kinds()).toEqual(['claim']);
+  });
+
+  // Opened again, the wallet can sign: only the run itself keeps it from that.
+  it('locked and opened again while the fee of a step is asked: that step is not signed', async () => {
+    const sign = vi.spyOn(t.svc, 'signEvmTransaction');
+    await quickly(t.state().planSatoriSweep());
+    const held = t.w.node.holdNext('eth_estimateGas');
+    t.state().arm(true);
+    const run = t.state().confirmSatoriSweep();
+    await quickly(held.asked);
+    t.state().lock();
+    expect(await t.state().unlock('')).toBe(true);
+    held.release();
+    await expect(quickly(run)).rejects.toThrow(/locked/);
+    expect(sign).not.toHaveBeenCalled();
+    expect(t.w.node.taken).toEqual([]);
+  });
+
+  it('locked and opened again while a key is read: no permit is signed for it', async () => {
+    // Nothing owed, so no claim: the first read after Confirm is the first key's.
+    chain.now.owed.clear();
+    chain.hold(t.key('0/0'), 5n * ONE);
+    const permit = vi.spyOn(t.svc, 'signSatoriPermit');
+    await quickly(t.state().planSatoriSweep());
+    const held = t.w.node.holdNext('eth_call');
+    t.state().arm(true);
+    const run = t.state().confirmSatoriSweep();
+    await quickly(held.asked);
+    t.state().lock();
+    expect(await t.state().unlock('')).toBe(true);
+    held.release();
+    await expect(quickly(run)).rejects.toThrow(/locked/);
+    expect(permit).not.toHaveBeenCalled();
+    expect(t.w.node.taken).toEqual([]);
   });
 });
