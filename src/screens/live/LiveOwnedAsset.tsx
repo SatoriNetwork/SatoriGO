@@ -38,12 +38,16 @@ export function LiveOwnedAsset({ name, onBack, onDone }: {
     };
   }, [name, asks]);
 
-  if (changing && typeof now !== 'string') {
+  // A count read while a change waits for its block is never shown, and nothing is offered on it.
+  const settled = typeof now !== 'string' && !now.pending ? now : null;
+  const waiting = typeof now !== 'string' && now.pending === true;
+
+  if (changing && settled) {
     const back = () => {
       setChanging(false);
       setAsks(asks + 1);
     };
-    return <LiveChangeAsset name={name} now={now} onBack={back} onDone={onDone} />;
+    return <LiveChangeAsset name={name} now={settled} onBack={back} onDone={onDone} />;
   }
 
   return (
@@ -51,26 +55,28 @@ export function LiveOwnedAsset({ name, onBack, onDone }: {
       <Header title={name} onBack={onBack} pill />
       <div className="app-content">
         {now === 'asking' && <p className="text-dim" style={{ fontSize: 12.5 }}>Looking it up...</p>}
-        {now === 'unanswered' && (
-          <div data-testid="live-owned-unanswered">
-            <p className="text-dim" style={{ fontSize: 12.5, margin: '0 2px 12px' }}>
-              {name} could not be looked up. Check your connection.
+        {(now === 'unanswered' || waiting) && (
+          <div data-testid={waiting ? 'live-owned-waiting' : 'live-owned-unanswered'}>
+            <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px 12px' }}>
+              {waiting
+                ? `A change to ${name} is not in a block yet. Wait about a minute, then check again.`
+                : `${name} could not be looked up. Check your connection.`}
             </p>
             <Button block variant="secondary" onClick={() => setAsks(asks + 1)} data-testid="live-owned-again">
               Check again
             </Button>
           </div>
         )}
-        {typeof now !== 'string' && (
+        {settled && (
           <>
             <div className="card solid" style={{ marginBottom: 14 }}>
               <div className="summary-table" data-testid="live-owned-facts">
-                <SumRow label="How many there are">{formatAmount(now.supplySats, 8, { grouping: true })}</SumRow>
-                <SumRow label="Decimal places">{now.units === 0 ? 'None: whole ones only' : now.units}</SumRow>
-                <SumRow label="Can be changed">{now.reissuable ? 'Yes: you can make more' : 'No: fixed for good'}</SumRow>
+                <SumRow label="How many there are">{formatAmount(settled.supplySats, 8, { grouping: true })}</SumRow>
+                <SumRow label="Decimal places">{settled.units === 0 ? 'None: whole ones only' : settled.units}</SumRow>
+                <SumRow label="Can be changed">{settled.reissuable ? 'Yes: you can make more' : 'No: fixed for good'}</SumRow>
               </div>
             </div>
-            {now.reissuable ? (
+            {settled.reissuable ? (
               <div className="stack">
                 <button type="button" className="list-row" onClick={() => setChanging(true)} data-testid="live-owned-change">
                   <span className="row-icon">

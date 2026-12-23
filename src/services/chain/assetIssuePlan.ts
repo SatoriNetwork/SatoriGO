@@ -94,6 +94,13 @@ export class NothingToChangeError extends Error {
   }
 }
 
+export class NotInABlockError extends Error {
+  constructor(readonly asset: string) {
+    super('not-in-a-block');
+    this.name = 'NotInABlockError';
+  }
+}
+
 /** What the chain says of an asset today. */
 export interface AssetOnChain {
   units: number;
@@ -103,6 +110,11 @@ export interface AssetOnChain {
   supplySats: bigint;
   /** Its IPFS text as the server writes it: the 34 bytes in base 58. */
   ipfs?: string;
+  /**
+   * The server answered from its mempool: a change of the asset, or its making, is not in a block yet. The count
+   * is then none to show: it says what will be, or for some seconds after the block, counts the change twice.
+   */
+  pending?: boolean;
 }
 
 /**
@@ -132,12 +144,14 @@ export async function assetOnChain(client: ElectrumClient, name: string): Promis
   if (typeof raw.divisions !== 'number' || !(typeof supply === 'string' || Number.isSafeInteger(supply))) {
     throw new Error('asset-lookup-failed');
   }
+  const height = (raw.source as { height?: unknown } | undefined)?.height;
   return {
     units: raw.divisions,
     reissuable: Boolean(raw.reissuable),
     hasIpfs: Boolean(raw.has_ipfs),
     supplySats: BigInt(supply as string | number),
     ...(typeof raw.ipfs === 'string' ? { ipfs: raw.ipfs } : {}),
+    ...(typeof height === 'number' && height < 0 ? { pending: true } : {}),
   };
 }
 
@@ -153,6 +167,7 @@ async function issueOf(client: ElectrumClient, request: IssueRequest): Promise<I
   // Planned on what the chain says now, not on what a screen read earlier.
   const now = await assetOnChain(client, name);
   if (!now) throw new Error('unknown-asset');
+  if (now.pending) throw new NotInABlockError(name);
   if (!now.reissuable) throw new AssetLockedError(name);
   if (changesNothing(request, now)) throw new NothingToChangeError();
   return { type: 'reissue', addSats: amountSats, oldUnits: now.units, supplySats: now.supplySats, ...asked };
@@ -194,8 +209,9 @@ async function findOwnerToken(wallet: IssueWallet, token: string): Promise<Signa
 }
 
 /** Build and sign for review. Throws NotEnoughCoinError when coin is short,
- *  NoOwnerTokenError or AssetLockedError when the wallet may not issue it, and
- *  NothingToChangeError for a change that is none. */
+ *  NoOwnerTokenError or AssetLockedError when the wallet may not issue it,
+ *  NothingToChangeError for a change that is none, and NotInABlockError for one
+ *  of an asset whose last change, or making, waits for its block. */
 export async function planIssue(wallet: IssueWallet, request: IssueRequest): Promise<IssuePlan> {
   const chain = issueChainFor(wallet.net);
   if (!chain) throw new Error('assets-not-supported');

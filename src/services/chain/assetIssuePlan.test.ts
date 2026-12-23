@@ -10,7 +10,7 @@ import { deriveAddress, mnemonicToSeed, addressToHash160, addressToElectrumScrip
 import { EVRMORE_MAINNET } from './chainParams';
 import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes, issueOutputs, type Issue } from './assetIssue';
 import {
-  AssetLockedError, changesNothing, NoOwnerTokenError, NothingToChangeError, NotEnoughCoinError, type IssueRequest,
+  assetOnChain, AssetLockedError, changesNothing, NoOwnerTokenError, NotInABlockError, NothingToChangeError, NotEnoughCoinError, type IssueRequest,
 } from './assetIssuePlan';
 import { buildTransferAssetScript, decodeAssetScript } from './assetScript';
 import { WssElectrumClient } from './electrumClient';
@@ -434,6 +434,25 @@ describe('the plan for more of an asset', () => {
     expect(refused).toBeInstanceOf(AssetLockedError);
     expect(refused.asset).toBe('ABC');
     expect(fetched(asked)).toEqual([]);
+  });
+
+  // Height -1 is the server's word for "from my mempool". Such a count is what will be, or, for some seconds
+  // after the block, the block's change counted twice.
+  it('is refused while the server reads the asset from its mempool, and nothing is signed', async () => {
+    const meta = { ...ABC, source: { height: -1 } };
+    const { service, asked } = await holderOf([{ name: 'ABC!', at: 0 }], { meta });
+    const refused = await service.buildIssue(MORE).catch((e) => e);
+    expect(refused).toBeInstanceOf(NotInABlockError);
+    expect(refused.asset).toBe('ABC');
+    expect(fetched(asked)).toEqual([]);
+  });
+
+  it('knows a read from the mempool by its source height, and a read from blocks by any other', async () => {
+    const read = (source?: { height: number }) =>
+      assetOnChain({ request: async () => ({ ...ABC, ...(source ? { source } : {}) }) } as unknown as ElectrumClient, 'ABC');
+    expect((await read({ height: -1 }))?.pending).toBe(true);
+    expect((await read({ height: 1900000 }))?.pending).toBeUndefined();
+    expect((await read())?.pending).toBeUndefined();
   });
 
   it('is refused for a name the chain does not know', async () => {

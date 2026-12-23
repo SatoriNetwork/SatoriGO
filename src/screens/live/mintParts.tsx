@@ -11,7 +11,7 @@ import { useLiveStore } from '../../store/liveStore';
 import { formatAmount } from '../../services/chain/amounts';
 import { ipfsBytes } from '../../services/chain/assetIssue';
 import {
-  AssetLockedError, NoOwnerTokenError, NothingToChangeError, NotEnoughCoinError,
+  AssetLockedError, NoOwnerTokenError, NotInABlockError, NothingToChangeError, NotEnoughCoinError,
 } from '../../services/chain/assetIssuePlan';
 import { CoinSendHeldError } from '../../services/chain/unansweredSend';
 import { sendReviewed, type IssueOutcome, type Reviewed } from './mintAsset';
@@ -25,6 +25,9 @@ export function buildProblem(err: unknown, changing?: string): string {
   const nothing = `Nothing was ${changing ? 'changed' : 'made'}.`;
   if (err instanceof NoOwnerTokenError) return `${err.token.slice(0, -1)} is no longer yours to change in this wallet. ${nothing}`;
   if (err instanceof AssetLockedError) return `${err.asset} is now fixed for good. ${nothing}`;
+  if (err instanceof NotInABlockError) {
+    return `A change to ${err.asset} is not in a block yet. ${nothing} Wait about a minute, then press Review again.`;
+  }
   if (err instanceof NothingToChangeError) return `${changing} is already like that. ${nothing}`;
   if (err instanceof NotEnoughCoinError) {
     return `Not enough EVR. This needs ${evr(err.burnSats + err.feeSats)}: ${evr(err.burnSats)} that is destroyed and a network fee of ${evr(err.feeSats)}. You have ${evr(err.haveSats)}, so ${evr(err.missingSats)} is missing.`;

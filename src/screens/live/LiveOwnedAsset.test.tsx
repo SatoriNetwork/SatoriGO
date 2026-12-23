@@ -18,6 +18,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage
 import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes } from '../../services/chain/assetIssue';
 import {
   AssetLockedError, NoOwnerTokenError, NothingToChangeError, type AssetOnChain, type IssuePlan, type IssueRequest,
+  NotInABlockError,
 } from '../../services/chain/assetIssuePlan';
 import { base58 } from '@scure/base';
 import type { BuiltTx } from '../../services/chain/txBuilder';
@@ -194,6 +195,32 @@ describe('the page of an asset', () => {
     await screen.findByTestId('live-owned-change');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an asset the chain has not settled', () => {
+  it('says a change is not in a block yet, shows no count, offers nothing, and asks again at a tap', async () => {
+    today = facts({ pending: true });
+    open();
+    const waiting = await screen.findByTestId('live-owned-waiting');
+    expect(waiting.textContent).toContain('A change to ABC is not in a block yet.');
+    expect(screen.queryByTestId('live-owned-facts')).toBeNull();
+    expect(screen.queryByTestId('live-owned-change')).toBeNull();
+    today = facts();
+    tap('live-owned-again');
+    await waitFor(() => expect(said('live-owned-facts')).toContain('1,000'));
+    expect(screen.queryByTestId('live-owned-waiting')).toBeNull();
+    expect(onChain).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not reviewed when a change to it came in since its page was opened', async () => {
+    buildIssue.mockRejectedValue(new NotInABlockError('ABC'));
+    await openForm();
+    type('live-mint-amount', '5');
+    fireEvent.click(reviewButton());
+    expect((await screen.findByTestId('live-mint-form-error')).textContent).toBe(
+      'A change to ABC is not in a block yet. Nothing was changed. Wait about a minute, then press Review again.',
+    );
   });
 });
 
