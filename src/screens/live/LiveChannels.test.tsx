@@ -640,7 +640,7 @@ describe('what the old version kept of channels', () => {
 
   it('what could not be read is a warning, in its own words', async () => {
     const all: [Unread[number], string][] = [
-      [{ name: null, why: 'locked' }, 'The old version kept payment channels on this phone, and the phone could not open that copy. What a channel holds is untouched by this.'],
+      [{ name: null, why: 'locked' }, 'The phone could not bring over what the old version kept, so its payment channels may be missing here. What a channel holds is untouched by this.'],
       [{ name: null, why: 'damaged' }, 'The old version kept payment channels on this phone, and that list could not be read. What a channel holds is untouched by this.'],
       [{ name: OTHERS, why: 'field' }, `One payment channel the old version kept (${ends(OTHERS)}) could not be read, and is not shown here. What a channel holds is untouched by this.`],
       [{ name: OTHERS, why: 'wrong' }, `The old version kept a payment channel whose keys do not give its address (${ends(OTHERS)}). It is not shown here, and it is not safe to pay into.`],

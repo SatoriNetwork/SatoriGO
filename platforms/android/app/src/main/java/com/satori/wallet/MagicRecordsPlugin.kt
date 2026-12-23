@@ -15,7 +15,7 @@ class MagicRecordsPlugin : Plugin() {
     @PluginMethod
     fun read(call: PluginCall) {
         val answer = try {
-            MagicRecords(BlobFiles(File(context.filesDir, MagicKeys.COPIES_FOLDER)), VaultCrypto(KeystoreKey::get)).read()
+            MagicRecords(context.magicDataDir(), BlobFiles(File(context.filesDir, MagicKeys.COPIES_FOLDER)), VaultCrypto(KeystoreKey::get)).read()
         } catch (e: Exception) {
             return call.reject("Could not read what Magic kept", e)
         }

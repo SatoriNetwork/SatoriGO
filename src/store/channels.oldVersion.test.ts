@@ -676,6 +676,11 @@ describe('what is not on the list is said', () => {
     expect(await look()).toMatchObject({ channels: [{ address: good.address }], unread: [{ name: bad.address, why: 'field' }] });
   });
 
+  it('a kind the phone cannot say the chain of is said on this chain too', async () => {
+    old.unreadable = ['channels'];
+    expect(await look()).toMatchObject({ unread: [{ name: null, why: 'locked' }] });
+  });
+
   it('nothing said to a person calls it anything but the old version', async () => {
     old.fail = true;
     const { phoneNote } = await look();

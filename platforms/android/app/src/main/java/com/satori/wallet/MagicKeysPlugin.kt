@@ -1,5 +1,6 @@
 package com.satori.wallet
 
+import android.content.Context
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -7,6 +8,9 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
+
+/** The app's data folder, where Magic's files are. */
+internal fun Context.magicDataDir(): File = filesDir.parentFile ?: filesDir
 
 /**
  * `MagicKeys` in src/platform/native.ts: Magic's keys, for the page to move into the wallet once
@@ -16,7 +20,7 @@ import java.io.File
 class MagicKeysPlugin : Plugin() {
     private val keys by lazy {
         MagicKeys(
-            context.filesDir.parentFile ?: context.filesDir,
+            context.magicDataDir(),
             BlobFiles(File(context.filesDir, MagicKeys.COPIES_FOLDER)),
             VaultCrypto(KeystoreKey::get),
             MagicKeystore.unwrapper(context.packageName),

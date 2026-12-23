@@ -24,8 +24,12 @@ export interface OldKind {
 function magicWords(u: MagicNotShown, { thing, untouched, wayBack }: OldKind): string {
   const name = u.name && shortAccountAddress(u.name);
   if (name === null) {
-    const why = u.why === 'locked' ? 'the phone could not open that copy' : 'that list could not be read';
-    return [`The old version kept ${thing}s on this phone, and ${why}.`, untouched, wayBack].filter(Boolean).join(' ');
+    // `locked` is also a list with no copy, and one the phone cannot say the old version had at all.
+    const said =
+      u.why === 'locked'
+        ? `The phone could not bring over what the old version kept, so its ${thing}s may be missing here.`
+        : `The old version kept ${thing}s on this phone, and that list could not be read.`;
+    return [said, untouched, wayBack].filter(Boolean).join(' ');
   }
   if (u.why === 'wrong') {
     return `The old version kept a ${thing} whose keys do not give its address (${name}). It is not shown here, and it is not safe to pay into.`;

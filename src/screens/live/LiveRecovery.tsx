@@ -452,7 +452,7 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
         {oldMissed && (
           <p style={{ color: 'var(--warning)', fontSize: 11.5, margin: '9px 0 0', lineHeight: 1.55 }} data-testid="live-rec-backup-old-missed">
             The old version&apos;s shared wallets and payment channels may not all be in this file: the phone could not
-            open what it kept.
+            bring over all it kept.
           </p>
         )}
         <Button block size="sm" style={{ marginTop: 9 }} onClick={onDone} data-testid="live-rec-backup-done">

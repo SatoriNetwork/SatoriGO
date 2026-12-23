@@ -75,7 +75,7 @@ export interface MagicUnread {
   chainId: ChainId | null;
   /** The record's address (a transaction's id); null when it is the whole list of this kind and chain. */
   name: string | null;
-  /** `locked`: the phone cannot open the copy. `damaged`: not what Magic writes at all. `field`: one
+  /** `locked`: the phone cannot give the list (its copy will not open, or it has none). `damaged`: not what Magic writes at all. `field`: one
    *  field of the record is wrong. `chain`: a chain this wallet does not have. */
   why: 'locked' | 'damaged' | 'field' | 'chain';
   field?: string;
@@ -195,7 +195,11 @@ export function parseMagicRecords({ values, unreadable }: MagicCopies): MagicRec
     return { kind, chain, chainId, unread };
   };
 
-  for (const store of unreadable) listOf(store).unread(null, 'locked');
+  // A kind with no chain: the phone cannot say which chains have a list of it, so each one may.
+  for (const name of unreadable) {
+    const stores = name.includes(':') ? [name] : Object.keys(CHAINS).map((chain) => `${name}:${chain}`);
+    for (const store of stores) listOf(store).unread(null, 'locked');
+  }
 
   for (const [store, text] of Object.entries(values)) {
     if (text === '') continue;

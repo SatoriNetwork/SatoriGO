@@ -84,6 +84,17 @@ class MagicFixture(val prefs: File) {
             file
         }
 
+        /** A disk that refuses [name] in [copies]: a folder stands where its file is first written. */
+        fun refuse(copies: File, name: String): File =
+            File(copies, name.toByteArray().joinToString("") { "%02x".format(it) } + ".tmp").apply { mkdirs() }
+
+        /** Magic's preferences as a file that does not parse: an entry said to be longer than what follows. */
+        fun damageDataStore(dataDir: File) {
+            val file = File(dataDir, "files/datastore/FlutterSharedPreferences.preferences_pb")
+            file.parentFile!!.mkdirs()
+            file.writeBytes(byteArrayOf(0x0a, 0x7f, 1))
+        }
+
         /** The bytes of every file under [folder] by path, to see that a read changed nothing. */
         fun snapshot(folder: File): Map<String, String> =
             folder.walkTopDown().filter { it.isFile }.associate {

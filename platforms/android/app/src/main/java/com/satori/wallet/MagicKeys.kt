@@ -21,7 +21,7 @@ class MagicAnswer(
  * Channels, multisigs and their half-signed transactions hold coins, so they are copied, sealed with
  * the vault's key, into a folder of their own ([copies]), where [MagicRecords] reads them; a copy
  * that exists is never replaced. The keys do not wait for that copy: one that cannot be made is tried
- * again at the next [read]. The page asks for the keys in [read] and says it is finished with
+ * again at the next [read], and until it is made [MagicRecords] names its list as one it cannot give. The page asks for the keys in [read] and says it is finished with
  * [finish], which leaves a marker so the question is not asked again (no Keystore access after it).
  */
 class MagicKeys(
@@ -32,7 +32,7 @@ class MagicKeys(
 ) {
     fun read(): MagicAnswer {
         if (copies.has(DONE)) return MagicAnswer("done")
-        val copied = runCatching { copyPlainData() }.isSuccess
+        val copied = runCatching { copyPlainData() }.getOrDefault(false)
         val keys = MagicSecrets(File(dataDir, "shared_prefs"), unwrap).read()
         return MagicAnswer(keys.status, keys.values, keys.unreadable, copied)
     }
@@ -40,13 +40,11 @@ class MagicKeys(
     /** Everything Magic held is in, whether or not the page had anything to show: do not offer the move again. */
     fun finish() = copies.write(DONE, "1".toByteArray())
 
-    private fun copyPlainData() {
-        val all = MagicPrefs.strings(File(dataDir, "files/datastore/FlutterSharedPreferences.preferences_pb"))
-        for ((name, text) in all) {
-            if (COPIED_PREFIXES.none { name.startsWith(it) } || copies.has(name)) continue
-            copies.write(name, crypto.seal(name, text.toByteArray(Charsets.UTF_8)))
-        }
-    }
+    /** Each list by itself: one that cannot be sealed or written does not stop the others. False when one was not copied. */
+    private fun copyPlainData(): Boolean =
+        uncopied(dataDir, copies)
+            .map { (name, text) -> runCatching { copies.write(name, crypto.seal(name, text.toByteArray(Charsets.UTF_8))) }.isSuccess }
+            .all { it }
 
     companion object {
         /** Where the copies are, under the app's files. */
@@ -54,6 +52,22 @@ class MagicKeys(
 
         /** A name no Magic key can have: names in the folder are Magic's own. */
         private const val DONE = ".done"
-        val COPIED_PREFIXES = listOf("channels:", "multisigs:", "multisigTransactions:")
+
+        /** Magic's plain preferences, under the app's data folder. */
+        private const val PREFERENCES = "files/datastore/FlutterSharedPreferences.preferences_pb"
+        private val COPIED_PREFIXES = listOf("channels:", "multisigs:", "multisigTransactions:")
+
+        /** The kinds of list, for when Magic's preferences cannot say which lists there are. */
+        val KINDS = COPIED_PREFIXES.map { it.removeSuffix(":") }
+
+        fun isList(name: String) = COPIED_PREFIXES.any { name.startsWith(it) }
+
+        /**
+         * Magic's lists that [copies] has no copy of yet: Magic's name for each, and its text. None once the move is over,
+         * when Magic's file is not looked at again. Throws when that file is there and cannot be read.
+         */
+        fun uncopied(dataDir: File, copies: BlobFiles): Map<String, String> =
+            if (copies.has(DONE)) emptyMap()
+            else MagicPrefs.strings(File(dataDir, PREFERENCES)).filter { (name, _) -> isList(name) && !copies.has(name) }
     }
 }

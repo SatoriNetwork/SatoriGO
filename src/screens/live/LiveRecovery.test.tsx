@@ -360,7 +360,7 @@ describe('recovery settings: saving a backup', () => {
       return screen.queryByTestId('live-rec-backup-old-missed')?.textContent ?? null;
     };
     expect(await save(true)).toBe(
-      "The old version's shared wallets and payment channels may not all be in this file: the phone could not open what it kept.",
+      "The old version's shared wallets and payment channels may not all be in this file: the phone could not bring over all it kept.",
     );
     cleanup();
     expect(await save(false)).toBeNull();

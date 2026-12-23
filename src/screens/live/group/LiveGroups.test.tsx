@@ -542,7 +542,7 @@ describe('the list', () => {
   it("Magic's whole list that the phone cannot open, and a phone that cannot be asked, are said", async () => {
     magic.unreadable = ['multisigs:evrmore_mainnet'];
     await show();
-    expect(t('live-groups-magic-unread').textContent).toContain('the phone could not open that copy');
+    expect(t('live-groups-magic-unread').textContent).toContain('could not bring over');
     cleanup();
     magic.unreadable = [];
     magic.fail = true;
@@ -555,7 +555,12 @@ describe('the list', () => {
       "What a shared wallet holds is untouched by this. To have one here again, make it new with the same members' keys and the same number who must sign: it gets the same address.";
     magic.unreadable = ['multisigs:evrmore_mainnet'];
     await show();
-    expect(t('live-groups-magic-unread').textContent).toBe(`The old version kept shared wallets on this phone, and the phone could not open that copy. ${rest}`);
+    expect(t('live-groups-magic-unread').textContent).toBe(`The phone could not bring over what the old version kept, so its shared wallets may be missing here. ${rest}`);
+    // A list the phone has no copy of, and cannot say the chain of.
+    cleanup();
+    magic.unreadable = ['multisigs'];
+    await show();
+    expect(t('live-groups-magic-unread').textContent).toBe(`The phone could not bring over what the old version kept, so its shared wallets may be missing here. ${rest}`);
     cleanup();
     magic.unreadable = [];
     magic.values = { 'multisigs:evrmore_mainnet': 'not JSON' };

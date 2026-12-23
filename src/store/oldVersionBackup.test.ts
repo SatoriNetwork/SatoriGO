@@ -317,6 +317,13 @@ describe("the old version's shared wallets in a backup", () => {
     expect((await inFile(partly.text))[BROUGHT]).toEqual([old.values]);
   });
 
+  it('that the phone can name only by their kind are said to be missing', async () => {
+    emptyPhone();
+    await liveService().import(PHRASE_A, WALLET_PW, 'mainnet', 'Wallet A');
+    old.unreadable = ['multisigs'];
+    expect(await useLiveStore.getState().exportBackup(FILE_PW)).toMatchObject({ ok: true, oldVersionMissed: true });
+  });
+
   it('that a restore brought are still saved when the phone cannot be asked', async () => {
     const was = await updatedPhone();
     const text = await save(was.svc);

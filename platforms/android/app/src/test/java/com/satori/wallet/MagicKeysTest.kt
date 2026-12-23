@@ -112,12 +112,30 @@ class MagicKeysTest {
     @Test
     fun aPreferencesFileThatCannotBeReadDoesNotHoldTheKeysBack() {
         fixture.write(secrets)
-        File(magicDir, "files/datastore").mkdirs()
-        File(magicDir, "files/datastore/FlutterSharedPreferences.preferences_pb").writeBytes(byteArrayOf(0x0a, 0x7f, 1))
+        MagicFixture.damageDataStore(magicDir)
         val answer = keys().read()
         assertEquals("found", answer.status)
         assertEquals(secrets, answer.values)
         assertFalse(answer.copied)
+    }
+
+    @Test
+    fun aListThatCannotBeCopiedDoesNotStopTheOthers() {
+        fixture.write(secrets)
+        val lists = mapOf("channels:evrmore" to "[1]", "multisigs:evrmore" to "[2]", "multisigTransactions:evrmore" to "[3]")
+        writeDataStore(lists)
+        // Each refused in turn, so that whichever is copied first is one of them.
+        for (refused in lists.keys) {
+            copyFolder.deleteRecursively()
+            val obstacle = MagicFixture.refuse(copyFolder, refused)
+            val answer = keys().read()
+            assertFalse(answer.copied)
+            assertEquals(secrets, answer.values)
+            assertEquals((lists.keys - refused).sorted(), BlobFiles(copyFolder).keys())
+            obstacle.delete()
+            assertTrue(keys().read().copied)
+            assertEquals(lists[refused], opened(refused))
+        }
     }
 
     @Test

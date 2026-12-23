@@ -269,6 +269,16 @@ describe("Magic's records", () => {
     ]);
   });
 
+  it('a kind named without a chain is that list of every chain, and what was read stays', () => {
+    const records = parse({ [MULTISIGS]: list({ eShared: multisig() }) }, ['channels', 'multisigs', 'multisigTransactions']);
+    expect(records.multisigs).toHaveLength(1);
+    expect(records.unread.map((u) => `${u.kind} ${u.chainId} ${u.name} ${u.why}`)).toEqual(
+      ['channel', 'multisig', 'transaction'].flatMap((kind) =>
+        ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'].map((chain) => `${kind} ${chain} null locked`),
+      ),
+    );
+  });
+
   it.each(['{"eChan":', 'null', '[]', '"text"', '5'])('names a list whose text is %s as damaged, and reads the rest', (text) => {
     const records = parse({ [CHANNELS]: text, [MULTISIGS]: list({ eShared: multisig() }) });
     expect(records.multisigs).toHaveLength(1);
