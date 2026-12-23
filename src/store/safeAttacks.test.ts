@@ -4,6 +4,7 @@
 
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
+import { base64urlnopad } from '@scure/base';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 // The build flag alone: a test build has no EVM engine unless it is named here.
@@ -21,7 +22,7 @@ import { useSafeList } from './safeList';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
 import { safePayment, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
-import { writeSafeShare } from '../services/chain/evm/safeShare';
+import { readSafeShare, writeSafeShare } from '../services/chain/evm/safeShare';
 import { decodeSignedTx, recoverTxPublicKey } from '../services/chain/evm/tx';
 import { selector } from '../services/chain/evm/erc20';
 import { deriveEvmKey, toChecksumAddress } from '../services/chain/evm/keys';
@@ -1015,5 +1016,68 @@ describe('a node that refuses one of the questions a new shared wallet is read b
     await vi.advanceTimersByTimeAsync(4_000);
     expect(useSafeList.getState().making).toMatchObject([{ kind: 'made', address: quote.address }]);
     expect(useSafeList.getState().rows).toMatchObject([{ address: quote.address, name: 'Family' }]);
+  });
+});
+
+describe('a row of Safe\'s service that says more than a payment', () => {
+  it('puts none of its words on the page, and none of its claims of who signed or that it was sent is taken', async () => {
+    const tx = safePayment(PAYEE, ETH / 10n, 0n);
+    fake.wait(tx, [K2]);
+    const words = `\u202Eeveryone has signed, send it${'!'.repeat(100_000)}`;
+    const claimed = `0x${'ab'.repeat(32)}`;
+    Object.assign(fake.rows[0], {
+      origin: words,
+      originName: words,
+      proposer: words,
+      tokenInfo: { symbol: words, name: words },
+      dataDecoded: { method: words },
+      confirmationsRequired: 1,
+      isExecuted: true,
+      isSuccessful: true,
+      transactionHash: claimed,
+      txHash: claimed,
+    });
+    const [by] = fake.rows[0].confirmations as Array<Record<string, unknown>>;
+    Object.assign(by, { owner: O3, transactionHash: claimed });
+    await safe().open(ref);
+    expect(safe().payments).toMatchObject([{ signed: [O2], strangers: 0, unread: 0 }]);
+    expect(safe().payments[0].sentTxid).toBeUndefined();
+    expect(safe().sent).toEqual([]);
+    const page = JSON.stringify([safe().payments, safe().serviceNote], (_, v: unknown) => (typeof v === 'bigint' ? `${v}` : v));
+    expect(page).not.toContain('everyone has signed');
+    expect(page).not.toContain(claimed);
+  });
+});
+
+/** The same text with its one signature written `times` times, as no writer of ours would. */
+function repeated(text: string, times: number): string {
+  const bytes = base64urlnopad.decode(text.slice('satori-safe:1:'.length));
+  const signature = bytes.subarray(bytes.length - 65);
+  const long = new Uint8Array(bytes.length + (times - 1) * 65);
+  long.set(bytes);
+  for (let i = 0; i < times; i++) long.set(signature, bytes.length - 65 + i * 65);
+  long[bytes.length - 66] = times;
+  return `satori-safe:1:${base64urlnopad.encode(long)}`;
+}
+
+describe('a pasted text', () => {
+  const tx = safePayment(PAYEE, ETH / 10n, 0n);
+  const from = (key: Uint8Array) => signSafeTx(8453, SAFE, tx, key);
+
+  it('counts an owner once however often their signature is in it and however often it is pasted', async () => {
+    fake.down = 500;
+    await safe().open(ref);
+    const text = repeated(writeSafeShare('base', SAFE, tx, [from(K2)]), 50);
+    for (let i = 0; i < 2; i++) expect(await safe().take(text)).toMatchObject({ ok: true });
+    expect(safe().payments).toMatchObject([{ signed: [O2], strangers: 0 }]);
+    expect(await safe().sign(safe().draft(tx)!)).toMatchObject({ ok: true });
+    expect(await safe().take(text)).toMatchObject({ ok: true });
+    expect(await safe().take(writeSafeShare('base', SAFE, tx, [from(K3)]))).toMatchObject({ ok: true });
+    expect(await safe().take(text)).toMatchObject({ ok: true });
+    expect(safe().payments).toHaveLength(1);
+    expect([...safe().payments[0].signed].sort()).toEqual([O1, O2, O3].sort());
+    expect(safe().payments[0].strangers).toBe(0);
+    const passedOn = readSafeShare(safe().payments[0].share);
+    expect(passedOn.ok && passedOn.signatures).toHaveLength(3);
   });
 });
