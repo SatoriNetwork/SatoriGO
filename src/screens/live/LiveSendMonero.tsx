@@ -543,11 +543,13 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
 
             {broadcastError && (
               <div className="banner danger" style={{ marginBottom: 14 }} data-testid="live-xmr-send-error">
-                {broadcastError}
-                <span style={{ display: 'block', marginTop: 4, fontWeight: 400 }}>
-                  The network may still have accepted it. Transaction ID {plan.draft.hash.slice(0, 12)}... Check Activity after
-                  the next refresh before sending again; sending this same transaction again is safe, building a new one is not.
-                </span>
+                <div>
+                  {broadcastError}
+                  <span style={{ display: 'block', marginTop: 4, fontWeight: 400 }}>
+                    The network may still have accepted it. Transaction ID {plan.draft.hash.slice(0, 12)}... Check Activity after
+                    the next refresh before sending again; sending this same transaction again is safe, building a new one is not.
+                  </span>
+                </div>
               </div>
             )}
 

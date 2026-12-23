@@ -240,6 +240,10 @@ describe('LiveSendMonero', () => {
     fireEvent.click(screen.getByTestId('live-xmr-broadcast'));
     await waitFor(() => expect(screen.getByTestId('live-xmr-send-error').textContent).toMatch(/Insufficient unlocked XMR/));
     expect(screen.getByTestId('live-xmr-send-review')).toBeTruthy();
+    // .banner is a flex row: the line and its note are one block in it, not two columns.
+    const banner = screen.getByTestId('live-xmr-send-error');
+    expect(banner.childNodes).toHaveLength(1);
+    expect(banner.firstElementChild?.textContent).toMatch(/Insufficient unlocked XMR.*may still have accepted it/);
   });
 
   it('Max is disabled while the unlocked balance is 0 (nothing to sweep)', () => {
