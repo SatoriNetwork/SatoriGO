@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveMagicImport } from './LiveMagicImport';
 import { evrmoreAddressOfWords, type MagicTarget } from '../../services/magicImport';
-import { encodeWif } from '../../services/chain/keys';
-import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
+import { deriveAddress, encodeWif, mnemonicToSeed } from '../../services/chain/keys';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import type { MagicKeysAnswer } from '../../platform/types';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
@@ -25,6 +25,8 @@ const ADDRESSES: Record<string, string> = {
   [LEGAL]: evrmoreAddressOfWords(LEGAL),
   [ZOO]: evrmoreAddressOfWords(ZOO),
 };
+/** The words' Ravencoin wallet, which the move makes beside each: its address as the wallet derives it. */
+const onRavencoin = async (words: string) => deriveAddress(await mnemonicToSeed(words), RAVENCOIN_MAINNET, 0, 0, 0).address;
 
 const found = (phrases: string[], extra: Partial<Extract<MagicKeysAnswer, { status: 'found' }>> = {}): MagicKeysAnswer => ({
   status: 'found',
@@ -44,10 +46,11 @@ function keysAnswering(...answers: MagicKeysAnswer[]) {
 function walletService(failing: string[] = []) {
   const wallets: WalletSummary[] = [];
   const service = {
-    import: vi.fn(async (words: string) => {
+    import: vi.fn(async (words: string, _password?: string, network?: string) => {
       if (failing.includes(words)) throw new Error('no room');
+      const address = network === 'ravencoin-mainnet' ? await onRavencoin(words) : ADDRESSES[words];
       wallets.forEach((w) => (w.active = false));
-      wallets.push({ id: `w${wallets.length}`, passwordless: true, kind: 'seed', family: 'utxo', address: ADDRESSES[words], active: true } as WalletSummary);
+      wallets.push({ id: `w${wallets.length}`, passwordless: true, kind: 'seed', family: 'utxo', address, active: true } as WalletSummary);
     }),
     importPrivateKey: vi.fn(async () => undefined),
     listWallets: vi.fn(async () => [...wallets]),
@@ -105,9 +108,9 @@ describe('LiveMagicImport', () => {
     const make = service.import.getMockImplementation()!;
     let release: () => void = () => undefined;
     const held = new Promise<void>((done) => (release = done));
-    service.import.mockImplementation(async (words) => {
+    service.import.mockImplementation(async (words, ...rest) => {
       if (words === LEGAL) await held;
-      await make(words);
+      await make(words, ...rest);
     });
     const { onDone } = show(keys, service);
     // Continue says it is over for good: not offered while a key is still to move.
@@ -119,7 +122,8 @@ describe('LiveMagicImport', () => {
     for (const part of ['Wallet 1', 'Wallet 2', ADDRESSES[LETTER], ADDRESSES[LEGAL]]) expect(text()).toContain(part);
     expect(text()).not.toContain('winner');
     expect(keys.read).toHaveBeenCalledTimes(1);
-    expect(service.import).toHaveBeenCalledTimes(2);
+    // Each wallet, and its Ravencoin one.
+    expect(service.import).toHaveBeenCalledTimes(4);
     expect(keys.finish).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Continue'));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
@@ -132,7 +136,8 @@ describe('LiveMagicImport', () => {
     show(keysAnswering(found([LETTER])), service);
     await screen.findByText("Checked. Magic's copy stays on your phone.");
     expect(text()).toContain('We found 1 wallet from Magic');
-    expect(service.import).not.toHaveBeenCalled();
+    // Only its Ravencoin wallet was still to make.
+    expect(service.import.mock.calls.map((call) => call[2])).toEqual(['ravencoin-mainnet']);
   });
 
   it('shows the one not moved, and that more could not be read', async () => {
@@ -256,7 +261,7 @@ describe('over only when everything Magic held is in', () => {
     at = await open(keys, service);
     expect(at.seen).toBe('found');
     expect(text()).toContain('Both checked.');
-    expect(wallets.map((w) => w.address)).toEqual([ADDRESSES[LETTER], ADDRESSES[LEGAL]]);
+    expect(wallets.map((w) => w.address)).toEqual([ADDRESSES[LETTER], await onRavencoin(LETTER), ADDRESSES[LEGAL], await onRavencoin(LEGAL)]);
     await at.leave('Continue');
     expect(keys.finish).toHaveBeenCalledTimes(1);
   });

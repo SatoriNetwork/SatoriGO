@@ -1,6 +1,8 @@
-// A wallet moved from Magic, taken to Ravencoin: Magic kept Ravencoin at
-// Bitcoin's coin type (m/44'/0'/0'), so the coins it showed are there. The real
-// move, store and wallet service over a scripted server, gone the person's way.
+// A wallet moved from Magic, and its Ravencoin: Magic showed every wallet of
+// words on Ravencoin too, kept at Bitcoin's coin type (m/44'/0'/0'), so the
+// move makes the words' Ravencoin wallet and the coins it showed are there.
+// The real move, store and wallet service over a scripted server, gone the
+// person's way.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +14,8 @@ const hoisted = vi.hoisted(() => ({
   raws: new Map<string, string>(),
   /** The server answers no history read. */
   down: { value: false },
+  /** How many times a server was asked anything. */
+  asked: { value: 0 },
 }));
 
 vi.mock('../services/chain/electrumClient', async (original) => ({
@@ -22,6 +26,7 @@ vi.mock('../services/chain/electrumClient', async (original) => ({
     endpoint: () => 'wss://fake',
     close: () => {},
     request: async (method: string, params: unknown[] = []) => {
+      hoisted.asked.value++;
       const [key, asset] = params as [string, string | true | undefined];
       const held = hoisted.coins.get(key) ?? [];
       const plain = held.filter((c) => c.asset === undefined);
@@ -50,7 +55,7 @@ vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { liveService, useLiveStore } from './liveStore';
-import { planMagicImport, runMagicImport } from '../services/magicImport';
+import { evrmoreAddressOfWords, planMagicImport, runMagicImport } from '../services/magicImport';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
 import { RAVENCOIN_MAINNET } from '../services/chain/chainParams';
 import {
@@ -125,21 +130,34 @@ async function showsMagicsCoins(): Promise<void> {
   ]);
 }
 
+const move = () => runMagicImport(liveService(), planMagicImport({ mnemonics: JSON.stringify([WORDS]) }).items);
+
+/** The words' two wallets, as the list shows them. */
+const BOTH = [
+  ['Wallet 1', 'mainnet'],
+  ['Wallet 1 (Ravencoin)', 'ravencoin-mainnet'],
+];
+const listed = async () => (await liveService().listWallets()).map((w) => [w.name, w.network]);
+
 /** Magic held the words; the app is installed over it and opened. The move
- *  runs, the app has its password set (a moved wallet has none of its own),
- *  and the person picks Ravencoin in the list of chains. */
+ *  runs and the app has its password set (a moved wallet has none of its own).
+ *  With nothing more asked or tapped the words have their Ravencoin wallet, and
+ *  the person opens it from the list of chains. */
 async function moveAndGoToRavencoin(): Promise<void> {
-  const { items } = planMagicImport({ mnemonics: JSON.stringify([WORDS]) });
-  expect(await runMagicImport(liveService(), items)).toEqual({ 'words-0': 'moved' });
+  expect(await move()).toEqual({ 'words-0': 'moved' });
+  // No server is asked in the move: one that is silent or failing cannot hold it up.
+  expect(hoisted.asked.value).toBe(0);
   await state().init();
   expect(state().phase).toBe('force-app-password');
   expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
   await state().finishForcedAppPassword();
   expect(state().phase).toBe('ready');
+  expect(await listed()).toEqual(BOTH);
+  expect(state().address).toBe(evrmoreAddressOfWords(WORDS));
 
-  // No password field is shown for it, and none is typed.
-  expect(await state().refreshEnableChainWithoutPassword()).toBe(true);
-  expect(await state().enableChain('ravencoin-mainnet', '')).toEqual({ ok: true });
+  // No password is asked for it.
+  await state().switchChain('ravencoin-mainnet');
+  expect(state().phase).toBe('ready');
   expect(state().address).toBe(OWN);
 }
 
@@ -151,6 +169,7 @@ beforeEach(async () => {
   hoisted.coins.clear();
   hoisted.raws.clear();
   hoisted.down.value = false;
+  hoisted.asked.value = 0;
   vi.stubGlobal('fetch', async () => {
     throw new Error('offline');
   });
@@ -159,7 +178,7 @@ beforeEach(async () => {
   fund(MAGIC_CHANGE, 200_000_000, 'b');
 });
 
-describe('a wallet moved from Magic, taken to Ravencoin', () => {
+describe("a wallet moved from Magic, and its Ravencoin wallet", () => {
   it("shows the coins Magic kept at Bitcoin's coin type, by the scan that starts by itself", async () => {
     await moveAndGoToRavencoin();
     await scanEnds();
@@ -170,12 +189,27 @@ describe('a wallet moved from Magic, taken to Ravencoin', () => {
     expect(await liveService().needsWiderScan()).toBe(false);
   }, 180_000);
 
+  it("shows coins at Ravencoin's own coin type alone, the same way", async () => {
+    hoisted.coins.clear();
+    const third = deriveAddress(await mnemonicToSeed(WORDS), RAVENCOIN_MAINNET, 0, 0, 2).address;
+    fund(third, 400_000_000, 'd');
+    await moveAndGoToRavencoin();
+    await scanEnds();
+
+    await vi.waitFor(
+      () => expect(state().assets.find((a) => a.name === 'RVN')?.amountBase).toBe(400_000_000n),
+      { timeout: 30_000 },
+    );
+    expect(state().addresses[2]).toEqual({ index: 2, address: third });
+  }, 180_000);
+
   it('finds them at the next open when that scan could not read the server', async () => {
     hoisted.down.value = true;
     await moveAndGoToRavencoin();
     await scanEnds();
     expect(state().addresses).toEqual([{ index: 0, address: OWN }]);
     expect((await ravencoinEntry()).widerScanned).toBeUndefined();
+    expect(await listed()).toEqual(BOTH);
 
     hoisted.down.value = false;
     state().lock();
@@ -220,5 +254,12 @@ describe('a wallet moved from Magic, taken to Ravencoin', () => {
       0n,
     );
     expect(plan!.built.rawHex).toBe(signed.rawHex);
+  }, 180_000);
+
+  it('gives a wallet that already has its Ravencoin copy no second one', async () => {
+    await move();
+    // An open cut short before its note was kept: the move looks at everything again.
+    expect(await move()).toEqual({ 'words-0': 'already' });
+    expect(await listed()).toEqual(BOTH);
   }, 180_000);
 });

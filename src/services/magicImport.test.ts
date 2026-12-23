@@ -21,7 +21,7 @@ import {
 } from './magicImport';
 import { LiveWalletService, type WalletSummary } from './chain/liveWallet';
 import { deriveAddress, encodeWif, mnemonicToSeed } from './chain/keys';
-import { EVRMORE_MAINNET } from './chain/chainParams';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
 import { createVault, isVaultRecordV2 } from './chain/vault';
 import type { ElectrumClient } from './chain/electrumTypes';
@@ -40,6 +40,11 @@ const KEY_EVM = '0x3e27BD2d6aA596E118b2fBb12A381513Ac044841';
 const KEY_BYTES = Uint8Array.from({ length: 32 }, (_, i) => parseInt(KEY.slice(2 + i * 2, 4 + i * 2), 16));
 const WIF = encodeWif(KEY_BYTES, EVRMORE_MAINNET, true);
 const WIF_UNCOMPRESSED = encodeWif(KEY_BYTES, EVRMORE_MAINNET, false);
+/** The words' first address on Ravencoin, as the wallet derives it there. */
+const onRavencoin = async (words: string) => deriveAddress(await mnemonicToSeed(words), RAVENCOIN_MAINNET, 0, 0, 0).address;
+/** LETTER's and ABANDON's, worked out by another program from the Evrmore ones. */
+const LETTER_RAVENCOIN = 'RNMktFGuGVGEJba2WMGxpF6PgqbCT7Ajp6';
+const ABANDON_RAVENCOIN = 'RDjNvZL1TJQ7R8L23jDutdEioQG4eTC38V';
 
 describe('the address of a Magic key', () => {
   it('matches what another library gives for the same words', () => {
@@ -116,7 +121,7 @@ describe('what Magic held, and what each key becomes', () => {
 });
 
 /** A wallet service that keeps only what listWallets shows. */
-function fakeService(opts: { wrongAddressFor?: string; throwFor?: string } = {}) {
+function fakeService(opts: { wrongAddressFor?: string; throwFor?: string; noRavencoin?: boolean } = {}) {
   let next = 0;
   const wallets: WalletSummary[] = [];
   const made = (secret: string, kind: 'seed' | 'pk', family: 'utxo' | 'evm', address: string, name: string) => {
@@ -126,9 +131,13 @@ function fakeService(opts: { wrongAddressFor?: string; throwFor?: string } = {})
     if (secret === opts.throwFor) throw new Error('disk full');
   };
   const svc = {
-    import: vi.fn(async (words: string, _pw: string, _net?: string, name?: string, _pass?: string, family?: { family?: string }) => {
+    import: vi.fn(async (words: string, _pw: string, net?: string, name?: string, _pass?: string, family?: { family?: string }) => {
       const evm = family?.family === 'evm';
-      made(words, 'seed', evm ? 'evm' : 'utxo', evm ? evmAddressOfWords(words) : evrmoreAddressOfWords(words), name ?? '');
+      const ravencoin = net === 'ravencoin-mainnet';
+      const address = evm ? evmAddressOfWords(words) : ravencoin ? await onRavencoin(words) : evrmoreAddressOfWords(words);
+      made(words, 'seed', evm ? 'evm' : 'utxo', address, name ?? '');
+      // Saved, then the call fails: half an import.
+      if (ravencoin && opts.noRavencoin) throw new Error('disk full');
     }),
     importPrivateKey: vi.fn(async (key: string, _pw: string, _net?: string, name?: string, family?: { family?: string }) => {
       const evm = family?.family === 'evm';
@@ -168,8 +177,28 @@ describe('moving them', () => {
     expect(results['wif-0']).toBe('not-moved');
     expect(results['words-1']).toBe('moved');
     expect(results['daily-key']).toBe('moved');
-    expect(wallets.map((w) => w.name)).toEqual(['Wallet 2', 'Satori Daily']);
+    expect(wallets.map((w) => w.name)).toEqual(['Wallet 2', 'Wallet 2 (Ravencoin)', 'Satori Daily']);
     expect(wallets.find((w) => w.active)?.name).toBe('Wallet 2');
+  });
+
+  it('says the same of the words when their Ravencoin wallet cannot be made, and leaves no half of one', async () => {
+    const { svc, wallets } = fakeService({ noRavencoin: true });
+    const results = await runMagicImport(svc, planMagicImport(held).items);
+    expect(Object.values(results)).toEqual(['moved', 'moved', 'moved', 'moved']);
+    expect(wallets.map((w) => w.name)).toEqual(['Wallet 1', 'Wallet 2', 'Keypair 1', 'Satori Daily']);
+    expect(wallets.find((w) => w.active)?.name).toBe('Wallet 1');
+  });
+
+  it('makes it for words alone, and not again at a later look for a wallet that was in', async () => {
+    const { svc, wallets } = fakeService();
+    const { items } = planMagicImport(held);
+    await runMagicImport(svc, items);
+    expect(wallets.filter((w) => w.address.startsWith('R')).map((w) => w.name)).toEqual(['Wallet 1 (Ravencoin)', 'Wallet 2 (Ravencoin)']);
+    // The person took one away since.
+    wallets.splice(1, 1);
+    svc.import.mockClear();
+    await runMagicImport(svc, items, undefined, { in: items.map((i) => i.key), told: '' });
+    expect(svc.import).not.toHaveBeenCalled();
   });
 
   it('reports a copy it cannot take away again as not moved, and goes on', async () => {
@@ -208,14 +237,16 @@ describe('moving them into the real wallet service', () => {
     const results = await runMagicImport(svc, items);
     expect(items.map((i) => results[i.key])).toEqual(items.map(() => 'moved'));
     const wallets = await svc.listWallets();
-    expect(wallets.map((w) => w.address)).toEqual(items.map((i) => i.address));
-    expect(wallets.map((w) => w.name)).toEqual(items.map((i) => i.name));
-    expect(wallets.map((w) => w.passwordless)).toEqual(items.map(() => true));
+    // The wallet of words has its Ravencoin wallet beside it.
+    const shown = [[items[0].name, items[0].address], ['Wallet 1 (Ravencoin)', LETTER_RAVENCOIN], ...items.slice(1).map((i) => [i.name, i.address])];
+    expect(wallets.map((w) => [w.name, w.address])).toEqual(shown);
+    expect(wallets.map((w) => w.passwordless)).toEqual(shown.map(() => true));
     expect(wallets.find((w) => w.active)?.address).toBe(evrmoreAddressOfWords(LETTER));
     // What LiveApp's start reads: wallets with no password get GO's usual demand to set one.
     expect(await svc.appPasswordRequired()).toBe(true);
     const again = await runMagicImport(new LiveWalletService(client), items);
     expect(items.map((i) => again[i.key])).toEqual(items.map(() => 'already'));
+    expect((await svc.listWallets()).map((w) => w.address)).toEqual(shown.map(([, address]) => address));
     // Scrypt over and over, on a machine that may be busy.
   }, 120_000);
 
@@ -227,6 +258,7 @@ describe('moving them into the real wallet service', () => {
     expect(items.map((i) => results[i.key])).toEqual(['moved', 'moved']);
     expect((await svc.listWallets()).map((w) => [w.family, w.address])).toEqual([
       ['utxo', evrmoreAddressOfWords(ABANDON)],
+      ['utxo', ABANDON_RAVENCOIN],
       ['evm', ABANDON_EVM],
     ]);
   }, 120_000);
@@ -244,6 +276,7 @@ describe('moving them into the real wallet service', () => {
     expect((await svc.listWallets()).map((w) => [w.kind, w.family])).toEqual([
       ['pk', 'utxo'],
       ['pk', 'evm'],
+      ['seed', 'utxo'],
       ['seed', 'utxo'],
       ['seed', 'evm'],
     ]);
@@ -297,7 +330,7 @@ describe('moving them into the real wallet service', () => {
     expect((await runMagicImport(later, items))['words-0']).toBe('moved');
     // The broken one is not ours to remove; the new one opens to the key.
     const [before, made, ...more] = await later.listWallets();
-    expect([before.name, made.name, more.length]).toEqual(['There before', 'Wallet 1', 0]);
+    expect([before.name, made.name, ...more.map((w) => w.name)]).toEqual(['There before', 'Wallet 1', 'Wallet 1 (Ravencoin)']);
     await later.switchWallet(made.id);
     expect(await later.unlock('')).toBe(true);
     expect(later.getAddress()).toBe(items[0].address);
@@ -358,7 +391,11 @@ describe('moving them into the real wallet service', () => {
       const results = await runMagicImport(svc, items);
       expect(items.map((i) => results[i.key])).toEqual(items.map(() => 'moved'));
     }
-    expect((await svc.listWallets()).map((w) => w.address)).toEqual([...phrases, ...wifs, withPrefix, bare].map(([, address]) => address));
+    const copies = await Promise.all(phrases.map(([words]) => onRavencoin(words)));
+    expect((await svc.listWallets()).map((w) => w.address)).toEqual([
+      ...phrases.flatMap(([, address], i) => [address, copies[i]]),
+      ...[...wifs, withPrefix, bare].map(([, address]) => address),
+    ]);
     // Each opens from the disk afterwards, in a new session, to that address.
     const later = new LiveWalletService(offline());
     for (const wallet of await later.listWallets()) {
@@ -413,6 +450,7 @@ describe('moving them into the real wallet service', () => {
     expect(wallets.map((w) => [w.name, w.passwordless, w.appProtected === true])).toEqual([
       ['Mine', false, false],
       ['Wallet 1', false, true],
+      ['Wallet 1 (Ravencoin)', false, true],
       ['Keypair 1', false, true],
       ['Satori Daily', false, true],
     ]);

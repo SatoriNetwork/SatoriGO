@@ -20,7 +20,8 @@ import { ripemd160 } from '@noble/hashes/ripemd160';
 import { sha256 } from '@noble/hashes/sha256';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
-import type { LiveWalletService, WalletSummary } from './chain/liveWallet';
+import { RAVENCOIN_MAINNET } from './chain/chainParams';
+import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
 import { getStorage } from './storage';
 
 /** What Magic's keys are, by where Magic kept them. */
@@ -46,6 +47,7 @@ interface MagicPlan {
 }
 
 const EVRMORE_P2PKH = 0x21;
+const RAVENCOIN_P2PKH = 0x3c;
 const b58c = base58check(sha256);
 
 const isEvm = (kind: MagicItemKind) => kind === 'daily-words' || kind === 'daily-key';
@@ -259,7 +261,7 @@ async function checked(svc: MagicTarget, id: string, item: MagicItem): Promise<b
   return item.address !== null && sameAddress(svc.getAddress(), item.address);
 }
 
-async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> {
+async function moveOne(svc: MagicTarget, item: MagicItem, network: LiveNetworkId = 'mainnet'): Promise<MagicResult> {
   if (!usable(item)) return 'not-moved';
   const before = await svc.listWallets();
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
@@ -269,7 +271,7 @@ async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> 
   const known = new Set(before.map((w) => w.id));
   try {
     const family = isEvm(item.kind) ? { family: 'evm' as const } : undefined;
-    if (isPhrase(item.kind)) await svc.import(item.secret, '', 'mainnet', item.name, '', family);
+    if (isPhrase(item.kind)) await svc.import(item.secret, '', network, item.name, '', family);
     else await svc.importPrivateKey(item.secret, '', 'mainnet', item.name, family);
     const made = (await svc.listWallets()).filter((w) => !known.has(w.id));
     if (made.length === 1 && holds(made[0], item) && (await checked(svc, made[0].id, item))) return 'moved';
@@ -284,6 +286,14 @@ async function moveOne(svc: MagicTarget, item: MagicItem): Promise<MagicResult> 
   return 'not-moved';
 }
 
+/** Magic showed every wallet of words on Ravencoin too: the same key there, named as the wallet names
+ *  another chain of the same words. */
+function onRavencoin(item: MagicItem): MagicItem {
+  const payload = b58c.decode(item.address!);
+  payload[0] = RAVENCOIN_P2PKH;
+  return { ...item, name: `${item.name} (${RAVENCOIN_MAINNET.displayName})`, address: b58c.encode(payload) };
+}
+
 /** `note` is there from the second look on: what got in is left as it is, and so is the wallet in use. */
 export async function runMagicImport(
   svc: MagicTarget,
@@ -294,8 +304,15 @@ export async function runMagicImport(
   const results: Record<string, MagicResult> = {};
   const inUse = (await svc.listWallets()).find((w) => w.active)?.id;
   for (const item of items) {
-    results[item.key] = note?.in.includes(item.key) ? 'already' : await moveOne(svc, item);
+    const left = note?.in.includes(item.key);
+    results[item.key] = left ? 'already' : await moveOne(svc, item);
     onResult(item.key, results[item.key]);
+    // Its Ravencoin wallet, made here so that the coins Magic showed there are a wallet to open and not a
+    // chain to know of. No server is asked: that wallet's own scan finds them when it is opened. Whatever
+    // comes of it, the key is in: one that cannot be made is taken away and the list of chains still offers it.
+    if (item.kind === 'words' && !left && isIn(results[item.key])) {
+      await moveOne(svc, onRavencoin(item), 'ravencoin-mainnet').catch(() => undefined);
+    }
   }
   const wallets = await svc.listWallets();
   const first = items.find((item) => isIn(results[item.key]));
