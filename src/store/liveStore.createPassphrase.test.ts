@@ -111,7 +111,7 @@ describe('liveStore.createWallet — BIP39 passphrase', () => {
   it('omits the passphrase option entirely when none was given', async () => {
     // Not "passes an empty string": ABSENT. Every wallet in the field was made
     // by this call, so the safest shape is the one that cannot have changed.
-    await state().createWallet('pw', 'Savings');
+    await state().createWallet('pw', 'Savings', 'mainnet');
 
     expect(createOptions()).toEqual({ network: 'mainnet', name: 'Savings' });
     expect('passphrase' in createOptions()).toBe(false);

@@ -1,7 +1,7 @@
 // Chain picker for wallet create/import: a simple Evrmore/Ravencoin/Bitcoin
 // Gold/Litecoin/WojakCoin/Bitcoin/Dogecoin selector, reusing the existing `Segmented`
-// toggle pattern (same one used for the theme picker in Settings). Evrmore is
-// always the default/preselected option. Scope decision for this phase: ONE
+// toggle pattern (same one used for the theme picker in Settings). The form that
+// shows it says where it starts. Scope decision for this phase: ONE
 // chain per wallet entry, no "both" option (an EVM choice is one exception in
 // letter only: it is still ONE row, because it is one account for every EVM
 // chain, see the EVM engine design notes §1).
@@ -211,8 +211,9 @@ export function pickerChainOptionsFor(evmChains?: readonly EvmChainInfo[]): Segm
   ];
 }
 
-/** Network picker shown at wallet create AND import (seed + private key):
- *  Evrmore is preselected.
+/** Network picker shown at wallet create AND import (seed + private key): a
+ *  new wallet starts on Base (on Evrmore where there is no Base row), and on
+ *  the two import forms Evrmore is preselected.
  *
  *  SHAPE (since 1.9.0): ONE line showing the chosen network, which
  *  opens a single-column list under it (with a filter once the list is long).

@@ -7,13 +7,16 @@
  * store action receives the `evm:<key>` target unchanged, same as it already
  * receives a UTXO LiveNetworkId.
  *
+ * And where each form starts: a NEW wallet on Base, what is IMPORTED (it
+ * exists already) on Evrmore.
+ *
  * The store action is replaced with a spy, same pattern as
  * LiveOnboarding.createPassphrase.test.tsx, so this asserts what the FORM
  * does without building a real scrypt vault or an EVM key.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/chain/liveWallet', () => {
   class BroadcastGatedError extends Error {}
@@ -82,6 +85,7 @@ beforeEach(() => {
     pendingMnemonicHasPassphrase: false,
     addingWallet: false,
     error: null,
+    hiddenChains: [],
     evm: { chains: [], activeChainKey: null },
   });
 });
@@ -157,5 +161,89 @@ describe('create form: the EVM chain row', () => {
 
     expect(createSpy).toHaveBeenCalledTimes(1);
     expect(createSpy).toHaveBeenCalledWith('password123', 'My Base wallet', 'evm:base', '');
+  });
+});
+
+/** The picker's closed line: the chain the form is set to. */
+function chosen(prefix: string): string | null {
+  return byId(`toggle-${prefix}`).getAttribute('data-value');
+}
+
+function loadChains() {
+  useLiveStore.setState({ evm: { chains: EVM_CHAINS, activeChainKey: null } });
+}
+
+function submitCreate() {
+  fillPassword();
+  fireEvent.click(byId('live-create-submit'));
+}
+
+describe('create form: a new wallet starts on Base', () => {
+  it('a first wallet made without touching the picker is a Base wallet', () => {
+    loadChains();
+    openCreateForm();
+    expect(chosen('live-create-chain')).toBe('evm:base');
+    expect(byId('live-create-chain-evm:base').getAttribute('aria-pressed')).toBe('true');
+    submitCreate();
+    expect(createSpy).toHaveBeenCalledWith('password123', '', 'evm:base', '');
+  });
+
+  it('"Add a wallet" starts on Base too', () => {
+    loadChains();
+    useLiveStore.setState({ addingWallet: true });
+    openCreateForm();
+    submitCreate();
+    expect(createSpy).toHaveBeenCalledWith('password123', '', 'evm:base', '');
+  });
+
+  it('is on Base even when the chain list arrives after the form is drawn', () => {
+    openCreateForm();
+    act(() => loadChains());
+    expect(chosen('live-create-chain')).toBe('evm:base');
+    submitCreate();
+    expect(createSpy).toHaveBeenCalledWith('password123', '', 'evm:base', '');
+  });
+
+  it('starts on Evrmore in a build with no EVM chains', () => {
+    openCreateForm();
+    expect(chosen('live-create-chain')).toBe('mainnet');
+    submitCreate();
+    expect(createSpy).toHaveBeenCalledWith('password123', '', 'mainnet', '');
+  });
+
+  it('starts on Evrmore when Base is switched off in Settings', () => {
+    loadChains();
+    useLiveStore.setState({ hiddenChains: ['evm:base'] });
+    openCreateForm();
+    expect(chosen('live-create-chain')).toBe('mainnet');
+    expect(screen.queryByTestId('live-create-chain-evm:base')).toBeNull();
+    submitCreate();
+    expect(createSpy).toHaveBeenCalledWith('password123', '', 'mainnet', '');
+  });
+
+  it('keeps the chain the person picked, whatever loads afterwards', () => {
+    openCreateForm();
+    fireEvent.click(byId('live-create-chain-ravencoin-mainnet'));
+    act(() => loadChains());
+    expect(chosen('live-create-chain')).toBe('ravencoin-mainnet');
+    fireEvent.click(byId('live-create-chain-mainnet'));
+    submitCreate();
+    expect(createSpy).toHaveBeenCalledWith('password123', '', 'mainnet', '');
+  });
+});
+
+describe('import forms: what exists already still starts on Evrmore', () => {
+  it('a recovery phrase', () => {
+    loadChains();
+    render(<LiveOnboarding />);
+    fireEvent.click(screen.getByText('Import recovery phrase'));
+    expect(chosen('live-import-chain')).toBe('mainnet');
+  });
+
+  it('a private key', () => {
+    loadChains();
+    render(<LiveOnboarding />);
+    fireEvent.click(byId('live-choose-pk'));
+    expect(chosen('live-pk-chain')).toBe('mainnet');
   });
 });

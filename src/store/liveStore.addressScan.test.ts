@@ -338,7 +338,7 @@ describe('liveStore.scanForUsedAddresses', () => {
   it.each([
     ['a lock', () => state().lock(), (scan: Deferred) => scan.reject(new Error('Live wallet is locked'))],
     ['a switch to another wallet', () => state().switchWallet('w2'), answers],
-    ['a new wallet', () => state().createWallet('pw'), answers],
+    ['a new wallet', () => state().createWallet('pw', undefined, 'mainnet'), answers],
     ['an imported private key', () => state().importPrivateKeyWallet('key', 'pw'), answers],
   ])('shows nothing of a scan that ends after %s', async (_, leave, end) => {
     hoisted.create.mockResolvedValue({ mnemonic: VECTOR_MNEMONIC });
@@ -388,7 +388,7 @@ describe('liveStore — when the scan runs by itself', () => {
     hoisted.create.mockResolvedValue({ mnemonic: VECTOR_MNEMONIC });
     hoisted.listAddresses.mockResolvedValue(addressList(1));
 
-    await state().createWallet('pw');
+    await state().createWallet('pw', undefined, 'mainnet');
     // Let the fire-and-forget loadAddresses -> refresh chain settle.
     await vi.waitFor(() => expect(hoisted.provider.getAllAssetBalances).toHaveBeenCalled());
 

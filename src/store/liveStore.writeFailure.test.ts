@@ -213,7 +213,7 @@ describe('the one honest line', () => {
   it('is what a failed create shows, not the raw conflict code', async () => {
     hoisted.failing.add('create');
 
-    await state().createWallet('pw');
+    await state().createWallet('pw', undefined, 'mainnet');
 
     expect(state().error).toBe(STORE_WRITE_FAILED_MESSAGE);
     expect(state().error).not.toContain('store-conflict');

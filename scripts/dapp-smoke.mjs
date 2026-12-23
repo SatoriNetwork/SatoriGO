@@ -514,6 +514,9 @@ try {
   await popupSw.getByRole('button', { name: /Create new wallet/i }).click({ timeout: 10_000 });
   await popupSw.getByTestId('live-wallet-name').waitFor({ timeout: 10_000 });
   await popupSw.getByTestId('live-wallet-name').fill('Second Wallet');
+  // A new wallet starts on Base in a build that has it: this one is Evrmore.
+  await popupSw.getByTestId('toggle-live-create-chain').click({ timeout: 10_000 });
+  await popupSw.getByTestId('live-create-chain-mainnet').click({ timeout: 10_000 });
   await popupSw.getByTestId('live-password').fill(WALLET2_PASS);
   await popupSw.getByTestId('live-password-confirm').fill(WALLET2_PASS);
   await popupSw.getByTestId('live-create-submit').click();

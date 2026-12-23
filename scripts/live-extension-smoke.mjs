@@ -1311,6 +1311,9 @@ try {
   await page.getByRole('button', { name: /Create new wallet/i }).click({ timeout: 10_000 });
   await byId('live-wallet-name').waitFor({ timeout: 10_000 });
   await byId('live-wallet-name').fill('Second Wallet');
+  // A new wallet starts on Base in a build that has it: this one is Evrmore.
+  await byId('toggle-live-create-chain').click({ timeout: 10_000 });
+  await byId('live-create-chain-mainnet').click({ timeout: 10_000 });
   await byId('live-password').fill('wallet2-pass');
   await byId('live-password-confirm').fill('wallet2-pass');
   await byId('live-create-submit').click();
@@ -1511,6 +1514,9 @@ try {
   await page.getByRole('button', { name: /Create new wallet/i }).click({ timeout: 10_000 });
   await byId('live-wallet-name').waitFor({ timeout: 10_000 });
   await byId('live-wallet-name').fill('No Password Wallet');
+  // A new wallet starts on Base in a build that has it: this one is Evrmore.
+  await byId('toggle-live-create-chain').click({ timeout: 10_000 });
+  await byId('live-create-chain-mainnet').click({ timeout: 10_000 });
   await byId('live-no-password').check();
   check((await byId('live-password').count()) === 0, 'passwordless: password fields hidden when "no password" is checked');
   await byId('live-create-submit').click();

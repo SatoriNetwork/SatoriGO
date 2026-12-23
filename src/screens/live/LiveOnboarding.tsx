@@ -19,7 +19,7 @@ import {
 } from '../../services/mnemonicQuiz';
 import { networkFor, type EvrmoreNetwork } from '../../services/chain/chainParams';
 import { classifyPrivateKeyOrigin, wifVersionByte } from '../../services/chain/keys';
-import { isEvmChainTarget } from '../../store/evmChains';
+import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
 import { NEB_TARGET } from '../../store/nebChain';
 import { RestorePanel } from './LiveRecovery';
@@ -454,12 +454,18 @@ function CreateForm({ onBack }: { onBack(): void }) {
   const addingWallet = useLiveStore((s) => s.addingWallet);
   const error = useLiveStore((s) => s.error);
   const [name, setName] = useState('');
-  const [network, setNetwork] = useState<PickerChainId>('mainnet');
   // Chains switched off in expert Settings are not offered for a new wallet.
   const hiddenChains = useLiveStore((s) => s.hiddenChains);
   // Empty in a build without the EVM engine, which drops the picker back to
   // its UTXO-only rows (see ChainPicker's own doc comment).
   const evmChains = useLiveStore((s) => s.evm.chains);
+  // A new wallet starts on Base, where SATORI is; with no Base row, on Evrmore.
+  // Worked out on every render until a network is picked, because the store
+  // fills its chain list after start.
+  const [picked, setPicked] = useState<PickerChainId | null>(null);
+  const base = evmChainTarget('base');
+  const offersBase = evmChains.some((c) => c.key === 'base') && !hiddenChains.includes(base);
+  const network = picked ?? (offersBase ? base : 'mainnet');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [noPassword, setNoPassword] = useState(false);
@@ -534,7 +540,7 @@ function CreateForm({ onBack }: { onBack(): void }) {
         hidden={hiddenChains}
         evmChains={evmChains}
         value={network}
-        onChange={setNetwork}
+        onChange={setPicked}
         testIdPrefix="live-create-chain"
         secretKind="phrase"
       />
