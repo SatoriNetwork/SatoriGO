@@ -2,22 +2,21 @@
 //
 // RELEASE SHAPE (2026-08-21): every price comes from the Satori GO gateway, in
 // ONE request to `<gateway>/prices`, in EVERY build (store packages included).
-// The gateway talks to CoinGecko and SafeTrade/satorinet server-side, caches
-// the answer, and hands the wallet a single small document. The wallet
-// therefore contacts no exchange directly and `host_permissions` names no
-// exchange host. One price is read beside it, from satorinet.io itself: that
-// of the official SATORI on Base (SATORI_BASE_TICKER).
+// The gateway talks to CoinGecko and SafeTrade server-side, caches the
+// answer, and hands the wallet a single small document. The wallet therefore
+// contacts no exchange and no price aggregator directly, and
+// `host_permissions` names no exchange host.
+//
+// SATORI is the token on Base and is priced under the `SATORI` key (SafeTrade
+// SAT/USDT). SATORIEVR, the old Evrmore token, has no market and no price.
 //
 // DEV SHAPE: a build with no gateway configured (platforms/evm-gateway.json
-// empty) keeps the old direct path: satorinet.io for SATORIEVR with SafeTrade
-// as its fallback, and CoinEx v2 spot tickers for RVN/LTC/BTC/DOGE. That path
-// is compiled out of a gateway build entirely (see HAS_GATEWAY in
+// empty) keeps a direct path: CoinEx v2 spot tickers for RVN/LTC/BTC/DOGE.
+// That path is compiled out of a gateway build entirely (see HAS_GATEWAY in
 // services/gateway.ts, and the dist grep in scripts/build.mjs).
 //
 // Dependency-free and CSP-safe either way: plain `fetch`, no libraries.
 
-import { nativeGetJson } from '#platform-native';
-import { SATORI_BASE_TICKER } from './assetNotes';
 import { GATEWAY_URL, HAS_GATEWAY, gatewayHeaders } from './gateway';
 
 /** Poll cadence (ms) the store uses to refresh prices. The gateway does its own
@@ -30,7 +29,7 @@ export const PRICE_REFRESH_MS = 60_000;
  *  fiat with no change here. */
 export type PricedTicker =
   | 'EVR'
-  | 'SATORIEVR'
+  | 'SATORI'
   | 'RVN'
   | 'LTC'
   | 'BTC'
@@ -42,7 +41,7 @@ export type PricedTicker =
 /** The tickers above, as data. */
 export const PRICED_TICKERS: readonly PricedTicker[] = [
   'EVR',
-  'SATORIEVR',
+  'SATORI',
   'RVN',
   'LTC',
   'BTC',
@@ -81,7 +80,8 @@ export interface AssetPrices {
   /** EVR/USD. Present again since prices moved behind the gateway (CoinGecko
    *  quotes EVR; the CoinEx market this wallet used to read was delisted). */
   EVR?: number;
-  SATORIEVR?: number;
+  /** The SATORI token on Base. */
+  SATORI?: number;
   RVN?: number;
   LTC?: number;
   BTC?: number;
@@ -164,65 +164,11 @@ function hasAnyPrice(p: AssetPrices): boolean {
   return Object.values(p.quotes).some((q) => q.usd !== undefined);
 }
 
-// --- SATORIEVR straight from satorinet.io (both paths) -----------------------
-
-/** Satori's own aggregator: { price: 0.19, source: "uniswap",
- *  change_percent: "+5.56%", updated_at }. The 24h move comes free with it, and
- *  `updated_at` (epoch seconds) dates the price.
- *  It is the price of the official SATORI on Base, asked every round in every
- *  build, and SATORIEVR's where no gateway price for that is at hand: the
- *  gateway fetches from a datacenter egress that SafeTrade's and satorinet.io's
- *  Cloudflare edges answer with 403, while a wallet on a residential IP gets
- *  through (verified 2026-08-21). `satorinet.io` stays in host_permissions in
- *  every build for the Network tab anyway, so this adds no host. Never throws:
- *  undefined when the source did not answer. */
-export const SATORINET_PRICE_URL = 'https://satorinet.io/api/satori-price';
-const SATORINET_TIMEOUT_MS = 10_000;
-export async function fetchSatorinetQuote(): Promise<PriceQuote | undefined> {
-  try {
-    let json: unknown;
-    // No CORS headers on satorinet.io: native HTTP in the app (see satoriStats.ts).
-    if (__NATIVE__) {
-      const res = await nativeGetJson(SATORINET_PRICE_URL, SATORINET_TIMEOUT_MS);
-      if (res.status < 200 || res.status > 299) return undefined;
-      json = res.data;
-    } else {
-      // Every price round waits for this answer, so it may not wait forever.
-      const stop = new AbortController();
-      const late = setTimeout(() => stop.abort(), SATORINET_TIMEOUT_MS);
-      try {
-        const res = await fetch(SATORINET_PRICE_URL, { headers: { accept: 'application/json' }, signal: stop.signal });
-        if (!res.ok) return undefined;
-        json = await res.json();
-      } finally {
-        clearTimeout(late);
-      }
-    }
-    const body =
-      json && typeof json === 'object'
-        ? (json as { price?: unknown; change_percent?: unknown; updated_at?: unknown })
-        : undefined;
-    const usd = toPrice(body?.price);
-    if (usd === undefined) return undefined;
-    const quote: PriceQuote = { usd, source: 'satorinet' };
-    const change24h = toPercent(body?.change_percent);
-    if (change24h !== undefined) quote.change24h = change24h;
-    const updatedAt = toPrice(body?.updated_at);
-    if (updatedAt !== undefined) quote.asOf = updatedAt * 1000;
-    return quote;
-  } catch {
-    return undefined;
-  }
-}
-
 // --- the gateway path -------------------------------------------------------
 
 /** `GET <gateway>/prices` ->
- *  { fetchedAt, ttlSec, prices: { EVR: {usd, eur, pln, change24h, source}, ... },
- *    sources: { coingecko: { ok, at, error }, satori: {...},
- *               custom: { WJK: { ok, at, ... } } } }
- *  A source's `at` is its last good answer: one that is refused keeps its old
- *  prices in the document while `fetchedAt` stays the moment it was asked for.
+ *  { fetchedAt, ttlSec, prices: { EVR: {usd, eur, pln, change24h}, ... },
+ *    sources: { coingecko: {...}, safetrade: {...} } }
  *  Tickers may be missing (a source was down); an absent ticker simply carries
  *  no price this round and the store keeps whatever it had. Unknown fields and
  *  unknown TICKERS are both fine: extra tickers are kept as published. */
@@ -232,7 +178,10 @@ export async function fetchSatorinetQuote(): Promise<PriceQuote | undefined> {
 export const RENAMED_TICKERS: Readonly<Record<string, string>> = { XBT: 'BTCB2' };
 
 /** How long before the document was put together the source of `ticker` last
- *  answered (both on the gateway's clock), in ms; undefined when unsaid. */
+ *  answered (both on the gateway's clock), in ms; undefined when unsaid. A
+ *  source's `at` is its last good answer: one that is refused keeps its old
+ *  prices in the document while `fetchedAt` stays the moment it was asked for.
+ *  A source of the gateway's own (`custom`) has one entry per ticker. */
 function sourceLag(
   sources: Record<string, unknown> | undefined,
   source: string | undefined,
@@ -241,9 +190,7 @@ function sourceLag(
 ): number | undefined {
   if (!sources || !source) return undefined;
   const entry =
-    source === 'custom'
-      ? (sources.custom as Record<string, unknown> | undefined)?.[ticker]
-      : (sources[source] ?? (ticker === 'SATORIEVR' ? sources.satori : undefined));
+    source === 'custom' ? (sources.custom as Record<string, unknown> | undefined)?.[ticker] : sources[source];
   const at = (entry as { at?: unknown } | undefined)?.at;
   return typeof at === 'number' && at > 0 ? Math.max(0, documentAt - at) : undefined;
 }
@@ -286,34 +233,17 @@ export function parseGatewayPrices(json: unknown, fetchedAt: number): AssetPrice
   return fromQuotes(quotes, fetchedAt);
 }
 
-/** The gateway's quotes; none when it did not answer. */
-async function gatewayQuotes(gateway: string, now: number): Promise<Record<string, PriceQuote>> {
-  try {
-    const res = await fetch(`${gateway}/prices`, { headers: gatewayHeaders(undefined, gateway) });
-    if (res.ok) return { ...parseGatewayPrices(await res.json(), now).quotes };
-  } catch {
-    // no answer: the store keeps what it has for every ticker
-  }
-  return {};
-}
-
-/** ONE request to the gateway for every price, and beside it satorinet.io's
- *  SATORI price. Never throws: an empty result on any failure, which makes the
- *  store keep the values already on screen. */
+/** ONE request for every price. Never throws: an empty result on any failure,
+ *  which makes the store keep the values already on screen. */
 export async function fetchGatewayPrices(gateway: string = GATEWAY_URL): Promise<AssetPrices> {
   const now = Date.now();
-  const [quotes, satorinet] = await Promise.all([gatewayQuotes(gateway, now), fetchSatorinetQuote()]);
-  // The Base token's ticker is satorinet.io's alone: never a price the gateway
-  // published, not even while satorinet.io is silent.
-  delete quotes[SATORI_BASE_TICKER];
-  if (satorinet) {
-    quotes[SATORI_BASE_TICKER] = satorinet;
-    // SATORIEVR fallback: the gateway's own SATORI sources sit behind Cloudflare
-    // edges that block its datacenter egress; the wallet, on the user's IP, can
-    // still read satorinet.io. Only when the gateway carried no SATORIEVR price.
-    if (quotes.SATORIEVR?.usd === undefined) quotes.SATORIEVR = satorinet;
+  try {
+    const res = await fetch(`${gateway}/prices`, { headers: gatewayHeaders(undefined, gateway) });
+    if (res.ok) return parseGatewayPrices(await res.json(), now);
+  } catch {
+    // the gateway did not answer: every ticker keeps whatever the store has
   }
-  return fromQuotes(quotes, now);
+  return emptyPrices(now);
 }
 
 // --- the direct path (DEV builds with no gateway) ---------------------------
@@ -389,17 +319,14 @@ function wantedTickers(opts?: PriceRequest): string[] {
   return want;
 }
 
-/** The direct third-party path: SATORI always (satorinet.io), plus the requested CoinEx
- *  markets, in parallel. Never throws — a failed fetch simply omits that
- *  ticker. Exported so the tests can exercise it explicitly; production reaches
- *  it only through fetchPrices() in a build with no gateway. */
+/** The direct third-party path: the requested CoinEx markets, in parallel.
+ *  Never throws: a failed fetch simply omits that ticker. Exported so the
+ *  tests can exercise it explicitly; production reaches it only through
+ *  fetchPrices() in a build with no gateway. */
 export async function fetchDirectPrices(opts?: PriceRequest): Promise<AssetPrices> {
   const now = Date.now();
   const want = wantedTickers(opts);
-  const [satorinet, settled] = await Promise.all([
-    fetchSatorinetQuote(),
-    Promise.allSettled(want.map((t) => fetchCoinexQuote(COINEX_MARKETS[t]))),
-  ]);
+  const settled = await Promise.allSettled(want.map((t) => fetchCoinexQuote(COINEX_MARKETS[t])));
   const quotes: Record<string, PriceQuote> = {};
   const put = (ticker: string, quote: MarketQuote | undefined) => {
     if (!quote) return;
@@ -409,10 +336,6 @@ export async function fetchDirectPrices(opts?: PriceRequest): Promise<AssetPrice
     const r = settled[i];
     return r.status === 'fulfilled' ? r.value : undefined;
   };
-  if (satorinet?.usd !== undefined) {
-    put('SATORIEVR', { price: satorinet.usd, change24h: satorinet.change24h });
-    quotes[SATORI_BASE_TICKER] = satorinet;
-  }
   want.forEach((ticker, i) => put(ticker, value(i)));
   // Carry a prior price forward for a ticker this fetch did not ask for, so it
   // isn't dropped from the cache when the active wallet's chain changes.

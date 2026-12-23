@@ -1134,7 +1134,6 @@ function ImportForm({ onBack }: { onBack(): void }) {
 function PkImportForm({ onBack }: { onBack(): void }) {
   const importPrivateKeyWallet = useLiveStore((s) => s.importPrivateKeyWallet);
   const importNebKeyWallet = useLiveStore((s) => s.importNebKeyWallet);
-  const addingWallet = useLiveStore((s) => s.addingWallet);
   const [name, setName] = useState('');
   const [network, setNetwork] = useState<PickerChainId>('mainnet');
   // NEB is the one row of this form whose key is not a secp256k1 key (64 hex,
@@ -1211,10 +1210,10 @@ function PkImportForm({ onBack }: { onBack(): void }) {
 
   return (
     <form onSubmit={handleSubmit} data-testid="live-pk-import" style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-      <h3 style={{ marginBottom: 4 }}>{addingWallet ? 'Import a Satori wallet' : 'Import private key'}</h3>
+      <h3 style={{ marginBottom: 4 }}>Import private key</h3>
       <p className="text-dim" style={{ fontSize: 12, marginBottom: 12 }}>
         Paste a single private key (WIF or 64-char hex). This creates a{' '}
-        <strong>single-address Satori-style wallet</strong>: one key, one address, no recovery phrase.
+        <strong>single-address wallet</strong>: one key, one address, no recovery phrase.
       </p>
 
       <div className="banner info" style={{ marginBottom: 14, alignItems: 'flex-start' }}>
@@ -1226,7 +1225,7 @@ function PkImportForm({ onBack }: { onBack(): void }) {
         label="Wallet name (optional)"
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder="e.g. Satori"
+        placeholder="e.g. Imported key"
         testId="live-wallet-name"
         autoComplete="off"
       />
@@ -1411,7 +1410,7 @@ export function LiveOnboarding() {
                 no chain ever should be (house rule: identity is multi-chain). */}
             <p className="welcome-wow-sub wow-in" style={{ animationDelay: '180ms' }}>
               {addingWallet
-                ? 'Create a new wallet, restore a recovery phrase, or import a Satori private key.'
+                ? 'Create a new wallet, restore a recovery phrase, or import a private key.'
                 : isNativeShell()
                   ? 'Satori GO is the wallet in this app: non-custodial, multi-chain, made by Satori Network. Your keys are created on this device and never leave it.'
                   : 'A non-custodial multi-chain wallet made by Satori Network. Your keys are created on this device and never leave it.'}
@@ -1446,7 +1445,7 @@ export function LiveOnboarding() {
                 className="wow-in"
                 style={{ animationDelay: '430ms' }}
               >
-                Import private key (Satori)
+                Import private key
               </Button>
               {addingWallet && moneroChain && LiveImportMonero && (
                 <Button

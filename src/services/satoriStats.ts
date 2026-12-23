@@ -14,9 +14,9 @@
 // earnings by running /predictors mean:\s*([\d.]+)/ over the report's plain-text blob.
 //
 // These hosts send no CORS headers and sit behind Cloudflare, so this only works from
-// an extension context with `satorinet.io` in host_permissions (already granted for
-// the price feed). Every field is independent: one endpoint failing must not blank the
-// whole screen, so each is fetched separately and missing values stay `null`.
+// an extension context with `satorinet.io` in host_permissions. Every field is
+// independent: one endpoint failing must not blank the whole screen, so each is
+// fetched separately and missing values stay `null`.
 import { nativeGetJson } from '#platform-native';
 import { getStorage } from './storage';
 
@@ -40,7 +40,7 @@ export interface SatoriStats {
   predictions: number | null;
   /** Neurons currently connected. */
   neurons: number | null;
-  /** SATORIEVR price in USD. */
+  /** SATORI price in USD, as satorinet.io publishes it (SafeTrade SAT/USDT). */
   price: number | null;
   /** USD cost of staking one neuron = NEURON_STAKE_SATORI * price. */
   stakeCostUsd: number | null;

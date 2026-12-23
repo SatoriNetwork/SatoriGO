@@ -176,15 +176,15 @@ describe('LiveHome and SATORI on Base', () => {
       hideBalances: false,
       prices: Object.fromEntries(Object.entries(table).map(([k, q]) => [k, q.usd])),
       priceTable: table,
-      priceChanges24h: { SATORIEVR: 3, SATORIBASE: -8.6 },
+      priceChanges24h: { SATORIEVR: 3, SATORI: -8.6 },
     });
     renderHome();
   }
 
   afterEach(() => storeMod.useLiveStore.setState({ priceTable: {}, prices: {}, priceChanges24h: {} }));
 
-  it("values it, and moves it, by Satori's own quote, never the exchange's", async () => {
-    await home({ SATORIEVR: { usd: 0.121, asOf: Date.now() }, SATORIBASE: { usd: 0.19, asOf: Date.now() } });
+  it("values it, and moves it, by the SATORI quote, never SATORIEVR's", async () => {
+    await home({ SATORIEVR: { usd: 0.121, asOf: Date.now() }, SATORI: { usd: 0.19, asOf: Date.now() } });
     expect(screen.getByTestId('live-asset-usd-SATORI')).toHaveTextContent('$19.00');
     expect(screen.getByTestId('total-balance')).toHaveTextContent('$19.00');
     expect(screen.getByTestId('live-asset-change-SATORI')).toHaveTextContent('8.6%');
@@ -192,7 +192,7 @@ describe('LiveHome and SATORI on Base', () => {
   }, 30_000);
 
   it('keeps showing the last quote once it is old, and says so', async () => {
-    await home({ SATORIBASE: { usd: 0.19, asOf: Date.now() - 2 * 3_600_000 } });
+    await home({ SATORI: { usd: 0.19, asOf: Date.now() - 2 * 3_600_000 } });
     expect(screen.getByTestId('live-asset-usd-SATORI')).toHaveTextContent('$19.00');
     expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 2 hours old.');
     expect(screen.queryByTestId('live-asset-change-SATORI')).toBeNull();

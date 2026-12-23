@@ -43,11 +43,11 @@ describe('orderAssetsForDisplay', () => {
 
   it('sorts valued rows by USD value descending, above unpriced holdings', () => {
     const out = orderAssetsForDisplay(
-      [row('AAA', 10), row('SATORIEVR', 100), row('RVN', 1000), row('EVR', 1, true)],
-      ctx({ SATORIEVR: 23, RVN: 3.9 }),
+      [row('AAA', 10), row('SATORI', 100), row('RVN', 1000), row('EVR', 1, true)],
+      ctx({ SATORI: 23, RVN: 3.9 }),
     );
-    // EVR native, then SATORIEVR ($23) > RVN ($3.90), then the unpriced AAA.
-    expect(names(out)).toEqual(['EVR', 'SATORIEVR', 'RVN', 'AAA']);
+    // EVR native, then SATORI ($23) > RVN ($3.90), then the unpriced AAA.
+    expect(names(out)).toEqual(['EVR', 'SATORI', 'RVN', 'AAA']);
   });
 
   it('puts unlisted (spam) holdings below listed and unknown ones', () => {
@@ -90,11 +90,11 @@ describe('orderAssetsForDisplay', () => {
   });
 
   it('re-sorts as prices arrive (same rows, richer context)', () => {
-    const rows = [row('EVR', 1, true), row('AAA', 1), row('SATORIEVR', 50)];
-    expect(names(orderAssetsForDisplay(rows, ctx()))).toEqual(['EVR', 'AAA', 'SATORIEVR']);
-    expect(names(orderAssetsForDisplay(rows, ctx({ SATORIEVR: 11.5 })))).toEqual([
+    const rows = [row('EVR', 1, true), row('AAA', 1), row('SATORI', 50)];
+    expect(names(orderAssetsForDisplay(rows, ctx()))).toEqual(['EVR', 'AAA', 'SATORI']);
+    expect(names(orderAssetsForDisplay(rows, ctx({ SATORI: 11.5 })))).toEqual([
       'EVR',
-      'SATORIEVR',
+      'SATORI',
       'AAA',
     ]);
   });

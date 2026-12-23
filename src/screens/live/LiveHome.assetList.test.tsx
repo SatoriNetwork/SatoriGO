@@ -31,6 +31,8 @@ import { setTokenLogos } from '../../store/tokenLogoRegistry';
 import type { LiveAssetBalance } from '../../services/chain/electrumProvider';
 import { NavProvider } from './LiveNav';
 import { useSettingsStore } from '../../store/settingsStore';
+import { SATORI_BASE_TOKEN } from '../../services/assetNotes';
+import type { EvmChainInfo } from '../../store/evmChains';
 
 class NoNetWebSocket {
   static readonly OPEN = 1;
@@ -73,6 +75,24 @@ function rowNames(): string[] {
     .map((el) => el.getAttribute('data-testid')!.replace('live-asset-row-', ''));
 }
 
+/** Base as the active EVM chain with the official SATORI contract among its
+ *  default tokens: the one state in which a SATORI row is the Base token and
+ *  reads the gateway's `SATORI` quote. */
+function officialSatoriOnBase() {
+  const base = {
+    key: 'base',
+    chainId: 8453,
+    displayName: 'Base',
+    nativeTicker: 'ETH',
+    nativeDecimals: 18,
+    defaultTokens: [{ address: SATORI_BASE_TOKEN, symbol: 'SATORI', decimals: 18 }],
+  } as unknown as EvmChainInfo;
+  return {
+    evm: { ...state().evm, chains: [base], activeChainKey: base.key },
+    evmTokens: { tracked: [], discovered: [] },
+  };
+}
+
 beforeAll(async () => {
   (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
   storeMod = await import('../../store/liveStore');
@@ -99,13 +119,14 @@ describe('LiveHome asset list order', () => {
       assets: [
         asset('(t.me/s/US_POOL) claim', 1),
         asset('EMPTYTOKEN', 0),
-        asset('SATORIEVR', 100),
+        asset('SATORI', 100),
         asset('ZULU', 3),
         asset('EVR', 5, true),
       ],
       pinnedAssets: [],
       hiddenAssets: [],
-      prices: { SATORIEVR: 0.23 },
+      prices: { SATORI: 0.23 },
+      ...officialSatoriOnBase(),
     });
     setTokenLogos([
       { symbol: '(t.me/s/US_POOL) claim', trusted: false },
@@ -116,7 +137,7 @@ describe('LiveHome asset list order', () => {
 
     expect(rowNames()).toEqual([
       'EVR', // native, always first
-      'SATORIEVR', // the only priced holding ($23)
+      'SATORI', // the only priced holding ($23)
       'ZULU', // held, listed
       '(t.me/s/US_POOL) claim', // held but NOT in the registry
       'EMPTYTOKEN', // zero balance
@@ -125,18 +146,35 @@ describe('LiveHome asset list order', () => {
 
   it('re-sorts when a price arrives after the first render', async () => {
     storeMod.useLiveStore.setState({
-      assets: [asset('EVR', 1, true), asset('AAA', 4), asset('SATORIEVR', 50)],
+      assets: [asset('EVR', 1, true), asset('AAA', 4), asset('SATORI', 50)],
       pinnedAssets: [],
       hiddenAssets: [],
       prices: {},
+      ...officialSatoriOnBase(),
     });
 
     renderHome();
     // No prices yet: the two holdings are simply alphabetical.
-    expect(rowNames()).toEqual(['EVR', 'AAA', 'SATORIEVR']);
+    expect(rowNames()).toEqual(['EVR', 'AAA', 'SATORI']);
 
-    storeMod.useLiveStore.setState({ prices: { SATORIEVR: 0.23 } });
-    await waitFor(() => expect(rowNames()).toEqual(['EVR', 'SATORIEVR', 'AAA']));
+    storeMod.useLiveStore.setState({ prices: { SATORI: 0.23 } });
+    await waitFor(() => expect(rowNames()).toEqual(['EVR', 'SATORI', 'AAA']));
+  });
+
+  it('a SATORIEVR key in the feed neither prices SATORIEVR nor lifts it in the order', async () => {
+    storeMod.useLiveStore.setState({
+      assets: [asset('EVR', 1, true), asset('AAA', 4), asset('SATORIEVR', 50)],
+      pinnedAssets: [],
+      hiddenAssets: [],
+      prices: { SATORIEVR: 0.23 },
+      priceTable: { SATORIEVR: { usd: 0.23 } },
+      priceChanges24h: { SATORIEVR: 3.1 },
+    });
+
+    renderHome();
+    expect(rowNames()).toEqual(['EVR', 'AAA', 'SATORIEVR']);
+    expect(screen.queryByTestId('live-asset-usd-SATORIEVR')).toBeNull();
+    expect(screen.queryByTestId('live-asset-change-SATORIEVR')).toBeNull();
   });
 
   it('re-sorts when the trust registry answers after the first render', async () => {
@@ -266,21 +304,22 @@ describe('LiveHome "hide zero balances"', () => {
 describe('LiveHome 24h change chip', () => {
   it('shows a signed, coloured percent beside the fiat value, only where one is known', async () => {
     storeMod.useLiveStore.setState({
-      assets: [asset('EVR', 10, true), asset('SATORIEVR', 100), asset('OTHER', 5)],
+      assets: [asset('EVR', 10, true), asset('SATORI', 100), asset('OTHER', 5)],
       pinnedAssets: [],
       hiddenAssets: [],
-      prices: { SATORIEVR: 0.23 },
-      priceChanges24h: { SATORIEVR: 2.4 },
+      prices: { SATORI: 0.23 },
+      priceChanges24h: { SATORI: 2.4 },
+      ...officialSatoriOnBase(),
     });
 
     renderHome();
 
-    const chip = screen.getByTestId('live-asset-change-SATORIEVR');
+    const chip = screen.getByTestId('live-asset-change-SATORI');
     expect(chip).toHaveTextContent('+2.4%');
     expect(chip.getAttribute('style')).toContain('var(--success)');
-    // It sits inside the SATORIEVR row, next to that row's fiat value.
-    const row = screen.getByTestId('live-asset-row-SATORIEVR');
-    expect(within(row).getByTestId('live-asset-usd-SATORIEVR')).toBeInTheDocument();
+    // It sits inside the SATORI row, next to that row's fiat value.
+    const row = screen.getByTestId('live-asset-row-SATORI');
+    expect(within(row).getByTestId('live-asset-usd-SATORI')).toBeInTheDocument();
 
     // No change known for the others: no chip at all, never a "0.0%" stand-in.
     expect(screen.queryByTestId('live-asset-change-OTHER')).toBeNull();
@@ -289,34 +328,51 @@ describe('LiveHome 24h change chip', () => {
 
   it('paints a loss in the danger colour', async () => {
     storeMod.useLiveStore.setState({
-      assets: [asset('EVR', 10, true), asset('SATORIEVR', 100)],
+      assets: [asset('EVR', 10, true), asset('SATORI', 100)],
       pinnedAssets: [],
       hiddenAssets: [],
-      prices: { SATORIEVR: 0.23 },
-      priceChanges24h: { SATORIEVR: -0.83 },
+      prices: { SATORI: 0.23 },
+      priceChanges24h: { SATORI: -0.83 },
+      ...officialSatoriOnBase(),
     });
 
     renderHome();
 
-    const chip = screen.getByTestId('live-asset-change-SATORIEVR');
+    const chip = screen.getByTestId('live-asset-change-SATORI');
     expect(chip).toHaveTextContent('-0.8%');
     expect(chip.getAttribute('style')).toContain('var(--danger)');
   });
 
   it('shows the chip even without a fiat value for the asset', async () => {
     storeMod.useLiveStore.setState({
-      assets: [asset('EVR', 10, true), asset('SATORIEVR', 100)],
+      assets: [asset('EVR', 10, true), asset('SATORI', 100)],
       pinnedAssets: [],
       hiddenAssets: [],
       prices: {},
-      priceChanges24h: { SATORIEVR: 5.56 },
+      priceChanges24h: { SATORI: 5.56 },
+      ...officialSatoriOnBase(),
     });
 
     renderHome();
 
-    expect(screen.queryByTestId('live-asset-usd-SATORIEVR')).toBeNull();
+    expect(screen.queryByTestId('live-asset-usd-SATORI')).toBeNull();
     // One decimal on a row this size: 5.56 reads as +5.6%.
-    expect(screen.getByTestId('live-asset-change-SATORIEVR')).toHaveTextContent('+5.6%');
+    expect(screen.getByTestId('live-asset-change-SATORI')).toHaveTextContent('+5.6%');
+  });
+
+  it('a SATORI row that is not the Base contract shows neither a price nor a move', async () => {
+    storeMod.useLiveStore.setState({
+      assets: [asset('EVR', 10, true), asset('SATORI', 100)],
+      pinnedAssets: [],
+      hiddenAssets: [],
+      prices: { SATORI: 0.23 },
+      priceChanges24h: { SATORI: 5.56 },
+    });
+
+    renderHome();
+
+    expect(screen.queryByTestId('live-asset-usd-SATORI')).toBeNull();
+    expect(screen.queryByTestId('live-asset-change-SATORI')).toBeNull();
   });
 });
 
@@ -346,8 +402,9 @@ describe('LiveHome list balances: six significant digits, the full figure in the
     const row = screen.getByTestId('live-balance-EPIX');
     expect(row).toHaveTextContent(/^999\.999$/);
     expect(row).toHaveAttribute('title', '999.999579999999999979 EPIX');
-    // (No fiat on this row: a non-native token is never priced by its name.)
-    expect(screen.getByTestId('live-asset-change-EPIX')).toHaveTextContent('-2.3%');
+    // No fiat and no 24h move on this row: a non-native token is never priced
+    // by its name.
+    expect(screen.queryByTestId('live-asset-change-EPIX')).toBeNull();
     const hero = screen.getByTestId('live-balance-hero');
     expect(hero).toHaveTextContent(/^999\.999EVR$/);
     expect(hero.textContent).not.toContain('999.9999');
@@ -385,43 +442,44 @@ describe('LiveHome asset rows carry no remove control', () => {
 
 describe('LiveHome fiat figures follow the display currency', () => {
   const PRICED = {
-    assets: [asset('EVR', 100, true), asset('SATORIEVR', 10)],
+    assets: [asset('EVR', 100, true), asset('SATORI', 10)],
     pinnedAssets: [],
     hiddenAssets: [],
-    prices: { EVR: 0.01, SATORIEVR: 0.2 },
-    // EVR from CoinGecko in all three currencies; SATORIEVR from the satorinet
-    // fallback, USD only, so it must be converted with the cross rate.
+    prices: { EVR: 0.01, SATORI: 0.2 },
+    // EVR in all three currencies; SATORI in USD only, so it must be converted
+    // with the cross rate.
     priceTable: {
       EVR: { usd: 0.01, eur: 0.0086, pln: 0.037, source: 'coingecko' },
-      SATORIEVR: { usd: 0.2, source: 'satorinet' },
+      SATORI: { usd: 0.2, source: 'safetrade' },
     },
   };
+  const PRICED_ON_BASE = () => ({ ...PRICED, ...officialSatoriOnBase() });
 
   afterEach(() => {
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, currency: 'USD' } }));
   });
 
   it('USD by default', () => {
-    storeMod.useLiveStore.setState(PRICED);
+    storeMod.useLiveStore.setState(PRICED_ON_BASE());
     renderHome();
     expect(screen.getByTestId('live-asset-usd-EVR')).toHaveTextContent('$1.00');
-    expect(screen.getByTestId('live-asset-usd-SATORIEVR')).toHaveTextContent('$2.00');
+    expect(screen.getByTestId('live-asset-usd-SATORI')).toHaveTextContent('$2.00');
     expect(screen.getByTestId('total-balance')).toHaveTextContent('$3.00');
   });
 
   it('EUR: the source figure where published, the cross rate where not', () => {
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, currency: 'EUR' } }));
-    storeMod.useLiveStore.setState(PRICED);
+    storeMod.useLiveStore.setState(PRICED_ON_BASE());
     renderHome();
     expect(screen.getByTestId('live-asset-usd-EVR')).toHaveTextContent('€0.86');
     // 10 x 0.2 USD x 0.86 EUR/USD
-    expect(screen.getByTestId('live-asset-usd-SATORIEVR')).toHaveTextContent('€1.72');
+    expect(screen.getByTestId('live-asset-usd-SATORI')).toHaveTextContent('€1.72');
     expect(screen.getByTestId('total-balance')).toHaveTextContent('€2.58');
   });
 
   it('PLN is written with zł after the number', () => {
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, currency: 'PLN' } }));
-    storeMod.useLiveStore.setState(PRICED);
+    storeMod.useLiveStore.setState(PRICED_ON_BASE());
     renderHome();
     expect(screen.getByTestId('live-asset-usd-EVR').textContent).toContain('3.70 zł');
     expect(screen.getByTestId('total-balance').textContent).toBe('11.10 zł');
@@ -429,9 +487,9 @@ describe('LiveHome fiat figures follow the display currency', () => {
 
   it('with no cross rate a USD-only price stays USD, and so does the total', () => {
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, currency: 'EUR' } }));
-    storeMod.useLiveStore.setState({ ...PRICED, priceTable: { EVR: { usd: 0.01 }, SATORIEVR: { usd: 0.2 } } });
+    storeMod.useLiveStore.setState({ ...PRICED_ON_BASE(), priceTable: { EVR: { usd: 0.01 }, SATORI: { usd: 0.2 } } });
     renderHome();
-    expect(screen.getByTestId('live-asset-usd-SATORIEVR')).toHaveTextContent('$2.00');
+    expect(screen.getByTestId('live-asset-usd-SATORI')).toHaveTextContent('$2.00');
     expect(screen.getByTestId('total-balance')).toHaveTextContent('$3.00');
     expect(screen.getByTestId('total-balance').textContent).not.toContain('€');
   });
@@ -441,16 +499,17 @@ describe('LiveHome and a price that is old', () => {
   const DAY = 86_400_000;
   const set = (evrAge: number, satAge = 0, over: Record<string, unknown> = {}) =>
     storeMod.useLiveStore.setState({
-      assets: [asset('EVR', 100, true), asset('SATORIEVR', 10)],
+      assets: [asset('EVR', 100, true), asset('SATORI', 10)],
+      ...officialSatoriOnBase(),
       pinnedAssets: [],
       hiddenAssets: [],
       hideBalances: false,
-      prices: { EVR: 0.01, SATORIEVR: 0.2 },
+      prices: { EVR: 0.01, SATORI: 0.2 },
       priceTable: {
         EVR: { usd: 0.01, asOf: Date.now() - evrAge },
-        SATORIEVR: { usd: 0.2, asOf: Date.now() - satAge },
+        SATORI: { usd: 0.2, asOf: Date.now() - satAge },
       },
-      priceChanges24h: { EVR: -4.9, SATORIEVR: 2 },
+      priceChanges24h: { EVR: -4.9, SATORI: 2 },
       ...over,
     });
 
@@ -467,7 +526,7 @@ describe('LiveHome and a price that is old', () => {
     set(8 * DAY);
     renderHome();
     expect(screen.queryByTestId('live-asset-change-EVR')).toBeNull();
-    expect(screen.getByTestId('live-asset-change-SATORIEVR')).toHaveTextContent('2.0%');
+    expect(screen.getByTestId('live-asset-change-SATORI')).toHaveTextContent('2.0%');
     expect(screen.getByTestId('live-old-price')).toHaveTextContent('Prices here are up to 8 days old.');
   });
 
@@ -484,7 +543,7 @@ describe('LiveHome and a price that is old', () => {
     expect(screen.queryByTestId('live-old-price')).toBeNull();
     cleanup();
 
-    set(8 * DAY, 0, { assets: [asset('EVR', 0, true), asset('SATORIEVR', 10)] });
+    set(8 * DAY, 0, { assets: [asset('EVR', 0, true), asset('SATORI', 10)] });
     renderHome();
     expect(screen.queryByTestId('live-old-price')).toBeNull();
   });

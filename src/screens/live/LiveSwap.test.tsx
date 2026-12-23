@@ -229,7 +229,7 @@ describe("LiveSwap's dollars for SATORI on Base", () => {
   const prices = (base?: number) => {
     const rows = {
       SATORIEVR: { usd: 0.121, asOf: Date.now() },
-      ...(base === undefined ? {} : { SATORIBASE: { usd: base, asOf: Date.now() } }),
+      ...(base === undefined ? {} : { SATORI: { usd: base, asOf: Date.now() } }),
     };
     storeMod.useLiveStore.setState({
       prices: Object.fromEntries(Object.entries(rows).map(([k, q]) => [k, q.usd])),
@@ -239,7 +239,7 @@ describe("LiveSwap's dollars for SATORI on Base", () => {
   const receiveDollars = () => document.querySelectorAll('.swap-leg-sub')[1].firstElementChild!.textContent;
   afterEach(() => storeMod.useLiveStore.setState({ prices: {}, priceTable: {} } as never));
 
-  it("are Satori's own quote's, not the exchange's for SATORIEVR", () => {
+  it("are the SATORI quote's, not SATORIEVR's", () => {
     setup({ quote: QUOTE });
     act(() => void prices(0.2));
     fill();
@@ -258,10 +258,10 @@ describe('LiveSwap and a price that is old', () => {
   const DAY = 86_400_000;
   const prices = (ethAge: number, satAge: number) =>
     storeMod.useLiveStore.setState({
-      prices: { ETH: 1449.34, SATORIBASE: 0.2 },
+      prices: { ETH: 1449.34, SATORI: 0.2 },
       priceTable: {
         ETH: { usd: 1449.34, asOf: Date.now() - ethAge },
-        SATORIBASE: { usd: 0.2, asOf: Date.now() - satAge },
+        SATORI: { usd: 0.2, asOf: Date.now() - satAge },
       },
     } as never);
   const payEth = () => {

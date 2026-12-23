@@ -2,8 +2,8 @@
 // shown in, and the conversion + formatting that goes with it.
 //
 // The gateway's /prices document carries usd, eur and pln per ticker (see
-// services/prices.ts). A ticker priced in USD only (the dev path, or the
-// satorinet.io SATORIEVR fallback the wallet reads directly) is converted with
+// services/prices.ts). A ticker priced in USD only (the dev path, or a custom
+// gateway source that publishes no eur/pln) is converted with
 // the cross rate implied by the gateway's own multi-currency rows, the same
 // rate the gateway itself uses for its custom sources (fx = eur/pln per 1 USD,
 // taken from CoinGecko's quotes). When no such rate exists, the figure stays in

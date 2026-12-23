@@ -33,7 +33,7 @@ export function buildTiles(s: SatoriStats | null, currency: FiatCurrency = 'USD'
   return [
     { label: 'Network output', value: count(s?.predictions), caption: 'Predictions' },
     { label: 'Connected', value: count(s?.neurons), caption: 'Neurons' },
-    { label: 'Price', value: money(s?.price), caption: 'SATORIEVR token' },
+    { label: 'Price', value: money(s?.price), caption: 'SATORI token' },
     { label: 'Cost', value: money(s?.stakeCostUsd), caption: 'Stake a neuron' },
     {
       label: '24h avg earnings',
