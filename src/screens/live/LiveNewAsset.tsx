@@ -76,7 +76,11 @@ export function LiveNewAsset({ onBack, onDone }: {
   const [reviewed, setReviewed] = useState<Reviewed | null>(null);
   const [outcome, setOutcome] = useState<IssueOutcome | null>(null);
 
-  const nameProblem = name === '' ? null : assetNameProblem(name, EVRMORE_ISSUE);
+  // Something under an asset is made from that asset, with its own price said: a name typed here stands alone.
+  const nameProblem =
+    name === '' ? null
+    : /[/#]/.test(name) ? 'Use only capital letters, numbers, dots and underscores'
+    : assetNameProblem(name, EVRMORE_ISSUE);
   const amount = amountText.trim() === '' ? null : mintAmount(amountText, units);
 
   // Is the name free: asked once typing rests, and only of a name the chain allows.

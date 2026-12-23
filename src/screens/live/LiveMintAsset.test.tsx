@@ -146,6 +146,9 @@ describe('as a name is typed', () => {
       ['MY ASSET', 'Use only capital letters, numbers, dots and underscores'],
       ['.DOT', 'A dot or underscore cannot start or end a name'],
       ['EVR', 'That name is reserved'],
+      // Something under an asset is made from that asset, with its own price said: not from here.
+      ['ABC/SUB', 'Use only capital letters, numbers, dots and underscores'],
+      ['ABC#a', 'Use only capital letters, numbers, dots and underscores'],
     ]) {
       type('live-mint-name', typed);
       expect(screen.getByRole('alert').textContent).toBe(words);
