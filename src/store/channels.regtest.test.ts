@@ -25,9 +25,11 @@ import { p2shOutputScript } from '../services/chain/p2sh';
 import { KIND } from '../services/nostr/kinds';
 import { openNote } from '../services/nostr/note';
 import { readNotes } from '../services/nostr/relays';
+import { BROUGHT_COPIES } from '../services/magicRecords';
 import { MemoryStorageAdapter } from '../services/storage';
 import { closeTheNetwork } from '../test/closedNetwork';
 import { nodeElectrum, remembering } from '../test/nodeElectrum';
+import { oldChannelRecord } from '../test/oldChannelRecord';
 import { RELAYS } from '../test/realRelays';
 import { CLI, mine, node, rows, send, tip } from '../test/regtestNode';
 import { timed } from '../test/timed';
@@ -556,6 +558,58 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect(held(B.address)).toBe(19n * EVR);
     expect(held(address)).toBe(EVR - draft.fee);
     expect(await A.channel(address)).toMatchObject({ holds: money(EVR - draft.fee), paid: money(0n) });
+  });
+
+  /** A phone of `words` with nothing but the old version's record of the channel a payer's phone has. */
+  async function withRecordOf(payer: Phone, { key }: App, words: string): Promise<Phone> {
+    const [{ script, coins, commitments }] = (await payer.storage.get<Row[]>(`channels:evrmore-testnet:${key}`))!;
+    const phone = phoneOf(words);
+    const record = oldChannelRecord(NET, { script: hexToBytes(script), days: 30, coins, payment: commitments[0] });
+    await phone.storage.set(BROUGHT_COPIES, [{ 'channels:evrmore_testnet': JSON.stringify(record) }]);
+    return phone;
+  }
+
+  it("the old version's record is all a phone has, and no relay answers: who is paid claims, and the node takes it", async () => {
+    const { payer, receiver, A, B, address } = await opened();
+    expect(await A.pay(address, money(4n * EVR))).toEqual(SENT);
+    const phone = await withRecordOf(payer, A, receiver.words);
+    await Promise.all([net.one.down(), net.two.down()]);
+    const again = await start(phone);
+    expect(await again.look()).toMatchObject({ unread: [], phoneNote: null, chainNote: null, relayNote: expect.stringMatching(/relays did not answer/) });
+    expect(await again.channel(address)).toMatchObject({ role: 'receiver', from: 'magic', holds: money(10n * EVR), paid: money(4n * EVR), canClaim: true });
+    const { draft, done } = await again.claim(address);
+    expect(draft.paid).toEqual(money(4n * EVR));
+    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(taken(draft.txid)).toBe(true);
+    expect(held(B.address)).toBe(4n * EVR);
+    expect(held(address)).toBe(6n * EVR - draft.fee);
+  });
+
+  it("the old version's record of a channel of two coins, a payment given on it, is all its payer's phone has: no more is paid, and after the lock the node lets all of it be taken back", async () => {
+    const { payer, A, address } = await opened();
+    await A.add(address, money(5n * EVR));
+    expect(await A.pay(address, money(2n * EVR))).toEqual(SENT);
+    const phone = await withRecordOf(payer, A, payer.words);
+    await Promise.all([net.one.down(), net.two.down()]);
+    const again = await start(phone);
+    const view = await again.channel(address);
+    expect(view).toMatchObject({ role: 'payer', holds: money(15n * EVR), paid: money(2n * EVR), canTakeBack: false, noMore: expect.stringMatching(/^No more can be paid/) });
+    expect(await again.store.quotePay(address, money(EVR))).toEqual({ ok: false, message: view.noMore });
+    const byHand = { chainId: NET.chainId, key: again.key, address, add: money(EVR), total: money(3n * EVR), gives: money(3n * EVR), fee: 0n };
+    const before = await signedOn(phone, again);
+    expect(await again.armed(() => again.store.pay(byHand))).toEqual({ ok: false, message: view.noMore });
+    expect(await signedOn(phone, again)).toEqual(before);
+    expect(await again.store.quoteTakeBack(address)).toMatchObject({ ok: false, from: view.takeBackFrom });
+
+    // Each coin's lock runs from its own block: past the later one's.
+    clockTo(view.takeBackFrom! + 3600);
+    const had = held(A.address);
+    const { draft, done } = await again.takeBack(address);
+    expect(draft.back).toEqual(money(15n * EVR));
+    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(taken(draft.txid)).toBe(true);
+    expect(held(address)).toBe(0n);
+    expect(held(A.address)).toBe(had + 15n * EVR - draft.fee);
   });
 
   const second = [
