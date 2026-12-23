@@ -64,9 +64,11 @@ let receiver: LiveWalletService;
 const keyOf = (who: LiveWalletService) => bytesToHex(who.deriveKey(0).publicKey);
 const lockOf = (who: LiveWalletService) => bytesToHex(p2pkhScript(addressToHash160(who.deriveKey(0).address).hash));
 const as = (who: LiveWalletService) => (world.current = who);
+/** The name `who`'s channels are kept under. */
+const nameOf = (who: LiveWalletService) => `channels:evrmore-mainnet:${keyOf(who)}`;
 /** What the phone keeps for `who`, as it lies in storage. */
 async function kept(who: LiveWalletService): Promise<Array<Record<string, unknown>>> {
-  return (await storage.get(`channels:${who.activeWalletId()}:evrmore-mainnet`)) ?? [];
+  return (await storage.get(nameOf(who))) ?? [];
 }
 async function channelsOf(who: LiveWalletService, ask = true): Promise<ChannelView[]> {
   as(who);
@@ -189,6 +191,38 @@ describe('opening a channel', () => {
     }) as typeof request;
     const quoted = await quoteOpen(keyOf(receiver), 30, money(10n * COIN));
     expect(quoted).toMatchObject({ ok: false, message: expect.stringMatching(/does not match/) });
+  });
+});
+
+describe('the name the channels are kept under', () => {
+  const namesKept = async () => (await storage.keys()).filter((key) => key.startsWith('channels:'));
+
+  it('is the chain and the first public key of the wallet, the one the shared wallets are kept under', async () => {
+    await opened();
+    expect(await namesKept()).toEqual([`channels:evrmore-mainnet:${keyOf(payer)}`]);
+    expect(bytesToHex((await payer.channelAccess()).keys[0].publicKey)).toBe(keyOf(payer));
+  });
+
+  it('so the same words brought in again, as a new wallet, find the same channels and what was paid', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    const again = new LiveWalletService(chain.client, { broadcastPollDelaysMs: [] });
+    await again.import(PAYER_PHRASE, 'pw');
+    expect(again.activeWalletId()).not.toBe(payer.activeWalletId());
+    // From the phone alone: nothing is asked of the chain or the relay.
+    relay.down = true;
+    const [found] = await channelsOf(again, false);
+    expect(found).toMatchObject({ address, role: 'payer', from: 'here', holds: money(10n * COIN), paid: money(COIN) });
+    expect(await namesKept()).toHaveLength(1);
+
+    // And what was reviewed in the one is the other's too: a draft is tied to the key, not to the entry.
+    as(payer);
+    const quoted = await quoteFund(address, money(COIN));
+    if (!quoted.ok) throw new Error(quoted.message);
+    as(again);
+    again.allowBroadcast = true;
+    expect(await fund(quoted.draft)).toMatchObject({ ok: true });
+    as(payer);
   });
 });
 
@@ -493,7 +527,7 @@ describe('rule 5: a payment never gives more than the person has seen', () => {
     const senderSigs = coins.map((_, i) => bytesToHex(signP2shInput(tx, i, script, key, SIGHASH_SINGLE_ANYONECANPAY)));
     const rows = await kept(payer);
     rows[0].commitments = [{ partialTxHex: serializeSignedTx(tx).rawHex, senderSigs }];
-    await storage.set(`channels:${payer.activeWalletId()}:evrmore-mainnet`, rows);
+    await storage.set(nameOf(payer), rows);
 
     const quoted = await quotePay(draft.address, money(COIN));
     expect(quoted.ok).toBe(false);

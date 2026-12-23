@@ -106,7 +106,11 @@ interface Row {
   noMore?: true;
 }
 
-const rowsKey = (walletId: string, chainId: string) => `channels:${walletId}:${chainId}`;
+// By the chain and the wallet's first public key, as the shared wallets are kept (groupList.ts), and
+// not by the wallet's id, which is made anew with every import: a payer's channel is written nowhere
+// but here, and the same words brought in again, on this phone or from a backup on another, must
+// find it. The backup file reads this name: it stays as it is.
+const rowsKey = (chainId: string, firstKey: string) => `channels:${chainId}:${firstKey}`;
 
 async function readRows(key: string): Promise<Row[]> {
   const rows = await getStorage().get<Row[]>(key);
@@ -198,9 +202,9 @@ function say(error: unknown, otherwise: string): Failed {
 // Who is asking
 // ---------------------------------------------------------------------------
 
-/** What a draft was drawn on. An act refuses when the open wallet is no longer this. */
+/** What a draft was drawn on. An act refuses when the open wallet is no longer this. A wallet is
+ *  its key here, as in the name its channels are kept under: the same words in twice are one. */
 export interface Reviewed {
-  walletId: string;
   chainId: string;
   /** The wallet's channel key. */
   key: string;
@@ -221,19 +225,18 @@ async function who(): Promise<Me | null> {
   const svc = liveService();
   try {
     const { client, net, keys, coins } = await svc.channelAccess();
-    const walletId = svc.activeWalletId();
-    if (!walletId || !CHAINS.includes(net.chainId)) return null;
+    if (!CHAINS.includes(net.chainId)) return null;
     const mine = svc.deriveKey(0);
     const key = bytesToHex(mine.publicKey);
-    return { svc, client, net, mine, keys, ownCoins: coins, walletId, chainId: net.chainId, key, rows: rowsKey(walletId, net.chainId) };
+    return { svc, client, net, mine, keys, ownCoins: coins, chainId: net.chainId, key, rows: rowsKey(net.chainId, key) };
   } catch {
     // Locked, or not a wallet of coins.
     return null;
   }
 }
 
-const drawnHere = (me: Me, draft: Reviewed) => draft.walletId === me.walletId && draft.chainId === me.chainId && draft.key === me.key;
-const reviewed = (me: Me): Reviewed => ({ walletId: me.walletId, chainId: me.chainId, key: me.key });
+const drawnHere = (me: Me, draft: Reviewed) => draft.chainId === me.chainId && draft.key === me.key;
+const reviewed = (me: Me): Reviewed => ({ chainId: me.chainId, key: me.key });
 
 interface Known {
   channel: Channel;

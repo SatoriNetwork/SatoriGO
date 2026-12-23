@@ -148,7 +148,7 @@ async function opened(coin = 10n * COIN, days = 30) {
 /** A channel that pays the open wallet, as the phone keeps one it found, with money on the chain. */
 async function paysMe(coin = 4n * COIN) {
   const script = channelScript({ senderPubkey: hexToBytes(THEIR_KEY), receiverPubkey: hexToBytes(myKey()), timeout: timeoutOfDays(30) });
-  const key = `channels:${state().activeWalletId}:evrmore-mainnet`;
+  const key = `channels:evrmore-mainnet:${myKey()}`;
   const kept = (await storage.get<unknown[]>(key)) ?? [];
   await storage.set(key, [...kept, { script: bytesToHex(script), from: 'relay', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] }]);
   world.chain.give(bytesToHex(p2shOutputScript(script)), coin);
