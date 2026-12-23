@@ -16,7 +16,7 @@
 // everything here is one feature with one design doc behind it.
 
 import { saveTextFile } from '../../services/saveFile';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Download, KeyRound, Upload } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
@@ -24,6 +24,7 @@ import { CopyButton } from '../../components/CopyButton';
 import { useLiveStore, chainDisplayName } from '../../store/liveStore';
 import { EVM_NETWORK } from '../../services/chain/engine';
 import type { BackupPreview } from '../../services/chain/liveWallet';
+import type { RestoreKey } from '../../services/chain/restoreKey';
 import { inApp } from '../../platform/shell';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
@@ -444,6 +445,28 @@ export function RestorePanel({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<BackupPreview | null>(null);
+  // WHERE THERE IS NO WALLET there is nothing a restore can lose and no lock
+  // screen to try a password at afterwards, so what the file's wallets open
+  // with is asked here, proved before anything is written, and the restore
+  // ends in the open wallet: the app password they were saved under, or its
+  // recovery code with a new password, as on the lock screen.
+  const [appPassword, setAppPassword] = useState('');
+  const [useCode, setUseCode] = useState(false);
+  const [code, setCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const asksKey = !!preview && preview.deviceEmpty && preview.hasAppPassword;
+
+  // The picker closed with nothing chosen. Listened for on the element: React
+  // 18 hands `cancel` to a dialog only. A file chosen before stays chosen.
+  const hasFile = !!text;
+  useEffect(() => {
+    const input = fileRef.current;
+    if (!input || hasFile) return;
+    const closed = () => setError('No file was chosen.');
+    input.addEventListener('cancel', closed);
+    return () => input.removeEventListener('cancel', closed);
+  }, [hasFile, preview]);
 
   const pick = useCallback(async (file: File | undefined) => {
     setError('');
@@ -472,9 +495,26 @@ export function RestorePanel({ onDone }: { onDone: () => void }) {
 
   const apply = async (mode: 'replace' | 'merge') => {
     setError('');
+    let key: RestoreKey | null = null;
+    if (asksKey && useCode) {
+      if (newPassword.length < MIN_PASSWORD) {
+        setError(`Use at least ${MIN_PASSWORD} characters for the new password.`);
+        return;
+      }
+      if (newPassword !== confirm) {
+        setError('The two passwords do not match.');
+        return;
+      }
+      key = { code, newPassword };
+    } else if (asksKey) {
+      key = { password: appPassword };
+    }
     setBusy(true);
-    const result = await applyRestore(mode);
+    const result = key ? await applyRestore(mode, key) : await applyRestore(mode);
     setBusy(false);
+    setAppPassword('');
+    setNewPassword('');
+    setConfirm('');
     if (!result.ok) {
       setError(result.error ?? 'Could not restore.');
       return;
@@ -502,6 +542,18 @@ export function RestorePanel({ onDone }: { onDone: () => void }) {
             </div>
           ))}
         </div>
+        {/* A new phone has only what the file brings, so what it does not
+            bring is said before the button. */}
+        {preview.deviceEmpty && (
+          <p
+            className="text-faint"
+            style={{ fontSize: 11, margin: '8px 0 0', lineHeight: 1.5 }}
+            data-testid="live-rec-restore-not-carried"
+          >
+            The file holds your wallets only. Contacts, settings and anything else you added by
+            hand, like a token, are not in it.
+          </p>
+        )}
 
         {/* WHAT A REPLACE DESTROYS, BY NAME. The word "replace" is not a
             warning; a list of the wallets that will be gone is. */}
@@ -529,6 +581,80 @@ export function RestorePanel({ onDone }: { onDone: () => void }) {
           </p>
         )}
 
+        {asksKey && (
+          <div style={{ marginTop: 11 }} data-testid="live-rec-restore-key">
+            <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 9px', lineHeight: 1.55 }}>
+              {useCode
+                ? 'Type the recovery code of these wallets, and choose a new app password for them.'
+                : 'These wallets open with the app password you had when you saved this backup. It is not the file password.'}
+            </p>
+            {useCode ? (
+              <>
+                <TextField
+                  label="Recovery code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+                  testId="live-rec-restore-code"
+                />
+                <div style={{ height: 9 }} />
+                <PasswordField
+                  label="New password"
+                  showLabel="Show password"
+                  hideLabel="Hide password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder={`At least ${MIN_PASSWORD} characters`}
+                  testId="live-rec-restore-new-pw"
+                  enterClicks="live-rec-restore-replace"
+                />
+                <div style={{ height: 9 }} />
+                <PasswordField
+                  label="Repeat it"
+                  showLabel="Show password"
+                  hideLabel="Hide password"
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  placeholder="The same password"
+                  testId="live-rec-restore-new-pw2"
+                  enterClicks="live-rec-restore-replace"
+                />
+              </>
+            ) : (
+              <PasswordField
+                label="App password"
+                showLabel="Show password"
+                hideLabel="Hide password"
+                value={appPassword}
+                onChange={(e) => setAppPassword(e.target.value)}
+                placeholder="The one these wallets had"
+                testId="live-rec-restore-app-pw"
+                enterClicks="live-rec-restore-replace"
+              />
+            )}
+            {preview.hasRecoveryCode ? (
+              <Button
+                block
+                size="sm"
+                variant="ghost"
+                style={{ marginTop: 5 }}
+                onClick={() => {
+                  setError('');
+                  setUseCode((on) => !on);
+                }}
+                data-testid="live-rec-restore-use-code"
+              >
+                {useCode ? 'Use the app password instead' : 'Forgot it? Use your recovery code'}
+              </Button>
+            ) : (
+              <p className="text-faint" style={{ fontSize: 11, margin: '7px 0 0', lineHeight: 1.5 }}>
+                This backup has no recovery code. Without its app password, bring each wallet back
+                with its recovery phrase instead.
+              </p>
+            )}
+          </div>
+        )}
+
         <div style={{ display: 'flex', gap: 9, marginTop: 11 }}>
           {/* Offered first when it is available, because it is the one that
               cannot lose anything. */}
@@ -548,6 +674,7 @@ export function RestorePanel({ onDone }: { onDone: () => void }) {
             size="sm"
             variant={preview.losing.length > 0 ? 'danger' : 'primary'}
             loading={busy}
+            disabled={asksKey && (useCode ? !code || !newPassword || !confirm : !appPassword)}
             onClick={() => void apply('replace')}
             data-testid="live-rec-restore-replace"
           >

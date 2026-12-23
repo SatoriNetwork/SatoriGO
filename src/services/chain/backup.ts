@@ -183,6 +183,10 @@ export async function createBackup<S>(store: S, password: string, now: Date): Pr
   }
 }
 
+/** How a file written by createBackup() begins. A file that begins so and does
+ *  not read as a whole one is a backup that was cut short. */
+const CUT_SHORT = /^\s*\{\s*"format"\s*:\s*"satori-go-backup"/;
+
 /**
  * Open a backup file. THROWS NotABackupFileError or WrongBackupPasswordError.
  *
@@ -195,7 +199,12 @@ export async function readBackup<S>(
   password: string,
 ): Promise<{ store: S; createdAt: string }> {
   const head = inspectBackup(text);
-  if (!head) throw new NotABackupFileError();
+  if (!head) {
+    // Ours by its first lines, yet not whole: the copy lost its end on the way.
+    throw new NotABackupFileError(
+      CUT_SHORT.test(text) ? 'This backup file is cut short or damaged. Use another copy of it.' : undefined,
+    );
+  }
   if (head.version > BACKUP_VERSION) {
     throw new NotABackupFileError(
       'This backup was written by a newer version of Satori GO. Update, then restore it.',

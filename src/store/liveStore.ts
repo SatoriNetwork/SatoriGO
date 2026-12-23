@@ -16,6 +16,7 @@ import {
   type LiveSendPlan,
   type WalletSummary,
 } from '../services/chain/liveWallet';
+import type { RestoreKey } from '../services/chain/restoreKey';
 import { buildFeeEstimate } from '../services/chain/feePolicy';
 import { forgetSavedPasswords, setBiometricUnlockEnabled } from '../services/biometricUnlock';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
@@ -2490,8 +2491,9 @@ interface LiveState {
   exportBackup(filePassword: string): Promise<{ ok: true; text: string; fileName: string } | { ok: false; error: string }>;
   /** Open a backup file and describe what restoring it would do. Writes nothing. */
   readBackupFile(text: string, filePassword: string): Promise<{ ok: true; preview: BackupPreview } | { ok: false; error: string }>;
-  /** Apply the backup that readBackupFile() decoded. */
-  applyRestore(mode: 'replace' | 'merge'): Promise<{ ok: boolean; error?: string }>;
+  /** Apply the backup that readBackupFile() decoded. With `key`, what its
+   *  wallets open with, a replace is proved first and ends in the open wallet. */
+  applyRestore(mode: 'replace' | 'merge', key?: RestoreKey): Promise<{ ok: boolean; error?: string }>;
   /** Forget a decoded backup that was never confirmed. */
   cancelRestore(): void;
 
@@ -7678,7 +7680,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     }
   },
 
-  async applyRestore(mode: 'replace' | 'merge') {
+  async applyRestore(mode: 'replace' | 'merge', key?: RestoreKey) {
     try {
       // A replace ends the session and may drop the very wallet whose worker
       // is open here: close it FIRST, so its keys go with the session and its
@@ -7686,16 +7688,20 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // save after that delete would write the history back under an id
       // nothing could ever delete again).
       if (mode === 'replace') await get().closeMoneroHost();
-      const result = await svc.applyRestore(mode);
+      const result = await svc.applyRestore(mode, key);
       if (!result.ok) {
         return {
           ok: false,
           error:
-            result.reason === 'merge-unsafe'
-              ? 'These wallets were protected by a different app password, so they cannot be added alongside the ones here.'
-              : result.reason === 'no-pending'
-                ? 'Open the backup file again.'
-                : 'Could not write the restore, so nothing was changed.',
+            result.reason === 'wrong-password'
+              ? 'Wrong app password. Nothing was restored.'
+              : result.reason === 'wrong-code'
+                ? 'That recovery code is not the one for this backup. Nothing was restored.'
+                : result.reason === 'merge-unsafe'
+                  ? 'These wallets were protected by a different app password, so they cannot be added alongside the ones here.'
+                  : result.reason === 'no-pending'
+                    ? 'Open the backup file again.'
+                    : 'Could not write the restore, so nothing was changed.',
         };
       }
       // Read every flag back from the service: after a replace this device's
@@ -7709,8 +7715,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       await get().loadWallets();
       // The service locked (a replace ends the session it was made from), so
       // the UI follows it to the lock screen instead of sitting on a wallet it
-      // can no longer read.
-      if (mode === 'replace') get().lock();
+      // can no longer read. Opened with the file's own key, it goes where a
+      // right app password goes from the lock screen.
+      if (mode === 'replace' && svc.appUnlocked()) await get().openActiveWalletAfterAppUnlock();
+      else if (mode === 'replace') get().lock();
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };

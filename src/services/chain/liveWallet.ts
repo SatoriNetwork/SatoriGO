@@ -98,6 +98,7 @@ import {
   NotABackupFileError,
   WrongBackupPasswordError,
 } from './backup';
+import { openRestoreKey, type RestoreKey } from './restoreKey';
 import {
   createElectrumClient,
   electrumListUnspent,
@@ -798,12 +799,16 @@ export interface BackupPreview {
   canMerge: boolean;
   /** True when this device has no wallets at all, so nothing can be lost. */
   deviceEmpty: boolean;
+  /** The file's wallets come with the app password they were saved under. */
+  hasAppPassword: boolean;
+  /** That app password has a recovery code. */
+  hasRecoveryCode: boolean;
 }
 
 /** What restoring a backup answers. */
 export type BackupRestoreResult =
   | { ok: true; wallets: number }
-  | { ok: false; reason: 'no-pending' | 'merge-unsafe' | 'write-failed' };
+  | { ok: false; reason: 'no-pending' | 'merge-unsafe' | 'write-failed' | 'wrong-password' | 'wrong-code' };
 
 /** Storage key for the multi-wallet store. */
 const WALLETS_KEY = 'liveWallets';
@@ -2574,6 +2579,8 @@ export class LiveWalletService implements WalletEngine {
       gaining: restored.wallets.filter((w) => !here.has(w.id)).length,
       canMerge: sameAppKeyLineage(current.appKey, restored.appKey),
       deviceEmpty: current.wallets.length === 0,
+      hasAppPassword: !!restored.appKey,
+      hasRecoveryCode: recordHasRecovery(restored.appKey),
     };
     this.pendingRestore = { store: restored, preview };
     return { ok: true, preview };
@@ -2602,11 +2609,18 @@ export class LiveWalletService implements WalletEngine {
    * unless the file's record IS this device's record (§13.8). It is not a
    * "safer replace": it is a different, narrower thing that is only meaningful
    * when both sides share a master key.
+   *
+   * With `key` (what the file's wallets open with, restoreKey.ts) a replace is
+   * written only once the key is proved, and ends OPEN under it, not locked: a
+   * wrong one leaves the device as it was and the file still held.
    */
-  async applyRestore(mode: 'replace' | 'merge'): Promise<BackupRestoreResult> {
+  async applyRestore(mode: 'replace' | 'merge', key?: RestoreKey): Promise<BackupRestoreResult> {
     const pending = this.pendingRestore;
     if (!pending) return { ok: false, reason: 'no-pending' };
     if (mode === 'merge' && !pending.preview.canMerge) return { ok: false, reason: 'merge-unsafe' };
+    const fileKey = pending.store.appKey;
+    const opened = mode === 'replace' && key && fileKey ? await openRestoreKey(fileKey, key) : null;
+    if (opened && !opened.ok) return opened;
     let written: number | typeof NO_WRITE;
     // A replace drops every wallet the file does not carry. The Monero ones
     // among them leave a scan cache behind (IndexedDB, keyed by wallet id):
@@ -2642,11 +2656,12 @@ export class LiveWalletService implements WalletEngine {
         }
         store.wallets = pending.store.wallets;
         store.activeId = pending.store.activeId || (pending.store.wallets[0]?.id ?? '');
-        if (pending.store.appKey) store.appKey = pending.store.appKey;
+        if (fileKey) store.appKey = opened?.record ?? fileKey;
         else delete store.appKey;
         return store.wallets.length;
       });
     } catch {
+      zeroKey(opened?.master);
       return { ok: false, reason: 'write-failed' };
     }
     this.pendingRestore = null;
@@ -2656,6 +2671,7 @@ export class LiveWalletService implements WalletEngine {
       // record that has been replaced.
       this.activeId = null;
       this.lockApp();
+      if (opened) this.setMasterKey(opened.master, opened.record.salt);
       if (droppedMonero.length > 0) {
         try {
           const monero = await loadMoneroModules();

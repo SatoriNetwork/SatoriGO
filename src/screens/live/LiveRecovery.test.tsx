@@ -93,6 +93,8 @@ function preview(over: Partial<BackupPreview> = {}): BackupPreview {
     gaining: 1,
     canMerge: false,
     deviceEmpty: true,
+    hasAppPassword: false,
+    hasRecoveryCode: false,
     ...over,
   };
 }
@@ -300,8 +302,8 @@ describe('recovery settings: saving a backup', () => {
 // ---------------------------------------------------------------------------
 
 describe('recovery settings: restoring', () => {
-  async function openPreview(p: BackupPreview) {
-    seed({ readBackupFile: vi.fn(async () => ({ ok: true as const, preview: p })) });
+  async function openPreview(p: BackupPreview, over: Parameters<typeof seed>[0] = {}) {
+    seed({ readBackupFile: vi.fn(async () => ({ ok: true as const, preview: p })), ...over });
     render(<RecoverySettings />);
     fireEvent.click(screen.getByTestId('live-rec-restore-open'));
     const input = screen.getByTestId('live-rec-restore-file') as HTMLInputElement;
@@ -354,6 +356,115 @@ describe('recovery settings: restoring', () => {
     await openPreview(preview({ canMerge: true, gaining: 1, deviceEmpty: false }));
     fireEvent.click(screen.getByTestId('live-rec-restore-merge'));
     await waitFor(() => expect(state().applyRestore).toHaveBeenCalledWith('merge'));
+  });
+
+  // WHERE THERE IS NO WALLET (the first screen). Nothing can be lost and there
+  // is no lock screen to fall back to, so what the file's wallets open with is
+  // asked here, before the restore, and the restore ends in the open wallet.
+
+  it('restores a backup that has no app password at once', async () => {
+    await openPreview(preview({ deviceEmpty: true, hasAppPassword: false }));
+    expect(screen.queryByTestId('live-rec-restore-app-pw')).toBeNull();
+    fireEvent.click(screen.getByTestId('live-rec-restore-replace'));
+    await waitFor(() => expect(state().applyRestore).toHaveBeenCalledWith('replace'));
+  });
+
+  it('asks for the app password of the backup before it restores, and says it is not the file password', async () => {
+    await openPreview(preview({ deviceEmpty: true, hasAppPassword: true }));
+    expect(screen.getByTestId('live-rec-restore-key').textContent).toMatch(/app password you had when you saved this backup/i);
+    expect(screen.getByTestId('live-rec-restore-key').textContent).toMatch(/not the file password/i);
+    const restore = screen.getByTestId('live-rec-restore-replace') as HTMLButtonElement;
+    expect(restore.textContent).toMatch(/^Restore$/);
+    expect(restore.disabled).toBe(true);
+    expect(state().applyRestore).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId('live-rec-restore-app-pw'), { target: { value: 'the-app-password' } });
+    fireEvent.click(restore);
+
+    await waitFor(() =>
+      expect(state().applyRestore).toHaveBeenCalledWith('replace', { password: 'the-app-password' }),
+    );
+  });
+
+  it('says a wrong app password restored nothing, and asks again with the field empty', async () => {
+    await openPreview(preview({ deviceEmpty: true, hasAppPassword: true }), {
+      applyRestore: vi.fn(async () => ({ ok: false, error: 'Wrong app password. Nothing was restored.' })),
+    });
+    fireEvent.change(screen.getByTestId('live-rec-restore-app-pw'), { target: { value: 'not-it' } });
+    fireEvent.click(screen.getByTestId('live-rec-restore-replace'));
+
+    await waitFor(() => expect(screen.getByText('Wrong app password. Nothing was restored.')).toBeTruthy());
+    expect((screen.getByTestId('live-rec-restore-app-pw') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('live-rec-restore-preview')).toBeTruthy();
+  });
+
+  it('says so when the backup has no recovery code, and offers none', async () => {
+    await openPreview(preview({ deviceEmpty: true, hasAppPassword: true, hasRecoveryCode: false }));
+    expect(screen.queryByTestId('live-rec-restore-use-code')).toBeNull();
+    expect(screen.getByTestId('live-rec-restore-key').textContent).toMatch(/no recovery code/i);
+    expect(screen.getByTestId('live-rec-restore-key').textContent).toMatch(/recovery phrase/i);
+  });
+
+  it('takes the recovery code with a NEW password, and refuses a short or mistyped one before restoring', async () => {
+    await openPreview(preview({ deviceEmpty: true, hasAppPassword: true, hasRecoveryCode: true }));
+    fireEvent.click(screen.getByTestId('live-rec-restore-use-code'));
+    expect(screen.queryByTestId('live-rec-restore-app-pw')).toBeNull();
+    const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+    type('live-rec-restore-code', CODE);
+
+    type('live-rec-restore-new-pw', 'short');
+    type('live-rec-restore-new-pw2', 'short');
+    fireEvent.click(screen.getByTestId('live-rec-restore-replace'));
+    expect(screen.getByText(/at least 8 characters/i)).toBeTruthy();
+
+    type('live-rec-restore-new-pw', 'a-new-password');
+    type('live-rec-restore-new-pw2', 'a-new-passwerd');
+    fireEvent.click(screen.getByTestId('live-rec-restore-replace'));
+    expect(screen.getByText('The two passwords do not match.')).toBeTruthy();
+    expect(state().applyRestore).not.toHaveBeenCalled();
+
+    type('live-rec-restore-new-pw2', 'a-new-password');
+    fireEvent.click(screen.getByTestId('live-rec-restore-replace'));
+    await waitFor(() =>
+      expect(state().applyRestore).toHaveBeenCalledWith('replace', { code: CODE, newPassword: 'a-new-password' }),
+    );
+  });
+
+  it('says what the file does not carry where the file is all there will be, and only there', async () => {
+    await openPreview(preview({ deviceEmpty: true }));
+    const note = screen.getByTestId('live-rec-restore-not-carried').textContent ?? '';
+    expect(note).toMatch(/contacts/i);
+    expect(note).toMatch(/settings/i);
+    cleanup();
+
+    await openPreview(preview({ deviceEmpty: false }));
+    expect(screen.queryByTestId('live-rec-restore-not-carried')).toBeNull();
+  });
+
+  it('does not ask on a device that has wallets: a replace there ends at the lock, as before', async () => {
+    await openPreview(preview({ deviceEmpty: false, hasAppPassword: true, hasRecoveryCode: true }));
+    expect(screen.queryByTestId('live-rec-restore-key')).toBeNull();
+    fireEvent.click(screen.getByTestId('live-rec-restore-replace'));
+    await waitFor(() => expect(state().applyRestore).toHaveBeenCalledWith('replace'));
+  });
+
+  it('says so when the picker is closed with nothing chosen, and keeps a file that was chosen before', async () => {
+    seed();
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-restore-open'));
+    const input = screen.getByTestId('live-rec-restore-file');
+
+    fireEvent(input, new Event('cancel', { bubbles: true }));
+    expect(screen.getByText('No file was chosen.')).toBeTruthy();
+
+    const file = new File(['{}'], 'backup.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => '{}' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByTestId('live-rec-restore-pw')).toBeTruthy());
+    expect(screen.queryByText('No file was chosen.')).toBeNull();
+    fireEvent(input, new Event('cancel', { bubbles: true }));
+    expect(screen.queryByText('No file was chosen.')).toBeNull();
+    expect(screen.getByTestId('live-rec-restore-pick').textContent).toBe('backup.json');
   });
 
   it('drops the decoded backup when the user backs out', async () => {
