@@ -1,20 +1,37 @@
 // A tap on a notice of money received opens the app at that wallet (platforms/android/.../alerts/),
 // behind its lock: the wallet is turned to only once the app is open.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { nativeAlerts } from '#platform-native';
 import { useLiveStore } from '../../store/liveStore';
 
 export function useAlertTap(goHome: () => void): void {
   const phase = useLiveStore((s) => s.phase);
-  const [tapped, setTapped] = useState<string | null>(null);
+  // The wallet tapped for, until it is turned to. Not state: it is taken back at once, where a
+  // state would still hold it while the switch, which writes the store first, is drawn.
+  const tapped = useRef<string | null>(null);
+  const turn = useRef(() => {});
+  turn.current = () => {
+    const id = tapped.current;
+    const { phase: now, wallets, switchWallet } = useLiveStore.getState();
+    if (id === null || now !== 'ready') return;
+    tapped.current = null;
+    if (!wallets.some((w) => w.id === id)) return;
+    // Home, so that no screen of the wallet being left stays up over this one.
+    goHome();
+    void switchWallet(id);
+  };
 
   useEffect(() => {
     if (!nativeAlerts) return;
     const alerts = nativeAlerts;
     const ask = () =>
       void alerts.opened().then(
-        (walletId) => walletId && setTapped(walletId),
+        (walletId) => {
+          if (!walletId) return;
+          tapped.current = walletId;
+          turn.current();
+        },
         () => undefined,
       );
     ask();
@@ -23,13 +40,6 @@ export function useAlertTap(goHome: () => void): void {
     return () => window.removeEventListener('satori-resume', ask);
   }, []);
 
-  useEffect(() => {
-    if (tapped === null || phase !== 'ready') return;
-    setTapped(null);
-    const { wallets, switchWallet } = useLiveStore.getState();
-    if (!wallets.some((w) => w.id === tapped)) return;
-    // Home, so that no screen of the wallet being left stays up over this one.
-    goHome();
-    void switchWallet(tapped);
-  }, [tapped, phase, goHome]);
+  // The lock is passed.
+  useEffect(() => turn.current(), [phase]);
 }

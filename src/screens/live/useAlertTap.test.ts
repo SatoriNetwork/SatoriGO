@@ -4,6 +4,7 @@
  * A tap on a notice of money received, with a stand-in for the phone.
  */
 
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useAlertTap } from './useAlertTap';
@@ -78,5 +79,29 @@ describe('A tap on a notice', () => {
     await open();
     expect(switchWallet).not.toHaveBeenCalled();
     expect(goHome).not.toHaveBeenCalled();
+  });
+
+  // As in the app: going home draws the screen again, with a new way home each time, and the
+  // switch writes the store at once, which is drawn ahead of anything the tap itself set.
+  it('turns to the wallet once where the switch is drawn before the tap is put away', async () => {
+    tapped = 'w2';
+    switchWallet.mockImplementation(async (id: string) => {
+      useLiveStore.setState({ switchingTo: { id, name: '', address: '' } });
+      return undefined;
+    });
+    let homes = 0;
+    await act(
+      async () =>
+        void renderHook(() => {
+          const [, draw] = useState({});
+          useLiveStore((s) => s.switchingTo);
+          useAlertTap(() => {
+            homes++;
+            draw({});
+          });
+        }),
+    );
+    expect(homes).toBe(1);
+    expect(switchWallet.mock.calls).toEqual([['w2']]);
   });
 });
