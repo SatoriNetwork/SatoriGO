@@ -53,6 +53,7 @@ const NAV = { tab: 'assets' as const, section: 'home' as const, openTab: () => {
 
 let storeMod: typeof import('../../store/liveStore');
 let LiveMintAsset: typeof import('./LiveMintAsset')['LiveMintAsset'];
+let IssueReview: typeof import('./mintParts')['IssueReview'];
 let LiveChainTools: typeof import('./LiveChainTools')['LiveChainTools'];
 let activeChainTools: typeof import('./chainTools')['activeChainTools'];
 const state = () => storeMod.useLiveStore.getState();
@@ -78,6 +79,7 @@ beforeAll(async () => {
   (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
   storeMod = await import('../../store/liveStore');
   LiveMintAsset = (await import('./LiveMintAsset')).LiveMintAsset;
+  IssueReview = (await import('./mintParts')).IssueReview;
   LiveChainTools = (await import('./LiveChainTools')).LiveChainTools;
   activeChainTools = (await import('./chainTools')).activeChainTools;
 });
@@ -283,18 +285,18 @@ describe('the review', () => {
     expect(screen.getByTestId('live-mint-review').textContent).toContain('destroys 500 EVR for good');
   });
 
-  it('with "Require password to send" off, names what is destroyed in the banner and its row alone, and sends at one tap', async () => {
+  it('with "Require password to send" off, says plainly what is destroyed where the tick was, and sends at one tap', async () => {
     state().setRequirePasswordToSend(false);
     await openReview();
     const review = screen.getByTestId('live-mint-review');
-    expect(review.textContent?.match(/500 EVR/g)).toHaveLength(2);
+    expect(screen.getByTestId('live-send-notice').textContent).toBe('This destroys 500 EVR for good. It cannot be returned.');
+    expect(review.textContent?.match(/500 EVR/g)).toHaveLength(3);
     expect(screen.getByTestId('live-mint-review-burn').textContent).toContain('500 EVR');
     expect(review.querySelector('.banner.warning')?.textContent).toContain('500 EVR');
-    expect(screen.queryByTestId('live-send-notice')).toBeNull();
     expect(screen.queryByTestId('live-mint-tick')).toBeNull();
     expect(screen.queryByTestId('live-mint-password')).toBeNull();
-    // Nothing at all, an empty card included, stands between the table and the buttons.
-    expect(sendButton().closest('.send-cta')?.children).toHaveLength(1);
+    // The card with those words, and the buttons.
+    expect(sendButton().closest('.send-cta')?.children).toHaveLength(2);
 
     fireEvent.click(sendButton());
     await screen.findByTestId('live-mint-result-made');
@@ -334,6 +336,20 @@ describe('the send', () => {
     confirmAndSend('not the password');
     await screen.findByText('Incorrect password');
     expect(broadcast).not.toHaveBeenCalled();
+    expect(svc().allowBroadcast).toBe(false);
+    type('live-mint-password', 'not the passwor');
+    expect(screen.queryByText('Incorrect password')).toBeNull();
+  });
+
+  it.each(['passwordless', 'noSendPassword'] as const)('asks the tick alone of a wallet that is %s', async (kind) => {
+    storeMod.useLiveStore.setState({ wallets: state().wallets.map((w) => ({ ...w, [kind]: true })) });
+    await openReview();
+    expect(screen.queryByTestId('live-mint-password')).toBeNull();
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('live-mint-tick'));
+    fireEvent.click(sendButton());
+    await screen.findByTestId('live-mint-result-made');
+    expect(broadcast).toHaveBeenCalledTimes(1);
   });
 
   it('goes out once, armed, and says the asset was made and cannot be sent until the next block', async () => {
@@ -366,6 +382,7 @@ describe('the send', () => {
     confirmAndSend();
     expect((await screen.findByTestId('live-mint-send-error')).textContent).toContain('nothing was sent');
     expect(broadcast).not.toHaveBeenCalled();
+    expect(svc().allowBroadcast).toBe(false);
   });
 
   it('held up by an earlier send whose answer was lost, says so in the wallet\'s words and can be tried again', async () => {
@@ -375,6 +392,7 @@ describe('the send', () => {
     confirmAndSend();
     expect((await screen.findByTestId('live-mint-send-error')).textContent).toBe(lastSendUnknownText('Evrmore'));
     expect(screen.queryByTestId('live-mint-result-unknown')).toBeNull();
+    expect(svc().allowBroadcast).toBe(false);
     fireEvent.click(sendButton());
     await screen.findByTestId('live-mint-result-made');
     expect(broadcast).toHaveBeenCalledTimes(2);
@@ -457,6 +475,27 @@ describe('the send', () => {
     fireEvent.click(reviewButton());
     expect((await screen.findByTestId('live-mint-form-error')).textContent).toContain('The wallet or network changed');
     expect(screen.queryByTestId('live-mint-review')).toBeNull();
+  });
+});
+
+describe('the review of an asset, on a screen that has not moved on', () => {
+  it('MONEY: a send that went out is not made again by a tap that comes before it has', async () => {
+    state().setRequirePasswordToSend(false);
+    const plan = planFor({ type: 'new', name: 'NEWTHING', amountSats: 10n * ASSET_SATS, units: 0, reissuable: true, ipfsText: '' });
+    const reviewed = { walletId: svc().activeWalletId(), chainId: 'evrmore-mainnet' as const, plan, ipfsText: '' };
+    const sent = vi.fn();
+    // A screen that stays, as one does till it is drawn again.
+    render(
+      <IssueReview reviewed={reviewed} warning="" action="Create" onBack={() => {}} onSent={sent}>
+        {null}
+      </IssueReview>,
+    );
+    await act(async () => void fireEvent.click(sendButton()));
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+    await act(async () => void fireEvent.click(sendButton()));
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+    expect(broadcast).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -14,7 +14,7 @@ import type { ChainToolProps } from './chainTools';
 import { LiveNewAsset, MintUnavailable, NEW_ASSET_BURN } from './LiveNewAsset';
 import { LiveOwnedAsset } from './LiveOwnedAsset';
 import { mintChain } from './mintAsset';
-import { Header } from './mintParts';
+import { Header } from './pageParts';
 
 export function LiveMintAsset({ onBack, forGroup }: ChainToolProps & {
   /** A shared wallet makes it, the one whose payments are open (store/groupPayments.ts), not the wallet itself. */

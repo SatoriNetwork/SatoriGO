@@ -15,9 +15,10 @@ import { useAssetDraft } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
 import { buildForReview, mintChain, type IssueOutcome, type Reviewed } from './mintAsset';
 import {
-  buildProblem, ChangeableRow, DecimalPlaces, evr, Header, IpfsField, ipfsProblem, IssueResult, IssueReview,
+  buildProblem, ChangeableRow, DecimalPlaces, evr, IpfsField, ipfsProblem, IssueResult, IssueReview,
   ReviewCard, SumRow,
 } from './mintParts';
+import { Header } from './pageParts';
 
 type NameState = 'checking' | 'free' | 'taken' | 'unchecked';
 

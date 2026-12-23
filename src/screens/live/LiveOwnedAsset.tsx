@@ -11,7 +11,8 @@ import type { AssetOnChain } from '../../services/chain/assetIssuePlan';
 import { LiveChangeAsset } from './LiveChangeAsset';
 import { LiveNav } from './LiveNav';
 import { LiveNewAsset } from './LiveNewAsset';
-import { evr, Header, SumRow } from './mintParts';
+import { evr, SumRow } from './mintParts';
+import { Header } from './pageParts';
 
 /** A thing to do with the asset, and what it destroys by the chain's own figure. */
 function Row({ icon: Icon, title, lead, burnSats, testId, onClick }: {

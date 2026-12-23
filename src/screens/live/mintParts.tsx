@@ -1,11 +1,10 @@
-// What the forms that make or change an asset share: the header, the fields they
-// have in common, the review with its tick, password and send, and what came of it.
+// What the forms that make or change an asset share: the fields they have in
+// common, what their review shows, and what came of it.
 
-import { useState, type CSSProperties, type ReactNode } from 'react';
-import { AlertTriangle, CheckCircle, ChevronLeft, Clock, Minus, Plus, XCircle } from 'lucide-react';
+import type { CSSProperties, ReactNode } from 'react';
+import { AlertTriangle, CheckCircle, Clock, Minus, Plus, XCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { SyncStatusPill } from '../../components/SyncStatusPill';
-import { PasswordField, TextField } from '../../components/TextField';
+import { TextField } from '../../components/TextField';
 import { Toggle } from '../../components/Toggle';
 import { useLiveStore } from '../../store/liveStore';
 import { formatAmount } from '../../services/chain/amounts';
@@ -15,8 +14,8 @@ import {
 } from '../../services/chain/assetIssuePlan';
 import { CoinSendHeldError } from '../../services/chain/unansweredSend';
 import { sendReviewed, type IssueOutcome, type Reviewed } from './mintAsset';
+import { Header, ReviewPage } from './pageParts';
 import { useSuccessHaptic } from './useSuccessHaptic';
-import { useSending } from './useSending';
 
 export const evr = (sats: bigint) => `${formatAmount(sats, 8, { grouping: true })} EVR`;
 
@@ -46,18 +45,6 @@ export function buildProblem(err: unknown, changing?: string): string {
     return `The network did not say how this asset stands. ${nothing} Try again in a moment.`;
   }
   return `This could not be prepared. ${nothing} (${message})`;
-}
-
-export function Header({ title, onBack, pill, held }: { title: string; onBack(): void; pill?: boolean; held?: boolean }) {
-  return (
-    <div className="sub-header">
-      <button type="button" className="icon-btn" onClick={onBack} aria-label="Back" disabled={held}>
-        <ChevronLeft size={20} />
-      </button>
-      <h2>{title}</h2>
-      {pill ? <SyncStatusPill compact /> : <span />}
-    </div>
-  );
 }
 
 /** What is wrong with the IPFS text typed; null for one that can be stored, and for none. */
@@ -185,8 +172,8 @@ export function ReviewCard({
 }
 
 /**
- * A plan's review and the last tap: the tick, the password, the send. Back is
- * held while a send is out. `children` is what is asked, under the warning.
+ * A plan's review: the warning, what is asked (`children`), and on the last tap
+ * the send. See ReviewPage for what that tap needs.
  */
 export function IssueReview({
   reviewed,
@@ -204,139 +191,36 @@ export function IssueReview({
   onSent(outcome: IssueOutcome): void;
   children: ReactNode;
 }) {
-  const arm = useLiveStore((s) => s.arm);
   const broadcast = useLiveStore((s) => s.broadcast);
-  const verifyPassword = useLiveStore((s) => s.verifyPassword);
-  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
-  const wallets = useLiveStore((s) => s.wallets);
-  const activeWalletId = useLiveStore((s) => s.activeWalletId);
-  const activeWallet = wallets.find((w) => w.id === activeWalletId);
-  // The same two settings as Send: a wallet that asks no password, and the tick.
-  const requirePassword =
-    requirePasswordToSend && !((activeWallet?.passwordless ?? false) || (activeWallet?.noSendPassword ?? false));
-  const askConfirmTick = requirePasswordToSend;
-
-  const [ticked, setTicked] = useState(false);
-  const [password, setPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const { sending, send } = useSending();
-  const [sendError, setSendError] = useState('');
   const burn = evr(reviewed.plan.burnSats);
 
-  const handleSend = async () => {
-    setSendError('');
-    setPasswordError('');
-    if (requirePassword && !(await verifyPassword(password))) {
-      setPasswordError('Incorrect password');
-      return;
-    }
+  const send = async () => {
     try {
-      onSent(await sendReviewed(reviewed, { arm, broadcast }));
+      onSent(await sendReviewed(reviewed, broadcast));
+      return null;
     } catch (err) {
       // Nothing was sent: an earlier send holds this one up (the wallet's own words), or the name check failed.
-      setSendError(
-        err instanceof CoinSendHeldError
-          ? err.message
-          : 'The name could not be checked just now, so nothing was sent. Try again in a moment.',
-      );
+      return err instanceof CoinSendHeldError
+        ? err.message
+        : 'The name could not be checked just now, so nothing was sent. Try again in a moment.';
     }
   };
 
   return (
-    <div className="app-frame screen-enter">
-      <Header title="Review" onBack={onBack} held={sending} />
-      <div className="app-content send-pinned" data-testid="live-mint-review">
-        <div className="send-scroll">
-          <div className="banner warning" style={{ marginBottom: 14 }}>
-            <AlertTriangle size={14} />
-            {warning}
-          </div>
-          {children}
-        </div>
-        <div className="send-cta">
-          {askConfirmTick && (
-            <div className="card" style={{ marginBottom: 14 }}>
-              <div
-                role="checkbox"
-                aria-checked={ticked}
-                tabIndex={0}
-                data-testid="live-mint-tick"
-                onClick={() => setTicked(!ticked)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    setTicked(!ticked);
-                  }
-                }}
-                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-              >
-                <div
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 5,
-                    border: `2px solid ${ticked ? 'var(--danger)' : 'var(--border-strong)'}`,
-                    background: ticked ? 'var(--danger-bg)' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: 1,
-                    transition: 'all 0.15s',
-                  }}
-                >
-                  {ticked && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
-                </div>
-                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                  I understand that {burn} is destroyed for good and cannot be returned.
-                </span>
-              </div>
-            </div>
-          )}
-          {requirePassword && (
-            <div style={{ marginBottom: 14 }}>
-              <PasswordField
-                label="Wallet password"
-                showLabel="Show password"
-                hideLabel="Hide password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  setPasswordError('');
-                }}
-                placeholder="Enter your password to confirm"
-                testId="live-mint-password"
-                enterClicks="live-mint-send"
-                error={passwordError || undefined}
-              />
-            </div>
-          )}
-          {sendError && (
-            <div className="banner danger" style={{ marginBottom: 14 }} data-testid="live-mint-send-error">
-              {sendError}
-            </div>
-          )}
-          <div style={{ display: 'flex', gap: 9 }}>
-            <Button variant="secondary" onClick={onBack} disabled={sending}>Back</Button>
-            <Button
-              block
-              variant="danger"
-              disabled={askConfirmTick && !ticked}
-              loading={sending}
-              onClick={() => void send(handleSend)}
-              data-testid="live-mint-send"
-            >
-              {action}
-            </Button>
-          </div>
-          {sending && (
-            <p className="text-faint" data-testid="live-mint-sending" style={{ fontSize: 11.5, margin: '10px 2px 0' }}>
-              Sending. Keep this open: it can take a few minutes when the network is slow.
-            </p>
-          )}
-        </div>
+    <ReviewPage
+      prefix="live-mint"
+      agree={`I understand that ${burn} is destroyed for good and cannot be returned.`}
+      notice={`This destroys ${burn} for good. It cannot be returned.`}
+      action={action}
+      onBack={onBack}
+      act={send}
+    >
+      <div className="banner warning" style={{ marginBottom: 14 }}>
+        <AlertTriangle size={14} />
+        {warning}
       </div>
-    </div>
+      {children}
+    </ReviewPage>
   );
 }
 

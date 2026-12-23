@@ -4,7 +4,8 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { pay, publishAgain, quotePay, type ChannelView, type PayDraft } from '../../store/channels';
-import { AmountFields, Header, Outcome, Review } from './channelParts';
+import { AmountFields, Outcome, Review } from './channelParts';
+import { Header } from './pageParts';
 import { amountOf, amountWords, coinWords, isNothing, payAmount } from './channelWords';
 import { LiveNav } from './LiveNav';
 import { useSending } from './useSending';

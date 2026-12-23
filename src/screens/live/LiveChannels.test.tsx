@@ -674,6 +674,7 @@ describe('opening a channel', () => {
     fireEvent.click(send);
     await screen.findByText('Incorrect password');
     type('live-channel-password', 'not the password');
+    expect(screen.queryByText('Incorrect password')).toBeNull();
     fireEvent.click(send);
     await screen.findByText('Incorrect password');
     expect(store.sent).toEqual([]);
@@ -723,6 +724,25 @@ describe('opening a channel', () => {
     tap('live-channel-send');
     await screen.findByTestId('live-channel-sent');
     expect(world.chain.sent).toEqual([store.sent[0].rawHex]);
+  });
+
+  it.each(['passwordless', 'noSendPassword'] as const)('asks the tick alone of a wallet that is %s', async (kind) => {
+    const { wallets } = state();
+    storeMod.useLiveStore.setState({ wallets: wallets.map((w) => ({ ...w, [kind]: true })) });
+    try {
+      renderList();
+      await settled();
+      await reviewNew('5');
+      await screen.findByTestId('live-channel-review');
+      expect(screen.queryByTestId('live-channel-password')).toBeNull();
+      expect(screen.getByTestId('live-channel-send')).toBeDisabled();
+      tap('live-channel-tick');
+      tap('live-channel-send');
+      await screen.findByTestId('live-channel-sent');
+      expect(world.chain.sent).toEqual([store.sent[0].rawHex]);
+    } finally {
+      storeMod.useLiveStore.setState({ wallets });
+    }
   });
 
   it('says under the amount what is wrong with it, in the words Send says it', async () => {
@@ -1338,6 +1358,28 @@ describe('the one review', () => {
     await waitFor(() => expect(screen.getByTestId('live-channel-send')).not.toBeDisabled());
     await act(async () => tap('live-channel-send'));
     expect(went).toHaveBeenCalledTimes(2);
+  });
+
+  it('MONEY: an act that throws leaves the wallet disarmed, and what it threw is not swallowed', async () => {
+    state().setRequirePasswordToSend(false);
+    let armed: boolean | null = null;
+    const broke = vi.fn(async (): Promise<string | null> => {
+      armed = svc().allowBroadcast;
+      throw new Error('broke');
+    });
+    render(<Review warning={null} rows={[]} agree="" notice="" action="Pay" onBack={() => {}} act={broke} />);
+    // The press hands nothing back: what is thrown is seen only where nothing caught it.
+    const others = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    try {
+      const thrown = new Promise((resolve) => process.once('unhandledRejection', resolve));
+      await act(async () => tap('live-channel-send'));
+      expect(await thrown).toEqual(new Error('broke'));
+    } finally {
+      for (const listener of others) process.on('unhandledRejection', listener);
+    }
+    expect(armed).toBe(true);
+    expect(svc().allowBroadcast).toBe(false);
   });
 });
 

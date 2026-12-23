@@ -15,7 +15,8 @@ import {
   type Done,
   type TakeBackDraft,
 } from '../../store/channels';
-import { Figures, Header, Outcome, Review, Warning, type ReviewRow } from './channelParts';
+import { Figures, Outcome, Review, Warning, type ReviewRow } from './channelParts';
+import { Header } from './pageParts';
 import { UNCONFIRMED, amountWords, coinWords, isNothing, noMoreWords } from './channelWords';
 import { LiveChannelFund } from './LiveChannelFund';
 import { LiveChannelPay } from './LiveChannelPay';

@@ -67,30 +67,29 @@ function outcomeOfError(err: unknown): IssueOutcome {
 }
 
 /**
- * Send what was reviewed. `broadcast` is the store's (arm, then broadcast).
+ * Send what was reviewed. `broadcast` is the store's, and the review page has
+ * the wallet armed for this try (ReviewPage).
  * Throws only when nothing was sent and it can be tried again: the name could
  * not be checked, or an earlier send of the wallet's, whose answer was lost,
  * holds this one up (a CoinSendHeldError: its message is the words to show).
  */
 export async function sendReviewed(
   reviewed: Reviewed,
-  send: { arm(on: boolean): void; broadcast(rawHex: string): Promise<string> },
+  broadcast: (rawHex: string) => Promise<string>,
 ): Promise<IssueOutcome> {
   const { type, name } = reviewed.plan.issue;
   if (!stillThere(reviewed)) return { kind: 'not-made', why: 'wallet-changed' };
   // A change is of an asset that is there: only a new name has to be free.
   if (type === 'new' && (await liveService().assetOnChain(name)) !== null) return { kind: 'not-made', why: 'name-taken' };
   if (!stillThere(reviewed)) return { kind: 'not-made', why: 'wallet-changed' };
-  send.arm(true);
   try {
-    const txid = await send.broadcast(reviewed.plan.built.rawHex);
+    const txid = await broadcast(reviewed.plan.built.rawHex);
     return { kind: 'made', txid };
   } catch (err) {
     // Of the held kind, only the one for these very bytes means they may be out.
     if (err instanceof CoinSendHeldError && !(err instanceof UnansweredCoinSendError)) throw err;
     return outcomeOfError(err);
   } finally {
-    send.arm(false);
     // Whatever came of it, what was read of the asset before may no longer be true.
     liveService().forgetAssetMeta(name);
   }
