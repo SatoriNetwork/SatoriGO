@@ -10,7 +10,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { scriptToElectrumScripthash } from '../services/chain/keys';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { node } from './regtestNode';
+import { node, nodeLater } from './regtestNode';
 
 interface NodeUtxo {
   txid: string;
@@ -35,22 +35,27 @@ interface Watched {
 }
 
 const at = (txid: unknown, vout: unknown) => `${String(txid)}:${String(vout)}`;
-const decoded = (txid: string) => node<NodeTx>('getrawtransaction', txid, 1);
-const waiting = () => node<string[]>('getrawmempool').map(decoded);
+const decoded = (txid: string) => nodeLater<NodeTx>('getrawtransaction', txid, 1);
+async function decodedAll(txids: string[]) {
+  const txs: NodeTx[] = [];
+  for (const txid of txids) txs.push(await decoded(txid));
+  return txs;
+}
+const waiting = async () => decodedAll(await nodeLater<string[]>('getrawmempool'));
 const pays = (lock: string) => (output: NodeTx['vout'][number]) => output.scriptPubKey.hex.startsWith(lock);
 
 /** What blocks hold unspent on an address: the coin, then every asset. The node keeps the two apart, and does
  *  not take a waiting spend off either. */
-const mined = (address: string) => [
-  ...node<NodeUtxo[]>('getaddressutxos', { addresses: [address] }),
-  ...node<NodeUtxo[]>('getaddressutxos', { addresses: [address], assetName: '*' }),
+const mined = async (address: string) => [
+  ...(await nodeLater<NodeUtxo[]>('getaddressutxos', { addresses: [address] })),
+  ...(await nodeLater<NodeUtxo[]>('getaddressutxos', { addresses: [address], assetName: '*' })),
 ];
 
 /** blockchain.scripthash.listunspent: `asset` true is the coin and every asset, a name that asset, else the coin. */
-function unspent({ address, lock }: Watched, asset: unknown) {
-  const pool = waiting();
+async function unspent({ address, lock }: Watched, asset: unknown) {
+  const pool = await waiting();
   const spent = new Set(pool.flatMap((tx) => tx.vin.map((input) => at(input.txid, input.vout))));
-  const inBlocks = mined(address)
+  const inBlocks = (await mined(address))
     .map((u) => ({ tx_hash: u.txid, tx_pos: u.outputIndex, height: u.height, asset: u.assetName === 'EVR' ? null : u.assetName, value: u.satoshis }))
     .sort((a, b) => a.height - b.height);
   const coming = pool.flatMap((tx) =>
@@ -68,12 +73,13 @@ function unspent({ address, lock }: Watched, asset: unknown) {
 
 /** blockchain.scripthash.get_history: what is in blocks, oldest first, then what waits, at height 0, or -1 when it
  *  spends what waits itself. */
-function history({ address, lock }: Watched) {
-  const inBlocks = node<string[]>('getaddresstxids', { addresses: [address] }, true).map((txid) => ({ tx_hash: txid, height: decoded(txid).height! }));
-  const pool = waiting();
+async function history({ address, lock }: Watched) {
+  const txids = await nodeLater<string[]>('getaddresstxids', { addresses: [address] }, true);
+  const inBlocks = (await decodedAll(txids)).map((tx) => ({ tx_hash: tx.txid, height: tx.height! }));
+  const pool = await waiting();
   const ids = new Set(pool.map((tx) => tx.txid));
   const own = new Set([
-    ...mined(address).map((u) => at(u.txid, u.outputIndex)),
+    ...(await mined(address)).map((u) => at(u.txid, u.outputIndex)),
     ...pool.flatMap((tx) => tx.vout.filter(pays(lock)).map((output) => at(tx.txid, output.n))),
   ]);
   const coming = pool
@@ -83,8 +89,8 @@ function history({ address, lock }: Watched) {
 }
 
 /** blockchain.asset.get_meta: nothing for a name the node does not know. */
-function assetMeta(name: unknown) {
-  const data = node<{ amount: number; units: number; reissuable: number; has_ipfs: number } | ''>('getassetdata', name);
+async function assetMeta(name: unknown) {
+  const data = await nodeLater<{ amount: number; units: number; reissuable: number; has_ipfs: number } | ''>('getassetdata', name);
   if (!data) return {};
   return { sats_in_circulation: Math.round(data.amount * 1e8), divisions: data.units, reissuable: data.reissuable, has_ipfs: data.has_ipfs };
 }
@@ -104,22 +110,22 @@ export function nodeElectrum() {
     return found;
   };
 
-  function answer(method: string, params: unknown[]): unknown {
+  async function answer(method: string, params: unknown[]): Promise<unknown> {
     switch (method) {
       case ELECTRUM_METHODS.listUnspent:
         return unspent(of(params[0]), params[1]);
       case ELECTRUM_METHODS.getHistory:
         return history(of(params[0]));
       case ELECTRUM_METHODS.txGet:
-        return node('getrawtransaction', params[0]);
+        return nodeLater('getrawtransaction', params[0]);
       case ELECTRUM_METHODS.txBroadcast:
-        return node('sendrawtransaction', params[0]);
+        return nodeLater('sendrawtransaction', params[0]);
       case ELECTRUM_METHODS.headersSubscribe: {
-        const hash = node('getbestblockhash');
-        return { hex: node('getblockheader', hash, false), height: node<{ height: number }>('getblockheader', hash).height };
+        const hash = await nodeLater('getbestblockhash');
+        return { hex: await nodeLater('getblockheader', hash, false), height: (await nodeLater<{ height: number }>('getblockheader', hash)).height };
       }
       case 'blockchain.block.header':
-        return node('getblockheader', node('getblockhash', params[0]), false);
+        return nodeLater('getblockheader', await nodeLater('getblockhash', params[0]), false);
       case ELECTRUM_METHODS.assetGetMeta:
         return assetMeta(params[0]);
       default:
@@ -139,11 +145,10 @@ export function nodeElectrum() {
       endpoint: () => 'node',
       close: () => {},
       request: async (method: string, params: unknown[] = []) => {
-        // Answered in a later turn, as a server's answer is. The node is asked without letting go of the thread:
-        // a caller that reads on and on would keep every timer and every other answer waiting until it is done.
-        await new Promise((resolve) => setImmediate(resolve));
+        // The node is asked without holding the thread, as a server is: timers and sockets go on meanwhile. A
+        // relay hangs up on a socket that says nothing for two seconds.
         try {
-          return answer(method, params) as never;
+          return (await answer(method, params)) as never;
         } catch (err) {
           const no = refusal(err);
           if (!no) throw err;

@@ -1,21 +1,31 @@
-// Two members of one shared wallet, each a phone of its own (its own store, its own storage), on a real Evrmore
-// node, the relays in memory (test/fakeRelays.ts): propose, the other signs, send, with the coin and with an
-// asset; no relay answering when a signature is made and the app restarted before one does; junk signed by the
-// third member.
+// Members of a shared wallet, each a phone of its own (its own store, its own storage), on a real Evrmore node and
+// two real Nostr relays: propose, sign, send, with the coin and with an asset; no relay answering when a signature
+// is made and the app restarted before one does; junk signed by the third member; two signing at once; one relay
+// down or hung, and one that is behind; and the shared wallet itself, made on one phone, or kept by the old
+// version on one, and found on another.
 //
-// Skipped unless a node is given, as chain/channel.regtest.test.ts asks (test/regtestNode.ts):
-//   EVR_CLI="/path/to/evrmore-cli -regtest -datadir=... -rpcport=..." npx vitest run groupPayments.regtest
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+// Skipped unless a node is given, as chain/channel.regtest.test.ts asks (test/regtestNode.ts), and two relays
+// (test/realRelays.ts):
+//   EVR_CLI="/path/to/evrmore-cli -regtest -datadir=... -rpcport=..." \
+//     NOSTR_RELAYS="ws://<host>:<port>,ws://<host>:<port>" npx vitest run groupPayments.regtest
+//
+// The app asks for its own relays, which are live ones, by their names. Here each of those names leads to one of the
+// two given, through a forwarder (test/relayDoors.ts), the network's list is answered empty, and the last test
+// holds the record of what the process connected to.
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const wallet = vi.hoisted(() => ({
   access: null as null | (() => Promise<unknown>),
   client: null as null | { request(method: string, params: unknown[]): Promise<unknown> },
 }));
+/** What the old version left on the phone that is opened next. */
+const magic = vi.hoisted(() => ({ values: {} as Record<string, string> }));
 
 vi.mock('../services/chain/liveWallet', async () => (await import('../test/fakeGroupPayments')).fakeLiveWallet(wallet));
-// A mocked module is made once and outlives a phone's restart: so do the notes, and the one class of the errors.
-vi.mock('../services/nostr/relays', async () => await import('../test/fakeRelays'));
-vi.mock('../services/nostr/errors', async () => await vi.importActual('../services/nostr/errors'));
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  nativeMagicRecords: { read: async () => ({ values: magic.values, unreadable: [] }) },
+}));
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
@@ -24,14 +34,19 @@ import { makeGroup, type ProposalRecord } from '../services/chain/multisig';
 import { p2shOutputScript, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
 import { signatureLetters } from '../services/nostr/groupNotes';
 import { proposalsFor } from '../services/nostr/groupRelay';
-import { sealNote } from '../services/nostr/note';
+import { KIND } from '../services/nostr/kinds';
+import { nameOnRelays, openNote, sealNote } from '../services/nostr/note';
+import { BUILT_IN_RELAYS, publish, readNotes } from '../services/nostr/relays';
 import { MemoryStorageAdapter } from '../services/storage';
-import type { fakeRelays } from '../test/fakeRelays';
 import { nodeElectrum } from '../test/nodeElectrum';
+import { RELAYS } from '../test/realRelays';
 import { CLI, mine, node } from '../test/regtestNode';
+import { door, recordDials, type Door } from '../test/relayDoors';
 import type { GroupDraft, GroupPayment, GroupRef } from './groupPayments';
 
 const EVR = 100_000_000n;
+/** Where the app asks for the network's list of relays. */
+const NETWORK_LIST = 'https://network.satorinet.io/api/v1/peer/relays';
 
 const server = nodeElectrum();
 
@@ -43,23 +58,29 @@ function person() {
 }
 type Person = ReturnType<typeof person>;
 
-const [a, b, c] = [person(), person(), person()];
+const [a, b, c, d, e, f, g, h] = Array.from({ length: 8 }, person);
 const group = makeGroup(2, [a.hex, b.hex, c.hex], NET);
 const ref: GroupRef = { group, neverPayInto: [] };
 
 /** The app started on a member's phone: every module anew, over what the phone kept. */
-async function start(who: Person) {
+async function launch(who: Person, client = server.client) {
   vi.resetModules();
   (await import('../services/storage')).setStorageForTests(who.storage);
+  const { useGroupList } = await import('./groupList');
   const { useGroupPayments } = await import('./groupPayments');
   const { liveService } = await import('./liveStore');
   const state = () => useGroupPayments.getState();
-  await state().open(ref, async () => ({ client: server.client, net: NET, keys: who.keys }));
+  const access = async () => ({ client, net: NET, keys: who.keys });
   const armed = <T>(act: () => Promise<T>) => {
     liveService().allowBroadcast = true;
     return act();
   };
   return {
+    /** The list of shared wallets. */
+    list: () => useGroupList.getState(),
+    openList: () => useGroupList.getState().open(access),
+    /** One shared wallet's payments. */
+    open: (of: GroupRef = ref) => state().open(of, access),
     state,
     row: (id: string): GroupPayment => state().payments.find((p) => p.id === id)!,
     refresh: () => state().refresh(),
@@ -75,26 +96,111 @@ async function start(who: Person) {
   };
 }
 
-let relays: typeof fakeRelays;
-
-/** What the relays hold for this shared wallet, asked as any member would. */
-async function onRelay(id: string): Promise<ProposalRecord> {
-  return (await proposalsFor({ p2shAddress: group.address, participantPubkeys: group.pubkeys }, c.keys)).find((r) => r.id === id)!;
+/** A phone with a shared wallet's page open. */
+async function start(who: Person, of: GroupRef = ref) {
+  const phone = await launch(who);
+  await phone.open(of);
+  return phone;
 }
-const signedBy = (record: ProposalRecord, who: Person) =>
-  record.signatures.every((of, i) => verifyP2shSignature(txFromHex(record.partialTxHex), i, group.script, hexToBytes(of[who.hex] ?? ''), who.keys[0].publicKey));
 
-function fund(coins: number) {
-  node('sendtoaddress', group.address, coins);
+/** The forwarders before the first relay and the second, and what was asked of the network. */
+let one: Door;
+let two: Door;
+let record: ReturnType<typeof recordDials>;
+const sockets: string[] = [];
+const fetches: string[] = [];
+
+/** The network as the app finds it: the names of its own relays lead to the two doors, the doors and the two relays
+ *  themselves are there for the test to ask one alone, and there is nothing else. */
+async function closeTheNetwork() {
+  record = recordDials();
+  [one, two] = await Promise.all([door(RELAYS[0]), door(RELAYS[1])]);
+  const ways = new Map([
+    [BUILT_IN_RELAYS[0], one.url],
+    [BUILT_IN_RELAYS[1], two.url],
+    ...[one.url, two.url, RELAYS[0], RELAYS[1]].map((url) => [url, url] as const),
+  ]);
+  const Real = globalThis.WebSocket;
+  vi.stubGlobal(
+    'WebSocket',
+    class extends Real {
+      constructor(url: string) {
+        sockets.push(url);
+        const way = ways.get(url);
+        if (!way) throw new Error(`no way to ${url} from here`);
+        super(way);
+      }
+    },
+  );
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    fetches.push(String(input));
+    if (String(input) === NETWORK_LIST) return new Response('[]');
+    throw new Error(`no way to ${String(input)} from here`);
+  });
+}
+
+/** What the shared wallet's relays hold, asked as any member would. */
+async function onRelays(id: string, of = group): Promise<ProposalRecord> {
+  return (await proposalsFor({ p2shAddress: of.address, participantPubkeys: of.pubkeys }, c.keys)).find((r) => r.id === id)!;
+}
+const signedBy = (held: ProposalRecord, who: Person) =>
+  held.signatures.every((of, i) => verifyP2shSignature(txFromHex(held.partialTxHex), i, group.script, hexToBytes(of[who.hex] ?? ''), who.keys[0].publicKey));
+
+/** What one relay by itself holds of a payment for the third member: each note's kind and writer. */
+async function heldBy(relay: string, id: string): Promise<string[]> {
+  const notes = await readNotes(
+    { kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE], to: [c.hex], from: group.pubkeys },
+    { relays: [relay] },
+  );
+  const writers = new Map([a, b, c].map((who, i) => [nameOnRelays(who.hex), 'abc'[i]]));
+  return notes
+    .filter((note) => (JSON.parse(openNote(note, c.keys[0].privateKey)!) as { id: string }).id === id)
+    .map((note) => `${note.kind === KIND.SHARED_PAYMENT ? 'payment' : 'signature'} by ${writers.get(note.pubkey)}`)
+    .sort();
+}
+
+function fund(coins: number, address = group.address) {
+  node('sendtoaddress', address, coins);
   mine();
 }
 const received = (address: string) => node<number>('getreceivedbyaddress', address, 0);
 
-describe.skipIf(CLI.length === 0)('a shared wallet of two phones and a real node', { timeout: 300_000 }, () => {
+/** The node's server, each question asked of the node once. The node is asked by its command line here, which can take
+ *  seconds on a busy machine: for what is timed, that is paid before. */
+function remembering(): typeof server.client {
+  const answers = new Map<string, unknown>();
+  return {
+    ...server.client,
+    async request<T>(method: string, params: unknown[] = []) {
+      const question = JSON.stringify([method, params]);
+      if (!answers.has(question)) answers.set(question, await server.client.request(method, params));
+      return answers.get(question) as T;
+    },
+  };
+}
+
+/** How long `act` took, in seconds. */
+async function timed(act: () => Promise<unknown>) {
+  const from = performance.now();
+  await act();
+  return Math.round((performance.now() - from) / 10) / 100;
+}
+
+describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phones, a real node and two real relays', { timeout: 300_000 }, () => {
   beforeAll(async () => {
     server.watch(p2shOutputScript(group.script));
     wallet.client = server.client;
-    relays = ((await import('../services/nostr/relays')) as unknown as { fakeRelays: typeof fakeRelays }).fakeRelays;
+    await closeTheNetwork();
+  });
+
+  afterEach(async () => {
+    await Promise.all([one.up(), two.up()]);
+  });
+
+  afterAll(async () => {
+    await Promise.all([one.down(), two.down()]);
+    record.stop();
+    vi.unstubAllGlobals();
   });
 
   it('pays coin, 2 of 3: one proposes, the other signs, the first sends; a second payment over the same coin is dead', async () => {
@@ -167,7 +273,7 @@ describe.skipIf(CLI.length === 0)('a shared wallet of two phones and a real node
     let B = await start(b);
     const draft = B.state().draft(id)!;
 
-    relays.down = true;
+    await Promise.all([one.down(), two.down()]);
     expect(await B.sign(draft)).toMatchObject({ ok: true, id, note: expect.stringMatching(/could not be reached/) });
     expect(B.row(id)).toMatchObject({ shared: false, onPhone: true });
 
@@ -179,11 +285,11 @@ describe.skipIf(CLI.length === 0)('a shared wallet of two phones and a real node
     expect(A.state().relay).toBe('unreachable');
     expect(A.row(id).review).toMatchObject({ signers: [a.hex], enough: false });
 
-    relays.down = false;
+    await Promise.all([one.up(), two.up()]);
     B = await start(b);
     expect(B.state().relay).toBe('ok');
     expect(B.row(id)).toMatchObject({ shared: true });
-    expect(signedBy(await onRelay(id), b)).toBe(true);
+    expect(signedBy(await onRelays(id), b)).toBe(true);
     await A.refresh();
     expect(A.row(id).review).toMatchObject({ enough: true });
     expect(await A.send(id)).toEqual({ ok: true, id, note: null });
@@ -196,22 +302,197 @@ describe.skipIf(CLI.length === 0)('a shared wallet of two phones and a real node
     const payee = node('getnewaddress');
     const A = await start(a);
     const id = await A.pay({ to: payee, amount: EVR / 4n });
-    const held = await onRelay(id);
+    const held = await onRelays(id);
     const junk = '3006020101020101' + '01';
     const spoiled = { ...held, signatures: held.signatures.map(() => ({ [c.hex]: junk })) };
-    relays.given(signatureLetters(spoiled, c.hex).map((letter) => sealNote(letter, c.keys[0].privateKey)));
+    const notes = signatureLetters(spoiled, c.hex).map((letter) => sealNote(letter, c.keys[0].privateKey));
+    await Promise.all([one.url, two.url].map((url) => publish(notes, { relays: [url] })));
     // The relays took it: they hold the junk as the third member's.
-    expect((await onRelay(id)).signatures.map((of) => of[c.hex])).toEqual(held.signatures.map(() => junk));
+    expect((await onRelays(id)).signatures.map((of) => of[c.hex])).toEqual(held.signatures.map(() => junk));
 
     const B = await start(b);
     expect(B.row(id).review!.signers).toEqual([a.hex]);
     expect(await B.sign(B.state().draft(id)!)).toEqual({ ok: true, id, note: null });
-    const there = await onRelay(id);
+    const there = await onRelays(id);
     expect(signedBy(there, b)).toBe(true);
     expect(signedBy(there, a)).toBe(true);
     await A.refresh();
     expect(await A.send(id)).toEqual({ ok: true, id, note: null });
     mine();
     expect(received(payee)).toBe(0.25);
+  });
+
+  it('keeps both signatures of two members who sign at the same moment, neither having seen the other (3 of 3), and sends', async () => {
+    const all = makeGroup(3, [a.hex, b.hex, c.hex], NET);
+    const of: GroupRef = { group: all, neverPayInto: [] };
+    server.watch(p2shOutputScript(all.script));
+    fund(1, all.address);
+    const payee = node('getnewaddress');
+    const A = await start(a, of);
+    const id = await A.pay({ to: payee, amount: EVR / 2n });
+    const B = await start(b, of);
+    const C = await start(c, of);
+    for (const phone of [B, C]) expect(phone.row(id).review!.signers).toEqual([a.hex]);
+    const drafts = [B.state().draft(id)!, C.state().draft(id)!];
+
+    expect(await Promise.all([B.sign(drafts[0]), C.sign(drafts[1])])).toEqual([
+      { ok: true, id, note: null },
+      { ok: true, id, note: null },
+    ]);
+
+    for (const phone of [B, C, A]) {
+      await phone.refresh();
+      expect(phone.row(id).review).toMatchObject({ signers: all.pubkeys, enough: true });
+    }
+    expect(await C.send(id)).toEqual({ ok: true, id, note: null });
+    mine();
+    expect(received(payee)).toBe(0.5);
+    await B.refresh();
+    expect(B.row(id)).toMatchObject({ state: 'sent', txid: C.row(id).txid });
+  });
+
+  const second = [
+    ['both relays answering, to compare with', () => two.up()],
+    ['one relay down, refusing connections', () => two.down()],
+    ['one relay hung, taking connections and never answering', () => two.hang()],
+  ] as const;
+  for (const [how, set] of second) {
+    it(`makes, signs and sends a payment with ${how}`, async ({ task }) => {
+      await set();
+      fund(1);
+      const payee = node('getnewaddress');
+      const A = await start(a);
+      const id = await A.pay({ to: payee, amount: EVR / 8n });
+
+      // A first look, so that the seconds are the app's and the relays' alone.
+      const chain = remembering();
+      await (await launch(b, chain)).open();
+      const B = await launch(b, chain);
+      const listOpen = await timed(() => B.openList());
+      const open = await timed(() => B.open());
+      expect(B.list().relay).toBe('ok');
+      expect(B.state().relay).toBe('ok');
+      expect(B.row(id).review!.signers).toEqual([a.hex]);
+      const draft = B.state().draft(id)!;
+      const sign = await timed(async () => expect(await B.sign(draft)).toEqual({ ok: true, id, note: null }));
+      Object.assign(task.meta, { seconds: { 'the list opens': listOpen, 'a shared wallet opens': open, 'a signature takes': sign } });
+
+      await A.refresh();
+      expect(A.row(id).review).toMatchObject({ enough: true });
+      expect(await A.send(id)).toEqual({ ok: true, id, note: null });
+      mine();
+      expect(received(payee)).toBe(0.125);
+    });
+  }
+
+  it('says nothing wrong to a phone that reads only a relay that is behind, and has it all once both answer again', async () => {
+    fund(1);
+    const payee = node('getnewaddress');
+    const A = await start(a);
+    const id = await A.pay({ to: payee, amount: EVR / 16n });
+    // The payment is on both before the second is shut: a telling returns when the first relay has it.
+    await vi.waitFor(async () => expect(await heldBy(RELAYS[1], id)).toEqual(['payment by a', 'signature by a']), 10_000);
+
+    await two.down();
+    const B = await start(b);
+    expect(await B.sign(B.state().draft(id)!)).toEqual({ ok: true, id, note: null });
+    expect(await heldBy(RELAYS[0], id)).toEqual(['payment by a', 'payment by b', 'signature by a', 'signature by b']);
+    expect(await heldBy(RELAYS[1], id)).toEqual(['payment by a', 'signature by a']);
+
+    await two.up();
+    await one.down();
+    // The maker's phone, and the third member's, which never had it.
+    const [late, third] = [await start(a), await start(c)];
+    for (const phone of [late, third]) {
+      expect(phone.state()).toMatchObject({ relay: 'ok', problem: null });
+      expect(phone.row(id)).toMatchObject({ state: 'waiting', unreadable: null, saidNo: [], shared: true, txid: null });
+      expect(phone.row(id).review).toMatchObject({ signers: [a.hex], enough: false });
+    }
+
+    await one.up();
+    for (const phone of [late, third]) {
+      await phone.refresh();
+      expect(phone.row(id).review).toMatchObject({ signers: group.pubkeys.filter((k) => k === a.hex || k === b.hex), enough: true });
+    }
+    expect(await third.send(id)).toEqual({ ok: true, id, note: null });
+    mine();
+    expect(received(payee)).toBe(0.0625);
+    await late.refresh();
+    expect(late.row(id)).toMatchObject({ state: 'sent', txid: third.row(id).txid });
+  });
+
+  it('a shared wallet made on one phone is listed apart on a member\'s, kept there, and paid from', async () => {
+    const rent = makeGroup(2, [d.hex, e.hex, f.hex], NET);
+    server.watch(p2shOutputScript(rent.script));
+    const D = await launch(d);
+    await D.openList();
+    expect(D.list()).toMatchObject({ relay: 'ok', rows: [], added: [], addedCount: 0 });
+    expect(await D.list().make(2, [d.hex, e.hex, f.hex], 'Rent')).toEqual({ ok: true, address: rent.address, published: true });
+    expect(D.list().rows).toMatchObject([{ address: rent.address, name: 'Rent', mine: true, unpublished: false, receiveAt: rent.address }]);
+
+    let E = await launch(e);
+    await E.openList();
+    expect(E.list()).toMatchObject({ relay: 'ok', rows: [], addedCount: 1 });
+    expect(E.list().added).toMatchObject([
+      { address: rent.address, name: null, threshold: 2, pubkeys: rent.pubkeys, myKeys: [e.hex], mine: false, receiveAt: null },
+    ]);
+    await E.list().keep(rent.address);
+    expect(E.list()).toMatchObject({ added: [], addedCount: 0 });
+
+    fund(2, rent.address);
+    E = await launch(e);
+    await E.openList();
+    expect(E.list().rows).toMatchObject([{ address: rent.address, mine: true, receiveAt: rent.address, balance: { coin: 2n * EVR } }]);
+    const of: GroupRef = { group: E.list().rows[0].group!, neverPayInto: [] };
+    const payee = node('getnewaddress');
+    await E.open(of);
+    const id = await E.pay({ to: payee, amount: EVR });
+    const other = await start(d, of);
+    expect(await other.sign(other.state().draft(id)!)).toEqual({ ok: true, id, note: null });
+    await E.refresh();
+    expect(await E.send(id)).toEqual({ ok: true, id, note: null });
+    mine();
+    expect(received(payee)).toBe(1);
+  });
+
+  it('a shared wallet only the old version\'s records of one phone hold is told at its open and found by the other member', async () => {
+    const old = makeGroup(2, [g.hex, h.hex], NET);
+    server.watch(p2shOutputScript(old.script));
+    const before = await launch(h);
+    await before.openList();
+    expect(before.list()).toMatchObject({ relay: 'ok', rows: [], addedCount: 0 });
+
+    magic.values = {
+      'multisigs:evrmore_testnet': JSON.stringify({
+        [old.address]: {
+          blockchain: 'evrmore_testnet',
+          participantPubkeys: old.pubkeys,
+          threshold: 2,
+          label: 'Old wallet',
+          utxos: [],
+          createdAt: '2026-01-02T03:04:05.000',
+        },
+      }),
+    };
+    const G = await launch(g);
+    await G.openList();
+    expect(G.list()).toMatchObject({ relay: 'ok', magicFailed: false, magicUnread: [] });
+    expect(G.list().rows).toMatchObject([{ address: old.address, name: 'Old wallet', mine: true, receiveAt: old.address }]);
+    expect(await g.storage.get(`groupList:${NET.chainId}:${g.hex}`)).toMatchObject([{ from: 'magic' }]);
+    magic.values = {};
+
+    const H = await launch(h);
+    await H.openList();
+    expect(H.list()).toMatchObject({ relay: 'ok', rows: [], addedCount: 1 });
+    expect(H.list().added).toMatchObject([{ address: old.address, name: null, mine: false, receiveAt: null, pubkeys: old.pubkeys }]);
+  });
+
+  it('connected to nothing but the two relays it was given: no live relay, and nothing else', () => {
+    const given = RELAYS.map((url) => new URL(url)).map(({ hostname, port }) => `${hostname}:${port}`);
+    const doors = [one, two].map((way) => `127.0.0.1:${way.port}`);
+    expect(record.dials.filter((to) => ![...given, ...doors].includes(to))).toEqual([]);
+    for (const to of [...given, ...doors]) expect(record.dials).toContain(to);
+    expect(sockets.filter((url) => ![...BUILT_IN_RELAYS, one.url, two.url, ...RELAYS].includes(url))).toEqual([]);
+    expect(fetches.filter((url) => url !== NETWORK_LIST)).toEqual([]);
   });
 });
