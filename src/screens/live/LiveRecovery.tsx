@@ -28,6 +28,7 @@ import type { RestoreKey } from '../../services/chain/restoreKey';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
+import { restoredFrom } from './walletKindTag';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
  *  someone else may hold is the one place a short password is worst. */
@@ -817,6 +818,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   const recoveryCodeSet = useLiveStore((s) => s.recoveryCodeSet);
   const unlockWithRecoveryCode = useLiveStore((s) => s.unlockWithRecoveryCode);
   const cancelRestore = useLiveStore((s) => s.cancelRestore);
+  const wallets = useLiveStore((s) => s.wallets);
 
   const [mode, setMode] = useState<'menu' | 'code' | 'file'>('menu');
   const [code, setCode] = useState('');
@@ -956,9 +958,9 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
       {/* The honest floor. Everything above needs something the user made in
           advance; this is what is left when they did not. */}
       <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }}>
-        With neither, your wallets can only be brought back from their recovery phrases, on a fresh
-        install. Your password is not stored anywhere but this device, so there is nothing we can
-        reset for you.
+        With neither, your wallets can only be brought back from their {restoredFrom(wallets)}, on a
+        fresh install. Your password is not stored anywhere but this device, so there is nothing we
+        can reset for you.
       </p>
       <Button
         block

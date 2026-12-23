@@ -23,3 +23,10 @@ export function walletKindTag(w: TaggableWallet, variant: 'short' | 'long' = 'sh
   if (w.moneroKeySource === 'words') return variant === 'long' ? 'Monero (25 words)' : '25 words';
   return 'Seed';
 }
+
+/** What a set of wallets is restored from, as a sentence says it after "their". A single imported key has
+ *  no recovery phrase, so where one is among them the key is named. */
+export function restoredFrom(wallets: ReadonlyArray<{ kind: 'seed' | 'pk' }>): string {
+  if (!wallets.some((w) => w.kind === 'pk')) return 'recovery phrases';
+  return wallets.every((w) => w.kind === 'pk') ? 'private keys' : 'recovery phrases or private keys';
+}

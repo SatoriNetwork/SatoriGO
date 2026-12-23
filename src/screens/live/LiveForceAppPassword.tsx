@@ -48,6 +48,7 @@ import { MIN_PASSWORD_LENGTH } from '../../services/constants';
 import { appName, inApp, isNativeShell } from '../../platform/shell';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
+import { restoredFrom } from './walletKindTag';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
  *  and a wallet list is small by nature. */
@@ -224,9 +225,6 @@ export function LiveForceAppPassword() {
   const backup = keyListed ? backupNoun(unprotected) : `recovery ${n === 1 ? 'phrase' : 'phrases'}`;
   // "addresses or private key"; with both nouns, "addresses, recovery phrase or private key".
   const unchanged = `addresses${backup.includes(' or ') ? ',' : ' or'} ${backup}`;
-  const restoredFrom = [unprotected.some((w) => w.kind !== 'pk') && 'recovery phrases', keyListed && 'private keys']
-    .filter(Boolean)
-    .join(' or ');
 
   // ---- the summary after the password is set --------------------------------
   if (done) {
@@ -435,7 +433,7 @@ export function LiveForceAppPassword() {
               amber box. */}
           <p className="text-dim force-pw-text force-pw-note" data-testid="live-force-app-password-warning">
             If you lose this password, the wallets it protects can only be restored from their{' '}
-            {restoredFrom}. You can change it later in Settings, but you cannot take it off again.
+            {restoredFrom(unprotected)}. You can change it later in Settings, but you cannot take it off again.
           </p>
 
           {error && (

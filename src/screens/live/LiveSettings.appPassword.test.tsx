@@ -13,7 +13,7 @@
  * it has always been.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
@@ -76,6 +76,18 @@ afterEach(() => {
 });
 
 describe('Settings > Security: the app password', () => {
+  it('names the private keys in the loss risk where a single key is among the wallets', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, WALLET_PW, 'EVR', 'mainnet');
+    await state().loadWallets();
+    const [first] = state().wallets;
+    openSecuritySection();
+    fireEvent.click(screen.getByTestId('live-app-password-open'));
+    act(() => storeMod.useLiveStore.setState({ wallets: [first!, { ...first!, id: 'a-key', kind: 'pk' }] }));
+    expect(screen.getByTestId('live-app-password-warning')).toHaveTextContent(
+      'can only be restored from their recovery phrases or private keys.',
+    );
+  });
+
   it('reads Off, and setting it states the loss risk and that removal is unsupported', async () => {
     await state().importWallet(VECTOR_MNEMONIC, WALLET_PW, 'EVR', 'mainnet');
     await state().loadWallets();

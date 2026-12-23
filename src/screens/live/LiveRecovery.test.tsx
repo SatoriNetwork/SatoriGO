@@ -129,7 +129,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  useLiveStore.setState({ ...realActions, appPasswordSet: false, recoveryCodeSet: false });
+  useLiveStore.setState({ ...realActions, appPasswordSet: false, recoveryCodeSet: false, wallets: [] });
   cleanup();
   vi.restoreAllMocks();
 });
@@ -544,6 +544,18 @@ describe('forgot password: the panel behind the lock screen', () => {
     expect((screen.getByTestId('live-recover-use-code') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('live-recover-menu').textContent).toMatch(
       /No recovery code was ever made/i,
+    );
+  });
+
+  it.each([
+    ['phrases only', ['seed', 'seed'], 'recovery phrases'],
+    ['a single key among them', ['seed', 'pk'], 'recovery phrases or private keys'],
+    ['single keys only', ['pk'], 'private keys'],
+  ] as const)('names what brings the wallets back, with %s', (_case, kinds, from) => {
+    seed({ wallets: kinds.map((kind, i) => ({ id: `w-${i}`, kind })) as ReturnType<typeof state>['wallets'] });
+    render(<AppRecoverPanel onBack={() => {}} />);
+    expect(screen.getByTestId('live-recover-menu').textContent).toContain(
+      `your wallets can only be brought back from their ${from}, on a fresh install.`,
     );
   });
 

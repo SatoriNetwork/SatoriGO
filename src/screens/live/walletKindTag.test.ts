@@ -4,7 +4,7 @@
 // phrase, so it gets its own tag, both forms.
 
 import { describe, expect, it } from 'vitest';
-import { walletKindTag } from './walletKindTag';
+import { restoredFrom, walletKindTag } from './walletKindTag';
 
 describe('walletKindTag', () => {
   it('a recovery-phrase wallet is Seed, on every chain', () => {
@@ -29,5 +29,22 @@ describe('walletKindTag', () => {
       expect(walletKindTag(w)).not.toContain('—');
       expect(walletKindTag(w, 'long')).not.toContain('—');
     }
+  });
+});
+
+describe('restoredFrom', () => {
+  const phrase = { kind: 'seed' as const };
+  const key = { kind: 'pk' as const };
+
+  it('is recovery phrases where there is no single key, or nothing is listed', () => {
+    expect(restoredFrom([phrase])).toBe('recovery phrases');
+    expect(restoredFrom([phrase, phrase])).toBe('recovery phrases');
+    expect(restoredFrom([])).toBe('recovery phrases');
+  });
+
+  it('names the private keys where a single key, which has no phrase, is among them', () => {
+    expect(restoredFrom([phrase, key])).toBe('recovery phrases or private keys');
+    expect(restoredFrom([key])).toBe('private keys');
+    expect(restoredFrom([key, key])).toBe('private keys');
   });
 });
