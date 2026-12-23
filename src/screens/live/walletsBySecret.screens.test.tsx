@@ -89,7 +89,7 @@ describe('the backup file', () => {
     const picked = new File([file.text], 'backup.json', { type: 'application/json' });
     Object.defineProperty(picked, 'text', { value: async () => file.text });
     const short = (network: string) => shortAccountAddress(s().wallets.find((w) => w.name === 'Savings' && w.network === network)!.address);
-    const shown = [short('mainnet'), short('evm')];
+    const shown = [short('mainnet'), short('evm')].map(whole);
     fireEvent.change(screen.getByTestId('live-rec-restore-file'), { target: { files: [picked] } });
     fireEvent.change(await screen.findByTestId('live-rec-restore-pw'), { target: { value: 'file password' } });
     fireEvent.click(screen.getByTestId('live-rec-restore-read'));
@@ -134,9 +134,13 @@ async function previewOf(file: string) {
   fireEvent.change(await screen.findByTestId('live-rec-restore-pw'), { target: { value: 'file password' } });
   fireEvent.click(screen.getByTestId('live-rec-restore-read'));
   await screen.findByTestId('live-rec-restore-preview', undefined, { timeout: 60_000 });
+  const lines = screen.getAllByTestId('live-rec-restore-wallet');
+  const losing = screen.queryByTestId('live-rec-restore-losing');
   return {
-    held: screen.getAllByTestId('live-rec-restore-wallet').map((line) => line.firstChild!.textContent),
-    lost: screen.queryByTestId('live-rec-restore-losing')?.querySelector('strong')!.textContent,
+    held: lines.map((line) => line.firstChild!.textContent),
+    lost: losing?.querySelector('strong')!.textContent,
+    // Whether a name with no space breaks inside its box, in each place one is named.
+    wraps: [...lines, ...(losing ? [losing] : [])].map((el) => el.style.overflowWrap),
   };
 }
 
@@ -146,7 +150,9 @@ async function fileOf(s: Awaited<ReturnType<typeof fresh>>) {
   return file.text;
 }
 
-const shortOf = (s: Awaited<ReturnType<typeof fresh>>, id: string) => shortAccountAddress(s().wallets.find((w) => w.id === id)!.address);
+/** A short address as the preview writes it: joined after its dots, so no line breaks inside it. */
+const whole = (short: string) => short.replace('…', '…\u2060');
+const shortOf = (s: Awaited<ReturnType<typeof fresh>>, id: string) => whole(shortAccountAddress(s().wallets.find((w) => w.id === id)!.address));
 
 describe('the restore preview and two wallets of one name', () => {
   it('lists each with its address, and a name nobody shares as it is', async () => {
@@ -175,9 +181,10 @@ describe('the restore preview and two wallets of one name', () => {
     const inFile = shortOf(s, b);
     s = await fresh();
     const a = await add(s, WORDS_A, 'Savings');
-    const { held, lost } = await previewOf(file);
+    const { held, lost, wraps } = await previewOf(file);
     expect(held).toEqual([`Savings (${inFile})`]);
     expect(lost).toBe(`Savings (${shortOf(s, a)})`);
+    expect(wraps).toEqual(['anywhere', 'anywhere']);
   }, 120_000);
 });
 

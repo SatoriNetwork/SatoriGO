@@ -70,7 +70,8 @@ function namedBy([first, ...others]: WalletSummary[]): WalletSummary[] {
 
 /** What one wallet is called where `shown` are all the entries named on the screen. */
 function namesOf(entries: WalletSummary[], shown: WalletSummary[]): string {
-  return namedBy(entries).map((w) => w.name + apartFromNamesake(w, shown)).join(', ');
+  // U+2060 keeps the short address whole: a line breaks before it, never after its dots.
+  return namedBy(entries).map((w) => w.name + apartFromNamesake(w, shown).replace('…', '…\u2060')).join(', ');
 }
 
 type Panel = 'none' | 'code' | 'backup' | 'restore';
@@ -658,7 +659,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: num
         </p>
         <div className="card" style={{ padding: '8px 10px' }}>
           {held.map((entries) => (
-            <div key={entries[0].id} style={{ fontSize: 12, lineHeight: 1.7 }} data-testid="live-rec-restore-wallet">
+            <div key={entries[0].id} style={{ fontSize: 12, lineHeight: 1.7, overflowWrap: 'anywhere' }} data-testid="live-rec-restore-wallet">
               {namesOf(entries, shown)}
               <span className="text-faint" style={{ marginLeft: 6, fontSize: 11 }} data-testid={`live-rec-restore-net-${entries[0].id}`}>
                 {[...new Set(entries.map((w) => backupNetworkLabel(w.network)))].join(', ')}
@@ -698,6 +699,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: num
               lineHeight: 1.55,
               display: 'flex',
               gap: 6,
+              overflowWrap: 'anywhere',
             }}
             data-testid="live-rec-restore-losing"
           >
