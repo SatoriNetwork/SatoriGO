@@ -17,7 +17,8 @@ import { when } from './LivePhoneData';
 import type { AlertsStatus, NativeAlerts } from '../../platform/types';
 
 const SWITCH = 'Notify me about money and shared wallets';
-const WHAT_IS_TOLD = 'Money received, and news of shared wallets and payment channels. Also while Satori is closed.';
+const WHAT_IS_TOLD =
+  'Money received, news of shared wallets and payment channels, and a channel to claim before its lock ends. Also while Satori is closed.';
 /** The taps in the page openSettings opens. The quoted name is the notices' own category there (strings.xml). */
 const TAPS = 'In settings, tap Notifications, then turn them on, and "Money and shared wallets" with them.';
 const UNREADABLE = 'Could not read the alerts on this phone.';
@@ -150,8 +151,8 @@ export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
 
       <p className="text-faint" style={NOTE}>
         Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when
-        Satori has not been opened for days. Shared wallets on Base, Ethereum and similar networks are checked only every
-        few hours.
+        Satori has not been opened for days, so do not count on the notice to claim a payment channel. Shared wallets on
+        Base, Ethereum and similar networks are checked only every few hours.
       </p>
       {monero && (
         <p className="text-faint" style={NOTE}>

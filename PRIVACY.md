@@ -243,7 +243,8 @@ up to eight in all, relays on the Satori network's public list. The app asks
 **Some of those relays may be run by other people.**
 
 **When.** Nothing is sent to a relay before you open Shared wallets or Payment
-channels (Home, Tools), with one exception: on a phone where you restored a backup
+channels (Home, Tools, or the tap on a notice to claim a channel), with one
+exception: on a phone where you restored a backup
 that holds shared wallets from your list or payment channels that pay you,
 Notifications, while on, ask about those.
 
@@ -397,7 +398,8 @@ settings, or uninstalling the app, deletes it. Cloud backup of the app is off.
 The Android app can tell you that money arrived, that a payment of a shared
 wallet on an EVM network is waiting for your signature, that another member
 signed a payment of a shared wallet on Evrmore, or that a payment channel that
-pays you was updated, also while Satori is closed. For that the phone looks by
+pays you was updated or is to be claimed before its lock ends, also while Satori
+is closed. For that the phone looks by
 itself. This is off until you turn on "Notify me about money and shared wallets"
 in Settings > Notifications and allow Android's notifications.
 
@@ -422,6 +424,14 @@ of your wallets is in; one that somebody else added you to counts once you keep 
 For payment channels: those you have not hidden that pay one of your wallets; one
 that somebody else opened to you counts once Payment channels has listed it.
 Monero is not watched.
+
+**Payment channels to claim.** So that it can tell you to claim before a lock
+ends, the phone also asks the blockchain servers what is on the address of each
+of those channels: the coins there, the transactions that made them, the latest
+block and the headers of a few blocks. About once a day while the end is far,
+and every time it looks from when the claim is due soon. For a channel of the
+old version whose lock is counted in blocks, the latest block and a few headers
+are asked every time, and the channel's address about once a day until then.
 
 **Working out those addresses.** The app does this while it is open and the
 switch is on, once for each wallet each time it is started. It does it only for a
@@ -465,24 +475,30 @@ the other members' and the payers' public keys, so a relay learns that they
 belong together, with your IP address and the time. The phone reads who wrote a
 note, when, and its label. It does not open what the note says, which takes a
 private key, so it can say that a member signed, never that your signature is
-wanted, and that a channel was updated, never that money came or how much.
+wanted, and that a channel was updated, never that money came or how much. Near
+the end of a channel's lock it also goes by when its payer's notes were written,
+to tell whether there may be a payment to claim that this phone has not taken in.
 
 **What a notice shows.** The amount, the coin or token, the wallet's name and the
 network, with no amount or coin while balances are hidden. A notice of a shared
 wallet on an EVM network gives its name and network; one on Evrmore says that
 another member signed and names your wallet, and one of a payment channel says
-that it was updated and names your wallet. Where your phone hides private content
-on its lock screen, the notice there says only "New alert".
+that it was updated and names your wallet, and one to claim a channel asks you to
+check it, names your wallet and shows no amount. Where your phone hides private
+content on its lock screen, the notice there says only "New alert".
 
 **What stays on the phone.** In the app's private storage, not encrypted: the
 list of what to watch (wallet names, public addresses, networks, the tokens and
 assets you show or removed, your own servers, your shared wallets' names and
 addresses, which of their payments you signed or sent, for shared wallets on
 Evrmore your public keys that are in one and the other members', for payment
-channels that pay you your public keys they pay and the payers', and whether
-balances are hidden); what has already been seen, so that each thing is told once
-(transaction ids, balances, a short fingerprint of each signature, and of each
-channel note with its time); and when it last looked. Never your recovery phrase,
+channels that pay you your public keys they pay and the payers', each one's
+script (both sides' public keys and the lock), which of its coins the payment
+kept on the phone spends and from when it is to be claimed, and whether balances
+are hidden); what has already been seen, so that each thing is told once
+(transaction ids, balances, a short fingerprint of each signature, of each
+channel note with its time, and when you were last told to claim a channel); and
+when it last looked. Never your recovery phrase,
 private keys or password. Cloud backup of the app is off.
 
 **Turning it off.** Turn the switch off: the looking stops and all of the above is

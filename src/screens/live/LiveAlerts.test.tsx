@@ -17,12 +17,13 @@ vi.mock('../../services/alerts/app', () => ({
 }));
 
 const SWITCH = 'Notify me about money and shared wallets';
-const WHAT_IS_TOLD = 'Money received, and news of shared wallets and payment channels. Also while Satori is closed.';
+const WHAT_IS_TOLD =
+  'Money received, news of shared wallets and payment channels, and a channel to claim before its lock ends. Also while Satori is closed.';
 const NOT_ALLOWED =
   'Satori is not allowed to show notifications on this phone, so this is off. In settings, tap Notifications, then turn them on, and "Money and shared wallets" with them.';
 const NO_ANSWER = ', but no server answered. It looks again by itself.';
 const HOW_OFTEN =
-  'Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when Satori has not been opened for days. Shared wallets on Base, Ethereum and similar networks are checked only every few hours.';
+  'Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when Satori has not been opened for days, so do not count on the notice to claim a payment channel. Shared wallets on Base, Ethereum and similar networks are checked only every few hours.';
 const MONERO = 'Monero is not watched: it cannot be read without its view key, which stays locked.';
 const NOTHING_WATCHED = 'Nothing is watched.';
 

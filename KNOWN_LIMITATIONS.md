@@ -670,8 +670,14 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 51. **Payment channels, in the Android app, need looking after.**
     - What was paid to you waits in the channel until you claim it. Claim it before
       the lock ends: from then on the payer can take back all that is still in the
-      channel, what they paid you included. No notice comes when the end is near.
-      Only the list in Payment channels says so.
+      channel, what they paid you included. With notifications on, the Android app
+      tells you to check a channel once the list in Payment channels would call for
+      the claim. Do not count on it. The phone looks about every 15 minutes at best,
+      and a phone asleep for days is promised nothing. A channel is watched only
+      once Payment channels has listed it on this phone. Of a payment the phone has
+      not taken in yet it goes by when the payer's phone says it was written, so one
+      whose clock is more than an hour slow can be missed. And the notice can come
+      with nothing left to claim.
     - On Ravencoin a channel holds RVN only. An asset sent to a channel's address
       there is lost.
 
