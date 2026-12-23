@@ -322,7 +322,8 @@ export const useGroupList = create<GroupListState>((set, get) => {
    *  already. From what is stored and listed in the open, so that no wallet is unlocked and no relay asked. */
   async function otherWallets(list: Open) {
     const { wallets } = useLiveStore.getState();
-    // The chain is in the address: a key's address on this one is no wallet's of another.
+    // The chain is in the address: a key's address on this one is no wallet's of another, and no address another
+    // chain's list keeps is one of this chain.
     const walletOf = (key: string) => {
       const address = pubkeyToAddress(hexToBytes(key), list.net);
       return wallets.find((w) => w.address === address);
@@ -331,7 +332,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
     const lists = await keptLists().catch(() => []);
     const kept = new Set(
       lists
-        .filter((l) => l.chainId === list.net.chainId && l.firstKey !== list.myKeys[0] && isPubkey(l.firstKey) && walletOf(l.firstKey))
+        .filter((l) => l.firstKey !== list.myKeys[0] && isPubkey(l.firstKey) && walletOf(l.firstKey))
         .flatMap((l) => l.rows.map((r) => r.record.p2shAddress)),
     );
     return { walletOf, kept };
