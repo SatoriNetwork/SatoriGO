@@ -616,6 +616,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   // to change, so the per-wallet card below is replaced by a line saying which
   // password does open it (the app-password design notes §5).
   const isAppProtected = activeWallet?.appProtected ?? false;
+  const passwordLabel = isAppProtected ? 'App password' : 'Wallet password';
   // §6: the "do not ask when sending" half a passwordless wallet keeps when it
   // migrates. Shown and switchable on the card above, because it is what decides
   // whether a send needs proof.
@@ -1013,7 +1014,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         <Suspense fallback={null}>
           <MoneroSeedReveal
             noPassword={isPasswordless}
-            passwordLabel={isAppProtected ? 'App password' : 'Wallet password'}
+            passwordLabel={passwordLabel}
             keySource={moneroWordsImport ? 'words' : 'phrase'}
             reveal={async (pw) => {
               const secret = await liveService().revealSecret(pw).catch(() => null);
@@ -1030,7 +1031,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         <RevealSecretModal
           kind={revealKind}
           noPassword={isPasswordless}
-          passwordLabel={isAppProtected ? 'App password' : 'Wallet password'}
+          passwordLabel={passwordLabel}
           reveal={(pw) => (revealKind === 'seed' ? revealMnemonic(pw) : isNebWallet ? revealNebSecret(pw) : revealPrivateKey(pw))}
           onClose={() => setRevealKind(null)}
           notes={
