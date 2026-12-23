@@ -34,6 +34,7 @@ import {
   type ChannelTerms,
   type Commitment,
 } from '../services/chain/channel';
+import { chainClock, claimSoonFrom, type Tip } from '../services/chain/channelClock';
 import type { ChainId, ChainNetwork } from '../services/chain/chainParams';
 import { electrumListUnspent } from '../services/chain/electrumClient';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
@@ -54,10 +55,6 @@ import { writeQueue } from './writeAndFollow';
 
 /** The chains a channel can be on. */
 export const CHANNEL_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'];
-/** The receiver is told to claim from this long before the payer can take the money back, or from a
- *  quarter of the lock before when that is longer. */
-const CLAIM_SOON_SECONDS = 3 * 86_400;
-const CLAIM_SOON_BLOCKS = 3 * 1440;
 /** Of the channels only strangers' notes name, how many are looked up on the chain in one look. */
 const STRANGERS_AT_ONCE = 50;
 /** Relays refuse a note dated further ahead of their clock than about this, in seconds. */
@@ -369,41 +366,6 @@ const keptOf = (c: Coin): KeptCoin => ({
 });
 
 const unspent = (row: Row): Coin[] => row.coins.filter((k) => !k.spent).map(coinOf);
-
-/** The chain's own clock, by which a lock in time is counted: a block's median time is that of the
- *  eleven blocks ending with it. Each block is asked for once. */
-function chainClock(client: ElectrumClient) {
-  const times = new Map<number, number>();
-  async function time(height: number): Promise<number> {
-    let at = times.get(height);
-    if (at === undefined) {
-      const header = await client.request<string>('blockchain.block.header', [height]);
-      // The time is the four bytes after the version and the two hashes.
-      if (typeof header !== 'string' || !/^[0-9a-f]{160,}$/i.test(header)) throw new Error('bad-header');
-      at = hexToBytes(header.slice(136, 144)).reduce((n, byte, i) => n + byte * 256 ** i, 0);
-      times.set(height, at);
-    }
-    return at;
-  }
-  async function medianTime(height: number): Promise<number> {
-    const all: number[] = [];
-    for (let h = Math.max(0, height - 10); h <= height; h++) all.push(await time(h));
-    return all.sort((a, b) => a - b)[Math.floor(all.length / 2)];
-  }
-  let tip: Promise<Tip> | null = null;
-  async function readTip(): Promise<Tip> {
-    const head = await client.request<{ height: number }>(ELECTRUM_METHODS.headersSubscribe, []);
-    if (!Number.isSafeInteger(head?.height) || head.height <= 0) throw new Error('bad-header');
-    return { height: head.height, time: await medianTime(head.height) };
-  }
-  return { medianTime, tip: () => (tip ??= readTip()) };
-}
-
-interface Tip {
-  height: number;
-  /** Its median time. */
-  time: number;
-}
 
 type Clock = ReturnType<typeof chainClock>;
 
@@ -736,7 +698,6 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   const takeBackFrom = claimDeadline(k.channel, coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
   const now = tip && nowFor(k, tip);
   const lockEnded = now !== null && maturedCoins(k.channel, coins, now).length > 0;
-  const soon = 'seconds' in lock ? Math.max(CLAIM_SOON_SECONDS, lock.seconds / 4) : Math.max(CLAIM_SOON_BLOCKS, lock.blocks / 4);
   return {
     address: k.address,
     role: k.role,
@@ -755,7 +716,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     lockEnded,
     canTakeBack: k.role === 'payer' && lockEnded,
     canClaim,
-    claimSoon: canClaim && now !== null && takeBackFrom !== null && now >= takeBackFrom - soon,
+    claimSoon: canClaim && now !== null && takeBackFrom !== null && now >= claimSoonFrom(lock, takeBackFrom),
     unpublished: k.role === 'payer' && !!row.unpublished,
     noMore: k.role === 'payer' && row.noMore ? NO_MORE : null,
     fresh,
