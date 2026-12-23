@@ -466,11 +466,13 @@ describe.each([
   };
 
   it('takes one dated two years back, and nothing dated 16 minutes ahead or three years back', async () => {
-    const soon = letter('soon', { at: NOW + 14 * 60 });
-    const old = letter('old', { at: NOW - 2 * 365 * 86_400 });
+    // From this moment, not from when the file was loaded: a relay counts its 15 minutes from its own now.
+    const now = Math.floor(Date.now() / 1000);
+    const soon = letter('soon', { at: now + 14 * 60 });
+    const old = letter('old', { at: now - 2 * 365 * 86_400 });
     await write([soon, old]);
-    expect(await failure(write([letter('later', { at: NOW + 16 * 60 })]))).toBe('refused');
-    expect(await failure(write([letter('long ago', { at: NOW - 3 * 366 * 86_400 })]))).toBe('refused');
+    expect(await failure(write([letter('later', { at: now + 16 * 60 })]))).toBe('refused');
+    expect(await failure(write([letter('long ago', { at: now - 3 * 366 * 86_400 })]))).toBe('refused');
     expect(await read(TO_BOB)).toStrictEqual([soon, old]);
   });
 
