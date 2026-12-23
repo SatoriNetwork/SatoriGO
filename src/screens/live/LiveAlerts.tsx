@@ -121,7 +121,7 @@ export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
 
   return (
     <div data-testid="live-alerts">
-      <div className="list-row">
+      <div className="list-row" style={{ padding: 'var(--row-pad) 0', border: 0 }}>
         <span className="row-main">
           <span className="row-title" style={{ whiteSpace: 'normal' }}>{SWITCH}</span>
           <span className="row-desc">Shown on this phone, also while Satori is closed.</span>

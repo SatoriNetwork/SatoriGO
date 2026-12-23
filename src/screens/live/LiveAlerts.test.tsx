@@ -154,6 +154,12 @@ describe('The alerts switch', () => {
     expect(looked()).toBeNull();
   });
 
+  it('stands in line with the words under it: its row has no room at its sides and no frame', async () => {
+    await show();
+    const row = screen.getByText(SWITCH).closest<HTMLElement>('.list-row')!;
+    expect(row.getAttribute('style')).toBe('padding: var(--row-pad) 0; border: 0px;');
+  });
+
   it('says how often a closed app can look, off and on', async () => {
     await show();
     expect(text()).toContain(HOW_OFTEN);
