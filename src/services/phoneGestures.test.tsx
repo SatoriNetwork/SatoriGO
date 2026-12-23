@@ -95,6 +95,24 @@ describe('findBackButton (swipe back)', () => {
     expect(findBackButton(document, shown)).toBeNull();
   });
 
+  it("on a site's request is its marked No, and nothing while that is held", () => {
+    const view = render(
+      <>
+        <button type="button" aria-label="Back">‹</button>
+        <button type="button" data-phone-back data-testid="no">Reject</button>
+      </>,
+    );
+    expect(findBackButton(document, shown)).toBe(screen.getByTestId('no'));
+
+    view.rerender(
+      <>
+        <button type="button" aria-label="Back">‹</button>
+        <button type="button" data-phone-back data-testid="no" disabled>Reject</button>
+      </>,
+    );
+    expect(findBackButton(document, shown)).toBeNull();
+  });
+
   it('while a modal is open, only a Back inside it counts', () => {
     render(
       <>
@@ -209,6 +227,24 @@ describe('installBackButton (Android Back, asked for by MainActivity)', () => {
     );
     expect(back()).toBe(true);
     expect(pressed).not.toHaveBeenCalled();
+  });
+
+  it("a site's request is answered No ahead of all it covers: a held arrow, a field that closes on Escape, a dialog", () => {
+    onScreen();
+    const no = vi.fn();
+    const covered = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" disabled>‹</button>
+        <input aria-label="name" onKeyDown={(e) => { e.preventDefault(); covered(); }} />
+        <Modal title="Under" onClose={covered}>one</Modal>
+        <button type="button" data-phone-back onClick={no}>Reject</button>
+      </>,
+    );
+    screen.getByLabelText('name').focus();
+    expect(back()).toBe(true);
+    expect(no).toHaveBeenCalledTimes(1);
+    expect(covered).not.toHaveBeenCalled();
   });
 
   it('a dialog over a screen that holds its Back still closes', () => {

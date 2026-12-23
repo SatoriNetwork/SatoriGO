@@ -426,7 +426,8 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
 
   if (loading) {
     return frame(
-      <div className="app-frame">
+      // No Reject yet: busy, so the phone's Back is held and does not walk the screen under.
+      <div className="app-frame" aria-busy="true">
         <div className="result-screen">
           <span className="spinner lg" style={{ color: 'var(--accent)' }} />
         </div>
@@ -596,7 +597,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
               </p>
             )}
             <div style={{ display: 'flex', gap: 10, marginTop: 4, flexShrink: 0 }}>
-              <Button block variant="secondary" data-testid="dapp-reject" onClick={reject}>Reject</Button>
+              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={reject}>Reject</Button>
               <Button block icon={<ShieldCheck size={16} />} data-testid="dapp-approve" disabled={!wallet} onClick={approveConnect}>
                 Connect
               </Button>
@@ -649,7 +650,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
             {needPassword && passwordBox}
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 12, flexShrink: 0 }}>
-              <Button block variant="secondary" data-testid="dapp-reject" disabled={working} onClick={reject}>Reject</Button>
+              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back disabled={working} onClick={reject}>Reject</Button>
               <Button
                 block
                 loading={working}
@@ -673,7 +674,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
             {accountCard('Connected account')}
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 4, flexShrink: 0 }}>
-              <Button block variant="secondary" data-testid="dapp-reject" onClick={reject}>Reject</Button>
+              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={reject}>Reject</Button>
               <Button block icon={<ArrowLeftRight size={16} />} data-testid="dapp-approve" disabled={!chain} onClick={approveSwitch}>
                 Switch
               </Button>
@@ -752,7 +753,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, f
             )}
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 12, flexShrink: 0 }}>
-              <Button block variant="secondary" data-testid="dapp-reject" disabled={working} onClick={reject}>Reject</Button>
+              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back disabled={working} onClick={reject}>Reject</Button>
               {review ? (
                 <Button
                   block

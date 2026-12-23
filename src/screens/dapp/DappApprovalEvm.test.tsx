@@ -73,7 +73,8 @@ vi.mock('../../services/chain/liveWallet', () => {
 });
 
 import { DappApproval } from './DappApproval';
-import { decodeSignMessage, personalSignMessage } from './DappApprovalEvm';
+import { DappApprovalEvm, decodeSignMessage, personalSignMessage } from './DappApprovalEvm';
+import { pressPhoneBack } from '../../test/pressBack';
 
 const evmEntry = (id: string, address: string, name: string) => ({ id, name, address, family: 'evm', vault: { version: 1 } });
 
@@ -200,6 +201,45 @@ describe('window.ethereum approval: switch and token calls', () => {
     pendingRequest = request('eth_sendTransaction', [{ from: ADDR, to: '0x3333333333333333333333333333333333333333', data }], 'a1');
     render(<DappApproval requestId="req-evm" />);
     expect(await screen.findByTestId('live-send-lookalike')).toBeTruthy();
+  });
+});
+
+describe("window.ethereum approval: the phone's Back", () => {
+  it.each([
+    ['connect', 'eth_requestAccounts', [], 'dapp-approve'],
+    ['sign', 'personal_sign', ['0x6869', ADDR], 'dapp-sign-message'],
+    ['network', 'wallet_switchEthereumChain', [{ chainId: '0x2105' }], 'dapp-switch-text'],
+    ['send', 'eth_sendTransaction', [{ from: ADDR, to: ADDR2, value: '0x1' }], 'dapp-send-to'],
+  ])('on a %s request is its Reject, once, not the Back of the screen under it', async (_kind, method, params, shows) => {
+    pendingRequest = request(method, params, 'a1');
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={under}>‹</button>
+        <DappApproval requestId="req-evm" />
+      </>,
+    );
+    await screen.findByTestId(shows);
+    pressPhoneBack();
+    await waitFor(() => expect(settled()).toBeTruthy());
+    expect(sent.filter((m) => m.type === 'evr-dapp-approve-result')).toEqual([expect.objectContaining({ error: 'user-rejected' })]);
+    expect(under).not.toHaveBeenCalled();
+  });
+
+  // The request before it has read what it shows: it has no Reject yet.
+  it('while the request still loads is held', () => {
+    walletsRecord = new Promise(() => {}) as never;
+    const under = vi.fn();
+    const settle = vi.fn(async () => {});
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={under}>‹</button>
+        <DappApprovalEvm pending={request('eth_requestAccounts', [])} hosted={false} settle={settle} frame={(c) => c} />
+      </>,
+    );
+    pressPhoneBack();
+    expect(under).not.toHaveBeenCalled();
+    expect(settle).not.toHaveBeenCalled();
   });
 });
 

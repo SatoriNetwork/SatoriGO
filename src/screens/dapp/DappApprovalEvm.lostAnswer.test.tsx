@@ -197,3 +197,27 @@ describe("a website's transaction that is out", () => {
     }
   });
 });
+
+describe("a website's transaction waiting for Confirm", () => {
+  it("the phone's Back is its Reject: nothing is sent", async () => {
+    pendingRequest = {
+      id: 'req-evm', tabId: 7, origin: 'https://dapp.example', method: 'eth_sendTransaction', family: 'evm', chainKey: 'base', walletId: 'a1',
+      params: [{ from: ME, to: TO, value: '0x38d7ea4c68000' }],
+    };
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" aria-label="Back" onClick={under}>‹</button>
+        <DappApproval requestId="req-evm" />
+      </>,
+    );
+    fireEvent.change(await screen.findByTestId('dapp-password'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByTestId('dapp-approve'));
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+
+    pressPhoneBack();
+    await waitFor(() => expect(sent.find((m) => m.type === 'evr-dapp-approve-result')).toMatchObject({ error: 'user-rejected' }));
+    expect(under).not.toHaveBeenCalled();
+    expect(node.taken).toHaveLength(0);
+  });
+});

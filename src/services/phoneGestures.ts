@@ -12,6 +12,7 @@
 //    button (the arrow at the top left, or onboarding's "Back"), so it does
 //    exactly what that button does, and nothing where there is none. While a
 //    modal is open, only a Back inside it counts. The page follows the finger.
+//    On a site's request Back says no: it presses the request's Reject.
 //
 // 3. On Android, its Back button or gesture closes what is open or does the
 //    same press; with neither to do, the app goes to the background
@@ -62,8 +63,16 @@ export function backHeld(doc: Document, shown: (el: Element) => boolean = shownO
   return [...onTop(doc, shown).querySelectorAll('button[aria-label="Back"]:disabled, .app-frame[aria-busy="true"]')].some(shown);
 }
 
+/** The Reject of a site's request, marked: Back on a question says no. The request lies over the whole app,
+ *  dialogs included, so it comes before all else. Disabled while the request is busy. */
+function siteNo(doc: Document, shown: (el: Element) => boolean): HTMLButtonElement | undefined {
+  return [...doc.querySelectorAll<HTMLButtonElement>('button[data-phone-back]')].find(shown);
+}
+
 /** The Back button a swipe stands for, or null. */
 export function findBackButton(doc: Document, shown: (el: Element) => boolean = shownOnScreen): HTMLButtonElement | null {
+  const no = siteNo(doc, shown);
+  if (no) return no.disabled ? null : no;
   if (backHeld(doc, shown)) return null;
   const scope = onTop(doc, shown);
   const usable = (b: HTMLButtonElement) => !b.disabled && shown(b);
@@ -81,13 +90,15 @@ function tookEscape(doc: Document): boolean {
 
 /** Android's Back (the button, or the swipe in from either edge). MainActivity asks the page with a
  *  `satori-back` event rather than a plugin listener, which a page start would wipe. The page takes
- *  it by preventing the event: what closes on Escape closes, else the screen's Back is pressed, else
- *  an open dialog gets the tap beside it, which closes it unless it refuses. Not taken, Android sends
- *  the app to the background: a Back that is held is taken, and nothing is done. */
+ *  it by preventing the event: a site's request is rejected, else what closes on Escape closes, else
+ *  the screen's Back is pressed, else an open dialog gets the tap beside it, which closes it unless it
+ *  refuses. Not taken, Android sends the app to the background: a Back that is held is taken, and
+ *  nothing is done. */
 export function installBackButton(doc: Document, page: Window): void {
   page.addEventListener('satori-back', (e) => {
-    if (backHeld(doc, shownOnScreen) || tookEscape(doc)) return e.preventDefault();
-    const back = findBackButton(doc);
+    const no = siteNo(doc, shownOnScreen); // a press on it while it is disabled does nothing
+    if (!no && (backHeld(doc, shownOnScreen) || tookEscape(doc))) return e.preventDefault();
+    const back = no ?? findBackButton(doc);
     const dialog = [...doc.querySelectorAll<HTMLElement>('.overlay')].filter(shownOnScreen).pop();
     const press = back ?? dialog;
     if (!press) return;
