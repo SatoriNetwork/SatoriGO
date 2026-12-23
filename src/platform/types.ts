@@ -161,6 +161,10 @@ export interface NativePhoneData {
   openSettings(): Promise<void>;
 }
 
+/** Turns the window secure, or back: while secure no screenshot or screen recording takes it (Android's
+ *  FLAG_SECURE). Resolves once the shell has set it. */
+export type NativeSecureWindow = (on: boolean) => Promise<void>;
+
 /** A short tap of the phone's haptic engine. */
 export type NativeHaptic = (kind: 'tap' | 'success' | 'error') => void;
 

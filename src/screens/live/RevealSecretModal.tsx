@@ -18,6 +18,7 @@ import { Modal } from '../../components/Modal';
 import { PasswordField } from '../../components/TextField';
 import { CopyButton } from '../../components/CopyButton';
 import { clearSecretClipboardNow } from '../../services/clipboard';
+import { useSecureWindow } from '../../services/secureWindow';
 
 /** Which secret is on screen. 'seed' = the recovery phrase; 'key' = a private key. */
 export type RevealKind = 'seed' | 'key';
@@ -59,6 +60,8 @@ export function RevealSecretModal({
   const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // No screenshot or recording takes the secret, which is drawn only once that holds.
+  const secure = useSecureWindow(secret != null);
 
   // A passwordless wallet has no password to ask for: reveal on open, exactly as
   // the Settings screen has always done for one.
@@ -122,7 +125,7 @@ export function RevealSecretModal({
 
       {notes}
 
-      {secret != null ? (
+      {secret != null && secure ? (
         <div>
           <div
             className="mono"

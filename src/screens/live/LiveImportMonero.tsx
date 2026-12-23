@@ -21,6 +21,7 @@ import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
 import { liveService, useLiveStore } from '../../store/liveStore';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
+import { useSecureWindow } from '../../services/secureWindow';
 import { isValidLegacyMnemonic, normalizeLegacyWords, MoneroMnemonicError } from '../../services/chain/monero/mnemonic';
 import { MONERO_RELEASE_HEIGHT } from '../../services/chain/monero/rpc';
 import { localIsoDate, MONERO_GENESIS_DATE, restoreHeightFromDate } from '../../services/chain/monero/restoreDate';
@@ -83,6 +84,7 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  useSecureWindow(); // 25 words are typed here
 
   const hint = mnemonicHint(words);
 

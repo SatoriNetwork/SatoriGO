@@ -37,6 +37,7 @@ import type {
   PhoneDataStatus,
   PhoneLockAnswer,
   NativeScanQr,
+  NativeSecureWindow,
   NativeShareFile,
   StringStore,
 } from './types';
@@ -142,6 +143,10 @@ export const nativeBiometric: BiometricStore = {
 /** The phone's own lock, by which the Android app opens a wallet that has no password (services/phoneLock.ts),
  *  as Magic did. Not the iPhone's app, where such a wallet is given an app password first. */
 export const nativePhoneLock: NativePhoneLock | null = isAndroid ? async (reason) => (await SecureVault.phoneLock({ reason })).outcome : null;
+
+/** platforms/android/.../SecureWindowPlugin.kt: keeps a secret on the screen out of screenshots and recordings. Android only. */
+const SecureWindow = /* @__PURE__ */ registerPlugin<{ set(options: { on: boolean }): Promise<void> }>('SecureWindow');
+export const nativeSecureWindow: NativeSecureWindow | null = isAndroid ? (on) => SecureWindow.set({ on }) : null;
 
 /** FileSharePlugin.swift, FileSavePlugin.kt: a web view cannot download. */
 const FileShare = registerPlugin<{ share(options: { fileName: string; text: string }): Promise<{ completed: boolean }> }>('FileShare');

@@ -22,6 +22,7 @@ import { Modal } from '../../components/Modal';
 import { PasswordField } from '../../components/TextField';
 import { CopyButton } from '../../components/CopyButton';
 import { clearSecretClipboardNow } from '../../services/clipboard';
+import { useSecureWindow } from '../../services/secureWindow';
 
 /** What LiveWalletService.revealSecret resolves for a monero entry (§15:
  *  `{ kind: 'monero-legacy-seed', words: string[]; restoreHeight: number }`).
@@ -72,6 +73,8 @@ export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phr
   const [secret, setSecret] = useState<MoneroSeedRevealSecret | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // No screenshot or recording takes the words, which are drawn only once that holds.
+  const secure = useSecureWindow(secret != null);
 
   useEffect(() => {
     if (!noPassword) return;
@@ -144,7 +147,7 @@ export function MoneroSeedReveal({ noPassword, reveal, onClose, keySource = 'phr
         )}
       </p>
 
-      {secret ? (
+      {secret && secure ? (
         <div>
           <div
             data-testid="live-xmr-seed-grid"

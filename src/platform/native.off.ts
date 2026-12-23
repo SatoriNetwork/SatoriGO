@@ -23,6 +23,7 @@ import type {
   NativePhoneLock,
   NativeSatoriPage,
   NativeScanQr,
+  NativeSecureWindow,
   NativeShareFile,
   StringStore,
 } from './types';
@@ -65,6 +66,8 @@ export const nativeAlerts: NativeAlerts | null = null;
 export const nativePhoneLock: NativePhoneLock | null = null;
 /** Only the Android app shows the Satori site with the wallet connected to it. */
 export const nativeSatoriPage: NativeSatoriPage | null = null;
+/** Only the Android app can keep its window out of screenshots. */
+export const nativeSecureWindow: NativeSecureWindow | null = null;
 /** Outside the app every request is the page's own. */
 export function installGatewayFetch(): void {}
 /** And a worker's are the worker's own. */

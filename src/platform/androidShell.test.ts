@@ -48,7 +48,12 @@ describe('Recents on Android', () => {
   // The picture the system saves of an app that was left, which the cover is not in time for.
   it('has no picture of the wallet saved, before Android 13 or from it on', () => {
     expect(activity).toContain('setRecentsScreenshotEnabled(false)');
-    expect(activity).toMatch(/void onPause\(\) \{[^}]*setFlags\(WindowManager\.LayoutParams\.FLAG_SECURE,/);
+    // Before 13 the window is secure while the app is paused: that the rule says so is SecureWindowTest's.
+    expect(activity).toMatch(/void onPause\(\) \{\s*paused = true;\s*secureWindow\(\);/);
+    expect(activity).toMatch(/void onResume\(\) \{\s*super\.onResume\(\);\s*paused = false;\s*secureWindow\(\);/);
+    expect(activity).toMatch(
+      /void secureWindow\(\) \{\s*if \(SecureWindow\.wanted\(secretOnScreen, paused, Build\.VERSION\.SDK_INT\)\) \{\s*getWindow\(\)\.addFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);\s*\} else \{\s*getWindow\(\)\.clearFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);/,
+    );
   });
 
   // The web view's first frame on the way back is the one it drew last: the open wallet, though
@@ -58,6 +63,32 @@ describe('Recents on Android', () => {
     expect(activity).toMatch(
       /evaluateJavascript\("window\.dispatchEvent\(new Event\('satori-resume'\)\)",[\s\S]*?postVisualStateCallback\([\s\S]*?cover\.setVisibility\(View\.GONE\)/,
     );
+  });
+});
+
+describe('A secret on the screen on Android', () => {
+  const plugin = () =>
+    readFileSync(new URL('../../platforms/android/app/src/main/java/com/satori/wallet/SecureWindowPlugin.kt', import.meta.url), 'utf8');
+
+  // Set or cleared in a second place, one of the two that ask for the flag would undo the other.
+  it('sets the flag that Recents sets, in the one method and nowhere else', () => {
+    expect(activity.match(/(add|clear|set)Flags\(/g)).toEqual(['addFlags(', 'clearFlags(']);
+    expect(activity).toMatch(/void secretOnScreen\(boolean \w+\) \{\s*secretOnScreen = \w+;\s*secureWindow\(\);/);
+    expect(plugin()).not.toContain('Flags(');
+  });
+
+  it('is told by a plugin started with the app, on the thread the window belongs to, and answers after', () => {
+    expect(activity).toContain('registerPlugin(SecureWindowPlugin.class);');
+    expect(plugin()).toMatch(/runOnUiThread \{[^}]*secretOnScreen\(on\)\s*call\.resolve\(\)/);
+  });
+
+  // A page that reloads or dies says nothing more. Until the new one is what is shown, the old one's
+  // last frame still is. And Capacitor drops a listener that a plugin adds as it loads: this one is
+  // told to the bridge's builder, before the bridge is made.
+  it('is over once the page is gone', () => {
+    expect(activity).toMatch(/bridgeBuilder\.addWebViewListener\(new WebViewListener\(\)[\s\S]*super\.onCreate\(savedInstanceState\);/);
+    expect(activity).toMatch(/void onPageCommitVisible\([^)]*\) \{\s*secretOnScreen\(false\);/);
+    expect(activity).toMatch(/boolean onRenderProcessGone\([^)]*\) \{\s*secretOnScreen\(false\);\s*return false;/);
   });
 });
 

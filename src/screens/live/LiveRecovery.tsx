@@ -27,6 +27,7 @@ import type { BackupPreview } from '../../services/chain/liveWallet';
 import type { RestoreKey } from '../../services/chain/restoreKey';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
+import { useSecureWindow } from '../../services/secureWindow';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
  *  someone else may hold is the one place a short password is worst. */
@@ -189,6 +190,8 @@ function RecoveryCodePanel({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState('');
   const [code, setCode] = useState('');
   const [saved, setSaved] = useState(false);
+  // No screenshot or recording takes the code, which is drawn only once that holds.
+  const secure = useSecureWindow(!!code);
 
   const make = async () => {
     setError('');
@@ -218,6 +221,7 @@ function RecoveryCodePanel({ onDone }: { onDone: () => void }) {
 
   // THE CODE IS ON SCREEN. This is the only moment it exists outside the wrap
   // it opens, so the panel stops being a form and becomes one instruction.
+  if (code && !secure) return null;
   if (code) {
     return (
       <div style={{ marginTop: 11 }} data-testid="live-rec-code-shown">
@@ -480,6 +484,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const asksKey = !!preview && preview.deviceEmpty && preview.hasAppPassword;
+  useSecureWindow(asksKey && useCode); // the recovery code is typed here
 
   // The picker closed with nothing chosen. Listened for on the element: React
   // 18 hands `cancel` to a dialog only. A file chosen before stays chosen.
@@ -819,6 +824,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useSecureWindow(mode === 'code'); // the recovery code is typed here
 
   const submit = async () => {
     setError('');

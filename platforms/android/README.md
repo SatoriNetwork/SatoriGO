@@ -6,7 +6,8 @@ sealed with a key in the Android Keystore), `FileSavePlugin` (backup and CSV thr
 save dialog), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
 in once), `MagicRecordsPlugin` (its channels and multisigs, read back), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
 location, below), `PhoneHttpPlugin` (the app's own requests, below), `AlertsPlugin` (money received, told
-while the app is closed, below), `MainActivity`. Kotlin tests run on the JVM.
+while the app is closed, below), `SecureWindowPlugin` (a secret on the screen is kept out of
+screenshots and recordings, below), `MainActivity`. Kotlin tests run on the JVM.
 
 Capacitor writes nothing to the phone's log, in a debug build either (`loggingBehavior: 'none'` in
 `capacitor.config.ts`): it would write every plugin call whole. The page's console is therefore not in
@@ -120,7 +121,12 @@ behind it (`src/platform/native.dev.ts`, the states listed there).
   without pausing it, so `MainActivity` also lays a plain cover over it whenever it is not the top
   app (`onTopResumedActivityChanged`, Android 10 up; `onPause` before), which a system permission
   prompt is too; under the prompts Phone data asks for the cover stays off (`expectPrompt`), so the
-  screen's words are read behind them. Screenshots of the open wallet are allowed, as on the iPhone.
+  screen's words are read behind them.
+- Screenshots of the open wallet are allowed, as on the iPhone, except while a recovery phrase, a
+  private key or the recovery code is on the screen, shown or being typed: then the window is secure
+  (`FLAG_SECURE`), and no screenshot or screen recording takes it. Such a screen asks through
+  `useSecureWindow` (`src/services/secureWindow.ts`), which a new one has to call too.
+  `MainActivity` sets the one flag for this and for Recents by one rule (`SecureWindow`).
 - Back and the return to the app reach the page straight from `MainActivity` (`satori-back`,
   `satori-resume`), not through a plugin listener, which Capacitor wipes at every page start. A Back
   the page does not take (no Back control on the screen, page still loading) sends the app to the

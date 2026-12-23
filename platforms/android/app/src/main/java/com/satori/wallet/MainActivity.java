@@ -6,11 +6,13 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 import com.satori.wallet.alerts.AlertsPlugin;
 import com.satori.wallet.phonedata.PhoneDataPlugin;
 
@@ -31,6 +33,25 @@ public class MainActivity extends BridgeActivity {
         promptNext = coming;
     }
 
+    // The two that ask for a secure window: a secret on the screen (SecureWindowPlugin), and a paused
+    // app, for Recents before Android 13.
+    private boolean secretOnScreen;
+    private boolean paused;
+
+    public void secretOnScreen(boolean shown) {
+        secretOnScreen = shown;
+        secureWindow();
+    }
+
+    // The one place the flag is set or cleared, so that neither of the two undoes the other.
+    private void secureWindow() {
+        if (SecureWindow.wanted(secretOnScreen, paused, Build.VERSION.SDK_INT)) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // The plugins that are this app's own (the others are found by `cap sync`). They are
@@ -44,12 +65,29 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PhoneDataPlugin.class);
         registerPlugin(AlertsPlugin.class);
         registerPlugin(PhoneHttpPlugin.class);
+        registerPlugin(SecureWindowPlugin.class);
+        // A page that reloads or dies says nothing of its secret any more. Over only once the old page
+        // is no longer what is shown. Told to the builder: Capacitor drops a listener that a plugin
+        // adds as it loads.
+        bridgeBuilder.addWebViewListener(new WebViewListener() {
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                secretOnScreen(false);
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                secretOnScreen(false);
+                return false;
+            }
+        });
         super.onCreate(savedInstanceState);
         // Light icons from the first frame: the app is dark, whatever the phone's theme is (the
         // same is told to Capacitor in capacitor.config.ts, which styles the bars again after start).
         EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
         // Recents shows no picture of the wallet (no balance, address or phrase), as the iPhone's app
-        // switcher shows a plain cover. A screenshot of the open wallet stays possible, as on the iPhone.
+        // switcher shows a plain cover. A screenshot of the open wallet stays possible, as on the iPhone,
+        // but not while a secret is on the screen (secretOnScreen).
         // Two ways it could: the picture the system saves of an app that was left, turned off here, and
         // the app's live window, which the cover below hides.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -123,13 +161,11 @@ public class MainActivity extends BridgeActivity {
 
     // Before Android 10, pausing and resuming are all there is to go by. Before Android 13 the only
     // way to keep the app out of Recents is to mark its window secure while the app is not in front,
-    // so the system has nothing to photograph (it also blanks a screenshot then). The window is
-    // secure only in that time, never while the wallet is in use.
+    // so the system has nothing to photograph (it also blanks a screenshot then).
     @Override
     public void onPause() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
-        }
+        paused = true;
+        secureWindow();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) leave();
         super.onPause();
     }
@@ -137,9 +173,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        }
+        paused = false;
+        secureWindow();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) comeBack();
     }
 }

@@ -4,6 +4,7 @@ import { Button } from '../../components/Button';
 import { PasswordField, TextField } from '../../components/TextField';
 import { CopyButton } from '../../components/CopyButton';
 import { clearSecretClipboardNow } from '../../services/clipboard';
+import { useSecureWindow } from '../../services/secureWindow';
 import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
@@ -352,6 +353,8 @@ function CreatePassphraseSection({
    *  honestly be said about how the passphrase is stored. */
   noPassword: boolean;
 }) {
+  // The 25th word is part of the phrase: no screenshot or recording takes it as it is typed.
+  useSecureWindow(enabled);
   return (
     <>
       <div
@@ -818,6 +821,11 @@ function MnemonicView({ mnemonic, hasPassphrase }: { mnemonic: string; hasPassph
   // SECRET is what we last put there, so an address copied afterwards survives.
   useEffect(() => () => { void clearSecretClipboardNow(); }, []);
 
+  // No screenshot or recording takes the words, here or in the check of them; nothing of them is
+  // drawn before that holds.
+  const secure = useSecureWindow();
+  if (!secure) return <div data-testid="live-onboarding" />;
+
   if (verifying) {
     return (
       <div data-testid="live-onboarding">
@@ -978,6 +986,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
   const [phraseError, setPhraseError] = useState('');
   const [localError, setLocalError] = useState('');
   const [loading, setLoading] = useState(false);
+  useSecureWindow(); // a phrase is typed here
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1144,6 +1153,7 @@ function PkImportForm({ onBack }: { onBack(): void }) {
   const [ack, setAck] = useState(false);
   const [localError, setLocalError] = useState('');
   const [loading, setLoading] = useState(false);
+  useSecureWindow(); // a key is typed here
 
   // Recomputed as the user types or switches chain, so the warning is on screen
   // BEFORE they submit rather than arriving as a surprise at the last click.
