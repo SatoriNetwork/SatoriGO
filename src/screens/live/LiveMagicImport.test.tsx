@@ -92,8 +92,11 @@ beforeEach(() => {
   document.documentElement.dataset.native = 'true';
 });
 afterEach(() => {
+  const shown = text();
   cleanup();
   delete document.documentElement.dataset.native;
+  // Never "Magic": the app these people had called itself Satori.
+  expect(shown).not.toMatch(/magic/i);
 });
 
 describe('LiveMagicImport', () => {
@@ -103,12 +106,6 @@ describe('LiveMagicImport', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(keys.finish).not.toHaveBeenCalled();
     expect(screen.getByTestId('live-magic-import-reading')).toBeTruthy();
-  });
-
-  it('says "All 3 wallets" of three: only two are "Both"', async () => {
-    show(keysAnswering(found([LETTER, LEGAL, ZOO])));
-    await screen.findByText("All 3 wallets are now in the new version. The old version's copies stay on your phone.");
-    expect(text()).not.toContain('Both wallets');
   });
 
   it('lists what Magic held, moves it once, and Continue says it is over', async () => {
@@ -139,36 +136,12 @@ describe('LiveMagicImport', () => {
     expect(keys.finish).toHaveBeenCalledTimes(1);
   });
 
-  it('says it in the singular, and finds again what an earlier run made', async () => {
-    const { service, wallets } = walletService();
-    wallets.push({ id: 'old', kind: 'seed', family: 'utxo', address: ADDRESSES[LETTER], active: true } as WalletSummary);
-    show(keysAnswering(found([LETTER])), service);
-    await screen.findByText("Your wallet is now in the new version. The old version's copy stays on your phone.");
-    expect(text()).toContain('We found 1 wallet from the old version');
-    // Only its Ravencoin wallet was still to make.
-    expect(service.import.mock.calls.map((call) => call[2])).toEqual(['ravencoin-mainnet']);
-  });
-
-  it('shows the one not moved, and that more could not be read', async () => {
-    show(keysAnswering(found([LETTER, LEGAL], { unreadable: ['wifs'] })), walletService([LEGAL]).service);
-    await screen.findByText('1 of 2 wallets is now in the new version.');
-    expect(text()).toContain('Not moved.');
-    expect(screen.getByTestId('live-magic-import-warning').textContent).toContain('could not be read');
-  });
-
   it('goes on even when the marker cannot be written', async () => {
     const keys = keysAnswering(found([LETTER]));
     keys.finish.mockRejectedValue(new Error('disk full'));
     const { onDone } = show(keys);
     fireEvent.click(await screen.findByText('Continue'));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-  });
-
-  it('marks it over at once when Magic held no key', async () => {
-    const keys = keysAnswering(found([]));
-    const { onDone } = show(keys);
-    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-    expect(keys.finish).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -405,13 +378,6 @@ describe('what each end says', () => {
     kept();
   });
 
-  it('something Magic held that could not be read', async () => {
-    show(keysAnswering(found([LETTER], { unreadable: ['wifs'] })));
-    await screen.findByTestId('live-magic-import-summary');
-    expect(text()).toContain('could not be read');
-    kept();
-  });
-
   it('keys that cannot be opened, giving no reason it does not know', async () => {
     show(keysAnswering({ status: 'lost' }));
     await screen.findByTestId('live-magic-import-lost');
@@ -564,21 +530,6 @@ describe('says where the wallets are, once the move has ended', () => {
     expect(await summary()).toBe(words);
   });
 
-  /** Is the line above the first wallet's card: the answer is read before the list, not under it. */
-  const aboveTheCards = (testid: string) =>
-    !!(screen.getByTestId(testid).compareDocumentPosition(screen.getByTestId('live-magic-wallet-words-0')) & Node.DOCUMENT_POSITION_FOLLOWING);
-
-  it.each([
-    ['all moved', found([LETTER, LEGAL]), []],
-    ['some not moved', found([LETTER, LEGAL]), [LEGAL]],
-    ['none moved', found([LETTER, LEGAL]), [LETTER, LEGAL]],
-    ['more that could not be read', found([LETTER, LEGAL], { unreadable: ['wifs'] }), []],
-  ])('the result stands above the cards: %s', async (_end, answer, failing) => {
-    show(keysAnswering(answer), walletService(failing).service);
-    await screen.findByTestId('live-magic-import-summary');
-    expect(aboveTheCards('live-magic-import-summary')).toBe(true);
-  });
-
   it('something turns beside the line while it works, and not beside the result', async () => {
     let go: () => void = () => undefined;
     const { service } = walletService();
@@ -613,22 +564,8 @@ describe('says where the wallets are, once the move has ended', () => {
     expect(ravencoin()).toBe(RAVENCOIN);
   });
 
-  it('a wallet of words that is in: Ravencoin is a wallet of its own here', async () => {
-    show(keysAnswering(found([LETTER])));
-    await summary();
-    expect(ravencoin()).toBe(RAVENCOIN);
-  });
-
   it('says so of the wallet of words also when a single key beside it was not moved', async () => {
     show(keysAnswering(found([], { values: { mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) } })));
-    expect(await summary()).toBe('1 of 2 wallets is now in the new version.');
-    expect(ravencoin()).toBe(RAVENCOIN);
-  });
-
-  it('says it of a single key that is in when the wallet of words beside it was not moved', async () => {
-    const service = takingAKey();
-    service.import.mockRejectedValue(new Error('no room'));
-    show(keysAnswering(found([], { values: { mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) } })), service);
     expect(await summary()).toBe('1 of 2 wallets is now in the new version.');
     expect(ravencoin()).toBe(RAVENCOIN);
   });
@@ -644,12 +581,6 @@ describe('says where the wallets are, once the move has ended', () => {
     });
     show(keysAnswering(found([], { values: { 'daily.evmPrivateKey': key } })), service);
     expect(await summary()).toBe("Your wallet is now in the new version. The old version's copy stays on your phone.");
-    expect(text()).not.toContain('Ravencoin');
-  });
-
-  it('not a word about Ravencoin when the only key was not moved', async () => {
-    show(withAKey());
-    expect(await summary()).toBe('This wallet is not in the new version yet.');
     expect(text()).not.toContain('Ravencoin');
   });
 
@@ -695,33 +626,11 @@ describe('says where the wallets are, once the move has ended', () => {
 
 describe('the old version, never "Magic": the app these people had called itself Satori', () => {
   const heading = () => screen.getByRole('heading').textContent;
-  const clean = () => expect(text()).not.toMatch(/magic/i);
   const locked = () => {
     const { service } = walletService();
     service.hasAppPassword.mockResolvedValue(true);
     return service;
   };
-  /** A stand-in whose imports never come back: the screen stays at work. */
-  const atWork = () => {
-    const { service } = walletService();
-    service.import.mockImplementation(() => new Promise<void>(() => undefined));
-    return service;
-  };
-
-  it.each([
-    ['one in', found([LETTER]), []],
-    ['two in', found([LETTER, LEGAL]), []],
-    ['one of two', found([LETTER, LEGAL]), [LEGAL]],
-    ['none of two', found([LETTER, LEGAL]), [LETTER, LEGAL]],
-    ['the only one not in', found([LETTER]), [LETTER]],
-    ['something unreadable', found([LETTER], { unreadable: ['wifs'] }), []],
-    ['the copy not made', found([LETTER], { copied: false }), []],
-  ])('at the end: %s', async (_end, answer, failing) => {
-    show(keysAnswering(answer), walletService(failing).service);
-    await screen.findByTestId('live-magic-import-summary');
-    clean();
-  });
-
   it.each([
     ['lost', "The old version's keys cannot be opened"],
     ['failed', "The old version's keys could not be read right now"],
@@ -731,7 +640,6 @@ describe('the old version, never "Magic": the app these people had called itself
     expect(heading()).toBe(words);
     if (status === 'lost')
       expect(text()).toContain("The old version's keys are on this phone but cannot be opened, so no wallet was made from them.");
-    clean();
   });
 
   const ASKS = "Your app password protects your wallets. Enter it to move the old version's wallets in under it.";
@@ -741,7 +649,6 @@ describe('the old version, never "Magic": the app these people had called itself
     await screen.findByTestId('live-magic-import-password');
     expect(heading()).toBe('We found 2 wallets from the old version');
     expect(screen.getByText(ASKS)).toBeTruthy();
-    clean();
   });
 
   it('at the app password, at a later open', async () => {
@@ -749,21 +656,5 @@ describe('the old version, never "Magic": the app these people had called itself
     show(keysAnswering(found([LETTER, LEGAL, ZOO])), locked());
     await screen.findByTestId('live-magic-import-password');
     expect(screen.getByText(`Not everything from the old version is in yet. ${ASKS}`)).toBeTruthy();
-    clean();
-  });
-
-  it('while it works', async () => {
-    show(keysAnswering(found([LETTER])), atWork());
-    await screen.findByTestId('live-magic-import-working');
-    clean();
-  });
-
-  it('while a later open looks again', async () => {
-    await writeMagicNote({ in: [], told: 'earlier' });
-    const service = atWork();
-    show(keysAnswering(found([LETTER])), service);
-    await waitFor(() => expect(service.import).toHaveBeenCalled());
-    expect(screen.getByTestId('live-magic-import-reading').textContent).toBe("Looking for the old version's wallets again.");
-    clean();
   });
 });

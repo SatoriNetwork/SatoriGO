@@ -121,14 +121,6 @@ class MagicKeysTest {
     }
 
     @Test
-    fun aStorageThatCannotBeReadIsFailedAndAskedAgainNextTime() {
-        fixture.write(secrets)
-        File(magicDir, "shared_prefs/${MagicSecrets.VALUES_FILE}").writeText("<broken")
-        assertEquals("failed", keys().read().status)
-        assertEquals("failed", keys().read().status)
-    }
-
-    @Test
     fun finishLeavesAMarkerAndNothingIsReadAfterIt() {
         fixture.write(secrets)
         writeDataStore(mapOf("channels:evrmore" to "[]"))

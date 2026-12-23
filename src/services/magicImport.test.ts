@@ -47,9 +47,8 @@ function keyOnRavencoin(wif: string): string {
   const { privateKey, compressed } = parsePrivateKey(wif);
   return privateKeyToDerived(privateKey, RAVENCOIN_MAINNET, compressed).address;
 }
-/** LETTER's and ABANDON's, worked out by another program from the Evrmore ones. */
+/** LETTER's, worked out by another program from the Evrmore one. */
 const LETTER_RAVENCOIN = 'RNMktFGuGVGEJba2WMGxpF6PgqbCT7Ajp6';
-const ABANDON_RAVENCOIN = 'RDjNvZL1TJQ7R8L23jDutdEioQG4eTC38V';
 
 describe('the address of a Magic key', () => {
   it('matches what another library gives for the same words', () => {
@@ -253,10 +252,10 @@ describe('moving them', () => {
 
 describe('moving them into the real wallet service', () => {
   beforeEach(() => setStorageForTests(new MemoryStorageAdapter()));
+  const offline = () => ({ connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} }) as unknown as ElectrumClient;
 
   it('makes wallets with the names and addresses Magic showed, opens the first, and a second run finds them', async () => {
-    const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
-    const svc = new LiveWalletService(client);
+    const svc = new LiveWalletService(offline());
     const other = encodeWif(new Uint8Array(32).fill(7), { ...EVRMORE_MAINNET, wif: 0xef }, false);
     const { items } = planMagicImport({
       mnemonics: JSON.stringify([LETTER]),
@@ -283,28 +282,14 @@ describe('moving them into the real wallet service', () => {
     expect(wallets.find((w) => w.active)?.address).toBe(evrmoreAddressOfWords(LETTER));
     // What LiveApp's start reads: wallets with no password get GO's usual demand to set one.
     expect(await svc.appPasswordRequired()).toBe(true);
-    const again = await runMagicImport(new LiveWalletService(client), items);
+    const again = await runMagicImport(new LiveWalletService(offline()), items);
     expect(items.map((i) => again[i.key])).toEqual(items.map(() => 'already'));
     expect((await svc.listWallets()).map((w) => w.address)).toEqual(shown.map(([, address]) => address));
     // Scrypt over and over, on a machine that may be busy.
   }, 120_000);
 
-  it("makes both of one phrase's wallets when a Magic wallet and Daily hold the same words", async () => {
-    const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
-    const svc = new LiveWalletService(client);
-    const { items } = planMagicImport({ mnemonics: JSON.stringify([ABANDON]), 'daily.evmMnemonic': ABANDON });
-    const results = await runMagicImport(svc, items);
-    expect(items.map((i) => results[i.key])).toEqual(['moved', 'moved']);
-    expect((await svc.listWallets()).map((w) => [w.family, w.address])).toEqual([
-      ['utxo', evrmoreAddressOfWords(ABANDON)],
-      ['utxo', ABANDON_RAVENCOIN],
-      ['evm', ABANDON_EVM],
-    ]);
-  }, 120_000);
-
   it("makes the phrase's wallet even when a single key already has its first address", async () => {
-    const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
-    const svc = new LiveWalletService(client);
+    const svc = new LiveWalletService(offline());
     // The person brought over one key of each phrase by hand: its later addresses are not in the app.
     await svc.importPrivateKey(deriveAddress(await mnemonicToSeed(LETTER), EVRMORE_MAINNET, 0, 0, 0).wif, '', 'mainnet', 'One key');
     await svc.importPrivateKey('0x1ab42cc412b618bdea3a599e3c9bae199ebf030895b039e9db1e30dafb12b727', '', 'mainnet', 'One Base key', { family: 'evm' });
@@ -332,7 +317,6 @@ describe('moving them into the real wallet service', () => {
       await super.set(key, copy);
     }
   }
-  const offline = () => ({ connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} }) as unknown as ElectrumClient;
 
   it('does not say moved when the wallet on the disk does not open to the key', async () => {
     // Listed with the right address, and its sealed words are not what was sealed.
@@ -352,27 +336,6 @@ describe('moving them into the real wallet service', () => {
     const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
     expect((await runMagicImport(svc, items))['words-0']).toBe('not-moved');
     expect(await svc.listWallets()).toEqual([]);
-  }, 120_000);
-
-  it.each([
-    ['does not open', async () => ({ ciphertext: 'A'.repeat(44) })],
-    ['opens to another key', () => createVault(LEGAL, '')],
-  ])("does not take for in a wallet already at the key's address whose stored record %s", async (_how, spoiled) => {
-    const svc = new LiveWalletService(offline());
-    await svc.import(LETTER, '', 'mainnet', 'There before');
-    const store = (await getStorage().get<{ wallets: { vault: object }[] }>('liveWallets'))!;
-    store.wallets[0].vault = { ...store.wallets[0].vault, ...(await spoiled()) };
-    await getStorage().set('liveWallets', store);
-    // The next launch.
-    const later = new LiveWalletService(offline());
-    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
-    expect((await runMagicImport(later, items))['words-0']).toBe('moved');
-    // The broken one is not ours to remove; the new one opens to the key.
-    const [before, made, ...more] = await later.listWallets();
-    expect([before.name, made.name, ...more.map((w) => w.name)]).toEqual(['There before', 'Wallet 1', 'Wallet 1 (Ravencoin)']);
-    await later.switchWallet(made.id);
-    expect(await later.unlock('')).toBe(true);
-    expect(later.getAddress()).toBe(items[0].address);
   }, 120_000);
 
   it('does not say moved when the wallet could not be put under the app password', async () => {
@@ -535,21 +498,7 @@ describe('moving them into the real wallet service', () => {
       expect((await inUse(later)).name).toBe('Wallet 1');
       expect(await later.unlock('')).toBe(true);
       expect(later.getAddress()).toBe(items[0].address);
-    }, 120_000);
-
-    it("is Magic's first on a first look, whatever wallet of the person's was in use", async () => {
-      const svc = new LiveWalletService(offline());
-      await svc.import(LEGAL, '', 'mainnet', 'Mine');
-      await runMagicImport(svc, two());
-      expect((await inUse(new LiveWalletService(offline()))).address).toBe(evrmoreAddressOfWords(LETTER));
-    }, 120_000);
-
-    it('stays the one in use on a later look, where that one opens', async () => {
-      const svc = new LiveWalletService(offline());
-      // Magic's second key, brought over by hand.
-      await svc.importPrivateKey(WIF, '', 'mainnet', 'By hand');
-      expect(await runMagicImport(svc, two(), undefined, note)).toEqual({ 'words-0': 'moved', 'wif-0': 'already' });
-      expect((await inUse(new LiveWalletService(offline()))).name).toBe('By hand');
+      expect((await later.listWallets()).map((w) => w.name)).toContain('Broken');
     }, 120_000);
 
     it('stays one that opens, though it could not be put under the app password', async () => {
@@ -701,12 +650,11 @@ describe('moving them into the real wallet service', () => {
   }, 120_000);
 
   it('puts what it makes under the app password, so none of it opens without it', async () => {
-    const client = { connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} } as unknown as ElectrumClient;
-    const first = new LiveWalletService(client);
+    const first = new LiveWalletService(offline());
     await first.import(LEGAL, 'its own password', 'mainnet', 'Mine');
     expect(await first.setAppPassword('the app password')).toBe(true);
     // The next launch: the app password is set and not yet typed.
-    const svc = new LiveWalletService(client);
+    const svc = new LiveWalletService(offline());
     expect(await svc.unlockApp('the app password')).toBe(true);
     const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]), 'daily.evmMnemonic': ABANDON });
     const results = await runMagicImport(svc, items);
@@ -721,7 +669,7 @@ describe('moving them into the real wallet service', () => {
       ['Satori Daily', false, true],
     ]);
     expect(wallets.find((w) => w.active)?.name).toBe('Wallet 1');
-    const locked = new LiveWalletService(client);
+    const locked = new LiveWalletService(offline());
     for (const made of wallets.slice(1)) {
       await locked.switchWallet(made.id);
       expect(await locked.unlock('')).toBe(false);

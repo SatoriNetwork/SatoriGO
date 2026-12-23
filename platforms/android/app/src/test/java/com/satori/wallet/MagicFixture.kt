@@ -1,5 +1,6 @@
 package com.satori.wallet
 
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -69,16 +70,18 @@ class MagicFixture(val prefs: File) {
          * anything of it still runs. So it runs on the caller's thread and is waited for: the next write to the
          * same file never finds it held.
          */
-        fun writeDataStore(dataDir: File, entries: Map<String, String>) = runBlocking<Unit> {
+        fun writeDataStore(dataDir: File, entries: Map<String, String>): File =
+            writeDataStore(dataDir) { entries.forEach { (k, v) -> this[stringPreferencesKey(k)] = v } }
+
+        fun writeDataStore(dataDir: File, write: MutablePreferences.() -> Unit): File = runBlocking {
+            val file = File(dataDir, "files/datastore/FlutterSharedPreferences.preferences_pb")
             val job = SupervisorJob()
             try {
-                val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(coroutineContext + job)) {
-                    File(dataDir, "files/datastore/FlutterSharedPreferences.preferences_pb")
-                }
-                store.edit { p -> entries.forEach { (k, v) -> p[stringPreferencesKey(k)] = v } }
+                PreferenceDataStoreFactory.create(scope = CoroutineScope(coroutineContext + job)) { file }.edit { it.write() }
             } finally {
                 job.cancelAndJoin()
             }
+            file
         }
 
         /** The bytes of every file under [folder] by path, to see that a read changed nothing. */

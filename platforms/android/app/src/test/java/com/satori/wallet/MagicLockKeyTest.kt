@@ -81,7 +81,7 @@ class MagicLockKeyTest {
     fun aKeyStoreThatOnlyDidNotAnswerIsFailedNotLost() {
         MagicFixture(prefs).write(secrets)
         // What getKey, Cipher.getInstance, cipher.init and unwrap throw with the key still there.
-        val trouble = listOf(UnrecoverableKeyException("busy"), InvalidKeyException("busy"), NoSuchProviderException("x"), BadPaddingException("x"))
+        val trouble = listOf(UnrecoverableKeyException("busy"), InvalidKeyException("busy"), NoSuchProviderException("x"), BadPaddingException("x"), IllegalStateException("provider"))
         for (e in trouble) {
             assertEquals(e.javaClass.simpleName, "failed", MagicSecrets(prefs) { throw e }.read().status)
         }

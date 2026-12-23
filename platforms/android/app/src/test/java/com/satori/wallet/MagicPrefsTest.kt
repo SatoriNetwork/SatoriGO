@@ -1,21 +1,14 @@
 package com.satori.wallet
 
 import androidx.datastore.preferences.core.MutablePreferences
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -27,17 +20,7 @@ class MagicPrefsTest {
     val tmp = TemporaryFolder()
 
     /** A file written by AndroidX DataStore itself, as shared_preferences_android 2.4.4 writes Magic's. */
-    private fun dataStoreFile(write: MutablePreferences.() -> Unit): File {
-        val file = File(tmp.root, "files/datastore/FlutterSharedPreferences.preferences_pb")
-        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        try {
-            val store = PreferenceDataStoreFactory.create(scope = scope) { file }
-            runBlocking { store.edit { it.write() } }
-        } finally {
-            scope.cancel()
-        }
-        return file
-    }
+    private fun dataStoreFile(write: MutablePreferences.() -> Unit) = MagicFixture.writeDataStore(tmp.root, write)
 
     @Test
     fun readsTheStringsOfAFileTheRealLibraryWroteAndSkipsTheRest() {

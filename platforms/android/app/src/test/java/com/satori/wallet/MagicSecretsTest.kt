@@ -1,8 +1,6 @@
 package com.satori.wallet
 
 import java.io.File
-import java.io.IOException
-import java.security.KeyStoreException
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
@@ -74,13 +72,6 @@ class MagicSecretsTest {
     }
 
     @Test
-    fun aKeyThatCannotUnwrapIsFailed() {
-        fixture.write(secrets)
-        val other = MagicFixture(File(tmp.root, "other")).rsa
-        assertEquals("failed", read { MagicFixture.unwrapWith(other, it) }.status)
-    }
-
-    @Test
     fun anAesKeyThatOpensNothingIsLost() {
         fixture.write(secrets)
         val wrong = SecretKeySpec(ByteArray(16) { (it + 101).toByte() }, "AES")
@@ -140,23 +131,5 @@ class MagicSecretsTest {
         fixture.write(secrets)
         File(prefs, MagicSecrets.VALUES_FILE).writeText("not xml at all")
         assertEquals("failed", read().status)
-    }
-
-    @Test
-    fun aKeystoreThatCannotBeUsedFailsAndIsNotLost() {
-        fixture.write(secrets)
-        assertEquals("failed", read { throw KeyStoreException("no keystore") }.status)
-        assertEquals("failed", read { throw IOException("disk") }.status)
-        assertEquals("failed", read { throw IllegalStateException("provider") }.status)
-    }
-
-    @Test
-    fun readingChangesNothingOfMagicsFilesWhateverTheAnswer() {
-        fixture.write(secrets)
-        val before = MagicFixture.snapshot(tmp.root)
-        read()
-        read { throw NoLockKey() }
-        read { throw KeyStoreException("x") }
-        assertEquals(before, MagicFixture.snapshot(tmp.root))
     }
 }

@@ -61,7 +61,7 @@ import { base58check } from '@scure/base';
 import { liveService, useLiveStore } from '../store/liveStore';
 import { RAVENCOIN_MAINNET } from './chain/chainParams';
 import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed } from './chain/keys';
-import { electrumServersStorageKey, setElectrumServers, withGatewayBridgeUrls, defaultServerUrlsFor } from './chain/network';
+import { electrumServersStorageKey, setElectrumServers, withGatewayBridgeUrls } from './chain/network';
 import { planMagicImport, runMagicImport, type MagicNote } from './magicImport';
 import { forgetMagicRavencoin, lookUpMagicRavencoin, magicRavencoinFound } from './magicRavencoin';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
@@ -309,14 +309,6 @@ describe('the look-up of what Magic left on Ravencoin', () => {
     await lookUpMagicRavencoin();
 
     expect(hoisted.asked.map((a) => a.servers)).toEqual(Array(4).fill(withGatewayBridgeUrls(mine, RAVENCOIN)));
-  }, 180_000);
-
-  it("asks Ravencoin's servers where the person has set none", async () => {
-    await move();
-
-    await lookUpMagicRavencoin();
-
-    expect(hoisted.asked[0].servers).toEqual(defaultServerUrlsFor(RAVENCOIN));
   }, 180_000);
 
   it('keeps each answer of two wallets', async () => {

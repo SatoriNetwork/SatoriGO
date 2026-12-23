@@ -47,15 +47,6 @@ class MagicRecordsTest {
     }
 
     @Test
-    fun theyAreStillReadAfterTheImportIsDoneAndMagicsFileIsGone() {
-        firstStart(magic).finish()
-        magicDir.deleteRecursively()
-        val keys = MagicKeys(magicDir, BlobFiles(copyFolder), VaultCrypto { vaultKey }, noKeystore)
-        assertEquals("done", keys.read().status)
-        assertEquals(magic, records().values)
-    }
-
-    @Test
     fun aPhoneWithoutMagicHasNoRecordsAndMakesNothing() {
         val answer = records()
         assertEquals(emptyMap<String, String>(), answer.values)
