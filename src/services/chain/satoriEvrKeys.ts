@@ -18,6 +18,14 @@ export interface SatoriEvrKey {
   address: string;
 }
 
+/** The Evrmore addresses of the words, as far as they are known. */
+export interface SatoriEvrKeys {
+  keys: SatoriEvrKey[];
+  /** The ids of their Evrmore wallets that still owe their scan (widerScanned false): not every
+   *  address of theirs is known yet, so `keys` may not be all of them. */
+  unscanned: string[];
+}
+
 export interface EvrmoreChain {
   account: number;
   change: 0 | 1;
@@ -53,7 +61,7 @@ export async function evrmoreAddressesOfWords(
   hdIndex: number,
   known: Map<string, EvrmoreAddressAsEvm[]>,
   derive: (chain: EvrmoreChain, from: number, count: number) => EvrmoreAddressAsEvm[],
-): Promise<SatoriEvrKey[]> {
+): Promise<SatoriEvrKeys> {
   const upTo = async (chain: EvrmoreChain, count: number): Promise<EvrmoreAddressAsEvm[]> => {
     const name = `${chain.account}/${chain.change}`;
     const held = known.get(name) ?? [];
@@ -69,12 +77,14 @@ export async function evrmoreAddressesOfWords(
   const add = ({ path, address }: EvrmoreAddressAsEvm) => found.set(path, { path, address });
   const [own] = known.get('0/0')?.slice(hdIndex, hdIndex + 1) ?? [];
   add(own ?? derive({ account: 0, change: 0 }, hdIndex, 1)[0]);
+  const unscanned: string[] = [];
   for (const wallet of wallets.filter(isEvrmoreWords)) {
     const account = wallet.account ?? 0;
     const [primary] = await upTo({ account, change: 0 }, 1);
     if (!paysTo(wallet.address, primary.pubKeyHash)) continue;
+    if (wallet.widerScanned === false) unscanned.push(wallet.id);
     (await upTo({ account, change: 0 }, Math.max(1, wallet.addressCount ?? 1))).forEach(add);
     (await upTo({ account, change: 1 }, wallet.changeCount ?? 0)).forEach(add);
   }
-  return [...found.values()];
+  return { keys: [...found.values()], unscanned };
 }

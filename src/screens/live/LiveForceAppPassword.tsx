@@ -48,7 +48,7 @@ import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
 import { backupNoun, restoredFrom } from './walletKindTag';
 import { walletsBySecret } from './walletsBySecret';
-import { apartFromNamesake } from './walletGroups';
+import { apartFromNamesake, nameList } from './walletGroups';
 import { useTypedInView } from './useTypedInView';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
@@ -62,12 +62,6 @@ function count(n: number): string {
 type Said = { name: string; apart: string };
 const quoted = ({ name, apart }: Said) => `"${name}"${apart}`;
 const listed = (all: Said[]) => nameList(all.map(({ name, apart }) => name + apart));
-
-/** "A", "A and B", "A, B and C". */
-function nameList(names: string[]): string {
-  if (names.length <= 1) return names[0] ?? '';
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
 
 export function LiveForceAppPassword() {
   const wallets = useLiveStore((s) => s.wallets);

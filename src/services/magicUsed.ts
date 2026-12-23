@@ -152,23 +152,23 @@ export async function magicSatoriOf(wallet: { id: string; seedGroup?: string }):
 
 /** Is SATORI there for the words of the open Evrmore wallet `id`? The addresses Rewards asks, one request
  *  for fifty of them, asked once. Found, it is kept and not asked again. Every address read and empty,
- *  the entry goes, unless the wallet still owes its scan: then not every address is known. Anything else
- *  is asked by a later call. Never throws, and a lock or another wallet in the middle ends it. */
+ *  the entry goes, unless a wallet of the words still owes its scan: then not every address is known.
+ *  Anything else is asked by a later call. Never throws, and a lock or another wallet in the middle
+ *  ends it. */
 export async function lookUpMagicSatori(id: string): Promise<void> {
   try {
     if (!(await read()).some((e) => e.id === id && e.chain === 'base' && !e.found)) return;
     const svc = liveService();
     const left = () => !svc.isUnlocked() || svc.activeWalletId() !== id;
     if (left()) return;
-    const whole = !(await svc.needsWiderScan());
-    const keys = await svc.satoriEvrKeyAddresses({ onCoins: true });
+    const { keys, unscanned } = await svc.satoriEvrKeyAddresses({ onCoins: true });
     const provider = await evmProviderFor('base');
     if (!provider || keys.length === 0 || left()) return;
     const answered = [...(await askSatoriAllotments(provider, keys)).values()];
     if (left()) return;
     if (answered.some((a) => a.outcome === 'something')) {
       await change((all) => all.map((e) => (e.id === id && e.chain === 'base' ? { ...e, found: true } : e)));
-    } else if (whole && answered.length === keys.length && answered.every((a) => a.outcome === 'nothing')) {
+    } else if (unscanned.length === 0 && answered.length === keys.length && answered.every((a) => a.outcome === 'nothing')) {
       await change((all) => all.filter((e) => e.id !== id || e.chain !== 'base'));
     }
   } catch {
@@ -178,7 +178,8 @@ export async function lookUpMagicSatori(id: string): Promise<void> {
 
 /** What Rewards read on an account of the words of seed group `group`. 'shown': the person has seen how
  *  much is there, and home says nothing more of it. 'empty' (every address read): what was found before
- *  is gone. One not found yet stays, as that read may come before the scan. */
+ *  is gone. One not found yet stays, as that read may come before the scan. Neither is said while a
+ *  wallet of the words owes its scan (SatoriOnEvrmore): nobody would tell of what the scan finds. */
 export async function magicSatoriRead(group: string, what: 'shown' | 'empty'): Promise<void> {
   await change((all) =>
     all.filter((e) => e.chain !== 'base' || !sameWords(e, group) || (what === 'empty' && !e.found)),

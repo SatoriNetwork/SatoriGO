@@ -11,32 +11,49 @@ import { CopyButton } from '../../components/CopyButton';
 import { PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
-import { activeEvmChain, useLiveStore } from '../../store/liveStore';
+import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
+import { activeEvmChain, useLiveStore, walletsOnChain } from '../../store/liveStore';
 import type { SatoriAllotments } from '../../store/satoriAllotments';
 import { magicSatoriRead } from '../../services/magicUsed';
 import { NO_SATORI_LEFT, formatFeeUp } from '../../store/satoriSweep';
 import { LiveNav } from './LiveNav';
 import { useSending } from './useSending';
+import { apartFromNamesake, nameList } from './walletGroups';
 
 const SATORI_DECIMALS = 18;
 const someAddresses = (n: number) => `${n} of your Evrmore addresses`;
 
-/** On Rewards: how much is there, and the way to it. Nothing at all where every address was read and is empty.
+/** Said while an Evrmore wallet of these words still owes its scan: not every address of theirs is
+ *  known yet, so a sum, or an end, may be of a part of them only. */
+function NotAllKnown({ unscanned }: { unscanned: readonly string[] }) {
+  const there = walletsOnChain(useLiveStore((s) => s.wallets), EVRMORE_MAINNET.chainId);
+  const names = there.filter((w) => unscanned.includes(w.id)).map((w) => `"${w.name}"${apartFromNamesake(w, there)}`);
+  return (
+    <>
+      Not all your Evrmore addresses are known yet, so some SATORI may not show here. Open {nameList(names)} on
+      Evrmore, let {names.length > 1 ? 'each' : 'it'} finish syncing, then look here again.
+    </>
+  );
+}
+
+/** On Rewards: how much is there, and the way to it. Nothing at all where every address was read and is empty
+ *  and no Evrmore wallet of the words owes its scan.
  *  `keyBelow` is the address of the old Evrmore key where Rewards shows its section too: what of it is in
  *  the sum is said, so that nobody takes it for more SATORI. */
 export function SatoriOnEvrmore({ allotments, keyBelow, onBring }: { allotments: SatoriAllotments; keyBelow?: string; onBring(): void }) {
-  const { places, unread } = allotments;
+  const { places, unread, unscanned } = allotments;
   const found = places.filter((p) => p.outcome === 'something');
   const amountBase = found.reduce((sum, p) => sum + (p.claimableBase ?? 0n) + (p.heldBase ?? 0n), 0n);
   const keyInSum = found.some((p) => p.address === keyBelow && p.claimableBase !== null && p.heldBase !== null);
-  // Home's line about it (MagicSatoriLine) ends here.
-  const what = found.length > 0 ? 'shown' : unread === 0 ? 'empty' : null;
+  // Home's line about it (MagicSatoriLine) ends here, but not while a wallet owes its scan: nothing
+  // else would tell of what the scan finds.
+  const what = unscanned.length > 0 ? null : found.length > 0 ? 'shown' : unread === 0 ? 'empty' : null;
   useEffect(() => {
     if (!what) return;
     const account = useLiveStore.getState().wallets.find((w) => w.address === allotments.mainAddress);
     void magicSatoriRead(account?.seedGroup ?? allotments.mainAddress, what);
   }, [what, allotments.mainAddress]);
-  if (found.length === 0 && unread === 0) return null;
+  if (found.length === 0 && unread === 0 && unscanned.length === 0) return null;
   return (
     <div data-testid="live-sweep-card" style={{ marginBottom: 16 }}>
       <div className="section-label" style={{ marginTop: 0 }}>On your Evrmore addresses</div>
@@ -60,12 +77,17 @@ export function SatoriOnEvrmore({ allotments, keyBelow, onBring }: { allotments:
           Press refresh at the top to ask again.
         </div>
       )}
+      {unscanned.length > 0 && (
+        <div className="text-dim" style={{ fontSize: 11.5, lineHeight: 1.5, marginTop: 8 }} data-testid="live-sweep-card-unscanned">
+          <NotAllKnown unscanned={unscanned} />
+        </div>
+      )}
     </div>
   );
 }
 
 export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
-  const { plan, sending: running, done, error, reason } = useLiveStore((s) => s.satoriRewards.sweep);
+  const { plan, sending: running, done, error, reason, unscanned } = useLiveStore((s) => s.satoriRewards.sweep);
   const planSatoriSweep = useLiveStore((s) => s.planSatoriSweep);
   const confirmSatoriSweep = useLiveStore((s) => s.confirmSatoriSweep);
   const clearSatoriSweep = useLiveStore((s) => s.clearSatoriSweep);
@@ -146,13 +168,16 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
   // Or nothing left to bring: none was there, or after a stopped run it has gone, here or elsewhere.
   if (brought !== null || error === NO_SATORI_LEFT) {
     const came = brought ?? 0n;
+    // Not every address known: nothing here speaks as if these were all.
+    const part = unscanned.length > 0;
     return frame(
       'Bring your SATORI here',
       <div className="result-screen" data-testid="live-sweep-done">
-        <div className="result-icon success">
-          <CheckCircle size={32} />
+        {/* The green check is for SATORI that came. With none, somebody may still be looking for theirs. */}
+        <div className={`result-icon ${came > 0n ? 'success' : 'info'}`}>
+          {came > 0n ? <CheckCircle size={32} /> : <Info size={32} />}
         </div>
-        <h3>{came > 0n ? 'Your SATORI is here' : 'Nothing left to bring'}</h3>
+        <h3>{came > 0n ? (part ? 'SATORI has arrived' : 'Your SATORI is here') : part ? 'Nothing found so far' : 'Nothing left to bring'}</h3>
         <p>
           {came > 0n && (
             <>
@@ -160,11 +185,16 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
             </>
           )}
           {brought === null
-            ? `${NO_SATORI_LEFT}${run ? ' Look at your balance.' : ''}`
+            ? `${part ? 'There is no SATORI on the addresses known so far.' : NO_SATORI_LEFT}${run ? ' Look at your balance.' : ''}`
             : run && brought < run.amountBase
               ? 'This run did not see the whole sum arrive, and your Evrmore addresses no longer hold it. Look at your balance.'
               : 'Your balance shows it in a moment.'}
         </p>
+        {part && (
+          <p data-testid="live-sweep-done-unscanned">
+            <NotAllKnown unscanned={unscanned} />
+          </p>
+        )}
         <Button block onClick={onBack} style={{ marginTop: 12 }}>
           Done
         </Button>
@@ -299,6 +329,14 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
           <span>
             {someAddresses(plan.unread.length)} could not be read just now, so what may be there is not in this sum. It is not
             lost: Rewards asks again.
+          </span>
+        </div>
+      )}
+      {unscanned.length > 0 && (
+        <div className="banner info" style={{ marginBottom: 14 }} data-testid="live-sweep-unscanned">
+          <Info size={14} style={{ flexShrink: 0 }} />
+          <span>
+            <NotAllKnown unscanned={unscanned} />
           </span>
         </div>
       )}

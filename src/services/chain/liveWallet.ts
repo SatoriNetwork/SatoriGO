@@ -56,7 +56,7 @@ import {
 } from './keys';
 import { signMessageWithKey } from './message';
 import { StoreWriteFailedError, isStoreWriteFailed } from './storeWrite';
-import { evrmoreAddressesOfWords, type SatoriEvrKey } from './satoriEvrKeys';
+import { evrmoreAddressesOfWords, type SatoriEvrKeys } from './satoriEvrKeys';
 import { siblingName } from './siblings';
 import { verifyInputAmounts, parseTx } from './verifyUtxo';
 import { assetOnChain, planIssue, type AssetOnChain, type IssuePlan, type IssueRequest } from './assetIssuePlan';
@@ -4974,13 +4974,14 @@ export class LiveWalletService implements WalletEngine {
   }
 
   /** The same for every Evrmore address of these words that a wallet here covers,
-   *  receive and change, that key always among them (satoriEvrKeys.ts). Asked of
-   *  a Base account; with `onCoins`, of a wallet of the words on a chain of coins
-   *  too. None for an imported key. Throws when the wallet is locked or left
+   *  receive and change, that key always among them, and the wallets whose scan
+   *  is still owed, from the one read of them (satoriEvrKeys.ts). Asked of a Base
+   *  account; with `onCoins`, of a wallet of the words on a chain of coins too.
+   *  None for an imported key. Throws when the wallet is locked or left
    *  meanwhile. */
-  async satoriEvrKeyAddresses({ onCoins = false } = {}): Promise<SatoriEvrKey[]> {
+  async satoriEvrKeyAddresses({ onCoins = false } = {}): Promise<SatoriEvrKeys> {
     const ofWords = this.activeFamily === 'evm' || (onCoins && this.activeFamily === 'utxo');
-    if (!ofWords || this.activeKind === 'pk') return [];
+    if (!ofWords || this.activeKind === 'pk') return { keys: [], unscanned: [] };
     const evm = await this.requireEvm();
     const seed = this.requireSeed();
     const hdIndex = this.activeHdIndex;

@@ -16,10 +16,12 @@ vi.mock('../../services/chain/engine', async (original) => ({
 import { ONE, fakeTime, openSweepWallet, type SweepWallet } from '../../test/satoriSweepWallet';
 import { pressEveryBack, pressEveryTab } from '../../test/pressBack';
 import type { SatoriChain } from '../../test/satoriChain';
+import type { WalletEntry } from '../../services/chain/liveWallet';
 import type { SatoriAllotment } from '../../store/satoriAllotments';
 import { formatFeeUp } from '../../store/satoriSweep';
 import { NavProvider } from './LiveNav';
 import { LiveSatoriSweep, SatoriOnEvrmore } from './LiveSatoriSweep';
+import { shortAccountAddress } from './walletGroups';
 
 let t: SweepWallet;
 let chain: SatoriChain;
@@ -46,10 +48,15 @@ const open = () =>
 const press = (id: string) => fireEvent.click(screen.getByTestId(id));
 const text = (id: string) => screen.getByTestId(id).textContent!.replace(/\s+/g, ' ');
 const kinds = () => chain.mined.map((tx) => tx.kind);
+/** The end's mark: the green check is for SATORI that came, and for nothing else. */
+const endMark = () => screen.getByTestId('live-sweep-done').querySelector('.result-icon')!.getAttribute('class');
 const ALL = ['claim', 'permit', 'move', 'permit', 'move'];
 const NOTHING_LEFT = 'Nothing left to bringThere is no SATORI left on your Evrmore addresses.Done';
 /** The same after a run that stopped. */
 const NOTHING_LEFT_AFTER_A_RUN = NOTHING_LEFT.replace('addresses.', 'addresses. Look at your balance.');
+/** While the Evrmore wallet, here of the same name as its chain, still owes its scan. */
+const NOT_ALL =
+  'Not all your Evrmore addresses are known yet, so some SATORI may not show here. Open "Evrmore" on Evrmore, let it finish syncing, then look here again.';
 
 beforeAll(async () => {
   t = await openSweepWallet();
@@ -80,10 +87,10 @@ describe('on Rewards', () => {
     heldBase,
     outcome: (claimableBase ?? 0n) + (heldBase ?? 0n) > 0n ? 'something' : claimableBase === null || heldBase === null ? 'unanswered' : 'nothing',
   });
-  const show = (places: SatoriAllotment[]) => {
+  const show = (places: SatoriAllotment[], unscanned: string[] = []) => {
     const unread = places.filter((p) => p.claimableBase === null || p.heldBase === null).length;
     const onBring = vi.fn();
-    const { container } = render(<SatoriOnEvrmore allotments={{ mainAddress: me, places, unread, readAt: 0 }} onBring={onBring} />);
+    const { container } = render(<SatoriOnEvrmore allotments={{ mainAddress: me, places, unread, unscanned, readAt: 0 }} onBring={onBring} />);
     return { container, onBring };
   };
 
@@ -99,6 +106,17 @@ describe('on Rewards', () => {
     expect(screen.getAllByRole('button')).toHaveLength(1);
     press('live-sweep-open');
     expect(onBring).toHaveBeenCalledTimes(1);
+  });
+
+  it('a wallet that still owes its scan is said and named, beside what was found and alone', () => {
+    const owing = [t.state().wallets.find((w) => w.name === 'Evrmore')!.id];
+    show([place(5n * ONE, 0n)], owing);
+    expect(text('live-sweep-card-unscanned')).toBe(NOT_ALL);
+    expect(screen.getByTestId('live-sweep-open')).toBeInTheDocument();
+    cleanup();
+    show([place(0n, 0n)], owing);
+    expect(text('live-sweep-card-unscanned')).toBe(NOT_ALL);
+    expect(screen.queryByTestId('live-sweep-open')).toBeNull();
   });
 
   it('an address that did not answer is said, beside what was found and alone', () => {
@@ -125,6 +143,7 @@ describe('the review', () => {
     expect(plan.maxFeeBase).toBeGreaterThan(plan.feeBase);
     expect(text('live-sweep-review')).toContain('The second figure is not the price.');
     expect(screen.queryByTestId('live-sweep-unread')).toBeNull();
+    expect(screen.queryByTestId('live-sweep-unscanned')).toBeNull();
     for (const sign of signs) expect(sign).not.toHaveBeenCalled();
   });
 
@@ -324,5 +343,59 @@ describe('the run', () => {
     open();
     await seen('live-sweep-done');
     expect(text('live-sweep-done')).toBe(NOTHING_LEFT);
+    expect(endMark()).toBe('result-icon info');
+  });
+});
+
+describe('while the Evrmore wallet still owes its scan', () => {
+  /** As the move leaves a wallet that was never opened. */
+  const mark = async (widerScanned: false | undefined) => {
+    const kept = (await t.storage.get<{ wallets: WalletEntry[] }>('liveWallets'))!;
+    kept.wallets[0].widerScanned = widerScanned;
+    await t.storage.set('liveWallets', kept);
+  };
+  beforeEach(() => mark(false));
+  afterEach(() => mark(undefined));
+
+  it('the review says its sum may be a part, and still brings it', async () => {
+    open();
+    await seen('live-sweep-review');
+    expect(text('live-sweep-amount')).toContain('14 SATORI');
+    expect(text('live-sweep-unscanned')).toBe(NOT_ALL);
+    expect(screen.getByTestId('live-sweep-confirm')).toBeInTheDocument();
+  });
+
+  it('of two Evrmore wallets of one name, the one that owes is told apart by its address', async () => {
+    const kept = (await t.storage.get<{ wallets: WalletEntry[] }>('liveWallets'))!;
+    const owing = kept.wallets[0];
+    // One of other words under the same name, which the old app allowed.
+    const namesake = { ...owing, id: 'namesake', address: 'of other words' };
+    await t.storage.set('liveWallets', { ...kept, wallets: [...kept.wallets, namesake] });
+    await t.state().loadWallets();
+    open();
+    await seen('live-sweep-review');
+    const said = text('live-sweep-unscanned');
+    await t.storage.set('liveWallets', kept);
+    await t.state().loadWallets();
+    expect(said).toBe(NOT_ALL.replace('"Evrmore"', `"Evrmore" (${shortAccountAddress(owing.address!)})`));
+  });
+
+  it('a whole run does not end as if that were all', async () => {
+    open();
+    await seen('live-sweep-confirm');
+    press('live-sweep-confirm');
+    await seen('live-sweep-done');
+    expect(text('live-sweep-done')).toBe(
+      `SATORI has arrived14 SATORI came to this account. Your balance shows it in a moment.${NOT_ALL}Done`,
+    );
+    expect(endMark()).toBe('result-icon success');
+  });
+
+  it('nothing on the addresses known is not "nothing left"', async () => {
+    t.newChain();
+    open();
+    await seen('live-sweep-done');
+    expect(text('live-sweep-done')).toBe(`Nothing found so farThere is no SATORI on the addresses known so far.${NOT_ALL}Done`);
+    expect(endMark()).toBe('result-icon info');
   });
 });

@@ -77,7 +77,8 @@ describe('the Evrmore addresses of the open Base account', () => {
     await svc.discoverUsedAddresses();
     await openBase(svc);
 
-    const keys = await svc.satoriEvrKeyAddresses();
+    const { keys, unscanned } = await svc.satoriEvrKeyAddresses();
+    expect(unscanned).toEqual([]);
     expect(paths(keys)).toEqual(["0'/0/0", "0'/0/1", "0'/0/2", "0'/0/3", "0'/1/0", "0'/1/1"].map(evr));
     // Each path is the one whose key signs for the address beside it.
     for (const key of keys) expect(key.address).toBe(at(key.path));
@@ -88,7 +89,7 @@ describe('the Evrmore addresses of the open Base account', () => {
     await svc.import(words, '', 'mainnet', 'Evrmore');
     await svc.addReceiveAddress();
     await openBase(svc);
-    expect(paths(await svc.satoriEvrKeyAddresses())).toEqual(["0'/0/0", "0'/0/1"].map(evr));
+    expect(paths((await svc.satoriEvrKeyAddresses()).keys)).toEqual(["0'/0/0", "0'/0/1"].map(evr));
   });
 
   it("hold every account of the words, each at its own account's path", async () => {
@@ -100,7 +101,7 @@ describe('the Evrmore addresses of the open Base account', () => {
     await svc.discoverUsedAddresses();
     await record('Account 2', { addressCount: 2, changeCount: 1 });
     await openBase(svc);
-    const keys = await svc.satoriEvrKeyAddresses();
+    const { keys } = await svc.satoriEvrKeyAddresses();
     expect(paths(keys)).toEqual(["0'/0/0", "1'/0/0", "1'/0/1", "1'/1/0"].map(evr));
     for (const key of keys) expect(key.address).toBe(at(key.path));
   });
@@ -111,7 +112,7 @@ describe('the Evrmore addresses of the open Base account', () => {
     await openBase(svc);
     await svc.addEvmAccount();
     await svc.addEvmAccount();
-    const keys = await svc.satoriEvrKeyAddresses();
+    const { keys } = await svc.satoriEvrKeyAddresses();
     expect(paths(keys)).toEqual(["0'/0/0", "0'/0/2"].map(evr));
     expect(keys.map((k) => k.address)).toContain(svc.satoriEvrKeyAddress());
   });
@@ -119,7 +120,7 @@ describe('the Evrmore addresses of the open Base account', () => {
   it("are today's one key alone where the words have no Evrmore wallet here", async () => {
     const svc = new LiveWalletService(client());
     await openBase(svc);
-    expect(await svc.satoriEvrKeyAddresses()).toEqual([{ path: evr("0'/0/0"), address: svc.satoriEvrKeyAddress() }]);
+    expect(await svc.satoriEvrKeyAddresses()).toEqual({ keys: [{ path: evr("0'/0/0"), address: svc.satoriEvrKeyAddress() }], unscanned: [] });
   });
 
   it('leave out other words, the same words under a passphrase, and Ravencoin', async () => {
@@ -136,14 +137,28 @@ describe('the Evrmore addresses of the open Base account', () => {
       deriveAddress(seed, RAVENCOIN_MAINNET, 0, 0, 0).address,
     );
     await openBase(svc);
-    expect(paths(await svc.satoriEvrKeyAddresses())).toEqual([evr("0'/0/0")]);
+    expect(paths((await svc.satoriEvrKeyAddresses()).keys)).toEqual([evr("0'/0/0")]);
 
     // The other way round: under the passphrase only that wallet's record counts.
     await openBase(svc, words, 'extra');
-    const keys = await svc.satoriEvrKeyAddresses();
+    const { keys } = await svc.satoriEvrKeyAddresses();
     expect(keys).toHaveLength(6);
     const other = mnemonicToSeedSync(words, 'extra');
     for (const key of keys) expect(key.address).toBe(at(key.path, other));
+  });
+
+  it('name the wallets of these words that still owe their scan, and no others', async () => {
+    const svc = new LiveWalletService(client());
+    // As the move leaves them. Other words owe theirs too, under the same name: an address tells them apart.
+    await svc.import(words, '', 'mainnet', 'Evrmore', '', { owesScan: true });
+    const mine = svc.activeWalletId()!;
+    await svc.import(fresh(), '', 'mainnet', 'Theirs', '', { owesScan: true });
+    await record('Theirs', { name: 'Evrmore' });
+    await openBase(svc);
+    expect((await svc.satoriEvrKeyAddresses()).unscanned).toEqual([mine]);
+    // Its scan over: the first of the name is mine.
+    await record('Evrmore', { widerScanned: true });
+    expect((await svc.satoriEvrKeyAddresses()).unscanned).toEqual([]);
   });
 
   it('take the larger record where the same words are here twice', async () => {
@@ -153,7 +168,7 @@ describe('the Evrmore addresses of the open Base account', () => {
     await record('One', { addressCount: 2, changeCount: 3 });
     await record('Two', { addressCount: 4, changeCount: 1 });
     await openBase(svc);
-    expect(await svc.satoriEvrKeyAddresses()).toHaveLength(4 + 3);
+    expect((await svc.satoriEvrKeyAddresses()).keys).toHaveLength(4 + 3);
   });
 
   it('are none for a single imported key, whatever else the app holds', async () => {
@@ -163,13 +178,13 @@ describe('the Evrmore addresses of the open Base account', () => {
     const { privateKey } = HDKey.fromMasterSeed(seed).derive(evr("0'/0/0"));
     await svc.importPrivateKey(`0x${Buffer.from(privateKey!).toString('hex')}`, '', 'mainnet', 'Key', { family: 'evm' });
     expect(svc.getAddress()).toBe(at(evr("0'/0/0")));
-    expect(await svc.satoriEvrKeyAddresses()).toEqual([]);
+    expect(await svc.satoriEvrKeyAddresses()).toEqual({ keys: [], unscanned: [] });
   });
 
   it('are none, and nothing is derived, on a wallet that is not on Base', async () => {
     const svc = new LiveWalletService(client());
     await svc.import(words, '', 'mainnet', 'Evrmore');
-    expect(await svc.satoriEvrKeyAddresses()).toEqual([]);
+    expect((await svc.satoriEvrKeyAddresses()).keys).toEqual([]);
   });
 });
 
@@ -191,7 +206,7 @@ describe('the keys behind them', () => {
     const master = HDKey.fromMasterSeed;
     vi.spyOn(HDKey, 'fromMasterSeed').mockImplementation((...args) => note(master.apply(HDKey, args)));
 
-    expect(await svc.satoriEvrKeyAddresses()).toHaveLength(35);
+    expect((await svc.satoriEvrKeyAddresses()).keys).toHaveLength(35);
     const standing = buffers.filter((b) => b.some((byte) => byte !== 0));
     expect(buffers.length).toBeGreaterThan(35);
     expect(standing).toHaveLength(0);
@@ -229,7 +244,7 @@ describe('500 used addresses', () => {
     let timer = setTimeout(beat, 0);
     const cpu = process.cpuUsage();
     const start = performance.now();
-    const keys = await svc.satoriEvrKeyAddresses();
+    const { keys } = await svc.satoriEvrKeyAddresses();
     const took = performance.now() - start;
     const busy = process.cpuUsage(cpu).user / 1000;
     clearTimeout(timer);
@@ -243,7 +258,7 @@ describe('500 used addresses', () => {
 
     // Asked again, as at every read: nothing but the look at whose words the record is.
     derived.mockClear();
-    expect(await svc.satoriEvrKeyAddresses()).toEqual(keys);
+    expect((await svc.satoriEvrKeyAddresses()).keys).toEqual(keys);
     expect(derived.mock.calls.length).toBeLessThan(10);
   });
 });

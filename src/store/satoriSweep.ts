@@ -59,6 +59,9 @@ export interface SatoriSweepPlan {
 export interface SatoriSweepState {
   plan: SatoriSweepPlan | null;
   planning: boolean;
+  /** SatoriEvrKeys.unscanned, of the read the last review went by. It outlasts the plan, for the
+   *  run's end. */
+  unscanned: readonly string[];
   sending: boolean;
   /** Transactions of the run that are through. */
   done: number;

@@ -1,7 +1,8 @@
 // Home's one line about SATORI that lies on Base for the Evrmore addresses of the words (services/magicUsed.ts).
 // The move lands a person on their Evrmore wallet, where less SATORI can show than they had, and nothing
 // else there tells them to look on Base. It says no amount: the sum stands on Rewards, where its button
-// leads. Gone once Rewards has shown it (SatoriOnEvrmore).
+// leads. Gone once Rewards has shown it (SatoriOnEvrmore), and not while an Evrmore wallet of the words
+// still owes its scan.
 
 import { useEffect, useState } from 'react';
 import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
@@ -66,7 +67,8 @@ export function MagicSatoriLine({ onRewards }: { onRewards?(): void }) {
   // `kept` is read after the screen has changed: it can still be of the wallet left.
   if (!active || !kept || kept.walletId !== active.id || !(onEvrmore || onBase)) return null;
   const here = onBase && allotments?.mainAddress === address ? allotments : null;
-  const there = here?.places.some((p) => p.outcome === 'something') || (kept.found && !(here && here.unread === 0));
+  const whole = !!here && here.unread === 0 && here.unscanned.length === 0;
+  const there = here?.places.some((p) => p.outcome === 'something') || (kept.found && !whole);
   if (!there) return null;
 
   /** The Base account of these words is opened, made first where there is none, and Rewards on it. */

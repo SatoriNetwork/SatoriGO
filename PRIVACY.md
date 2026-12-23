@@ -68,7 +68,7 @@ It adds this, in the app's private storage:
 |---|---|
 | A copy of the old version's shared wallets, their half-signed payments and payment channels | **Sealed** with a key in the Android Keystore. No recovery phrase or private key is in it. |
 | Which of the old version's keys have moved in, and what the screen last told you | In plain form. No recovery phrase or private key is in it. |
-| The Evrmore and Ravencoin addresses of the moved wallets, and whether anything was found there, until you open that wallet or nothing is found. For a moved Evrmore wallet made from a recovery phrase, also that phrase's first Base address, and whether SATORI was found on Base for the phrase's Evrmore addresses. Opening the wallet does not remove these two: they go once Rewards has shown you SATORI for those addresses or has found that what was there is gone, or once Home has asked about every one of those addresses and found none. For a wallet you remove, all of this goes the next time the app starts and shows Home | In plain form. No recovery phrase or private key is in it. |
+| The Evrmore and Ravencoin addresses of the moved wallets, and whether anything was found there, until you open that wallet or nothing is found. For a moved Evrmore wallet made from a recovery phrase, also that phrase's first Base address, and whether SATORI was found on Base for the phrase's Evrmore addresses. Opening the wallet does not remove these two: they go once Rewards has shown you SATORI for those addresses or has found that what was there is gone, or once Home has asked about every one of those addresses and found none. They do not go while an Evrmore wallet of that phrase has not been looked through yet, which happens the first time you open it. For a wallet you remove, all of this goes the next time the app starts and shows Home | In plain form. No recovery phrase or private key is in it. |
 
 When you open Shared wallets, those of the old version that a key of the open
 wallet is in are also written into the app's own list, in plain form, with the
@@ -130,7 +130,8 @@ open Rewards. So the gateway can see that they belong together, and with your
 Base address. After an update from the old version (Android), those addresses are
 sent with no Base account too: Home of a moved Evrmore wallet made from a recovery
 phrase asks the same about them, once each time the app runs, until SATORI is found
-there or every one of them has answered with none.
+there, or every one of them has answered with none and every Evrmore wallet of the
+phrase has been looked through.
 
 After an update from the old version (Android), Home also asks Evrmore and
 Ravencoin, through the blockchain bridge, whether the moved wallets' first receive

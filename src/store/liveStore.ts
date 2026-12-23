@@ -7073,11 +7073,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const left = () => allotmentsRun !== run || activeEvmChain(get())?.key !== chain.key || get().address !== address;
     try {
       const provider = await evmProviderFor(chain.key);
-      const keys = await svc.satoriEvrKeyAddresses();
+      const { keys, unscanned } = await svc.satoriEvrKeyAddresses();
       if (!provider) return;
       await readSatoriAllotments(provider, keys, left, (places) =>
         set((s) => ({
-          satoriRewards: { ...s.satoriRewards, allotments: withKnown(address, places, s.satoriRewards.allotments) },
+          satoriRewards: { ...s.satoriRewards, allotments: withKnown(address, places, s.satoriRewards.allotments, unscanned) },
         })),
       );
     } catch {
@@ -7269,7 +7269,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       }
       const provider = await evmProviderFor(chain.key);
       if (!provider) throw new EvmSendError('no-engine', 'This build of Satori GO has no EVM engine.');
-      const keys = await svc.satoriEvrKeyAddresses();
+      const { keys, unscanned } = await svc.satoriEvrKeyAddresses();
+      if (left()) return null;
+      tell({ unscanned });
       const plan = await planSatoriSweep({ provider, chain, walletId, to, keys, left });
       if (!plan || left()) return null;
       tell({ plan, planning: false, done: 0 });

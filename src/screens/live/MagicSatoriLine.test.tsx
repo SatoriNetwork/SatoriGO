@@ -610,6 +610,89 @@ describe('SATORI that has gone from there since it was found', () => {
   }, 120_000);
 });
 
+describe('while an Evrmore wallet of the words still owes its scan', () => {
+  const second = () => state().wallets.find((w) => w.name === 'Wallet 2')!.id;
+  const notAll = (name: string) =>
+    `Not all your Evrmore addresses are known yet, so some SATORI may not show here. Open "${name}" on Evrmore, let it finish syncing, then look here again.`;
+  const saidOnRewards = () => screen.queryByTestId('live-sweep-card-unscanned')?.textContent;
+  const found = () => screen.getByTestId('live-sweep-found').textContent;
+  /** Rewards' own read of the open Base account, and its card. */
+  const rewardsRead = async () => {
+    await vi.waitFor(() => expect(state().satoriRewards.allotments?.unread).toBe(0), { timeout: 30_000 });
+    render(<SatoriOnEvrmore allotments={state().satoriRewards.allotments!} onBring={() => {}} />);
+    await settle();
+  };
+  /** Two moved wallets. The words of the second have a Base account of the old app's too, so Base is
+   *  opened for them though their Evrmore wallet never was: only its first address is known then. On
+   *  that one lies `first`; on the first change address 100 that only the scan finds. */
+  const onBaseFirst = async (first: bigint) => {
+    const [receive, change] = [evrmore(0, 0, OTHER_WORDS), evrmore(1, 0, OTHER_WORDS)];
+    receive.used();
+    change.used();
+    base.hold(receive.base, first);
+    base.hold(change.base, 100n * ONE);
+    await install([WORDS, OTHER_WORDS], { 'daily.evmMnemonic': OTHER_WORDS });
+    await act(async () => state().openWalletOnChain(baseAccounts()[0].id, 'evm:base'));
+  };
+  const seeRewards = async () => {
+    await says();
+    await press();
+    await onRewards();
+    await cardShown();
+  };
+  const openItsEvrmoreWallet = async () => {
+    await settle();
+    await back();
+    await toWallet(second());
+    await synced();
+  };
+
+  it('keeps home’s line, so that the rest is told of once the scan has found it', async () => {
+    await onBaseFirst(ONE);
+    await seeRewards();
+    expect(found()).toBe('1 SATORI');
+    await openItsEvrmoreWallet();
+    await vi.waitFor(() => expect(line()?.textContent, 'home, once the scan has found the rest').toBe(SAYS), { timeout: 30_000 });
+  }, 120_000);
+
+  it('says on Rewards which wallet to open, and once the scan is whole all goes as ever', async () => {
+    await onBaseFirst(ONE);
+    await seeRewards();
+    expect(saidOnRewards()).toBe(notAll('Wallet 2'));
+    await openItsEvrmoreWallet();
+    await says();
+    await press();
+    await onRewards();
+    await vi.waitFor(() => expect(found()).toBe('101 SATORI'), { timeout: 30_000 });
+    expect(saidOnRewards()).toBeUndefined();
+    await vi.waitFor(async () => expect((await ofBase()).map((e) => e.id)).not.toContain(second()));
+  }, 150_000);
+
+  it('says it where nothing is found so far too', async () => {
+    await onBaseFirst(0n);
+    await rewardsRead();
+    expect(saidOnRewards()).toBe(notAll('Wallet 2'));
+    expect(screen.queryByTestId('live-sweep-found')).toBeNull();
+    expect((await ofBase()).map((e) => e.id)).toContain(second());
+  }, 120_000);
+
+  it('keeps the line through a read that finds the known addresses empty', async () => {
+    base.owe(evrmore(0, 0).base, 5n * ONE);
+    evrmore(0, 1).used();
+    evrmore(0, 1).silent();
+    await install();
+    await says();
+    // Gone from the first address meanwhile, and the others not known.
+    base.owe(evrmore(0, 0).base, 0n);
+    await act(async () => expect((await state().enableChain('evm:base', '')).ok).toBe(true));
+    await rewardsRead();
+    expect(saidOnRewards()).toBe(notAll('Wallet 1'));
+    expect(await ofBase()).toHaveLength(1);
+    // On the Base home too, though the read there found nothing.
+    expect(line()?.textContent).toBe(SAYS);
+  }, 120_000);
+});
+
 describe('with the Ravencoin line', () => {
   it('stands above it', async () => {
     base.owe(evrmore(0, 0).base, 5n * ONE);

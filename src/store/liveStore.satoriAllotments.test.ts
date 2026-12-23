@@ -296,8 +296,8 @@ describe('an amount once read', () => {
     await read();
     const { withKnown } = await import('./satoriAllotments');
     const silent = found()!.places.map((p) => ({ ...p, claimableBase: null, heldBase: null, outcome: 'unanswered' as const }));
-    expect(withKnown(state().address!, silent, found()).places[0].outcome).toBe('something');
-    expect(withKnown(`0x${'11'.repeat(20)}`, silent, found()).places[0].outcome).toBe('unanswered');
+    expect(withKnown(state().address!, silent, found(), []).places[0].outcome).toBe('something');
+    expect(withKnown(`0x${'11'.repeat(20)}`, silent, found(), []).places[0].outcome).toBe('unanswered');
   });
 });
 

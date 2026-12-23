@@ -191,6 +191,12 @@ export function shortAccountAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
+/** "A", "A and B", "A, B and C". */
+export function nameList(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /** What stands beside a wallet's name in a sentence to tell it from another of that name, which the old
  *  app allowed: ` (0x9858…da94)`. '' where no other of `others` (the wallet itself may be among them) has
  *  the name, as an address never stands beside a name nobody shares, or where there is no address. */
