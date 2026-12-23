@@ -19,7 +19,7 @@ import {
   type QuizChoice,
 } from '../../services/mnemonicQuiz';
 import { networkFor, type EvrmoreNetwork } from '../../services/chain/chainParams';
-import { classifyPrivateKeyOrigin, wifVersionByte } from '../../services/chain/keys';
+import { classifyPrivateKeyOrigin, parsePrivateKey, wifVersionByte } from '../../services/chain/keys';
 import { isStoreWriteFailed } from '../../services/chain/storeWrite';
 import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
@@ -46,14 +46,25 @@ const PASSWORDLESS_ACK_REQUIRED = 'Check the box to confirm you understand the r
  *  entropy). validateMnemonic accepts every one of them, so the form must too. */
 const BIP39_WORD_COUNTS = [12, 15, 18, 21, 24];
 
-/** What the private-key form says of a failed import. The messages that are true of what happened and
- *  written for a person keep their words, each by name: a key this chain cannot use, a write that lost
- *  to another, stored data that did not read. Anything else is the key library's or a developer's. */
+/** The private-key form's sentence for a key that does not read. */
+const PK_UNREADABLE = "That doesn't look like a valid private key. Paste a WIF or a 64-character hex key.";
+
+function pkReads(input: string): boolean {
+  try {
+    parsePrivateKey(input);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What the private-key form says when the import of a key that reads fails. The messages that are true of
+ *  what happened and written for a person keep their words, each by name: a key this chain cannot use, a
+ *  write that lost to another, stored data that did not read. Anything else is a library's or a developer's. */
 function mapPkError(err: unknown): string {
   const msg = err instanceof Error ? err.message : '';
-  if (/empty/i.test(msg)) return 'Enter a private key (WIF or hex).';
   if (isStoreWriteFailed(err) || /uncompressed private key|^The stored wallet data /.test(msg)) return msg;
-  return "That doesn't look like a valid private key. Paste a WIF or a 64-character hex key.";
+  return 'The key was not imported and nothing was changed. Try again.';
 }
 
 /** The chains a user can actually PICK, as network params, read from the picker's
@@ -1019,9 +1030,9 @@ function ImportForm({ onBack }: { onBack(): void }) {
     try {
       await importWallet(trimmed, noPassword ? '' : password, name, network, passphrase);
     } catch (err) {
-      // importWallet only throws about the secret itself (e.g. an invalid
-      // BIP39 checksum), so this belongs to the phrase field too.
       setPhraseError(err instanceof Error ? err.message : 'Import failed');
+      // The action keeps the message too, and the New wallet form draws whatever stands there.
+      useLiveStore.setState({ error: null });
     }
     setLoading(false);
   };
@@ -1178,6 +1189,10 @@ function PkImportForm({ onBack }: { onBack(): void }) {
     // nagging about password length first would bury it.
     if (notice.error) {
       setLocalError(notice.error);
+      return;
+    }
+    if (!nebPicked && !pkReads(pk)) {
+      setLocalError(PK_UNREADABLE);
       return;
     }
     if (!noPassword) {

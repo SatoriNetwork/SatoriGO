@@ -45,12 +45,17 @@ vi.mock('../../services/chain/liveWallet', () => {
       return {};
     }
     lock() {}
+    appUnlocked() {
+      return false;
+    }
+    async import() {}
   }
   return { LiveWalletService, BroadcastGatedError };
 });
 
 import { LiveOnboarding } from './LiveOnboarding';
 import { useLiveStore } from '../../store/liveStore';
+import { LiveWalletService } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import {
   BITCOIN_MAINNET,
@@ -230,30 +235,35 @@ describe('private-key import: what a failed import says', () => {
     return (await screen.findByTestId('live-pk-error')).textContent ?? '';
   }
 
-  it("a mistyped key gets the form's own sentence, never the key library's line", async () => {
-    // The real decoder, so the message is the one the library really throws
-    // (an 'l' is not a base58 letter).
+  const NOT_IMPORTED = 'The key was not imported and nothing was changed. Try again.';
+
+  it("a mistyped key is refused by the form, with its own sentence, before the import is asked", async () => {
+    // As the real action would refuse it: the real decoder, so the message is the one the library
+    // really throws (an 'l' is not a base58 letter).
     importSpy.mockImplementation(async (key: string) => {
       parsePrivateKey(key);
     });
     expect(await saidOf('hello')).toBe(SENTENCE);
+    expect(importSpy).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toMatch(/Unknown letter/);
   });
 
-  it('nor does the library line turn up on New wallet, opened after the failure', async () => {
+  it('a good key whose import failed is not called a bad one', async () => {
+    importSpy.mockRejectedValue(new Error("Failed to execute 'setItem' on 'Storage'"));
+    expect(await saidOf(bytesToHex(PRIV))).toBe(NOT_IMPORTED);
+    expect(document.body.textContent).not.toMatch(/setItem/);
+  });
+
+  it("nor does the failure's own line turn up on New wallet, opened after it", async () => {
     // As the store's action does on a failure: it keeps the raw message as well.
-    importSpy.mockImplementation(async (key: string) => {
-      try {
-        parsePrivateKey(key);
-      } catch (err) {
-        useLiveStore.setState({ error: (err as Error).message });
-        throw err;
-      }
+    importSpy.mockImplementation(async () => {
+      useLiveStore.setState({ error: "Failed to execute 'setItem' on 'Storage'" });
+      throw new Error("Failed to execute 'setItem' on 'Storage'");
     });
-    await saidOf('hello');
+    await saidOf(bytesToHex(PRIV));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create new wallet' }));
-    expect(byId('live-create').textContent).not.toMatch(/Unknown letter/);
+    expect(byId('live-create').textContent).not.toMatch(/setItem/);
   });
 
   it.each([
@@ -263,5 +273,23 @@ describe('private-key import: what a failed import says', () => {
   ])('keeps its own words, being true of what happened: $message', async (err) => {
     importSpy.mockRejectedValue(err);
     expect(await saidOf(bytesToHex(PRIV))).toBe(err.message);
+  });
+});
+
+describe('recovery-phrase import: what a failed import leaves behind', () => {
+  it('nothing on New wallet, opened after it', async () => {
+    // The store's own action, over a service that refuses.
+    vi.spyOn(LiveWalletService.prototype, 'import').mockRejectedValue(new Error('invalid mnemonic checksum'));
+    render(<LiveOnboarding />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import recovery phrase' }));
+    fireEvent.change(byId('live-import-input'), { target: { value: Array(12).fill('abandon').join(' ') } });
+    fireEvent.change(byId('live-password'), { target: { value: 'password123' } });
+    fireEvent.change(byId('live-password-confirm'), { target: { value: 'password123' } });
+    fireEvent.click(byId('live-import-submit'));
+    await screen.findByText('invalid mnemonic checksum');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create new wallet' }));
+    expect(byId('live-create').textContent).not.toMatch(/invalid mnemonic/);
   });
 });
