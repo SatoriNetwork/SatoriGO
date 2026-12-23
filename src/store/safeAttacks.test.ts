@@ -499,6 +499,22 @@ describe('the number of a sending', () => {
     await sending;
   });
 
+  it('is held for a sending the phone could not keep, on a page read again', async () => {
+    const { a, b } = await twoOfOneNumber();
+    const first = await quoteOf(a);
+    const set = getStorage().set.bind(getStorage());
+    vi.spyOn(getStorage(), 'set').mockImplementation(async (key: string, value: unknown) => {
+      if (key === KEPT) throw new Error('no room');
+      return set(key, value);
+    });
+    vi.useFakeTimers();
+    expect(await safe().send(first)).toMatchObject({ ok: true });
+    await safe().refresh();
+    // Nothing kept says that it left: only the following of it does.
+    expect(safe().payments.map((p) => p.sentTxid)).toEqual([undefined, undefined]);
+    expect(await safe().quoteSend(b)).toEqual(NUMBER_TAKEN);
+  });
+
   it('is given back when send() ends in a failure before anything is signed', async () => {
     const quote = await quoted();
     fake.nodeDown = true;

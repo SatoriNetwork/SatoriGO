@@ -582,7 +582,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
             const signed = liveService().signEvmTransaction(request);
             record.txid = signed.hash;
             record.at = Date.now();
-            // Written before the node is given the bytes: closed from here on, the app still finds it.
+            // Its writing starts here, before the node is given the bytes, and is not waited for.
             kept = changeRows<Pending>(PENDING_KEY, (rows) => [...rows, { ...record }]).catch(() => undefined);
             return signed;
           },
