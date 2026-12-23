@@ -168,6 +168,7 @@ import { nebSecretFromSeed, nebAccountFromSecret, parseNebSecretHex, nebSecretTo
 import { deleteNebSends } from './neb/sendLog';
 import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../gateway';
 import { bytesToHex } from '@noble/hashes/utils';
+import { derivedKeysOf, type SatoriDerivedKeys } from '../satoriPage/derivedKeys';
 
 // Stored per-wallet network id. 'mainnet'/'testnet' are the LEGACY Evrmore ids
 // (kept verbatim so existing wallet records still resolve to Evrmore); new
@@ -4985,6 +4986,19 @@ export class LiveWalletService implements WalletEngine {
         }
       },
     };
+  }
+
+  /** The Satori site's alias and Nostr key for the ACTIVE EVM account, made from
+   *  its private key (satoriPage/derivedKeys.ts). The private key is derived for
+   *  this call and zeroed; only the pair leaves. Requires an unlocked EVM wallet. */
+  satoriDerivedKeys(): SatoriDerivedKeys {
+    if (this.activeFamily !== 'evm') throw new Error('not-an-evm-wallet');
+    const priv = this.evmPrivateKey();
+    try {
+      return derivedKeysOf(priv);
+    } finally {
+      priv.fill(0);
+    }
   }
 
   /** For a site's `personal_sign` (window.ethereum): EIP-191 over the raw bytes
