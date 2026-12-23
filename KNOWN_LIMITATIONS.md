@@ -678,6 +678,11 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       not taken in yet it goes by when the payer's phone says it was written, so one
       whose clock is more than an hour slow can be missed. And the notice can come
       with nothing left to claim.
+    - On Evrmore anyone can send assets to a channel's address, and taking your money
+      back brings them along. When there are many, the fee can be more than what comes
+      back, and your wallet pays the rest. The review shows the fee before you agree.
+    - Each amount's lock runs from its own block. If you take your money back soon
+      after its lock ends, what was sent to the channel later is left out.
     - On Ravencoin a channel holds RVN only. An asset sent to a channel's address
       there is lost.
 
