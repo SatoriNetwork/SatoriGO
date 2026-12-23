@@ -146,13 +146,15 @@ export interface ReviewRow {
  * as Send asks them, the wallet armed for that one try and disarmed after it. It answers what stopped
  * it, to be shown here with the way to try again, or null when the screen has moved on.
  */
-export function Review({ warning, rows, agree, notice, action, onBack, act }: {
+export function Review({ warning, rows, agree, notice, action, working = 'Sending. Keep this open: it can take a few minutes when the network is slow.', onBack, act }: {
   warning: string | null;
   rows: ReviewRow[];
   /** The words of the tick, and the same said plainly where no tick is asked. */
   agree: string;
   notice: string;
   action: string;
+  /** What is said while the act is out, where it is not a sending. */
+  working?: string;
   onBack(): void;
   act(): Promise<string | null>;
 }) {
@@ -290,7 +292,7 @@ export function Review({ warning, rows, agree, notice, action, onBack, act }: {
           </div>
           {busy && (
             <p className="text-faint" data-testid="live-channel-sending" style={{ fontSize: 11.5, margin: '10px 2px 0' }}>
-              Sending. Keep this open: it can take a few minutes when the network is slow.
+              {working}
             </p>
           )}
         </div>

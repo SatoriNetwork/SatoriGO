@@ -11,33 +11,19 @@ import { AmountFields, Header, Outcome, Review, Warning, type ReviewRow } from '
 import { readAmount } from '../channelWords';
 import { LiveNav } from '../LiveNav';
 import { useSuccessHaptic } from '../useSuccessHaptic';
-import { amountWords } from './paymentWords';
+import { amountWords, reviewRows, tickWords } from './paymentWords';
 
 const TITLE = 'New payment';
 const NO_FEE = 'A payment needs a little EVR in the shared wallet for the network fee. Send some to it first.';
-const STAYS = 'Once you sign, your signature cannot be taken back.';
+export const SIGN_FINAL = 'Once you sign, your signature cannot be taken back.';
+export const SIGNING = 'Signing, and telling the other members. Keep this open.';
 
-/** Every line of the review, from the engine's reading of the draft's own bytes. */
-function reviewRows({ review }: GroupDraft): ReviewRow[] {
-  const { outputs, feeSats, group, record } = review;
-  const paid = outputs.filter((o) => !o.change);
-  return [
-    ...paid.flatMap((o, i) => [
-      { id: `pays-${i}`, name: 'Pays', value: amountWords(o.valueSats, o.assetName) },
-      { id: `to-${i}`, name: 'To', value: o.address, code: true },
-    ]),
-    ...(paid.length ? [] : [{ id: 'pays-0', name: 'Pays', value: 'No one. Only the network fee leaves it.' }]),
-    ...outputs
-      .filter((o) => o.change)
-      .map((o, i) => ({ id: `back-${i}`, name: 'Back to the shared wallet', value: amountWords(o.valueSats, o.assetName) })),
-    { id: 'fee', name: 'Network fee', value: amountWords(feeSats) },
-    { id: 'must-sign', name: 'Must sign', value: `${group.threshold} of ${group.pubkeys.length} members` },
-    // Anyone can write these: they are no part of the transaction.
-    ...(record.description ? [{ id: 'words', name: 'Note (not signed)', value: `"${record.description}"` }] : []),
-  ];
+/** The review's lines, and the maker's own words: anyone can write those, so they are no part of the transaction. */
+function draftRows({ review }: GroupDraft): ReviewRow[] {
+  const words = review.record.description;
+  return [...reviewRows(review), ...(words ? [{ id: 'words', name: 'Note (not signed)', value: `"${words}"` }] : [])];
 }
 
-/** Of the shared wallet the store has open. */
 export function LiveGroupPay({ onBack }: { onBack(): void }) {
   const holds = useGroupPayments((s) => s.holds);
   const payments = useGroupPayments((s) => s.payments);
@@ -107,10 +93,10 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
     return (
       <Review
         warning={null}
-        rows={reviewRows(draft)}
-        agree={`I have checked what is paid and to whom. ${STAYS}`}
-        notice={STAYS}
+        rows={draftRows(draft)}
+        {...tickWords(draft.review, SIGN_FINAL)}
         action="Sign"
+        working={SIGNING}
         onBack={() => setDraft(null)}
         act={async () => {
           const done = await useGroupPayments.getState().sign(draft);
@@ -169,7 +155,7 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
                 edit(setAll)(!all);
                 setAmountText('');
               }}
-              style={{ cursor: 'pointer', marginBottom: 12 }}
+              style={{ cursor: 'pointer', marginTop: 6, marginBottom: 12 }}
             >
               All of it
             </button>
@@ -181,7 +167,7 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
               maxLength={200}
               autoComplete="off"
               testId="live-grouppay-words"
-              hint="They are not private."
+              hint="The other members can read them."
             />
           </div>
           <div className="send-cta">

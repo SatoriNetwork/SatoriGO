@@ -195,6 +195,12 @@ describe('the form', () => {
     expect((t('live-grouppay-words') as HTMLInputElement).maxLength).toBe(200);
   });
 
+  it('says who can read the words for the others', async () => {
+    await openForm();
+    const field = t('live-grouppay-words').closest('.field')!;
+    expect(field.querySelector('.hint')!.textContent).toBe('The other members can read them.');
+  });
+
   it('keeps what was typed when the review is left', async () => {
     await openForm();
     fill(payee, '1.5', 'Rent');
@@ -256,12 +262,12 @@ describe('the review', () => {
     expect(t('live-channel-send').textContent).toBe('Sign');
   });
 
-  it('every output that is not change is on it, and change is named as coming back, never as paid', async () => {
+  /** The next draft pays two, and keeps two of change: more than the form itself can make. */
+  function twoPaid() {
     useGroupPayments.setState({
       propose: async (asked) => {
         const made = await real.propose(asked);
         if (!made.ok) return made;
-        // Two that leave it, and two of change: more than the form itself can make.
         const outputs = [
           { address: payee, valueSats: EVR, change: false },
           { address: group.address, valueSats: 11n * EVR, change: true },
@@ -271,6 +277,33 @@ describe('the review', () => {
         return { ok: true, draft: { ...made.draft, review: { ...made.draft.review, outputs } } };
       },
     });
+  }
+
+  it('the tick says how many addresses are paid when more than one is', async () => {
+    await openForm();
+    fill();
+    await review();
+    expect(t('live-channel-tick').textContent).toBe('I have checked what is paid and to whom. Once you sign, your signature cannot be taken back.');
+    fireEvent.click(screen.getByText('Back'));
+    twoPaid();
+    await review();
+    expect(t('live-channel-tick').textContent).toBe(
+      'This pays 2 addresses. I have checked each one and its amount. Once you sign, your signature cannot be taken back.',
+    );
+  });
+
+  it('where no tick is asked, the same is still said', async () => {
+    useLiveStore.setState({ requirePasswordToSend: false });
+    twoPaid();
+    await openForm();
+    fill();
+    await review();
+    expect(q('live-channel-tick')).toBeNull();
+    expect(t('live-channel-review').textContent).toContain('This pays 2 addresses. Once you sign, your signature cannot be taken back.');
+  });
+
+  it('every output that is not change is on it, and change is named as coming back, never as paid', async () => {
+    twoPaid();
     await openForm();
     fill();
     await review();
@@ -361,6 +394,17 @@ describe('the signature', () => {
     expect(signing).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toBe('Incorrect password');
     expect(relay.posts()).toHaveLength(0);
+  });
+
+  it('says it is signing while it is out, not that anything is sent', async () => {
+    watchSign(() => new Promise(() => undefined));
+    await openForm();
+    fill();
+    await review();
+    tickAndType();
+    fireEvent.click(t('live-channel-send'));
+    await waitFor(() => expect(q('live-channel-sending')).not.toBeNull());
+    expect(t('live-channel-sending').textContent).toBe('Signing, and telling the other members. Keep this open.');
   });
 
   it('two taps on Sign sign once', async () => {
