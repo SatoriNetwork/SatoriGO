@@ -249,7 +249,27 @@ describe('the list of shared wallets', () => {
     await again();
     expect(byId('live-safes-row')).toHaveTextContent('Family');
     expect(byId('live-safes-service')).toHaveTextContent(/Safe's service did not answer/);
-    expect(byId('live-safes-service')).toHaveTextContent(/add the shared wallet by its address/);
+    expect(byId('live-safes-service')).toHaveTextContent(/Safe's service did not answer\. You can still add a shared wallet by its address\./);
+  });
+
+  it('says only that the service did not answer when nothing was found, under no heading that says something was', async () => {
+    fake.down = 503;
+    await open();
+    expect(byId('live-safes-found')).not.toHaveTextContent(/Found, not on your list/);
+    expect(byId('live-safes-service')).toHaveTextContent(/Safe's service did not answer\. You can still add a shared wallet by its address\./);
+    gone('live-safes-found-row');
+    gone('live-safes-row');
+  });
+
+  it('keeps the heading over what was found when the service is down just now', async () => {
+    fake.owned = [SAFE];
+    await open();
+    expect(all('live-safes-found-row')).toHaveLength(1);
+    fake.down = 503;
+    await again();
+    expect(all('live-safes-found-row')).toHaveLength(1);
+    expect(byId('live-safes-found')).toHaveTextContent('Found, not on your list');
+    expect(byId('live-safes-service')).toHaveTextContent(/Safe's service did not answer/);
   });
 
   it('says how many the service named that could not be read, and when one was not checked just now', async () => {

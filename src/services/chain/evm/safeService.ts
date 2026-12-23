@@ -57,7 +57,7 @@ const SAYS: Record<SafeServiceWhy, string> = {
   missing: "Safe's service does not have this payment yet.",
 };
 const BY_TEXT = 'You can still pass the payment on as text or a QR code.';
-const BY_ADDRESS = 'You can still add the shared wallet by its address.';
+const BY_ADDRESS = 'You can still add a shared wallet by its address.';
 
 function failed(why: SafeServiceWhy, otherWay: string): SafeServiceFailure {
   const settled = why === 'input' || why === 'already';

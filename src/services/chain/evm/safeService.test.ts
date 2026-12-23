@@ -166,6 +166,15 @@ describe('the Safes an address owns', () => {
     expect(await ok(owned())).toEqual({ ok: true, safes: [SAFE], leftOut: 5, more: false });
   });
 
+  it('says the service did not answer, and that a shared wallet can still be added by its address, none in particular', async () => {
+    says(503, { detail: 'x' });
+    expect(await owned()).toEqual({
+      ok: false,
+      why: 'unreachable',
+      message: "Safe's service did not answer. You can still add a shared wallet by its address.",
+    });
+  });
+
   it.each([
     ['a wrong checksum', 'base', OWNERS[0].replace('E', 'e').replace('F', 'f')],
     ['no address', 'base', 'me'],
@@ -481,7 +490,7 @@ describe('a service that does not behave', () => {
     says(429, '<html>rate limited</html>');
     const got = await call();
     expect(got).toMatchObject({ ok: false, why: 'limit' });
-    expect(!got.ok && got.message).toMatch(/no more requests from this internet connection.*(text or a QR code|by its address)/);
+    expect(!got.ok && got.message).toMatch(/no more requests from this internet connection.*(text or a QR code|add a shared wallet by its address)/);
     expect(seen).toHaveLength(1);
   });
 

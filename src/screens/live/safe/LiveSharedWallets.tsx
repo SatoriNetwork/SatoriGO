@@ -151,13 +151,15 @@ export function LiveSharedWallets({ onBack }: Props) {
 
           {(found.length > 0 || short) && (
             <div data-testid="live-safes-found">
-              <div className="section-label">Found, not on your list</div>
               {found.length > 0 && (
-                <p className="text-dim" style={{ fontSize: 12, marginTop: 0, marginBottom: 10, lineHeight: 1.5 }}>
-                  Safe's service says this account is an owner of {found.length > 1 ? 'these' : 'this one'}. That does not make{' '}
-                  {found.length > 1 ? 'them' : 'it'} yours: anyone can make a shared wallet that names you, with an address made to look like one you
-                  know, so that you pay into theirs. Keep one only if you know who made it.
-                </p>
+                <>
+                  <div className="section-label">Found, not on your list</div>
+                  <p className="text-dim" style={{ fontSize: 12, marginTop: 0, marginBottom: 10, lineHeight: 1.5 }}>
+                    Safe's service says this account is an owner of {found.length > 1 ? 'these' : 'this one'}. That does not make{' '}
+                    {found.length > 1 ? 'them' : 'it'} yours: anyone can make a shared wallet that names you, with an address made to look like one you
+                    know, so that you pay into theirs. Keep one only if you know who made it.
+                  </p>
+                </>
               )}
               {short && (
                 <div data-testid="live-safes-service">
