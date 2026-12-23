@@ -45,6 +45,9 @@ type View =
 const KEPT = "Nothing of Magic's was deleted. Do not uninstall this app or clear its data: that would delete what Magic kept.";
 /** The list is not all of it: said before KEPT, so a person who counts their rows knows one may be absent. */
 const UNREAD = "Some of Magic's keys could not be read, so a wallet may be missing here.";
+/** Magic's records of these can be the only way to their money, and only Magic's files hold them until the
+ *  copy is made. */
+const UNCOPIED = 'Your shared wallets and payment channels, if you have any, could not be copied yet.';
 
 const wallets = (n: number) => `${n} ${n === 1 ? 'wallet' : 'wallets'}`;
 
@@ -192,9 +195,11 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
     );
   }
 
-  /** The move has ended with something of Magic's not in: warned of above the list, where Continue cannot be
-   *  pressed without it in sight. */
-  const notAllIn = view.kind === 'found' && view.finished && !magicIsOver(view.items, view.results, view.unreadable);
+  /** The move has ended and is not over, asked as the marker asks it: warned of above the list, where Continue
+   *  cannot be pressed without it in sight. */
+  const notOver = view.kind === 'found' && view.finished && !magicIsOver(view.items, view.results, view.unreadable, copied.current);
+  /** A wallet of Magic's is not in, or may not even be listed. */
+  const missing = view.kind === 'found' && (view.unreadable.length > 0 || inNow(view.items, view.results).length < view.items.length);
   const heading =
     view.kind === 'found' || view.kind === 'password'
       ? `We found ${wallets(view.items.length)} from Magic`
@@ -225,9 +230,10 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                     <span>{working(view.items, view.results)}</span>
                   </p>
                 )}
-                {notAllIn && (
+                {notOver && (
                   <div className="banner warning" data-testid="live-magic-import-warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>
                     {view.unreadable.length > 0 && `${UNREAD} `}
+                    {!copied.current && `${UNCOPIED} `}
                     {KEPT}
                   </div>
                 )}
@@ -258,10 +264,10 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                         {RAVENCOIN_ROWS}
                       </p>
                     )}
-                    {notAllIn && (
+                    {notOver && (
                       <p className="text-dim" style={PARA}>
-                        The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can also add
-                        it yourself in the wallet.
+                        The app tries again each time it opens.
+                        {missing && ' If you wrote down the words or key of one that is missing, you can also add it yourself in the wallet.'}
                       </p>
                     )}
                   </>

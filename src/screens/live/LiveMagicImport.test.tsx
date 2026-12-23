@@ -441,15 +441,21 @@ describe('what each end says', () => {
 
   const UNREAD = "Some of Magic's keys could not be read, so a wallet may be missing here.";
   const KEPT = "Nothing of Magic's was deleted. Do not uninstall this app or clear its data: that would delete what Magic kept.";
-  const WAY_ON =
-    'The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can also add it yourself in the wallet.';
+  const UNCOPIED = 'Your shared wallets and payment channels, if you have any, could not be copied yet.';
+  const AGAIN = 'The app tries again each time it opens.';
+  const WAY_ON = `${AGAIN} If you wrote down the words or key of one that is missing, you can also add it yourself in the wallet.`;
 
+  const uncopied = { copied: false };
   it.each([
-    ['one not moved', found([LETTER, LEGAL]), [LEGAL], KEPT],
-    ['none moved', found([LETTER, LEGAL]), [LETTER, LEGAL], KEPT],
-    ['every listed one in, and something unreadable', found([LETTER, LEGAL], { unreadable: ['wifs'] }), [], `${UNREAD} ${KEPT}`],
-    ['one not moved, and something unreadable', found([LETTER, LEGAL], { unreadable: ['wifs'] }), [LEGAL], `${UNREAD} ${KEPT}`],
-  ])('warns right under the result, above the wallets, and says it once: %s', async (_end, answer, failing, words) => {
+    ['one not moved', found([LETTER, LEGAL]), [LEGAL], KEPT, WAY_ON],
+    ['none moved', found([LETTER, LEGAL]), [LETTER, LEGAL], KEPT, WAY_ON],
+    ['every listed one in, and something unreadable', found([LETTER, LEGAL], { unreadable: ['wifs'] }), [], `${UNREAD} ${KEPT}`, WAY_ON],
+    ['one not moved, and something unreadable', found([LETTER, LEGAL], { unreadable: ['wifs'] }), [LEGAL], `${UNREAD} ${KEPT}`, WAY_ON],
+    // No wallet is missing here, so no word on adding one by hand.
+    ['every one in, the copy not made', found([LETTER, LEGAL], uncopied), [], `${UNCOPIED} ${KEPT}`, AGAIN],
+    ['one not moved, the copy not made', found([LETTER, LEGAL], uncopied), [LEGAL], `${UNCOPIED} ${KEPT}`, WAY_ON],
+    ['something unreadable, the copy not made', found([LETTER, LEGAL], { ...uncopied, unreadable: ['wifs'] }), [], `${UNREAD} ${UNCOPIED} ${KEPT}`, WAY_ON],
+  ])('warns right under the result, above the wallets, and says it once: %s', async (_end, answer, failing, words, under) => {
     show(keysAnswering(answer), walletService(failing).service);
     const result = await screen.findByTestId('live-magic-import-summary');
     const warning = screen.getByTestId('live-magic-import-warning');
@@ -458,15 +464,16 @@ describe('what each end says', () => {
     expect(result.nextElementSibling).toBe(warning);
     expect(warning.nextElementSibling).toBe(screen.getByTestId('live-magic-wallet-words-0'));
     expect(text().split('Do not uninstall')).toHaveLength(2);
-    expect(screen.getByText(WAY_ON)).toBeTruthy();
+    expect(screen.getByText(under)).toBeTruthy();
+    expect(text().includes('wrote down')).toBe(under === WAY_ON);
     expect(text()).not.toContain('Magic held more');
   });
 
   it.each([
-    ['one wallet', [LETTER]],
-    ['two wallets', [LETTER, LEGAL]],
-  ])('nothing of the sort once everything is in: %s', async (_how, phrases) => {
-    show(keysAnswering(found(phrases)));
+    ['one wallet', found([LETTER])],
+    ['two wallets, the copy made', found([LETTER, LEGAL], { copied: true })],
+  ])('nothing of the sort once everything is in: %s', async (_how, answer) => {
+    show(keysAnswering(answer));
     await screen.findByTestId('live-magic-import-summary');
     expect(screen.queryByTestId('live-magic-import-warning')).toBeNull();
     expect(text()).not.toMatch(/uninstall|could not be read|tries again/);
