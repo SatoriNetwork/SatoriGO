@@ -123,8 +123,8 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
         /** Where Magic keeps a key someone could spend with. */
         private val SECRET_KEYS = listOf("mnemonics", "wifs", "daily.evmPrivateKey", "daily.evmMnemonic")
 
-        /** What is read: the secrets, the names given to wallets, and Daily's own record of its address. */
-        private val WANTED_KEYS = SECRET_KEYS + listOf("walletNames", "daily.evmAddress")
+        /** What is read: the secrets and the names given to wallets. */
+        private val WANTED_KEYS = SECRET_KEYS + "walletNames"
     }
 }
 

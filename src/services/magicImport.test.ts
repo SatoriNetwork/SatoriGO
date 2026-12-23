@@ -73,7 +73,6 @@ describe('what Magic held, and what each key becomes', () => {
       wifs: JSON.stringify([WIF, WIF_UNCOMPRESSED]),
       walletNames: JSON.stringify({ [LETTER]: 'Savings', [WIF_UNCOMPRESSED]: 'Paper key' }),
       'daily.evmMnemonic': ABANDON,
-      'daily.evmAddress': ABANDON_EVM,
     });
     expect(plan.unreadable).toEqual([]);
     expect(plan.items.map((i) => [i.kind, i.name])).toEqual([
@@ -84,7 +83,7 @@ describe('what Magic held, and what each key becomes', () => {
       ['daily-words', 'Satori Daily'],
     ]);
     expect(plan.items[0].address).toBe(evrmoreAddressOfWords(LETTER));
-    expect(plan.items[4]).toMatchObject({ address: ABANDON_EVM, recorded: ABANDON_EVM });
+    expect(plan.items[4]).toMatchObject({ address: ABANDON_EVM });
     expect(new Set(plan.items.map((i) => i.key)).size).toBe(5);
   });
 
@@ -92,22 +91,20 @@ describe('what Magic held, and what each key becomes', () => {
     const abandonKey = '0x1ab42cc412b618bdea3a599e3c9bae199ebf030895b039e9db1e30dafb12b727';
     const same = planMagicImport({ 'daily.evmMnemonic': ABANDON, 'daily.evmPrivateKey': abandonKey });
     expect(same.items.map((i) => i.kind)).toEqual(['daily-words']);
-    const other = planMagicImport({ 'daily.evmMnemonic': ABANDON, 'daily.evmPrivateKey': KEY, 'daily.evmAddress': KEY_EVM });
+    const other = planMagicImport({ 'daily.evmMnemonic': ABANDON, 'daily.evmPrivateKey': KEY });
     expect(other.items.map((i) => [i.kind, i.name])).toEqual([
       ['daily-words', 'Satori Daily'],
       ['daily-key', 'Satori Daily key'],
     ]);
-    // Magic's one recorded address describes neither surely when the two disagree.
-    expect(other.items.every((i) => i.recorded === undefined)).toBe(true);
     // Absent from Magic is not the same as unreadable.
     expect(same.unreadable).toEqual([]);
     // Read with or without its 0x.
-    const bare = planMagicImport({ 'daily.evmPrivateKey': KEY.slice(2), 'daily.evmAddress': KEY_EVM });
-    expect(bare.items).toMatchObject([{ kind: 'daily-key', name: 'Satori Daily', address: KEY_EVM, recorded: KEY_EVM }]);
+    const bare = planMagicImport({ 'daily.evmPrivateKey': KEY.slice(2) });
+    expect(bare.items).toMatchObject([{ kind: 'daily-key', name: 'Satori Daily', address: KEY_EVM }]);
   });
 
   it("keeps Daily's words when a wallet has the same words: they are a Base account besides", () => {
-    const plan = planMagicImport({ mnemonics: JSON.stringify([ABANDON]), 'daily.evmMnemonic': ABANDON, 'daily.evmAddress': ABANDON_EVM });
+    const plan = planMagicImport({ mnemonics: JSON.stringify([ABANDON]), 'daily.evmMnemonic': ABANDON });
     expect(plan.items.map((i) => [i.kind, i.name, i.address])).toEqual([
       ['words', 'Wallet 1', evrmoreAddressOfWords(ABANDON)],
       ['daily-words', 'Satori Daily', ABANDON_EVM],
@@ -236,14 +233,24 @@ describe('moving them', () => {
     expect(Object.values(await runMagicImport(svc, items))).toEqual(['moved', 'moved', 'moved', 'moved']);
   });
 
-  it("makes no wallet for a key it cannot read, or whose address is not Magic's record", async () => {
+  it("moves Daily's key whatever address the old version saved beside it", async () => {
     const { svc } = fakeService();
-    const items: MagicItem[] = [
-      { key: 'a', kind: 'wif', name: 'A', secret: 'nonsense', address: null },
-      { key: 'b', kind: 'daily-key', name: 'B', secret: KEY, address: KEY_EVM, recorded: ABANDON_EVM },
-    ];
+    // The old version saved the key, then its address: killed between the two, the address is an earlier key's.
+    const { items } = planMagicImport({ 'daily.evmPrivateKey': KEY, 'daily.evmAddress': ABANDON_EVM });
+    expect(await runMagicImport(svc, items)).toEqual({ 'daily-key': 'moved' });
+  });
+
+  it("moves both Daily's words and its bare key when they are not the same", async () => {
+    const { svc } = fakeService();
+    const { items } = planMagicImport({ 'daily.evmMnemonic': ABANDON, 'daily.evmPrivateKey': KEY, 'daily.evmAddress': KEY_EVM });
+    expect(await runMagicImport(svc, items)).toEqual({ 'daily-words': 'moved', 'daily-key': 'moved' });
+  });
+
+  it('makes no wallet for a key it cannot read', async () => {
+    const { svc } = fakeService();
+    const items: MagicItem[] = [{ key: 'a', kind: 'wif', name: 'A', secret: 'nonsense', address: null }];
     const results = await runMagicImport(svc, items);
-    expect([results.a, results.b]).toEqual(['not-moved', 'not-moved']);
+    expect(results.a).toBe('not-moved');
     expect(svc.import).not.toHaveBeenCalled();
     expect(svc.importPrivateKey).not.toHaveBeenCalled();
     expect(svc.switchWallet).not.toHaveBeenCalled();

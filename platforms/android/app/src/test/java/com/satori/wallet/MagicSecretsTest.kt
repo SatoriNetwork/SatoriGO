@@ -31,7 +31,8 @@ class MagicSecretsTest {
 
     @Test
     fun readsWhatThePluginWroteAndWhatItAskedFor() {
-        fixture.write(secrets + ("someOtherKey" to "not asked for"))
+        // Daily's address is not asked for either: it is worked out from the key.
+        fixture.write(secrets + ("someOtherKey" to "not asked for") + ("daily.evmAddress" to "0x" + "cd".repeat(20)))
         val found = read()
         assertEquals("found", found.status)
         assertEquals(secrets, found.values)

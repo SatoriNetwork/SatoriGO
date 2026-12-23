@@ -38,8 +38,6 @@ export interface MagicItem {
   secret: string;
   /** The first address this key has in Magic (Evrmore for words and WIFs, Base for Daily); null when the key is not usable. */
   address: string | null;
-  /** Magic's own record of Daily's address, when it kept one and it describes this key. */
-  recorded?: string;
 }
 
 interface MagicPlan {
@@ -168,21 +166,10 @@ export function planMagicImport(values: Record<string, string>, unreadable: stri
   // Daily's own keys: its words, and its bare key unless that is the words' first key.
   const dailyWords = values['daily.evmMnemonic']?.trim() || undefined;
   const dailyKey = values['daily.evmPrivateKey']?.trim() || undefined;
-  const dailyAddress = values['daily.evmAddress']?.trim() || undefined;
+  if (dailyWords) add({ key: 'daily-words', kind: 'daily-words', name: 'Satori Daily', secret: dailyWords });
   const wordsFirst = dailyWords ? addressOf('daily-words', dailyWords) : null;
-  const keyFirst = dailyKey ? addressOf('daily-key', dailyKey) : null;
-  const bothAgree = !dailyWords || !dailyKey || (wordsFirst !== null && wordsFirst === keyFirst);
-  if (dailyWords) {
-    add({ key: 'daily-words', kind: 'daily-words', name: 'Satori Daily', secret: dailyWords, ...(bothAgree && dailyAddress ? { recorded: dailyAddress } : {}) });
-  }
-  if (dailyKey && !(dailyWords && bothAgree)) {
-    add({
-      key: 'daily-key',
-      kind: 'daily-key',
-      name: dailyWords ? 'Satori Daily key' : 'Satori Daily',
-      secret: dailyKey,
-      ...(!dailyWords && dailyAddress ? { recorded: dailyAddress } : {}),
-    });
+  if (dailyKey && (wordsFirst === null || wordsFirst !== addressOf('daily-key', dailyKey))) {
+    add({ key: 'daily-key', kind: 'daily-key', name: dailyWords ? 'Satori Daily key' : 'Satori Daily', secret: dailyKey });
   }
   return { items, unreadable: bad };
 }
@@ -233,16 +220,13 @@ const isPhrase = (kind: MagicItemKind) => kind === 'words' || kind === 'daily-wo
  *  key at its first address has none of its later ones. */
 const holds = (w: WalletSummary, item: MagicItem) =>
   item.address !== null && w.family === familyOf(item.kind) && sameAddress(w.address, item.address) && (!isPhrase(item.kind) || w.kind === 'seed');
-/** A wallet can be made of it: it gives an address, and Magic's own record of it agrees. */
-const usable = (item: MagicItem) => item.address !== null && (!item.recorded || sameAddress(item.recorded, item.address));
-
 /** A wallet with a password of its own: the person's, made from a key they typed, and not ours to open. */
 const hasOwnPassword = (w: WalletSummary) => !w.passwordless && !w.appProtected;
 
 /** Is there a key a run could still move, or has to open? What a later open asks the app password for. */
 export async function magicWaits(svc: MagicTarget, items: MagicItem[], note: MagicNote): Promise<boolean> {
   const wallets = await svc.listWallets();
-  return items.some((item) => !note.in.includes(item.key) && usable(item) && !wallets.some((w) => holds(w, item) && hasOwnPassword(w)));
+  return items.some((item) => !note.in.includes(item.key) && item.address !== null && !wallets.some((w) => holds(w, item) && hasOwnPassword(w)));
 }
 
 /** Puts this page on a wallet without writing anything. Locked first: switchWallet keeps a secret in
@@ -272,7 +256,7 @@ async function checked(svc: MagicTarget, id: string, item: MagicItem, shut: Set<
 type MoveEnd = { result: 'moved' | 'already'; id: string } | { result: 'not-moved'; id?: never };
 
 async function moveOne(svc: MagicTarget, item: MagicItem, shut: Set<string>, network: LiveNetworkId = 'mainnet'): Promise<MoveEnd> {
-  if (!usable(item)) return { result: 'not-moved' };
+  if (item.address === null) return { result: 'not-moved' };
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
   for (const wallet of (await svc.listWallets()).filter((w) => holds(w, item))) {
     if (await checked(svc, wallet.id, item, shut).catch(() => false)) return { result: 'already', id: wallet.id };
