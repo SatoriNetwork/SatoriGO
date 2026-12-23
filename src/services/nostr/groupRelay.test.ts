@@ -1,0 +1,216 @@
+// A shared wallet and its payments between members' phones (groupRelay.ts), with the layer's own sealing and the
+// relays in memory. The keys are made here.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EVRMORE_MAINNET } from '../chain/chainParams';
+import { makeGroup, proposalIdOf } from '../chain/multisig';
+import { p2shOutputScript } from '../chain/p2sh';
+import type { ProposalToPublish, RelayGroup } from '../chain/satoriRelay';
+import { serializeSignedTx, unsignedTx } from '../chain/txBuilder';
+import { fakeKey, recordOf, type FakeKey } from '../../test/fakeGroups';
+import { fakeRelays, publish } from '../../test/fakeRelays';
+import { fits, groupsFor, proposalsFor, publishGroup, publishProposal } from './groupRelay';
+import { KIND } from './kinds';
+import { nameOnRelays } from './note';
+
+vi.mock('./relays', async () => await import('../../test/fakeRelays'));
+
+const ANN = fakeKey('ann');
+const BOB = fakeKey('bob');
+const CAT = fakeKey('cat');
+const EVE = fakeKey('eve');
+
+const WALLET: RelayGroup = recordOf(2, [ANN.hex, BOB.hex, CAT.hex], ANN.hex);
+const MEMBERS = WALLET.participantPubkeys;
+
+/** A payment from a shared wallet, signed by nobody. */
+function payment(inputs = 2, wallet = WALLET, proposer = ANN): ProposalToPublish {
+  const { script } = makeGroup(wallet.threshold, wallet.participantPubkeys, EVRMORE_MAINNET);
+  const spent = Array.from({ length: inputs }, (_, i) => ({ txid: i.toString(16).padStart(64, 'a'), vout: 0 }));
+  const { rawHex } = serializeSignedTx(unsignedTx(spent, [{ valueSats: 5n, scriptPubKey: p2shOutputScript(script) }]));
+  return {
+    id: proposalIdOf(rawHex),
+    blockchain: wallet.blockchain,
+    p2shAddress: wallet.p2shAddress,
+    partialTxHex: rawHex,
+    proposerPubkey: proposer.hex,
+    description: 'the rent for May',
+    signatures: spent.map(() => ({})),
+    threshold: wallet.threshold,
+    createdAt: '2026-03-04T05:06:07.000Z',
+    participantPubkeys: wallet.participantPubkeys,
+  };
+}
+
+/** A made-up signature, as long as a real one. */
+const mark = (key: FakeKey, input: number) => `${key.hex.slice(2, 10)}${input.toString(16).padStart(4, '0')}`.padEnd(144, '0');
+/** `proposal` with the signature of each of `keys` on every input. */
+const signed = (proposal: ProposalToPublish, ...keys: FakeKey[]): ProposalToPublish => ({
+  ...proposal,
+  signatures: proposal.signatures.map((held, i) => ({ ...held, ...Object.fromEntries(keys.map((k) => [k.hex, mark(k, i)])) })),
+});
+const read = async (mine: FakeKey[] = [CAT]) => proposalsFor(WALLET, mine);
+/** Who wrote each note of `kind` the relays hold. */
+const writers = (kind: number) => fakeRelays.notes().filter((n) => n.kind === kind).map((n) => n.pubkey);
+const three = (key: FakeKey) => Array.from({ length: 3 }, () => nameOnRelays(key.hex));
+
+beforeEach(() => fakeRelays.reset());
+
+describe('1. a shared wallet is found by its members, with their own keys alone', () => {
+  it('Bob and Cat find the one Ann made, and Eve finds nothing', async () => {
+    await publishGroup(WALLET, [EVE, ANN]);
+    for (const member of [ANN, BOB, CAT]) expect(await groupsFor([member])).toEqual([WALLET]);
+    expect(await groupsFor([EVE])).toEqual([]);
+  });
+
+  it('one of no key of mine is not written', async () => {
+    await expect(publishGroup(WALLET, [EVE])).rejects.toThrow('not a member');
+    expect(fakeRelays.calls).toEqual([]);
+  });
+
+  it('keys Magic wrote in capitals are the same members', async () => {
+    await publishGroup({ ...WALLET, participantPubkeys: MEMBERS.map((k) => k.toUpperCase()) }, [ANN]);
+    expect(await groupsFor([BOB])).toEqual([WALLET]);
+  });
+});
+
+describe('2. two members sign', () => {
+  const ann = () => publishProposal(signed(payment(), ANN), [ANN], []);
+  const bob = () => publishProposal(signed(payment(), BOB), [BOB], []);
+
+  it.each([
+    ['Ann first', async () => void (await ann(), await bob())],
+    ['Bob first', async () => void (await bob(), await ann())],
+    ['both at once', async () => void (await Promise.all([ann(), bob()]))],
+  ])('both signatures are on every input, %s', async (_, sign) => {
+    await sign();
+    const [found, ...more] = await read();
+    expect(more).toEqual([]);
+    expect(found).toEqual({ ...signed(payment(), ANN, BOB), rejectorPubkeys: [] });
+  });
+});
+
+describe('a relay that is behind', () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** The notes Ann's phone writes `minute` past the hour, its signature on every input being `signature`. */
+  async function written(signature: string, minute: number) {
+    vi.setSystemTime(new Date(Date.UTC(2026, 2, 4, 5, minute)));
+    const paid = payment();
+    await publishProposal({ ...paid, signatures: paid.signatures.map(() => ({ [ANN.hex]: signature })) }, [ANN], []);
+    const notes = fakeRelays.notes();
+    fakeRelays.reset();
+    return notes;
+  }
+
+  it.each(['older', 'newer'] as const)("a member's newer signatures stand, when the one behind holds the %s", async (behind) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const notes = { older: await written('aa00', 1), newer: await written('bb00', 2) };
+    await publish(notes[behind === 'older' ? 'newer' : 'older']);
+    fakeRelays.behind = notes[behind];
+    expect((await read())[0].signatures).toEqual([{ [ANN.hex]: 'bb00' }, { [ANN.hex]: 'bb00' }]);
+  });
+});
+
+describe('3. a phone writes only its own signature', () => {
+  it("Ann's phone holds Bob's too, and no note is written for his key", async () => {
+    await publishProposal(signed(payment(), ANN, BOB), [ANN], []);
+    expect(writers(KIND.SHARED_SIGNATURE)).toEqual(three(ANN));
+    expect((await read())[0].signatures).toEqual(signed(payment(), ANN).signatures);
+  });
+});
+
+describe('4. each key writes its own, for a wallet that holds two of the members’ keys', () => {
+  it('both signatures count', async () => {
+    await publishProposal(signed(payment(), ANN, BOB), [ANN, BOB], []);
+    expect((await read())[0].signatures).toEqual(signed(payment(), ANN, BOB).signatures);
+  });
+
+  it("the payment is written by the proposer's key when it is mine, else by my first member key", async () => {
+    await publishProposal(payment(2, WALLET, BOB), [ANN, BOB], []);
+    expect(writers(KIND.SHARED_PAYMENT)).toEqual(three(BOB));
+    fakeRelays.reset();
+    await publishProposal(payment(2, WALLET, CAT), [EVE, BOB, ANN], []);
+    expect(writers(KIND.SHARED_PAYMENT)).toEqual(three(BOB));
+    expect(await read()).toMatchObject([{ proposerPubkey: BOB.hex }]);
+  });
+});
+
+describe('5. a stranger cannot reach the payments', () => {
+  it('only the members are asked about, so nothing else comes back', async () => {
+    await publishProposal(payment(), [ANN], []);
+    fakeRelays.calls.length = 0;
+    expect(await read()).toHaveLength(1);
+    expect(fakeRelays.calls).toEqual([
+      { read: { kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE, KIND.SHARED_NO], to: [CAT.hex], from: MEMBERS } },
+    ]);
+  });
+
+  it('a wallet with none of the member keys asks nothing', async () => {
+    expect(await read([EVE])).toEqual([]);
+    expect(fakeRelays.calls).toEqual([]);
+  });
+});
+
+describe('6. payments of one shared wallet', () => {
+  it('one of another with the same members does not come out', async () => {
+    const other = recordOf(3, MEMBERS, ANN.hex);
+    await publishProposal(payment(2, other), [ANN], []);
+    await publishProposal(payment(), [ANN], []);
+    expect((await read()).map((p) => p.p2shAddress)).toEqual([WALLET.p2shAddress]);
+  });
+});
+
+describe('7. whether it fits', () => {
+  it('a payment of 100 inputs does', () => {
+    expect(fits(payment(100))).toBe(true);
+  });
+
+  it('one of 300 does not: its note would, and the signatures on it would not', async () => {
+    await publishProposal(payment(300), [ANN], []);
+    await expect(publishProposal(signed(payment(300), ANN), [ANN], [])).rejects.toMatchObject({ kind: 'too-large' });
+    expect(fits(payment(300))).toBe(false);
+  });
+
+  it('one of 600 does not', () => {
+    expect(fits(payment(600))).toBe(false);
+  });
+});
+
+describe('8. a no', () => {
+  it('is written only by my own key, and comes back on the payment', async () => {
+    await publishProposal(payment(), [ANN], [ANN.hex, BOB.hex]);
+    expect(writers(KIND.SHARED_NO)).toEqual(three(ANN));
+    expect((await read())[0].rejectorPubkeys).toEqual([ANN.hex]);
+  });
+});
+
+describe('9. nothing stands in the clear', () => {
+  it('no address, id, transaction, words or key of a script', async () => {
+    const paid = signed(payment(), ANN);
+    await publishGroup(WALLET, [ANN]);
+    await publishProposal(paid, [ANN], [ANN.hex]);
+    const there = JSON.stringify(fakeRelays.notes());
+    expect(fakeRelays.notes()).toHaveLength(12);
+    for (const secret of [WALLET.p2shAddress, paid.id, paid.partialTxHex, paid.description!, mark(ANN, 0), ...MEMBERS]) {
+      expect(there).not.toContain(secret);
+    }
+  });
+});
+
+describe('10. what the relays do not do is told as they tell it', () => {
+  it.each([
+    ['down', 'unreachable'],
+    ['refusing', 'refused'],
+  ] as const)('%s: %s', async (fault, kind) => {
+    fakeRelays[fault] = true;
+    await expect(publishGroup(WALLET, [ANN])).rejects.toMatchObject({ kind });
+    await expect(publishProposal(payment(), [ANN], [])).rejects.toMatchObject({ kind });
+  });
+
+  it('and a read that nothing answered is not an empty one', async () => {
+    fakeRelays.down = true;
+    await expect(groupsFor([ANN])).rejects.toMatchObject({ kind: 'unreachable' });
+    await expect(read()).rejects.toMatchObject({ kind: 'unreachable' });
+  });
+});

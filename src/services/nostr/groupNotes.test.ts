@@ -81,8 +81,8 @@ describe('1. there and back', () => {
     expect(said(letters[2])).toEqual({ v: 1, id: PAYMENT.id, pubkey: BOB.hex });
   });
 
-  it("a member's no comes back on the payment", () => {
-    expect(paymentsFrom([...body(), ...no(BOB)])).toEqual([{ ...UNSIGNED, rejectorPubkeys: [BOB.hex] }]);
+  it("a member's no comes back on the payment, once though it arrives twice", () => {
+    expect(paymentsFrom([...body(), ...no(BOB), ...no(BOB)])).toEqual([{ ...UNSIGNED, rejectorPubkeys: [BOB.hex] }]);
   });
 });
 

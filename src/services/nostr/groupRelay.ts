@@ -1,0 +1,99 @@
+// A shared wallet and its payments on the relays: what each note says is groupNotes.ts, its sealing note.ts, the
+// writing and reading relays.ts. A note is its writer's alone, so a phone writes only what its own keys say and
+// nothing is taken off: each member's signature and no stand beside the others'. Keys are handed in for the one
+// call and kept nowhere. What the relays do not do comes out as their NostrError.
+
+import { bytesToHex } from '@noble/hashes/utils';
+import * as secp256k1 from '@noble/secp256k1';
+import { txFromHex } from '../chain/p2sh';
+import { readGroup, readProposal, type ProposalToPublish, type RelayGroup, type RelayProposal } from '../chain/satoriRelay';
+import { NostrError } from './errors';
+import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetters, walletsFrom, type Opened } from './groupNotes';
+import { KIND } from './kinds';
+import { nameOnRelays, openNote, sealNote, type Draft, type Note } from './note';
+import { publish, readNotes } from './relays';
+
+/** A key of the open wallet. */
+export interface Mine {
+  publicKey: Uint8Array;
+  privateKey: Uint8Array;
+}
+
+const NOT_MEMBER = 'not a member of this shared wallet';
+/** DER at its longest, then the hash type. */
+const LONGEST_SIGNATURE = '00'.repeat(73);
+
+const written = (key: Mine) => bytesToHex(key.publicKey);
+/** Those of `mine` that are among `members`, in the order of `mine`. */
+const among = (members: readonly string[], mine: readonly Mine[]) => mine.filter((key) => members.includes(written(key)));
+const sealed = (letters: readonly Draft[], by: Mine) => letters.map((letter) => sealNote(letter, by.privateKey));
+
+/** What each note says, opened with the key of `mine` it is to. */
+function opened(notes: readonly Note[], mine: readonly Mine[]): Opened[] {
+  const keys = new Map(mine.map((key) => [nameOnRelays(written(key)), key.privateKey]));
+  return notes.flatMap((note) => {
+    const key = keys.get(note.tags.find((tag) => tag[0] === 'p')?.[1] ?? '');
+    const content = key ? openNote(note, key) : null;
+    return content === null ? [] : [{ kind: note.kind, writer: note.pubkey, createdAt: note.created_at, content }];
+  });
+}
+
+export async function publishGroup(group: RelayGroup, mine: readonly Mine[]): Promise<void> {
+  // Its keys in lowercase, as they are matched; Magic's records are not all written so.
+  const record = readGroup(group);
+  if (!record) throw new Error('not a shared wallet the relays may be given');
+  const [writer] = among(record.participantPubkeys, mine);
+  if (!writer) throw new Error(NOT_MEMBER);
+  await publish(sealed(walletLetters(record), writer));
+}
+
+export async function groupsFor(mine: readonly Mine[]): Promise<RelayGroup[]> {
+  const notes = await readNotes({ kinds: [KIND.SHARED_WALLET], to: mine.map(written) });
+  return walletsFrom(opened(notes, mine));
+}
+
+/** Everything this phone has to say of a payment, at once: the payment, the signatures of its own keys, and a no
+ *  for each of `no` that is its own. */
+export async function publishProposal(proposal: ProposalToPublish, mine: readonly Mine[], no: readonly string[]): Promise<void> {
+  const record = readProposal({ ...proposal, rejectorPubkeys: [] });
+  if (!record) throw new Error('not a proposal the relays may be given');
+  const members = among(record.participantPubkeys, mine);
+  if (!members.length) throw new Error(NOT_MEMBER);
+  const teller = members.find((key) => written(key) === record.proposerPubkey) ?? members[0];
+  await publish([
+    ...sealed(paymentLetters(record), teller),
+    ...members.flatMap((key) => sealed(signatureLetters(record, written(key)), key)),
+    ...members.filter((key) => no.includes(written(key))).flatMap((key) => sealed(noLetters(record.id, record.participantPubkeys, written(key)), key)),
+  ]);
+}
+
+/** The payments of one shared wallet. Only its members are asked about, so that nothing a stranger writes can crowd
+ *  theirs out. */
+export async function proposalsFor(
+  group: Pick<RelayGroup, 'p2shAddress' | 'participantPubkeys'>,
+  mine: readonly Mine[],
+): Promise<RelayProposal[]> {
+  const members = among(group.participantPubkeys, mine);
+  if (!members.length) return [];
+  const notes = await readNotes({
+    kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE, KIND.SHARED_NO],
+    to: members.map(written),
+    from: group.participantPubkeys,
+  });
+  return paymentsFrom(opened(notes, members)).filter((payment) => payment.p2shAddress === group.p2shAddress);
+}
+
+/** Whether a payment and a member's signatures on it can both be told: the layer makes each note or says it is too
+ *  large. A note is as long whoever writes it, so a key made for this writes these two. */
+export function fits(proposal: ProposalToPublish): boolean {
+  const trial = secp256k1.utils.randomPrivateKey();
+  const signer = bytesToHex(secp256k1.getPublicKey(trial, true));
+  const signatures = txFromHex(proposal.partialTxHex).inputs.map(() => ({ [signer]: LONGEST_SIGNATURE }));
+  try {
+    for (const letter of [paymentLetters(proposal)[0], signatureLetters({ ...proposal, signatures }, signer)[0]]) sealNote(letter, trial);
+    return true;
+  } catch (err) {
+    if (err instanceof NostrError && err.kind === 'too-large') return false;
+    throw err;
+  }
+}
