@@ -2,9 +2,10 @@
 // holds it, and a read answers from it.
 
 import { NostrError } from '../services/nostr/errors';
-import { DELETION } from '../services/nostr/kinds';
+import { DELETION, KINDS } from '../services/nostr/kinds';
 import { nameOnRelays, readNote, type Note } from '../services/nostr/note';
 import type { Query } from '../services/nostr/relays';
+import { waitingFrom, type Waiting } from '../services/nostr/waiting';
 
 const tag = (note: Note, name: string) => note.tags.find((t) => t[0] === name)?.[1];
 /** What a note stands under, written as NIP-09 names it. */
@@ -61,6 +62,7 @@ export async function publish(notes: readonly Note[]): Promise<void> {
 }
 
 export async function readNotes(query: Query): Promise<Note[]> {
+  if (!query.to && !query.from) throw new Error('a read names who the notes are to, or who wrote them');
   fakeRelays.calls.push({ read: query });
   await fakeRelays.hold;
   if (fakeRelays.down) throw new NostrError('unreachable');
@@ -71,4 +73,8 @@ export async function readNotes(query: Query): Promise<Note[]> {
   return [...all.values()]
     .filter((n) => kinds.includes(n.kind) && (!to || to.includes(tag(n, 'p') ?? '')) && (!from || from.includes(n.pubkey)) && !!readNote(n))
     .sort((a, b) => b.created_at - a.created_at);
+}
+
+export async function waitingFor(keys: readonly string[]): Promise<Waiting[]> {
+  return waitingFrom(await readNotes({ kinds: KINDS, to: keys }), keys);
 }

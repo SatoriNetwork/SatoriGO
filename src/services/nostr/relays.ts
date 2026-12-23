@@ -5,6 +5,7 @@ import { NostrError } from './errors';
 import { KINDS, type Kind } from './kinds';
 import { nameOnRelays, type Note } from './note';
 import { ask, tell, type Filter } from './relay';
+import { waitingFrom, type Waiting } from './waiting';
 
 /** Ours. Used with the network's own list, and alone when Central does not answer. */
 export const BUILT_IN_RELAYS: readonly string[] = ['wss://relay.satorinet.io', 'wss://nostr.satorinet.io'];
@@ -131,26 +132,10 @@ export async function readNotes(query: Query, options?: RelayOptions): Promise<N
   return [...notes.values()].sort((a, b) => b.created_at - a.created_at);
 }
 
-/** A note that waits for a key, without what it says. */
-export interface Waiting {
-  kind: Kind;
-  /** Who wrote it: 64 hex, as [nameOnRelays] gives a script's key. */
-  writer: string;
-  /** Seconds. */
-  at: number;
-}
+export type { Waiting };
 
 /** What waits for these keys (66 or 64 hex), read by public key alone, with no secret: for the page
- *  that only says that something waits. One thing is told once, by its newest note: of one kind, from
- *  one writer, under one `d`. What these keys wrote themselves does not wait. Throws as [readNotes]. */
+ *  that only says that something waits. Told as [waitingFrom] tells it. Throws as [readNotes]. */
 export async function waitingFor(keys: readonly string[], options?: RelayOptions): Promise<Waiting[]> {
-  const mine = new Set(keys.map(nameOnRelays));
-  const notes = await readNotes({ kinds: KINDS, to: keys }, options);
-  const things = new Map<string, Waiting>();
-  // Newest first: the first of a thing is the one told.
-  for (const { kind, pubkey, created_at, tags } of notes) {
-    const thing = `${kind}:${pubkey}:${tags.find(([name]) => name === 'd')?.[1]}`;
-    if (!mine.has(pubkey) && !things.has(thing)) things.set(thing, { kind: kind as Kind, writer: pubkey, at: created_at });
-  }
-  return [...things.values()];
+  return waitingFrom(await readNotes({ kinds: KINDS, to: keys }, options), keys);
 }

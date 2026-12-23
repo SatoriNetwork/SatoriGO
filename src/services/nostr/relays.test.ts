@@ -8,6 +8,7 @@ import { KIND, type Kind } from './kinds';
 import { nameOnRelays, sealNote, type Note } from './note';
 import type { Filter } from './relay';
 import { publish, readNotes, waitingFor, type RelayOptions } from './relays';
+import * as memory from '../../test/fakeRelays';
 
 const testSecret = (who: string) => sha256(utf8ToBytes(`relays test key of ${who}`));
 const ALICE = testSecret('alice');
@@ -20,13 +21,15 @@ const NOW = Math.floor(Date.now() / 1000);
 function letter(record: string, { from = ALICE, to = BOB, kind = KIND.SHARED_PAYMENT as Kind, at = NOW - 100 } = {}): Note {
   return sealNote({ kind, name: record, to: publicKey(to), content: record, at }, from);
 }
-/** A note signed by hand: its `d` is the one asked for, which [sealNote] gives no say in. */
-function byHand(d: string, { from = ALICE, kind = KIND.SHARED_PAYMENT as Kind, at = NOW - 100 } = {}): Note {
-  const says = { pubkey: bytesToHex(schnorr.getPublicKey(from)), created_at: at, kind, tags: [['d', d], ['p', nameOf(BOB)]], content: 'sealed' };
+/** A note signed by hand: its `d` is the one asked for, or none at all, which [sealNote] gives no say in. */
+function byHand(d: string | null, { from = ALICE, kind = KIND.SHARED_PAYMENT as Kind, at = NOW - 100 } = {}): Note {
+  const tags = [...(d === null ? [] : [['d', d]]), ['p', nameOf(BOB)]];
+  const says = { pubkey: bytesToHex(schnorr.getPublicKey(from)), created_at: at, kind, tags, content: 'sealed' };
   const id = bytesToHex(sha256(utf8ToBytes(JSON.stringify([0, says.pubkey, at, kind, says.tags, says.content]))));
   return { id, ...says, sig: bytesToHex(schnorr.sign(id, from)) };
 }
 const TO_BOB = { kinds: [KIND.SHARED_PAYMENT], to: [publicKey(BOB)] };
+const dOf = (note: Note) => note.tags.find(([name]) => name === 'd')![1];
 
 /** For a call that waits its time out, with answers that have to arrive first: room for a busy machine. */
 const WAITS = 3000;
@@ -178,30 +181,38 @@ describe('4. relays that do not hold the same', () => {
 
   it('what waits is named once, by the newer time', async () => {
     expect(await waitingFor([publicKey(BOB)], through(LONG, a, b, c))).toStrictEqual([
-      { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 100 },
+      { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 100, d: dOf(fresh) },
     ]);
   });
 });
 
 describe('5. things under one `d`', () => {
   const D = 'f'.repeat(64);
+  const E = 'e'.repeat(64);
   const named = async () =>
-    (await waitingFor([publicKey(BOB)], through(LONG, a, b, c))).map(({ kind, writer, at }) => `${kind} ${writer} ${NOW - at}`).sort();
+    (await waitingFor([publicKey(BOB)], through(LONG, a, b, c))).map(({ kind, writer, at, d }) => `${kind} ${writer} ${NOW - at} ${d}`).sort();
 
   it('a payment, a signature and a no of one writer are three', async () => {
     a.put(byHand(D, { at: NOW - 1 }));
     b.put(byHand(D, { kind: KIND.SHARED_SIGNATURE, at: NOW - 2 }));
     c.put(byHand(D, { kind: KIND.SHARED_NO, at: NOW - 3 }));
     expect(await named()).toEqual(
-      [`${KIND.SHARED_PAYMENT} ${nameOf(ALICE)} 1`, `${KIND.SHARED_SIGNATURE} ${nameOf(ALICE)} 2`, `${KIND.SHARED_NO} ${nameOf(ALICE)} 3`].sort(),
+      [`${KIND.SHARED_PAYMENT} ${nameOf(ALICE)} 1 ${D}`, `${KIND.SHARED_SIGNATURE} ${nameOf(ALICE)} 2 ${D}`, `${KIND.SHARED_NO} ${nameOf(ALICE)} 3 ${D}`].sort(),
     );
   });
 
   it('two writers are two, and one writer under two names is two', async () => {
-    a.put(byHand(D, { at: NOW - 1 }), byHand(D, { from: CAROL, at: NOW - 2 }), byHand('e'.repeat(64), { at: NOW - 3 }));
+    a.put(byHand(D, { at: NOW - 1 }), byHand(D, { from: CAROL, at: NOW - 2 }), byHand(E, { at: NOW - 3 }));
     expect(await named()).toEqual(
-      [`${KIND.SHARED_PAYMENT} ${nameOf(ALICE)} 1`, `${KIND.SHARED_PAYMENT} ${nameOf(CAROL)} 2`, `${KIND.SHARED_PAYMENT} ${nameOf(ALICE)} 3`].sort(),
+      [`${KIND.SHARED_PAYMENT} ${nameOf(ALICE)} 1 ${D}`, `${KIND.SHARED_PAYMENT} ${nameOf(CAROL)} 2 ${D}`, `${KIND.SHARED_PAYMENT} ${nameOf(ALICE)} 3 ${E}`].sort(),
     );
+  });
+
+  it('a note with no `d` tag has an empty one', async () => {
+    a.put(byHand(null, { at: NOW - 1 }));
+    expect(await waitingFor([publicKey(BOB)], through(LONG, a))).toStrictEqual([
+      { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 1, d: '' },
+    ]);
   });
 });
 
@@ -272,14 +283,15 @@ describe('7. a relay that floods, beside a good one', () => {
 
 describe('8. what waits', () => {
   it('is told by kind, writer and time, never by what it says, and never what these keys wrote', async () => {
+    const asked = letter('asked of bob', { at: NOW - 1 });
     a.put(
-      letter('asked of bob', { at: NOW - 1 }),
+      asked,
       letter('bob keeps his own', { from: BOB, to: BOB }),
       letter('bob asks carol', { from: BOB, to: CAROL }),
       letter('not for them', { to: ALICE }),
     );
     expect(await waitingFor([publicKey(BOB), publicKey(CAROL)], through(LONG, a))).toStrictEqual([
-      { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 1 },
+      { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 1, d: dOf(asked) },
     ]);
   });
 });
@@ -373,5 +385,37 @@ describe('9. the list of relays', () => {
     expect(kind).toBe('unreachable');
     expect(took).toBeGreaterThan(5900);
     expect(took).toBeLessThan(SOON);
+  });
+});
+
+describe('10. the relays in memory, which other tests put in place of these', () => {
+  beforeEach(() => memory.fakeRelays.reset());
+
+  it('tell a thing given twice once, by the newer time, with its `d`', async () => {
+    const newer = letter('one', { at: NOW - 100 });
+    await memory.publish([letter('one', { at: NOW - 200 })]);
+    memory.fakeRelays.behind.push(newer);
+    expect(await memory.waitingFor([publicKey(BOB)])).toStrictEqual([
+      { kind: KIND.SHARED_PAYMENT, writer: nameOf(ALICE), at: NOW - 100, d: dOf(newer) },
+    ]);
+  });
+
+  it('throw when none answers, and wait when held', async () => {
+    memory.fakeRelays.down = true;
+    expect(await failure(memory.waitingFor([publicKey(BOB)]))).toBe('unreachable');
+    memory.fakeRelays.down = false;
+    let release = () => {};
+    memory.fakeRelays.hold = new Promise<void>((resolve) => (release = resolve));
+    let got: unknown;
+    const waiting = memory.waitingFor([publicKey(BOB)]).then((things) => (got = things));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(got).toBeUndefined();
+    release();
+    await waiting;
+    expect(got).toStrictEqual([]);
+  });
+
+  it('throw on a read that names neither who it is to nor who wrote it', async () => {
+    await expect(memory.readNotes({ kinds: [KIND.SHARED_PAYMENT] })).rejects.toThrow('a read names');
   });
 });
