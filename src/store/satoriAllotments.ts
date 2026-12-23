@@ -34,8 +34,9 @@ export interface SatoriAllotments {
   readAt: number;
 }
 
-/** Addresses in one request: three reads each. */
-const ADDRESSES_A_REQUEST = 100;
+/** Addresses in one request, three reads each: about 65 KB. A node may refuse a request over
+ *  100 KB, and where one gateway answers for the chain nobody else is asked. */
+const ADDRESSES_A_REQUEST = 50;
 /** The waits before each ask of what is still owed an answer. After them it is the next refresh's. */
 const ASKS_AFTER_MS: readonly number[] = [0, 2_000, 8_000];
 
@@ -56,7 +57,7 @@ function allotment(
   return { path: key.path, address: key.address, claimableBase, heldBase, lock, outcome };
 }
 
-/** One ask about `keys`, a hundred to a request. A node out of reach ends it there. */
+/** One ask about `keys`, fifty to a request. A node out of reach ends it there. */
 async function ask(provider: EvmWalletDataProvider, keys: readonly SatoriEvrKey[]): Promise<Map<string, SatoriAllotment>> {
   const answered = new Map<string, SatoriAllotment>();
   const evm = await loadEvmModules();

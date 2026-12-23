@@ -275,12 +275,12 @@ describe('an address that was not answered', () => {
 });
 
 describe('what it costs', () => {
-  it('500 used addresses are five requests a read, and no request is one address', async () => {
+  it('500 used addresses are ten requests a read, and no request is one address', async () => {
     held.set(key('1/99'), ONE);
     await openWith({ addressCount: 400, changeCount: 100 });
     const start = performance.now();
     await read();
-    await until(() => expect(asked).toHaveLength(5));
+    await until(() => expect(asked).toHaveLength(10));
     await until(() => expect(place('1/99').outcome).toBe('something'));
     process.stdout.write(`>> 500 addresses, keys and read: ${(performance.now() - start).toFixed(0)} ms, ${asked.length} requests, ${asked.flat().length} reads\n`);
     expect(found()!.places).toHaveLength(500);
@@ -290,7 +290,7 @@ describe('what it costs', () => {
     const again = performance.now();
     await read();
     process.stdout.write(`>> read again: ${(performance.now() - again).toFixed(0)} ms, ${asked.length} requests\n`);
-    expect(asked).toHaveLength(5);
+    expect(asked).toHaveLength(10);
   });
 
   it("never holds up today's card", async () => {
