@@ -5,7 +5,7 @@
  * store and engine, with a stand-in for the node and for Safe's service (test/fakeSafe.ts): what a person sees and taps.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, family: 'evm' }));
 
@@ -51,6 +51,7 @@ import { fakeSafe, K1, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, type FakeSafe } fr
 const SECOND = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
 const THIRD = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 let fake: FakeSafe;
+const realCheck = useSafeList.getState().check;
 const verifyPassword = vi.fn(async (pw: string) => pw === 'right');
 
 function as(key: Uint8Array, chainKey: string | null = 'base') {
@@ -78,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useSafeList.setState({ check: realCheck });
   vi.unstubAllGlobals();
 });
 
@@ -371,6 +373,66 @@ describe('the list of shared wallets', () => {
   });
 });
 
+describe('what the list says of money and of who can sign', () => {
+  it.each([
+    ['network', () => as(K1, 'ethereum'), 'Ethereum'],
+    ['account', () => as(STRANGER_KEY), 'Base'],
+  ])('is back on the list when the %s changes while one shared wallet is open', async (_what, change, network) => {
+    await open();
+    await addByAddress(SAFE, 'Family');
+    tap('live-safes-open');
+    await waitFor(() => byId('live-safe-card'));
+    await act(async () => change());
+    gone('live-safe-card');
+    expect(screen.getByRole('heading', { name: 'Shared wallets' })).toBeInTheDocument();
+    await waitFor(() => expect(byId('live-safes-about')).toHaveTextContent(`These are on ${network}.`));
+  });
+
+  it('says the service has more than it gave, also when nothing was found', async () => {
+    const node = fake.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('/owners/')
+        ? new Response(JSON.stringify({ count: 1, next: null, results: [{ address: 'unreadable' }] }))
+        : node(input, init),
+    );
+    await open();
+    expect(byId('live-safes-service')).toHaveTextContent(/Safe's service has more than it gave/);
+    gone('live-safes-found-row');
+  });
+
+  it('says on a row that this app cannot sign for its version', async () => {
+    fake.singleton = '0x34CfAC646f301356fAa8B21e94227e3583Fe3F5F';
+    await open();
+    await addByAddress(SAFE);
+    expect(byId('live-safes-row')).toHaveTextContent('This app cannot sign or send for its version. You can look.');
+  });
+
+  it('draws a module and a foreign helper on a row as danger, and a guard as a warning', async () => {
+    fake.handler = PAYEE;
+    fake.modules = [O3];
+    fake.guard = O2;
+    await open();
+    await addByAddress(SAFE);
+    const drawn = (words: RegExp) => within(byId('live-safes-row')).getByText(words).getAttribute('style');
+    expect(drawn(/module can spend/)).toContain('var(--danger)');
+    expect(drawn(/helper contract/)).toContain('var(--danger)');
+    expect(drawn(/guard contract/)).toContain('var(--warning)');
+  });
+
+  it('draws them the same way over one that is not added yet', async () => {
+    fake.handler = PAYEE;
+    fake.modules = [O3];
+    fake.guard = O2;
+    await open();
+    await lookUp(SAFE);
+    const warnings = within(await waitFor(() => byId('live-safes-found-warnings')));
+    const banner = (words: RegExp) => warnings.getByText(words).closest('.banner');
+    expect(banner(/module can spend/)).toHaveClass('danger');
+    expect(banner(/helper contract/)).toHaveClass('danger');
+    expect(banner(/guard contract/)).toHaveClass('warning');
+  });
+});
+
 describe('adding one by its address', () => {
   it.each([
     ['what is not an address', '0x12', /not an address/],
@@ -446,6 +508,42 @@ describe('adding one by its address', () => {
     expect(byId('live-safes-check')).toBeEnabled();
     tap('live-safes-check');
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/nothing at this address on Base/));
+  });
+
+  it.each([
+    ['what was found', SAFE, THIRD],
+    ['why it was refused', THIRD, SAFE],
+  ])('does not show %s for an address typed over before the answer came', async (_what, first, then) => {
+    // An answer that is not shown leaves nothing on the screen to wait for: it is waited for where it is given.
+    const check = vi.fn(realCheck);
+    useSafeList.setState({ check });
+    await open();
+    await lookUp(first);
+    type('live-safes-address', then);
+    await act(async () => void (await check.mock.results[0].value));
+    gone('live-safes-found-card');
+    gone('live-safes-add-save');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says to switch to an Ethereum-type account when none is open, not that this one is no owner', async () => {
+    signer.family = 'utxo';
+    await open();
+    await lookUp(SAFE);
+    const card = await waitFor(() => byId('live-safes-found-card'));
+    expect(card).toHaveTextContent('Switch to an Ethereum-type account of yours to sign for it.');
+    expect(card).not.toHaveTextContent(/not one of the owners/);
+  });
+
+  it('stands an owner I know by its name on the card', async () => {
+    useLiveStore.setState({ addressBook: [{ label: 'Ana', address: O2 }] });
+    await open();
+    await lookUp(SAFE);
+    const card = await waitFor(() => byId('live-safes-found-card'));
+    const [first, second, third] = within(card).getAllByTestId('live-safes-found-owner');
+    expect(first).toHaveTextContent(`Account 1${O1}`);
+    expect(second).toHaveTextContent(`Ana${O2}`);
+    expect(third).toHaveTextContent(`Owner${O3}`);
   });
 
   it('says one is on the list already, and opens it', async () => {
@@ -535,6 +633,17 @@ describe('a new shared wallet, on the list', () => {
     gone('live-safes-row');
     tap('live-safes-making-dismiss');
     await waitFor(() => gone('live-safes-making'));
+  });
+
+  it('copies the address of one that is made, exactly', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    fake.receipt = 'success';
+    await open();
+    await make();
+    await waitFor(() => expect(byId('live-safes-making')).toHaveTextContent(/Family is made/), { timeout: 8_000 });
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: "Copy the shared wallet's address" })));
+    expect(writeText).toHaveBeenCalledWith(await predicted());
   });
 
   it('says it was not made when the network refused it', async () => {
