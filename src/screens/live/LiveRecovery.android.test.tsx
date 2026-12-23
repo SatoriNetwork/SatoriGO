@@ -131,6 +131,15 @@ describe('forgot the password, on a phone that may have had the old version', ()
     expect(menu.textContent).not.toContain('fresh install');
   });
 
+  // Not knowing yet is not knowing that it had none: a fresh install would take the old version's keys.
+  it('says it already while the phone has not answered', async () => {
+    magic.read.mockReturnValue(new Promise(() => {}));
+    await forgot();
+    expect(screen.getByTestId('live-recover-keep').textContent).toBe(KEPT);
+    expect(floor()).toContain('on another phone.');
+    expect(screen.getByTestId('live-recover-menu').textContent).not.toContain('fresh install');
+  });
+
   it('says it where the phone could not be asked', async () => {
     magic.read.mockRejectedValue(new Error('no answer'));
     await forgot();
