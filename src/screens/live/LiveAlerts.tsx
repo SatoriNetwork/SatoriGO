@@ -15,10 +15,6 @@ import { writeWatch } from '../../services/alerts/app';
 import { when } from './LivePhoneData';
 import type { AlertsStatus, NativeAlerts } from '../../platform/types';
 
-/** Whether Settings shows the switch in the Android app. On since an alert was seen on an
- *  Android emulator with the app closed: a switch with nothing proven behind it is not offered. */
-export const ALERTS_IN_SETTINGS = true;
-
 const SWITCH = 'Notify me when money arrives';
 /** The taps in the page openSettings opens. "Money received" is the notices' own category there. */
 const TAPS = 'In settings, tap Notifications, then turn them on, and Money received with them.';

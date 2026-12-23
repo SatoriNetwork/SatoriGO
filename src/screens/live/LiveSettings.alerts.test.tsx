@@ -2,29 +2,18 @@
  * @vitest-environment jsdom
  *
  * Settings > Notifications: the browser's own everywhere but in the Android app, where it holds the
- * alerts' switch (LiveAlerts.test.tsx is the switch itself), under LiveAlerts.tsx's one line that
- * says whether Settings shows it.
+ * alerts' switch (LiveAlerts.test.tsx is the switch itself).
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-/** `shown` null: the line as the build ships it. */
-const native = vi.hoisted(() => ({ alerts: null as unknown, shown: null as boolean | null }));
+const native = vi.hoisted(() => ({ alerts: null as unknown }));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   get nativeAlerts() {
     return native.alerts;
   },
 }));
-vi.mock('./LiveAlerts', async (original) => {
-  const real = await original<typeof import('./LiveAlerts')>();
-  return {
-    ...real,
-    get ALERTS_IN_SETTINGS() {
-      return native.shown ?? real.ALERTS_IN_SETTINGS;
-    },
-  };
-});
 vi.mock('../../services/alerts/app', () => ({ writeWatch: async () => undefined }));
 vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
@@ -76,34 +65,18 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   native.alerts = null;
-  native.shown = null;
 });
 
 describe('Settings > Notifications', () => {
-  it.each([false, true])('is the browser\'s own outside the Android app (the line %s)', (shown) => {
-    native.shown = shown;
+  it('is the browser\'s own outside the Android app', () => {
     show('basic');
     fireEvent.click(row()!);
     expect(screen.getByTestId('live-set-notify-deposits')).toBeTruthy();
     expect(screen.queryByTestId('live-alerts')).toBeNull();
   });
 
-  it('is there in the Android app as the build ships', () => {
+  it('holds the alerts\' switch in the Android app, in Basic mode too, and not the browser\'s', async () => {
     native.alerts = phone;
-    show('basic');
-    expect(row()).not.toBeNull();
-  });
-
-  it('is not there in the Android app while the line is off', () => {
-    native.alerts = phone;
-    native.shown = false;
-    show('expert');
-    expect(row()).toBeNull();
-  });
-
-  it('holds the alerts\' switch in the Android app once the line is on, in Basic mode too, and not the browser\'s', async () => {
-    native.alerts = phone;
-    native.shown = true;
     show('basic');
     fireEvent.click(row()!);
     expect(await screen.findByRole('switch', { name: SWITCH })).toBeTruthy();
@@ -115,7 +88,6 @@ describe('Settings > Notifications', () => {
     ['says Monero is not watched to a person with a Monero wallet, whichever is open', ['utxo', 'monero'] as const, true],
   ])('%s', async (_, families, said) => {
     native.alerts = phone;
-    native.shown = true;
     show('basic', [...families]);
     fireEvent.click(row()!);
     await screen.findByRole('switch', { name: SWITCH });
@@ -129,7 +101,6 @@ describe('Settings > Notifications', () => {
     ['does not say so where the phone watches an account', ['utxo', 'monero'] as const, 1, false],
   ])('%s', async (_, families, watched, said) => {
     native.alerts = { status: async () => ({ on: true, allowed: true, lastRun: null, answered: false, watched }) };
-    native.shown = true;
     show('basic', [...families]);
     fireEvent.click(row()!);
     await screen.findByRole('switch', { name: SWITCH });

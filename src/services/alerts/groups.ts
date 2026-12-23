@@ -37,12 +37,15 @@ export function walletKeys(wallets: WatchSources['wallets'], addressesOf: (walle
   type Wallet = (typeof utxo)[number];
   const addressFor = (key: string, { net }: Wallet) => pubkeyToAddress(hexToBytes(key), net);
   const isOf = (key: string, wallet: Wallet) => wallet.addresses.has(addressFor(key, wallet));
-  return { utxo, addressFor, isOf };
+  const ownOf = (keys: readonly string[]) => keys.filter((key) => utxo.some((wallet) => isOf(key, wallet)));
+  /** A kept list is the wallet's whose first key has the wallet's first address. */
+  const listOf = (list: { chainId: string; firstKey: string }, wallet: Wallet) =>
+    list.chainId === wallet.net.chainId && isPubkey(list.firstKey) && addressFor(list.firstKey, wallet) === wallet.w.address;
+  return { utxo, isOf, ownOf, listOf };
 }
 
 /** Per wallet id, what the check is to look at of the shared wallets it keeps on its chain. All is read from what is
- *  stored in the open, so no wallet is unlocked for it. A list is the wallet's whose first key has the wallet's first
- *  address; which keys are the person's, walletKeys says. */
+ *  stored in the open, so no wallet is unlocked for it. Whose a list and a key are, walletKeys says. */
 export async function groupsOf(
   wallets: WatchSources['wallets'],
   addressesOf: (wallet: WatchSources['wallets'][number]) => readonly string[],
@@ -50,17 +53,15 @@ export async function groupsOf(
   const lists = await keptLists();
   const groups: Record<string, WatchGroup> = {};
   if (!lists.length) return groups;
-  const { utxo, addressFor, isOf } = walletKeys(wallets, addressesOf);
+  const { utxo, isOf, ownOf, listOf } = walletKeys(wallets, addressesOf);
 
   // Every key any list names, and of those the person's own.
   const named = lists.flatMap((l) => l.rows.flatMap((r) => (Array.isArray(r.record.participantPubkeys) ? r.record.participantPubkeys : [])));
   const keys = [...new Set(named.filter(isPubkey).map((k) => k.toLowerCase()))];
-  const own = keys.filter((key) => utxo.some((wallet) => isOf(key, wallet)));
+  const own = ownOf(keys);
 
   for (const wallet of utxo) {
-    const rows = lists
-      .filter((l) => l.chainId === wallet.net.chainId && isPubkey(l.firstKey) && addressFor(l.firstKey, wallet) === wallet.w.address)
-      .flatMap((l) => l.rows);
+    const rows = lists.filter((l) => listOf(l, wallet)).flatMap((l) => l.rows);
     const group = watchGroup(rows, own.filter((key) => isOf(key, wallet)), own, wallet.net);
     if (group) groups[wallet.w.id] = group;
   }

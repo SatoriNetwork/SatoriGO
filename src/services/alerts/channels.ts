@@ -32,7 +32,7 @@ export function watchChannel(rows: readonly Row[], myKey: string, ownKeys: reado
 }
 
 /** Per wallet id, what the check is to look at of the channels that pay it on its chain. All is read from what is stored
- *  in the open. A list is the wallet's whose first key has the wallet's first address. */
+ *  in the open. */
 export async function channelsOf(
   wallets: WatchSources['wallets'],
   addressesOf: (wallet: WatchSources['wallets'][number]) => readonly string[],
@@ -40,12 +40,12 @@ export async function channelsOf(
   const lists = await keptChannelLists();
   const channels: Record<string, WatchChannel> = {};
   if (!lists.length) return channels;
-  const { utxo, addressFor, isOf } = walletKeys(wallets, addressesOf);
+  const { utxo, ownOf, listOf } = walletKeys(wallets, addressesOf);
   const payers = new Set(lists.flatMap((l) => l.rows.flatMap((r) => keysOf(r)?.payer ?? [])));
-  const own = [...payers].filter((key) => isPubkey(key) && utxo.some((wallet) => isOf(key, wallet)));
+  const own = ownOf([...payers].filter(isPubkey));
 
   for (const wallet of utxo) {
-    const list = lists.find((l) => l.chainId === wallet.net.chainId && isPubkey(l.firstKey) && addressFor(l.firstKey, wallet) === wallet.w.address);
+    const list = lists.find((l) => listOf(l, wallet));
     const channel = list && watchChannel(list.rows, list.firstKey, own);
     if (channel) channels[wallet.w.id] = channel;
   }

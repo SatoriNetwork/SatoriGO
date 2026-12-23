@@ -77,7 +77,7 @@ export interface BalancesReading {
 
 export interface WaitingReading {
   kind: 'waiting';
-  /** Of the payments or signatures, those that are to be told where not told or seen before (untold). */
+  /** Of the payments, signatures or channel notes, those there now: the ones not seen before (untold) are told. */
   ids: string[];
   /** Of `ids`, those that are marked seen and not told. */
   quiet?: string[];

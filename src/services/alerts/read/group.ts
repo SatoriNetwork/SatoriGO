@@ -13,7 +13,10 @@ import type { WatchAccount } from '../watch';
 import type { Read, ReadContext } from './types';
 
 /** One writer's one record (`d`), in hex all through: the state keeps only the start of an id. */
-const idOf = ({ writer, d }: Waiting) => bytesToHex(sha256(utf8ToBytes(`${writer}:${d}`)));
+export const recordOf = ({ writer, d }: Waiting) => bytesToHex(sha256(utf8ToBytes(`${writer}:${d}`)));
+
+/** Of a writer's new notes one is told, the last: the ids of those that are. The others are only marked seen. */
+export const oneEach = (fresh: readonly Waiting[], idOf: (note: Waiting) => string) => new Set(new Map(fresh.map((note) => [note.writer, idOf(note)])).values());
 
 export async function readGroup(
   account: WatchAccount,
@@ -26,12 +29,9 @@ export async function readGroup(
   // The members are named as writers, so that strangers' notes cannot crowd theirs out.
   const signed = waitingFrom((await ctx.first(notes({ kinds: [KIND.SHARED_SIGNATURE], to: myKeys, from: members }))).notes, myKeys);
 
-  // One signing is one notice. A writer signs to each key of a shared wallet, so this wallet may get it twice: of a
-  // writer's new notes one is told, and the others are only marked seen.
-  const ids = signed.map(idOf);
+  // One signing is one notice. A writer signs to each key of a shared wallet, so this wallet may get it twice.
+  const ids = signed.map(recordOf);
   const unseen = new Set(untold(state, ids));
-  const oneEach = new Map(signed.map((s) => [s.writer, idOf(s)] as const).filter(([, id]) => unseen.has(id)));
-  const told = new Set(oneEach.values());
-  const quiet = ids.filter((id) => unseen.has(id) && !told.has(id));
-  return { reading: { kind: 'waiting', ids, quiet }, words: { chainName: net.displayName, coin: net.ticker } };
+  const told = oneEach(signed.filter((note) => unseen.has(recordOf(note))), recordOf);
+  return { reading: { kind: 'waiting', ids, quiet: ids.filter((id) => !told.has(id)) }, words: { chainName: net.displayName, coin: net.ticker } };
 }

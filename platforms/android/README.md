@@ -57,17 +57,18 @@ listed there). The dev server forgets the wallet on a reload, so change the stat
 
 ## Alerts
 
-While its switch is on, the phone looks for money received while the app is closed and shows a
-notice of each payment. Android's JobScheduler starts `alerts/AlertsJob`: job 7301 every quarter
+While its switch is on, the phone looks while the app is closed for money received, a shared
+wallet's payment to sign or a signature on one, and a payment channel's update, and shows a notice
+of each. Android's JobScheduler starts `alerts/AlertsJob`: job 7301 every quarter
 hour, and job 7302 at once when the switch is turned on and when the open app names an account not
 watched before. Both wait for a network and are kept over a restart of the phone; a force stop
 cancels them, and the app sets them again when it is opened. `Runs` lets one run go at a time: a
 job that comes during a run waits and is run when that one ends. A `Run` opens `CheckPage`, a web
 view drawn nowhere, which loads `alerts.html` (`src/alertsPage/`, the check of
 `src/services/alerts`) from the app's own files and goes nowhere else. The page asks what to look
-at, reads the chains' servers (those that list no web origin through `PageHttp`, the phone's own
+at, reads the message relays and the chains' servers (those that list no web origin through `PageHttp`, the phone's own
 HTTP of `PhoneHttp`: https only, the answer capped) and reports each account: `PhoneNotices` posts
-its notices, one for each payment, and then its state is kept. A run has 5 minutes at most, and 30
+its notices and then its state is kept. A run has 5 minutes at most, and 30
 seconds where the page's script never starts. Nothing is run while the switch is off, while Android
 would show no notice, or with no account to watch. Monero is not watched: it cannot be read without
 its view key, which stays locked.
@@ -80,10 +81,9 @@ seen and told), `shown:<account>` (what the open app has shown the person), `ran
 JVM; `AlertsJob`, `AlertsPhone`, `CheckPage`, `PhoneNotices` and the plugin are Android around
 them, and `src/platform/androidAlerts.test.ts` reads the settings of theirs that no JVM test sees.
 
-Its screen is Settings > Notifications (`src/screens/live/LiveAlerts.tsx`). Settings does not show
-it yet: `ALERTS_IN_SETTINGS` there stays off until an alert has been seen on a phone with the app
-closed. With that line on, in `npm run dev`, `?native=36,24&alerts=<state>` stands a fake phone
-behind it (`src/platform/native.dev.ts`, the states listed there).
+Its screen is Settings > Notifications (`src/screens/live/LiveAlerts.tsx`). In `npm run dev`,
+`?native=36,24&alerts=<state>` stands a fake phone behind it (`src/platform/native.dev.ts`, the
+states listed there).
 
 ## What differs from iOS
 

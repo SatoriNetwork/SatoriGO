@@ -1,4 +1,4 @@
-import type { AccountState, Reading } from '../rule';
+import type { Reading } from '../rule';
 import type { ChainWords } from '../words';
 
 export interface Read {
@@ -15,5 +15,3 @@ export interface ReadContext {
    *  that never answers it is not asked for the chain's other accounts this run. */
   first<T>(asked: Promise<T>): Promise<T>;
 }
-
-export type { AccountState };

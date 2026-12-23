@@ -14,7 +14,6 @@ import { nameOnRelays, sealNote, type Draft, type Note } from '../nostr/note';
 import type { ProposalToPublish } from '../nostr/groupShapes';
 import { fakeKeys, type FakeKey } from '../../test/fakeGroups';
 import { fakeRelays, publish, readNotes } from '../../test/fakeRelays';
-import { spentBy } from './read/electrum';
 import { hex, le, makeTx, Server } from './testing/electrum';
 import { runCheck, type CheckState, type Servers } from './run';
 import type { Watch, WatchAccount } from './watch';
@@ -81,11 +80,6 @@ const coin = (server: Server, to: string, value: bigint, height = 0, salt = 0) =
 };
 
 describe('runCheck: Electrum chains', () => {
-  it('reads the inputs of a transaction', () => {
-    const from = [{ txid: '12'.repeat(32), vout: 3 }, { txid: '34'.repeat(32), vout: 70000 }];
-    expect(spentBy(makeTx(from, [{ to: MAIN, value: 1n }]).raw)).toEqual(from);
-  });
-
   it('tells money received, exactly, and never what was there before', async () => {
     const s = new Server();
     coin(s, MAIN, 5_00000000n, 900, 1);

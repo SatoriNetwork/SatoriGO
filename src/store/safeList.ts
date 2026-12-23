@@ -171,7 +171,7 @@ const PENDING_KEY = 'safeNew';
 // One write after another: each reads what the one before wrote.
 let writing: Promise<unknown> = Promise.resolve();
 
-async function readRows<T>(key: string): Promise<T[]> {
+export async function readRows<T>(key: string): Promise<T[]> {
   const rows = await getStorage().get<T[]>(key);
   return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
 }

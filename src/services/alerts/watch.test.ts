@@ -148,12 +148,10 @@ describe('buildWatch on the stored wallet record', () => {
     expect(groups(more, less)).toEqual([seed.id]);
   });
 
-  it('takes the tokens the wallet shows: added ones, and found ones it vouches for', () => {
+  it('takes the tokens the wallet shows, with what names them alone', () => {
     const id = of('evm').id;
-    const token = (symbol: string, trusted?: boolean) => ({ address: `0x${symbol}`, symbol, decimals: 6, trusted });
-    const watch = buildWatch(
-      src({ evmTokens: { [id]: { base: { tracked: [token('MINE', false)], discovered: [token('GOOD', true), token('SPAM', false), token('NEW')] } } } }),
-    );
-    expect(watch.accounts.find((a) => a.chain === 'base')!.tokens!.map((t) => t.symbol)).toEqual(['MINE', 'GOOD']);
+    const token = { address: '0xMINE', symbol: 'MINE', decimals: 6 };
+    const watch = buildWatch(src({ evmTokens: { [id]: { base: [{ ...token, trusted: true } as typeof token] } } }));
+    expect(watch.accounts.find((a) => a.chain === 'base')!.tokens).toEqual([token]);
   });
 });

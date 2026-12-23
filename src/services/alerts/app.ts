@@ -9,7 +9,7 @@ import { electrumServersStorageKey } from '../chain/network';
 import { getStorage } from '../storage';
 import { evmChainKeyOf, loadEvmChainInfos } from '../../store/evmChains';
 import { activeEvmChain, hiddenKey, liveService, pinnedKey, useLiveStore, walletEvmTokens } from '../../store/liveStore';
-import { listKey as safeListKey, type Kept as SafeKept } from '../../store/safeList';
+import { listKey as safeListKey, readRows, type Kept as SafeKept } from '../../store/safeList';
 import { keptKey as safePaymentsKey, sameAddress, type Kept as SafePaymentKept } from '../../store/safePayments';
 import { channelsOf } from './channels';
 import { groupsOf } from './groups';
@@ -26,11 +26,6 @@ const list = async (key: string): Promise<string[]> => {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 };
 
-const rows = async <T>(key: string): Promise<T[]> => {
-  const v = await getStorage().get<unknown>(key);
-  return Array.isArray(v) ? v.filter((x): x is T => !!x && typeof x === 'object') : [];
-};
-
 /** Per EVM wallet, the shared wallets (Safe) its address owns, of those the
  *  person added and has not taken off the list: one that only Safe's service
  *  named is never watched, as anyone can make one that names this address.
@@ -43,12 +38,12 @@ async function safesOf(wallets: WatchSources['wallets'], chains: readonly string
   const evm = owners.length ? await loadEvmModules() : null;
   if (!evm) return safes;
   for (const chain of chains.filter((key) => evm.SAFE_CHAINS[key])) {
-    for (const safe of await rows<SafeKept>(safeListKey(chain))) {
+    for (const safe of await readRows<SafeKept>(safeListKey(chain))) {
       if (!safe.added || safe.hidden || typeof safe.address !== 'string' || !Array.isArray(safe.owners)) continue;
       const theirs = owners.filter((w) => safe.owners.some((o) => sameAddress(o, w.address!)));
       if (theirs.length === 0) continue;
       const ref = { chainKey: chain, safe: safe.address };
-      const payments = (await rows<SafePaymentKept>(safePaymentsKey({ chainKey: chain, address: safe.address }))).flatMap((row) => {
+      const payments = (await readRows<SafePaymentKept>(safePaymentsKey({ chainKey: chain, address: safe.address }))).flatMap((row) => {
         const read = typeof row.share === 'string' ? evm.readSafeShare(row.share, ref) : null;
         return read?.ok ? [{ hash: read.hash, signatures: read.signatures, sent: !!row.sending }] : [];
       });
@@ -88,12 +83,9 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
       const family = w.family ?? 'utxo';
       src.pinned![w.id] = await list(pinnedKey(w.id));
       src.hidden![w.id] = await list(hiddenKey(w.id));
-      if (family === 'utxo' && !src.servers![w.network]) {
-        src.servers![w.network] = [];
-        src.servers![w.network] = await list(electrumServersStorageKey(w.network));
-      }
+      if (family === 'utxo') src.servers![w.network] = await list(electrumServersStorageKey(w.network));
       if (family === 'evm') {
-        const tokens = await Promise.all(evmChains.map(async (key) => [key, { tracked: await walletEvmTokens(w.id, key), discovered: [] }] as const));
+        const tokens = await Promise.all(evmChains.map(async (key) => [key, await walletEvmTokens(w.id, key)] as const));
         src.evmTokens![w.id] = Object.fromEntries(tokens);
       }
     }),

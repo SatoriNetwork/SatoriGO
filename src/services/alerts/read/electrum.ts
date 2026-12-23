@@ -36,30 +36,6 @@ async function together<T, R>(list: readonly T[], ctx: ReadContext, ask: (item: 
   return out;
 }
 
-/** The outputs a transaction spends, from its witness-free bytes. */
-export function spentBy(strippedHex: string): { txid: string; vout: number }[] {
-  const b = hexToBytes(strippedHex);
-  let o = 4;
-  const uint = (n: number) => {
-    let v = 0;
-    for (let i = 0; i < n; i++) v += b[o++] * 256 ** i;
-    return v;
-  };
-  const varint = () => {
-    const first = uint(1);
-    return first < 0xfd ? first : uint(first === 0xfd ? 2 : first === 0xfe ? 4 : 8);
-  };
-  const out = [];
-  for (let i = varint(); i > 0; i--) {
-    const txid = bytesToHex(b.slice(o, o + 32).reverse());
-    o += 32;
-    out.push({ txid, vout: uint(4) });
-    const script = varint();
-    o += script + 4;
-  }
-  return out;
-}
-
 class Unreadable extends Error {}
 
 /** The status of a list, as the protocol makes it: what a server that holds
@@ -193,7 +169,7 @@ export async function readElectrum(
     // A coin of the account was made by a transaction in its own history: one
     // listed now, or one seen before, in a list not read again. With an address
     // refused that history has holes, and every input is looked at.
-    const inputs = spentBy(tx.strippedHex).filter((s) => !/^0+$/.test(s.txid));
+    const inputs = tx.inputs.filter((s) => !/^0+$/.test(s.txid));
     const own = inputs.filter((s) => refused || txs.has(s.txid) || before.has(short(s.txid)));
     const coins = await together(own, ctx, async (spent) => {
       // Looked at as each batch sets out: past the time for details the rest

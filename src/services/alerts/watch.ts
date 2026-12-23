@@ -77,8 +77,7 @@ export interface Watch {
   accounts: WatchAccount[];
 }
 
-/** What is read of a wallet. The app's list names every Zcash address in
- *  zcashWatch; a stored entry keeps the later ones apart. */
+/** What is read of a wallet, as the app's list has it. */
 interface Entry {
   id: string;
   name: string;
@@ -86,7 +85,6 @@ interface Entry {
   family?: string;
   address?: string;
   zcashWatch?: readonly string[];
-  zcashWatchMore?: readonly string[];
 }
 
 /** A shared wallet on an EVM chain (Safe) that a wallet's address owns. */
@@ -98,7 +96,7 @@ export interface SafeSource {
 }
 
 export interface WatchSources {
-  /** The app's list of wallets, or the stored entries of it. */
+  /** The app's list of wallets. */
   wallets: readonly Entry[];
   hideBalances: boolean;
   /** The EVM chain keys the person has not hidden. */
@@ -109,8 +107,8 @@ export interface WatchSources {
   servers?: Record<string, readonly string[]>;
   pinned?: Record<string, readonly string[]>;
   hidden?: Record<string, readonly string[]>;
-  /** Per wallet id and chain key, the store's two token lists. */
-  evmTokens?: Record<string, Record<string, { tracked: readonly (WatchToken & { trusted?: boolean })[]; discovered: readonly (WatchToken & { trusted?: boolean })[] }>>;
+  /** Per wallet id and chain key, the tokens the wallet shows besides the chain's defaults. */
+  evmTokens?: Record<string, Record<string, readonly WatchToken[]>>;
   /** Per wallet id, what to look at of the shared wallets (multisig) it keeps on its chain. */
   groups?: Record<string, WatchGroup>;
   /** Per wallet id, whose notes to look for of the channels that pay it on its chain. */
@@ -148,7 +146,7 @@ export function buildWatch(src: WatchSources): Watch {
         kind === 'utxo'
           ? utxoAddresses(src, w)
           : kind === 'zcash'
-            ? unique([...(w.zcashWatch ?? []), ...(w.zcashWatchMore ?? [])])
+            ? unique(w.zcashWatch ?? [])
             : unique([w.address]);
       if (addresses.length === 0) continue;
       const account: WatchAccount = { key, walletId: w.id, walletName: w.name, kind, chain, addresses };
@@ -160,8 +158,7 @@ export function buildWatch(src: WatchSources): Watch {
         if (src.pinned?.[w.id]?.length) account.named = [...src.pinned[w.id]];
       }
       if (kind === 'evm') {
-        const lists = src.evmTokens?.[w.id]?.[chain];
-        const shown = [...(lists?.tracked ?? []), ...(lists?.discovered ?? []).filter((t) => t.trusted === true)];
+        const shown = src.evmTokens?.[w.id]?.[chain] ?? [];
         if (shown.length) account.tokens = shown.map(({ address, symbol, decimals }) => ({ address, symbol, decimals }));
       }
       if (src.hidden?.[w.id]?.length) account.hidden = [...src.hidden[w.id]];
