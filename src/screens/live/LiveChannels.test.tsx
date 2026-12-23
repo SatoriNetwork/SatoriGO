@@ -201,8 +201,9 @@ async function payment(address: string, coin: bigint) {
   return answer;
 }
 
-/** A channel of 10 coins from the other wallet to the open one, and what was paid on it. */
-async function paidByOther(coin = 3n * COIN, days = 30) {
+/** A channel of 10 coins from the other wallet to the open one, and what was paid on it. The coins are in a block
+ *  unless `mined` is false. */
+async function paidByOther(coin = 3n * COIN, days = 30, mined = true) {
   const key = myKey();
   const me = state().activeWalletId!;
   await open(other);
@@ -211,7 +212,7 @@ async function paidByOther(coin = 3n * COIN, days = 30) {
   if (!quoted.ok) throw new Error(quoted.message);
   state().arm(true);
   expect(await channels.fund(quoted.draft)).toMatchObject({ ok: true });
-  world.chain.mine();
+  if (mined) world.chain.mine();
   await channels.loadChannels();
   if (coin > 0n) await payment(quoted.draft.address, coin);
   await open(me);
@@ -490,6 +491,45 @@ describe('the list of channels', () => {
     expect(screen.queryByTestId('live-channel-send')).toBeNull();
     expect(screen.getByTestId('live-channels-empty')).toBeInTheDocument();
     expect(world.chain.sent).toEqual([]);
+  });
+});
+
+describe('the figures of a channel, in the list and on its page', () => {
+  /** What is under `id` on the card and then on the page, null where it is not there. */
+  async function both(address: string, id: string) {
+    cleanup();
+    renderList();
+    await settled();
+    const on = (place: HTMLElement) => within(place).queryByTestId(id)?.textContent ?? null;
+    const listed = on(card(address));
+    fireEvent.click(card(address));
+    return [listed, on(await screen.findByTestId('live-channel'))];
+  }
+
+  it('what is left is left to pay only where more can be paid', async () => {
+    const { address } = await opened();
+    expect(await both(address, 'live-channels-left')).toEqual(['Left to pay10 EVR', 'Left to pay10 EVR']);
+    altered({ noMore: 'No more, says the store.' });
+    expect(await both(address, 'live-channels-left')).toEqual(['Left in the channel10 EVR', 'Left in the channel10 EVR']);
+  });
+
+  it('MONEY: the one who is paid reads that the money behind a payment is in no block, until it is', async () => {
+    const words = 'The money behind this payment is in no block yet. Until it is, they could still take it away.';
+    const address = await paidByOther(3n * COIN, 30, false);
+    expect(await both(address, 'live-channels-paid')).toEqual(['Yours to claim3 EVR', 'Yours to claim3 EVR']);
+    expect(await both(address, 'live-channels-unconfirmed')).toEqual([words, words]);
+    world.chain.mine();
+    expect(await both(address, 'live-channels-unconfirmed')).toEqual([null, null]);
+  });
+
+  it('nothing is said of a block where there is nothing to claim, nor to the one who pays', async () => {
+    const unpaid = await paidByOther(0n, 30, false);
+    expect(await both(unpaid, 'live-channels-unconfirmed')).toEqual([null, null]);
+    const { address } = await opened();
+    await payment(address, COIN);
+    altered({ paidConfirmed: false });
+    expect(await both(address, 'live-channels-paid')).toEqual(['Paid, not claimed yet1 EVR', 'Paid, not claimed yet1 EVR']);
+    expect(await both(address, 'live-channels-unconfirmed')).toEqual([null, null]);
   });
 });
 

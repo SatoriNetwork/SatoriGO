@@ -54,6 +54,9 @@ export function noMoreWords(view: Pick<ChannelView, 'noMore' | 'lock' | 'takeBac
   return day === null ? `${view.noMore}` : `${view.noMore} You can take the money back from ${day}.`;
 }
 
+/** Said to the one who is paid, wherever there is a payment to claim and its money is in no block. */
+export const UNCONFIRMED = 'The money behind this payment is in no block yet. Until it is, they could still take it away.';
+
 /** When the money that was not paid can go back to the one who put it in. */
 export function backWords(view: Pick<ChannelView, 'lock' | 'takeBackFrom' | 'lockEnded'>): string {
   if (view.lockEnded) return 'Now: the lock has ended';

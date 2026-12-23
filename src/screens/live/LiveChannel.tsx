@@ -16,7 +16,7 @@ import {
   type TakeBackDraft,
 } from '../../store/channels';
 import { Figures, Header, Outcome, Review, Warning, type ReviewRow } from './channelParts';
-import { amountWords, coinWords, isNothing, noMoreWords } from './channelWords';
+import { UNCONFIRMED, amountWords, coinWords, isNothing, noMoreWords } from './channelWords';
 import { LiveChannelFund } from './LiveChannelFund';
 import { LiveChannelPay } from './LiveChannelPay';
 import { LiveNav } from './LiveNav';
@@ -92,7 +92,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
     if (drawn.draft.needsCoin > 0n) rows.push({ id: 'own', name: 'Of the fee, from this wallet', value: coinWords(drawn.draft.needsCoin, ticker) });
     // Of the payment that was drawn: it may have come after the page was.
     const warnings = drawn.act === 'claim'
-      ? [drawn.draft.paidConfirmed ? null : 'The money behind this payment is in no block yet. Until it is, they could still take it away.', drawn.draft.note]
+      ? [drawn.draft.paidConfirmed ? null : UNCONFIRMED, drawn.draft.note]
       : [isNothing(view.paid) ? null : 'They have not claimed all you paid them. Taking the money back can take that back too.'];
     return (
       <Review

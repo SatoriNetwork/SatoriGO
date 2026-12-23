@@ -11,7 +11,7 @@ import { PasswordField, TextField } from '../../components/TextField';
 import { displaySymbol } from '../../services/displaySymbol';
 import type { ChannelView } from '../../store/channels';
 import { useLiveStore } from '../../store/liveStore';
-import { amountWords, backDay, backWords, coinWords, isNothing, payAmount, shortKey } from './channelWords';
+import { UNCONFIRMED, amountWords, backDay, backWords, coinWords, isNothing, payAmount, shortKey } from './channelWords';
 import { leftOutWords } from './leftOut';
 import { useSending } from './useSending';
 
@@ -58,7 +58,7 @@ export function Figures({ view, ticker, opens }: { view: ChannelView; ticker: st
         {!isNothing(view.holds) && (
           <>
             <div className="sum-row" data-testid="live-channels-left">
-              <span className="sum-key">{pays ? 'Left to pay' : 'Left in the channel'}</span>
+              <span className="sum-key">{pays && !view.noMore ? 'Left to pay' : 'Left in the channel'}</span>
               <span className="sum-val">{amountWords(view.left, ticker)}</span>
             </div>
             <div className="sum-row" data-testid="live-channels-paid">
@@ -83,6 +83,9 @@ export function Figures({ view, ticker, opens }: { view: ChannelView; ticker: st
         </p>
       )}
       {leftOut && <p style={{ ...NOTE, color: 'var(--warning)' }} data-testid="live-channels-left-out">{leftOut}</p>}
+      {view.canClaim && !view.paidConfirmed && (
+        <p style={{ ...NOTE, color: 'var(--warning)' }} data-testid="live-channels-unconfirmed">{UNCONFIRMED}</p>
+      )}
       {view.claimSoon && (
         <p style={{ ...NOTE, color: 'var(--danger)', fontWeight: 600 }} data-testid="live-channels-claim-soon">
           {view.lockEnded
