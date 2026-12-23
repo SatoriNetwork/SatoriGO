@@ -426,6 +426,17 @@ describe('the review of a change', () => {
     expect(said('live-change-review-locks')).toBe('After this nobody can ever make more of ABC, or change it.');
   });
 
+  // The chain may have moved since the page was opened: what is reviewed is what was planned and signed.
+  it('says how many there are now and after by the plan, not by what the page read', async () => {
+    await openForm();
+    today = facts({ supplySats: 1500n * ASSET_SATS });
+    type('live-mint-amount', '500');
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('live-mint-review');
+    expect(said('live-change-review-now')).toContain('1,500');
+    expect(said('live-change-review-after')).toContain('2,000');
+  });
+
   it('shows the burn the plan has, not one of its own', async () => {
     buildIssue.mockImplementation(async (request) => planFor(request, 7n * ASSET_SATS));
     await openReview();
