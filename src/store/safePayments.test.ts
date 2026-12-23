@@ -511,6 +511,20 @@ describe('sending', () => {
     expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
   });
 
+  it('goes on looking when the node fails on one look', async () => {
+    const quote = await quoted();
+    fake.receipt = 'success';
+    let looks = 0;
+    nodeSays((method) => (method === 'eth_getTransactionReceipt' && looks++ === 0 ? { error: 'the node is busy' } : undefined));
+    vi.useFakeTimers();
+    await state().send(quote);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(looks).toBe(1);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: false, late: false }]);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(state().sent).toMatchObject([{ kind: 'done' }]);
+  });
+
   it('stops looking after five minutes, says it is late, and looks again on a refresh', async () => {
     const quote = await quoted();
     vi.useFakeTimers();
