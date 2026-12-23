@@ -296,6 +296,14 @@ describe('the list of shared wallets', () => {
     expect(byId('live-safes-row')).toHaveTextContent('Home');
   });
 
+  it('breaks a name that is one long word, so it stays under the buttons and inside the row', async () => {
+    const long = 'W'.repeat(40);
+    await open();
+    await addByAddress(SAFE, long);
+    const name = within(byId('live-safes-row')).getByText(long);
+    expect(name).toHaveStyle({ overflowWrap: 'anywhere' });
+  });
+
   it('takes one off the list only after asking, and says it only stops being shown', async () => {
     fake.owned = [SAFE];
     await open();

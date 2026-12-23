@@ -361,7 +361,7 @@ function OwnRow({ row, loading, onOpen }: { row: SafeRow; loading: boolean; onOp
   return (
     <div className="token-row" data-testid="live-safes-row" style={{ alignItems: 'flex-start', gap: 8 }}>
       <button type="button" onClick={onOpen} data-testid="live-safes-open" aria-label={`Open ${title}`} style={OPEN}>
-        <div className="token-name">{title}</div>
+        <div className="token-name" style={{ overflowWrap: 'anywhere' }}>{title}</div>
         <div className="token-sub mono" style={{ wordBreak: 'break-all' }}>{row.address}</div>
         <Facts row={row} loading={loading} />
       </button>
