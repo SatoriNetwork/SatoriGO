@@ -2899,6 +2899,17 @@ export function activeEvmChain(state: Pick<LiveState, 'evm'>): EvmChainInfo | nu
   return key ? (state.evm.chains.find((c) => c.key === key) ?? null) : null;
 }
 
+/** Said when a review and the wallet now open are not of one wallet. */
+const WALLET_CHANGED = 'The wallet changed. Start the payment again.';
+
+/** Taken before a wait on the node: tells, after it, whether the same wallet, account and network are
+ *  still the open ones. What a node answers for others must never land on this page. */
+function evmStillOpen(get: () => LiveState): () => boolean {
+  const open = () => [svc.activeWalletId(), get().address, get().evm.activeChainKey].join();
+  const before = open();
+  return () => open() === before;
+}
+
 /** One nonce tracker for the session (keyed by chain and account inside),
  *  created lazily through the flag-guarded modules on the first EVM send. */
 let evmNonces: EvmNonceTracker | null = null;
@@ -6415,6 +6426,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // Built and broadcast by src/store/evmSend.ts through the flag-guarded EVM
   // modules; this store only holds the plan under review and the arming gate.
   async quoteEvmSend(input: EvmSendInput) {
+    const stillOpen = evmStillOpen(get);
     set({ loadingEvmSend: true, error: null, evmSend: null });
     svc.allowBroadcast = false;
     try {
@@ -6433,10 +6445,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         input,
         extraTokens: [...tracked, ...discovered],
       });
+      if (!stillOpen()) throw new EvmSendError('gated', WALLET_CHANGED);
       set({ loadingEvmSend: false, evmSend: plan });
       return plan;
     } catch (err) {
-      set({ loadingEvmSend: false, error: err instanceof Error ? err.message : String(err) });
+      set({ loadingEvmSend: false });
+      if (stillOpen()) set({ error: err instanceof Error ? err.message : String(err) });
       return null;
     }
   },
@@ -6618,6 +6632,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const account = svc.substrateAccountOfActive();
     try {
       const plan = await buildTaoSendPlan({ rpc: taoRpcClient(), account, walletId }, input);
+      // As buildNebSend: a plan signed for another wallet must never land on this page.
+      if (svc.activeWalletId() !== walletId) throw new TaoSendError('rejected', WALLET_CHANGED);
       set({ loadingTaoSend: false, taoSend: plan });
       return plan;
     } catch (err) {
@@ -6637,6 +6653,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const account = svc.substrateAccountOfActive();
     let hash: string;
     try {
+      // Another wallet's review is not sent, nor signed again by this one.
+      if (plan.plan.from !== account.address) throw new TaoSendError('rejected', WALLET_CHANGED);
       const result = await broadcastTaoPlan({ rpc: taoRpcClient(), account, walletId }, plan, (inclusion) => {
         // The poll outlives this call; only THIS wallet's page reports it.
         if (svc.activeWalletId() === walletId) set((s) => ({ tao: { ...s.tao, pending: inclusion } }));
@@ -6677,7 +6695,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const plan = await buildNebSendPlan({ rpc: nebRpcClient(), walletId, account: () => svc.nebAccountOfActive() }, input);
       // The user may have switched wallets while the node was being read: a
       // plan signed for another wallet must never land on this page.
-      if (svc.activeWalletId() !== walletId) throw new NebSendError('locked', 'The wallet changed. Start the payment again.');
+      if (svc.activeWalletId() !== walletId) throw new NebSendError('locked', WALLET_CHANGED);
       set({ loadingNebSend: false, nebSend: plan });
       return plan;
     } catch (err) {
@@ -6750,6 +6768,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async planEvmStake(input: EvmStakeInput) {
+    const stillOpen = evmStillOpen(get);
     set((s) => ({ evmStaking: { ...s.evmStaking, planning: true, plan: null }, error: null }));
     svc.allowBroadcast = false;
     try {
@@ -6769,13 +6788,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         input,
         nativeBalanceBase: native?.amountBase,
       });
+      if (!stillOpen()) throw new EvmSendError('gated', WALLET_CHANGED);
       set((s) => ({ evmStaking: { ...s.evmStaking, plan, planning: false } }));
       return plan;
     } catch (err) {
-      set((s) => ({
-        evmStaking: { ...s.evmStaking, planning: false },
-        error: err instanceof Error ? err.message : String(err),
-      }));
+      set((s) => ({ evmStaking: { ...s.evmStaking, planning: false } }));
+      if (stillOpen()) set({ error: err instanceof Error ? err.message : String(err) });
       return null;
     }
   },
