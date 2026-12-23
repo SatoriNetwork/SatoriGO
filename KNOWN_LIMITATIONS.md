@@ -293,12 +293,13 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 
 ## Wallet behaviour
 
-23. **Deposit notifications watch only each wallet's primary address**, and the
-    poll is skipped while a wallet window is open, to avoid competing with the
-    foreground for the server connection. Funds arriving at a secondary address
-    raise no notification, though the balance still shows.
-24. **Notification latency** is up to about a minute, and only while the browser
-    is running.
+23. **The browser extension's deposit notifications watch only each wallet's
+    primary address**, and the poll is skipped while a wallet window is open, to
+    avoid competing with the foreground for the server connection. Funds arriving
+    at a secondary address raise no notification, though the balance still shows.
+24. **The browser extension's notification latency** is up to about a minute, and
+    only while the browser is running. (The Android app's notifications are
+    item 50.)
 25. **USD prices are third-party and incomplete.** They come from the Satori GO
     gateway, which reads CoinGecko and SafeTrade on its side; the wallet itself
     contacts no exchange. A ticker the gateway has no source configured for
@@ -453,8 +454,9 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     confirmed on 2026-10-02.) Monero locks every new output, the
     change of your own send included, for 10 blocks, about 20 minutes; until
     then Home shows the amount as "unlocking". Reading a Monero balance needs the view key, which
-    stays in the open wallet window, so there are no desktop notifications for
-    incoming Monero and a long-closed wallet catches up when it is opened. The
+    stays in the open wallet window, so the browser extension has no desktop
+    notifications for incoming Monero and a long-closed wallet catches up when it
+    is opened. The
     scan is bounded by the restore height: a wallet imported without its real
     creation date, or a phrase used with Monero elsewhere before, scans from
     that point and costs about 24 KB and a fraction of a second per block. The
@@ -477,8 +479,8 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     takes about a minute; cut short by a lock or a closed popup, it goes on at the
     next unlock past what was already answered. Activity still lists only
     /0/0 and addresses that hold, or have held while watched, a coin. Reads and sends go through the Satori GO
-    gateway to public lightwalletd servers, which therefore see the wallet's addresses. There are
-    no desktop notifications for incoming Zcash.
+    gateway to public lightwalletd servers, which therefore see the wallet's addresses. The
+    browser extension has no desktop notifications for incoming Zcash.
 
 41. **Bittensor shows only the sends made from this wallet.** (Funded sends
     were confirmed on 2026-10-02.) The balance is always read from the network,
@@ -488,8 +490,8 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     changes its transaction format before the wallet is updated; balance and
     receive keep working. That happened once: the network's runtime 502 added
     an extension, `CheckPqBinding`, which blocked sending in 1.8.0; this
-    version knows it. No funded send has been made on runtime 502. There are
-    no desktop notifications for incoming TAO.
+    version knows it. No funded send has been made on runtime 502. The browser
+    extension has no desktop notifications for incoming TAO.
 
 42. **window.ethereum is new and has had no funded test on mainnet yet.**
     A transaction a site requests is simulated before it can be confirmed. The
@@ -632,6 +634,26 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       same seconds, or pass payments by text alone, can still give two payments one
       number. The page shows both until one is paid; then the other leaves the
       list, and no history of it is kept here.
+
+50. **The Android app's notifications do not tell everything, or at once.**
+    - The phone looks about every 15 minutes. Android runs it less often while
+      the phone sleeps or when Satori has not been opened for days. After a
+      forced stop in Android's settings it does not look until the app is opened.
+    - Monero is not watched.
+    - On EVM networks a token that is not yet on your wallet's list is not told.
+    - On Bitcoin, money that comes to the wrapped segwit (BIP49) or taproot
+      (BIP86) addresses of your words is not told.
+    - On Bitcoin and the other networks of its kind, a wallet with a password of
+      its own is watched at its first address only, until you open it with the
+      switch on. An address there with more history than its server will list is
+      not watched.
+    - Zcash is told only once it is in a block.
+    - For TAO there is no list of what came in, so a notice says how much the
+      balance rose since the last look. What was sent in between is taken off,
+      and where nothing is left over there is no notice.
+    - Money paid into a shared wallet is not told, only that a payment of it is
+      to be signed or was signed. Safe's service is asked about a shared wallet on
+      an EVM network at most once every 3 hours, so that notice can be hours late.
 
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
