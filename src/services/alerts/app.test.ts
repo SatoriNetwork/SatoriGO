@@ -218,6 +218,31 @@ describe('writeWatch: what the check is to look at', () => {
     expect(p.alerts.most).toBe(1);
   });
 
+  it('a change that comes just as a write ends is written by the time its own call answers', async () => {
+    const p = phone();
+    at(named('Savings'));
+    await app.writeWatch();
+    for (let turns = 0; turns < 12; turns++) {
+      const hide = !store.useLiveStore.getState().hideBalances;
+      let late: Promise<void> | undefined;
+      p.alerts.watch.mockImplementationOnce(async (json: string, keys: string[]) => {
+        p.kept.watch = json;
+        p.kept.keys = keys;
+        // A second change, a few turns of the page after the phone took the first.
+        void (async () => {
+          for (let i = 0; i < turns; i++) await null;
+          store.useLiveStore.setState({ hideBalances: !hide });
+          late = app.writeWatch();
+        })();
+      });
+      store.useLiveStore.setState({ hideBalances: hide });
+      await app.writeWatch();
+      await vi.waitFor(() => expect(late).toBeDefined());
+      await late;
+      expect(p.watch().hideBalances, `${turns} turns after`).toBe(!hide);
+    }
+  });
+
   it('a wallet removed leaves the watch', async () => {
     const p = phone();
     at(named('Savings'));

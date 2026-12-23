@@ -64,36 +64,35 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
   return src;
 }
 
-let writing: Promise<void> | null = null;
-let again = false;
-
 async function write(): Promise<void> {
+  const alerts = nativeAlerts;
+  if (!alerts) return;
   try {
-    while (again && nativeAlerts) {
-      again = false;
-      const s = useLiveStore.getState();
-      // An empty list is believed only where the app says there is no wallet.
-      // Before the list is loaded, or when it could not be, the watch stays.
-      if (s.wallets.length === 0 && (s.phase !== 'onboarding' || s.error)) continue;
-      const kept = await nativeAlerts.watching();
-      const watch = buildWatch(await sources(s, kept));
-      const json = JSON.stringify(watch);
-      if (json !== kept) await nativeAlerts.watch(json, watch.accounts.map((a) => a.key));
-    }
+    const kept = await alerts.watching();
+    const s = useLiveStore.getState();
+    // An empty list is believed only where the app says there is no wallet.
+    // Before the list is loaded, or when it could not be, the watch stays.
+    if (s.wallets.length === 0 && (s.phase !== 'onboarding' || s.error)) return;
+    const watch = buildWatch(await sources(s, kept));
+    const json = JSON.stringify(watch);
+    if (json !== kept) await alerts.watch(json, watch.accounts.map((a) => a.key));
   } catch {
     // The shell or the storage gave no answer: the next change writes it.
   }
 }
 
+let last: Promise<void> = Promise.resolve();
+let waiting: Promise<void> | null = null;
+
 /** Writes what the check is to look at, where it differs from what the shell
- *  keeps. One at a time: a call that comes while one is being written has it
- *  written once more after. */
+ *  keeps. One at a time: calls that come while a write waits its turn share
+ *  it, and one that comes after it began is written after it. */
 export function writeWatch(): Promise<void> {
-  again = true;
-  writing ??= write().finally(() => {
-    writing = null;
+  waiting ??= last.then(() => {
+    waiting = null;
+    return write();
   });
-  return writing;
+  return (last = waiting);
 }
 
 /** Payments noted of one account. */
