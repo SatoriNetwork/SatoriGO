@@ -577,6 +577,21 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     server that has not seen its coins, counts as not sent**, though the first
     server may have passed it on (on Base the account's nonce holds it).
 
+48. **Updating from the old version (the Satori app for Android) does not bring
+    everything with it.**
+    - Its address book is not brought over.
+    - Shared wallets and payment channels made in it cannot be opened in this app
+      yet, so coins in them cannot be spent from here. The old version's files are
+      not changed.
+    - Coins on a Receive address that comes after 20 or more unused ones in a row
+      are not found by the scan (item 15). Each tap of New address on Receive
+      reads one more address: tap until the one with the coins is reached.
+    - Home's line that a wallet was used on Ravencoin too looks only at its first
+      addresses there, so no line does not mean nothing is there. Open the wallet
+      on Ravencoin to see.
+    - On a phone set up from a backup or copy of another, the old version's keys
+      cannot be opened. Add the wallets with the words or keys you wrote down.
+
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
 QR-code scanning, 24 h price change, an in-wallet asset explorer,

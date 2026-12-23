@@ -46,6 +46,27 @@ If you uninstall the extension, the browser deletes this storage. **If you have 
 backed up your recovery phrase, your funds are unrecoverable.** We cannot recover
 them for you: we have never had access to them.
 
+### Updating from the old version (the Satori app for Android only)
+
+On Android the app installs as an update of the old version, whose files stay on
+your phone. They hold your recovery phrases, private keys and wallet names,
+encrypted as before with a key protected by the Android Keystore, not with your
+password, and, in plain form, among other things its address book, shared wallets
+and payment channels. The app reads them and never changes or deletes them.
+
+It adds this, in the app's private storage:
+
+| Data | How it is stored |
+|---|---|
+| A copy of the old version's shared wallets, their half-signed payments and payment channels | **Sealed** with a key in the Android Keystore. No recovery phrase or private key is in it. |
+| Which of the old version's keys have moved in, and what the screen last told you | In plain form. No recovery phrase or private key is in it. |
+| The Ravencoin addresses of the moved wallets, and whether anything was found there, until you open or remove that wallet or nothing is found | In plain form. No recovery phrase or private key is in it. |
+
+Removing a wallet in the app does not touch the old version's files or that copy:
+its phrase or key stays on the phone. Removing an Evrmore wallet does not remove
+its Ravencoin wallet, or the other way round. Uninstalling the app, or clearing
+its data in Android's settings, deletes all of it.
+
 ## What leaves your device, and to whom
 
 A wallet cannot show your balance without asking the network about your addresses,
@@ -80,6 +101,12 @@ on the internet, your IP address and the time you asked.
 | Staking information on Epix | Only on the staking screen | Your Epix account address. |
 | The token list behind "search for a token" | Once a day per network, when you use the search | Which network's list it wants. **What you type never leaves your device**: the search runs locally over the downloaded list. |
 | Token pictures | Once per token the wallet shows | The token's contract address. Not yours. |
+
+After an update from the old version (Android), Home also asks Ravencoin, through
+the blockchain bridge, whether the moved wallets' addresses there were used, also
+those of wallets you have not opened. They are asked about together, so the
+gateway can see that they belong together. A wallet that gets no answer is asked
+about again the next time the app starts.
 
 For every network in this table the gateway passes the question on to a blockchain
 server. Some of those servers are ours and some are run by others. The ones run by
