@@ -1,0 +1,329 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The screen of a shared wallet's payments over the real store and engine, with the relay's proposals behind fetch
+ * and an Electrum server whose coins can be spent (test/fakeGroupPayments.ts). What the store reports is also put in
+ * it directly, to see that the screen says it. The keys are made for this test.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+const wallet = vi.hoisted(() => ({
+  access: null as null | (() => Promise<unknown>),
+  client: null as null | { request(method: string, params: unknown[]): Promise<unknown> },
+  held: null as string | null,
+}));
+
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  nativeMagicRecords: { read: async () => ({ values: {}, unreadable: [] }) },
+}));
+vi.mock('../../../services/chain/liveWallet', async () => (await import('../../../test/fakeGroupPayments')).fakeLiveWallet(wallet));
+
+import { LiveGroupPayments } from './LiveGroupPayments';
+import { EVRMORE_MAINNET, EVRMORE_TESTNET, type ChainNetwork } from '../../../services/chain/chainParams';
+import { pubkeyToP2pkhAddress } from '../../../services/chain/keys';
+import {
+  finalTransaction,
+  makeGroup,
+  proposeSpend,
+  reviewProposal,
+  signProposal,
+  type Group,
+  type Review,
+  type SpendRequest,
+} from '../../../services/chain/multisig';
+import { readP2shUtxos } from '../../../services/chain/p2sh';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
+import { useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
+import { useLiveStore } from '../../../store/liveStore';
+import { fakeKeys, type FakeKey } from '../../../test/fakeGroups';
+import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
+
+const NET = EVRMORE_MAINNET;
+const EVR = 100_000_000n;
+const A = fakeKeys('pay screens alice', 2);
+const B = fakeKeys('pay screens bob', 2);
+const C = fakeKeys('pay screens carol', 2);
+const X = fakeKeys('pay screens stranger', 3);
+const group = makeGroup(2, [A[0].hex, B[0].hex, C[0].hex], NET);
+const second = makeGroup(2, [A[0].hex, B[0].hex, X[0].hex], NET);
+const payee = pubkeyToP2pkhAddress(X[1].publicKey, NET);
+const another = pubkeyToP2pkhAddress(X[2].publicKey, NET);
+const ends = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+
+let chain: FakeSpendingChain;
+let relay: FakeProposalRelay;
+let net: ChainNetwork;
+
+function as(keys: readonly FakeKey[]) {
+  wallet.access = async () => ({ client: chain.client, net, keys });
+  wallet.client = chain.client;
+}
+
+/** What a member's phone makes: a payment from `of`, signed by `signers`. */
+async function proposal(signers: FakeKey[] = [], over: Partial<SpendRequest> = {}, of: Group = group): Promise<Review> {
+  const coins = await readP2shUtxos(chain.client, of.script, NET);
+  const record = proposeSpend({
+    group: of,
+    coins,
+    to: payee,
+    amount: EVR,
+    satPerByte: 1100n,
+    proposerPubkey: B[0].hex,
+    createdAt: new Date('2026-05-06T07:08:09Z'),
+    net: NET,
+    ...over,
+  });
+  let review = reviewProposal(of, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), NET);
+  for (const s of signers) review = signProposal(review, review.record, s.privateKey);
+  return review;
+}
+/** Another member's phone gave the relay this one. */
+const onRelay = async (signers: FakeKey[] = [B[0]], over: Partial<SpendRequest> = {}, of: Group = group) => {
+  const p = await proposal(signers, over, of);
+  relay.post(p.record);
+  return p;
+};
+
+const t = (id: string) => screen.getByTestId(id);
+const q = (id: string) => screen.queryByTestId(id);
+const rows = () => screen.queryAllByTestId('live-grouppay-row');
+const said = () => t('live-grouppay').textContent ?? '';
+const loaded = () => waitFor(() => expect(useGroupPayments.getState().loading).toBe(false));
+/** The store reports this; the screen is asked to say it. */
+const reports = (what: Partial<ReturnType<typeof useGroupPayments.getState>>) => act(() => useGroupPayments.setState(what));
+
+async function show(neverPayInto: string[] = []) {
+  const made = render(<LiveGroupPayments group={group} neverPayInto={neverPayInto} />);
+  await loaded();
+  return made;
+}
+
+beforeEach(() => {
+  setStorageForTests(new MemoryStorageAdapter());
+  chain = fakeSpendingChain();
+  relay = fakeProposalRelay();
+  net = NET;
+  vi.stubGlobal('fetch', relay.fetch);
+  chain.pay(group.script, 5n * EVR);
+  chain.pay(second.script, 5n * EVR);
+  useLiveStore.setState({
+    activeWalletId: 'w1',
+    address: 'mine',
+    wallets: [{ id: 'w1', name: 'Mine', address: 'mine', network: 'mainnet', family: 'utxo' }] as never,
+  });
+  as(A);
+});
+
+afterEach(() => {
+  cleanup();
+  useGroupPayments.getState().close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('what is opened, and for which wallet', () => {
+  /** The store's open(), watched. */
+  function watched() {
+    const real = useGroupPayments.getState().open;
+    const open = vi.fn(real);
+    useGroupPayments.setState({ open });
+    return { open, unwatch: () => useGroupPayments.setState({ open: real }) };
+  }
+
+  it('the shared wallets that can never pay out reach open() as the seam gives them', async () => {
+    const { open, unwatch } = watched();
+    await show(['never one', 'never two']);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]).toEqual([{ group, neverPayInto: ['never one', 'never two'] }]);
+    unwatch();
+  });
+
+  const to = (other: Partial<Parameters<typeof useLiveStore.setState>[0] & object>) => () => useLiveStore.setState(other);
+  it.each([
+    ['another wallet', to({ activeWalletId: 'w2', wallets: [{ id: 'w2', network: 'mainnet', family: 'utxo' }] as never }), group],
+    ['another network', () => {
+      net = EVRMORE_TESTNET;
+      useLiveStore.setState({ wallets: [{ id: 'w1', network: 'testnet', family: 'utxo' }] as never });
+    }, group],
+    ['another shared wallet', () => {}, second],
+  ] as const)('%s opens it again, and nothing of the old one stays', async (_, change, next) => {
+    await onRelay([B[0]], { amount: 3n * EVR });
+    const paid = await proposal([A[0], B[0]], { to: another });
+    relay.post(paid.record);
+    chain.accept(finalTransaction(paid).rawHex);
+    const { open, unwatch } = watched();
+    const { rerender } = await show();
+    fireEvent.click(t('live-grouppay-done-toggle'));
+    expect(said()).toContain('3 EVR');
+
+    act(() => change());
+    rerender(<LiveGroupPayments group={next} neverPayInto={[]} />);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open.mock.calls[1][0].group.address).toBe(next.address);
+    // At once, before anything is read again.
+    expect(rows()).toHaveLength(0);
+    expect(said()).not.toContain('3 EVR');
+    await loaded();
+    expect(q('live-grouppay-txid')).toBeNull();
+    unwatch();
+  });
+});
+
+describe('the payments', () => {
+  it('a waiting one says to whom, how much of what, how many have signed and that it waits for me', async () => {
+    await onRelay([B[0]]);
+    await show();
+    const row = within(t('live-grouppay-waiting')).getByTestId('live-grouppay-row');
+    expect(row.textContent).toContain(`1 EVR to ${ends(payee)}`);
+    expect(row.textContent).toContain('1 of 2 signed · waits for you');
+    expect(said()).not.toContain('No payment is waiting');
+  });
+
+  it('one I signed does not wait for me', async () => {
+    await onRelay([A[0]]);
+    await show();
+    expect(rows()[0].textContent).toContain('1 of 2 signed');
+    expect(rows()[0].textContent).not.toContain('waits for you');
+  });
+
+  it('what was sent and what can no longer happen are closed until opened; the sent one has its transaction ID', async () => {
+    const paid = await proposal([A[0], B[0]]);
+    const lost = await proposal([B[0]], { to: another, amount: 2n * EVR });
+    relay.post(paid.record);
+    relay.post(lost.record);
+    const { txid, rawHex } = finalTransaction(paid);
+    chain.accept(rawHex);
+    await show();
+    expect(rows()).toHaveLength(0);
+    expect(t('live-grouppay-done-toggle').textContent).toContain('(2)');
+    fireEvent.click(t('live-grouppay-done-toggle'));
+    expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining('Sent'), expect.stringContaining('Can no longer happen')]);
+    expect(within(rows()[0]).getByTestId('live-grouppay-txid').textContent).toBe(txid);
+    expect(within(rows()[1]).queryByTestId('live-grouppay-txid')).toBeNull();
+  });
+
+  it('one that is maybe sent reads "Not known yet", never "sent" and never "nothing was sent"', async () => {
+    const p = await proposal([A[0], B[0]]);
+    await getStorage().set(`groupPayments:evrmore-mainnet:${A[0].hex}:${group.address}`, [
+      { record: p.record, sent: { txid: finalTransaction(p).txid, unsure: true, at: Date.now() } },
+    ]);
+    await show();
+    expect(within(t('live-grouppay-unsure')).getByTestId('live-grouppay-row').textContent).toContain('Not known yet');
+    expect(said()).not.toMatch(/\bsent\b/i);
+    expect(said()).not.toMatch(/nothing was/i);
+    expect(q('live-grouppay-done')).toBeNull();
+  });
+
+  it("one that cannot be read shows the store's words for it and no amount", async () => {
+    const p = await proposal([B[0]]);
+    relay.post({ ...p.record, id: 'f'.repeat(64) });
+    await show();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toBe('A payment that cannot be readWhat it pays was changed after it was made.');
+    expect(said()).not.toContain('EVR');
+  });
+
+  it("every amount and every count of signatures is the store's", async () => {
+    await show();
+    const odd: GroupPayment = {
+      ...({} as GroupPayment),
+      id: 'odd',
+      state: 'waiting',
+      signer: null,
+      review: {
+        // Numbers no count of anything else on the screen gives.
+        group: { ...group, threshold: 7 },
+        signers: ['a', 'b', 'c'],
+        enough: false,
+        feeSats: 1n,
+        outputs: [
+          { address: payee, valueSats: 12_345_678n, change: false },
+          { address: another, valueSats: 1_234n * EVR, assetName: 'GOLD', change: false },
+          { address: group.address, valueSats: 99n * EVR, change: true },
+        ],
+      } as unknown as Review,
+    };
+    reports({ payments: [odd] });
+    expect([...rows()[0].querySelectorAll('.row-title')].map((e) => e.textContent)).toEqual([
+      `0.12345678 EVR to ${ends(payee)}`,
+      `1,234 GOLD to ${ends(another)}`,
+    ]);
+    expect(rows()[0].textContent).toContain('3 of 7 signed');
+    expect(rows()[0].textContent).not.toContain('99');
+  });
+});
+
+describe('what cannot be shown whole is said', () => {
+  it.each([
+    ['unreachable', 'could not be reached'],
+    ['refused', 'refused to answer'],
+    ['answer', 'did not answer as it should'],
+    [null, 'has not been asked'],
+  ] as const)('the relay: %s', async (relayed, words) => {
+    await show();
+    reports({ relay: relayed });
+    expect(t('live-grouppay-relay').textContent).toContain(words);
+    expect(t('live-grouppay-relay').textContent).toContain('only what this phone keeps');
+    expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
+  });
+
+  it('only the first 50 read from the relay', async () => {
+    await show();
+    reports({ relayLeftOut: 3 });
+    expect(t('live-grouppay-more').textContent).toContain('Only the first 50 payments on the Satori server are read. 3 more are not shown.');
+    expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
+  });
+
+  it('what Magic kept and could not be read', async () => {
+    await show();
+    reports({ magicUnread: 2 });
+    expect(t('live-grouppay-magic-unread').textContent).toContain('2 payments the Magic app kept on this phone could not be read');
+    expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
+    reports({ magicUnread: 0, magicFailed: true });
+    expect(t('live-grouppay-magic-failed').textContent).toContain('could not be asked for');
+    expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
+  });
+
+  it('amounts left out of what it holds', async () => {
+    await show();
+    expect(q('live-grouppay-left-out')).toBeNull();
+    reports({ holds: { coin: 5n * EVR, assets: {}, leftOut: [{} as never, {} as never] } });
+    expect(t('live-grouppay-left-out').textContent).toContain('2 amounts paid into it cannot be read by this app.');
+  });
+
+  it('the chain not read: the rows stay as they last were', async () => {
+    await onRelay();
+    await show();
+    chain.down = true;
+    fireEvent.click(t('live-grouppay-refresh'));
+    await waitFor(() => expect(q('live-grouppay-problem')).not.toBeNull());
+    await loaded();
+    expect(t('live-grouppay-problem').textContent).toContain('could not be read from the network');
+    expect(t('live-grouppay-problem').textContent).toContain('What is shown is as it last was.');
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('a chain never read is not an empty list', async () => {
+    await onRelay();
+    chain.down = true;
+    await show();
+    expect(t('live-grouppay-problem')).toBeTruthy();
+    expect(q('live-grouppay-none')).toBeNull();
+  });
+});
+
+describe('the empty state', () => {
+  it('says that no payment waits, once it has looked', async () => {
+    let answer = () => {};
+    relay.hold = new Promise<void>((r) => (answer = r));
+    render(<LiveGroupPayments group={group} neverPayInto={[]} />);
+    await waitFor(() => expect(useGroupPayments.getState().holds).not.toBeNull());
+    expect(t('live-grouppay-looking')).toBeTruthy();
+    expect(q('live-grouppay-none')).toBeNull();
+    await act(async () => answer());
+    await loaded();
+    expect(t('live-grouppay-none').textContent).toBe('No payment is waiting.');
+  });
+});
