@@ -270,7 +270,8 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
 
   if (!ref || !safe) {
     return (
-      <Frame title={title} onBack={onBack}>
+      // The page's own element from the start: pull to refresh is put on it once, at the first drawing.
+      <Frame title={title} onBack={onBack} rootRef={rootRef}>
         {problem && <Banner tone="danger" testId="live-safe-problem">{problem}</Banner>}
         {loading && <p className="text-dim">Reading the shared wallet…</p>}
         {!loading && (

@@ -116,6 +116,15 @@ async function open(onBack = vi.fn()) {
   return onBack;
 }
 
+/** A finger drags down the page from `from`, far enough to refresh, and lets go. */
+function pullDown(from: Element) {
+  for (const [name, y] of [['touchstart', 100], ['touchmove', 300], ['touchend', 300]] as const) {
+    const touch = new Event(name, { bubbles: true, cancelable: true });
+    Object.defineProperty(touch, 'touches', { value: name === 'touchend' ? [] : [{ clientX: 100, clientY: y }] });
+    act(() => void from.dispatchEvent(touch));
+  }
+}
+
 /** The heading over the waiting payments. */
 const heading = () => screen.getByText(/^Waiting/, { selector: '.section-label' }).textContent;
 
@@ -180,6 +189,15 @@ describe('the shared wallet', () => {
     await open();
     expect(fake.service).toHaveLength(1);
     tap('live-safe-refresh');
+    await waitFor(() => expect(fake.service).toHaveLength(2));
+  });
+
+  // The page as it is first opened draws "Reading the shared wallet" before there is anything to show.
+  it('is pulled down to ask again on a phone, on the page as it is first opened', async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    await open();
+    expect(fake.service).toHaveLength(1);
+    pullDown(byId('live-safe-card'));
     await waitFor(() => expect(fake.service).toHaveLength(2));
   });
 
