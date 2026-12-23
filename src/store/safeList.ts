@@ -562,7 +562,6 @@ export const useSafeList = create<SafeListState>((set, get) => {
       if (!account || !sameAddress(account, quote.account)) {
         return { ok: false, message: 'The account changed since this was drawn. Check it again.' };
       }
-      if (quote.plan.capRefusal) return { ok: false, message: quote.plan.capRefusal };
       const mine = turn;
       const record: Pending = {
         chainKey: quote.chainKey,
