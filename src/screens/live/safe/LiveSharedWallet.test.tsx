@@ -52,7 +52,7 @@ import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../s
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { safePayment, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
-import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
+import { fakeSafe, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
 
 const ETH = 10n ** 18n;
 let fake: FakeSafe;
@@ -185,8 +185,32 @@ describe('the shared wallet', () => {
     await open();
     expect(byId('live-safe-service')).toHaveTextContent(/1 waiting payment.*could not be read/);
     tap('live-safe-waiting');
-    expect(byId('live-safe-payment')).toHaveTextContent(/1 signature could not be checked/);
+    expect(byId('live-safe-payment')).toHaveTextContent('1 signature does not match any owner and is not counted.');
     expect(byId('live-safe-payment')).toHaveTextContent(/different fingerprint/);
+  });
+
+  /** A contract owner's signature as Safe's service writes it (v 0, then its own bytes): good, and not to be read here. */
+  const byContract = (owner: string) =>
+    `0x${owner.slice(2).toLowerCase().padStart(64, '0')}${'41'.padStart(64, '0')}00${'20'.padStart(64, '0')}${'ab'.repeat(32)}`;
+
+  it('says of a contract owner’s signature that it could not be checked, never that it is no owner’s', async () => {
+    fake.wait(pay(), [K2], { extra: [byContract(O3)] });
+    await openPayment();
+    expect(byId('live-safe-payment')).toHaveTextContent('1 signature could not be checked on this phone and is not counted.');
+    expect(byId('live-safe-payment')).not.toHaveTextContent(/match any owner/);
+  });
+
+  it('says both, each with its own number, of some that cannot be checked and one that is no owner’s', async () => {
+    fake.wait(pay(), [K2], { extra: [byContract(O3), byContract(O1), signSafeTx(8453, SAFE, pay(), STRANGER_KEY)] });
+    await openPayment();
+    expect(byId('live-safe-payment')).toHaveTextContent('2 signatures could not be checked on this phone and are not counted.');
+    expect(byId('live-safe-payment')).toHaveTextContent('1 signature does not match any owner and is not counted.');
+  });
+
+  it('says so of two signatures that are no owner’s', async () => {
+    fake.wait(pay(), [K2], { extra: [signSafeTx(8453, SAFE, pay(), STRANGER_KEY), signSafeTx(8453, SAFE, pay(1n), K3)] });
+    await openPayment();
+    expect(byId('live-safe-payment')).toHaveTextContent('2 signatures do not match any owner and are not counted.');
   });
 });
 
@@ -337,6 +361,21 @@ describe('a waiting payment', () => {
     tap('live-safe-sign');
     confirm();
     await waitFor(() => expect(byId('live-safe-share')).toBeInTheDocument());
+  });
+
+  it('keeps one message, not two, when putting it on Safe’s list fails', async () => {
+    fake.down = 503;
+    await open();
+    tap('live-safe-take');
+    type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]));
+    tap('live-safe-take-add');
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    tap('live-safe-sign');
+    confirm();
+    await waitFor(() => expect(byId('live-safe-notice')).toHaveTextContent(/Signed, and kept on this phone\..*did not answer/));
+    tap('live-safe-post');
+    await waitFor(() => expect(byId('live-safe-error')).toHaveTextContent(/did not answer/));
+    gone('live-safe-notice');
   });
 
   it('takes one in from text', async () => {

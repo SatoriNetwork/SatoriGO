@@ -59,8 +59,10 @@ export interface SafePayment {
   candidates: string[];
   /** The owners the Safe would count now. */
   signed: string[];
-  /** Signatures that are no owner's this phone could check. */
+  /** Signatures on the service's list that this phone cannot read: a contract owner's, for one. */
   unread: number;
+  /** Signatures that read as no owner's. */
+  strangers: number;
   onService: boolean;
   hashDiffers: boolean;
   sentTxid?: string;
@@ -317,7 +319,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const kept = await changeKept(evm, ref, (rows) => rows.filter((p) => p.tx.nonce >= safe.nonce || p.sending));
     // A number this screen has seen used stays used, though a node that lags may not say so yet.
     const free = get().sent.reduce((n, s) => ((s.kind === 'done' || s.kind === 'payment-failed') && s.tx.nonce >= n ? s.tx.nonce + 1n : n), safe.nonce);
-    const all = new Map<string, Omit<SafePayment, 'signed' | 'meaning' | 'share'>>();
+    const all = new Map<string, Omit<SafePayment, 'signed' | 'strangers' | 'meaning' | 'share'>>();
     for (const w of listed) {
       if (w.tx.nonce < free) continue;
       all.set(w.hash, { hash: w.hash, tx: w.tx, candidates: w.signatures, unread: w.unread, onService: true, hashDiffers: w.hashDiffers });
@@ -339,10 +341,9 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     for (const p of all.values()) {
       const signed = (await evm.safeSignatures(rpc, safe, p.tx, p.candidates)).map((s) => s.owner);
       const proved = evm.verifiedSignatures(p.hash, p.candidates, safe.owners).map((s) => s.signature);
-      // Not counted: what the service lists that cannot be read here, and what reads as no owner's.
-      const unread = p.unread + p.candidates.filter((c) => !isSafeOwner(safe, evm.recoverSafeSigner(p.hash, c))).length;
+      const strangers = p.candidates.filter((c) => !isSafeOwner(safe, evm.recoverSafeSigner(p.hash, c))).length;
       const share = evm.writeSafeShare(ref.chainKey, safe.address, p.tx, proved);
-      payments.push({ ...p, signed, unread, share, meaning: evm.describeSafeTx(safe.address, p.tx) });
+      payments.push({ ...p, signed, strangers, share, meaning: evm.describeSafeTx(safe.address, p.tx) });
     }
     const cancels = (p: SafePayment) => Number(p.meaning.kind === 'cancel');
     payments.sort((a, b) => (a.tx.nonce === b.tx.nonce ? cancels(a) - cancels(b) : a.tx.nonce < b.tx.nonce ? -1 : 1));

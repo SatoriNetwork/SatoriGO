@@ -525,6 +525,8 @@ function Payment({ payment, go, setNotice }: {
     else setError(quoted.message);
   };
   const post = async () => {
+    // What the signing said of Safe's list would say it a second time.
+    setNotice(null);
     setError('');
     setBusy('post');
     const done = await putOnList(payment.hash);
@@ -565,6 +567,11 @@ function Payment({ payment, go, setNotice }: {
       {payment.unread > 0 && (
         <Banner tone="warning">
           {payment.unread} signature{payment.unread > 1 ? 's' : ''} could not be checked on this phone and {payment.unread > 1 ? 'are' : 'is'} not counted.
+        </Banner>
+      )}
+      {payment.strangers > 0 && (
+        <Banner tone="warning">
+          {payment.strangers} signature{payment.strangers > 1 ? 's do' : ' does'} not match any owner and {payment.strangers > 1 ? 'are' : 'is'} not counted.
         </Banner>
       )}
 

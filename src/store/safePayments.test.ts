@@ -176,7 +176,7 @@ describe('opening a shared wallet', () => {
     expect(state().holdings[0]).toEqual({ token: null, amount: ETH });
     expect(state().holdings[1]).toMatchObject({ token: { address: USDC, symbol: 'USDC', decimals: 6 }, amount: 5_000_000n });
     expect(state().payments).toHaveLength(1);
-    expect(state().payments[0]).toMatchObject({ signed: [O2], unread: 0, onService: true, hashDiffers: false });
+    expect(state().payments[0]).toMatchObject({ signed: [O2], unread: 0, strangers: 0, onService: true, hashDiffers: false });
     expect(state().serviceNote).toBeNull();
     expect(fake.service.filter((r) => r.method === 'GET')).toHaveLength(1);
   });
@@ -197,10 +197,10 @@ describe('opening a shared wallet', () => {
     expect(state().problem).toMatch(/no shared wallet/);
   });
 
-  it('counts only an owner’s signatures and says how many it could not check', async () => {
+  it('counts only an owner’s signatures and says how many are no owner’s', async () => {
     fake.wait(pay(), [K2], { extra: [signSafeTx(CHAIN, SAFE, pay(), STRANGER_KEY)] });
     await state().open(ref);
-    expect(state().payments[0]).toMatchObject({ signed: [O2], unread: 1 });
+    expect(state().payments[0]).toMatchObject({ signed: [O2], unread: 0, strangers: 1 });
   });
 
   it('counts an approval made on the chain', async () => {
@@ -318,11 +318,11 @@ describe('signing', () => {
     expect(state().payment(null, PAYEE, 1n)).toMatchObject({ nonce: 4n });
   });
 
-  it('counts a signature the service lists that cannot be read here, a contract owner\'s, as not checked', async () => {
-    const byContract = `0x${'00'.repeat(12)}${O3.slice(2).toLowerCase()}${'00'.repeat(31)}4100`;
-    fake.wait(pay(), [K2], { extra: [byContract, signSafeTx(CHAIN, SAFE, pay(), STRANGER_KEY)] });
+  it('counts a signature the service lists that cannot be read here, a contract owner\'s, apart from one that is no owner\'s', async () => {
+    const byContract = (owner: string) => `0x${'00'.repeat(12)}${owner.slice(2).toLowerCase()}${'00'.repeat(31)}4100`;
+    fake.wait(pay(), [K2], { extra: [byContract(O3), byContract(O1), signSafeTx(CHAIN, SAFE, pay(), STRANGER_KEY)] });
     await state().open(ref);
-    expect(state().payments[0]).toMatchObject({ signed: [O2], unread: 2 });
+    expect(state().payments[0]).toMatchObject({ signed: [O2], unread: 2, strangers: 1 });
   });
 
   it('numbers a new payment after those an owner has signed', async () => {
