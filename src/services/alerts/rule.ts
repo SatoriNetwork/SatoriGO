@@ -1,7 +1,8 @@
 // What is new in one account: the state kept for it and a new reading in, what to
 // tell and the new state out. No network and no clock. Every chain is read into
 // one of two shapes: a list of payments (Electrum, Zcash, NEB), or balances with
-// whatever list of payments the chain has (EVM, Bittensor).
+// whatever list of payments the chain has (EVM, Bittensor). A shared wallet is
+// read into the ids of the payments that wait for a signature.
 
 /** Money one transaction gave the account, net of what it took from it, in base
  *  units. `asset` is '' for the chain's own coin. */
@@ -72,7 +73,13 @@ export interface BalancesReading {
   patience: number;
 }
 
-export type Reading = PaymentsReading | BalancesReading;
+export interface WaitingReading {
+  kind: 'waiting';
+  /** Those of the payments that wait for this wallet's signature which were not told or seen before (untold). */
+  ids: string[];
+}
+
+export type Reading = PaymentsReading | BalancesReading | WaitingReading;
 
 export interface News {
   /** The same for the same money every time it is worked out. */
@@ -81,6 +88,9 @@ export interface News {
   base: bigint;
   decimals: number;
 }
+
+/** What a run has to tell: money that came, or a shared wallet's payment that waits, `ref` its id. */
+export type Told = News | { ref: string; waits: true };
 
 interface AssetState {
   bal: string;
@@ -105,7 +115,8 @@ export type AccountState =
        *  of that list left for later. Null: nothing was ever listed. */
       status?: Record<string, string | null>;
     }
-  | { kind: 'balances'; block: number; floor: number; seen: string[]; assets: Record<string, AssetState> };
+  | { kind: 'balances'; block: number; floor: number; seen: string[]; assets: Record<string, AssetState> }
+  | { kind: 'waiting'; seen: string[] };
 
 /** Blocks under the last look that an unseen payment is still new: a server can
  *  answer a few blocks behind the one asked before. */
@@ -293,7 +304,24 @@ function advanceBalances(state: AccountState | undefined, reading: BalancesReadi
   return { state: { kind: 'balances', block, floor: state.floor, seen: remember(state.seen, listed), assets }, news };
 }
 
-export function advance(state: AccountState | undefined, reading: Reading): { state: AccountState; news: News[] } {
+/** Of the waiting payments `ids`, those not told or seen before: only they have to be read. */
+export function untold(state: AccountState | undefined, ids: readonly string[]): string[] {
+  if (state?.kind !== 'waiting') return [...ids];
+  const seen = new Set(state.seen);
+  return ids.filter((id) => !seen.has(short(id)));
+}
+
+function advanceWaiting(state: AccountState | undefined, reading: WaitingReading): { state: AccountState; news: Told[] } {
+  const ids = reading.ids.map(short);
+  if (state?.kind !== 'waiting') return { state: { kind: 'waiting', seen: ids }, news: [] };
+  const news: Told[] = untold(state, reading.ids).map((ref) => ({ ref, waits: true }));
+  return { state: { kind: 'waiting', seen: remember(state.seen, ids) }, news };
+}
+
+export function advance(state: AccountState | undefined, reading: PaymentsReading | BalancesReading): { state: AccountState; news: News[] };
+export function advance(state: AccountState | undefined, reading: Reading): { state: AccountState; news: Told[] };
+export function advance(state: AccountState | undefined, reading: Reading): { state: AccountState; news: Told[] } {
+  if (reading.kind === 'waiting') return advanceWaiting(state, reading);
   return reading.kind === 'payments' ? advancePayments(state, reading) : advanceBalances(state, reading);
 }
 
@@ -314,7 +342,7 @@ export interface Shown {
  *  nothing. */
 export function markSeen(state: AccountState | undefined, shown: Shown | undefined): AccountState | undefined {
   if (!state || !shown || typeof shown !== 'object') return state;
-  if (state.kind === 'payments') {
+  if (state.kind !== 'balances') {
     const txids = Array.isArray(shown.txids) ? shown.txids.filter((t) => typeof t === 'string') : [];
     return { ...state, seen: remember(state.seen, [...state.seen, ...txids.map(short)]) };
   }

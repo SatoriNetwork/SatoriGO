@@ -2,7 +2,8 @@
 // Addresses and other public data only, field by field: nothing of a stored
 // wallet entry is copied that is not named here.
 
-export type AccountKind = 'utxo' | 'zcash' | 'evm' | 'neb' | 'tao';
+/** `group`: one shared wallet (multisig) a key of the wallet is in. */
+export type AccountKind = 'utxo' | 'zcash' | 'evm' | 'neb' | 'tao' | 'group';
 
 export interface WatchToken {
   address: string;
@@ -10,8 +11,23 @@ export interface WatchToken {
   decimals: number;
 }
 
+/** What the check needs of a shared wallet: public keys, and what only this phone
+ *  knows of its payments. Its address is the account's one address. */
+export interface WatchGroup {
+  threshold: number;
+  /** Every member's public key, in the script's order. */
+  pubkeys: string[];
+  /** Those of `pubkeys` that are the wallet's. */
+  myKeys: string[];
+  name?: string;
+  /** By payment id, the keys of the wallet that signed it or said no to it on
+   *  this phone; all of them for one it sent. The relay may not have it. */
+  answered?: Record<string, string[]>;
+}
+
 export interface WatchAccount {
-  /** One wallet on one chain: the key its state is kept under. */
+  /** One wallet on one chain, or one shared wallet of it: the key its state is
+   *  kept under. */
   key: string;
   walletId: string;
   walletName: string;
@@ -30,6 +46,8 @@ export interface WatchAccount {
   named?: string[];
   /** Assets the person removed from view: never told. */
   hidden?: string[];
+  /** `group` accounts. */
+  group?: WatchGroup;
 }
 
 export interface Watch {

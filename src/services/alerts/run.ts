@@ -4,14 +4,16 @@
 // that could not be read is not reported: its state stays as it was. A run has an
 // end: what it did not reach is where the next one begins.
 //
-// A multisig payment waiting for a signature and a channel payment that came in
-// are each one more kind of account here, with its own reader and words.
+// A shared wallet's payments that wait for a signature are one more kind of
+// account here, with its own reader and words; a channel payment that came in
+// would be another.
 
 import { loadEvmModules } from '../chain/engine';
 import { createElectrumClient } from '../chain/electrumClient';
 import type { ElectrumClient } from '../chain/electrumTypes';
 import { nebRpc, type NebRpc } from '../chain/neb/rpc';
 import { parseServerUrl, withGatewayBridge } from '../chain/network';
+import { proposalsFor, type RelayProposal } from '../chain/satoriRelay';
 import { taoRpc, type TaoRpc } from '../chain/substrate/rpc';
 import { zcashRpc, type ZcashRpc } from '../chain/zcash/rpc';
 import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../gateway';
@@ -20,6 +22,7 @@ import { indexerFor } from '../../store/evmHistory';
 import { TAO_CHAIN } from '../../store/taoChain';
 import { readElectrum } from './read/electrum';
 import { readEvm, type EvmSource } from './read/evm';
+import { readGroup } from './read/group';
 import { readNeb } from './read/neb';
 import { readTao } from './read/tao';
 import type { Read, ReadContext } from './read/types';
@@ -43,6 +46,8 @@ export interface Servers {
   neb(): NebRpc;
   tao(): TaoRpc;
   evm(chainKey: string): Promise<EvmSource>;
+  /** The relay's shared wallet payments that name these public keys. */
+  proposals(pubkeys: string[]): Promise<RelayProposal[]>;
 }
 
 export const liveServers: Servers = {
@@ -58,6 +63,7 @@ export const liveServers: Servers = {
   zcash: () => zcashRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN),
   neb: () => nebRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN),
   tao: () => taoRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN, TAO_CHAIN.defaultNodeSet),
+  proposals: proposalsFor,
   async evm(chainKey) {
     const evm = await loadEvmModules();
     const chain = evm?.evmChainByKey(chainKey);
@@ -71,17 +77,23 @@ export const liveServers: Servers = {
   },
 };
 
+/** An Electrum account's read: its connection ends with it, or when it is given up on. */
+async function withElectrum(account: WatchAccount, servers: Servers, ctx: ReadContext, read: (client: ElectrumClient) => Promise<Read>): Promise<Read> {
+  const client = servers.electrum(account);
+  ctx.signal.addEventListener('abort', () => client.close());
+  try {
+    return await read(client);
+  } finally {
+    client.close();
+  }
+}
+
 async function read(account: WatchAccount, state: AccountState | undefined, servers: Servers, ctx: ReadContext): Promise<Read> {
   switch (account.kind) {
-    case 'utxo': {
-      const client = servers.electrum(account);
-      ctx.signal.addEventListener('abort', () => client.close());
-      try {
-        return await readElectrum(account, state, client, ctx);
-      } finally {
-        client.close();
-      }
-    }
+    case 'utxo':
+      return withElectrum(account, servers, ctx, (client) => readElectrum(account, state, client, ctx));
+    case 'group':
+      return withElectrum(account, servers, ctx, (client) => readGroup(account, state, client, servers.proposals, ctx));
     case 'zcash':
       return readZcash(account, state, servers.zcash(), ctx);
     case 'neb':

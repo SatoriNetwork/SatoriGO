@@ -583,7 +583,7 @@ describe('the open app and the check together', () => {
     const none = () => {
       throw new Error('not in this test');
     };
-    const servers: Servers = { electrum: () => server.client(), zcash: none, neb: none, tao: none, evm: async () => none() };
+    const servers: Servers = { electrum: () => server.client(), zcash: none, neb: none, tao: none, evm: async () => none(), proposals: none };
     const state: Record<string, string> = {};
     const parsed = (strings: Record<string, string>) => Object.fromEntries(Object.entries(strings).map(([k, v]) => [k, JSON.parse(v)]));
     const run = async () => {

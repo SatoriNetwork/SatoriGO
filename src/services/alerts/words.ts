@@ -5,7 +5,7 @@
 import { formatAmount } from '../chain/amounts';
 import { SATORI_ASSET } from '../chain/network';
 import { displaySymbol, displayTokenName, MAX_DISPLAY_ASSET_NAME_LENGTH } from '../displaySymbol';
-import type { News } from './rule';
+import type { Told } from './rule';
 import type { WatchAccount, WatchToken } from './watch';
 
 export interface Alert {
@@ -35,12 +35,18 @@ function symbolOf(account: WatchAccount, asset: string, words: ChainWords): stri
   return chosen ? asset : null;
 }
 
-export function alertsFor(account: WatchAccount, news: readonly News[], words: ChainWords, hideBalances: boolean): Alert[] {
-  const where = `In ${displayTokenName(account.walletName)} on ${words.chainName}`;
+export function alertsFor(account: WatchAccount, news: readonly Told[], words: ChainWords, hideBalances: boolean): Alert[] {
+  const where = `In ${displayTokenName(account.group?.name || account.walletName)} on ${words.chainName}`;
   const alerts: Alert[] = [];
   // Assets the person never chose: one notice for all of them, however many came.
   const strange: string[] = [];
   for (const n of news) {
+    const id = `${account.key}|${n.ref}`;
+    // No amount: the payment is to be read in the wallet before it is signed.
+    if ('waits' in n) {
+      alerts.push({ id, walletId: account.walletId, title: 'A payment is waiting for your signature', text: where });
+      continue;
+    }
     const symbol = symbolOf(account, n.asset, words);
     if (account.hidden?.some((h) => same(h, symbol ?? n.asset))) continue;
     if (symbol === null) {
@@ -48,7 +54,7 @@ export function alertsFor(account: WatchAccount, news: readonly News[], words: C
       continue;
     }
     const title = hideBalances ? 'Money received' : `Received ${formatAmount(n.base, n.decimals)} ${displaySymbol(symbol, MAX_DISPLAY_ASSET_NAME_LENGTH)}`;
-    alerts.push({ id: `${account.key}|${n.ref}`, walletId: account.walletId, title, text: where });
+    alerts.push({ id, walletId: account.walletId, title, text: where });
   }
   if (strange.length) {
     // Named by the first of them, so that the same run come again is the same notice.
