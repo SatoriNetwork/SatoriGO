@@ -17,9 +17,6 @@ import {
   UNISWAP_V3,
   UNISWAP_V3_SELECTORS,
   UNISWAP_V3_FEES,
-  MULTICALL3,
-  encodeAggregate3,
-  decodeAggregate3,
   encodeQuoteExactInput,
   decodeQuoteAmountOut,
   encodeSwap,
@@ -32,6 +29,7 @@ import {
   splitPermitSignature,
   type SwapHop,
 } from '../src/services/chain/evm/uniswapV3';
+import { MULTICALL3, decodeAggregate3, encodeAggregate3 } from '../src/services/chain/evm/multicall3';
 import { bytesToHex } from '@noble/hashes/utils';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { publicKeyToEvmAddress } from '../src/services/chain/evm/keys';

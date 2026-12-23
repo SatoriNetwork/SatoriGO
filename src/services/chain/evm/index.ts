@@ -26,6 +26,7 @@ export * from './cosmosStaking';
 export * from './satoriRewards';
 export * from './typedData';
 export * from './dappCall';
+export * from './multicall3';
 export * from './uniswapV3';
 export * from './safe';
 export * from './safeShare';

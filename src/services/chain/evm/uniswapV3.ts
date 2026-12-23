@@ -16,7 +16,8 @@
 // value attached to the call, and unwrapWETH9 turns the output back into coin.
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import { isEvmAddress, normalizeEvmAddress } from './keys';
+import { WORD_HEX, addressHex, addressWord, bytesTail, strip, uintWord, words } from './abi';
+import { normalizeEvmAddress } from './keys';
 import { hashStruct, type TypedData, type TypedDataField } from './typedData';
 
 export interface UniswapV3Deployment {
@@ -68,13 +69,6 @@ export function uniswapV3For(chainKey: string): UniswapV3Deployment | null {
   return Object.prototype.hasOwnProperty.call(UNISWAP_V3, chainKey) ? UNISWAP_V3[chainKey] : null;
 }
 
-/** Multicall3: the standard contract that runs many reads in one eth_call, at
- *  this one address on every chain above (scripts/uniswap-probe.ts checks the
- *  code is there). READ ONLY: the wallet never sends a transaction to it, so
- *  it can never hold an allowance or move anything. It is how a quote costs a
- *  few requests instead of two dozen. */
-export const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
-
 /** Every fee tier a v3 pool can have, in hundredths of a basis point. */
 export const UNISWAP_V3_FEES: readonly number[] = Object.freeze([100, 500, 3000, 10000]);
 
@@ -93,7 +87,6 @@ export const UNISWAP_V3_SELECTORS = Object.freeze({
   nonces: '0x7ecebe00', // nonces(address), on a token with permit
   factory: '0xc45a0155', // factory(), on the router and the quoter
   WETH9: '0x4aa4a4fc', // WETH9(), on the router
-  aggregate3: '0x82ad56cb', // aggregate3((address,bool,bytes)[]), on Multicall3
 });
 
 /** One pool crossed by a swap. */
@@ -103,42 +96,8 @@ export interface SwapHop {
   fee: number;
 }
 
-const WORD_HEX = 64;
 const Q192 = 1n << 192n;
 const FEE_DENOMINATOR = 1_000_000n;
-
-function uintWord(value: bigint): string {
-  if (value < 0n || value >= 1n << 256n) throw new Error('uniswapV3: value does not fit uint256');
-  return value.toString(16).padStart(WORD_HEX, '0');
-}
-
-function addressHex(value: string, label: string): string {
-  if (!isEvmAddress(value)) throw new Error(`uniswapV3: ${label} is not an address`);
-  return value.slice(2).toLowerCase();
-}
-
-function addressWord(value: string, label: string): string {
-  return addressHex(value, label).padStart(WORD_HEX, '0');
-}
-
-/** ABI `bytes`: a length word, then the bytes right-padded to a whole word. */
-function bytesTail(hex: string): string {
-  const length = hex.length / 2;
-  return uintWord(BigInt(length)) + hex.padEnd(Math.ceil(length / 32) * WORD_HEX, '0');
-}
-
-function strip(hex: string): string {
-  return hex.startsWith('0x') ? hex.slice(2) : hex;
-}
-
-function words(returnData: unknown, atLeast: number, label: string): string {
-  if (typeof returnData !== 'string' || !/^0x[0-9a-fA-F]*$/.test(returnData)) {
-    throw new Error(`uniswapV3: ${label} is not hex`);
-  }
-  const body = returnData.slice(2);
-  if (body.length < atLeast * WORD_HEX) throw new Error(`uniswapV3: ${label} is too short`);
-  return body;
-}
 
 /** The packed path the quoter and the router both read: 20-byte token, 3-byte
  *  fee, 20-byte token, and so on. Hops must chain (each tokenOut is the next
@@ -155,48 +114,6 @@ export function encodeSwapPath(hops: readonly SwapHop[]): string {
     path += hop.fee.toString(16).padStart(6, '0') + addressHex(hop.tokenOut, 'tokenOut');
   });
   return path;
-}
-
-/** eth_call data for Multicall3.aggregate3: every call is allowed to fail, so
- *  one missing pool does not lose the other answers. */
-export function encodeAggregate3(calls: ReadonlyArray<{ to: string; data: string }>): string {
-  const tuples = calls.map(
-    (call) => addressWord(call.to, 'target') + uintWord(1n) + uintWord(96n) + bytesTail(strip(call.data)),
-  );
-  let offset = calls.length * 32;
-  let heads = '';
-  for (const tuple of tuples) {
-    heads += uintWord(BigInt(offset));
-    offset += tuple.length / 2;
-  }
-  return UNISWAP_V3_SELECTORS.aggregate3 + uintWord(32n) + uintWord(BigInt(calls.length)) + heads + tuples.join('');
-}
-
-/** aggregate3's answers in call order: the return data of each call, or null
- *  for one that failed. Throws unless there are exactly `count` of them and
- *  every one lies inside the data. */
-export function decodeAggregate3(returnData: unknown, count: number): Array<string | null> {
-  const body = words(returnData, 2, 'aggregate3 result');
-  const size = body.length / 2;
-  const at = (byte: number): number => {
-    if (!Number.isInteger(byte) || byte < 0 || byte + 32 > size) throw new Error('uniswapV3: aggregate3 result is malformed');
-    const value = BigInt(`0x${body.slice(byte * 2, byte * 2 + WORD_HEX)}`);
-    if (value > BigInt(size)) throw new Error('uniswapV3: aggregate3 result is malformed');
-    return Number(value);
-  };
-  const array = at(0);
-  if (at(array) !== count) throw new Error('uniswapV3: aggregate3 answered a different number of calls');
-  const start = array + 32;
-  const out: Array<string | null> = [];
-  for (let i = 0; i < count; i++) {
-    const tuple = start + at(start + i * 32);
-    const success = at(tuple);
-    const data = tuple + at(tuple + 32);
-    const length = at(data);
-    if (data + 32 + length > size) throw new Error('uniswapV3: aggregate3 result is malformed');
-    out.push(success === 1 ? `0x${body.slice((data + 32) * 2, (data + 32 + length) * 2)}` : null);
-  }
-  return out;
 }
 
 /** eth_call data for factory.getPool(a, b, fee). */

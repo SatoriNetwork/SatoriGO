@@ -41,6 +41,7 @@ import {
   EvmNonceTracker,
   UNISWAP_V3,
   UNISWAP_V3_SELECTORS,
+  AGGREGATE3_SELECTOR,
   MULTICALL3,
   ERC20_SELECTORS,
   decodeErc20Calldata,
@@ -171,7 +172,7 @@ function fakeBase(
         const sel = call.data.slice(0, 10);
         const body = call.data.slice(10);
         if (to === ORACLE) return ok('0x' + word(0x2f0d));
-        if (to === MULTICALL3.toLowerCase() && sel === UNISWAP_V3_SELECTORS.aggregate3) {
+        if (to === MULTICALL3.toLowerCase() && sel === AGGREGATE3_SELECTOR) {
           if (opts.multicallDown) return err('execution reverted');
           return ok(
             answerAggregate3(call.data, (innerTo, data) => {

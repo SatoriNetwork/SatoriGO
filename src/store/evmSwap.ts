@@ -18,6 +18,7 @@ import { loadEvmModules } from '../services/chain/engine';
 import { formatAmount } from '../services/chain/amounts';
 import { SATORI_BASE_TOKEN } from '../services/assetNotes';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
+import { decoded, ethCall, readTogether } from './evmReads';
 import { EvmSendError, refuseLockedSatori } from './evmSend';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
 import type { EvmRpcCall, EvmRpcBatchResult } from '../services/chain/evm/rpc';
@@ -236,34 +237,17 @@ async function batch(provider: EvmWalletDataProvider, chain: EvmChainInfo, calls
   }
 }
 
-const ethCall = (to: string, data: string): EvmRpcCall => ({ method: 'eth_call', params: [{ to, data }, 'latest'] });
-
-/** Many reads in ONE request, through Multicall3, answered in order:
- *  each read's return data, or null for one that failed inside (no
- *  such pool). The whole request failing is the node being unreachable. This
- *  keeps a quote to a few requests, which is what a shared RPC allowance can
- *  carry. Reads only: nothing is ever sent to Multicall3. */
-async function readTogether(
+/** readTogether, where no answer at all is the node being unreachable. It keeps
+ *  a quote to a few requests. */
+async function readAll(
   evm: EvmMods,
   provider: EvmWalletDataProvider,
   chain: EvmChainInfo,
   reads: ReadonlyArray<{ to: string; data: string }>,
 ): Promise<Array<string | null>> {
-  if (reads.length === 0) return [];
-  const [entry] = await batch(provider, chain, [ethCall(evm.MULTICALL3, evm.encodeAggregate3(reads))]);
-  const answers = read(entry, (r) => evm.decodeAggregate3(r, reads.length));
+  const answers = await readTogether(evm, (calls) => batch(provider, chain, calls), reads);
   if (answers === null) throw new SwapUnreachableError(`${chain.displayName} is unreachable right now. Try again.`);
   return answers;
-}
-
-/** One answer of readTogether decoded, or null when it failed or does not decode. */
-function decoded<T>(answer: string | null | undefined, decode: (result: string) => T): T | null {
-  if (answer === null || answer === undefined) return null;
-  try {
-    return decode(answer);
-  } catch {
-    return null;
-  }
 }
 
 /** A decoded batch entry, or null when the node refused it (no such pool) or
@@ -299,7 +283,7 @@ async function bestLegs(
       calls.push({ to: deployment.quoterV2, data: evm.encodeQuoteExactInput([hop], pair.amountIn) });
     }
   }
-  const results = await readTogether(evm, provider, chain, [...calls, ...extra]);
+  const results = await readAll(evm, provider, chain, [...calls, ...extra]);
   const tiers = evm.UNISWAP_V3_FEES.length;
   const legs = pairs.map((pair, p) => {
     let best: Leg | null = null;
@@ -327,10 +311,10 @@ async function measureImpact(
 ): Promise<number | null> {
   try {
     const pools = (
-      await readTogether(evm, provider, chain, hops.map((hop) => ({ to: deployment.factory, data: evm.encodeGetPool(hop.tokenIn, hop.tokenOut, hop.fee) })))
+      await readAll(evm, provider, chain, hops.map((hop) => ({ to: deployment.factory, data: evm.encodeGetPool(hop.tokenIn, hop.tokenOut, hop.fee) })))
     ).map((answer) => decoded(answer, evm.decodePoolAddress));
     if (pools.some((pool) => pool === null)) return null;
-    const prices = (await readTogether(evm, provider, chain, pools.map((pool) => ({ to: pool as string, data: evm.encodeSlot0() })))).map((answer) =>
+    const prices = (await readAll(evm, provider, chain, pools.map((pool) => ({ to: pool as string, data: evm.encodeSlot0() })))).map((answer) =>
       decoded(answer, evm.decodeSqrtPriceX96),
     );
     if (prices.some((price) => price === null)) return null;
