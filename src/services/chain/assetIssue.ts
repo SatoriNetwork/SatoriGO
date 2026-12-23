@@ -12,7 +12,7 @@
 //   unique asset  change, burn, PARENT! back, new asset
 //   reissue       change, burn, NAME! back, reissue
 
-import { concatBytes, hexToBytes } from '@noble/hashes/utils';
+import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { base58 } from '@scure/base';
 import { ASSET_SATS, MAX_ASSET_SATS, decodeAssetScript, OP_DROP, OP_EVR_ASSET, type AssetMarkerPrefix } from './assetScript';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
@@ -165,6 +165,11 @@ export function ipfsBytes(text: string): Uint8Array | null {
   if (!/^Qm[1-9A-HJ-NP-Za-km-z]{44}$/.test(text)) return null;
   const bytes = base58.decode(text);
   return bytes.length === 34 && bytes[0] === 0x12 && bytes[1] === 0x20 ? bytes : null;
+}
+
+/** The text ipfsBytes made those bytes of: a transaction id in hex, or a Qm hash. */
+export function ipfsText(bytes: Uint8Array): string {
+  return bytes[0] === 0x54 ? bytesToHex(bytes.slice(2)) : base58.encode(bytes);
 }
 
 // ---------------------------------------------------------------------------
