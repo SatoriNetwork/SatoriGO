@@ -1049,6 +1049,18 @@ describe('a row of Safe\'s service that says more than a payment', () => {
   });
 });
 
+describe('a row of Safe\'s service that lists signatures without end', () => {
+  // Safe's service takes no more than 50 on one payment. 5,000,000 empty ones fit in an answer the wallet accepts, and
+  // holding all of them grew the process by 1.4 GB.
+  it('holds no more of them than the service takes on one payment', async () => {
+    fake.wait(safePayment(PAYEE, ETH / 10n, 0n), [K2]);
+    fake.rows[0].confirmations = (fake.rows[0].confirmations as unknown[]).concat(Array.from({ length: 10_000 }, () => ({})));
+    await safe().open(ref);
+    expect(safe().payments).toMatchObject([{ signed: [O2] }]);
+    expect(safe().payments[0].unread).toBeLessThanOrEqual(50);
+  });
+});
+
 /** The same text with its one signature written `times` times, as no writer of ours would. */
 function repeated(text: string, times: number): string {
   const bytes = base64urlnopad.decode(text.slice('satori-safe:1:'.length));

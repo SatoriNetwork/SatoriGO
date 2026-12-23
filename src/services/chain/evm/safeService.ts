@@ -15,7 +15,7 @@
 
 import { isEvmAddress, normalizeEvmAddress } from './keys';
 import { SAFE_CHAINS, safeTxHash, ZERO_ADDRESS, type SafeTx } from './safe';
-import { SAFE_MAX_DATA_BYTES, safeChainId, signatureCandidates, type SafeProposal } from './safeShare';
+import { MAX_SIGNATURES, SAFE_MAX_DATA_BYTES, safeChainId, signatureCandidates, type SafeProposal } from './safeShare';
 
 const SAFE_API = 'https://api.safe.global';
 const TIMEOUT_MS = 15_000;
@@ -247,7 +247,9 @@ export async function waitingOnSafe(
     const payment = byHash.get(hash) ?? { tx, listed: new Map<string, unknown>(), hashDiffers: false };
     byHash.set(hash, payment);
     payment.hashDiffers ||= typeof theirs !== 'string' || theirs.toLowerCase() !== hash;
-    for (const confirmation of Array.isArray(row.confirmations) ? (row.confirmations as unknown[]) : []) {
+    const confirmations = Array.isArray(row.confirmations) ? (row.confirmations as unknown[]) : [];
+    // No more of a row's than a payment takes: an answer has room for millions, and each one kept costs memory.
+    for (const confirmation of confirmations.slice(0, MAX_SIGNATURES)) {
       const signature = record(confirmation)?.signature;
       // What is not text cannot be told from another: each counts.
       const key = typeof signature === 'string' ? signature.toLowerCase() : `?${payment.listed.size}`;

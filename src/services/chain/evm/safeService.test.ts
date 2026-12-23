@@ -298,7 +298,9 @@ describe('what waits on a Safe', () => {
       200,
       page([
         row(PAYMENT, 0, { confirmations: listed(real, real, contract, contract.toUpperCase().replace('0X', '0x'), bare, approval) }),
-        row(COIN, 0, { confirmations: listed(...many) }),
+        // Two rows of one payment: no more than 50 are read of a row, and of both together 50 are judged.
+        row(COIN, 0, { confirmations: listed(...many.slice(0, 40)) }),
+        row(COIN, 0, { confirmations: listed(...many.slice(40)) }),
         row({ ...COIN, nonce: 9n }, 0, { confirmations: [null, 5, 'x', {}, { signature: 5 }, { signature: '0x12' }] }),
         row({ ...COIN, nonce: 10n }, 0, { confirmations: 'lots' }),
         row({ ...COIN, nonce: 11n }, 0, { confirmations: null }),

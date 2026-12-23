@@ -29,7 +29,7 @@ export interface SafeProposal {
 }
 
 /** Safe's own service takes no more on one payment. */
-const MAX_SIGNATURES = 50;
+export const MAX_SIGNATURES = 50;
 /** Nor more data than this. */
 export const SAFE_MAX_DATA_BYTES = 128 * 1024;
 /** Longer than the longest payment written this way. */
