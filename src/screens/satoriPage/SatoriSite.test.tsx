@@ -11,6 +11,10 @@ import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import { NavProvider } from '../live/LiveNav';
 import { SatoriSite, satoriSiteTab } from './SatoriSite';
 
+// A shell with the site's view, as the Android app is: the tests' own platform has none.
+const shellView = vi.hoisted(() => ({}));
+vi.mock('#platform-native', async (original) => ({ ...(await original<object>()), nativeSatoriPage: shellView }));
+
 let tell: (load: SatoriPageLoad) => void;
 const openTab = vi.fn();
 const page = {
@@ -153,7 +157,7 @@ describe('the Satori tab as the site', () => {
     expect(openTab).not.toHaveBeenCalled();
   });
 
-  it('is shut: no build shows it yet', () => {
-    expect(satoriSiteTab).toBeNull();
+  it('is open: where the shell has the site’s view, the tab is the site', () => {
+    expect(satoriSiteTab).toBe(shellView);
   });
 });

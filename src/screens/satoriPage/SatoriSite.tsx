@@ -10,8 +10,8 @@ import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useNav } from '../live/LiveNav';
 
-/** Whether the app's Satori tab is the site. Off until it has been walked on the emulator. */
-export const SATORI_SITE_IN_TAB = false;
+/** Whether the app's Satori tab is the site, where the shell has the view for it. */
+export const SATORI_SITE_IN_TAB = true;
 
 export const satoriSiteTab: NativeSatoriPage | null = SATORI_SITE_IN_TAB ? nativeSatoriPage : null;
 
