@@ -103,11 +103,17 @@ const addressScript = (publicKey: Uint8Array) => p2pkhScript(hash160(publicKey))
 const TIME_LOCK = 0x400000;
 const MAX_UNITS = 0xffff;
 
+/** A time lock of so many minutes, as Magic's record gives it. */
+export function timeoutOfMinutes(minutes: number): number {
+  const units = Math.ceil((minutes * 60) / 512);
+  if (!(units >= 1 && units <= MAX_UNITS)) throw new Error('bad-timeout');
+  return TIME_LOCK | units;
+}
+
 /** A time lock of so many days (Magic's screen offers 1 to 388). */
 export function timeoutOfDays(days: number): number {
-  const units = Math.ceil((days * 86_400) / 512);
-  if (!Number.isInteger(days) || days < 1 || units > MAX_UNITS) throw new Error('bad-timeout');
-  return TIME_LOCK | units;
+  if (!Number.isInteger(days)) throw new Error('bad-timeout');
+  return timeoutOfMinutes(days * 1440);
 }
 
 /** How long the lock runs, from each coin's own confirmation. */

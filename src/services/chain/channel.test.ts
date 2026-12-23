@@ -21,6 +21,7 @@ import {
   signCommitment,
   timeoutLength,
   timeoutOfDays,
+  timeoutOfMinutes,
   type Amounts,
   type Channel,
   type ChannelCoin,
@@ -174,6 +175,27 @@ describe("the same inputs as Magic's own code", () => {
     });
     expect(claim.rawHex).toBe(out.claim.hex);
     expect(claim.read.paid).toEqual(signed.paid);
+  });
+});
+
+describe('a lock given in minutes', () => {
+  it('is, for whole days, the one given in days', () => {
+    for (const days of [1, 7, 30, 90, 388]) expect(timeoutOfMinutes(days * 1440)).toBe(timeoutOfDays(days));
+  });
+
+  it('is so many times 512 seconds, never short of the minutes', () => {
+    expect([1, 8, 9, 60].map((minutes) => timeoutOfMinutes(minutes) & 0xffff)).toEqual([1, 1, 2, 8]);
+    // The most the script can say, and what it says read back as minutes gives the same lock.
+    expect(timeoutOfMinutes(559_232) & 0xffff).toBe(0xffff);
+    for (const units of [1, 2, 675, 0xffff]) {
+      const length = timeoutLength(0x400000 | units);
+      expect(timeoutOfMinutes(Math.floor(('seconds' in length ? length.seconds : 0) / 60))).toBe(0x400000 | units);
+    }
+  });
+
+  it('is none for no minutes, for more than the script can say, and for what is no number', () => {
+    for (const minutes of [0, -5, 559_233, NaN, Infinity]) expect(() => timeoutOfMinutes(minutes)).toThrow('bad-timeout');
+    for (const days of [0, -1, 1.5, 389, NaN]) expect(() => timeoutOfDays(days)).toThrow('bad-timeout');
   });
 });
 
