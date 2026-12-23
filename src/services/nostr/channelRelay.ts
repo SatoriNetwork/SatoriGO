@@ -1,5 +1,6 @@
 // A channel's payment on the relays: one note, from the payer's channel key to the receiver's, under the channel's
-// address, so that each payment takes the place of the one before. Its sealing is note.ts, the writing and reading
+// address, so that each payment takes the place of the one before. Before the first, the note says the script alone,
+// so that the payer's words find the channel again. Its sealing is note.ts, the writing and reading
 // relays.ts. What the relays do not do comes out as their NostrError.
 //
 // A note says the channel's script and the half-signed payment, and nothing of what it pays: that is read from the
@@ -29,10 +30,13 @@ export interface ChannelPayment extends Commitment {
   script: string;
 }
 
-export interface PaymentRead extends ChannelPayment {
+/** What a payer says of a channel: a payment on it, or its script alone while there is none. */
+export type ChannelSaid = ChannelPayment | { script: string; partialTxHex?: undefined; senderSigs?: undefined };
+
+export type SaidRead = ChannelSaid & {
   /** The time its note carries, in seconds. */
   at: number;
-}
+};
 
 const VERSION = 1;
 /** DER at its longest, then the hash type. */
@@ -43,7 +47,7 @@ const isHex = (value: unknown): value is string => typeof value === 'string' && 
 /** The chain, named as in the notes of a shared wallet. */
 const chainName = (net: ChainNetwork) => net.chainId.replace('-', '_');
 
-function sealed({ script, partialTxHex, senderSigs }: ChannelPayment, net: ChainNetwork, secretKey: Uint8Array, at?: number): Note {
+function sealed({ script, partialTxHex, senderSigs }: ChannelSaid, net: ChainNetwork, secretKey: Uint8Array, at?: number): Note {
   const bytes = hexToBytes(script);
   const terms = readChannelScript(bytes);
   if (!terms) throw new Error('not a channel');
@@ -51,9 +55,9 @@ function sealed({ script, partialTxHex, senderSigs }: ChannelPayment, net: Chain
   return sealNote({ kind: KIND.CHANNEL_PAYMENT, name: p2shAddress(bytes, net), to: bytesToHex(terms.receiverPubkey), content, at }, secretKey);
 }
 
-/** Gives the relays a payment, its note dated `at`. A relay keeps the newest by that time, so the store dates each one
- *  it gives after the one before, whatever the phone's clock says. */
-export async function publishPayment(payment: ChannelPayment, at: number, net: ChainNetwork, mine: Mine): Promise<void> {
+/** Gives the relays a payment, or a script alone, its note dated `at`. A relay keeps the newest by that time, so the
+ *  store dates each one it gives after the one before, whatever the phone's clock says. */
+export async function publishPayment(payment: ChannelSaid, at: number, net: ChainNetwork, mine: Mine): Promise<void> {
   await publish([sealed(payment, net, mine.privateKey, at)]);
 }
 
@@ -70,19 +74,22 @@ export function fits(script: string, partialTxHex: string, net: ChainNetwork): b
   }
 }
 
-/** The payment a note brings to `mine`, on a channel it pays from or is paid from; null for anything else. */
-function paymentIn(note: Note, net: ChainNetwork, mine: Mine): PaymentRead | null {
+/** What a note says to `mine` of a channel it pays from or is paid from; null for anything else. */
+function saidIn(note: Note, net: ChainNetwork, mine: Mine): SaidRead | null {
   const text = openNote(note, mine.privateKey);
   if (text === null) return null;
   try {
     const { v, blockchain, script, partialTxHex, senderSigs } = JSON.parse(text) as Record<string, unknown>;
-    if (v !== VERSION || blockchain !== chainName(net) || !isHex(script) || !isHex(partialTxHex)) return null;
-    if (!Array.isArray(senderSigs) || !senderSigs.every(isHex)) return null;
+    if (v !== VERSION || blockchain !== chainName(net) || !isHex(script)) return null;
     const terms = readChannelScript(hexToBytes(script));
     if (!terms) return null;
     const [payer, receiver, me] = [terms.senderPubkey, terms.receiverPubkey, mine.publicKey].map(bytesToHex);
     if (nameOnRelays(payer) !== note.pubkey || (payer !== me && receiver !== me)) return null;
-    return { script, partialTxHex, senderSigs, at: note.created_at };
+    const at = note.created_at;
+    if (partialTxHex === undefined && senderSigs === undefined) return { script, at };
+    // Half a payment is none, and not a script alone either.
+    if (!isHex(partialTxHex) || !Array.isArray(senderSigs) || !senderSigs.every(isHex)) return null;
+    return { script, partialTxHex, senderSigs, at };
   } catch {
     return null;
   }
@@ -90,10 +97,11 @@ function paymentIn(note: Note, net: ChainNetwork, mine: Mine): PaymentRead | nul
 
 /**
  * What the relays hold for this key: the payments made to it, and its own as a payer, for a phone that no longer has
- * them. A relay that is behind gives an older one of a channel beside the newer. The payers it knows (`payers`, their channel keys) are asked about by themselves too, so that no stranger's
- * notes can crowd theirs out. `whole` is false when the relays did not answer for all of it.
+ * them; of a channel nothing was paid on, the script. A relay that is behind gives an older one of a channel beside
+ * the newer. The payers it knows (`payers`, their channel keys) are asked about by themselves too, so that no
+ * stranger's notes can crowd theirs out. `whole` is false when the relays did not answer for all of it.
  */
-export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonly string[]): Promise<{ payments: PaymentRead[]; whole: boolean }> {
+export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonly string[]): Promise<{ payments: SaidRead[]; whole: boolean }> {
   const kinds = [KIND.CHANNEL_PAYMENT];
   const me = bytesToHex(mine.publicKey);
   const reads = await Promise.allSettled([
@@ -103,7 +111,7 @@ export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonl
   ]);
   const notes = new Map(reads.flatMap((read) => (read.status === 'fulfilled' ? read.value : [])).map((note) => [note.id, note]));
   return {
-    payments: [...notes.values()].flatMap((note) => paymentIn(note, net, mine) ?? []),
+    payments: [...notes.values()].flatMap((note) => saidIn(note, net, mine) ?? []),
     whole: reads.every((read) => read.status === 'fulfilled'),
   };
 }

@@ -74,6 +74,22 @@ describe('a payment', () => {
   });
 });
 
+describe('a channel nothing was paid on', () => {
+  const { script } = PAYMENT;
+
+  it('is its script alone, to the one it is for and back to its payer, and to nobody else', async () => {
+    await publishPayment({ script }, 100, NET, PAYER);
+    for (const who of [RECEIVER, PAYER]) expect(await read(who)).toEqual([{ script, at: 100 }]);
+    expect(await read(STRANGER)).toEqual([]);
+  });
+
+  it('and the first payment takes its place', async () => {
+    await publishPayment({ script }, 100, NET, PAYER);
+    await publishPayment(PAYMENT, 101, NET, PAYER);
+    expect(await read(RECEIVER)).toEqual([{ ...PAYMENT, at: 101 }]);
+  });
+});
+
 describe('a note that does not count is dropped alone', () => {
   const theirs = payment(STRANGER, RECEIVER);
   it.each<[string, () => Promise<void>]>([
@@ -90,6 +106,9 @@ describe('a note that does not count is dropped alone', () => {
     ['a script in capitals, which would be a second channel', () => write(saying(PAYMENT, { script: PAYMENT.script.toUpperCase() }), 'another')],
     ['a transaction that is no hex', () => write(saying(PAYMENT, { partialTxHex: 7 }), 'another')],
     ['signatures that are none', () => write(saying(PAYMENT, { senderSigs: 'ab' }), 'another')],
+    ['a transaction without its signatures', () => write(saying(PAYMENT, { senderSigs: undefined }), 'another')],
+    ['signatures without their transaction', () => write(saying(PAYMENT, { partialTxHex: undefined }), 'another')],
+    ['a payment said to be nothing', () => write(saying(PAYMENT, { partialTxHex: null, senderSigs: null }), 'another')],
     ['a signature that is no hex', () => write(saying(PAYMENT, { senderSigs: [null] }), 'another')],
   ])('%s', async (_, bad) => {
     await bad();

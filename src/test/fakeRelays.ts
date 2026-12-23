@@ -18,6 +18,8 @@ export const fakeRelays = {
   down: false,
   /** Every relay says no to what is written. */
   refusing: false,
+  /** A note dated after this is refused, as relays refuse one from the future. */
+  latest: Infinity,
   /** Each answer waits for this. */
   hold: Promise.resolve() as Promise<unknown>,
   calls: [] as ({ publish: Note[] } | { read: Query })[],
@@ -29,7 +31,7 @@ export const fakeRelays = {
   },
   reset() {
     held.clear();
-    Object.assign(fakeRelays, { down: false, refusing: false, hold: Promise.resolve(), calls: [], behind: [] });
+    Object.assign(fakeRelays, { down: false, refusing: false, latest: Infinity, hold: Promise.resolve(), calls: [], behind: [] });
   },
 };
 
@@ -46,7 +48,7 @@ export async function publish(notes: readonly Note[]): Promise<void> {
   fakeRelays.calls.push({ publish: [...notes] });
   await fakeRelays.hold;
   if (fakeRelays.down) throw new NostrError('unreachable');
-  if (fakeRelays.refusing) throw new NostrError('refused');
+  if (fakeRelays.refusing || notes.some((note) => note.created_at > fakeRelays.latest)) throw new NostrError('refused');
   let older = false;
   for (const note of notes) {
     if (note.kind === DELETION) {

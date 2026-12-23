@@ -174,6 +174,7 @@ async function opened(coin = 10n * COIN, days = 30) {
   await channels.loadChannels();
   store.opens.length = 0;
   store.sent.length = 0;
+  fakeRelays.calls = [];
   return quoted.draft;
 }
 
