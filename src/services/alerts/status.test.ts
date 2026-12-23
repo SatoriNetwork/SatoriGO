@@ -3,6 +3,7 @@
 // Against the stand-in server, which counts the lists asked of it.
 import { describe, expect, it } from 'vitest';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
+import type { ElectrumClient } from '../chain/electrumTypes';
 import { addressToElectrumScripthash, privateKeyToDerived } from '../chain/keys';
 import { advance, sameList, type AccountState, type PaymentsReading, type ReadTx } from './rule';
 import { runCheck, type CheckState, type Servers } from './run';
@@ -19,12 +20,12 @@ const account: WatchAccount = { key: KEY, walletId: 'w1', walletName: 'Savings',
 
 /** A phone over one stand-in server: it keeps the state as strings, as the shell
  *  does. A run gives what it told and how many lists it asked the server for. */
-function phone(s: Server, watched: WatchAccount = account) {
+function phone(s: Server, watched: WatchAccount = account, client = () => s.client()) {
   const kept: Record<string, string> = {};
   const none = () => {
     throw new Error('not in this test');
   };
-  const servers: Servers = { electrum: () => s.client(), zcash: none, neb: none, tao: none, evm: async () => none() };
+  const servers: Servers = { electrum: client, zcash: none, neb: none, tao: none, evm: async () => none() };
   const run = async () => {
     const titles: string[] = [];
     const before = s.asked;
@@ -58,7 +59,7 @@ describe('Electrum: a run asks only for the lists that changed', () => {
     expect((JSON.parse(kept[KEY]) as { tip: number }).tip).toBe(1001);
   });
 
-  it('the status is asked before the list: a payment that lands between the two is told, and its list read again', async () => {
+  it('a payment that lands between the status and the list is told with the list, which is not read again for it', async () => {
     const s = new Server();
     const { run } = phone(s);
     await run();
@@ -68,9 +69,26 @@ describe('Electrum: a run asks only for the lists that changed', () => {
     s.onAsk = (_, params) => {
       if (params[0] === addressToElectrumScripthash(MAIN) && ++questions === 2) coin(s, MAIN, 2_00000000n, 0, 2);
     };
-    const told = [await run(), await run()];
-    expect(told.flatMap((r) => r.titles).sort()).toEqual(['Received 1 EVR', 'Received 2 EVR']);
-    expect(told[1].lists).toBe(1);
+    const told = await run();
+    expect({ ...told, titles: told.titles.sort() }).toEqual({ titles: ['Received 1 EVR', 'Received 2 EVR'], lists: 1 });
+    expect(await run()).toEqual({ titles: [], lists: 0 });
+  });
+
+  it('the status kept is the one of the list that was read: a status from a server that has a payment, beside a list from one that has not yet, leaves the payment for the next run', async () => {
+    // One connection lost in the middle of a run and made again: the status
+    // came from one server, the list from another that is a moment behind.
+    const ahead = new Server();
+    const behind = new Server();
+    const two = (): ElectrumClient => {
+      const [a, b] = [ahead.client(), behind.client()];
+      return { ...b, request: (method: string, params?: unknown[]) => (method === SUBSCRIBE ? a : b).request(method, params) } as ElectrumClient;
+    };
+    const { run } = phone(behind, account, two);
+    await run();
+    coin(ahead, MAIN, 1_00000000n, 0, 1);
+    expect(await run()).toEqual({ titles: [], lists: 1 });
+    coin(behind, MAIN, 1_00000000n, 0, 1);
+    expect(await run()).toEqual({ titles: ['Received 1 EVR'], lists: 1 });
     expect(await run()).toEqual({ titles: [], lists: 0 });
   });
 

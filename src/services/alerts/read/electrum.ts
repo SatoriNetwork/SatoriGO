@@ -3,7 +3,8 @@
 // What a transaction gave is what it pays the account less what it spends of the
 // account's own coins, so change and moves between own addresses come to nothing.
 
-import { hexToBytes, bytesToHex } from '@noble/hashes/utils';
+import { sha256 } from '@noble/hashes/sha256';
+import { hexToBytes, bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { decodeAssetScript } from '../../chain/assetScript';
 import { assetMarkerPrefixOf, networkFor, supportsAssets, type ChainId } from '../../chain/chainParams';
 import { electrumGetHistory, electrumGetRawTx } from '../../chain/electrumClient';
@@ -61,6 +62,13 @@ export function spentBy(strippedHex: string): { txid: string; vout: number }[] {
 
 class Unreadable extends Error {}
 
+/** The status of a list, as the protocol makes it: what a server that holds
+ *  this very list answers when asked for the address's status. */
+export function statusOf(history: readonly ElectrumHistoryItem[]): string | null {
+  if (history.length === 0) return null;
+  return bytesToHex(sha256(utf8ToBytes(history.map((h) => `${h.tx_hash}:${h.height}:`).join(''))));
+}
+
 export async function readElectrum(
   account: WatchAccount,
   state: AccountState | undefined,
@@ -75,6 +83,7 @@ export async function readElectrum(
 
   const txs = new Map<string, ReadTx>();
   const read: string[] = [];
+  const status: Record<string, string | null> = {};
   const add = (under: string, history: ElectrumHistoryItem[]) => {
     if (!Array.isArray(history)) throw new Error('the server gave no list');
     for (const h of history) {
@@ -84,22 +93,20 @@ export async function readElectrum(
       txs.set(h.tx_hash, tx);
     }
     read.push(under);
+    // Of the list read, not the one the server gave before it: the two may be
+    // from different servers, a connection lost in between, and one be behind.
+    status[under] = statusOf(history);
   };
   // Only what is new is fetched: the server's status of an address changes
-  // whenever its list does, the unconfirmed part too. It is asked before the
-  // list, so a list that changes in between is read again by the next run. A
-  // server that gives none is asked for the list, as is one in any doubt.
-  const status: Record<string, string | null> = {};
+  // whenever its list does, the unconfirmed part too. Where it is the status
+  // of the list last read, that list is not asked for again. A server that
+  // gives none is asked for the list, as is one in any doubt.
   const same: string[] = [];
   const changed = async (under: string, hash: string, list: () => Promise<ElectrumHistoryItem[]>) => {
     const now = await client.request<unknown>(SUBSCRIBE, [hash]).catch(() => undefined);
-    if (sameList(state, under, now)) {
-      same.push(under);
-      return null;
-    }
-    const history = await list();
-    if (now === null || (typeof now === 'string' && TXID.test(now))) status[under] = now;
-    return history;
+    if (!sameList(state, under, now)) return list();
+    same.push(under);
+    return null;
   };
   let refused = false;
   let unread = false;

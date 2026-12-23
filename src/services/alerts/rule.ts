@@ -33,8 +33,8 @@ export interface PaymentsReading {
   txs: ReadTx[];
   /** An address could not be read this time, and may be later. */
   unread?: boolean;
-  /** The status the server gave of each address in `addresses`, asked before
-   *  its list was: it changes whenever the list does. */
+  /** The status of each list read, worked out from that list: what a server
+   *  holding it answers when asked whether the address changed. */
   status?: Record<string, string | null>;
   /** The addresses not read, their status being the one kept: nothing in their
    *  lists has changed. */
