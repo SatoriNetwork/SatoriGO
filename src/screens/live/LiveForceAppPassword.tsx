@@ -48,7 +48,7 @@ import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
 import { backupNoun, restoredFrom } from './walletKindTag';
 import { walletsBySecret } from './walletsBySecret';
-import { shortAccountAddress } from './walletGroups';
+import { apartFromNamesake } from './walletGroups';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
  *  and a wallet list is small by nature. */
@@ -129,8 +129,7 @@ export function LiveForceAppPassword() {
   // Magic let two wallets have one name, and two buttons that read alike can have one phrase written down
   // twice and the other never. Where two of the wallets counted here share a name, the address the move listed
   // (the first entry's) stands beside it, in every sentence, on the button and on the sheet.
-  const apart = ({ id, name, address }: (typeof counted)[number]) =>
-    address && counted.some((o) => o.id !== id && o.name === name) ? ` (${shortAccountAddress(address)})` : '';
+  const apart = (c: (typeof counted)[number]) => apartFromNamesake(c, counted);
   const said = (c: (typeof counted)[number], name = c.name): Said => ({ name, apart: apart(c) });
 
   const submit = async (e: React.FormEvent) => {

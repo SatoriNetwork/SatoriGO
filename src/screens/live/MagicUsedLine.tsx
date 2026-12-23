@@ -10,6 +10,7 @@ import { withoutChainTag } from '../../services/chain/siblings';
 import { forgetMagicUsed, lookUpMagicUsed, magicUsedFound } from '../../services/magicUsed';
 import { sameSeed, useLiveStore, walletsOnChain } from '../../store/liveStore';
 import { useNav } from './LiveNav';
+import { apartFromNamesake } from './walletGroups';
 
 /** One look-up for a run of the app, however often home is shown. */
 let lookUp: Promise<void> | null = null;
@@ -50,7 +51,7 @@ export function MagicUsedLine() {
   const chain = networkFor(there.network as LiveNetworkId).displayName;
   // A Ravencoin wallet is called by the name its Evrmore one has now.
   const onEvrmore = evrmore.find((w) => w.id === there.id) ?? evrmore.find((w) => sameSeed(wallets, there, w));
-  const name = onEvrmore?.name ?? withoutChainTag(there.name, [RAVENCOIN_MAINNET.displayName]);
+  const named = onEvrmore ?? { ...there, name: withoutChainTag(there.name, [RAVENCOIN_MAINNET.displayName]) };
 
   const open = () => {
     // As the list of wallets does: a wallet switched to is shown on its own tab.
@@ -61,7 +62,8 @@ export function MagicUsedLine() {
   return (
     <div className="banner info" style={{ marginBottom: 10 }} data-testid="live-used-too">
       <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-        {name} was used on {chain} too.
+        {named.name}
+        {apartFromNamesake(named, evrmore)} was used on {chain} too.
       </span>
       <button type="button" className="btn btn-sm btn-secondary" style={{ flexShrink: 0 }} onClick={open}>
         Open

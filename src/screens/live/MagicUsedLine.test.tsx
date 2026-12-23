@@ -81,6 +81,7 @@ import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../serv
 import { coherentUtxos } from '../../test/prevout';
 import { LiveApp } from './LiveApp';
 import { resetMagicUsedLineForTests } from './MagicUsedLine';
+import { shortAccountAddress } from './walletGroups';
 
 /** Two phrases BIP39 publishes among its test vectors, never to be funded. */
 const WORDS =
@@ -243,6 +244,11 @@ describe('a wallet moved from the old app that was used on Ravencoin', () => {
     expect(state().wallets.map((w) => w.name)).not.toContain('Wallet 1');
     await settle();
     await lineSays('Wallet 1');
+
+    // Another Evrmore wallet takes the name: the one told of stands with its Ravencoin address, its only one.
+    const there = walletAt(evrmoreAddressOfWords(OTHER_WORDS)).id;
+    await act(async () => void (await state().renameWallet(there, 'Wallet 1')));
+    await lineSays(`Wallet 1 (${shortAccountAddress(OWN)})`);
   }, 240_000);
 
   it('"Open" opens it, and from then on nothing is said of it, at the next start neither', async () => {
@@ -406,6 +412,28 @@ describe('a wallet moved from the old app that was used on Evrmore, and is not t
     await tapOpen(second());
     await noLine();
     written();
+  }, 240_000);
+
+  it('with a name another Evrmore wallet has, stands with the start and end of its address', async () => {
+    usedOnEvrmore(second());
+    usedOnRavencoin(OWN);
+    await installOver(WORDS, OTHER_WORDS);
+    await lineIs(saysOnEvrmore('Wallet 2'));
+    const [first, other] = [walletAt(evrmoreAddressOfWords(WORDS)).id, walletAt(second()).id];
+    const rename = (id: string, name: string) => act(async () => void (await state().renameWallet(id, name)));
+
+    // The one on screen and the one told of are both "Savings".
+    await rename(first, 'Savings');
+    await rename(other, 'Savings');
+    await lineIs(saysOnEvrmore(`Savings (${shortAccountAddress(second())})`));
+
+    // On that one, the first is told of for its Ravencoin: the address is its Evrmore one, as its name is.
+    await tapOpen(second());
+    await lineSays(`Savings (${shortAccountAddress(evrmoreAddressOfWords(WORDS))})`);
+
+    // A name nobody else has stands alone.
+    await rename(other, 'Daily');
+    await lineSays('Savings');
   }, 240_000);
 
   it('before one that was used on Ravencoin', async () => {
