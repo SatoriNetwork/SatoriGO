@@ -41,9 +41,8 @@ vi.mock('../../../services/chain/liveWallet', async () => {
   return { LiveWalletService, BroadcastGatedError };
 });
 
-vi.mock('../LiveNav', () => ({ LiveNav: () => null }));
-
 import { LiveSharedWallet } from './LiveSharedWallet';
+import { NavProvider } from '../LiveNav';
 import { useLiveStore } from '../../../store/liveStore';
 import { resetSafeFloorsForTests, useSafePayments } from '../../../store/safePayments';
 import { resetEvmProvidersForTests } from '../../../store/evmBalances';
@@ -53,7 +52,11 @@ import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { safePayment, safeRejection, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
 import { fakeSafe, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
-import { pressEveryBack, pressPhoneBack, unanswered } from '../../../test/pressBack';
+import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../../test/pressBack';
+
+/** The bottom tabs, and how often they were followed. */
+const NAV = { tab: 'assets' as const, section: 'other' as const, openTab: vi.fn(), openSettings: vi.fn() };
+const tabsFollowed = () => NAV.openTab.mock.calls.length + NAV.openSettings.mock.calls.length;
 
 const ETH = 10n ** 18n;
 let fake: FakeSafe;
@@ -81,6 +84,8 @@ beforeEach(() => {
   signer.signedTyped = 0;
   signer.signedTx = 0;
   verifyPassword.mockClear();
+  NAV.openTab.mockClear();
+  NAV.openSettings.mockClear();
   useLiveStore.setState({ addressBook: [], txs: [], requirePasswordToSend: true, verifyPassword });
   as(K1);
 });
@@ -97,7 +102,11 @@ const tap = (id: string) => fireEvent.click(byId(id));
 const type = (id: string, value: string) => fireEvent.change(byId(id), { target: { value } });
 
 async function open(onBack = vi.fn()) {
-  render(<LiveSharedWallet chainKey="base" address={SAFE} name="Family" onBack={onBack} />);
+  render(
+    <NavProvider value={NAV}>
+      <LiveSharedWallet chainKey="base" address={SAFE} name="Family" onBack={onBack} />
+    </NavProvider>,
+  );
   await waitFor(() => expect(useSafePayments.getState().loading).toBe(false));
   return onBack;
 }
@@ -807,7 +816,7 @@ describe('sending', () => {
   });
 });
 
-/** From the press that signs or sends till its answer is on the screen, no Back leaves the step: what came of it
+/** From the press that signs or sends till its answer is on the screen, no Back and no tab leaves the step: what came of it
  *  would be told on a step that is gone. */
 describe.each([
   {
@@ -830,7 +839,7 @@ describe.each([
     fails: { at: 'eth_sendRawTransaction', how: () => (fake.refuse = 'insufficient funds for gas'), words: /insufficient funds/ },
   },
 ])('$act that is out', ({ button, goes, fails }) => {
-  /** Press it on its step, hold the answer back, and press every Back there is. */
+  /** Press it on its step, hold the answer back, and press every Back and tab there is. */
   async function pressAndLeave(at: string) {
     fake.wait(pay(), [K2]);
     await openPayment();
@@ -841,20 +850,24 @@ describe.each([
     confirm();
     await waitFor(() => expect(answer.asked()).toBe(true));
     pressEveryBack();
+    pressEveryTab();
     expect(byId('live-safe-review')).toBeInTheDocument();
+    expect(tabsFollowed()).toBe(0);
     return answer;
   }
 
-  it('keeps its step whatever Back is pressed, and the screen then tells that it went', async () => {
+  it('keeps its step whatever Back or tab is pressed, and the screen then tells that it went', async () => {
     (await pressAndLeave(goes.at)).letGo();
     await waitFor(() => expect(byId(goes.told)).toHaveTextContent(goes.words));
   });
 
-  it('keeps its step whatever Back is pressed, tells a refusal there, and Back works again', async () => {
+  it('keeps its step whatever Back or tab is pressed, tells a refusal there, and both work again', async () => {
     const answer = await pressAndLeave(fails.at);
     fails.how();
     answer.letGo();
     await waitFor(() => expect(byId('live-safe-error')).toHaveTextContent(fails.words));
+    pressEveryTab();
+    expect(tabsFollowed()).toBe(4);
     expect(screen.getByText('Back', { selector: 'button' })).toBeEnabled();
     pressPhoneBack();
     gone('live-safe-review');

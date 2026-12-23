@@ -50,9 +50,8 @@ vi.mock('../../../services/chain/liveWallet', async () => {
   return { LiveWalletService, BroadcastGatedError };
 });
 
-vi.mock('../LiveNav', () => ({ LiveNav: () => null }));
-
 import { LiveNewSharedWallet } from './LiveNewSharedWallet';
+import { NavProvider } from '../LiveNav';
 import { useLiveStore } from '../../../store/liveStore';
 import { useSafeList } from '../../../store/safeList';
 import { resetEvmProvidersForTests } from '../../../store/evmBalances';
@@ -60,7 +59,11 @@ import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, type FakeSafe } from '../../../test/fakeSafe';
-import { pressEveryBack, pressPhoneBack, unanswered } from '../../../test/pressBack';
+import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../../test/pressBack';
+
+/** The bottom tabs, and how often they were followed. */
+const NAV = { tab: 'assets' as const, section: 'other' as const, openTab: vi.fn(), openSettings: vi.fn() };
+const tabsFollowed = () => NAV.openTab.mock.calls.length + NAV.openSettings.mock.calls.length;
 
 let fake: FakeSafe;
 const verifyPassword = vi.fn(async (pw: string) => pw === 'right');
@@ -81,6 +84,8 @@ beforeEach(async () => {
   verifyPassword.mockClear();
   onBack.mockClear();
   onMade.mockClear();
+  NAV.openTab.mockClear();
+  NAV.openSettings.mockClear();
   useLiveStore.setState({
     address: O1,
     activeWalletId: 'w1',
@@ -109,7 +114,12 @@ const all = (id: string) => screen.queryAllByTestId(id);
 const gone = (id: string) => expect(screen.queryByTestId(id)).not.toBeInTheDocument();
 const tap = (id: string) => fireEvent.click(byId(id));
 const type = (id: string, value: string) => fireEvent.change(byId(id), { target: { value } });
-const open = () => render(<LiveNewSharedWallet onBack={onBack} onMade={onMade} />);
+const open = () =>
+  render(
+    <NavProvider value={NAV}>
+      <LiveNewSharedWallet onBack={onBack} onMade={onMade} />
+    </NavProvider>,
+  );
 
 function addOwner(address: string) {
   type('live-newsafe-owner-address', address);
@@ -550,7 +560,7 @@ describe('the cost and the confirm step', () => {
   });
 });
 
-/** From the press till its answer is on the screen, no Back leaves the review: what came of it would be told on a
+/** From the press till its answer is on the screen, no Back and no tab leaves the review: what came of it would be told on a
  *  review that is gone. */
 describe('a making that is out', () => {
   async function reviewed() {
@@ -568,7 +578,7 @@ describe('a making that is out', () => {
     gone('live-newsafe-review');
     expect(byId('live-newsafe-review-button')).toBeInTheDocument();
   };
-  /** Press it, hold the node's answer back, and press every Back there is. */
+  /** Press it, hold the node's answer back, and press every Back and tab there is. */
   async function pressAndLeave() {
     await reviewed();
     const answer = fake.hold('eth_sendRawTransaction');
@@ -576,20 +586,24 @@ describe('a making that is out', () => {
     confirm();
     await waitFor(() => expect(answer.asked()).toBe(true));
     pressEveryBack();
+    pressEveryTab();
     stillThere();
+    expect(tabsFollowed()).toBe(0);
     return answer;
   }
 
-  it('keeps its review whatever Back is pressed, and then goes on to the list', async () => {
+  it('keeps its review whatever Back or tab is pressed, and then goes on to the list', async () => {
     (await pressAndLeave()).letGo();
     await waitFor(() => expect(onMade).toHaveBeenCalledWith(null));
   });
 
-  it('keeps its review whatever Back is pressed, tells a refusal there, and Back works again', async () => {
+  it('keeps its review whatever Back or tab is pressed, tells a refusal there, and both work again', async () => {
     const answer = await pressAndLeave();
     fake.refuse = 'insufficient funds for gas';
     answer.letGo();
     await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(/insufficient funds/));
+    pressEveryTab();
+    expect(tabsFollowed()).toBe(4);
     backWorks();
   });
 
