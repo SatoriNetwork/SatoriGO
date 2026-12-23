@@ -207,6 +207,22 @@ describe('refreshEvmHistory', () => {
     }
   });
 
+  it('4b. a history service that did not answer says that and no more: this read cannot know whether balances or sending work', async () => {
+    const down = 'Activity may be incomplete: the Base history service is unreachable.';
+    vi.stubGlobal('fetch', fakeBlockscout('down').fetchImpl);
+    expect((await refreshEvmHistory(BASE, ME))!.issue?.message).toBe(down);
+
+    // With rows saved from an earlier read, that they are saved is said first.
+    resetEvmIndexersForTests();
+    vi.stubGlobal('fetch', fakeBlockscout().fetchImpl);
+    await refreshEvmHistory(BASE, ME);
+    resetEvmIndexersForTests();
+    vi.stubGlobal('fetch', fakeBlockscout('down').fetchImpl);
+    expect((await refreshEvmHistory(BASE, ME))!.issue?.message).toBe(
+      `Showing saved history; newer items may be missing. ${down}`,
+    );
+  });
+
   it('5. the indexer client is reused per chain (one instance, sticky config)', async () => {
     const node = fakeBlockscout();
     vi.stubGlobal('fetch', node.fetchImpl);

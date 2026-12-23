@@ -393,7 +393,7 @@ export async function refreshEvmHistory(
         ? `${saved}Activity may be incomplete: the ${chain.displayName} history service is rate-limiting this wallet. It retries on the next refresh.`
         : reason === 'refused'
           ? `${saved}Activity cannot be ${cachedRows ? 'refreshed' : 'listed'} right now: the ${chain.displayName} history service refused the request.`
-          : `${saved}Activity may be incomplete: the ${chain.displayName} history service is unreachable. Balances and sending are unaffected.`;
+          : `${saved}Activity may be incomplete: the ${chain.displayName} history service is unreachable.`;
     return { txs: cachedRows, stale: cachedRows !== null, issue: { message, detail }, tokensSeen: [] };
   }
 }
