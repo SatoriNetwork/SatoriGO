@@ -102,9 +102,9 @@ describe("a coin's page when its price is old", () => {
   afterEach(() => useLiveStore.setState({ prices: {}, priceTable: {}, priceChanges24h: {} }));
 
   it('says how old it is, and shows no 24h move', () => {
-    show(20 * 60_000);
+    show(40 * 60_000);
     expect(screen.getByTestId('live-asset-detail-fiat')).toHaveTextContent('$14.49');
-    expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 20 minutes old.');
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 40 minutes old.');
     expect(screen.queryByTestId('live-asset-detail-change')).toBeNull();
   });
 

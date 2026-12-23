@@ -7,10 +7,16 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 describe('when a price is old', () => {
-  it('is old past fifteen minutes, not at them', () => {
-    expect(PRICE_OLD_AFTER_MS).toBe(15 * MIN);
-    expect(isOldPrice(NOW - 15 * MIN, NOW)).toBe(false);
-    expect(isOldPrice(NOW - 15 * MIN - 1, NOW)).toBe(true);
+  it('is old past thirty minutes, not at them', () => {
+    expect(PRICE_OLD_AFTER_MS).toBe(30 * MIN);
+    expect(isOldPrice(NOW - 30 * MIN, NOW)).toBe(false);
+    expect(isOldPrice(NOW - 30 * MIN - 1, NOW)).toBe(true);
+  });
+
+  it('says nothing after one refused read of a source, and speaks after the second', () => {
+    // A source that refuses the gateway is tried again some 16 minutes later.
+    expect(isOldPrice(NOW - 17 * MIN, NOW)).toBe(false);
+    expect(isOldPrice(NOW - 33 * MIN, NOW)).toBe(true);
   });
 
   it('is not called old when nothing says when it was read', () => {
@@ -21,12 +27,12 @@ describe('when a price is old', () => {
 describe('the line that says so', () => {
   it('is nothing while every price shown is fresh', () => {
     expect(oldPriceLine([], NOW)).toBeNull();
-    expect(oldPriceLine([NOW, NOW - 14 * MIN, undefined], NOW)).toBeNull();
+    expect(oldPriceLine([NOW, NOW - 29 * MIN, undefined], NOW)).toBeNull();
   });
 
   it('counts in minutes, then hours, then days, never rounding up', () => {
     const one = (age: number) => oldPriceLine([NOW - age], NOW);
-    expect(one(16 * MIN + 59_000)).toBe('This price is 16 minutes old.');
+    expect(one(31 * MIN + 59_000)).toBe('This price is 31 minutes old.');
     expect(one(HOUR)).toBe('This price is 1 hour old.');
     expect(one(47 * HOUR + 59 * MIN)).toBe('This price is 47 hours old.');
     expect(one(8 * DAY + 20 * HOUR)).toBe('This price is 8 days old.');

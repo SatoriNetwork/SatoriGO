@@ -5,10 +5,11 @@
 // looking like any other, so every quote carries `asOf` (services/prices.ts,
 // the store) and a screen that shows money from an old one says so.
 
-/** Past this a price is old. A source that answers is read again each minute,
- *  so a price this old has missed many reads; in fifteen minutes a large coin
- *  can also move by a per cent, which a person would read as a bad rate. */
-export const PRICE_OLD_AFTER_MS = 15 * 60_000;
+/** Past this a price is old. A source that answers is read again each minute
+ *  (the document's ttlSec), and one that refuses the gateway is tried again some
+ *  16 minutes later, so a single miss makes a price 16 or 17 minutes old:
+ *  thirty is clear of that, and says it at the second. */
+export const PRICE_OLD_AFTER_MS = 30 * 60_000;
 
 /** Unknown is not old: with no time there is nothing to say. */
 export function isOldPrice(asOf: number | undefined, now: number = Date.now()): boolean {
