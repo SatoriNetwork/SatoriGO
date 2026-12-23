@@ -212,10 +212,6 @@ export interface AlertsStatus {
   watched: number | null;
 }
 
-/** Serves the requests a worker makes over `port`, by the phone's own HTTP, for addresses under
- *  `base` and no other (workerHttp.ts). Returns what ends it when the worker is ended. Android only. */
-export type NativeWorkerHttp = (port: MessagePort, base: string) => () => void;
-
 /** A tool of the wallet's that a tap on a notice opens, by its id in screens/live/chainTools.ts. */
 export type AlertPlace = 'channels' | 'groups';
 

@@ -3,10 +3,9 @@ import ReactDOM from 'react-dom/client';
 import './styles/fonts.css'; // bundled Inter + Sora (latin + latin-ext only), see the file
 import { App } from './App';
 import { ScreenBoundary } from './components/ScreenBoundary';
-import { installGatewayFetch, isAndroid } from '#platform-native';
+import { isAndroid } from '#platform-native';
 import { useLiveStore } from './store/liveStore';
 import { installBackButton, installReturnClosesKeyboard, installSwipeBack } from './services/phoneGestures';
-import { GATEWAY_URL } from './services/gateway';
 import { readyOnceDrawn } from './services/launchReady';
 import { isDetachedWindow } from './services/detachWindow';
 import { isSidePanelWindow } from './services/sidePanel';
@@ -52,10 +51,8 @@ if (__NATIVE__ || nativePreview !== null) {
 if (__NATIVE__) {
   installReturnClosesKeyboard(document);
   installSwipeBack(document);
-  // Android only (nothing on iOS asks or needs it): Back, and the way to the gateway, which
-  // Android's origin cannot take as a browser (platform/nativeFetch.ts).
+  // Android only: nothing on iOS asks or needs it.
   installBackButton(document, window);
-  installGatewayFetch(GATEWAY_URL);
 }
 
 // The app opens on the Satori mark being brushed, drawn natively

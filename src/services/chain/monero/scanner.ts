@@ -984,7 +984,7 @@ export async function openMoneroWallet(args: MoneroOpenArgs): Promise<MoneroWall
     // The loader runs when monero-ts first needs its worker; the node set and
     // token are bound now, for this wallet.
     const { nodeSet, clientToken } = args;
-    lib.LibraryUtils.setWorkerLoader(() => spawnMoneroWorker(nodeSet, clientToken, daemonUri));
+    lib.LibraryUtils.setWorkerLoader(() => spawnMoneroWorker(nodeSet, clientToken));
     const common = {
       networkType: net,
       password: wallet2Password,

@@ -6,8 +6,6 @@ export interface AlertsBridge {
   report(accountKey: string, alerts: string, accountState: string): boolean;
   /** One account that could not be read: its state kept, with no word that a server answered. */
   tried(accountKey: string, accountState: string): boolean;
-  /** One request made by the phone; answered by `window.__alertsHttp(id, answer)`. */
-  http(id: number, request: string): void;
   /** Nothing more to read. */
   done(): void;
 }
@@ -15,6 +13,5 @@ export interface AlertsBridge {
 declare global {
   interface Window {
     AlertsBridge: AlertsBridge;
-    __alertsHttp?: (id: number, answer: string) => void;
   }
 }

@@ -11,7 +11,6 @@
 import type {
   BiometricStore,
   NativeAlerts,
-  NativeWorkerHttp,
   NativeCamera,
   NativeClipboard,
   NativeGetJson,
@@ -71,12 +70,8 @@ export const nativeSatoriPage: NativeSatoriPage | null = null;
 /** Only the Android app can keep its window out of screenshots. */
 export const nativeSecureWindow: NativeSecureWindow | null = null;
 export const nativePageTheme: NativePageTheme | null = null;
-/** Outside the app every request is the page's own. */
-export function installGatewayFetch(): void {}
-/** Nor is it the Android app. */
+/** Outside the app there is no Android. */
 export const isAndroid = false;
-/** And a worker's are the worker's own. */
-export const nativeWorkerHttp: NativeWorkerHttp | null = null;
 /** Nothing is frozen outside the app: the page's own visibility is what it is. */
 export const pageFreezesInBackground = false;
 /** Only the Android app's early test builds did. */

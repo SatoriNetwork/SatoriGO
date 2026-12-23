@@ -22,13 +22,6 @@
 //
 // Nothing else is changed. No logging here: request bodies can carry signed
 // transactions and response bodies carry chain data tied to this wallet.
-//
-// THE ANDROID APP ONLY: that app asks the gateway by the phone's own HTTP, which
-// a worker cannot reach. There the page puts a MessagePort in the token message,
-// and each request is handed to the page by it; the page sends it by the phone's
-// own HTTP (src/platform/workerHttp.ts) and what comes back is put on the
-// XMLHttpRequest as if it had fetched it. With no port (the extension, the
-// iPhone app) none of that code runs.
 (function () {
   'use strict';
 
@@ -48,118 +41,6 @@
 
   var token = '';
 
-  var XHR = self.XMLHttpRequest && self.XMLHttpRequest.prototype;
-
-  // The Android app's way out (see the top). `port` stays null everywhere else.
-  var port = null;
-  var opened = new WeakMap(); // a request once opened: its method, its address, its headers
-  var waiting = {}; // by a request's number: what takes its answer
-  var last = 0;
-
-  function usePort(given) {
-    port = given;
-    port.onmessage = function (e) {
-      var d = e.data;
-      // An answer nothing here waits for (timed out, aborted, never asked) is no one's.
-      var take = d && waiting[d.id];
-      if (take) take(d);
-    };
-    // What a request is to carry is known only to XMLHttpRequest: kept here as it is set.
-    var setHeader = XHR.setRequestHeader;
-    XHR.setRequestHeader = function (name, value) {
-      setHeader.call(this, name, value); // its own refusals first
-      var request = opened.get(this);
-      if (!request) return;
-      // The engine gives each header once, so none is joined to an earlier one.
-      request.headers[String(name).toLowerCase()] = String(value);
-    };
-  }
-
-  // Hands one request to the page. False where it cannot be carried as it is (one that waits in
-  // place, an address that is not http, a body that is neither text nor bytes): that one leaves
-  // as it always did.
-  function byThePage(xhr, body) {
-    var request = opened.get(xhr);
-    if (!request || !request.async || !/^https?:/i.test(request.url)) return false;
-    var sent;
-    if (typeof body === 'string') sent = new TextEncoder().encode(body).buffer;
-    else if (Object.prototype.toString.call(body) === '[object ArrayBuffer]') sent = body;
-    else if (ArrayBuffer.isView(body)) sent = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
-    else if (body != null) return false;
-
-    var id = ++last;
-    var timer = 0;
-    var over = false;
-    function set(name, value) {
-      Object.defineProperty(xhr, name, { value: value, configurable: true });
-    }
-    // The events XMLHttpRequest ends a request with, once: 'load', 'error', 'timeout' or 'abort'.
-    function end(how) {
-      over = true;
-      clearTimeout(timer);
-      delete waiting[id];
-      set('readyState', 4);
-      xhr.dispatchEvent(new ProgressEvent('readystatechange'));
-      xhr.dispatchEvent(new ProgressEvent(how));
-      xhr.dispatchEvent(new ProgressEvent('loadend'));
-    }
-    function giveUp(how) {
-      if (over) return;
-      port.postMessage({ id: id, cancel: true });
-      end(how);
-    }
-
-    waiting[id] = function (answer) {
-      // No answer: a refused or broken line, no network, an answer cut short.
-      if (answer.error) return end('error');
-      var headers = answer.headers;
-      var kind = xhr.responseType;
-      set('status', answer.status);
-      set('statusText', ''); // as over HTTP/2, which is how the gateway answers a browser
-      set('responseURL', request.url);
-      xhr.getAllResponseHeaders = function () {
-        return Object.keys(headers)
-          .map(function (name) {
-            return name + ': ' + headers[name] + '\r\n';
-          })
-          .join('');
-      };
-      xhr.getResponseHeader = function (name) {
-        var key = String(name).toLowerCase();
-        return Object.prototype.hasOwnProperty.call(headers, key) ? headers[key] : null;
-      };
-      if (kind === 'arraybuffer') set('response', answer.body);
-      else if (kind === 'blob') set('response', new Blob([answer.body]));
-      else {
-        var text = new TextDecoder().decode(answer.body);
-        var parsed = null;
-        if (kind === 'json') {
-          try {
-            parsed = JSON.parse(text);
-          } catch {
-            parsed = null;
-          }
-        } else if (kind === '' || kind === 'text') {
-          parsed = text;
-          set('responseText', text);
-        }
-        set('response', parsed);
-      }
-      end('load');
-    };
-    xhr.abort = function () {
-      giveUp('abort');
-    };
-    // The engine's own time limit, kept here as XMLHttpRequest keeps it; the page is told it too.
-    if (xhr.timeout > 0) {
-      timer = setTimeout(function () {
-        giveUp('timeout');
-      }, xhr.timeout);
-    }
-    port.postMessage({ id: id, url: request.url, method: request.method, headers: request.headers, body: sent, timeoutMs: xhr.timeout });
-    return true;
-  }
-
   // Registered BEFORE importScripts, so it runs before monero-ts's own
   // `self.onmessage` for every message. The token message is consumed here and
   // stopped; monero-ts would otherwise try to dispatch it as a wallet call.
@@ -167,7 +48,6 @@
     var d = e.data;
     if (d && typeof d === 'object' && !Array.isArray(d) && d.type === TOKEN_MESSAGE) {
       token = typeof d.token === 'string' ? d.token : '';
-      if (d.port && XHR) usePort(d.port);
       e.stopImmediatePropagation();
     }
   });
@@ -186,15 +66,14 @@
     }
   }
 
+  var XHR = self.XMLHttpRequest && self.XMLHttpRequest.prototype;
   if (XHR) {
     var open = XHR.open;
     var send = XHR.send;
     XHR.open = function (method, url) {
       var args = Array.prototype.slice.call(arguments);
       args[1] = rewrite(String(url));
-      var result = open.apply(this, args);
-      if (port) opened.set(this, { method: String(method).toUpperCase(), url: args[1], async: args.length < 3 || !!args[2], headers: {} });
-      return result;
+      return open.apply(this, args);
     };
     XHR.send = function (body) {
       if (token) {
@@ -204,7 +83,6 @@
           /* not OPENED: let send() raise its own error */
         }
       }
-      if (port && byThePage(this, body)) return undefined;
       return send.call(this, body);
     };
   }

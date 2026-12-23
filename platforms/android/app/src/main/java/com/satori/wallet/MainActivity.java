@@ -151,7 +151,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PermissionsPlugin.class);
         registerPlugin(PhoneDataPlugin.class);
         registerPlugin(AlertsPlugin.class);
-        registerPlugin(PhoneHttpPlugin.class);
         registerPlugin(SatoriPagePlugin.class);
         registerPlugin(SecureWindowPlugin.class);
         registerPlugin(LaunchPlugin.class);

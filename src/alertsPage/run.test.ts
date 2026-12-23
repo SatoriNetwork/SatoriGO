@@ -2,7 +2,6 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { AlertsBridge } from './bridge';
-import { bridgeHttp } from './http';
 import { run, type Check } from './run';
 
 function shell(input: object, kept = true) {
@@ -10,7 +9,6 @@ function shell(input: object, kept = true) {
     input: vi.fn(() => JSON.stringify(input)),
     report: vi.fn((_key: string, _alerts: string, _state: string) => kept),
     tried: vi.fn((_key: string, _state: string) => kept),
-    http: vi.fn((_id: number, _request: string) => undefined),
     done: vi.fn(),
   } satisfies AlertsBridge;
 }
@@ -49,7 +47,7 @@ describe('A run', () => {
   // The module graph of the real check, loaded where there is no Capacitor and no storage.
   it("is what the page's script does with the real check", async () => {
     const bridge = shell({ watch, state: {}, shown: {} });
-    vi.stubGlobal('window', { AlertsBridge: bridge, fetch });
+    vi.stubGlobal('window', { AlertsBridge: bridge });
     await import('./index');
     await vi.waitFor(() => expect(bridge.done).toHaveBeenCalledTimes(1));
     expect(bridge.input).toHaveBeenCalledTimes(1);
@@ -60,31 +58,5 @@ describe('A run', () => {
     const bridge = shell({ watch, state: {}, shown: {} });
     await expect(run(bridge, async () => Promise.reject(new Error('down')))).rejects.toThrow('down');
     expect(bridge.done).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('A request the phone makes', () => {
-  const request = (url: string) => ({ url, method: 'GET', headers: {}, timeoutMs: 1 });
-
-  it('is answered by its number, in whatever order the answers come', async () => {
-    const bridge = shell({});
-    const page: Pick<Window, '__alertsHttp'> = {};
-    const http = bridgeHttp(bridge, page);
-    const first = http(request('https://one.example/'));
-    const second = http(request('https://two.example/'));
-    const [a, b] = bridge.http.mock.calls.map(([id]) => id);
-    expect(JSON.parse(bridge.http.mock.calls[0][1])).toEqual(request('https://one.example/'));
-    page.__alertsHttp!(b, '{"status":404,"headers":{},"body":"bm8="}');
-    page.__alertsHttp!(a, '{"status":200,"headers":{"a":"b"},"body":"eWVz"}');
-    expect(await first).toEqual({ status: 200, headers: { a: 'b' }, body: 'eWVz' });
-    expect(await second).toEqual({ status: 404, headers: {}, body: 'bm8=' });
-  });
-
-  it('fails as a fetch does where there was no answer', async () => {
-    const bridge = shell({});
-    const page: Pick<Window, '__alertsHttp'> = {};
-    const asked = bridgeHttp(bridge, page)(request('https://one.example/'));
-    page.__alertsHttp!(bridge.http.mock.calls[0][0], '{"error":"no route"}');
-    await expect(asked).rejects.toThrow(TypeError);
   });
 });

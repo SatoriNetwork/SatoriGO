@@ -6,25 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
-import type { NativeWorkerHttp } from '../../../platform/types';
-
-// The Android app alone has a way out by the phone; everywhere else there is none (native.off.ts).
-const native = vi.hoisted(() => ({ workerHttp: null as NativeWorkerHttp | null }));
-vi.mock('#platform-native', () => ({
-  get nativeWorkerHttp() {
-    return native.workerHttp;
-  },
-}));
 
 import { XMR_WORKER_TOKEN_MESSAGE, moneroWorkerPrefix, moneroWorkerUrl, spawnMoneroWorker } from './workerHost';
 
-const NODE = 'https://network.satorigo.app/xmr/main';
-
 describe('workerHost (page side)', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    native.workerHttp = null;
-  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('builds /xmr/<set> and refuses anything else', () => {
     expect(moneroWorkerPrefix('main')).toBe('/xmr/main');
@@ -51,7 +37,7 @@ describe('workerHost (page side)', () => {
         }
       },
     );
-    spawnMoneroWorker('main', 'sgw_token', NODE);
+    spawnMoneroWorker('main', 'sgw_token');
     expect(made).toHaveLength(1);
     expect(made[0].url).toBe('moz-extension://uuid/xmr-worker.js?prefix=%2Fxmr%2Fmain');
     expect(made[0].url).not.toContain('sgw_token');
@@ -76,58 +62,18 @@ describe('workerHost (page side)', () => {
     return seen;
   }
 
-  // The extension and the iPhone app: the worker's requests leave as they always did.
-  it('outside the Android app hands the worker its token and nothing else, and its end is its own', () => {
+  it('hands the worker its token and nothing else, and its end is its own', () => {
     const seen = fakeWorker();
-    const channels = vi.fn();
-    vi.stubGlobal('MessageChannel', channels);
-    const worker = spawnMoneroWorker('main', 'sgw_token', NODE);
+    const worker = spawnMoneroWorker('main', 'sgw_token');
     expect(seen.posted).toEqual([{ message: { type: XMR_WORKER_TOKEN_MESSAGE, token: 'sgw_token' }, transfer: undefined }]);
-    expect(channels).not.toHaveBeenCalled();
     expect(Object.getOwnPropertyNames(worker)).toEqual([]);
     worker.terminate();
     expect(seen.ended).toBe(1);
   });
 
-  it("in the Android app hands the worker a port with its token, and the page serves the other end for the node's address", () => {
-    const seen = fakeWorker();
-    const stop = vi.fn();
-    native.workerHttp = vi.fn(() => stop);
-    spawnMoneroWorker('main', 'sgw_token', NODE);
-    expect(seen.posted).toHaveLength(1);
-    const { message, transfer } = seen.posted[0];
-    expect(message).toMatchObject({ type: XMR_WORKER_TOKEN_MESSAGE, token: 'sgw_token' });
-    expect(message.port).toBeInstanceOf(MessagePort);
-    expect(transfer).toEqual([message.port]);
-    expect(native.workerHttp).toHaveBeenCalledTimes(1);
-    const [served, base] = vi.mocked(native.workerHttp).mock.calls[0];
-    expect(served).toBeInstanceOf(MessagePort);
-    expect(served).not.toBe(message.port);
-    expect(base).toBe(NODE);
-    // The two are the ends of one line: what the worker posts is what the page is served.
-    served.close();
-    (message.port as MessagePort).close();
-  });
-
-  // A lock ends the worker: what it had out by the phone ends with it, before a new one can begin.
-  it('in the Android app ends what the worker had out when the worker is ended, then the worker', () => {
-    const seen = fakeWorker();
-    const order: string[] = [];
-    native.workerHttp = (port) => {
-      port.close();
-      return () => order.push(`stopped with the worker ${seen.ended === 0 ? 'still there' : 'gone'}`);
-    };
-    const worker = spawnMoneroWorker('main', 'sgw_token', NODE);
-    (seen.posted[0].message.port as MessagePort).close();
-    expect(order).toEqual([]);
-    worker.terminate();
-    expect(order).toEqual(['stopped with the worker still there']);
-    expect(seen.ended).toBe(1);
-  });
-
   it('fails loudly where there is no Worker (a service worker), never falls back', () => {
     vi.stubGlobal('Worker', undefined);
-    expect(() => spawnMoneroWorker('main', 't', NODE)).toThrow(/Web Worker/);
+    expect(() => spawnMoneroWorker('main', 't')).toThrow(/Web Worker/);
   });
 });
 

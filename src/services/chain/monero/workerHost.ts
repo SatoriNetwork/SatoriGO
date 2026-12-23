@@ -26,15 +26,6 @@
 // are delivered in order, so the wrapper has it before the first request.
 // The prefix DOES go in the URL: it is public routing, and the wrapper needs it
 // synchronously before monero.worker.js loads.
-//
-// THE ANDROID APP. It asks the gateway by the phone's own HTTP
-// (src/platform/nativeFetch.ts), which a worker cannot reach. The page hands the
-// wrapper one end of a line of its own with the token, and serves the other that
-// way (src/platform/workerHttp.ts): the node's address and no other. A new line
-// for each worker, closed with it, so nothing a worker asked for can reach the
-// next one.
-
-import { nativeWorkerHttp } from '#platform-native';
 
 /** The message the wrapper consumes (and hides from monero-ts). Keep in sync
  *  with public/xmr-worker.js. */
@@ -73,8 +64,7 @@ export function moneroWorkerUrl(nodeSet: string): string {
 }
 
 /**
- * Spawn the wrapper worker for `nodeSet` and hand it the client token (in the
- * Android app, with its way out to `daemonUri`, the node's address). The
+ * Spawn the wrapper worker for `nodeSet` and hand it the client token. The
  * caller (scanner.ts, through monero-ts's setWorkerLoader) owns the Worker and
  * terminates it on lock: `Worker.terminate()` is the only reliable scrub of the
  * WASM heap, which monero-ts does not promise to zero on close (§6.5).
@@ -82,26 +72,13 @@ export function moneroWorkerUrl(nodeSet: string): string {
  * v1: the UI page. A context without `Worker` (a Chrome MV3 service worker)
  * throws here, loudly, instead of falling back to running WASM on that thread.
  */
-export function spawnMoneroWorker(nodeSet: string, clientToken: string, daemonUri: string): Worker {
+export function spawnMoneroWorker(nodeSet: string, clientToken: string): Worker {
   if (typeof Worker === 'undefined') {
     throw new Error('Monero needs a Web Worker, and this context has none. Open the wallet window.');
   }
   // Classic, not module: the wrapper uses importScripts, which module workers
   // do not have, and the stock monero.worker.js is a classic script.
   const worker = new Worker(moneroWorkerUrl(nodeSet));
-  const token = { type: XMR_WORKER_TOKEN_MESSAGE, token: typeof clientToken === 'string' ? clientToken : '' };
-  if (!nativeWorkerHttp) {
-    worker.postMessage(token);
-    return worker;
-  }
-  const line = new MessageChannel();
-  const stop = nativeWorkerHttp(line.port1, daemonUri);
-  // Ended (a lock, a close): what it had out by the phone ends first, whoever ends it.
-  const terminate = worker.terminate.bind(worker);
-  worker.terminate = () => {
-    stop();
-    terminate();
-  };
-  worker.postMessage({ ...token, port: line.port2 }, [line.port2]);
+  worker.postMessage({ type: XMR_WORKER_TOKEN_MESSAGE, token: typeof clientToken === 'string' ? clientToken : '' });
   return worker;
 }

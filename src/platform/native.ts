@@ -12,13 +12,10 @@ import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { appName } from './shell';
-import { gatewayFetch, phoneHttp, type PhonePlugin } from './nativeFetch';
-import { serveWorkerHttp } from './workerHttp';
 import type {
   AlertsStatus,
   BiometricStore,
   NativeAlerts,
-  NativeWorkerHttp,
   BiometryKind,
   CameraRefusal,
   NativeCamera,
@@ -108,21 +105,6 @@ export const nativeGetJson: NativeGetJson = async (url, timeoutMs) => {
  *  token's picture too, which no picture survives: what they kept of pictures is asked again
  *  (TOKEN_TRUST_RULE in liveStore.ts). */
 export const picturesWereReadAsText = isAndroid;
-
-/** platforms/android/.../PhoneHttpPlugin.kt: a request by the phone's own HTTP, its body and the answer's as base64. Android only. */
-const PhoneHttp = /* @__PURE__ */ registerPlugin<PhonePlugin>('PhoneHttp');
-
-/** Android reaches the gateway through the phone's own HTTP stack (nativeFetch.ts). Not iOS, whose
- *  web view asks it itself. Called once, before any request, with the gateway's URL. */
-export function installGatewayFetch(gatewayUrl: string): void {
-  if (!isAndroid || !gatewayUrl) return;
-  const webFetch = window.fetch.bind(window);
-  window.fetch = gatewayFetch(gatewayUrl, webFetch, phoneHttp(PhoneHttp));
-}
-
-/** The same way out for a worker, which makes its own requests and cannot reach the phone: the
- *  Monero engine's (workerHttp.ts). Not iOS, where the worker's own requests are answered. */
-export const nativeWorkerHttp: NativeWorkerHttp | null = isAndroid ? (port, base) => serveWorkerHttp(port, base, phoneHttp(PhoneHttp)) : null;
 
 /** The Face ID (iPhone) or fingerprint and face (Android) items: the user's password, readable only after the phone's biometric. */
 export const nativeBiometric: BiometricStore = {

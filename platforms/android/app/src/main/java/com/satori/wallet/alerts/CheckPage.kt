@@ -2,8 +2,6 @@ package com.satori.wallet.alerts
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -11,8 +9,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import org.json.JSONObject
-import java.util.concurrent.Executors
 
 /**
  * The check's page (alerts.html, src/alertsPage/): a web view drawn nowhere, which loads the
@@ -21,8 +17,6 @@ import java.util.concurrent.Executors
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 class CheckPage(context: Context, private val run: Run, input: String) : Page {
-    private val main = Handler(Looper.getMainLooper())
-    private val http = Executors.newFixedThreadPool(HTTP_AT_ONCE)
     private var web: WebView? = WebView(context)
 
     init {
@@ -55,7 +49,6 @@ class CheckPage(context: Context, private val run: Run, input: String) : Page {
     override fun close() {
         web?.destroy()
         web = null
-        http.shutdownNow()
     }
 
     /** `window.AlertsBridge` (src/alertsPage/bridge.ts). Called on the web view's own thread. */
@@ -71,18 +64,6 @@ class CheckPage(context: Context, private val run: Run, input: String) : Page {
         fun tried(key: String, state: String) = run.tried(key, state)
 
         @JavascriptInterface
-        fun http(id: Int, request: String) {
-            http.execute {
-                val answer = JSONObject.quote(pageHttp(request))
-                main.post { web?.evaluateJavascript("window.__alertsHttp($id, $answer)", null) }
-            }
-        }
-
-        @JavascriptInterface
         fun done() = run.done()
-    }
-
-    private companion object {
-        const val HTTP_AT_ONCE = 4
     }
 }

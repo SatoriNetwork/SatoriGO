@@ -16,8 +16,7 @@ import chromium from './platforms/chromium-floor.json';
 //
 // The iOS web view's origin is `capacitor://localhost` and Android's is
 // `https://localhost` (a secure context, which crypto.subtle needs). The
-// gateway (network.satorigo.app) allows both. The Android app reaches it
-// through the phone's own HTTP stack (src/platform/nativeFetch.ts).
+// gateway (network.satorigo.app) allows both.
 const target = process.env.SATORI_TARGET === 'android' ? 'android' : 'ios';
 
 const config: CapacitorConfig = {
@@ -67,7 +66,7 @@ const config: CapacitorConfig = {
     // dark): the window is dark until the page says its theme, and MainActivity paints the bars by
     // that from then on. Capacitor would otherwise follow the phone, and put near-black icons on
     // the dark window of a phone in its light theme.
-    // Android also keeps no cookies: the cookie plugin would make itself the jar of the app's own
+    // Android also keeps no cookies: the cookie plugin would make itself the jar of the phone's own
     // HTTP, loaded or not asked for, and the servers it reaches could follow one phone by them.
     ...(target === 'android' ? { SystemBars: { style: 'DARK' }, CapacitorCookies: { disabled: true } } : {}),
   },

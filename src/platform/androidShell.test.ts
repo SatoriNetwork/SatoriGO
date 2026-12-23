@@ -26,10 +26,6 @@ const savePlugin = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/FileSavePlugin.kt', import.meta.url),
   'utf8',
 );
-const httpPlugin = readFileSync(
-  new URL('../../platforms/android/app/src/main/java/com/satori/wallet/PhoneHttpPlugin.kt', import.meta.url),
-  'utf8',
-);
 const satoriPlugin = readFileSync(
   new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPagePlugin.kt', import.meta.url),
   'utf8',
@@ -317,8 +313,8 @@ describe("The app's task on Android", () => {
   });
 });
 
-// Capacitor's cookie plugin makes itself the cookie jar of every request the app's own HTTP makes
-// (the gateway, Phone data's server), kept on disk: a server could then tell one phone's
+// Capacitor's cookie plugin makes itself the cookie jar of every request the phone's own HTTP makes
+// (satorinet.io, Phone data's server), kept on disk: a server could then tell one phone's
 // requests apart for good. The extension sends no cookie, and PRIVACY.md says there are none.
 describe('Cookies on Android', () => {
   it('keeps none: the plugin that would is not loaded', async () => {
@@ -335,37 +331,6 @@ describe("The phone's log on Android", () => {
     vi.stubEnv('SATORI_TARGET', 'android');
     const { default: config } = await import('../../capacitor.config');
     expect(config.android?.loggingBehavior).toBe('none');
-  });
-});
-
-describe("The app's own requests on Android", () => {
-  it('leave by a plugin of its own, started with the app', () => {
-    expect(activity).toContain('registerPlugin(PhoneHttpPlugin.class);');
-  });
-
-  // Capacitor runs every plugin's calls on one thread: answered there, a slow server would hold
-  // up the vault's.
-  it('are each made on a thread of their own, off the one all plugins share', () => {
-    expect(httpPlugin).toMatch(/private val requests = Executors\.newCachedThreadPool\(\)/);
-    expect(httpPlugin).toMatch(/fun request\(call: PluginCall\) \{[^}]*try \{\s*requests\.execute \{\s*try \{\s*answer\(call, cancel\)/);
-    expect(httpPlugin.match(/PhoneHttp\.request\(/g)).toHaveLength(1);
-  });
-
-  // A lock, or a deadline of the page's own: what is still on its way is neither waited for nor kept.
-  it('can each be ended while out, by the name the page gave it, and are forgotten once over', () => {
-    // Closing a line can take the HTTP time: as with a request, not on the thread all plugins share.
-    expect(httpPlugin).toMatch(/fun cancel\(call: PluginCall\) \{[^}]*out\[call\.getString\("id"\) \?: ""\]\?\.let \{ requests\.execute\(it::now\) \}/);
-    expect(httpPlugin).not.toMatch(/\?\.now\(\)/);
-    // Named before it is handed to its thread, so that no cancel can come first.
-    expect(httpPlugin).toMatch(/out\[id\] = cancel\s*try \{\s*requests\.execute/);
-    expect(httpPlugin).toMatch(/answer\(call, cancel\)\s*\} finally \{\s*out\.remove\(id, cancel\)/);
-    expect(httpPlugin).toMatch(/MAX_ANSWER_BYTES,\s*cancel,\s*\)/);
-  });
-
-  // 8 MB is more than any answer but a Monero node's blocks: that one request says how much it may be.
-  it('may answer at more than the usual length only where the page asks it of that request', () => {
-    expect(httpPlugin).toMatch(/call\.getInt\("maxBytes"\) \?: MAX_ANSWER_BYTES,\s*cancel,/);
-    expect(httpPlugin.match(/MAX_ANSWER_BYTES/g)).toHaveLength(1);
   });
 });
 
