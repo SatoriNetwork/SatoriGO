@@ -290,8 +290,8 @@ export interface WalletEntry {
    *  only: never in the address list, the balance or a send, because this wallet
    *  cannot sign for them. */
   watched?: Partial<Record<WatchedPurpose, AddressCounts>>;
-  /** The scan has had every answer on the addresses it added for Bitcoin,
-   *  Litecoin and Zcash, so no unlock runs it by itself again (needsWiderScan). */
+  /** The scan has had every answer on the addresses it added for Zcash or a
+   *  legacyBip44 chain, so no unlock runs it by itself again (needsWiderScan). */
   widerScanned?: true;
   /** What a wider scan not yet finished has had answered, true for an address
    *  with history, by `<account>/<type>/<change>` and then index, so the next
