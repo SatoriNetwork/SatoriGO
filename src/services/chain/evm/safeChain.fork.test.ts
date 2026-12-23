@@ -1,11 +1,20 @@
-// Shared wallets against Safe's own contracts, on a local fork of Base: the
-// wallet's own accounts, signing and send path, nothing broadcast on a real
-// chain.
+// Shared wallets against Safe's own contracts, on a local fork of a network the
+// wallet has them on: the wallet's own accounts, signing and send path, nothing
+// broadcast on a real chain.
 //
-// Opt-in only, with an anvil of your own:
-//   anvil --fork-url https://mainnet.base.org --port 8611
-//   EVM_SAFE_FORK=http://127.0.0.1:8611 npx vitest run src/services/chain/evm/safeChain.fork.test.ts
+// Opt-in only, with an anvil of your own. One network a run, Base unless
+// EVM_SAFE_CHAIN names another:
+//   anvil --fork-url <node> --port 8611
+//   EVM_SAFE_FORK=http://127.0.0.1:8611 EVM_SAFE_CHAIN=<name> npx vitest run src/services/chain/evm/safeChain.fork.test.ts
+//   name       node
+//   base       https://mainnet.base.org
+//   ethereum   https://ethereum-rpc.publicnode.com
+//   bsc        https://bsc-dataseed.bnbchain.org
+//   avalanche  https://api.avax.network/ext/bc/C/rpc
+//   robinhood  https://rpc.mainnet.chain.robinhood.com
+// Every run also reads one thing from Ethereum itself: the code of its token.
 // EVM_SAFE_EXISTING=0x... also opens that Safe, one made by somebody else.
+// A test that is not run says why.
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { keccak_256 } from '@noble/hashes/sha3';
@@ -51,20 +60,25 @@ import {
   type SafeExec,
   type SafeState,
 } from './safeChain';
-import { decodeUint256, encodeBalanceOf } from './erc20';
+import { decodeUint256, encodeBalanceOf, encodeTransfer } from './erc20';
 import { createEvmProvider } from './evmProvider';
 import { EvmNonceTracker } from './nonce';
 import { toChecksumAddress } from './keys';
 import { fromQuantity, toHexData, toQuantity } from './rpc';
 
 const FORK = process.env.EVM_SAFE_FORK;
+const CHAIN = process.env.EVM_SAFE_CHAIN || 'base';
 const EXISTING = process.env.EVM_SAFE_EXISTING;
-const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
-/** Safe's older factories and singletons on Base. */
+/** Ethereum's WETH9: its code is the token paid with, on every network. */
+const WETH9 = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2';
+/** Safe's older factories and singletons, each at one address on every network that has it. */
 const OLD = {
   '1.3.0': { factory: '0xa6B71E26C5e0845f74c812102Ca7114b6a896AB2', singleton: '0x3E5c63644E683549055b9Be8653de26E0B4CD36E', handler: '0xf48f2B2d2a534e402487b3ee7C18c33Aec0Fe5e4' },
   '1.1.1': { factory: '0x76E2cFc1F5Fa8F6a5b3fC4c8F4788F0116861F9B', singleton: '0x34CfAC646f301356fAa8B21e94227e3583Fe3F5F', handler: '0xf48f2B2d2a534e402487b3ee7C18c33Aec0Fe5e4' },
 };
+/** The code of the 1.1.1 factory as Safe published it. Another build of the same source (Robinhood's) makes proxies
+ *  with other code, which the wallet does not take for a Safe's. */
+const FACTORY_1_1_1 = '0x0f0bb9c13be3b595d6f0fde841d5247a96f7e315bd8b97e1363553bee9a7d995';
 const PW = 'password123';
 const ETH = 10n ** 18n;
 
@@ -84,8 +98,14 @@ const fresh = () => toChecksumAddress(`0x${bytesToHex(crypto.getRandomValues(new
 const log = (...parts: unknown[]) =>
   console.log(...parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p, (_k, v) => (typeof v === 'bigint' ? `${v}` : v)))));
 
-describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
-  const provider = createEvmProvider(evmChainByKey('base')!, { rpc: { endpoints: [FORK ?? ''] } });
+/** A test not run is named by the runner beside this line, with the reason. */
+function skipSaying(skip: () => void, why: string) {
+  console.warn(`SKIPPED on ${CHAIN}: ${why}`);
+  skip();
+}
+
+describe.skipIf(!FORK)(`Safe on a fork of ${CHAIN} (EVM_SAFE_FORK)`, () => {
+  const provider = createEvmProvider(evmChainByKey(CHAIN)!, { rpc: { endpoints: [FORK ?? ''] } });
   const rpc = provider.rpc;
   const nonces = new EvmNonceTracker();
   let chain: EvmChainInfo;
@@ -94,10 +114,12 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
   let accounts: Array<{ id: string; address: string }>;
   let owners: string[];
   let shared: SafeState;
+  /** Where the token is put on the fork. */
+  const token = fresh();
 
   const balance = async (who: string) => fromQuantity(await rpc.call('eth_getBalance', [who, 'latest']));
-  const usdc = async (who: string) =>
-    decodeUint256(await rpc.call<string>('eth_call', [{ to: USDC, data: encodeBalanceOf(who) }, 'latest']));
+  const tokens = async (who: string) =>
+    decodeUint256(await rpc.call<string>('eth_call', [{ to: token, data: encodeBalanceOf(who) }, 'latest']));
   const give = (who: string, wei: bigint) => rpc.call('anvil_setBalance', [who, toQuantity(wei)]);
 
   async function switchTo(n: number) {
@@ -161,6 +183,13 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
     return address;
   }
 
+  /** Goes on only where every contract the test rests on stands. */
+  async function needs(skip: () => void, contracts: string[]) {
+    for (const at of contracts) {
+      if ((await rpc.call<string>('eth_getCode', [at, 'latest'])) === '0x') skipSaying(skip, `no contract at ${at}`);
+    }
+  }
+
   /** An EIP-1167 clone: other code that does all another contract does. */
   async function cloneOf(target: string) {
     const at = fresh();
@@ -170,9 +199,9 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
 
   beforeAll(async () => {
     setStorageForTests(new MemoryStorageAdapter());
-    chain = (await loadEvmChainInfos()).find((c) => c.key === 'base')!;
+    chain = (await loadEvmChainInfos()).find((c) => c.key === CHAIN)!;
     svc = new LiveWalletService(offline);
-    await svc.create(PW, { family: 'evm', evmChainKey: 'base' });
+    await svc.create(PW, { family: 'evm', evmChainKey: CHAIN });
     const first = (await svc.listWallets())[0];
     accounts = [{ id: first.id, address: svc.getAddress() }];
     for (let i = 0; i < 2; i++) {
@@ -184,7 +213,7 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
   }, 120_000);
 
   it('makes a 2 of 3, priced by the wallet, and reads it back', async () => {
-    const call = newSafeCall('base', owners, 2);
+    const call = newSafeCall(CHAIN, owners, 2);
     const predicted = await predictNewSafe(rpc, owners[0], call);
     expect(await readSafe(rpc, predicted)).toBe('no-contract');
     const { txid, plan: planned } = await send(0, call);
@@ -193,7 +222,8 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
     shared = outcome.safe;
     expect(shared.address).toBe(predicted);
     expect(shared).toMatchObject({ version: '1.5.0', owners, threshold: 2, nonce: 0n, modules: [], guard: null, foreignHandler: null });
-    expect(planned.quote.l1DataFee).toBeGreaterThan(0n);
+    // A fee to the chain below, on top of the gas, where there is one (Base).
+    expect(planned.quote.l1DataFee > 0n).toBe(chain.l1DataFee);
     log('new 2 of 3', shared.address, 'fee wei', { likely: planned.quote.estimatedTotal, most: planned.quote.maxTotal, l1: planned.quote.l1DataFee, gas: planned.unsigned.gasLimit });
     // Held to another threshold, the same making is not what was asked.
     expect(await newSafeOutcome(rpc, txid, owners, 3)).toEqual({ kind: 'wrong', address: predicted });
@@ -202,11 +232,11 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
   it('is funded', async () => {
     await send(0, { to: shared.address, value: ETH / 10n, data: new Uint8Array() });
     expect(await balance(shared.address)).toBe(ETH / 10n);
-    // USDC's balances are its storage slot 9: written directly, as a fork allows.
-    const word = (hex: string) => hexToBytes(hex.slice(2).padStart(64, '0'));
-    const at = `0x${bytesToHex(keccak_256(concatBytes(word(shared.address), word('0x9'))))}`;
-    await rpc.call('anvil_setStorageAt', [USDC, at, `0x${50_000_000n.toString(16).padStart(64, '0')}`]);
-    expect(await usdc(shared.address)).toBe(50_000_000n);
+    const code = await createEvmProvider(evmChainByKey('ethereum')!).rpc.call<string>('eth_getCode', [WETH9, 'latest']);
+    await rpc.call('anvil_setCode', [token, code]);
+    await send(0, { to: token, value: 50_000_000n, data: abiCall('deposit()') });
+    await send(0, { to: token, value: 0n, data: encodeTransfer(shared.address, 50_000_000n) });
+    expect(await tokens(shared.address)).toBe(50_000_000n);
   }, 120_000);
 
   it('pays ETH with two accounts, and refuses too few, the wrong order and a used number', async () => {
@@ -237,12 +267,12 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
 
   it('pays a token', async () => {
     const to = fresh();
-    const tx = safeTokenPayment(USDC, to, 12_500_000n, 1n);
+    const tx = safeTokenPayment(token, to, 12_500_000n, 1n);
     const signatures = [await sign(0, shared.address, tx), await sign(1, shared.address, tx)];
     expect(await pay(1, shared.address, tx, signatures)).toEqual({ kind: 'done' });
-    expect(await usdc(to)).toBe(12_500_000n);
-    expect(await usdc(shared.address)).toBe(37_500_000n);
-    log('USDC paid');
+    expect(await tokens(to)).toBe(12_500_000n);
+    expect(await tokens(shared.address)).toBe(37_500_000n);
+    log('token paid');
   }, 120_000);
 
   it('rejects one', async () => {
@@ -264,7 +294,7 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
     expect(approved.map((s) => s.owner)).toEqual([owners[2]]);
     // Account 2 hands its code to another contract (EIP-7702), as one owner of
     // a real Safe has; its key still signs.
-    await rpc.call('anvil_setCode', [owners[1], `0xef0100${USDC.slice(2)}`]);
+    await rpc.call('anvil_setCode', [owners[1], `0xef0100${token.slice(2)}`]);
     const signed = await safeSignatures(rpc, shared, tx, [await sign(1, shared.address, tx)]);
     expect(signed.map((s) => s.owner).sort()).toEqual([owners[1], owners[2]].sort());
     await rpc.call('anvil_setCode', [owners[1], '0x']);
@@ -273,9 +303,10 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
   }, 120_000);
 
   for (const version of ['1.5.0', '1.3.0'] as const) {
-    it(`says a payment that failed inside is not paid, on ${version}`, async () => {
+    it(`says a payment that failed inside is not paid, on ${version}`, async ({ skip }) => {
       let safe = shared.address;
       if (version === '1.3.0') {
+        await needs(skip, Object.values(OLD['1.3.0']));
         safe = await makeOn(OLD['1.3.0'].factory, OLD['1.3.0'].singleton, OLD['1.3.0'].handler, owners, 2);
         await send(0, { to: safe, value: ETH / 10n, data: new Uint8Array() });
         const to = fresh();
@@ -284,8 +315,8 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
         expect(await balance(to)).toBe(1000n);
       }
       const { nonce } = await open(safe);
-      // USDC takes no ETH: the Safe holds enough, and the payment still fails.
-      const plainly = safePayment(USDC, 1000n, nonce);
+      // Safe's factory takes no coin: the Safe holds enough, and the payment still fails.
+      const plainly = safePayment(SAFE_NEW.factory, 1000n, nonce);
       const readyPlain = (await prepareSafeExec(rpc, safe, plainly, [await sign(1, safe, plainly)], owners[0])) as SafeExec;
       const refusal = await trySafeExec(rpc, owners[0], readyPlain, 200_000n);
       expect(refusal).not.toBe(null);
@@ -309,7 +340,7 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
     const says = await rpc.call<string>('eth_call', [{ to: clone, data: toHexData(abiCall('getThreshold()')) }, 'latest']);
     expect(decodeUint256(says)).toBe(2n);
     expect(await readSafe(rpc, clone)).toBe('not-a-safe');
-    expect(await readSafe(rpc, USDC)).toBe('not-a-safe');
+    expect(await readSafe(rpc, token)).toBe('not-a-safe');
     expect(await readSafe(rpc, fresh())).toBe('no-contract');
 
     // A real Safe proxy in front of a singleton that is not Safe's.
@@ -345,8 +376,13 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
     log('module, guard, foreign handler:', { modules: state.modules, guard: state.guard, handler: state.foreignHandler });
   }, 180_000);
 
-  it('shows a Safe older than 1.3.0 and signs nothing for it', async () => {
+  it('shows a Safe older than 1.3.0 and signs nothing for it', async ({ skip }) => {
     const old = OLD['1.1.1'];
+    await needs(skip, Object.values(old));
+    const code = await rpc.call<string>('eth_getCode', [old.factory, 'latest']);
+    if (`0x${bytesToHex(keccak_256(hexToBytes(code.slice(2))))}` !== FACTORY_1_1_1) {
+      skipSaying(skip, `the factory at ${old.factory} is not Safe's published build: the wallet reads a Safe it makes as not-a-safe`);
+    }
     const safe = await makeOn(old.factory, old.singleton, old.handler, owners, 2);
     const state = await open(safe);
     expect(state).toMatchObject({ version: null, named: '1.1.1', owners, threshold: 2 });
@@ -355,7 +391,8 @@ describe.skipIf(!FORK)('Safe on a fork of Base (EVM_SAFE_FORK)', () => {
     log('1.1.1 Safe: version', state.version, 'calling itself', state.named, state.owners.length, 'owners');
   }, 120_000);
 
-  it.skipIf(!EXISTING)('opens a Safe made by somebody else', async () => {
+  it('opens a Safe made by somebody else', async ({ skip }) => {
+    if (!EXISTING) skipSaying(skip, 'EVM_SAFE_EXISTING names no Safe to open');
     const state = await open(EXISTING!);
     const carrying: string[] = [];
     for (const owner of state.owners) {
