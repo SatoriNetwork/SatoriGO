@@ -45,8 +45,6 @@ class AlertsJob : JobService() {
     }
 
     private companion object {
-        const val TAG = "Alerts"
-
         /** The runs of the process, on the main thread only: each job with the service Android started it on. */
         val runs = Runs<Pair<AlertsJob, JobParameters>>(
             { _, (service, params) -> service.run(params) },

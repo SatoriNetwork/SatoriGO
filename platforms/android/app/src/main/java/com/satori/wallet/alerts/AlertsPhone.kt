@@ -6,6 +6,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 
+/** The alerts' name in the phone's log. */
+internal const val TAG = "Alerts"
+
 /** This phone, for the alerts: the one [Alerts] of the process. */
 object AlertsPhone {
     private var alerts: Alerts? = null

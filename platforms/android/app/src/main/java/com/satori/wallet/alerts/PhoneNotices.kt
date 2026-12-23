@@ -32,7 +32,7 @@ class PhoneNotices(private val context: Context) : Notices {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        Log.i("Alerts", "notice posted")
+        Log.i(TAG, "notice posted")
         // The tag is the payment's: posted again it takes its own place, without a second sound.
         manager.notify(
             alert.id,

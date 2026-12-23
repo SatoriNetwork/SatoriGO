@@ -80,7 +80,6 @@ class CheckPage(context: Context, private val run: Run, input: String) : Page {
     }
 
     private companion object {
-        const val TAG = "Alerts"
         const val HTTP_AT_ONCE = 4
     }
 }
