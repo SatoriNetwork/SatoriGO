@@ -21,6 +21,7 @@ import { buildFeeEstimate } from '../services/chain/feePolicy';
 import { forgetSavedPasswords, setBiometricUnlockEnabled } from '../services/biometricUnlock';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
 import { inApp } from '../platform/shell';
+import { NotABackupFileError } from '../services/chain/backup';
 import { getStorage } from '../services/storage';
 import { declineOffer, forgetPhoneLock, offerDeclined, opensByPhoneLock, passPhoneLock, phoneLockRefusal } from '../services/phoneLock';
 import { fetchPrices, type PriceMap, type PriceQuote } from '../services/prices';
@@ -7938,7 +7939,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
               ? 'Wrong password for this backup file.'
               : result.reason === 'malformed'
                 ? 'This backup file is damaged, or it holds wallets nothing on this device could open.'
-                : (result.message ?? 'That file is not a Satori GO backup.'),
+                : (result.message ?? new NotABackupFileError().message),
         };
       }
       return { ok: true as const, preview: result.preview };

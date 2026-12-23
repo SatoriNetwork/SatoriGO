@@ -18,7 +18,7 @@
 //
 // Real scrypt (N=2^17) runs throughout. Do NOT lower it to speed this up.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveWalletService, type WalletEntry } from './liveWallet';
 import { MemoryStorageAdapter, setStorageForTests, getStorage } from '../storage';
 import {
@@ -444,6 +444,19 @@ describe('backup file: the envelope', () => {
     expect(inspectBackup('not json at all')).toBeNull();
     expect(inspectBackup(text)?.createdAt).toBe('2026-08-26T10:00:00.000Z');
   }, 240_000);
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  // The phone app is Satori (Satori GO is the wallet in it), the browser extension is Satori GO.
+  it('names itself as the shell is named where the file is not its backup, or a newer one', async () => {
+    const said = (text: string) => readBackup(text, FILE_PW).then(() => '', (err: Error) => err.message);
+    const newer = JSON.stringify({ format: 'satori-go-backup', version: 2, iv: '', ciphertext: '', kdf: { name: 'scrypt', salt: '' } });
+    for (const [native, name] of [[undefined, 'Satori GO'], ['true', 'Satori']]) {
+      vi.stubGlobal('document', { documentElement: { dataset: { native } } });
+      expect(await said('{"hello":1}')).toBe(`That file is not a ${name} backup.`);
+      expect(await said(newer)).toBe(`This backup was written by a newer version of ${name}. Update, then restore it.`);
+    }
+  });
 
   it('refuses a tampered ciphertext and hostile KDF parameters', async () => {
     const text = await createBackup({ a: 1 }, FILE_PW, new Date('2026-08-26T10:00:00Z'));

@@ -26,6 +26,7 @@
 
 import { scryptAsync } from '@noble/hashes/scrypt';
 import { base64ToBytes, bytesToBase64 } from './base64';
+import { appName } from '../../platform/shell';
 
 /** Marks a file as ours before a single byte of it is trusted. */
 export const BACKUP_FORMAT = 'satori-go-backup';
@@ -111,7 +112,7 @@ async function aesKey(raw: Uint8Array): Promise<CryptoKey> {
  *  the wrong password. The two are different problems and the UI must not
  *  report "wrong password" for a photo of a cat. */
 export class NotABackupFileError extends Error {
-  constructor(message = 'That file is not a Satori GO backup.') {
+  constructor(message = `That file is not a ${appName()} backup.`) {
     super(message);
     this.name = 'NotABackupFileError';
   }
@@ -214,7 +215,7 @@ export async function readBackup<S>(
   }
   if (head.version > BACKUP_VERSION) {
     throw new NotABackupFileError(
-      'This backup was written by a newer version of Satori GO. Update, then restore it.',
+      `This backup was written by a newer version of ${appName()}. Update, then restore it.`,
     );
   }
   const env = JSON.parse(text) as BackupEnvelope;
