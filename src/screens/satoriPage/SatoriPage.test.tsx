@@ -26,6 +26,7 @@ const LINK = '0x5361746f72693a206c696e6b'; // "Satori: link"
 
 /** The page's end of the seam: what it says goes in, what the wallet answers is kept. */
 function fakePage() {
+  const covered: boolean[] = [];
   let listener: ((text: string, origin: string) => void) | null = null;
   const heard: unknown[] = [];
   const seam: NativeSatoriPage = {
@@ -36,10 +37,17 @@ function fakePage() {
       };
     },
     send: (text) => void heard.push(JSON.parse(text)),
+    cover: (on) => void covered.push(on),
+    show: () => undefined,
+    hide: () => undefined,
+    reload: () => undefined,
+    onLoad: () => () => undefined,
   };
   return {
     seam,
     heard,
+    /** Whether the wallet has the page out of its way now. */
+    covered: () => covered.at(-1) === true,
     listening: () => listener !== null,
     says: (id: string, method: string, params?: unknown) =>
       act(async () => listener?.(JSON.stringify({ id, method, params }), ORIGIN)),
@@ -139,6 +147,23 @@ describe('the wallet is locked', () => {
     expect(page.heard).toEqual([]);
     view.rerender(<SatoriPageHost page={page.seam} session={session(true)} />);
     await waitFor(() => expect(approval()).toBeTruthy());
+  });
+});
+
+describe('the page itself', () => {
+  it('is out of the way while the wallet asks, and back after the answer', async () => {
+    show();
+    expect(page.covered()).toBe(false);
+    await page.says('c', 'eth_requestAccounts');
+    await waitFor(() => expect(page.covered()).toBe(true));
+    await tap('dapp-reject');
+    expect(page.covered()).toBe(false);
+  });
+
+  it('is not covered for a request that waits behind the lock', async () => {
+    show(false);
+    await page.says('c', 'eth_requestAccounts');
+    expect(page.covered()).toBe(false);
   });
 });
 

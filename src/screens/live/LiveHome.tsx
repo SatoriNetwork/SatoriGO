@@ -22,6 +22,7 @@ import { ConfirmModal } from '../../components/Modal';
 import { TextField } from '../../components/TextField';
 import { LiveAddAsset } from './LiveAddAsset';
 import { LiveNetwork } from './LiveNetwork';
+import { SatoriSite, satoriSiteTab } from '../satoriPage/SatoriSite';
 import { LiveNav, useNav } from './LiveNav';
 import { ChainSwitcher } from './ChainSwitcher';
 import { activeChainTools } from './chainTools';
@@ -3127,6 +3128,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                 fold. See components/ScrollMoreCue.tsx. */}
             <ScrollMoreCue more={moreAssetsBelow} testId="live-home-scroll-cue" />
           </>
+        ) : tab === 'network' && satoriSiteTab ? (
+          <SatoriSite page={satoriSiteTab} />
         ) : tab === 'network' ? (
           <>
             <LiveNetwork />

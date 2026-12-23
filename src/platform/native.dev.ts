@@ -208,6 +208,12 @@ export const nativeSatoriPage: NativeSatoriPage | null = fake && {
     };
   },
   send: (text) => (window as SatoriPageWindow).satoriPageHears?.(text),
+  // No web view here to put anywhere: the page is the test's own.
+  show: () => undefined,
+  hide: () => undefined,
+  cover: () => undefined,
+  onLoad: () => () => undefined,
+  reload: () => undefined,
 };
 
 if (fake) {

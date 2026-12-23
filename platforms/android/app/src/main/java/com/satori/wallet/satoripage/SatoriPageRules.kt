@@ -1,8 +1,10 @@
 package com.satori.wallet.satoripage
 
+import android.webkit.PermissionRequest
+
 /**
- * The Satori view's two rules, kept apart from the web view so they are tested as they are:
- * who reaches the wallet, and where an address opens. Both read only what the web view itself
+ * The Satori view's rules, kept apart from the web view so they are tested as they are. Who
+ * reaches the wallet and where an address opens read only what the web view itself
  * says (the origin of the frame that spoke, the address it is about to load), never anything a
  * page wrote into a message.
  */
@@ -21,6 +23,47 @@ object SatoriPageRules {
      */
     fun reachesWallet(sourceOrigin: String, isMainFrame: Boolean) =
         isMainFrame && (sourceOrigin == ORIGIN || sourceOrigin == START)
+
+    /** The site as the wallet knows it: the origin as a browser writes one, with no root. */
+    fun origin(sourceOrigin: String) = sourceOrigin.removeSuffix("/")
+
+    /** Of what a page asks of the phone, what is given: the camera, to the site alone. */
+    fun grants(origin: String, resources: Array<String>): Array<String> =
+        if (origin(origin) != ORIGIN) emptyArray()
+        else resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }.toTypedArray()
+
+    private fun theme(dark: Boolean) = if (dark) "dark" else "light"
+
+    /**
+     * What is put into the site's page as it starts: the app's light or dark, then [scripts] in
+     * their order, each on lines of its own. In the main frame alone: a frame inside, even the
+     * site's own, would get a wallet whose requests nothing answers.
+     */
+    fun atStart(dark: Boolean, scripts: List<String>) =
+        "if (window === window.top) {\nwindow.satoriAppTheme = '${theme(dark)}';\n${scripts.joinToString("\n")}\n}"
+
+    /** The app's light or dark changed under a page already there. */
+    fun themeChange(dark: Boolean) = theme(dark).let {
+        "window.satoriAppTheme = '$it'; try { localStorage.setItem('satori-theme', '$it') } catch (e) {} " +
+            "document.documentElement.dataset.theme = '$it'"
+    }
+
+    /** How the page stands. */
+    enum class Load { LOADING, SHOWN, FAILED }
+
+    /**
+     * Whether the page is on the screen and whether it goes on. [tab]: the app is on its tab;
+     * [front]: the app is the one in use; [covered]: the wallet asks the person something over it.
+     */
+    data class Sight(
+        val tab: Boolean = false,
+        val front: Boolean = true,
+        val covered: Boolean = false,
+        val load: Load = Load.LOADING,
+    ) {
+        val visible get() = tab && !covered && load == Load.SHOWN
+        val running get() = tab && front
+    }
 
     /**
      * Where [url] opens, as the web view writes it (whole, lower case scheme and host). The

@@ -29,6 +29,9 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
     [page, bridge],
   );
 
+  const asking = !!pending && session.unlocked;
+  useEffect(() => page.cover(asking), [page, asking]);
+
   if (!pending || !session.unlocked) return null;
   return (
     <DappApprovalEvm

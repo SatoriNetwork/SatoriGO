@@ -211,12 +211,26 @@ export interface NativeAlerts {
   opened(): Promise<string | null>;
 }
 
+/** How the Satori page stands: on its way, on the screen, or not to be had (no network, the site down). */
+export type SatoriPageLoad = 'loading' | 'shown' | 'failed';
+
 /** The Satori page, which the Android app shows in a web view of its own with the wallet connected to it
- *  (services/satoriPage): what its relay says, and the way back to it. */
+ *  (services/satoriPage): what its relay says, the way back to it, and where it is. */
 export interface NativeSatoriPage {
   /** Each text the page's relay sends, with the web view's own word on the origin it came from, never the
    *  text's. Returns the way to stop. */
   onMessage(listener: (text: string, origin: string) => void): () => void;
   /** An answer or an event, as JSON text, to the page. */
   send(text: string): void;
+  /** Put the page on the screen: from `top` CSS px below its upper edge to `bottom` above its lower one, light or
+   *  dark as the app is. The first time loads it. */
+  show(place: { top: number; bottom: number; dark: boolean }): void;
+  /** Off the screen and at rest, with what it had kept. */
+  hide(): void;
+  /** Out of the way while the wallet asks the person something over the app. */
+  cover(on: boolean): void;
+  /** How the page stands, told at each change. Returns the way to stop. */
+  onLoad(listener: (load: SatoriPageLoad) => void): () => void;
+  /** Once more, after it could not be had. */
+  reload(): void;
 }

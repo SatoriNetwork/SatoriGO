@@ -1,0 +1,76 @@
+package com.satori.wallet.satoripage
+
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import com.satori.wallet.MainActivity
+
+/** `SatoriPage` in src/platform/native.ts: the app's page tells the Satori view where to be and what the wallet answers. */
+@CapacitorPlugin(name = "SatoriPage")
+class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
+    private var page: SatoriPageView? = null
+
+    /** `{top, bottom, dark}`: onto the tab. The first time makes the view and loads the site. */
+    @PluginMethod
+    fun show(call: PluginCall) = onScreen(call) {
+        val made = page ?: SatoriPageView(activity, this).also {
+            page = it
+            (activity as MainActivity).addUnderCover(it.view)
+        }
+        made.show(call.getDouble("top") ?: 0.0, call.getDouble("bottom") ?: 0.0, call.getBoolean("dark") != false)
+    }
+
+    @PluginMethod
+    fun hide(call: PluginCall) = onScreen(call) { page?.hide() }
+
+    /** `{on}`. */
+    @PluginMethod
+    fun cover(call: PluginCall) = onScreen(call) { page?.cover(call.getBoolean("on") == true) }
+
+    /** `{text}`: an answer or an event, to the page. */
+    @PluginMethod
+    fun send(call: PluginCall) = onScreen(call) { call.getString("text")?.let { page?.send(it) } }
+
+    @PluginMethod
+    fun reload(call: PluginCall) = onScreen(call) { page?.reload() }
+
+    override fun handleOnPause() {
+        page?.front(false)
+    }
+
+    override fun handleOnResume() {
+        page?.front(true)
+    }
+
+    override fun handleOnDestroy() {
+        page?.destroy()
+        page = null
+    }
+
+    // Kept until the app's page listens: its side of the wallet loads after it does.
+    override fun said(text: String, origin: String) =
+        notifyListeners("message", JSObject().put("text", text).put("origin", origin), true)
+
+    override fun stands(load: SatoriPageRules.Load) =
+        notifyListeners("load", JSObject().put("state", load.name.lowercase()))
+
+    // The app's own idle lock counts a touch of its page; this one is such a touch.
+    override fun touched() {
+        bridge.webView.evaluateJavascript("document.dispatchEvent(new Event('pointerdown'))", null)
+    }
+
+    override fun lost() {
+        page?.destroy()
+        page = null
+        stands(SatoriPageRules.Load.FAILED)
+    }
+
+    private fun onScreen(call: PluginCall, then: () -> Unit) {
+        activity.runOnUiThread {
+            then()
+            call.resolve()
+        }
+    }
+}

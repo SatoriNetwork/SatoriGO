@@ -32,6 +32,7 @@ import type {
   NativePhoneData,
   NativePhoneLock,
   NativeSatoriPage,
+  SatoriPageLoad,
   PermissionAnswer,
   PhoneDataPermissions,
   PhoneDataStatus,
@@ -302,5 +303,33 @@ export const nativePhoneData: NativePhoneData | null = isAndroid
     }
   : null;
 
-/** The Android app's Satori page: not built yet, so no screen of the app waits on it. */
-export const nativeSatoriPage: NativeSatoriPage | null = null;
+/** platforms/android/.../satoripage/SatoriPagePlugin.kt. */
+interface SatoriPagePlugin {
+  show(options: { top: number; bottom: number; dark: boolean }): Promise<void>;
+  hide(): Promise<void>;
+  cover(options: { on: boolean }): Promise<void>;
+  send(options: { text: string }): Promise<void>;
+  reload(): Promise<void>;
+  addListener(name: string, listener: (event: never) => void): Promise<{ remove(): Promise<void> }>;
+}
+
+const SatoriPage = /* @__PURE__ */ registerPlugin<SatoriPagePlugin>('SatoriPage');
+
+/** One event of the plugin's, until the way back is called. */
+function satoriPageHeard<T>(name: string, listener: (event: T) => void): () => void {
+  const handle = SatoriPage.addListener(name, listener);
+  return () => void handle.then((h) => h.remove());
+}
+
+export const nativeSatoriPage: NativeSatoriPage | null = isAndroid
+  ? {
+      onMessage: (listener) =>
+        satoriPageHeard<{ text: string; origin: string }>('message', (e) => listener(e.text, e.origin)),
+      send: (text) => void SatoriPage.send({ text }),
+      show: (place) => void SatoriPage.show(place),
+      hide: () => void SatoriPage.hide(),
+      cover: (on) => void SatoriPage.cover({ on }),
+      onLoad: (listener) => satoriPageHeard<{ state: SatoriPageLoad }>('load', (e) => listener(e.state)),
+      reload: () => void SatoriPage.reload(),
+    }
+  : null;

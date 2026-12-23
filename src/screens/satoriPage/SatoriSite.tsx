@@ -1,0 +1,76 @@
+// The Satori tab as the Satori site itself, in the shell's web view of its own
+// (Android): where that view is put (under the status bar, above the app's
+// bottom bar), what the app says while it opens or cannot, and Back. The site
+// draws everything else; its requests of the wallet are SatoriPageHost's.
+
+import { useEffect, useState } from 'react';
+import { nativeSatoriPage } from '#platform-native';
+import { Button } from '../../components/Button';
+import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
+import { useSettingsStore } from '../../store/settingsStore';
+import { useNav } from '../live/LiveNav';
+
+/** Whether the app's Satori tab is the site. Off until it has been walked on the emulator. */
+export const SATORI_SITE_IN_TAB = false;
+
+export const satoriSiteTab: NativeSatoriPage | null = SATORI_SITE_IN_TAB ? nativeSatoriPage : null;
+
+/** Where the page goes, in CSS px: below the status bar's room, above the bottom bar (and above the
+ *  strip that rides on it, when there is one). */
+function place(): { top: number; bottom: number } {
+  const probe = document.body.appendChild(document.createElement('div'));
+  probe.style.cssText = 'position:fixed;top:0;height:var(--safe-top, 0px)';
+  const top = probe.getBoundingClientRect().height || 0;
+  probe.remove();
+  const floor = document.querySelector('[data-testid="live-history-warning"]') ?? document.querySelector('.bottom-nav');
+  return { top, bottom: floor ? window.innerHeight - floor.getBoundingClientRect().top : 0 };
+}
+
+export function SatoriSite({ page }: { page: NativeSatoriPage }) {
+  const { openTab } = useNav();
+  const theme = useSettingsStore((s) => s.settings.theme);
+  const [load, setLoad] = useState<SatoriPageLoad>('loading');
+
+  useEffect(() => page.onLoad(setLoad), [page]);
+
+  useEffect(() => {
+    const dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const put = () => page.show({ ...place(), dark });
+    put();
+    window.addEventListener('resize', put);
+    return () => {
+      window.removeEventListener('resize', put);
+      page.hide();
+    };
+  }, [page, theme]);
+
+  // Back, once the page has nothing of its own to go back to (the shell asks that first), leaves the tab.
+  useEffect(() => {
+    const back = (e: Event) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      openTab('assets');
+    };
+    window.addEventListener('satori-back', back);
+    return () => window.removeEventListener('satori-back', back);
+  }, [openTab]);
+
+  // Behind the page's view, which covers this once it has something to show.
+  return (
+    <div className="result-screen" data-testid="satori-site">
+      {load === 'failed' ? (
+        <>
+          <div className="banner danger">Satori could not be reached. Check your connection.</div>
+          <Button variant="secondary" onClick={() => page.reload()}>
+            Try again
+          </Button>
+        </>
+      ) : (
+        <>
+          <span className="spinner lg" style={{ color: 'var(--accent)' }} />
+          <p className="text-dim">Opening Satori…</p>
+        </>
+      )}
+    </div>
+  );
+}

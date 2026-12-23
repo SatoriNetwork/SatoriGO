@@ -15,6 +15,7 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 import com.satori.wallet.alerts.AlertsPlugin;
 import com.satori.wallet.phonedata.PhoneDataPlugin;
+import com.satori.wallet.satoripage.SatoriPagePlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -52,6 +53,12 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /** A view of the app's own over its page (the Satori site's), still under the cover. */
+    public void addUnderCover(View view) {
+        ViewGroup screen = (ViewGroup) cover.getParent();
+        screen.addView(view, screen.indexOfChild(cover));
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // The plugins that are this app's own (the others are found by `cap sync`). They are
@@ -65,6 +72,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PhoneDataPlugin.class);
         registerPlugin(AlertsPlugin.class);
         registerPlugin(PhoneHttpPlugin.class);
+        registerPlugin(SatoriPagePlugin.class);
         registerPlugin(SecureWindowPlugin.class);
         // A page that reloads or dies says nothing of its secret any more. Over only once the old page
         // is no longer what is shown. Told to the builder: Capacitor drops a listener that a plugin

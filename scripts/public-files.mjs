@@ -5,9 +5,9 @@
 // puts into the pages a person visits.
 const EXTENSION_FILES = ['content.js', 'inpage.js', 'inpage-evm.js'];
 // What the Android app puts into the one page it shows in a web view of its
-// own: the extension's EVM provider, and a relay that stands where the content
-// script stands.
-const ANDROID_PAGE_FILES = ['inpage-evm.js', 'satori-page-relay.js'];
+// own: the extension's EVM provider, a relay that stands where the content
+// script stands, and what sets that page up in the app.
+const ANDROID_PAGE_FILES = ['inpage-evm.js', 'satori-page-relay.js', 'satori-page-setup.js'];
 
 /** The files under public/ that a build for `target` does not use. */
 export function unusedPublicFiles(target) {

@@ -1,6 +1,9 @@
 package com.satori.wallet.satoripage
 
+import com.satori.wallet.satoripage.SatoriPageRules.Load
+import com.satori.wallet.satoripage.SatoriPageRules.Sight
 import com.satori.wallet.satoripage.SatoriPageRules.Where
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -78,6 +81,62 @@ class SatoriPageRulesTest {
             "",
         )
         for (url in others) assertEquals(url, Where.NOWHERE, where(url))
+    }
+
+    @Test
+    fun theWalletKnowsTheSiteByOneName() {
+        assertEquals(SatoriPageRules.ORIGIN, SatoriPageRules.origin("https://app.satorinet.io/"))
+        assertEquals(SatoriPageRules.ORIGIN, SatoriPageRules.origin("https://app.satorinet.io"))
+    }
+
+    @Test
+    fun onlyTheSiteGetsTheCameraAndNothingElseOfThePhones() {
+        val camera = "android.webkit.resource.VIDEO_CAPTURE"
+        val microphone = "android.webkit.resource.AUDIO_CAPTURE"
+        assertArrayEquals(arrayOf(camera), SatoriPageRules.grants("https://app.satorinet.io/", arrayOf(microphone, camera)))
+        assertArrayEquals(emptyArray<String>(), SatoriPageRules.grants("https://app.satorinet.io/", arrayOf(microphone)))
+        assertArrayEquals(emptyArray<String>(), SatoriPageRules.grants("https://evil.example/", arrayOf(camera)))
+    }
+
+    @Test
+    fun whatIsPutIntoThePageRunsInItsMainFrameAloneInTheOrderGiven() {
+        val script = SatoriPageRules.atStart(dark = true, scripts = listOf("relay();", "provider(); // last words", "setup();"))
+        assertTrue(script.startsWith("if (window === window.top) {\nwindow.satoriAppTheme = 'dark';\n"))
+        assertTrue(script.endsWith("\n}"))
+        assertTrue(script.indexOf("relay();") < script.indexOf("provider();"))
+        // On lines of their own: a script that ends in a comment does not take the next with it.
+        assertTrue(script.contains("// last words\nsetup();"))
+        assertTrue(SatoriPageRules.atStart(dark = false, scripts = emptyList()).contains("'light'"))
+    }
+
+    @Test
+    fun aChangeOfLightOrDarkReachesThePageAsItIs() {
+        val change = SatoriPageRules.themeChange(dark = false)
+        assertTrue(change.contains("localStorage.setItem('satori-theme', 'light')"))
+        assertTrue(change.contains("dataset.theme = 'light'"))
+        assertTrue(change.contains("window.satoriAppTheme = 'light'"))
+    }
+
+    @Test
+    fun thePageIsSeenOnlyOnItsTabLoadedAndWithNothingToAskOverIt() {
+        val seen = Sight(tab = true, front = true, covered = false, load = Load.SHOWN)
+        assertTrue(seen.visible)
+        assertTrue(seen.running)
+        assertFalse(seen.copy(tab = false).visible)
+        assertFalse(seen.copy(covered = true).visible)
+        assertFalse(seen.copy(load = Load.LOADING).visible)
+        assertFalse(seen.copy(load = Load.FAILED).visible)
+        assertFalse(Sight().visible)
+    }
+
+    @Test
+    fun thePageRestsOffItsTabAndWithTheAppAway() {
+        val seen = Sight(tab = true, front = true, covered = false, load = Load.SHOWN)
+        assertFalse(seen.copy(tab = false).running)
+        assertFalse(seen.copy(front = false).running)
+        // Asked over it, or still on its way, it goes on: it waits for the answer, or loads.
+        assertTrue(seen.copy(covered = true).running)
+        assertTrue(seen.copy(load = Load.LOADING).running)
     }
 
     @Test
