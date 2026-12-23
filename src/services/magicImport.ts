@@ -293,10 +293,14 @@ type MoveEnd = { result: 'moved' | 'already' | 'own'; id: string } | { result: '
 async function moveOne(svc: MagicTarget, item: MagicItem, shut: Set<string>, network: LiveNetworkId = 'mainnet'): Promise<MoveEnd> {
   if (item.address === null) return { result: 'not-moved' };
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
-  for (const wallet of (await svc.listWallets()).filter((w) => holds(w, item))) {
+  const here = (await svc.listWallets()).filter((w) => holds(w, item));
+  for (const wallet of here) {
     if (await checked(svc, wallet.id, item, shut).catch(() => false))
       return { result: hasOwnPassword(wallet) ? 'own' : 'already', id: wallet.id };
   }
+  // A second one is made only beside wallets that do not open to the key: one that could not be looked at,
+  // or not be put under the app password, stays the only one.
+  if (here.some((w) => !shut.has(w.id))) return { result: 'not-moved' };
   // The wallet this import saved, by the id the service gives for it: the one wallet that may be taken away
   // again. Never one found as new in the list: the person makes wallets too, whose words may be nowhere else.
   let made: string | undefined;
@@ -330,12 +334,15 @@ async function moveOne(svc: MagicTarget, item: MagicItem, shut: Set<string>, net
   return { result: 'not-moved' };
 }
 
-/** `note` is there from the second look on: what got in is left as it is, and so is the wallet in use. */
+/** `note` is there from the second look on: what got in is left as it is, and so is the wallet in use.
+ *  `again`: the person asked for all of it once more, with no note: they stay on the wallet in use, unless
+ *  one was made, and then the first made is opened. */
 async function moveAll(
   svc: MagicTarget,
   items: MagicItem[],
   onResult: (key: string, result: MagicResult) => void = () => undefined,
   note: MagicNote | null = null,
+  again = false,
 ): Promise<Record<string, MagicResult>> {
   const results: Record<string, MagicResult> = {};
   const atStart = await svc.listWallets();
@@ -344,6 +351,8 @@ async function moveAll(
   const shut = new Set<string>();
   /** The wallet that passed the check for the first of Magic's keys this run found in. */
   let first: string | undefined;
+  /** The first wallet this run made. */
+  let brought: string | undefined;
   /** For home to tell of a wallet that was used (magicUsed.ts), kept now, while the words are at hand. An
    *  id is handed out for 'already' too: an app closed between the wallet's write and this one finds it so
    *  at the next open. A record that cannot be written loses that line alone: the wallets are there. */
@@ -357,6 +366,7 @@ async function moveAll(
     const here = left ? atStart.find((w) => holds(w, item)) : undefined;
     results[item.key] = end ? end.result : !here ? 'removed' : hasOwnPassword(here) ? 'own' : 'already';
     first ??= end?.id;
+    if (end?.result === 'moved') brought ??= end.id;
     onResult(item.key, results[item.key]);
     if (end?.id && !isEvm(item.kind)) await keep(end.id, EVRMORE_MAINNET, item);
     // Its Ravencoin wallet, made here so that the coins Magic showed there are a wallet to open and not a
@@ -366,13 +376,15 @@ async function moveAll(
     if (magicShowedOnRavencoin(item) && due && isIn(results[item.key])) {
       const there = onRavencoin(item);
       const made = await moveOne(svc, there, shut, 'ravencoin-mainnet').catch(() => undefined);
+      if (made?.result === 'moved') brought ??= made.id;
       if (made?.id) await keep(made.id, RAVENCOIN_MAINNET, there);
       else results[item.key] = results[item.key] === 'own' ? 'own-half' : 'half';
     }
   }
   // A later look hands back the wallet the person was on, unless this run found it not to open. Otherwise the
   // first of Magic's is opened: the very wallet that passed, never one looked up by its address again.
-  const open = note && inUse && !shut.has(inUse) ? inUse : (first ?? inUse);
+  const kept = inUse && !shut.has(inUse) ? inUse : undefined;
+  const open = (again ? (brought ?? kept) : note ? kept : undefined) ?? first ?? inUse;
   // switchWallet would carry the network of the wallet looked at before over to this one: be on it first.
   // A full disk refuses the write; what got in is still in, and is what to say.
   if (open) {

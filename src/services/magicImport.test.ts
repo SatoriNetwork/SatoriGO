@@ -828,3 +828,125 @@ describe('moving them into the real wallet service', () => {
     // Scrypt over and over, on a machine that may be busy.
   }, 120_000);
 });
+
+describe('asked for again, when the move is over', () => {
+  beforeEach(() => setStorageForTests(new MemoryStorageAdapter()));
+  const offline = () => ({ connect: async () => {}, isConnected: () => false, endpoint: () => 'wss://fake', close: () => {}, setPoolChain: () => {} }) as unknown as ElectrumClient;
+  const items = () => planMagicImport({ mnemonics: JSON.stringify([LETTER, LEGAL]), wifs: JSON.stringify([WIF]) }).items;
+  /** Asked for: no note, and the last word says so. */
+  const again = (svc: MagicTarget) => runMagicImport(svc, items(), undefined, null, true);
+  /** The wallets as the disk has them, by id. */
+  const stored = async () => (await getStorage().get<{ wallets: { id: string; name: string; address: string }[] }>('liveWallets'))!.wallets;
+  const inUse = async () => (await new LiveWalletService(offline()).listWallets()).find((w) => w.active)!;
+  const named = async (name: string) => (await stored()).find((w) => w.name === name)!;
+  const remove = async (...names: string[]) => {
+    const svc = new LiveWalletService(offline());
+    for (const name of names) await svc.removeWallet((await named(name)).id);
+  };
+  class Full extends MemoryStorageAdapter {
+    /** Writes of the wallets still taken. */
+    room = Infinity;
+    async set(key: string, value: unknown) {
+      if (key === 'liveWallets' && this.room-- <= 0) throw new Error('no space left');
+      await super.set(key, value);
+    }
+  }
+
+  it('makes a removed wallet and its Ravencoin one, leaves every wallet here as it was, and opens the first one brought back', async () => {
+    const svc = new LiveWalletService(offline());
+    await runMagicImport(svc, items());
+    const before = await stored();
+    await remove('Wallet 2', 'Wallet 2 (Ravencoin)');
+    const kept = await stored();
+    // The person is on one of their own.
+    await svc.switchWallet((await named('Keypair 1')).id);
+    expect(await again(new LiveWalletService(offline()))).toEqual({ 'words-0': 'already', 'words-1': 'moved', 'wif-0': 'already' });
+    const after = await stored();
+    expect(after.slice(0, kept.length)).toEqual(kept);
+    expect(after.map((w) => w.address).sort()).toEqual(before.map((w) => w.address).sort());
+    expect((await inUse()).name).toBe('Wallet 2');
+  }, 120_000);
+
+  it('keeps the person on their wallet where nothing new comes in', async () => {
+    const svc = new LiveWalletService(offline());
+    await runMagicImport(svc, items());
+    await svc.switchWallet((await named('Keypair 1')).id);
+    const before = await stored();
+    await again(new LiveWalletService(offline()));
+    expect(await stored()).toEqual(before);
+    expect((await inUse()).name).toBe('Keypair 1');
+  }, 120_000);
+
+  it('opens a Ravencoin wallet where that is all that was missing', async () => {
+    await runMagicImport(new LiveWalletService(offline()), items());
+    await remove('Wallet 2 (Ravencoin)');
+    await again(new LiveWalletService(offline()));
+    expect((await inUse()).name).toBe('Wallet 2 (Ravencoin)');
+  }, 120_000);
+
+  it('leaves a wallet under a password of its own as it is, and makes no second one', async () => {
+    const svc = new LiveWalletService(offline());
+    await svc.import(LETTER, 'its own password', 'mainnet', 'Mine');
+    const mine = (await stored())[0];
+    expect(await again(new LiveWalletService(offline()))).toEqual({ 'words-0': 'own', 'words-1': 'moved', 'wif-0': 'moved' });
+    const after = await stored();
+    expect(after[0]).toEqual(mine);
+    expect(after.filter((w) => w.address === items()[0].address)).toHaveLength(1);
+  }, 120_000);
+
+  it('puts what comes back under the app password', async () => {
+    const svc = new LiveWalletService(offline());
+    await runMagicImport(svc, items());
+    expect(await svc.setAppPassword('the app password')).toBe(true);
+    await svc.migratePasswordlessWallets();
+    await svc.removeWallet((await named('Wallet 2')).id);
+    expect(await again(svc)).toMatchObject({ 'words-1': 'moved' });
+    expect((await svc.listWallets()).filter((w) => !w.appProtected)).toEqual([]);
+  }, 120_000);
+
+  // Every place the disk can stop taking writes, a kill between two of them among them.
+  it('cut off at any write, leaves what was there as it was, and asked again finishes it', async () => {
+    const store = new Full();
+    setStorageForTests(store);
+    const svc = new LiveWalletService(offline());
+    await runMagicImport(svc, items());
+    expect(await svc.setAppPassword('the app password')).toBe(true);
+    await svc.migratePasswordlessWallets();
+    const whole = (await stored()).map((w) => w.address).sort();
+    await svc.removeWallet((await named('Wallet 2')).id);
+    await svc.removeWallet((await named('Wallet 2 (Ravencoin)')).id);
+    const start = await getStorage().get('liveWallets');
+    const kept = await stored();
+    for (let room = 0; ; room++) {
+      store.room = Infinity;
+      await getStorage().set('liveWallets', structuredClone(start));
+      store.room = room;
+      const cut = await again(svc).catch(() => undefined);
+      const done = store.room >= 0;
+      store.room = Infinity;
+      expect((await stored()).filter((w) => kept.some((k) => k.id === w.id))).toEqual(kept);
+      await again(svc);
+      expect((await stored()).map((w) => w.address).sort(), `cut after ${room} writes`).toEqual(whole);
+      expect((await svc.listWallets()).filter((w) => !w.appProtected)).toEqual([]);
+      if (done) {
+        expect(cut).toBeDefined();
+        expect(room).toBeGreaterThan(3);
+        break;
+      }
+    }
+  }, 600_000);
+
+  it.each([
+    ['could not be looked at', (svc: ReturnType<typeof fakeService>['svc']) => svc.hasAppPassword.mockRejectedValueOnce(new Error('storage'))],
+    ['could not be put under the app password', (svc: ReturnType<typeof fakeService>['svc']) => svc.hasAppPassword.mockResolvedValue(true)],
+  ])('makes no second wallet beside one that %s', async (_how, make) => {
+    const { svc, wallets } = fakeService();
+    const one = planMagicImport({ 'daily.evmPrivateKey': KEY }).items;
+    await runMagicImport(svc, one);
+    svc.importPrivateKey.mockClear();
+    make(svc);
+    expect(await runMagicImport(svc, one, undefined, null, true)).toEqual({ 'daily-key': 'not-moved' });
+    expect(svc.importPrivateKey).not.toHaveBeenCalled();
+    expect(wallets).toHaveLength(1);
+  });
+});
