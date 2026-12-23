@@ -361,6 +361,9 @@ export function parseNotifications(
 
 // --- fetching ---------------------------------------------------------------
 
+/** How long the gateway may take over the notifications. */
+const NOTIFICATIONS_TIMEOUT_MS = 30_000;
+
 /** One GET to `<gateway>/notifications`, with the client header. Returns whether
  *  the request succeeded and the list it produced. Never throws: `{ ok: false,
  *  notifications: [] }` on a missing gateway, a missing fetch (jsdom / non-DOM),
@@ -371,9 +374,12 @@ export async function fetchNotificationsResult(
 ): Promise<NotificationsFetch> {
   // No gateway (a dev build) or no fetch: no request, no notifications.
   if (typeof fetch === 'undefined' || !gateway) return { ok: false, notifications: [] };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), NOTIFICATIONS_TIMEOUT_MS);
   try {
     const res = await fetch(`${gateway}/notifications`, {
       headers: gatewayHeaders(undefined, gateway),
+      signal: controller.signal,
     });
     if (!res.ok) return { ok: false, notifications: [] };
     // Image urls resolve against the gateway this document came from, not
@@ -381,6 +387,8 @@ export async function fetchNotificationsResult(
     return { ok: true, notifications: parseNotifications(await res.json(), gateway) };
   } catch {
     return { ok: false, notifications: [] };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

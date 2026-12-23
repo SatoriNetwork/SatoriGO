@@ -275,6 +275,27 @@ describe('gateway prices (the release shape: one host, every build)', () => {
     expect(p.quotes).toEqual({});
   });
 
+  it('gives the gateway 30 seconds, for its answer and for the rest of it, then asks no more', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    // The head arrives and the body never does: only the abort ends the read.
+    const stalled = async (_url: unknown, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      const json = () => new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+      return { ok: true, json } as unknown as Response;
+    };
+    vi.stubGlobal('fetch', vi.fn(stalled));
+    let got: unknown;
+    void fetchGatewayPrices(GATEWAY).then((p) => (got = p.quotes));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(got).toBeUndefined();
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(got).toEqual({});
+    expect(signal?.aborted).toBe(true);
+    vi.useRealTimers();
+  });
+
   it('an older gateway answer that still carries SATORIEVR is kept as published and does not stand in for SATORI', async () => {
     // The parser stays generic; whether a row is priced by that key is decided
     // by pricedTickerFor, which never reads SATORIEVR (see assetNotes.test.ts).

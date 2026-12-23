@@ -683,6 +683,21 @@ describe('fetchNotifications (gateway path)', () => {
     expect(res.notifications).toEqual([]);
   });
 
+  it('gives the gateway 30 seconds, then reports a failure', async () => {
+    vi.useFakeTimers();
+    // No answer at all: only the abort ends the request.
+    const silent = (_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+    vi.stubGlobal('fetch', vi.fn(silent));
+    let got: unknown;
+    void fetchNotificationsResult(GATEWAY).then((r) => (got = r));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(got).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(got).toEqual({ ok: false, notifications: [] });
+    vi.useRealTimers();
+  });
+
   it('a NON-GATEWAY build makes NO request and returns an empty list', async () => {
     const spy = vi.fn(async () => ok(GATEWAY_BODY));
     vi.stubGlobal('fetch', spy);

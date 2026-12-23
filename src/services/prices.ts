@@ -233,15 +233,22 @@ export function parseGatewayPrices(json: unknown, fetchedAt: number): AssetPrice
   return fromQuotes(quotes, fetchedAt);
 }
 
+/** How long the gateway may take over the prices. */
+const GATEWAY_PRICES_TIMEOUT_MS = 30_000;
+
 /** ONE request for every price. Never throws: an empty result on any failure,
  *  which makes the store keep the values already on screen. */
 export async function fetchGatewayPrices(gateway: string = GATEWAY_URL): Promise<AssetPrices> {
   const now = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GATEWAY_PRICES_TIMEOUT_MS);
   try {
-    const res = await fetch(`${gateway}/prices`, { headers: gatewayHeaders(undefined, gateway) });
+    const res = await fetch(`${gateway}/prices`, { headers: gatewayHeaders(undefined, gateway), signal: controller.signal });
     if (res.ok) return parseGatewayPrices(await res.json(), now);
   } catch {
     // the gateway did not answer: every ticker keeps whatever the store has
+  } finally {
+    clearTimeout(timer);
   }
   return emptyPrices(now);
 }
