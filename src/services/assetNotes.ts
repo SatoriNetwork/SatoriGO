@@ -46,15 +46,19 @@ export function isLegacyAsset(name: string, nativeTicker: string = 'EVR'): boole
   return (name === 'SATORI' || name === 'SATORIEVR') && nativeTicker === 'EVR';
 }
 
+/** The ticker the official SATORI on Base is priced under. services/prices fills
+ *  it from satorinet.io alone (Uniswap's price, the pool Swap trades in): the
+ *  gateway's SATORIEVR is an exchange's price for the old Evrmore asset. */
+export const SATORI_BASE_TICKER = 'SATORIBASE';
+
 /** Which price ticker a token row reads, or null for none. The chain's own coin
  *  and SATORIEVR by name; SATORI only when `officialSatori` says the row IS the
- *  Base token (its contract, not its name), and then at the SATORIEVR quote until
- *  the gateway publishes a ticker of its own. A token merely calling itself
- *  SATORI, or the legacy Evrmore asset, gets no price. */
+ *  Base token (its contract, not its name), and then at its own quote. A token
+ *  merely calling itself SATORI, or the legacy Evrmore asset, gets no price. */
 export function pricedTickerFor(name: string, isNative: boolean, officialSatori: boolean): string | null {
   const ticker = name.trim().toUpperCase();
   if (isNative || ticker === 'SATORIEVR') return ticker;
-  return ticker === 'SATORI' && officialSatori ? 'SATORIEVR' : null;
+  return ticker === 'SATORI' && officialSatori ? SATORI_BASE_TICKER : null;
 }
 
 /** Looks up the note for an asset name, if one applies on the given chain (exact

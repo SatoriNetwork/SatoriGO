@@ -155,6 +155,57 @@ afterEach(() => {
   cleanup();
 });
 
+describe('LiveHome and SATORI on Base', () => {
+  const coin = (name: string, amountBase: bigint, isNative = false) => ({
+    name,
+    amountBase,
+    scale: 18,
+    decimals: 18,
+    isNative,
+  });
+
+  /** The test vector's account on Base, holding 100 SATORI, under these prices. */
+  async function home(table: Record<string, { usd: number; asOf: number }>, eth = 0n) {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'My EVM', 'evm:base');
+    await state().loadWallets();
+    state().stopAutoRefresh();
+    storeMod.useLiveStore.setState({
+      assets: [coin('ETH', eth, true), coin('SATORI', 100n * 10n ** 18n)],
+      pinnedAssets: [],
+      hiddenAssets: [],
+      hideBalances: false,
+      prices: Object.fromEntries(Object.entries(table).map(([k, q]) => [k, q.usd])),
+      priceTable: table,
+      priceChanges24h: { SATORIEVR: 3, SATORIBASE: -8.6 },
+    });
+    renderHome();
+  }
+
+  afterEach(() => storeMod.useLiveStore.setState({ priceTable: {}, prices: {}, priceChanges24h: {} }));
+
+  it("values it, and moves it, by Satori's own quote, never the exchange's", async () => {
+    await home({ SATORIEVR: { usd: 0.121, asOf: Date.now() }, SATORIBASE: { usd: 0.19, asOf: Date.now() } });
+    expect(screen.getByTestId('live-asset-usd-SATORI')).toHaveTextContent('$19.00');
+    expect(screen.getByTestId('total-balance')).toHaveTextContent('$19.00');
+    expect(screen.getByTestId('live-asset-change-SATORI')).toHaveTextContent('8.6%');
+    expect(screen.queryByTestId('live-old-price')).toBeNull();
+  }, 30_000);
+
+  it('keeps showing the last quote once it is old, and says so', async () => {
+    await home({ SATORIBASE: { usd: 0.19, asOf: Date.now() - 2 * 3_600_000 } });
+    expect(screen.getByTestId('live-asset-usd-SATORI')).toHaveTextContent('$19.00');
+    expect(screen.getByTestId('live-old-price')).toHaveTextContent('This price is 2 hours old.');
+    expect(screen.queryByTestId('live-asset-change-SATORI')).toBeNull();
+  }, 30_000);
+
+  it('shows no dollars for it before that quote was ever read', async () => {
+    await home({ ETH: { usd: 1500, asOf: Date.now() }, SATORIEVR: { usd: 0.121, asOf: Date.now() } }, 10n ** 18n);
+    expect(screen.getByTestId('total-balance')).toHaveTextContent('$1,500.00'); // SATORI is not in it
+    expect(screen.queryByTestId('live-asset-usd-SATORI')).toBeNull();
+    expect(screen.getByTestId('live-asset-noprice-SATORI')).toHaveTextContent('No price');
+  }, 30_000);
+});
+
 describe('LiveHome with an EVM active wallet', () => {
   it('shows the EVM chain name, hides the young-chain notice and the chain homepage link, and offers Add token (by contract)', async () => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'My EVM', 'evm:base');

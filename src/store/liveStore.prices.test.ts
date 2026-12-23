@@ -132,6 +132,19 @@ describe('loadPrices', () => {
     expect(useLiveStore.getState().priceTable.RVN.asOf).toBe(5_000);
   });
 
+  it('keeps the Base SATORI price, and its time, through a round satorinet.io does not answer', async () => {
+    fetchPricesMock.mockResolvedValue({
+      quotes: { SATORIBASE: { usd: 0.19, asOf: 1_000 }, SATORIEVR: { usd: 0.121 } },
+      changes24h: {},
+      fetchedAt: 5_000,
+    });
+    await useLiveStore.getState().loadPrices();
+    fetchPricesMock.mockResolvedValue({ quotes: { SATORIEVR: { usd: 0.121 } }, changes24h: {}, fetchedAt: 9_000 });
+    await useLiveStore.getState().loadPrices();
+    expect(useLiveStore.getState().prices.SATORIBASE).toBe(0.19);
+    expect(useLiveStore.getState().priceTable.SATORIBASE).toEqual({ usd: 0.19, asOf: 1_000 });
+  });
+
   it('an empty result (the fetch failed) changes nothing', async () => {
     fetchPricesMock.mockResolvedValue(result({ EVR: { usd: 0.0142, change24h: 1.2 } }));
     await useLiveStore.getState().loadPrices();

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isLegacyAsset, getAssetNote, pricedTickerFor, ASSET_NOTES } from './assetNotes';
+import { isLegacyAsset, getAssetNote, pricedTickerFor, ASSET_NOTES, SATORI_BASE_TICKER } from './assetNotes';
 
 describe('isLegacyAsset', () => {
   it('is true for the exact legacy asset name SATORI', () => {
@@ -47,9 +47,12 @@ describe('isLegacyAsset', () => {
 });
 
 describe('pricedTickerFor', () => {
-  it('prices the Base SATORI token at the SATORIEVR quote only when it is the official contract', () => {
-    expect(pricedTickerFor('SATORI', false, true)).toBe('SATORIEVR');
+  it("prices the Base SATORI token at a quote of its own, not SATORIEVR's, only when it is the official contract", () => {
+    expect(pricedTickerFor('SATORI', false, true)).toBe(SATORI_BASE_TICKER);
+    expect(SATORI_BASE_TICKER).not.toBe('SATORIEVR');
     expect(pricedTickerFor('SATORI', false, false)).toBeNull();
+    // and no token gets that quote by calling itself after it
+    expect(pricedTickerFor(SATORI_BASE_TICKER, false, true)).toBeNull();
   });
 
   it('keeps the chain coin and SATORIEVR, and never prices another token by name', () => {

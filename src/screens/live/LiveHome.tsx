@@ -277,6 +277,19 @@ function quoteForAsset(
   return ticker === null ? undefined : quoteFor(ticker);
 }
 
+/** The 24h move a row shows: that of the price it is valued at (by its own name
+ *  where it has none), and none once that price is old: it would not be today's. */
+function changeForAsset(
+  asset: Pick<LiveAssetBalance, 'name' | 'isNative'>,
+  changes: Partial<Record<string, number>>,
+  quoteFor: (ticker: string) => PriceQuote | undefined,
+  officialSatori: boolean,
+): number | undefined {
+  const ticker = pricedTickerFor(asset.name, asset.isNative, officialSatori);
+  if (ticker !== null && isOldPrice(quoteFor(ticker)?.asOf)) return undefined;
+  return changes[ticker ?? asset.name];
+}
+
 /** Compact activity timestamp with the exact time, e.g. "12 Jul, 14:30:05". */
 function fmtTxTime(ts: number): string {
   // Hour and minute only: the day header above the row already says the date,
@@ -3016,11 +3029,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                       key={asset.name}
                       asset={asset}
                       fiatPrice={quoteInCurrency(quoteForAsset(asset, fiatCtx.quoteFor, officialSatori), fiatCtx.currency, fiatCtx.fx)}
-                      change24h={
-                        isOldPrice(quoteForAsset(asset, fiatCtx.quoteFor, officialSatori)?.asOf)
-                          ? undefined // not today's move
-                          : priceChanges24h[pricedTickerFor(asset.name, asset.isNative, officialSatori) ?? asset.name]
-                      }
+                      change24h={changeForAsset(asset, priceChanges24h, fiatCtx.quoteFor, officialSatori)}
                       onSelect={onSelectAsset}
                       nativeTicker={nativeTicker}
                       compact={tightList}

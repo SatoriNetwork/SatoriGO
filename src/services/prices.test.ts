@@ -11,6 +11,7 @@ import {
   PRICED_TICKERS,
   __resetPricesCacheForTests,
 } from './prices';
+import { SATORI_BASE_TICKER } from './assetNotes';
 import { HAS_GATEWAY, gatewayHeaders } from './gateway';
 
 // Minimal Response-like stub: only .ok and .json() are used by prices.ts.
@@ -79,14 +80,14 @@ const GATEWAY_BODY = {
 };
 
 describe('gateway prices (the release shape: one host, every build)', () => {
-  it('asks <gateway>/prices exactly once and contacts no exchange directly', async () => {
-    const spy = vi.fn(async () => ok(GATEWAY_BODY));
+  it('asks <gateway>/prices once, satorinet.io once for the Base token, and no exchange', async () => {
+    const spy = vi.fn(async (_url: unknown, _init?: RequestInit) => ok(GATEWAY_BODY));
     vi.stubGlobal('fetch', spy);
     await fetchGatewayPrices(GATEWAY);
-    expect(spy).toHaveBeenCalledTimes(1);
-    const [url, init] = spy.mock.calls[0] as unknown as [string, RequestInit | undefined];
-    expect(url).toBe(`${GATEWAY}/prices`);
-    expect(String(url)).not.toMatch(/coinex|safe\.trade|satorinet/);
+    expect(spy.mock.calls.map((c) => String(c[0]))).toEqual([`${GATEWAY}/prices`, SATORINET_PRICE_URL]);
+    const [, init] = spy.mock.calls[0];
+    // the gateway's client token goes to the gateway alone
+    expect(spy.mock.calls[1][1]?.headers).toEqual({ accept: 'application/json' });
     // The client token rides along exactly as the EVM routes send it. In tests
     // no token is configured, so this is {} — the assertion is that whatever
     // gatewayHeaders() decides is what goes on the wire.
@@ -274,17 +275,16 @@ describe('gateway prices (the release shape: one host, every build)', () => {
     vi.stubGlobal('fetch', spy);
     const p = await fetchGatewayPrices(GATEWAY);
     expect(spy).toHaveBeenCalledTimes(2);
-    expect(Object.keys(p.quotes)).toEqual(['SATORIEVR']);
+    expect(Object.keys(p.quotes).sort()).toEqual([SATORI_BASE_TICKER, 'SATORIEVR'].sort());
     expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
     expect(p.EVR).toBeUndefined();
     expect(spy.mock.calls.map((c) => String((c as unknown[])[0]))).not.toContainEqual(expect.stringMatching(/coinex|safe\.trade|safetrade\.com/));
   });
 
-  it('SATORIEVR fallback: NOT taken when the gateway already carries SATORIEVR (one request, as the release shape promises)', async () => {
-    const spy = vi.fn(async () => ok(GATEWAY_BODY));
+  it('SATORIEVR fallback: NOT taken when the gateway already carries SATORIEVR', async () => {
+    const spy = vi.fn(async (url: unknown) => (isSatorinet(url) ? ok(SATORINET_BODY) : ok(GATEWAY_BODY)));
     vi.stubGlobal('fetch', spy);
     const p = await fetchGatewayPrices(GATEWAY);
-    expect(spy).toHaveBeenCalledTimes(1);
     expect(p.quotes.SATORIEVR?.source).toBeUndefined();
   });
 
@@ -515,5 +515,70 @@ describe('fetchPrices (direct sources: no gateway configured)', () => {
     const p = await fetchDirectPrices();
     expect(p.SATORIEVR).toBeCloseTo(0.23, 10);
     expect(p.quotes.SATORIEVR).toEqual({ usd: 0.23, change24h: 5.56 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The official SATORI on Base: satorinet.io's quote (Uniswap's, the pool this
+// wallet's Swap trades in), never an exchange's price for SATORIEVR.
+// ---------------------------------------------------------------------------
+
+const UPDATED = 1_754_999_700; // epoch seconds, as satorinet.io writes it
+const UNISWAP = { price: 0.1927, source: 'uniswap', change_percent: '-8.63', updated_at: UPDATED };
+
+describe("the official SATORI on Base reads satorinet.io's quote", () => {
+  const answer = (satorinet: unknown, prices: Record<string, unknown> = GATEWAY_BODY.prices) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown) => (isSatorinet(url) ? ok(satorinet) : ok({ ...GATEWAY_BODY, prices }))),
+    );
+
+  it("every round, dated by its updated_at, with its 24h move; SATORIEVR keeps the gateway's", async () => {
+    answer(UNISWAP);
+    const p = await fetchGatewayPrices(GATEWAY);
+    expect(p.quotes[SATORI_BASE_TICKER]).toEqual({
+      usd: 0.1927,
+      change24h: -8.63,
+      source: 'satorinet',
+      asOf: UPDATED * 1000,
+    });
+    expect(p.changes24h[SATORI_BASE_TICKER]).toBe(-8.63);
+    expect(p.quotes.SATORIEVR?.usd).toBe(0.23);
+    expect(p.changes24h.SATORIEVR).toBe(5.56);
+  });
+
+  it('and from nowhere else: with satorinet.io silent the round has no price for it, whatever the gateway says', async () => {
+    answer({}, { ...GATEWAY_BODY.prices, [SATORI_BASE_TICKER]: { usd: 0.121 } });
+    const p = await fetchGatewayPrices(GATEWAY);
+    expect(p.quotes[SATORI_BASE_TICKER]).toBeUndefined();
+    expect(p.quotes.SATORIEVR?.usd).toBe(0.23);
+  });
+
+  it('without holding the other prices back when satorinet.io never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: unknown, init?: RequestInit) =>
+          isSatorinet(url)
+            ? new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+            : Promise.resolve(ok(GATEWAY_BODY)),
+        ),
+      );
+      const asked = fetchGatewayPrices(GATEWAY);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await asked).ETH).toBe(3120.5);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 5_000);
+
+  it('in a build with no gateway too, from the one answer that also prices SATORIEVR', async () => {
+    const spy = vi.fn(async () => ok(UNISWAP));
+    vi.stubGlobal('fetch', spy);
+    const p = await fetchDirectPrices();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(p.quotes[SATORI_BASE_TICKER]).toMatchObject({ usd: 0.1927, asOf: UPDATED * 1000 });
+    expect(p.quotes.SATORIEVR).toEqual({ usd: 0.1927, change24h: -8.63 });
   });
 });

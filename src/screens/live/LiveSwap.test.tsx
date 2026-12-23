@@ -194,6 +194,35 @@ describe("LiveSwap's token list under a finger", () => {
   });
 });
 
+describe("LiveSwap's dollars for SATORI on Base", () => {
+  const prices = (base?: number) => {
+    const rows = {
+      SATORIEVR: { usd: 0.121, asOf: Date.now() },
+      ...(base === undefined ? {} : { SATORIBASE: { usd: base, asOf: Date.now() } }),
+    };
+    storeMod.useLiveStore.setState({
+      prices: Object.fromEntries(Object.entries(rows).map(([k, q]) => [k, q.usd])),
+      priceTable: rows,
+    } as never);
+  };
+  const receiveDollars = () => document.querySelectorAll('.swap-leg-sub')[1].firstElementChild!.textContent;
+  afterEach(() => storeMod.useLiveStore.setState({ prices: {}, priceTable: {} } as never));
+
+  it("are Satori's own quote's, not the exchange's for SATORIEVR", () => {
+    setup({ quote: QUOTE });
+    act(() => void prices(0.2));
+    fill();
+    expect(receiveDollars()).toBe('$1.30'); // 6.5 SATORI
+  });
+
+  it('are absent until that quote has been read once', () => {
+    setup({ quote: QUOTE });
+    act(() => void prices());
+    fill();
+    expect(receiveDollars()).toBe('');
+  });
+});
+
 describe('LiveSwap and a price that is old', () => {
   const DAY = 86_400_000;
   const prices = (ethAge: number, satAge: number) =>
