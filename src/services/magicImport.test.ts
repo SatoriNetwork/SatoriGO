@@ -22,7 +22,7 @@ import {
 import { LiveWalletService, type WalletSummary } from './chain/liveWallet';
 import { deriveAddress, encodeWif, mnemonicToSeed } from './chain/keys';
 import { EVRMORE_MAINNET } from './chain/chainParams';
-import { MemoryStorageAdapter, setStorageForTests } from './storage';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
 import { createVault, isVaultRecordV2 } from './chain/vault';
 import type { ElectrumClient } from './chain/electrumTypes';
 
@@ -280,6 +280,27 @@ describe('moving them into the real wallet service', () => {
     const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
     expect((await runMagicImport(svc, items))['words-0']).toBe('not-moved');
     expect(await svc.listWallets()).toEqual([]);
+  }, 120_000);
+
+  it.each([
+    ['does not open', async () => ({ ciphertext: 'A'.repeat(44) })],
+    ['opens to another key', () => createVault(LEGAL, '')],
+  ])("does not take for in a wallet already at the key's address whose stored record %s", async (_how, spoiled) => {
+    const svc = new LiveWalletService(offline());
+    await svc.import(LETTER, '', 'mainnet', 'There before');
+    const store = (await getStorage().get<{ wallets: { vault: object }[] }>('liveWallets'))!;
+    store.wallets[0].vault = { ...store.wallets[0].vault, ...(await spoiled()) };
+    await getStorage().set('liveWallets', store);
+    // The next launch.
+    const later = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+    expect((await runMagicImport(later, items))['words-0']).toBe('moved');
+    // The broken one is not ours to remove; the new one opens to the key.
+    const [before, made, ...more] = await later.listWallets();
+    expect([before.name, made.name, more.length]).toEqual(['There before', 'Wallet 1', 0]);
+    await later.switchWallet(made.id);
+    expect(await later.unlock('')).toBe(true);
+    expect(later.getAddress()).toBe(items[0].address);
   }, 120_000);
 
   it('does not say moved when the wallet could not be put under the app password', async () => {

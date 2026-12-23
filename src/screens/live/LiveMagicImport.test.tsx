@@ -307,6 +307,19 @@ describe('over only when everything Magic held is in', () => {
     expect(keys.finish).toHaveBeenCalledTimes(1);
   });
 
+  it("with nothing left to move and the copy of Magic's channels not made, is not final, and says nothing", async () => {
+    const keys = keysAnswering(found([], { copied: false }), found([], { copied: false }), found([]));
+    const { service } = walletService();
+    expect((await open(keys, service)).seen).toBe('nothing');
+    expect(keys.finish).not.toHaveBeenCalled();
+    // Asked again at the next open.
+    expect((await open(keys, service)).seen).toBe('nothing');
+    expect(keys.read).toHaveBeenCalledTimes(2);
+    expect(keys.finish).not.toHaveBeenCalled();
+    expect((await open(keys, service)).seen).toBe('nothing');
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+  });
+
   it('one unlucky open does not settle "lost": the keys come over when they open', async () => {
     const keys = keysAnswering({ status: 'lost' }, { status: 'lost' }, found([LETTER]));
     const { service } = walletService();
