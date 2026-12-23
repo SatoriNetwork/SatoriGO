@@ -109,8 +109,9 @@ on the internet, your IP address and the time you asked.
 | The token list behind "search for a token" | Once a day per network, when you use the search | Which network's list it wants. **What you type never leaves your device**: the search runs locally over the downloaded list. |
 | Token pictures | Once per token the wallet shows | The token's contract address. Not yours. |
 
-After an update from the old version (Android), Home also asks Ravencoin, through
-the blockchain bridge, whether the moved wallets' addresses there were used, also
+After an update from the old version (Android), Home also asks Evrmore and
+Ravencoin, through the blockchain bridge, whether the moved wallets' first receive
+and first change addresses there were used (a single key has one address), also
 those of wallets you have not opened. They are asked about together, so the
 gateway can see that they belong together. A wallet that gets no answer is asked
 about again the next time the app starts.

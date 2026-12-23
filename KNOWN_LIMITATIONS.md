@@ -588,9 +588,9 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - Coins on a Receive address that comes after 20 or more unused ones in a row
       are not found by the scan (item 15). Each tap of New address on Receive
       reads one more address: tap until the one with the coins is reached.
-    - Home's line that a wallet was used on Ravencoin too looks only at its first
-      addresses there, so no line does not mean nothing is there. Open the wallet
-      on Ravencoin to see.
+    - Home's line that a wallet was used on Evrmore or Ravencoin too looks only at
+      its first addresses there, so no line does not mean nothing is there. Open
+      the wallet on that chain to see.
     - On a phone set up from a backup or copy of another, the old version's keys
       cannot be opened. Add the wallets with the words or keys you wrote down.
 
