@@ -8,6 +8,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { ELECTRUM_METHODS } from './network';
 import { deriveAddress, mnemonicToSeed, addressToHash160, p2pkhScript } from './keys';
 import { EVRMORE_MAINNET } from './chainParams';
+import { buildTransferAssetScriptFromHash160 } from './assetScript';
 import { ASSET_SATS, EVRMORE_ISSUE, issueOutputs, type Issue } from './assetIssue';
 import { signOwnOutputs, txid as computeTxid, type SignableUtxo } from './txBuilder';
 import { parseTxOutputs } from './verifyUtxo';
@@ -45,12 +46,17 @@ async function walletHolding(script: string, amount: bigint, alsoListed: object[
   const asset = { tx_hash: computeTxid(assetRaw), tx_pos: 0, height: 1900000, value: Number(amount) };
   raws.set(asset.tx_hash, assetRaw);
 
+  /** Every asset name the server was asked about. */
+  const asked: string[] = [];
   const client: ElectrumClient = {
     connect: async () => {},
     isConnected: () => true,
     endpoint: () => 'wss://fake',
     close: () => {},
     request: async (method: string, params: unknown[] = []) => {
+      const named = params[method === ELECTRUM_METHODS.assetGetMeta ? 0 : 1];
+      if (typeof named === 'string') asked.push(named);
+      if (method === ELECTRUM_METHODS.getBalance) return { confirmed: Number(amount), unconfirmed: 0 } as never;
       if (method === ELECTRUM_METHODS.estimateFee) return 0.001 as never;
       if (method === ELECTRUM_METHODS.assetGetMeta) {
         return { sats_in_circulation: Number(amount), divisions: 0, reissuable: true, has_ipfs: false } as never;
@@ -72,7 +78,7 @@ async function walletHolding(script: string, amount: bigint, alsoListed: object[
     parseTxOutputs(rawHex).map((o) => ({ valueSats: o.nValue, scriptPubKey: hexToBytes(o.scriptHex) })),
     0n,
   ).rawHex;
-  return { service, signedOverTheChain };
+  return { service, signedOverTheChain, asked };
 }
 
 const FRESH: Issue = {
@@ -106,6 +112,27 @@ describe('what else the server lists when asked for one asset', () => {
     const script = madeScript(FRESH, (await ownKey()).address, 'NEWTHING!');
     const { service, signedOverTheChain } = await walletHolding(script, ASSET_SATS, [stray]);
     const plan = await service.buildAssetSend(RECIPIENT, 'NEWTHING!', ASSET_SATS);
+    expect(plan.built.rawHex).toBe(signedOverTheChain(plan.built.rawHex));
+  });
+});
+
+describe('a unique asset, its tag in small letters', () => {
+  async function holdingIt() {
+    const own = addressToHash160((await ownKey()).address).hash;
+    return walletHolding(bytesToHex(buildTransferAssetScriptFromHash160(own, 'ABC#Tag7a', ASSET_SATS)), ASSET_SATS);
+  }
+
+  it('is looked for on the wallet\'s addresses by that name', async () => {
+    const { service, asked } = await holdingIt();
+    expect(await service.keysHoldingAsset('abc#Tag7a')).toHaveLength(1);
+    expect(asked).toEqual(['ABC#Tag7a']);
+  });
+
+  it('is sent by that name', async () => {
+    const { service, asked, signedOverTheChain } = await holdingIt();
+    const plan = await service.buildAssetSend(RECIPIENT, 'abc#Tag7a', ASSET_SATS);
+    expect([...new Set(asked)]).toEqual(['ABC#Tag7a']);
+    expect(plan.built.rawHex).toContain(bytesToHex(new TextEncoder().encode('ABC#Tag7a')));
     expect(plan.built.rawHex).toBe(signedOverTheChain(plan.built.rawHex));
   });
 });

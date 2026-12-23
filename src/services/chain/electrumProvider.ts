@@ -38,6 +38,7 @@ import type { StakingCallInfo } from './evm/cosmosStaking';
 import type { SatoriClaimKind } from './evm/satoriRewards';
 import { ELECTRUM_METHODS, SATORI_ASSET } from './network';
 import { EVRMORE_MAINNET, supportsAssets, type EvrmoreNetwork } from './chainParams';
+import { normalizeAssetName } from './assetName';
 
 // ---------------------------------------------------------------------------
 // Dynamic (MetaMask-style) asset detection types + helpers.
@@ -292,11 +293,6 @@ function isNativeAssetField(asset: unknown): boolean {
     return a === '' || a === 'rvn' || a === 'evr';
   }
   return false;
-}
-
-/** Normalize a user/asset name the way Evrmore expects (uppercase, trimmed). */
-function normalizeAssetName(name: string): string {
-  return name.trim().toUpperCase();
 }
 
 /** Parse a get_meta reply into LiveAssetMeta. Empty object => does not exist. */

@@ -582,3 +582,11 @@ describe('the way to it', () => {
     expect(offered()).toBe(false);
   });
 });
+
+describe('a name typed with a tag', () => {
+  it('keeps the small letters after the #', async () => {
+    openForm();
+    type('live-mint-name', 'abc#Tag7a');
+    expect((screen.getByTestId('live-mint-name') as HTMLInputElement).value).toBe('ABC#Tag7a');
+  });
+});

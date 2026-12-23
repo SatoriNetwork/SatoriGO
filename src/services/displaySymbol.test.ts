@@ -78,6 +78,10 @@ describe('displaySymbol: real symbols pass through untouched', () => {
     expect(displaySymbol('SATORI/SUBASSET/DEEPER#42')).toBe('SATORI/SUBASSET/DEEPER#42');
   });
 
+  it("shows a unique asset whole when its tag has small letters", () => {
+    expect(displaySymbol('TICKETS#Row12-seat4')).toBe('TICKETS#Row12-seat4');
+  });
+
   it('still caps a free-text symbol that merely looks long', () => {
     // Lower case takes it out of the chain-enforced alphabet, so the tight cap
     // applies: a token cannot buy 32 characters by padding with capitals.

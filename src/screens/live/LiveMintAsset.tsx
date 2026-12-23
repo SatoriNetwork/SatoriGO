@@ -16,6 +16,7 @@ import {
   buildProblem, ChangeableRow, DecimalPlaces, evr, Header, IpfsField, ipfsProblem, IssueResult, IssueReview,
   ReviewCard, SumRow,
 } from './mintParts';
+import { normalizeAssetName } from '../../services/chain/assetName';
 
 type Step = 'menu' | 'form' | 'review' | 'result';
 type NameState = 'checking' | 'free' | 'taken' | 'unchecked';
@@ -87,7 +88,7 @@ export function LiveMintAsset({ onBack }: ChainToolProps) {
   }, [name, nameProblem, nameAsks]);
 
   const typeName = (text: string) => {
-    const typed = text.toUpperCase().trim();
+    const typed = normalizeAssetName(text);
     if (typed === name) return;
     setName(typed);
     setNameState('checking');

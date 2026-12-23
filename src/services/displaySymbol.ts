@@ -43,6 +43,8 @@
 // A symbol made ENTIRELY of the characters above has nothing left to draw, and
 // the wallet says so with `?` rather than rendering an empty gap.
 
+import { UNIQUE_TAG } from './chain/assetName';
+
 /** Longest FREE-TEXT symbol drawn, in code points. Real ERC-20 symbols are
  *  short (the longest in the Base and BNB Chain token lists sit in the low
  *  teens); past this the string is a message, not a name. */
@@ -59,6 +61,12 @@ export const MAX_DISPLAY_ASSET_NAME_LENGTH = 32;
  *  markers. A spam ERC-20 symbol never matches it: they carry lower case,
  *  spaces, brackets, `$` or `:` (see the pinned strings in the tests). */
 const CHAIN_ASSET_NAME_RE = /^[A-Z0-9._/#!~]+$/;
+
+/** One of those, or a unique asset, whose tag after the # takes small letters too. */
+function isChainAssetName(text: string): boolean {
+  const tag = text.indexOf('#');
+  return CHAIN_ASSET_NAME_RE.test(text) || (CHAIN_ASSET_NAME_RE.test(text.slice(0, Math.max(0, tag))) && UNIQUE_TAG.test(text.slice(tag + 1)));
+}
 
 /** Longest token NAME drawn. Names are legitimately sentences ("USD Coin",
  *  "Wrapped liquid staked Ether"), so the cap is looser than for a symbol. */
@@ -134,7 +142,7 @@ function scrub(raw: string): string {
 export function displaySymbol(raw: string, max?: number): string {
   const text = scrub(raw ?? '');
   const cap =
-    max ?? (CHAIN_ASSET_NAME_RE.test(text) ? MAX_DISPLAY_ASSET_NAME_LENGTH : MAX_DISPLAY_SYMBOL_LENGTH);
+    max ?? (isChainAssetName(text) ? MAX_DISPLAY_ASSET_NAME_LENGTH : MAX_DISPLAY_SYMBOL_LENGTH);
   return capLength(text, cap) || UNRENDERABLE_SYMBOL;
 }
 

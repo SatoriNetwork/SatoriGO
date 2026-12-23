@@ -31,6 +31,8 @@ const h = vi.hoisted(() => ({
   feeReject: false,
   /** Every buildEvrSend call, so tests can assert the rate that reached it. */
   builds: [] as { to: string; amountSats: bigint; opts?: { feeRateSatPerByte?: bigint } }[],
+  /** The asset name of every buildAssetSend call. */
+  assetSends: [] as string[],
 }));
 
 vi.mock('../../services/chain/liveWallet', () => {
@@ -71,8 +73,9 @@ vi.mock('../../services/chain/liveWallet', () => {
         feeSats: 226n,
       };
     }
-    async buildAssetSend() {
-      throw new Error('not-used-in-these-tests');
+    async buildAssetSend(_to: string, name: string) {
+      h.assetSends.push(name);
+      throw new Error('not-built-in-these-tests');
     }
     async estimateMaxEvr() {
       return { maxSats: 0n, feeSats: 0n, totalSats: 0n };
@@ -587,5 +590,18 @@ describe('a send that is out', () => {
     check.sent(true);
     expect(await screen.findByText('Broadcast successful')).toBeTruthy();
     expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('LiveSend of a unique asset', () => {
+  it('shows it and sends it by its own name, the small letters of its tag kept', async () => {
+    h.assetSends = [];
+    const held = { name: 'ABC#Tag7a', amountBase: 100_000_000n, scale: 8, decimals: 0, isNative: false };
+    const at = walletState('mainnet', 'EVR');
+    useLiveStore.setState({ ...at, assets: [...at.assets, held] });
+    render(<LiveSend asset="ABC#Tag7a" onBack={() => {}} />);
+    expect(document.body.textContent).toContain('ABC#Tag7a');
+    fillAndSubmit(EVR_RECIPIENT, '1');
+    await waitFor(() => expect(h.assetSends).toEqual(['ABC#Tag7a']));
   });
 });

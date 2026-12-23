@@ -7,6 +7,7 @@ import { SATORI_ASSET } from '../chain/network';
 import { displaySymbol, displayTokenName, MAX_DISPLAY_ASSET_NAME_LENGTH } from '../displaySymbol';
 import type { Told } from './rule';
 import type { WatchAccount, WatchToken } from './watch';
+import { normalizeAssetName } from '../chain/assetName';
 
 export interface Alert {
   id: string;
@@ -23,6 +24,8 @@ export interface ChainWords {
 }
 
 const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
+/** A chain asset's name by its own rule: ABC#a and ABC#A are two. */
+const sameAsset = (a: string, b: string) => normalizeAssetName(a) === normalizeAssetName(b);
 
 /** What to call the asset, or null for one the person never chose. */
 function symbolOf(account: WatchAccount, asset: string, words: ChainWords): string | null {
@@ -31,7 +34,7 @@ function symbolOf(account: WatchAccount, asset: string, words: ChainWords): stri
     const token = [...(words.tokens ?? []), ...(account.tokens ?? [])].find((t) => same(t.address, asset));
     return token ? token.symbol : null;
   }
-  const chosen = (words.coin === 'EVR' && asset === SATORI_ASSET.name) || account.named?.some((n) => same(n, asset));
+  const chosen = (words.coin === 'EVR' && asset === SATORI_ASSET.name) || account.named?.some((n) => sameAsset(n, asset));
   return chosen ? asset : null;
 }
 
@@ -61,7 +64,7 @@ export function alertsFor(account: WatchAccount, news: readonly Told[], words: C
       continue;
     }
     const symbol = symbolOf(account, n.asset, words);
-    if (account.hidden?.some((h) => same(h, symbol ?? n.asset))) continue;
+    if (account.hidden?.some((h) => (account.kind === 'evm' ? same : sameAsset)(h, symbol ?? n.asset))) continue;
     if (symbol === null) {
       strange.push(n.ref);
       continue;

@@ -327,6 +327,24 @@ describe('hosted in a wallet page that lends its own unlocked service', () => {
     verified.length = 0;
   });
 
+  it('a site sends a unique asset by its own name, the small letters of its tag kept', async () => {
+    const asked: string[] = [];
+    const service = {
+      network: () => 'mainnet',
+      buildAssetSend: async (_to: string, name: string) => {
+        asked.push(name);
+        throw new Error('not-built-in-this-test');
+      },
+    } as unknown as LiveWalletService;
+    const params = { to: 'Ef4EiYqL2C8LN6Y8AcV1shGFv6MV8hHCgF', amount: 1, asset: 'abc#Tag7a' };
+    pendingRequest = { ...connectRequest(), method: 'sendAsset', params, walletId: 'w-1' };
+    walletsRecord = { activeId: 'w-1', wallets: [entry()] };
+    render(<DappApproval requestId="req-1" hosted session={session({ service })} onDone={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId('dapp-approval').textContent).toContain('ABC#Tag7a'));
+    fireEvent.click(screen.getByTestId('dapp-approve'));
+    await waitFor(() => expect(asked).toEqual(['ABC#Tag7a']));
+  });
+
   it('unlocked and on the connected wallet: signs with THAT service, no password asked', async () => {
     pendingRequest = { ...connectRequest(), method: 'signMessage', params: { message: 'login' }, walletId: 'w-1' };
     walletsRecord = { activeId: 'w-1', wallets: [entry()] };

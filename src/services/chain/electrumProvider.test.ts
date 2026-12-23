@@ -1466,3 +1466,36 @@ describe('ElectrumWalletDataProvider', () => {
     });
   });
 });
+
+describe('a unique asset, its tag in small letters', () => {
+  const rows = [
+    { tx_hash: 'a'.repeat(64), tx_pos: 0, height: 10, value: 100_000_000, asset: 'ABC#a' },
+    { tx_hash: 'b'.repeat(64), tx_pos: 0, height: 10, value: 200_000_000, asset: 'ABC#A' },
+  ];
+
+  it('is listed under its own name, ABC#a and ABC#A apart', async () => {
+    const client = makeFakeClient((method) => {
+      if (method === ELECTRUM_METHODS.listUnspent) return rows;
+      if (method === ELECTRUM_METHODS.assetGetMeta) return { divisions: 0, sats_in_circulation: 100_000_000 };
+      return { confirmed: 0, unconfirmed: 0 };
+    });
+    const held = await new ElectrumWalletDataProvider(client).getAllAssetBalances(OUR_ADDRESS);
+    expect(held.filter((b) => !b.isNative).map((b) => [b.name, b.amountBase]).sort()).toEqual([
+      ['ABC#A', 200_000_000n],
+      ['ABC#a', 100_000_000n],
+    ]);
+  });
+
+  it('is asked of the server by that name', async () => {
+    const { client, calls } = makeRecordingClient((method) =>
+      method === ELECTRUM_METHODS.assetGetMeta ? {} : { confirmed: 100_000_000, unconfirmed: 0 },
+    );
+    const provider = new ElectrumWalletDataProvider(client);
+    await provider.getAssetMeta('abc#Tag7a');
+    await provider.getAssetBalance(OUR_ADDRESS, 'abc#Tag7a');
+    expect(calls.map((c) => c.params.find((p) => typeof p === 'string' && p.includes('#')))).toEqual([
+      'ABC#Tag7a',
+      'ABC#Tag7a',
+    ]);
+  });
+});

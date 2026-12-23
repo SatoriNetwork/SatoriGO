@@ -156,6 +156,17 @@ describe('runCheck: Electrum chains', () => {
     expect(told.map((a) => a.title + a.text).join()).not.toContain('SCAM');
   });
 
+  it('keeps ABC#a and ABC#A apart: what is chosen or hidden of one says nothing of the other', async () => {
+    const s = new Server();
+    const run = phone(watchOf([account({ named: ['ABC#a', 'ABC#b'], hidden: ['ABC#B'] })]), servers(() => s.client()));
+    await run();
+    ['ABC#a', 'ABC#A', 'ABC#b'].forEach((asset, i) =>
+      s.add(makeTx([{ txid: 'cd'.repeat(32), vout: i + 1 }], [{ to: MAIN, asset, value: 1_00000000n }])),
+    );
+    const { told } = await run();
+    expect(told.map((a) => a.title).sort()).toEqual(['New asset received', 'Received 1 ABC#a', 'Received 1 ABC#b']);
+  });
+
   it("tells one 'New asset received' for an account in a run, however many strangers' assets came, and the same one if the run comes again", async () => {
     const s = new Server();
     const from = servers(() => s.client());

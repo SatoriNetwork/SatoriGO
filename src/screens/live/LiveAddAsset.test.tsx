@@ -239,3 +239,15 @@ describe('LiveAddAsset on a UTXO chain', () => {
     expect(screen.queryByTestId('live-token-search-empty')).toBeNull();
   });
 });
+
+describe('LiveAddAsset on Evrmore', () => {
+  it('upper-cases a name up to its #, and leaves the tag as typed', () => {
+    setup('utxo');
+    render(<LiveAddAsset onClose={() => {}} />);
+    const field = screen.getByTestId('live-add-asset-input') as HTMLInputElement;
+    type('abc#Tag');
+    expect(field.value).toBe('ABC#Tag');
+    type('abc');
+    expect(field.value).toBe('ABC');
+  });
+});

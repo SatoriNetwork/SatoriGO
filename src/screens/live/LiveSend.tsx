@@ -33,6 +33,7 @@ import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
 import type { NativeTicker } from '../../services/chain/chainParams';
+import { normalizeAssetName } from '../../services/chain/assetName';
 
 interface LiveSendProps {
   onBack(): void;
@@ -178,7 +179,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
 
   // Resolve which asset we're sending. Absent / the chain's native ticker => the
   // native coin (EVR on Evrmore, RVN on Ravencoin).
-  const assetId = asset && asset.toUpperCase() !== nativeTicker ? asset.toUpperCase() : nativeTicker;
+  const assetId = (asset && normalizeAssetName(asset)) || nativeTicker;
   const isAsset = assetId !== nativeTicker;
   // `assetId` is the IDENTITY (it is what buildSend is given and what the
   // balance is looked up by); `shownAsset` is the same name made safe to draw.

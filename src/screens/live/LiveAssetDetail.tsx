@@ -10,7 +10,7 @@ import { UntrustedTokenBanner } from '../../components/UntrustedTokenBadge';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
 import { EmptyState } from '../../components/EmptyState';
-import { useLiveStore, isRemovableAsset, nativeTickerFor, chainDisplayName } from '../../store/liveStore';
+import { useLiveStore, activeFamily, isRemovableAsset, nativeTickerFor, chainDisplayName } from '../../store/liveStore';
 import { allPendingSatoriRewards, satoriClaimRowTitle, SATORI_CLAIM_TITLE } from '../../store/satoriRewards';
 import { satoriLockText } from '../../store/evmSend';
 import { isLegacyAsset, getAssetNote } from '../../services/assetNotes';
@@ -23,6 +23,7 @@ import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
 import { amountToNumber } from '../../services/chain/amounts';
 import { stakingRowLabel } from './stakingRowLabel';
+import { normalizeAssetName } from '../../services/chain/assetName';
 
 interface LiveAssetDetailProps {
   asset: LiveAssetBalance;
@@ -172,18 +173,19 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
   // pool. Nice-to-have; only meaningful once the staking screen has fetched status.
   const isStaked = canStake && stakingStatuses.some((s) => s.poolAddress);
 
-  // This asset's transactions only (case-insensitive on the on-chain name),
+  // This asset's transactions only (an EVM token by its symbol in any case, a chain asset by its own rule),
   // then one page of them. `paginate` clamps the page itself, so a page that
   // has gone out of range (the list shrank, or a chain switch emptied it)
   // resolves to a valid one rather than rendering blank.
-  const assetName = asset.name.toUpperCase();
+  const isEvm = activeFamily() === 'evm';
   // The asset as it is DRAWN. `asset.name` stays raw for the filter above, the
   // removal call, the data-testid and the icon lookup.
   const shownName = displaySymbol(asset.name);
-  const assetTxs = useMemo(
-    () => txs.filter((t) => t.asset.toUpperCase() === assetName),
-    [txs, assetName],
-  );
+  const assetTxs = useMemo(() => {
+    const clean = isEvm ? (n: string) => n.toUpperCase() : normalizeAssetName;
+    const wanted = clean(asset.name);
+    return txs.filter((t) => clean(t.asset) === wanted);
+  }, [txs, asset.name, isEvm]);
   const [page, setPage] = useState(1);
   // Price, value and 24h move, under the Home list's own pricing rule.
   const { unit: unitFiat, change24h, asOf: priceAsOf } = useAssetFiat(asset.name, asset.isNative);

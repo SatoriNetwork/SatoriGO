@@ -29,6 +29,7 @@ import { displaySymbol } from '../../services/displaySymbol';
 import { networkFor } from '../../services/chain/chainParams';
 import type { NativeTicker } from '../../services/chain/chainParams';
 import { DappApprovalEvm } from './DappApprovalEvm';
+import { normalizeAssetName } from '../../services/chain/assetName';
 
 /** Base units -> display text at the chain's own scale. Exact: the digits come
  *  from the bigint, not from a division through a double. */
@@ -451,7 +452,7 @@ export function DappApproval({ requestId, hosted = false, onDone, session }: Dap
     const amount = Number(pending.params?.amount);
     const assetName =
       pending.method === 'sendAsset' && typeof pending.params?.asset === 'string'
-        ? pending.params.asset.trim().toUpperCase()
+        ? normalizeAssetName(pending.params.asset)
         : '';
     if (!to || !Number.isFinite(amount) || amount <= 0) {
       setActionError('The site sent an invalid recipient or amount.');
@@ -712,7 +713,7 @@ export function DappApproval({ requestId, hosted = false, onDone, session }: Dap
   // send itself is built from `pending.params.asset` at :224, untouched.
   const sendAssetName = displaySymbol(
     pending.method === 'sendAsset' && typeof pending.params?.asset === 'string'
-      ? pending.params.asset.trim().toUpperCase()
+      ? normalizeAssetName(pending.params.asset)
       : walletNativeTicker,
   );
   const sendAmount = Number(pending.params?.amount);

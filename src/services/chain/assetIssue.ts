@@ -17,6 +17,7 @@ import { base58 } from '@scure/base';
 import { ASSET_SATS, MAX_ASSET_SATS, decodeAssetScript, OP_DROP, OP_EVR_ASSET, type AssetMarkerPrefix } from './assetScript';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
 import { DUST_THRESHOLD_SATS, signOwnOutputs, type BuiltTx, type SignableUtxo, type TxOut } from './txBuilder';
+import { UNIQUE_TAG } from './assetName';
 
 export { ASSET_SATS, MAX_ASSET_SATS };
 
@@ -137,7 +138,7 @@ export function assetNameProblem(name: string, chain: IssueChain): string | null
   if (kind === 'unique') {
     const tag = name.slice(tagAt + 1);
     if (tag === '') return 'Add a tag after the #';
-    if (!/^[-A-Za-z0-9@$%&*()[\]{}_.?:]+$/.test(tag)) return 'A tag takes letters, numbers and @ $ % & * ( ) [ ] { } _ . ? : -';
+    if (!UNIQUE_TAG.test(tag)) return 'A tag takes letters, numbers and @ $ % & * ( ) [ ] { } _ . ? : -';
     return name.length > 31 ? 'The whole name can have at most 31 characters' : null;
   }
   return name.length > 30 ? 'The whole name can have at most 30 characters' : null;

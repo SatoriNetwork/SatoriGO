@@ -222,3 +222,16 @@ describe('the "Load older" control on the per-asset list', () => {
     expect(rowIds()).toHaveLength(2);
   });
 });
+
+describe("a unique asset's page", () => {
+  it('lists its own history: ABC#a has none of ABC#A', () => {
+    useLiveStore.setState({ txs: [tx(1, 'ABC#a'), tx(2, 'ABC#A')] });
+    const held: LiveAssetBalance = { name: 'ABC#a', amountBase: 100_000_000n, scale: 8, decimals: 0, isNative: false };
+    render(
+      <NavProvider value={NAV_VALUE}>
+        <LiveAssetDetail asset={held} onBack={() => {}} onReceive={() => {}} onSend={() => {}} onSelectTx={() => {}} />
+      </NavProvider>,
+    );
+    expect(rowIds()).toEqual([`live-tx-row-${tx(1).txid.slice(0, 8)}`]);
+  });
+});

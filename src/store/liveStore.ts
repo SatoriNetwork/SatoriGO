@@ -201,6 +201,7 @@ import {
 } from '../services/satoriPool';
 import { fetchFeaturedPools } from '../services/featuredPools';
 import { nativePhoneData, pageFreezesInBackground, picturesWereReadAsText } from '#platform-native';
+import { normalizeAssetName } from '../services/chain/assetName';
 
 // Module-level singleton — one service, one connection.
 const svc = new LiveWalletService();
@@ -5873,7 +5874,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (!assetsSupported()) {
       return { ok: false, error: `${nativeTicker} has no token support.` };
     }
-    const normalized = name.trim().toUpperCase();
+    const normalized = normalizeAssetName(name);
     // Reject the active chain's native coin (it is always shown first). Both 'EVR'
     // and 'RVN' are rejected defensively regardless of the active chain.
     if (!normalized || normalized === 'EVR' || normalized === 'RVN' || normalized === nativeTicker) {
@@ -6059,7 +6060,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // The active chain's protected assets are never removable (Evrmore: EVR +
     // SATORIEVR; Ravencoin: RVN; an EVM chain: its coin and default tokens). The
     // UI hides their remove controls; this refuses them regardless.
-    const targets = [...new Set(names.map((n) => n.trim().toUpperCase()).filter(Boolean))].filter((n) =>
+    // An EVM token is known by its symbol in any case; a chain asset by its name's own rule.
+    const clean = activeFamily() === 'evm' ? (n: string) => n.trim().toUpperCase() : normalizeAssetName;
+    const targets = [...new Set(names.map(clean).filter(Boolean))].filter((n) =>
       isRemovableAsset(n, chainId),
     );
     if (targets.length === 0) return;

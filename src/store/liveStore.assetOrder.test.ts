@@ -13,6 +13,7 @@ const hoisted = vi.hoisted(() => ({
   network: 'mainnet',
   family: 'utxo' as 'utxo' | 'evm',
   evmChainKey: null as string | null,
+  metaAsked: [] as string[],
 }));
 
 vi.mock('../services/chain/liveWallet', () => {
@@ -37,7 +38,12 @@ vi.mock('../services/chain/liveWallet', () => {
       return true;
     }
     getProvider() {
-      return {};
+      return {
+        getAssetMeta: async (name: string) => {
+          hoisted.metaAsked.push(name);
+          return { exists: true };
+        },
+      };
     }
     lock() {}
   }
@@ -198,5 +204,34 @@ describe('removeAssets (the list edit mode multi-remove)', () => {
     expect(await storage.get('evmTokens:w1:base')).toEqual([
       { address: '0x2', symbol: 'JUNK', decimals: 18 },
     ]);
+  });
+});
+
+describe('a name with small letters after the #', () => {
+  it('is asked for and added under that name', async () => {
+    const refresh = state().refresh;
+    useLiveStore.setState({ refresh: async () => {} });
+    expect(await state().addAsset(' abc#Tag7a ')).toEqual({ ok: true });
+    useLiveStore.setState({ refresh });
+    expect(hoisted.metaAsked).toEqual(['ABC#Tag7a']);
+    expect(state().pinnedAssets).toEqual(['ABC#Tag7a']);
+  });
+
+  it('is removed from the list by that name, and ABC#tag7a stays', () => {
+    useLiveStore.setState({ pinnedAssets: ['ABC#Tag7a', 'ABC#tag7a'] });
+    state().removeAssets(['ABC#Tag7a']);
+    expect(state().hiddenAssets).toEqual(['ABC#Tag7a']);
+    expect(state().pinnedAssets).toEqual(['ABC#tag7a']);
+  });
+
+  it("an EVM token whose symbol holds a # is still removed, its case as it is", () => {
+    hoisted.family = 'evm';
+    hoisted.evmChainKey = 'base';
+    const token = { address: '0x' + '11'.repeat(20), symbol: 'Pass#vip', decimals: 0 };
+    const row = { name: 'Pass#vip', amountBase: 1n, scale: 0, decimals: 0, isNative: false };
+    useLiveStore.setState({ evmTokens: { tracked: [token], discovered: [] }, assets: [row] });
+    state().removeAssets(['Pass#vip']);
+    expect(state().evmTokens.tracked).toEqual([]);
+    expect(state().assets).toEqual([]);
   });
 });

@@ -169,6 +169,7 @@ import { deleteNebSends } from './neb/sendLog';
 import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../gateway';
 import { bytesToHex } from '@noble/hashes/utils';
 import { derivedKeysOf, type SatoriDerivedKeys } from '../satoriPage/derivedKeys';
+import { normalizeAssetName } from './assetName';
 
 // Stored per-wallet network id. 'mainnet'/'testnet' are the LEGACY Evrmore ids
 // (kept verbatim so existing wallet records still resolve to Evrmore); new
@@ -5243,7 +5244,7 @@ export class LiveWalletService implements WalletEngine {
    * follows derivation (primary first).
    */
   async keysHoldingAsset(assetName: string): Promise<DerivedKey[]> {
-    const name = assetName.trim().toUpperCase();
+    const name = normalizeAssetName(assetName);
     const keys = await this.allKeys(); // throws 'Live wallet is locked' when locked
     const held: DerivedKey[] = [];
     for (const key of keys) {
@@ -6031,7 +6032,7 @@ export class LiveWalletService implements WalletEngine {
     amountSats: bigint,
     opts?: SendFeeOptions,
   ): Promise<LiveSendPlan> {
-    const name = assetName.trim().toUpperCase();
+    const name = normalizeAssetName(assetName);
     if (amountSats <= 0n) throw new Error('invalid-amount');
     // Asset transfers only exist on Ravencoin-family chains. On a plain chain
     // (no OP_x_ASSET) this path must never build anything: fail loudly here

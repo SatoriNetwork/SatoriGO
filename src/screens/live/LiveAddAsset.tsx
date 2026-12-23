@@ -17,6 +17,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, nativeTickerFor, assetsSupported, chainDisplayName, activeFamily, activeEvmChain, type TokenSearchHit } from '../../store/liveStore';
 import { shortAccountAddress } from './walletGroups';
 import { displaySymbol, displayTokenName } from '../../services/displaySymbol';
+import { normalizeAssetName } from '../../services/chain/assetName';
 
 interface LiveAddAssetProps {
   onClose(): void;
@@ -207,7 +208,7 @@ export function LiveAddAsset({ onClose }: LiveAddAssetProps) {
           placeholder={isEvm ? 'e.g. USDC or 0x...' : 'e.g. SATORI'}
           value={name}
           onChange={(e) => {
-            setName(isEvm ? e.target.value.trim() : e.target.value.toUpperCase());
+            setName(isEvm ? e.target.value.trim() : normalizeAssetName(e.target.value));
             setError('');
           }}
           testId="live-add-asset-input"
