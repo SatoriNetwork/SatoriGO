@@ -648,11 +648,14 @@ function laidOut(channel: Channel, payment: Omit<Payment, 'senderKey'>) {
   return { tx, paid, fee };
 }
 
-/** What signCommitment would pay the receiver for this, and the fee, without signing anything: more
- *  than was asked where a commitment already known gave more. */
-export function quoteCommitment(channel: Channel, payment: Omit<Payment, 'senderKey'>): Omit<SignedPayment, 'commitment'> {
-  const { paid, fee } = laidOut(channel, payment);
-  return { paid, fee };
+/** What signCommitment would pay the receiver for this, the fee, and the transaction it would sign,
+ *  without signing anything: more than was asked where a commitment already known gave more. */
+export function quoteCommitment(
+  channel: Channel,
+  payment: Omit<Payment, 'senderKey'>,
+): Omit<SignedPayment, 'commitment'> & Pick<Commitment, 'partialTxHex'> {
+  const { tx, paid, fee } = laidOut(channel, payment);
+  return { paid, fee, partialTxHex: serializeSignedTx(tx).rawHex };
 }
 
 /** Lays out and signs the payer's half of a payment. */

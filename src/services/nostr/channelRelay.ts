@@ -1,0 +1,109 @@
+// A channel's payment on the relays: one note, from the payer's channel key to the receiver's, under the channel's
+// address, so that each payment takes the place of the one before. Its sealing is note.ts, the writing and reading
+// relays.ts. What the relays do not do comes out as their NostrError.
+//
+// A note says the channel's script and the half-signed payment, and nothing of what it pays: that is read from the
+// transaction (chain/channel.ts). It counts only when the script's payer is the key that wrote it. A relay may give
+// an older payment, or none: which one to keep is the store's to judge, by what each pays and never by its time.
+//
+// Only its writer can take a note back, so a claimed payment stays: it spends coins that are gone.
+
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import * as secp256k1 from '@noble/secp256k1';
+import type { ChainNetwork } from '../chain/chainParams';
+import { readChannelScript, type Commitment } from '../chain/channel';
+import { p2shAddress, txFromHex } from '../chain/p2sh';
+import { NostrError } from './errors';
+import { KIND } from './kinds';
+import { nameOnRelays, openNote, sealNote, type Note } from './note';
+import { publish, readNotes } from './relays';
+
+/** The channel key of the open wallet, handed in for the one call and kept nowhere. */
+export interface Mine {
+  publicKey: Uint8Array;
+  privateKey: Uint8Array;
+}
+
+export interface ChannelPayment extends Commitment {
+  /** The channel's redeem script, hex. */
+  script: string;
+}
+
+export interface PaymentRead extends ChannelPayment {
+  /** The time its note carries, in seconds. */
+  at: number;
+}
+
+const VERSION = 1;
+/** DER at its longest, then the hash type. */
+const LONGEST_SIGNATURE = '00'.repeat(73);
+const HEX = /^(?:[0-9a-f]{2})+$/;
+const isHex = (value: unknown): value is string => typeof value === 'string' && HEX.test(value);
+
+/** The chain, named as in the notes of a shared wallet. */
+const chainName = (net: ChainNetwork) => net.chainId.replace('-', '_');
+
+function sealed({ script, partialTxHex, senderSigs }: ChannelPayment, net: ChainNetwork, secretKey: Uint8Array, at?: number): Note {
+  const bytes = hexToBytes(script);
+  const terms = readChannelScript(bytes);
+  if (!terms) throw new Error('not a channel');
+  const content = JSON.stringify({ v: VERSION, blockchain: chainName(net), script, partialTxHex, senderSigs });
+  return sealNote({ kind: KIND.CHANNEL_PAYMENT, name: p2shAddress(bytes, net), to: bytesToHex(terms.receiverPubkey), content, at }, secretKey);
+}
+
+/** Gives the relays a payment, its note dated `at`. A relay keeps the newest by that time, so the store dates each one
+ *  it gives after the one before, whatever the phone's clock says. */
+export async function publishPayment(payment: ChannelPayment, at: number, net: ChainNetwork, mine: Mine): Promise<void> {
+  await publish([sealed(payment, net, mine.privateKey, at)]);
+}
+
+/** Whether the relays can be given a payment of this transaction, before it is signed: the layer makes the note or
+ *  says it is too large. A note is as long whoever writes it, so a key made for this writes it. */
+export function fits(script: string, partialTxHex: string, net: ChainNetwork): boolean {
+  const senderSigs = txFromHex(partialTxHex).inputs.map(() => LONGEST_SIGNATURE);
+  try {
+    sealed({ script, partialTxHex, senderSigs }, net, secp256k1.utils.randomPrivateKey());
+    return true;
+  } catch (err) {
+    if (err instanceof NostrError && err.kind === 'too-large') return false;
+    throw err;
+  }
+}
+
+/** The payment a note brings to `mine`, on a channel it pays from or is paid from; null for anything else. */
+function paymentIn(note: Note, net: ChainNetwork, mine: Mine): PaymentRead | null {
+  const text = openNote(note, mine.privateKey);
+  if (text === null) return null;
+  try {
+    const { v, blockchain, script, partialTxHex, senderSigs } = JSON.parse(text) as Record<string, unknown>;
+    if (v !== VERSION || blockchain !== chainName(net) || !isHex(script) || !isHex(partialTxHex)) return null;
+    if (!Array.isArray(senderSigs) || !senderSigs.every(isHex)) return null;
+    const terms = readChannelScript(hexToBytes(script));
+    if (!terms) return null;
+    const [payer, receiver, me] = [terms.senderPubkey, terms.receiverPubkey, mine.publicKey].map(bytesToHex);
+    if (nameOnRelays(payer) !== note.pubkey || (payer !== me && receiver !== me)) return null;
+    return { script, partialTxHex, senderSigs, at: note.created_at };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the relays hold for this key: the payments made to it, and its own as a payer, for a phone that no longer has
+ * them. A relay that is behind gives an older one of a channel beside the newer. The payers it knows (`payers`, their channel keys) are asked about by themselves too, so that no stranger's
+ * notes can crowd theirs out. `whole` is false when the relays did not answer for all of it.
+ */
+export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonly string[]): Promise<{ payments: PaymentRead[]; whole: boolean }> {
+  const kinds = [KIND.CHANNEL_PAYMENT];
+  const me = bytesToHex(mine.publicKey);
+  const reads = await Promise.allSettled([
+    ...(payers.length ? [readNotes({ kinds, to: [me], from: payers })] : []),
+    readNotes({ kinds, to: [me] }),
+    readNotes({ kinds, from: [me] }),
+  ]);
+  const notes = new Map(reads.flatMap((read) => (read.status === 'fulfilled' ? read.value : [])).map((note) => [note.id, note]));
+  return {
+    payments: [...notes.values()].flatMap((note) => paymentIn(note, net, mine) ?? []),
+    whole: reads.every((read) => read.status === 'fulfilled'),
+  };
+}

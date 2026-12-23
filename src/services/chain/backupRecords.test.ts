@@ -43,7 +43,7 @@ function everyKind(): Record<string, unknown[]> {
         createdAt: '2026-12-01T00:00:00.000Z',
         commitments: [commitment(2), commitment(1)],
         coins: [{ txid: 'c1', vout: 0, value: '5000' }],
-        unpublished: { partialTxHex: '02002', offered: { EVR: '3' }, remainder: '2', fee: '1' },
+        unpublished: { partialTxHex: '02002' }, lastNote: 1_800_000_000,
       },
     ],
     'safeList:base': [{ address: SAFE, name: 'Team', added: true, owners: ['0x01', '0x02'], threshold: 2 }],
@@ -211,7 +211,7 @@ describe('backup records: a channel that is on the phone and in the file', () =>
       row({
         commitments: [commitment(3), commitment(2), commitment(1)],
         coins: [{ txid: 'c1', vout: 0, value: '5000', spent: true }, { txid: 'c2', vout: 1, value: '900' }],
-        unpublished: { partialTxHex: '02003', offered: { EVR: '9' }, remainder: '1', fee: '1' },
+        unpublished: { partialTxHex: '02003' }, lastNote: 1_800_000_000,
         hidden: true,
       }),
       // The receiver's: the old payment let go for one that pays no less.
@@ -220,7 +220,7 @@ describe('backup records: a channel that is on the phone and in the file', () =>
     const storage = await phoneWith({ [key]: movedOn });
     await putBackRecords(storage, {
       [key]: [
-        row({ commitments: [commitment(1)], coins: [{ txid: 'c1', vout: 0, value: '5000' }], unpublished: { partialTxHex: '02001', offered: { EVR: '1' }, remainder: '9', fee: '1' } }),
+        row({ commitments: [commitment(1)], coins: [{ txid: 'c1', vout: 0, value: '5000' }], unpublished: { partialTxHex: '02001' }, lastNote: 1_800_000_000 }),
         row({ script: '63cd', from: 'relay', commitments: [commitment(7)] }),
       ],
     });
@@ -235,7 +235,7 @@ describe('backup records: a channel that is on the phone and in the file', () =>
     const mine = row({
       commitments: [commitment(1)],
       coins: [{ txid: 'c1', vout: 0, value: '5000' }],
-      unpublished: { partialTxHex: '02001', offered: { EVR: '1' }, remainder: '9', fee: '1' },
+      unpublished: { partialTxHex: '02001' }, lastNote: 1_800_000_000,
     });
     const storage = await phoneWith({ [key]: [mine] });
     await putBackRecords(storage, {

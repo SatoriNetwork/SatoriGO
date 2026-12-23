@@ -3,7 +3,7 @@
 //
 // The phone keeps one row a channel, under the wallet and the chain it belongs to, and nothing between
 // two calls but those rows: a restart goes on from them. What a channel holds is the chain's word and
-// what a payment pays is the engine's. The relay, Magic's records and a file only bring scripts and
+// what a payment pays is the engine's. The relays, Magic's records and a file only bring scripts and
 // payments, each checked by the engine before it counts. Nothing here deletes a row.
 //
 // Every act is reviewed first: a quote gives a draft, and the act takes that draft, on the wallet and
@@ -38,18 +38,12 @@ import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToElectrumScripthash, addressToHash160, type DerivedKey } from '../services/chain/keys';
 import { BroadcastGatedError, type LiveWalletService } from '../services/chain/liveWallet';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { holdsAssets, p2shAddress, readP2shCoins, txFromHex } from '../services/chain/p2sh';
-import {
-  RelayError,
-  commitmentOf,
-  commitmentsFor,
-  publishCommitment,
-  removeCommitment,
-  type RelayCommitment,
-} from '../services/chain/satoriRelay';
+import { holdsAssets, p2shAddress, readP2shCoins } from '../services/chain/p2sh';
 import { DUST_THRESHOLD_SATS, type SignableUtxo } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason } from '../services/chain/unansweredSend';
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
+import { fits, paymentsFor, publishPayment } from '../services/nostr/channelRelay';
+import { NostrError } from '../services/nostr/errors';
 import { getStorage } from '../services/storage';
 import { liveService } from './liveStore';
 
@@ -99,9 +93,12 @@ export interface Row {
   leftOut?: number;
   /** The step of each asset it has held, as the server last said (the engine's AssetSteps, in digits). */
   steps?: Record<string, string>;
-  /** The payer's newest payment while the relay is not known to have it, with what a publish says
-   *  beside it. It counts as given all the same. */
-  unpublished?: { partialTxHex: string; offered: Record<string, string>; remainder: string; fee: string };
+  /** The payer's newest payment while the relays are not known to have it. It counts as given all
+   *  the same. */
+  unpublished?: { partialTxHex: string };
+  /** The payer's: the time, in seconds, of the last note given to the relays for this channel. They
+   *  keep the newest by its time, so the next is dated after it, whatever the phone's clock says. */
+  lastNote?: number;
   /** The payer's: no further payment is signed on it. */
   noMore?: true;
 }
@@ -160,15 +157,16 @@ const NOTHING_TO_CLAIM = 'There is no payment to claim on this channel.';
 const NOT_YET = 'The lock has not ended yet.';
 const EMPTY = 'There is no money in this channel.';
 const NOT_SENT = 'It could not be sent. Try again.';
-const RELAY_NOT_CLEARED = 'The claim is done. The relays could not be told, so they may still list the payment for a while.';
 const CHAIN_UNREAD = 'The network did not answer. Try again.';
 const CHAIN_STALE = 'The network did not answer just now. This is what the phone last saw.';
 const NOT_KEPT = 'The phone could not save it, so nothing was sent.';
 const CHANGED = 'The channel has changed since this was drawn. Look at it again.';
 const NO_MORE = 'No more can be paid on this channel. When its lock ends, take back what is left, and open a new one to go on paying.';
+const TOO_MANY = 'This channel holds too many separate amounts for one payment. When its lock ends, take back what is left, and open a new one to go on paying.';
 const LEAST = 'With the payments already made on this channel, the least that can be paid now is more than that.';
 const RELAY_REFUSED = 'The payment is signed and kept on this phone, but the relays did not take it. Send it again so the other side sees it.';
 const RELAY_SILENT = 'The payment is signed and kept on this phone, but the relays did not answer. Send it again so the other side sees it.';
+const NOT_GIVEN = 'The payment is signed and kept on this phone, but it could not be sent. Send it again so the other side sees it.';
 const RELAY_UNREAD = 'The relays did not answer, so a payment made to you since the last look may not show yet.';
 
 const WORDS: Record<string, string> = {
@@ -435,7 +433,7 @@ async function refreshed(me: Me, address: string, clock = chainClock(me.client))
 }
 
 // ---------------------------------------------------------------------------
-// What the relay brings
+// What the relays bring
 // ---------------------------------------------------------------------------
 
 /** A channel, and perhaps a payment on it, from somewhere other than this phone's own rows. */
@@ -443,63 +441,34 @@ interface Brought {
   script: string;
   from: ChannelSource;
   commitment?: Commitment;
+  /** The time of the note it came in. */
+  at?: number;
   hidden?: boolean;
   createdAt?: string;
   /** The payer's record of a payment this app must not add to. */
   noMore?: boolean;
 }
 
-/** The script of a channel the relay names, with this wallet's key as its receiver: the relay gives
- *  the payer's key and the address, and a screen offers a lock of 1 to 388 days. */
-function scriptAt(me: Me, { senderPubkey, p2shAddress: address }: RelayCommitment): string | null {
-  try {
-    const sender = hexToBytes(senderPubkey.toLowerCase());
-    for (let days = 1; days <= 388; days++) {
-      const script = channelScript({ senderPubkey: sender, receiverPubkey: me.mine.publicKey, timeout: timeoutOfDays(days) });
-      if (p2shAddress(script, me.net) === address) return bytesToHex(script);
-    }
-  } catch {
-    // Not a key.
-  }
-  return null;
-}
-
-/** What the relay holds for this wallet as a receiver: by its channel key, and by address for each
- *  channel the phone knows that the list leaves out. Whatever it says is only brought here; the
- *  engine checks it. When it does not answer, what came before that still counts. */
-async function fromRelay(me: Me, rows: readonly Row[]): Promise<{ brought: Brought[]; note: string | null }> {
-  const brought: Brought[] = [];
-  const take = (script: string, { partialTxHex, senderSigs }: RelayCommitment) =>
-    brought.push({ script, from: 'relay', commitment: { partialTxHex, senderSigs } });
-  try {
-    const mine = new Map<string, string>();
-    for (const row of rows) {
-      const k = known(me, row);
-      if (k?.role === 'receiver') mine.set(k.address, row.script);
-    }
-    const listed = new Set<string>();
-    for (const commitment of await commitmentsFor([me.key])) {
-      const script = mine.get(commitment.p2shAddress) ?? scriptAt(me, commitment);
-      if (!script) continue;
-      listed.add(commitment.p2shAddress);
-      take(script, commitment);
-    }
-    for (const [address, script] of mine) {
-      if (listed.has(address)) continue;
-      const commitment = await commitmentOf(address);
-      if (commitment) take(script, commitment);
-    }
-    return { brought, note: null };
-  } catch {
-    return { brought, note: RELAY_UNREAD };
-  }
+/** What the relays hold for this wallet's channel key, paid to it or by it. Whatever they say is only
+ *  brought here: the engine checks it. When some of it is not answered, what came still counts. */
+async function fromRelays(me: Me, rows: readonly Row[]): Promise<{ brought: Brought[]; note: string | null }> {
+  const payers = rows.flatMap((row) => {
+    const k = known(me, row);
+    return k?.role === 'receiver' ? [bytesToHex(k.terms.senderPubkey)] : [];
+  });
+  const { payments, whole } = await paymentsFor(me.net, me.mine, [...new Set(payers)]);
+  const brought = payments.map(({ script, partialTxHex, senderSigs, at }): Brought => ({ script, from: 'relay', commitment: { partialTxHex, senderSigs }, at }));
+  return { brought, note: whole ? null : RELAY_UNREAD };
 }
 
 /** Takes in a payment that was brought. True when the receiver has one it did not have. */
-function takeCommitment(k: Known, row: Row, { commitment, noMore }: Brought): boolean {
+function takeCommitment(k: Known, row: Row, { commitment, noMore, at }: Brought): boolean {
+  // The payer's own note, perhaps from another phone: the next is dated after it.
+  if (k.role === 'payer' && at !== undefined && at > (row.lastNote ?? 0)) row.lastNote = at;
   if (!commitment || row.commitments.some((c) => c.partialTxHex === commitment.partialTxHex)) return false;
   if (k.role === 'payer') {
-    // The payer's own, from a record: known from now on, so that no coin is later offered for less.
+    // The payer's own, from a note or a record: known from now on, so that no coin is later offered
+    // for less.
     row.commitments.push(commitment);
     if (noMore) row.noMore = true;
     return false;
@@ -554,7 +523,7 @@ export interface ChannelView {
   canClaim: boolean;
   /** The receiver: there is a payment to claim and the payer can soon take the money back. */
   claimSoon: boolean;
-  /** The payer: the newest payment is signed and kept, and the relay is not known to have it. */
+  /** The payer: the newest payment is signed and kept, and the relays are not known to have it. */
   unpublished: boolean;
   /** The payer: why no further payment can be made on it, or null. */
   noMore: string | null;
@@ -572,7 +541,7 @@ export type ChannelsLoaded =
       channels: ChannelView[];
       /** Why what is shown may be old, when the chain did not answer. */
       chainNote: string | null;
-      /** Why a payment made to this wallet may not show yet, when the relay did not answer. */
+      /** Why a payment made to this wallet may not show yet, when the relays did not answer. */
       relayNote: string | null;
     }
   | Failed;
@@ -618,16 +587,16 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
 }
 
 /**
- * This wallet's channels. With `ask`, each is read from the chain first and the relay is asked what
- * was paid to this wallet; a channel the chain does not answer for is shown as the phone last saw
- * it, and the relay not answering takes nothing away. Without, nothing is asked at all.
+ * This wallet's channels. With `ask`, each is read from the chain first and the relays are asked what
+ * was paid to this wallet and by it; a channel the chain does not answer for is shown as the phone
+ * last saw it, and the relays not answering takes nothing away. Without, nothing is asked at all.
  */
 export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
   const clock = chainClock(me.client);
   const before = await readRows(me.rows);
-  const found = ask ? await fromRelay(me, before) : { brought: [], note: null };
+  const found = ask ? await fromRelays(me, before) : { brought: [], note: null };
   const scripts = [...new Set([...before.map((row) => row.script), ...found.brought.map((b) => b.script)])];
   const read = new Map<string, Read>();
   let steps: Record<string, string> = {};
@@ -651,7 +620,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
       const brought = found.brought.filter((b) => b.script === script);
       let row = all.find((r) => r.script === script);
       if (!row) {
-        // Anyone can leave a payment at the relay: a channel only it speaks of is taken up once the
+        // Anyone can leave a payment at the relays: a channel only they speak of is taken up once the
         // chain shows money on it.
         if (brought.length === 0 || (brought.every((b) => b.from === 'relay') && !chain?.coins.length)) continue;
         const { from, hidden = false, createdAt = new Date().toISOString() } = brought[0];
@@ -877,7 +846,7 @@ export type PayQuoted =
 export type Paid =
   | {
       ok: true;
-      /** False: it is signed and kept, and counts as given, but the relay does not have it. */
+      /** False: it is signed and kept, and counts as given, but the relays do not have it. */
       published: boolean;
       /** Why not, for the person; never that it was sent. */
       note: string | null;
@@ -902,8 +871,8 @@ function nextPayment(k: Known, row: Row, coins: readonly Coin[], add: Amounts) {
   const soFar: Amounts = { coin: paid.coin > 0n ? paid.coin : 0n, assets: paid.assets };
   const total = combined(soFar, add, 1n);
   const offer = { coins, known: row.commitments, pay: total };
-  const { paid: gives, fee } = quoteCommitment(k.channel, offer);
-  return { soFar, total, gives, fee, offer };
+  const { paid: gives, fee, partialTxHex } = quoteCommitment(k.channel, offer);
+  return { soFar, total, gives, fee, offer, partialTxHex };
 }
 
 /** A payment of `add` more to the receiver of a channel, drawn and not signed. */
@@ -915,7 +884,8 @@ export async function quotePay(address: string, add: Amounts): Promise<PayQuoted
     if (!now) return no(NO_CHANNEL);
     if (now.known.role !== 'payer') return no(NOT_PAYER);
     if (now.row.noMore) return no(NO_MORE);
-    const { soFar, total, gives, fee } = nextPayment(now.known, now.row, now.coins, add);
+    const { soFar, total, gives, fee, partialTxHex } = nextPayment(now.known, now.row, now.coins, add);
+    if (!fits(now.row.script, partialTxHex, me.net)) return no(TOO_MANY);
     // More than was asked, beyond a fee's and a dust's worth: never drawn. The person asks for that
     // much, having seen it, or does not pay.
     const more = combined(gives, total, -1n);
@@ -929,9 +899,9 @@ export async function quotePay(address: string, add: Amounts): Promise<PayQuoted
 }
 
 /**
- * Signs a reviewed payment and hands it to the relay. It is signed only if it is still exactly what
+ * Signs a reviewed payment and hands it to the relays. It is signed only if it is still exactly what
  * was drawn, one payment after another on a channel, and it is on the phone before it leaves. Once
- * signed it counts as given whatever the relay answers.
+ * signed it counts as given whatever the relays answer.
  */
 export async function pay(draft: PayDraft): Promise<Paid> {
   const svc = liveService();
@@ -958,17 +928,8 @@ export async function pay(draft: PayDraft): Promise<Paid> {
         // A payment made since it was drawn, a second tap included, has moved the total.
         if (!sameAmounts(total, draft.total) || !sameAmounts(gives, draft.gives) || fee !== draft.fee) return no(CHANGED, true);
         const { commitment } = signCommitment(at.known.channel, { ...offer, senderKey: me.mine.privateKey });
-        const left = holds(coins).coin - gives.coin - fee;
         at.row.commitments = [commitment, ...at.row.commitments.filter((c) => c.partialTxHex !== commitment.partialTxHex)];
-        at.row.unpublished = {
-          partialTxHex: commitment.partialTxHex,
-          // As Magic writes it: the chain's coin is 'EVR' on Ravencoin too.
-          offered: Object.fromEntries(
-            [['EVR', gives.coin] as const, ...Object.entries(gives.assets)].filter(([, sats]) => sats > 0n).map(([name, sats]) => [name, sats.toString()]),
-          ),
-          remainder: (left > 0n ? left : 0n).toString(),
-          fee: fee.toString(),
-        };
+        at.row.unpublished = { partialTxHex: commitment.partialTxHex };
         return null;
       });
     } catch (e) {
@@ -981,33 +942,46 @@ export async function pay(draft: PayDraft): Promise<Paid> {
   }
 }
 
-/** Hands the relay the payment that waits for it, the same one however often. */
+/** Hands the relays the payment that waits for them. Each try is dated in the one write that says
+ *  which payment waits, before it leaves: so a later date is never on an older payment, whatever the
+ *  phone's clock says and however many tries run at once. */
 async function publishKept(me: Me, address: string): Promise<{ published: boolean; note: string | null }> {
-  const at = rowAt(me, await readRows(me.rows), address);
-  const waiting = at?.row.unpublished;
-  const commitment = at?.row.commitments.find((c) => c.partialTxHex === waiting?.partialTxHex);
-  if (!at || !waiting || !commitment) return { published: true, note: null };
+  const now = Math.floor(Date.now() / 1000);
   try {
-    await publishCommitment({
-      p2shAddress: address,
-      senderPubkey: bytesToHex(at.known.terms.senderPubkey),
-      receiverPubkey: bytesToHex(at.known.terms.receiverPubkey),
-      ...commitment,
-      offeredAmounts: satsOf(waiting.offered),
-      remainderSats: BigInt(waiting.remainder),
-      fee: BigInt(waiting.fee),
+    const drawn = await changeRows(me.rows, (rows) => {
+      const row = rowAt(me, rows, address)?.row;
+      const commitment = row?.commitments.find((c) => c.partialTxHex === row.unpublished?.partialTxHex);
+      if (!row || !commitment) return null;
+      const before = row.lastNote;
+      row.lastNote = Math.max(now, (before ?? 0) + 1);
+      return { payment: { script: row.script, ...commitment }, at: row.lastNote, before };
     });
+    if (!drawn) return { published: true, note: null };
+    const { payment, at, before } = drawn;
+    try {
+      await publishPayment(payment, at, me.net, me.mine);
+    } catch (e) {
+      if (!(e instanceof NostrError) || e.kind !== 'refused') throw e;
+      // None that answered has it, so its date is free again, or one far ahead would hold up every
+      // payment after it. Unless another try was dated since: when that one landed, nothing waits.
+      const waits = await changeRows(me.rows, (rows) => {
+        const row = rowAt(me, rows, address)?.row;
+        if (row?.lastNote === at) row.lastNote = before;
+        return !!row?.unpublished;
+      });
+      return waits ? { published: false, note: RELAY_REFUSED } : { published: true, note: null };
+    }
+    await changeRows(me.rows, (rows) => {
+      const row = rowAt(me, rows, address)?.row;
+      if (row?.unpublished?.partialTxHex === payment.partialTxHex) delete row.unpublished;
+    }).catch(() => undefined);
+    return { published: true, note: null };
   } catch (e) {
-    return { published: false, note: e instanceof RelayError && e.kind === 'refused' ? RELAY_REFUSED : RELAY_SILENT };
+    return { published: false, note: e instanceof NostrError ? RELAY_SILENT : NOT_GIVEN };
   }
-  await changeRows(me.rows, (rows) => {
-    const now = rowAt(me, rows, address);
-    if (now?.row.unpublished?.partialTxHex === waiting.partialTxHex) delete now.row.unpublished;
-  }).catch(() => undefined);
-  return { published: true, note: null };
 }
 
-/** Sends the relay again the payment it did not take. */
+/** Sends the relays again the payment they did not take. */
 export async function publishAgain(address: string): Promise<{ ok: true } | Failed> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
@@ -1071,25 +1045,9 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
   }
 }
 
-/** Sends a reviewed claim. The relay's copy of the payment goes only once the claim is accepted,
- *  and only when what it holds spends a coin the claim spent: a payment made since is left. */
-export async function claim(draft: ClaimDraft): Promise<Done> {
-  const done = await sendDrawn(draft);
-  if (!done.ok) return done;
-  try {
-    const theirs = await commitmentOf(draft.address);
-    const spent = new Set(txFromHex(draft.rawHex).inputs.map(outpoint));
-    let same = false;
-    try {
-      same = !!theirs && txFromHex(theirs.partialTxHex).inputs.some((input) => spent.has(outpoint(input)));
-    } catch {
-      // Not a transaction: not the payment claimed.
-    }
-    if (same) await removeCommitment(draft.address);
-    return done;
-  } catch {
-    return { ...done, note: RELAY_NOT_CLEARED };
-  }
+/** Sends a reviewed claim. */
+export function claim(draft: ClaimDraft): Promise<Done> {
+  return sendDrawn(draft);
 }
 
 export interface TakeBackDraft extends Reviewed {

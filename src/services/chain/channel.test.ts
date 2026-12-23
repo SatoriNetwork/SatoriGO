@@ -663,7 +663,7 @@ describe('what a payment will give, before it is signed', () => {
   it('is what signing it pays and takes for the fee, with no key', () => {
     for (const [amounts, coins, known] of cases) {
       const signed = pay(amounts, coins, known);
-      expect(quoteCommitment(channel, { coins, known, pay: amounts })).toEqual({ paid: signed.paid, fee: signed.fee });
+      expect(quoteCommitment(channel, { coins, known, pay: amounts })).toEqual({ paid: signed.paid, fee: signed.fee, partialTxHex: signed.commitment.partialTxHex });
     }
     // The one that gives far more than asked is among them.
     expect(quoteCommitment(channel, { coins: [a, b], known: [exposed], pay: money(COIN) }).paid.coin).toBeGreaterThan(4n * COIN);

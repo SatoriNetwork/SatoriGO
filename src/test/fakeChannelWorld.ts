@@ -1,13 +1,12 @@
-// A chain and a relay for payment channels, both in memory: an Electrum server that keeps coins by
-// their lock and takes what is broadcast, and the Satori relay's channel routes behind fetch. Neither
-// judges a script or a signature: the strict node does that (channels.regtest.test.ts).
+// A chain for payment channels, in memory: an Electrum server that keeps coins by their lock and takes
+// what is broadcast. It judges no script and no signature: the strict node does that
+// (channel.regtest.test.ts).
 
 import { hexToBytes } from '@noble/hashes/utils';
 import { decodeAssetScript } from '../services/chain/assetScript';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { p2pkhScript, scriptToElectrumScripthash } from '../services/chain/keys';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { SATORI_RELAY_URL } from '../services/chain/satoriRelay';
 import { txid as computeTxid } from '../services/chain/txBuilder';
 import { parseTx } from '../services/chain/verifyUtxo';
 import { makePrevoutRaw } from './prevout';
@@ -169,54 +168,3 @@ export function fakeChain() {
 }
 
 export type FakeChain = ReturnType<typeof fakeChain>;
-
-export function fakeRelay() {
-  const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-  const relay = {
-    /** One commitment a channel, by its address. */
-    records: new Map<string, Record<string, unknown>>(),
-    /** Nothing comes back. */
-    down: false,
-    /** Every request is answered 400. */
-    refuse: false,
-    /** Every publish that arrived, taken or not. */
-    posts: [] as Record<string, unknown>[],
-    deleted: [] as string[],
-    /** Runs when a publish arrives, before it is answered. */
-    onPost: null as null | (() => Promise<void> | void),
-
-    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (!url.startsWith(SATORI_RELAY_URL)) throw new Error(`unexpected request ${url}`);
-      const path = url.slice(SATORI_RELAY_URL.length);
-      const method = init?.method ?? 'GET';
-      const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
-      const publish = method === 'POST' && path === '/channel/commitment';
-      if (publish) {
-        relay.posts.push(body);
-        await relay.onPost?.();
-      }
-      if (relay.down) throw new TypeError('network down');
-      if (relay.refuse) return answer({ error: 'no' }, 400);
-      if (publish) {
-        relay.records.set(body.p2shAddress as string, body);
-        return answer({ ok: true });
-      }
-      if (method === 'POST' && path === '/channel/commitments/batch') {
-        const keys = body.receiverPubkeys as string[];
-        return answer([...relay.records.values()].filter((record) => keys.includes(record.receiverPubkey as string)));
-      }
-      const one = /^\/channel\/commitment\/([^/]+)$/.exec(path);
-      if (one && method === 'GET') return answer(relay.records.get(decodeURIComponent(one[1])) ?? null);
-      if (one && method === 'DELETE') {
-        relay.deleted.push(decodeURIComponent(one[1]));
-        relay.records.delete(decodeURIComponent(one[1]));
-        return answer({ ok: true });
-      }
-      throw new Error(`unexpected request ${method} ${path}`);
-    }) as typeof fetch,
-  };
-  return relay;
-}
-
-export type FakeRelay = ReturnType<typeof fakeRelay>;

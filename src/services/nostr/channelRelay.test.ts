@@ -1,0 +1,142 @@
+// What a channel's payment is on the relays (channelRelay.ts), over the real notes and relays in memory
+// (test/fakeRelays.ts). What the store makes of it is channels.test.ts. The keys are made here.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./relays', () => import('../../test/fakeRelays'));
+
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { fakeKey } from '../../test/fakeGroups';
+import { fakeRelays, publish } from '../../test/fakeRelays';
+import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET } from '../chain/chainParams';
+import { channelScript, signCommitment, timeoutOfDays, type ChannelCoin } from '../chain/channel';
+import { p2shAddress } from '../chain/p2sh';
+import { fits, paymentsFor, publishPayment, type ChannelPayment, type Mine } from './channelRelay';
+import { KIND } from './kinds';
+import { sealNote } from './note';
+
+const COIN = 100_000_000n;
+const NET = EVRMORE_MAINNET;
+const PAYER = fakeKey('payer');
+const RECEIVER = fakeKey('receiver');
+const STRANGER = fakeKey('stranger');
+
+const scriptOf = (payer: Mine, receiver: Mine, days = 30) =>
+  channelScript({ senderPubkey: payer.publicKey, receiverPubkey: receiver.publicKey, timeout: timeoutOfDays(days) });
+const coinsOf = (count: number): ChannelCoin[] =>
+  Array.from({ length: count }, (_, i) => ({ txid: (i + 1).toString(16).padStart(64, '0'), vout: 0, valueSats: 10n * COIN, height: 5 }));
+/** A payment of 3 coins on a channel of `count` coins of 10. */
+function payment(payer = PAYER, receiver = RECEIVER, count = 1, days = 30): ChannelPayment {
+  const script = scriptOf(payer, receiver, days);
+  const { commitment } = signCommitment({ script, net: NET }, { coins: coinsOf(count), known: [], pay: { coin: 3n * COIN, assets: {} }, senderKey: payer.privateKey });
+  return { script: bytesToHex(script), ...commitment };
+}
+const PAYMENT = payment();
+const addressOf = ({ script }: ChannelPayment) => p2shAddress(hexToBytes(script), NET);
+/** What a note says of a payment. */
+const saying = (p: ChannelPayment, change: object = {}) => JSON.stringify({ v: 1, blockchain: 'evrmore_mainnet', ...p, ...change });
+/** A note of `content` from `writer`, on the relays under `name`. */
+const write = (content: string, name: string, writer: Mine = PAYER, to = RECEIVER) =>
+  publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, name, to: to.hex, content }, writer.privateKey)]);
+const read = async (mine: Mine, payers: string[] = [], net = NET) => (await paymentsFor(net, mine, payers)).payments;
+
+beforeEach(() => fakeRelays.reset());
+
+describe('a payment', () => {
+  it('comes to the one who is paid and back to its payer as it was, with the time it was given, and to nobody else', async () => {
+    await publishPayment(PAYMENT, 1_800_000_000, NET, PAYER);
+    for (const who of [RECEIVER, PAYER]) expect(await read(who)).toEqual([{ ...PAYMENT, at: 1_800_000_000 }]);
+    expect(await read(STRANGER)).toEqual([]);
+  });
+
+  it('takes the place of the one before on its channel, and of no other channel', async () => {
+    const other = payment(PAYER, RECEIVER, 1, 60);
+    const next = payment(PAYER, RECEIVER, 2);
+    for (const [i, p] of [PAYMENT, other, next].entries()) await publishPayment(p, 100 + i, NET, PAYER);
+    expect((await read(RECEIVER)).map((p) => p.script).sort()).toEqual([PAYMENT.script, other.script].sort());
+    expect(await read(RECEIVER)).toContainEqual({ ...next, at: 102 });
+  });
+
+  it('stands in no part of its note in the clear: no script, address, transaction, signature, chain or 33-byte key', async () => {
+    await publishPayment(PAYMENT, 100, NET, PAYER);
+    const [note] = fakeRelays.notes();
+    const { sig, id, ...rest } = note;
+    const text = JSON.stringify(rest).toLowerCase();
+    const secrets = [PAYMENT.script, addressOf(PAYMENT), PAYMENT.partialTxHex, ...PAYMENT.senderSigs, 'evrmore', 'script', 'blockchain', PAYER.hex, RECEIVER.hex];
+    for (const secret of secrets) expect(text).not.toContain(secret.toLowerCase());
+    // Nor as the base64 the sealed text is written in.
+    const bytes = Buffer.from(note.content, 'base64');
+    for (const secret of [PAYMENT.script, PAYMENT.partialTxHex]) {
+      expect(bytes.includes(Buffer.from(secret, 'hex'))).toBe(false);
+      expect(bytes.includes(Buffer.from(secret))).toBe(false);
+    }
+    expect([sig, id].join()).not.toContain(PAYMENT.script);
+  });
+});
+
+describe('a note that does not count is dropped alone', () => {
+  const theirs = payment(STRANGER, RECEIVER);
+  it.each<[string, () => Promise<void>]>([
+    ['its script names another payer than its writer', () => write(saying(theirs), addressOf(theirs))],
+    ["a stranger's, saying the payment of a payer I know", () => write(saying(PAYMENT), addressOf(PAYMENT), STRANGER)],
+    ['the one paid by its script is not me', () => write(saying(payment(PAYER, STRANGER)), 'another')],
+    ['of another chain', () => write(saying(PAYMENT, { blockchain: 'evrmore_testnet' }), 'another')],
+    ['of no chain', () => write(saying(PAYMENT, { blockchain: undefined }), 'another')],
+    ['of another version', () => write(saying(PAYMENT, { v: 2 }), 'another')],
+    ['not JSON', () => write('a payment, I promise', 'another')],
+    ['nothing', () => write('null', 'another')],
+    ['a script that is no channel', () => write(saying(PAYMENT, { script: '51' }), 'another')],
+    ['a script that is no hex', () => write(saying(PAYMENT, { script: 'zz' }), 'another')],
+    ['a script in capitals, which would be a second channel', () => write(saying(PAYMENT, { script: PAYMENT.script.toUpperCase() }), 'another')],
+    ['a transaction that is no hex', () => write(saying(PAYMENT, { partialTxHex: 7 }), 'another')],
+    ['signatures that are none', () => write(saying(PAYMENT, { senderSigs: 'ab' }), 'another')],
+    ['a signature that is no hex', () => write(saying(PAYMENT, { senderSigs: [null] }), 'another')],
+  ])('%s', async (_, bad) => {
+    await bad();
+    expect(fakeRelays.notes()).toHaveLength(1);
+    expect(await read(RECEIVER, [PAYER.hex])).toEqual([]);
+    await publishPayment(PAYMENT, 100, NET, PAYER);
+    expect(await read(RECEIVER, [PAYER.hex])).toEqual([{ ...PAYMENT, at: 100 }]);
+  });
+
+  it('and none is taken on another chain than its own', async () => {
+    await publishPayment(PAYMENT, 100, NET, PAYER);
+    for (const net of [EVRMORE_TESTNET, RAVENCOIN_MAINNET]) expect(await read(RECEIVER, [], net)).toEqual([]);
+  });
+});
+
+describe('what the relays are asked', () => {
+  it('for a payer I know by itself, for anyone, and for my own', async () => {
+    await read(RECEIVER, [PAYER.hex]);
+    const kinds = [KIND.CHANNEL_PAYMENT];
+    expect(fakeRelays.calls).toEqual([
+      { read: { kinds, to: [RECEIVER.hex], from: [PAYER.hex] } },
+      { read: { kinds, to: [RECEIVER.hex] } },
+      { read: { kinds, from: [RECEIVER.hex] } },
+    ]);
+  });
+
+  it('and whether they answered for all of it is said', async () => {
+    expect((await paymentsFor(NET, RECEIVER, [])).whole).toBe(true);
+    fakeRelays.down = true;
+    expect(await paymentsFor(NET, RECEIVER, [])).toEqual({ payments: [], whole: false });
+  });
+});
+
+describe('the size of a note', () => {
+  it('is judged before a payment is signed: one that fits is taken, one coin more is not', async () => {
+    const enough = (count: number) => fits(PAYMENT.script, payment(PAYER, RECEIVER, count).partialTxHex, NET);
+    let [most, over] = [1, 400];
+    expect([enough(most), enough(over)]).toEqual([true, false]);
+    while (over - most > 1) {
+      const middle = Math.floor((most + over) / 2);
+      if (enough(middle)) most = middle;
+      else over = middle;
+    }
+    await publishPayment(payment(PAYER, RECEIVER, most), 100, NET, PAYER);
+    expect(await read(RECEIVER)).toHaveLength(1);
+    // With the longest signatures there can be, it is too large at one coin more.
+    const long = { ...payment(PAYER, RECEIVER, over), senderSigs: Array<string>(over).fill('00'.repeat(73)) };
+    await expect(publishPayment(long, 101, NET, PAYER)).rejects.toMatchObject({ kind: 'too-large' });
+  });
+});

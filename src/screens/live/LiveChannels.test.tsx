@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * Payment channels on screen: the list, a channel's own page, and each thing done with one. Over the real
- * wallet store and the real channel store, with a chain and a relay in memory
+ * wallet store and the real channel store, with a chain and relays in memory
  * (test/fakeChannelWorld.ts) where the wallet service takes its Electrum client.
  */
 
@@ -12,6 +12,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { sha256 } from '@noble/hashes/sha256';
 import { secp256k1 } from '@noble/curves/secp256k1';
 
+vi.mock('../../services/nostr/relays', () => import('../../test/fakeRelays'));
 vi.mock('../../services/prices', () => ({
   fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
   parseCoinexTicker: () => undefined,
@@ -87,10 +88,10 @@ import { channelScript, timeoutOfDays } from '../../services/chain/channel';
 import { addressToHash160, p2pkhScript } from '../../services/chain/keys';
 import { p2shAddress, p2shOutputScript } from '../../services/chain/p2sh';
 import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
-import { SATORI_RELAY_URL } from '../../services/chain/satoriRelay';
 import { resetUnansweredCoinSendsForTests } from '../../services/chain/unansweredSend';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
-import { fakeChain, fakeRelay, type FakeRelay } from '../../test/fakeChannelWorld';
+import { fakeChain } from '../../test/fakeChannelWorld';
+import { fakeRelays } from '../../test/fakeRelays';
 import { amountWords, backDay, backWords, lockWords } from './channelWords';
 import { NavProvider } from './LiveNav';
 
@@ -111,7 +112,6 @@ const COIN = 100_000_000n;
 const THEIR_KEY = bytesToHex(secp256k1.getPublicKey(sha256(new TextEncoder().encode('the other side of a test channel')), true));
 
 const storage = new MemoryStorageAdapter();
-let relay: FakeRelay;
 let storeMod: typeof import('../../store/liveStore');
 let channels: Store;
 let LiveChannels: typeof import('./LiveChannels')['LiveChannels'];
@@ -131,7 +131,7 @@ function renderList(onBack = () => {}) {
     </NavProvider>,
   );
 }
-/** The list has asked the chain and the relay and shows the answer. */
+/** The list has asked the chain and the relays and shows the answer. */
 async function settled() {
   await screen.findByTestId('live-channels-key');
   await waitFor(() => expect(screen.queryByTestId('live-channels-asking')).toBeNull());
@@ -140,6 +140,8 @@ const card = (address: string) => screen.getByTestId(`live-channels-channel-${ad
 const row = (address: string, id: string) => within(card(address)).getByTestId(id).textContent;
 const type = (id: string, text: string) => fireEvent.change(screen.getByTestId(id), { target: { value: text } });
 const tap = (id: string) => fireEvent.click(screen.getByTestId(id));
+/** How many times the relays were given a payment. */
+const given = () => fakeRelays.calls.filter((call) => 'publish' in call).length;
 const goBack = () => fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
 /** Opens a channel's own page from its card. */
 async function openPage(address: string) {
@@ -260,10 +262,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   resetUnansweredCoinSendsForTests();
   world.chain = fakeChain();
-  relay = fakeRelay();
-  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-    String(input).startsWith(SATORI_RELAY_URL) ? relay.fetch(input, init) : Promise.reject(new TypeError('no network in unit tests')),
-  );
+  fakeRelays.reset();
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
   Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], sent: [], acts: [] });
   await open(mine);
@@ -379,7 +379,7 @@ describe('the list of channels', () => {
   it('says in the store own words that the chain did not answer, and that the relays did not', async () => {
     const draft = await opened();
     world.chain.down = true;
-    relay.down = true;
+    fakeRelays.down = true;
     renderList();
     await settled();
     expect(screen.getByTestId('live-channels-chain-note')).toHaveTextContent('The network did not answer just now. This is what the phone last saw.');
@@ -706,7 +706,7 @@ describe('a channel page', () => {
     // Seen once, so that the phone has it to show.
     await viewOf(paying);
     world.chain.down = true;
-    relay.down = true;
+    fakeRelays.down = true;
     for (const [channel, told] of [[address, false], [paying, true]] as const) {
       await openPage(channel);
       await screen.findByTestId('live-channel-chain-note');
@@ -793,10 +793,10 @@ describe('paying on a channel', () => {
     await screen.findByText('Incorrect password');
     expect(store.acts).toEqual([]);
     expect(await signed(address)).toBe(1);
-    expect(relay.posts).toHaveLength(1);
+    expect(given()).toBe(1);
     await confirm();
     expect(await screen.findByTestId('live-channel-paid')).toHaveTextContent('You paid 1.5 EVR');
-    expect(relay.posts).toHaveLength(2);
+    expect(given()).toBe(2);
     expect(svc().allowBroadcast).toBe(false);
     tap('live-channel-done');
     await waitFor(() => expect(within(screen.getByTestId('live-channel')).getByTestId('live-channels-paid')).toHaveTextContent('Paid, not claimed yet3.5 EVR'));
@@ -818,8 +818,8 @@ describe('paying on a channel', () => {
 
   it('that the relays did not take, or did not answer, is never shown as sent, and can be sent again', async () => {
     const { address } = await opened();
-    for (const [how, words] of [['refuse', 'the relays did not take it'], ['down', 'the relays did not answer']] as const) {
-      relay[how] = true;
+    for (const [how, words] of [['refusing', 'the relays did not take it'], ['down', 'the relays did not answer']] as const) {
+      fakeRelays[how] = true;
       await reviewPay(address);
       await confirm();
       expect(await screen.findByTestId('live-channel-undelivered-note'), how).toHaveTextContent(words);
@@ -834,7 +834,7 @@ describe('paying on a channel', () => {
       await waitFor(() => expect(screen.getByTestId('live-channels-undelivered')).toHaveTextContent('Your newest payment has not reached them yet.'));
       tap('live-channel-publish');
       expect(await screen.findByTestId('live-channel-problem')).toHaveTextContent(words);
-      relay[how] = false;
+      fakeRelays[how] = false;
       const before = await signed(address);
       tap('live-channel-publish');
       await waitFor(() => expect(screen.queryByTestId('live-channels-undelivered')).toBeNull());
@@ -842,11 +842,11 @@ describe('paying on a channel', () => {
       expect(await signed(address)).toBe(before);
       cleanup();
     }
-    relay.down = true;
+    fakeRelays.down = true;
     await reviewPay(address);
     await confirm();
     await screen.findByTestId('live-channel-undelivered');
-    relay.down = false;
+    fakeRelays.down = false;
     tap('live-channel-send-again');
     expect(await screen.findByTestId('live-channel-paid')).toHaveTextContent('You paid 1 EVR');
   });
@@ -968,14 +968,14 @@ describe('the wallet or its network changed while a review is open', () => {
       await openPage(address);
       ask();
       await screen.findByTestId('live-channel-review');
-      const [sent, posts] = [world.chain.sent.length, relay.posts.length];
+      const [sent, posts] = [world.chain.sent.length, given()];
       await act(() => open(id));
       await settled();
       expect(screen.queryByTestId('live-channel-review'), id).toBeNull();
       expect(screen.queryByTestId('live-channel-send'), id).toBeNull();
       expect(store.acts).toEqual([]);
       expect(world.chain.sent).toHaveLength(sent);
-      expect(relay.posts).toHaveLength(posts);
+      expect(given()).toBe(posts);
       cleanup();
       await open(mine);
     }

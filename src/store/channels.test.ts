@@ -1,10 +1,11 @@
 // Payment channels as the wallet keeps and uses them (store/channels.ts), over the real wallet service
-// and the real engine, with a chain and a relay in memory (test/fakeChannelWorld.ts).
+// and the real engine, with a chain (test/fakeChannelWorld.ts) and relays (test/fakeRelays.ts) in memory.
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const world = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('./liveStore', () => ({ liveService: () => world.current }));
+vi.mock('../services/nostr/relays', () => import('../test/fakeRelays'));
 
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { sha256 } from '@noble/hashes/sha256';
@@ -21,7 +22,10 @@ import { SIGHASH_SINGLE_ANYONECANPAY, p2shAddress, p2shOutputScript, signP2shInp
 import { serializeSignedTx, unsignedTx } from '../services/chain/txBuilder';
 import { parseTx } from '../services/chain/verifyUtxo';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
-import { fakeChain, fakeRelay, type FakeChain, type FakeRelay } from '../test/fakeChannelWorld';
+import { KIND } from '../services/nostr/kinds';
+import { openNote, sealNote, type Note } from '../services/nostr/note';
+import { fakeChain, type FakeChain } from '../test/fakeChannelWorld';
+import { fakeRelays } from '../test/fakeRelays';
 import {
   claim,
   fund,
@@ -63,7 +67,6 @@ class TestStorage extends MemoryStorageAdapter {
 
 const storage = new TestStorage();
 let chain: FakeChain;
-let relay: FakeRelay;
 let payer: LiveWalletService;
 let receiver: LiveWalletService;
 
@@ -111,6 +114,38 @@ async function paid(address: string, coin: bigint, assets: Record<string, bigint
   payer.allowBroadcast = true;
   return pay(draft);
 }
+/** Every note the relays were given, taken or not, in order. */
+const given = (): Note[] => fakeRelays.calls.flatMap((call) => ('publish' in call ? call.publish : []));
+/** What a note of the payer's says. */
+const says = (note: Note) => JSON.parse(openNote(note, payer.deriveKey(0).privateKey)!) as { script: string; partialTxHex: string; senderSigs: string[] };
+/** The one note the relays hold. */
+function held(): Note {
+  const notes = fakeRelays.notes();
+  expect(notes).toHaveLength(1);
+  return notes[0];
+}
+/** A note saying `content` of the channel at `address`, from the payer to the receiver. */
+const written = (address: string, content: object, at?: number): Note =>
+  sealNote({ kind: KIND.CHANNEL_PAYMENT, name: address, to: keyOf(receiver), content: JSON.stringify(content), at }, payer.deriveKey(0).privateKey);
+/** The next answers of the relays wait for what is returned. */
+function heldUp(): () => void {
+  let release = () => {};
+  fakeRelays.hold = new Promise<void>((done) => (release = done));
+  return release;
+}
+const HOUR = 3600;
+/** The phone's clock is set, and runs on from there no more. */
+const phoneClock = (seconds: number) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(seconds * 1000);
+};
+/** The app closed and opened again: everything but storage and the relays is new. */
+async function restarted(): Promise<typeof import('./channels')> {
+  vi.resetModules();
+  (await import('../services/storage')).setStorageForTests(storage);
+  return import('./channels');
+}
+const wipe = async (who: LiveWalletService) => storage.remove(nameOf(who));
 const signedHere = async () => ((await kept(payer))[0].commitments as { partialTxHex: string }[]).map((c) => c.partialTxHex);
 
 beforeAll(async () => {
@@ -125,8 +160,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   resetUnansweredCoinSendsForTests();
   chain = fakeChain();
-  relay = fakeRelay();
-  vi.stubGlobal('fetch', relay.fetch);
+  fakeRelays.reset();
   storage.failOn = null;
   storage.letThrough = 0;
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
@@ -136,7 +170,7 @@ beforeEach(async () => {
   as(payer);
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => vi.useRealTimers());
 
 describe('opening a channel', () => {
   it('is reviewed first: where the money goes, how much, and the fee', async () => {
@@ -227,8 +261,8 @@ describe('the name the channels are kept under', () => {
     const again = new LiveWalletService(chain.client, { broadcastPollDelaysMs: [] });
     await again.import(PAYER_PHRASE, 'pw');
     expect(again.activeWalletId()).not.toBe(payer.activeWalletId());
-    // From the phone alone: nothing is asked of the chain or the relay.
-    relay.down = true;
+    // From the phone alone: nothing is asked of the chain or the relays.
+    fakeRelays.down = true;
     const [found] = await channelsOf(again, false);
     expect(found).toMatchObject({ address, role: 'payer', from: 'here', holds: money(10n * COIN), paid: money(COIN) });
     expect(await namesKept()).toHaveLength(1);
@@ -348,7 +382,7 @@ describe('rule 6: a channel is hidden, never deleted', () => {
     expect((await channelsOf(payer))[0]).toMatchObject({ address, hidden: false, holds: money(11n * COIN) });
   });
 
-  it('comes back when the relay brings a payment the phone did not have, and not for one it had', async () => {
+  it('comes back when the relays bring a payment the phone did not have, and not for one it had', async () => {
     const address = await opened();
     await paid(address, COIN);
     await channelsOf(receiver);
@@ -444,19 +478,20 @@ describe('rule 3: a person says what to pay now, and the channel pays the total'
 });
 
 describe('rule 1, payments: a signed payment is on the phone before it is published', () => {
-  it('kept first, then given to the relay', async () => {
+  it('kept first, with the time of its note, then given to the relays', async () => {
     const address = await opened();
-    let atPost: Array<Record<string, unknown>> = [];
-    relay.onPost = async () => {
-      atPost = await kept(payer);
-    };
-    await paid(address, COIN);
-    const there = atPost[0].commitments as { partialTxHex: string }[];
-    expect(there).toHaveLength(1);
-    expect(relay.posts[0].partialTxHex).toBe(there[0].partialTxHex);
+    const release = heldUp();
+    const paying = paid(address, COIN);
+    await vi.waitFor(() => expect(given()).toHaveLength(1));
+    const [there] = await kept(payer);
+    release();
+    await paying;
+    expect(there.commitments).toHaveLength(1);
+    expect(says(given()[0]).partialTxHex).toBe((there.commitments as { partialTxHex: string }[])[0].partialTxHex);
+    expect(given()[0].created_at).toBe(there.lastNote);
   });
 
-  it('and not given to it when it cannot be kept', async () => {
+  it('and not given to them when it, or the time of its note, cannot be kept', async () => {
     const address = await opened();
     const draft = await payment(address, COIN);
     // The look at the chain is written; the payment is not.
@@ -464,22 +499,26 @@ describe('rule 1, payments: a signed payment is on the phone before it is publis
     storage.letThrough = 1;
     payer.allowBroadcast = true;
     expect(await pay(draft)).toMatchObject({ ok: false });
-    expect(relay.posts).toEqual([]);
+    storage.letThrough = 2;
+    payer.allowBroadcast = true;
+    const done = await pay(draft);
+    expect(done).toMatchObject({ ok: true, published: false, note: expect.stringMatching(/kept on this phone, but it could not be sent/) });
+    expect(given()).toEqual([]);
   });
 });
 
-describe('rule 2: a payment that was signed counts as given, whatever the relay answered', () => {
+describe('rule 2: a payment that was signed counts as given, whatever the relays answered', () => {
   it.each([
-    ['says no', () => (relay.refuse = true), () => (relay.refuse = false)],
-    ['does not answer', () => (relay.down = true), () => (relay.down = false)],
-  ])('when the relay %s, nothing says sent, and trying again sends the same one', async (_, breakIt, mendIt) => {
+    ['say no', () => (fakeRelays.refusing = true), () => (fakeRelays.refusing = false)],
+    ['do not answer', () => (fakeRelays.down = true), () => (fakeRelays.down = false)],
+  ])('when the relays %s, nothing says sent, and trying again sends the same one', async (_, breakIt, mendIt) => {
     const address = await opened();
     breakIt();
     const done = await paid(address, COIN);
     expect(done).toMatchObject({ ok: true, published: false });
     expect(done.ok && done.note).toMatch(/kept on this phone/);
     expect(done.ok && done.note).not.toMatch(/\bsent\b/i);
-    expect(relay.records.size).toBe(0);
+    expect(fakeRelays.notes()).toEqual([]);
     expect(await view(payer, address)).toMatchObject({ unpublished: true, paid: money(COIN) });
     // It counts: the next payment is drawn on top of it.
     expect((await payment(address, COIN)).total).toEqual(money(2n * COIN));
@@ -488,23 +527,19 @@ describe('rule 2: a payment that was signed counts as given, whatever the relay 
     mendIt();
     expect(await publishAgain(address)).toEqual({ ok: true });
     const [signed] = await signedHere();
-    expect(relay.posts.map((post) => post.partialTxHex)).toEqual([signed, signed, signed]);
+    expect(given().map((note) => says(note).partialTxHex)).toEqual([signed, signed, signed]);
     expect((await view(payer, address)).unpublished).toBe(false);
     expect((await view(receiver, address)).paid).toEqual(money(COIN));
   });
 
   it('after a restart the same payment is still there to send', async () => {
     const address = await opened();
-    relay.down = true;
+    fakeRelays.down = true;
     await paid(address, COIN);
-    relay.down = false;
-    vi.resetModules();
-    (await import('../services/storage')).setStorageForTests(storage);
-    const again = await import('./channels');
-    as(payer);
+    fakeRelays.down = false;
+    const again = await restarted();
     expect(await again.publishAgain(address)).toEqual({ ok: true });
-    expect(relay.posts[1].partialTxHex).toBe(relay.posts[0].partialTxHex);
-    expect(relay.records.get(address)).toMatchObject({ format: 2, senderPubkey: keyOf(payer), receiverPubkey: keyOf(receiver) });
+    expect(says(held())).toEqual(says(given()[0]));
   });
 });
 
@@ -526,7 +561,7 @@ describe('rule 8, payments', () => {
     receiver.allowBroadcast = true;
     expect(await pay(draft)).toMatchObject({ ok: false, changed: true });
     expect(await signedHere()).toEqual([]);
-    expect(relay.posts).toEqual([]);
+    expect(given()).toEqual([]);
     expect(receiver.allowBroadcast).toBe(false);
   });
 });
@@ -571,7 +606,7 @@ describe('rule 5: a payment never gives more than the person has seen', () => {
 });
 
 describe('rule 4: paid is what the payment and the chain say', () => {
-  it('a receiver with nothing but its key finds the channel at the relay, once money is on it', async () => {
+  it('a receiver with nothing but its key finds the channel at the relays, once money is on it', async () => {
     const address = await opened();
     await paid(address, COIN);
     expect(await kept(receiver)).toEqual([]);
@@ -600,42 +635,24 @@ describe('rule 4: paid is what the payment and the chain say', () => {
     expect(draft.fee).toBeGreaterThan(0n);
   });
 
-  it('not what is written beside the payment', async () => {
-    const address = await opened();
-    await paid(address, COIN);
-    Object.assign(relay.records.get(address)!, { offeredAmounts: { EVR: 9e8 }, payAmountSats: 9e8, remainderSats: 0, fee: 0 });
-    expect((await view(receiver, address)).paid).toEqual(money(COIN));
-  });
-
-  it('a payment the relay no longer has is still ours', async () => {
+  it('a payment the relays no longer have is still ours', async () => {
     const address = await opened();
     await paid(address, COIN);
     await channelsOf(receiver);
-    relay.records.clear();
+    fakeRelays.lose(held());
     expect((await view(receiver, address)).paid).toEqual(money(COIN));
     expect((await kept(receiver))[0].commitments).toHaveLength(1);
-  });
-
-  it('an older, smaller payment put back at the relay takes nothing away', async () => {
-    const address = await opened();
-    await paid(address, COIN);
-    const older = { ...relay.records.get(address)! };
-    await paid(address, 2n * COIN);
-    await channelsOf(receiver);
-    relay.records.set(address, older);
-    expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
-    // Asked for by the address too, when the list leaves it out.
-    relay.records.set(address, { ...older, receiverPubkey: keyOf(payer) });
-    expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
   });
 
   it('a payment the payer did not sign counts for nothing', async () => {
     const address = await opened();
     await paid(address, COIN);
-    const record = relay.records.get(address)!;
-    const [signature] = record.senderSigs as string[];
+    const { senderSigs, ...rest } = says(held());
+    const [signature] = senderSigs;
     // Another signature of the right form.
-    record.senderSigs = [signature.slice(0, 20) + (signature[20] === '0' ? '1' : '0') + signature.slice(21)];
+    const other = signature.slice(0, 20) + (signature[20] === '0' ? '1' : '0') + signature.slice(21);
+    fakeRelays.lose(held());
+    fakeRelays.behind = [written(address, { ...rest, senderSigs: [other] })];
     const [theirs] = await channelsOf(receiver);
     expect(theirs).toMatchObject({ address, paid: money(0n) });
     expect((await kept(receiver))[0].commitments).toEqual([]);
@@ -651,15 +668,9 @@ describe('rule 4: paid is what the payment and the chain say', () => {
     expect(await view(receiver, draft.address)).toMatchObject({ paid: money(COIN), paidConfirmed: true });
   });
 
-  it('a channel only the relay speaks of, with no money on the chain, is not taken up', async () => {
-    const draft = await drawn();
-    relay.records.set(draft.address, {
-      p2shAddress: draft.address,
-      senderPubkey: keyOf(payer),
-      receiverPubkey: keyOf(receiver),
-      partialTxHex: '00'.repeat(60),
-      senderSigs: ['30'.repeat(70)],
-    });
+  it('a channel only the relays speak of, with no money on the chain, is not taken up', async () => {
+    const { address, script } = await drawn();
+    fakeRelays.behind = [written(address, { v: 1, blockchain: 'evrmore_mainnet', script, partialTxHex: '00'.repeat(60), senderSigs: ['30'.repeat(70)] })];
     expect(await channelsOf(receiver)).toEqual([]);
     expect(await kept(receiver)).toEqual([]);
   });
@@ -686,12 +697,12 @@ describe('whose channel it is', () => {
   });
 });
 
-describe('rule 9: the relay down, or lying', () => {
-  it('down: every channel is still there with what was paid, and it is said', async () => {
+describe('rule 9: the relays down', () => {
+  it('every channel is still there with what was paid, and it is said', async () => {
     const address = await opened();
     await paid(address, COIN);
     await channelsOf(receiver);
-    relay.down = true;
+    fakeRelays.down = true;
     as(receiver);
     const loaded = await loadChannels();
     if (!loaded.ok) throw new Error(loaded.message);
@@ -701,16 +712,220 @@ describe('rule 9: the relay down, or lying', () => {
     as(payer);
     expect(await loadChannels()).toMatchObject({ ok: true, channels: [{ address, paid: money(COIN) }] });
   });
+});
 
-  it('an answer that is not one changes nothing', async () => {
+describe('MONEY: an older payment never takes the place of a newer one, whatever the relays give and when', () => {
+  /** Paid 1, then 2 more, and the note of each. */
+  async function paidTwice() {
     const address = await opened();
     await paid(address, COIN);
+    const older = held();
+    await paid(address, 2n * COIN);
+    return { address, older, newer: held() };
+  }
+
+  it('they give only the older, once the newer was seen', async () => {
+    const { address, older, newer } = await paidTwice();
+    expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+    fakeRelays.lose(newer);
+    fakeRelays.behind = [older];
+    expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+    expect(await claimDrawn(address)).toMatchObject({ paid: money(3n * COIN) });
+  });
+
+  it('the older comes first, the newer after it, then the older again', async () => {
+    const { address, older, newer } = await paidTwice();
+    fakeRelays.lose(newer);
+    fakeRelays.behind = [older];
+    expect((await view(receiver, address)).paid).toEqual(money(COIN));
+    for (const behind of [[newer], [older]]) {
+      fakeRelays.behind = behind;
+      expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+    }
+  });
+
+  it('they give both at once, the older dated before the newer or after it', async () => {
+    const { address, older, newer } = await paidTwice();
+    for (const at of [older.created_at, newer.created_at + HOUR]) {
+      await wipe(receiver);
+      fakeRelays.behind = [written(address, says(older), at)];
+      expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+      expect((await kept(receiver))[0].commitments).toHaveLength(1);
+    }
+  });
+
+  it('the payer, given back only an older one of its own, pays on from the newer', async () => {
+    const { address, older, newer } = await paidTwice();
+    fakeRelays.lose(newer);
+    fakeRelays.behind = [older];
+    for (const knowsOlder of [true, false]) {
+      const rows = await kept(payer);
+      rows[0].commitments = (rows[0].commitments as { partialTxHex: string }[]).filter((c) => knowsOlder || c.partialTxHex !== says(older).partialTxHex);
+      await storage.set(nameOf(payer), rows);
+      expect((await view(payer, address)).paid).toEqual(money(3n * COIN));
+      expect((await payment(address, COIN)).total).toEqual(money(4n * COIN));
+      expect(await signedHere()).toHaveLength(2);
+    }
+  });
+});
+
+describe('MONEY: each note is dated after the one before, so that no clock hides a payment', () => {
+  const NOW = 1_800_000_000;
+  const dates = () => given().map((note) => note.created_at);
+
+  it('the clock set back an hour between two payments', async () => {
+    const address = await opened();
+    phoneClock(NOW);
+    await paid(address, COIN);
+    phoneClock(NOW - HOUR);
+    expect(await paid(address, 2n * COIN)).toMatchObject({ published: true });
+    expect(dates()).toEqual([NOW, NOW + 1]);
+    // One who never looked before finds the newer.
+    expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+  });
+
+  it('and through a restart', async () => {
+    const address = await opened();
+    phoneClock(NOW);
+    await paid(address, COIN);
+    phoneClock(NOW - HOUR);
+    const again = await restarted();
+    const quoted = await again.quotePay(address, money(2n * COIN));
+    if (!quoted.ok) throw new Error(quoted.message);
+    payer.allowBroadcast = true;
+    expect(await again.pay(quoted.draft)).toMatchObject({ published: true });
+    expect(dates()).toEqual([NOW, NOW + 1]);
+    expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+  });
+
+  it('and on a phone that knows of its payment from the relays alone', async () => {
+    const address = await opened();
+    phoneClock(NOW);
+    await paid(address, COIN);
+    await wipe(payer);
+    phoneClock(NOW - HOUR);
+    await channelsOf(payer);
+    expect(await paid(address, 2n * COIN)).toMatchObject({ published: true });
+    expect(dates()).toEqual([NOW, NOW + 1]);
+    expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+  });
+
+  it('one sent again after a lost answer is dated after its first try, which may have landed', async () => {
+    const address = await opened();
+    phoneClock(NOW);
+    fakeRelays.down = true;
+    await paid(address, COIN);
+    fakeRelays.down = false;
+    phoneClock(NOW - HOUR);
+    expect(await publishAgain(address)).toEqual({ ok: true });
+    expect(dates()).toEqual([NOW, NOW + 1]);
+  });
+
+  it.each(['first', 'last'])('two sends at once, the older payment\'s landing %s: the newer payment stands, and is dated later', async (order) => {
+    const address = await opened();
+    phoneClock(NOW);
+    fakeRelays.down = true;
+    await paid(address, COIN);
+    fakeRelays.down = false;
+    const older = heldUp();
+    const again = publishAgain(address);
+    await vi.waitFor(() => expect(given()).toHaveLength(2));
+    const draft = await payment(address, 2n * COIN);
+    const newer = heldUp();
+    payer.allowBroadcast = true;
+    const paying = pay(draft);
+    await vi.waitFor(() => expect(given()).toHaveLength(3));
+    if (order === 'first') {
+      older();
+      expect(await again).toEqual({ ok: true });
+      newer();
+      expect(await paying).toMatchObject({ published: true });
+    } else {
+      newer();
+      expect(await paying).toMatchObject({ published: true });
+      older();
+      // Refused, as a newer one is there: nothing waits, so nothing is told as not sent.
+      expect(await again).toEqual({ ok: true });
+    }
+    // The one refused gave back no date that another had been given.
+    expect((await kept(payer))[0].lastNote).toBe(NOW + 2);
+    expect(dates()).toEqual([NOW, NOW + 1, NOW + 2]);
+    expect(says(held()).partialTxHex).toBe((await signedHere())[0]);
+    expect((await view(payer, address)).unpublished).toBe(false);
+    expect((await view(receiver, address)).paid).toEqual(money(3n * COIN));
+  });
+
+  it('a refusal gives the date back: a phone once a year ahead pays on when its clock is right', async () => {
+    const address = await opened();
+    phoneClock(NOW);
+    await paid(address, COIN);
+    phoneClock(NOW + 365 * DAY);
+    fakeRelays.refusing = true;
+    expect(await paid(address, COIN)).toMatchObject({ published: false });
+    fakeRelays.refusing = false;
+    phoneClock(NOW + HOUR);
+    expect(await publishAgain(address)).toEqual({ ok: true });
+    expect(dates()).toEqual([NOW, NOW + 365 * DAY, NOW + HOUR]);
+  });
+});
+
+describe('a phone with nothing but the words', () => {
+  it('finds the channel it pays into and what it paid, or the payment it can claim', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    await paid(address, 2n * COIN);
     await channelsOf(receiver);
-    vi.stubGlobal('fetch', async () => new Response('{"channels": "none"}', { status: 200 }));
-    as(receiver);
-    const loaded = await loadChannels();
-    expect(loaded).toMatchObject({ ok: true, channels: [{ address, paid: money(COIN) }] });
-    expect(loaded.ok && loaded.relayNote).not.toBeNull();
+    await wipe(payer);
+    await wipe(receiver);
+    expect(await channelsOf(payer)).toMatchObject([{ address, role: 'payer', paid: money(3n * COIN), unpublished: false, hidden: false }]);
+    // The next adds to it.
+    expect((await payment(address, COIN)).total).toEqual(money(4n * COIN));
+    expect(await channelsOf(receiver)).toMatchObject([{ address, role: 'receiver', paid: money(3n * COIN), canClaim: true }]);
+    const draft = await claimDrawn(address);
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: true });
+    expect(sumOf(chain.unspent(lockOf(receiver)))).toBe(3n * COIN);
+  });
+});
+
+describe('the relays and the key', () => {
+  it('are asked nothing until the tool is opened, nor for a review or a funding', async () => {
+    const address = await opened();
+    await channelsOf(payer, false);
+    await payment(address, COIN);
+    expect(fakeRelays.calls).toEqual([]);
+    await channelsOf(payer);
+    expect(fakeRelays.calls.length).toBeGreaterThan(0);
+  });
+
+  it('the key is in nothing the phone keeps for a channel, and without it nothing is sent again', async () => {
+    const address = await opened();
+    fakeRelays.down = true;
+    await paid(address, COIN);
+    fakeRelays.down = false;
+    expect(JSON.stringify(await kept(payer))).not.toContain(bytesToHex(payer.deriveKey(0).privateKey));
+    const tries = given().length;
+    const locked = vi.spyOn(payer, 'deriveKey').mockImplementation(() => {
+      throw new Error('locked');
+    });
+    expect(await publishAgain(address)).toEqual({ ok: false, message: 'Open and unlock a wallet on Evrmore or Ravencoin first.' });
+    locked.mockRestore();
+    expect(given()).toHaveLength(tries);
+  });
+});
+
+describe('a payment too large for a note', () => {
+  it('is refused before anything is signed, in plain words: a stranger can put many small coins on the address', async () => {
+    const address = await opened();
+    const lock = bytesToHex(p2shOutputScript(hexToBytes((await kept(payer))[0].script as string)));
+    for (let i = 0; i < 300; i++) chain.give(lock, 1000n);
+    as(payer);
+    expect(await quotePay(address, money(COIN))).toEqual({
+      ok: false,
+      message: 'This channel holds too many separate amounts for one payment. When its lock ends, take back what is left, and open a new one to go on paying.',
+    });
+    expect(await signedHere()).toEqual([]);
+    expect(given()).toEqual([]);
   });
 });
 
@@ -897,13 +1112,13 @@ describe('what a person is told of a refusal', () => {
 
   it('names no server: the messages go over relays, more than one', async () => {
     const address = await opened();
-    relay.down = true;
+    fakeRelays.down = true;
     const silent = await paid(address, COIN);
-    relay.down = false;
-    relay.refuse = true;
+    fakeRelays.down = false;
+    fakeRelays.refusing = true;
     const again = await publishAgain(address);
-    relay.refuse = false;
-    relay.down = true;
+    fakeRelays.refusing = false;
+    fakeRelays.down = true;
     as(receiver);
     const loaded = await loadChannels();
     const words = [silent.ok && silent.note, !again.ok && again.message, loaded.ok && loaded.relayNote];
@@ -928,46 +1143,23 @@ describe('claiming', () => {
     expect((await payment(address, COIN)).total).toEqual(money(COIN));
   });
 
-  it("rule 4: the relay's copy goes only once the claim is accepted", async () => {
+  it('a claimed payment is still on the relays, and brings nothing back to claim', async () => {
     const address = await opened();
     await paid(address, COIN);
     await channelsOf(receiver);
     const draft = await claimDrawn(address);
-    expect(relay.deleted).toEqual([]);
-    chain.refuse = 'mandatory-script-verify-flag-failed';
+    const asked = fakeRelays.calls.length;
     receiver.allowBroadcast = true;
-    expect(await claim(draft)).toMatchObject({ ok: false });
-    expect(relay.deleted).toEqual([]);
-    expect(relay.records.has(address)).toBe(true);
-
-    chain.refuse = null;
-    receiver.allowBroadcast = true;
-    expect(await claim(draft)).toMatchObject({ ok: true });
-    expect(relay.deleted).toEqual([address]);
-  });
-
-  it('a payment made since, on other money, is not deleted with it', async () => {
-    const address = await opened();
-    await paid(address, COIN);
-    await channelsOf(receiver);
-    const draft = await claimDrawn(address);
-    const later = unsignedTx([{ txid: 'ab'.repeat(32), vout: 0 }], [{ valueSats: COIN, scriptPubKey: hexToBytes(lockOf(receiver)) }]);
-    relay.records.set(address, { ...relay.records.get(address)!, partialTxHex: serializeSignedTx(later).rawHex });
-    receiver.allowBroadcast = true;
-    expect(await claim(draft)).toMatchObject({ ok: true, note: null });
-    expect(relay.deleted).toEqual([]);
-  });
-
-  it('the relay not answering afterwards does not undo the claim, and it is said', async () => {
-    const address = await opened();
-    await paid(address, COIN);
-    await channelsOf(receiver);
-    const draft = await claimDrawn(address);
-    relay.down = true;
-    receiver.allowBroadcast = true;
-    const done = await claim(draft);
-    expect(done).toMatchObject({ ok: true, txid: draft.txid });
-    expect(done.ok && done.note).toMatch(/claim is done/);
+    expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid, note: null });
+    // Only the payer could take it off, so the relays are not asked to.
+    expect(fakeRelays.calls).toHaveLength(asked);
+    for (const restore of [false, true]) {
+      if (restore) await wipe(receiver);
+      expect(says(held()).partialTxHex).toBe((await signedHere())[0]);
+      expect(await view(receiver, address)).toMatchObject({ canClaim: false, claimSoon: false, paid: money(0n) });
+      expect(await quoteClaim(address)).toMatchObject({ ok: false, message: 'There is no payment to claim on this channel.' });
+      chain.mine();
+    }
   });
 
   it('says there is nothing to claim when there is not, and only the receiver claims', async () => {
@@ -992,7 +1184,7 @@ describe('claiming', () => {
     expect(await claim(draft)).toMatchObject({ ok: false, changed: true });
     expect(payer.allowBroadcast).toBe(false);
     expect(chain.sent).toHaveLength(1);
-    expect(relay.deleted).toEqual([]);
+    expect(chain.sent).toHaveLength(1);
   });
 });
 
