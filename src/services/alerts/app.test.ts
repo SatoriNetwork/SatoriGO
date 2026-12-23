@@ -593,7 +593,7 @@ describe('the open app and the check together', () => {
     const none = () => {
       throw new Error('not in this test');
     };
-    const servers: Servers = { electrum: () => server.client(), zcash: none, neb: none, tao: none, evm: async () => none(), node: async () => none(), proposals: none };
+    const servers: Servers = { electrum: () => server.client(), zcash: none, neb: none, tao: none, evm: async () => none(), node: async () => none(), notes: none };
     const state: Record<string, string> = {};
     const parsed = (strings: Record<string, string>) => Object.fromEntries(Object.entries(strings).map(([k, v]) => [k, JSON.parse(v)]));
     const run = async () => {
@@ -806,7 +806,7 @@ describe('writeWatch: the shared wallets (Safe) of the wallet', () => {
       const none = () => {
         throw new Error('not in this test');
       };
-      const servers: Servers = { ...liveServers, electrum: none, zcash: none, neb: none, tao: none, proposals: none };
+      const servers: Servers = { ...liveServers, electrum: none, zcash: none, neb: none, tao: none, notes: none };
       const run = async () => {
         const told: Alert[] = [];
         const kept = Object.fromEntries(Object.entries(state).map(([k, v]) => [k, JSON.parse(v)])) as CheckState;

@@ -1,28 +1,19 @@
 // runCheck against stand-in servers: real raw transactions, the answers the
 // readers ask for, and nothing from the network.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import type { ElectrumClient } from '../chain/electrumTypes';
-import { addressToElectrumScripthash, addressToScript, privateKeyToDerived, pubkeyToP2pkhAddress } from '../chain/keys';
-import {
-  finalTransaction,
-  makeGroup,
-  proposeSpend,
-  reviewProposal,
-  signProposal,
-  type Group,
-  type ProposalRecord,
-  type Review,
-  type SpendRequest,
-} from '../chain/multisig';
+import { addressToElectrumScripthash, addressToScript, privateKeyToDerived } from '../chain/keys';
 import { encodeNebAddress } from '../chain/neb/address';
-import { readP2shUtxos } from '../chain/p2sh';
-import { proposalsFor } from '../chain/satoriRelay';
 import { scriptToZcashAddress } from '../chain/zcash/address';
 import { parseZcashTx } from '../chain/zcash/tx';
+import { signatureLetters } from '../nostr/groupNotes';
+import { KIND, type Kind } from '../nostr/kinds';
+import { sealNote, type Draft } from '../nostr/note';
+import type { ProposalToPublish } from '../chain/satoriRelay';
 import { fakeKeys, type FakeKey } from '../../test/fakeGroups';
-import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../test/fakeGroupPayments';
+import { fakeRelays, publish, readNotes } from '../../test/fakeRelays';
 import { spentBy } from './read/electrum';
 import { hex, le, makeTx, Server } from './testing/electrum';
 import { runCheck, type CheckState, type Servers } from './run';
@@ -60,7 +51,7 @@ const servers = (electrum: (a: WatchAccount) => ElectrumClient, extra: Partial<S
   tao: none,
   evm: async () => none(),
   node: async () => none(),
-  proposals: none,
+  notes: none,
   ...extra,
 });
 
@@ -711,212 +702,139 @@ function fakeTao(now: () => { head: number; free: bigint }): Servers['tao'] {
     }) as never;
 }
 
-describe('runCheck: a shared wallet payment that waits for a signature', () => {
-  const NET = EVRMORE_MAINNET;
-  const EVR = 100_000_000n;
+describe('runCheck: another member signed a shared wallet payment', () => {
   const A = fakeKeys('alerts alice', 2);
   const B = fakeKeys('alerts bob');
   const C = fakeKeys('alerts carol');
   const X = fakeKeys('alerts stranger');
-  /** 2 of 3 and 3 of 3, with one key of mine; and one with two keys of mine. */
-  const two = makeGroup(2, [A[0].hex, B[0].hex, C[0].hex], NET);
-  const three = makeGroup(3, [A[0].hex, B[0].hex, C[0].hex], NET);
-  const both = makeGroup(2, [A[0].hex, A[1].hex, B[0].hex], NET);
-  const WAITS = 'A payment is waiting for your signature';
+  const [PAY, MORE] = ['11'.repeat(32), '22'.repeat(32)];
+  const KEY = 'w1:mainnet:group';
+  const SIGNED = 'Another member signed a shared wallet payment';
 
-  let chain: FakeSpendingChain;
-  let relay: FakeProposalRelay;
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => fakeRelays.reset());
 
   /** The account as the open app would write it for wallet w1, written by hand. */
-  const shared = (of: Group = two, more: Partial<NonNullable<WatchAccount['group']>> = {}): WatchAccount => ({
-    key: `w1:mainnet:${of.address}`,
+  const shared = (more: Partial<NonNullable<WatchAccount['group']>> = {}, extra: Partial<WatchAccount> = {}): WatchAccount => ({
+    key: KEY,
     walletId: 'w1',
     walletName: 'Savings',
     kind: 'group',
     chain: 'mainnet',
-    addresses: [of.address],
-    group: { threshold: of.threshold, pubkeys: of.pubkeys, myKeys: of.pubkeys.filter((k) => A.some((a) => a.hex === k)), name: 'Family', ...more },
+    addresses: [],
+    group: { myKeys: [A[0].hex], members: [B[0].hex, C[0].hex], ...more },
+    ...extra,
   });
+  const look = (account = shared()) => phone(watchOf([account]), servers(none, { notes: readNotes }));
 
-  function start(...accounts: WatchAccount[]) {
-    chain = fakeSpendingChain();
-    relay = fakeProposalRelay();
-    vi.stubGlobal('fetch', relay.fetch);
-    for (const of of [two, three, both]) chain.pay(of.script, 9n * EVR);
-    return phone(watchOf(accounts), servers(() => chain.client, { proposals: proposalsFor }));
-  }
-
-  const read = (of: Group, record: ProposalRecord) => reviewProposal(of, record, new Map(chain.raws), NET);
-
-  /** What a member's phone makes: a payment from `of`, signed by `signers`. */
-  async function payment(signers: FakeKey[], of: Group = two, over: Partial<SpendRequest> = {}): Promise<Review> {
-    const record = proposeSpend({
-      group: of,
-      coins: await readP2shUtxos(chain.client, of.script, NET),
-      to: pubkeyToP2pkhAddress(X[0].publicKey, NET),
-      amount: EVR,
-      satPerByte: 1100n,
-      proposerPubkey: (signers[0] ?? B[0]).hex,
-      createdAt: new Date('2026-05-06T07:08:09Z'),
-      net: NET,
-      ...over,
-    });
-    let review = read(of, record);
-    for (const s of signers) review = signProposal(review, review.record, s.privateKey);
-    chain.calls.length = 0;
-    return review;
-  }
-  /** Another member's phone gave the relay this one. */
-  const onRelay = async (signers: FakeKey[] = [B[0]], of: Group = two, over: Partial<SpendRequest> = {}) =>
-    relay.post((await payment(signers, of, over)).record);
-
-  it('is told once, by its id, and what already waits at the first look is not told', async () => {
-    const run = start(shared());
-    await onRelay();
-    const first = await run();
-    expect(first.told).toEqual([]);
-    expect(first.reported).toEqual([`w1:mainnet:${two.address}`]);
-    const next = await onRelay([B[0]], two, { amount: 2n * EVR });
-    expect((await run()).told).toEqual([{ id: `w1:mainnet:${two.address}|${next.id}`, walletId: 'w1', title: WAITS, text: 'In Family on Evrmore' }]);
-    chain.calls.length = 0;
-    expect((await run()).told).toEqual([]);
-    // One already told or seen is not read again: nothing is asked of the chain for it.
-    expect(chain.calls).toEqual([]);
-  });
-
-  it('names the wallet where the shared wallet has no name, and puts no amount or address in the words', async () => {
-    const run = start(shared(two, { name: undefined }));
-    await run();
-    await onRelay();
-    expect((await run()).told.map((a) => [a.title, a.text])).toEqual([[WAITS, 'In Savings on Evrmore']]);
-  });
-
-  it("shows a name only through the wallet's sanitiser", async () => {
-    const run = start(shared(two, { name: 'Fam\u202eily\u0007' }));
-    await run();
-    await onRelay();
-    expect((await run()).told.map((a) => a.text)).toEqual(['In Family on Evrmore']);
-  });
-
-  it('is told while one key of mine has neither signed it nor said no, whatever the other did', async () => {
-    const run = start(shared(both));
-    await run();
-    const p = await payment([B[0]], both);
-    relay.post({ ...p.record, rejectorPubkeys: [A[0].hex] });
-    expect((await run()).told.map((a) => a.title)).toEqual([WAITS]);
-  });
-
-  it('that nobody had signed is told once another member signs it', async () => {
-    const run = start(shared());
-    await run();
-    const p = await payment([]);
-    relay.post(p.record);
-    expect((await run()).told).toEqual([]);
-    relay.post(signProposal(p, p.record, B[0].privateKey).record);
-    expect((await run()).titles).toEqual([WAITS]);
-  });
-
-  // Each is one that would be told but for the one thing its name says.
-  const quiet: [string, Group, () => Promise<unknown>][] = [
-    ['I signed', three, () => onRelay([B[0], A[0]], three)],
-    ['I said no to', three, async () => relay.post({ ...(await payment([B[0]], three)).record, rejectorPubkeys: [A[0].hex] })],
-    ['has all the signatures it needs', two, () => onRelay([B[0], C[0]])],
-    ['nobody signed, which anyone can post', two, () => onRelay([])],
-    ['only my own other key signed', both, () => onRelay([A[0]], both)],
-    [
-      'carries, under a member, a signature of another payment',
-      two,
-      async () => {
-        const signed = await payment([B[0]]);
-        relay.post({ ...(await payment([], two, { amount: 2n * EVR })).record, signatures: signed.record.signatures });
-      },
-    ],
-    ['has an id that is not that of what it pays', two, async () => relay.post({ ...(await payment([B[0]])).record, id: 'f'.repeat(64) })],
-    [
-      'spends coins already spent',
-      three,
-      async () => {
-        await onRelay([B[0]], three);
-        const all = await payment([A[0], B[0], C[0]], three, { amount: 'all' });
-        chain.accept(finalTransaction(all).rawHex);
-      },
-    ],
-    [
-      'is of a shared wallet the watch does not name',
-      two,
-      async () => {
-        const other = makeGroup(2, [A[0].hex, B[0].hex, X[0].hex], NET);
-        chain.pay(other.script, 9n * EVR);
-        await onRelay([B[0]], other);
-      },
-    ],
-  ];
-
-  it.each(quiet)('is not told when it %s', async (_name, of, arrange) => {
-    const run = start(shared(of));
-    await run();
-    await arrange();
-    const { told, reported } = await run();
-    expect(told).toEqual([]);
-    expect(reported).toHaveLength(1);
-  });
-
-  it('is not told where only this phone knows it was signed here, or said no to', async () => {
-    const account = shared(three);
-    const run = start(account);
-    await run();
-    const p = await onRelay([B[0]], three);
-    account.group!.answered = { [p.id]: [A[0].hex] };
-    expect((await run()).told).toEqual([]);
-  });
-
-  it('is not told when the open app showed it', async () => {
-    const shown: Record<string, string> = {};
-    start(shared());
-    const run = phone(watchOf([shared()]), servers(() => chain.client, { proposals: proposalsFor }), shown);
-    await run();
-    const p = await onRelay();
-    shown[`w1:mainnet:${two.address}`] = JSON.stringify({ txids: [p.id] });
-    expect((await run()).told).toEqual([]);
-  });
-
-  /** A money account of the same wallet on the same chain, beside the shared one. */
-  function withMoney() {
-    const s = new Server();
-    start(shared());
-    const run = phone(
-      watchOf([shared(), account()]),
-      servers((a) => (a.kind === 'group' ? chain.client : s.client()), { proposals: proposalsFor }),
+  const post = (letters: readonly Draft[], from: FakeKey, at?: number) => publish(letters.map((l) => sealNote({ ...l, at }, from.privateKey)));
+  /** `signer`'s phone signs `payment`: a note of it to every member, as the app writes it. */
+  const signs = (signer: FakeKey, payment = PAY, members: readonly FakeKey[] = [A[0], B[0], C[0]], at?: number) =>
+    post(
+      signatureLetters(
+        { id: payment, participantPubkeys: members.map((m) => m.hex), signatures: [{ [signer.hex]: 'signed' }] } as unknown as ProposalToPublish,
+        signer.hex,
+      ),
+      signer,
+      at,
     );
-    return { s, run };
-  }
+  /** A note of another kind that says something of `payment`, to me. */
+  const other = (kind: Kind, from: FakeKey, payment = PAY) => post([{ kind, to: A[0].hex, name: payment, content: '{}' }], from);
+
+  it('rule 1: a signature from another member, written to a key of this wallet, is told', async () => {
+    const run = look();
+    await run();
+    await signs(B[0]);
+    expect((await run()).titles).toEqual([SIGNED]);
+  });
 
   it.each([
-    ['the relay gives no answer', () => void (relay.fault = 'down'), () => void (relay.fault = null)],
-    ['the relay refuses', () => void (relay.fault = 503), () => void (relay.fault = null)],
-    ['the server gives no answer', () => void (chain.down = true), () => void (chain.down = false)],
-  ])('where %s, nothing is told or marked, the money is still checked, and it is asked again', async (_name, fail, mend) => {
-    const { s, run } = withMoney();
-    const before = (await run()).kept[`w1:mainnet:${two.address}`];
-    await onRelay();
-    coin(s, MAIN, 2_00000000n);
-    fail();
-    const failed = await run();
-    expect(failed.titles).toEqual(['Received 2 EVR']);
-    expect(failed.reported).toEqual(['w1:mainnet']);
-    expect(failed.kept[`w1:mainnet:${two.address}`]).toEqual(before);
-    mend();
-    expect((await run()).titles).toEqual([WAITS]);
+    ["a stranger's signature", () => signs(X[0], PAY, [A[0], B[0], C[0], X[0]])],
+    ['a payment a member wrote', () => other(KIND.SHARED_PAYMENT, B[0])],
+    ['a shared wallet a member wrote', () => other(KIND.SHARED_WALLET, B[0])],
+    ["a member's no", () => other(KIND.SHARED_NO, B[0])],
+    ["this wallet's own signature", () => signs(A[0])],
+    ['a signature written to no key of this wallet', () => signs(B[0], PAY, [B[0], C[0]])],
+  ])('rule 1: %s tells nothing', async (_name, write) => {
+    const run = look();
+    await run();
+    await write();
+    const { told, reported } = await run();
+    expect(told).toEqual([]);
+    expect(reported).toEqual([KEY]);
   });
 
-  it('a relay that never answers does not keep the money waiting', async () => {
-    const { s, run } = withMoney();
+  it('rule 2: the first look records what is there and tells nothing', async () => {
+    await signs(B[0]);
+    const run = look();
+    const first = await run();
+    expect(first.told).toEqual([]);
+    expect(first.reported).toEqual([KEY]);
+    expect((await run()).told).toEqual([]);
+  });
+
+  it("rule 2: a writer's signature written again tells nothing, its signature on another payment tells", async () => {
+    const run = look();
     await run();
+    const at = Math.floor(Date.now() / 1000) - 100;
+    await signs(B[0], PAY, undefined, at);
+    expect((await run()).titles).toEqual([SIGNED]);
+    // Written anew: another note, under the same `d`.
+    await signs(B[0], PAY, undefined, at + 50);
+    expect((await run()).told).toEqual([]);
+    await signs(B[0], MORE);
+    expect((await run()).titles).toEqual([SIGNED]);
+  });
+
+  it('rule 2b: one signing read as two notes, one to each of two keys of this wallet, is told once, and both are marked seen', async () => {
+    const run = look(shared({ myKeys: [A[0].hex, A[1].hex] }));
+    await run();
+    await signs(B[0], PAY, [A[0], A[1], B[0]]);
+    const first = await run();
+    expect(first.titles).toEqual([SIGNED]);
+    expect((first.kept[KEY] as { seen: string[] }).seen).toHaveLength(2);
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('rule 2b: one writer is told once a look however many payments it signed, and another writer is told too', async () => {
+    const run = look();
+    await run();
+    await signs(B[0], PAY);
+    await signs(B[0], MORE);
+    await signs(C[0], PAY);
+    const { told } = await run();
+    expect(told.map((a) => a.title)).toEqual([SIGNED, SIGNED]);
+    expect(new Set(told.map((a) => a.id)).size).toBe(2);
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('rule 3: the words say that another member signed, name the wallet, and a tap opens it', async () => {
+    // Its name goes through the wallet's sanitiser, as everywhere.
+    const run = look(shared({}, { walletName: 'Sav\u202eings\u0007' }));
+    await run();
+    await signs(B[0]);
+    const { told } = await run();
+    expect(told).toEqual([
+      { id: expect.stringMatching(/^w1:mainnet:group\|[0-9a-f]{64}$/), walletId: 'w1', title: SIGNED, text: 'Open Savings to see if it needs you.' },
+    ]);
+    // Nothing that was read says the person's signature is wanted.
+    expect(`${told[0].title} ${told[0].text}`).not.toMatch(/waiting for you|owner/i);
+  });
+
+  it.each([
+    ['gives no answer', () => void (fakeRelays.down = true), () => void (fakeRelays.down = false)],
+    ['never answers', () => void (fakeRelays.hold = new Promise(() => {})), () => void (fakeRelays.hold = Promise.resolve())],
+  ])('rule 4: where no relay %s, nothing is told or marked seen and the money is still checked', async (_name, fail, mend) => {
+    const s = new Server();
+    const run = phone(watchOf([shared(), account()]), servers(() => s.client(), { notes: readNotes }));
+    const before = (await run()).kept[KEY];
+    await signs(B[0]);
     coin(s, MAIN, 2_00000000n);
-    relay.hold = new Promise(() => {});
-    const { titles, reported } = await run({ accountMs: 300 });
-    expect(titles).toEqual(['Received 2 EVR']);
-    expect(reported).toEqual(['w1:mainnet']);
+    fail();
+    const failed = await run({ accountMs: 300 });
+    expect(failed.titles).toEqual(['Received 2 EVR']);
+    expect(failed.reported).toEqual(['w1:mainnet']);
+    expect(failed.kept[KEY]).toEqual(before);
+    mend();
+    expect((await run()).titles).toEqual([SIGNED]);
   });
 });

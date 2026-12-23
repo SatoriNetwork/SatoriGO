@@ -156,6 +156,9 @@ export interface Kept {
   unpublished?: boolean;
 }
 
+/** Made here, found in Magic's records, or kept. Else somebody added me to it. */
+export const isMine = (row: Kept) => row.from !== 'relay' || !!row.kept;
+
 /** One list a wallet and chain. A wallet is known by its first public key: the same words brought in again find
  *  the same rows. */
 // A backup carries these rows: their key has its line in services/chain/backupRecords.ts.
@@ -222,7 +225,7 @@ const addressOf = (read: ReadGroup) => (read.kind === 'group' ? read.group.addre
 function rowOf(read: ReadGroup, kept: Kept, myKeys: readonly string[]): GroupRow {
   const group = read.kind === 'group' ? read.group : null;
   const { address, threshold, pubkeys } = group ?? (read as Exclude<ReadGroup, { kind: 'group' }>);
-  const mine = kept.from !== 'relay' || !!kept.kept;
+  const mine = isMine(kept);
   return {
     address,
     name: kept.name ?? null,

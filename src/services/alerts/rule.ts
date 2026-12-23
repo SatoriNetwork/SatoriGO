@@ -2,7 +2,8 @@
 // tell and the new state out. No network and no clock. Every chain is read into
 // one of two shapes: a list of payments (Electrum, Zcash, NEB), or balances with
 // whatever list of payments the chain has (EVM, Bittensor). A shared wallet is
-// read into the ids of the payments that wait for a signature.
+// read into ids: of the payments that wait for a signature (Safe), or of the
+// members' signatures (multisig).
 
 /** Money one transaction gave the account, net of what it took from it, in base
  *  units. `asset` is '' for the chain's own coin. */
@@ -75,8 +76,10 @@ export interface BalancesReading {
 
 export interface WaitingReading {
   kind: 'waiting';
-  /** Those of the payments that wait for this wallet's signature which were not told or seen before (untold). */
+  /** Of the payments or signatures, those that are to be told where not told or seen before (untold). */
   ids: string[];
+  /** Of `ids`, those that are marked seen and not told. */
+  quiet?: string[];
 }
 
 export type Reading = PaymentsReading | BalancesReading | WaitingReading;
@@ -89,7 +92,7 @@ export interface News {
   decimals: number;
 }
 
-/** What a run has to tell: money that came, or a shared wallet's payment that waits, `ref` its id. */
+/** What a run has to tell: money that came, or news of a shared wallet's payment, `ref` its id. */
 export type Told = News | { ref: string; waits: true };
 
 interface AssetState {
@@ -314,7 +317,8 @@ export function untold(state: AccountState | undefined, ids: readonly string[]):
 function advanceWaiting(state: AccountState | undefined, reading: WaitingReading): { state: AccountState; news: Told[] } {
   const ids = reading.ids.map(short);
   if (state?.kind !== 'waiting') return { state: { kind: 'waiting', seen: ids }, news: [] };
-  const news: Told[] = untold(state, reading.ids).map((ref) => ({ ref, waits: true }));
+  const quiet = new Set(reading.quiet);
+  const news: Told[] = untold(state, reading.ids).filter((ref) => !quiet.has(ref)).map((ref) => ({ ref, waits: true }));
   return { state: { kind: 'waiting', seen: remember(state.seen, ids) }, news };
 }
 

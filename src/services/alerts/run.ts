@@ -4,10 +4,11 @@
 // that could not be read is not reported: its state stays as it was. A run has an
 // end: what it did not reach is where the next one begins.
 //
-// A shared wallet's payments that wait for a signature are one more kind of
-// account here, with its own reader and words; a channel payment that came in
-// would be another. On an EVM chain they come from Safe's service, which is
-// asked of one shared wallet only every few hours.
+// A shared wallet's payments are one more kind of account here, with its own
+// reader and words; a channel payment that came in would be another. A multisig
+// one is told from the Nostr relays: that another member signed. On an EVM
+// chain, which payments wait comes from Safe's service, which is asked of one
+// shared wallet only every few hours.
 
 import { loadEvmModules } from '../chain/engine';
 import { createElectrumClient } from '../chain/electrumClient';
@@ -15,10 +16,10 @@ import type { ElectrumClient } from '../chain/electrumTypes';
 import type { EvmRpcClient } from '../chain/evm/rpc';
 import { nebRpc, type NebRpc } from '../chain/neb/rpc';
 import { parseServerUrl, withGatewayBridge } from '../chain/network';
-import { proposalsFor, type RelayProposal } from '../chain/satoriRelay';
 import { taoRpc, type TaoRpc } from '../chain/substrate/rpc';
 import { zcashRpc, type ZcashRpc } from '../chain/zcash/rpc';
 import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../gateway';
+import { readNotes } from '../nostr/relays';
 import { loadEvmChainInfos } from '../../store/evmChains';
 import { indexerFor } from '../../store/evmHistory';
 import { TAO_CHAIN } from '../../store/taoChain';
@@ -54,8 +55,8 @@ export interface Servers {
   /** An EVM chain's node, for a shared wallet there. Safe's service is asked as
    *  the screen asks it. */
   node(chainKey: string): Promise<EvmRpcClient>;
-  /** The relay's shared wallet payments that name these public keys. */
-  proposals(pubkeys: string[]): Promise<RelayProposal[]>;
+  /** The Nostr relays' notes. */
+  notes: typeof readNotes;
 }
 
 /** The EVM engine and a chain's node, as the open app reaches it. */
@@ -79,7 +80,7 @@ export const liveServers: Servers = {
   zcash: () => zcashRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN),
   neb: () => nebRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN),
   tao: () => taoRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN, TAO_CHAIN.defaultNodeSet),
-  proposals: proposalsFor,
+  notes: readNotes,
   async evm(chainKey) {
     const { evm, chain, rpc } = await evmNode(chainKey);
     const info = (await loadEvmChainInfos()).find((c) => c.key === chainKey);
@@ -111,7 +112,7 @@ async function read(
     case 'utxo':
       return withElectrum(account, servers, ctx, (client) => readElectrum(account, state, client, ctx));
     case 'group':
-      return withElectrum(account, servers, ctx, (client) => readGroup(account, state, client, servers.proposals, ctx));
+      return readGroup(account, state, servers.notes, ctx);
     case 'zcash':
       return readZcash(account, state, servers.zcash(), ctx);
     case 'neb':

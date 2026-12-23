@@ -2,7 +2,7 @@
 // Addresses and other public data only, field by field: nothing of a stored
 // wallet entry is copied that is not named here.
 
-/** `group`: one shared wallet (multisig) a key of the wallet is in. `safe`: one
+/** `group`: the shared wallets (multisig) that keys of the wallet are in. `safe`: one
  *  on an EVM chain (Safe) that the wallet's address owns. */
 export type AccountKind = 'utxo' | 'zcash' | 'evm' | 'neb' | 'tao' | 'group' | 'safe';
 
@@ -12,18 +12,13 @@ export interface WatchToken {
   decimals: number;
 }
 
-/** What the check needs of a shared wallet: public keys, and what only this phone
- *  knows of its payments. Its address is the account's one address. */
+/** What the check needs of the shared wallets a wallet keeps on one chain: public
+ *  keys alone, of all of them together. */
 export interface WatchGroup {
-  threshold: number;
-  /** Every member's public key, in the script's order. */
-  pubkeys: string[];
-  /** Those of `pubkeys` that are the wallet's. */
+  /** The wallet's own keys that are in one: a member signs to each of them. */
   myKeys: string[];
-  name?: string;
-  /** By payment id, the keys of the wallet that signed it or said no to it on
-   *  this phone; all of them for one it sent. The relay may not have it. */
-  answered?: Record<string, string[]>;
+  /** The other members. No key of any of the person's wallets is one. */
+  members: string[];
 }
 
 /** What the check needs of a shared wallet on an EVM chain. Its address is the

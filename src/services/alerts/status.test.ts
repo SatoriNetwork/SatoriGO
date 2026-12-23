@@ -28,7 +28,7 @@ function phone(s: Server, watched: WatchAccount = account, client = () => s.clie
   const none = () => {
     throw new Error('not in this test');
   };
-  const servers: Servers = { electrum: client, zcash: none, neb: none, tao: none, evm: async () => none(), node: async () => none(), proposals: none };
+  const servers: Servers = { electrum: client, zcash: none, neb: none, tao: none, evm: async () => none(), node: async () => none(), notes: none };
   const run = async () => {
     const titles: string[] = [];
     const before = s.asked;
