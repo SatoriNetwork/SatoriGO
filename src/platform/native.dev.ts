@@ -141,16 +141,18 @@ const ALERTS: Record<string, () => { status?: Partial<AlertsStatus>; refuses?: b
   first: () => ({ status: { on: true, allowed: true } }),
   on: () => ({ status: { on: true, allowed: true, lastRun: minutesAgo(4), answered: true } }),
   'no-answer': () => ({ status: { on: true, allowed: true, lastRun: minutesAgo(4) } }),
+  // On, and not one account the phone can look at.
+  nothing: () => ({ status: { on: true, allowed: true, watched: 0 } }),
   // Notifications turned off for the app in the phone's settings.
   'turned-off': () => ({ status: { on: true, lastRun: minutesAgo(40), answered: true } }),
 };
 
 function fakeAlerts(scene: { status?: Partial<AlertsStatus>; refuses?: boolean }): NativeAlerts {
-  const status: AlertsStatus = { on: false, allowed: false, lastRun: null, answered: false, ...scene.status };
+  const status: AlertsStatus = { on: false, allowed: false, lastRun: null, answered: false, watched: null, ...scene.status };
   const now = async () => ({ ...status });
   return {
     set: async (on) => {
-      Object.assign(status, { on, lastRun: null, answered: false });
+      Object.assign(status, { on, lastRun: null, answered: false, watched: null });
       return now();
     },
     status: now,

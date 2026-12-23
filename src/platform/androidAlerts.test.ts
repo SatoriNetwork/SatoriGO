@@ -54,6 +54,10 @@ describe('The check on Android', () => {
   it('is what the app can ask for', () => {
     expect(read('java/com/satori/wallet/MainActivity.java')).toContain('registerPlugin(AlertsPlugin.class);');
   });
+
+  it('tells the app how many accounts it watches, and none before it is told what to watch', () => {
+    expect(alerts('AlertsPlugin.kt')).toContain('.put("watched", status.watched ?: JSONObject.NULL)');
+  });
 });
 
 describe('A notice of money received', () => {

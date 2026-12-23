@@ -33,7 +33,8 @@ interface Jobs {
     fun cancel()
 }
 
-data class Status(val on: Boolean, val allowed: Boolean, val lastRun: Long?, val answered: Boolean)
+/** [watched]: how many accounts are kept to look at, null until the open app has said what to watch. */
+data class Status(val on: Boolean, val allowed: Boolean, val lastRun: Long?, val answered: Boolean, val watched: Int?)
 
 /**
  * Everything the alerts keep and every change to it. One instance in the app's process:
@@ -74,7 +75,7 @@ class Alerts(
     @Synchronized
     fun watch(json: String, keys: List<String>) {
         if (!on) return
-        val before = accounts()
+        val before = accounts().orEmpty()
         val gone = box.keys().filter { it.startsWith(STATE) && it.removePrefix(STATE) !in keys } +
             box.keys().filter { it.startsWith(SHOWN) && it.removePrefix(SHOWN) !in keys }
         keep(mapOf(WATCH to json, KEYS to JSONArray(keys).toString()) + gone.associateWith { null })
@@ -103,13 +104,13 @@ class Alerts(
      */
     @Synchronized
     fun input(): String? {
-        if (!on || !notices.allowed() || accounts().isEmpty()) return null
+        if (!on || !notices.allowed() || accounts().isNullOrEmpty()) return null
         val watch = box.get(WATCH) ?: return null
         return """{"watch":$watch,"state":${perAccount(STATE)},"shown":${perAccount(SHOWN)}}"""
     }
 
-    /** The accounts of the watch list kept. */
-    private fun accounts() = box.get(KEYS)?.let { JSONArray(it) }?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
+    /** The accounts of the watch list kept, null while none is. */
+    private fun accounts() = box.get(KEYS)?.let { JSONArray(it) }?.let { list -> List(list.length()) { list.getString(it) } }
 
     /** The texts kept under [prefix], by account key, as one JSON object. */
     private fun perAccount(prefix: String) = box.keys().filter { it.startsWith(prefix) }
@@ -138,7 +139,7 @@ class Alerts(
     }
 
     @Synchronized
-    fun status() = Status(on, notices.allowed(), box.get(RAN)?.toLongOrNull(), box.get(ANSWERED) != null)
+    fun status() = Status(on, notices.allowed(), box.get(RAN)?.toLongOrNull(), box.get(ANSWERED) != null, accounts()?.size)
 
     private fun alert(json: JSONObject) =
         Alert(json.getString("id"), json.getString("walletId"), json.getString("title"), json.getString("text"))

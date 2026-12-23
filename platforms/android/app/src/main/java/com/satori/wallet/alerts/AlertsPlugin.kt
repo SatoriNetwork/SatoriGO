@@ -42,7 +42,8 @@ class AlertsPlugin : Plugin() {
                 .put("on", status.on)
                 .put("allowed", status.allowed)
                 .put("lastRun", status.lastRun ?: JSONObject.NULL)
-                .put("answered", status.answered),
+                .put("answered", status.answered)
+                .put("watched", status.watched ?: JSONObject.NULL),
         )
     }
 

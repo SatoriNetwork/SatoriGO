@@ -174,6 +174,8 @@ export interface AlertsStatus {
   lastRun: number | null;
   /** Whether a server answered in that run. */
   answered: boolean;
+  /** How many accounts it keeps to look at. Null until the open app has told it what to watch. */
+  watched: number | null;
 }
 
 export interface NativeAlerts {

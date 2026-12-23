@@ -191,15 +191,28 @@ class AlertsTest {
     }
 
     @Test
+    fun theStatusCountsTheAccountsKeptAndSaysNoneBeforeItIsToldWhatToWatch() {
+        assertNull(alerts.status().watched)
+        alerts.set(true)
+        assertNull("on, and the open app has not said what to watch yet", alerts.status().watched)
+        alerts.watch("""{"v":1,"accounts":[]}""", emptyList())
+        assertEquals("told to watch nothing", 0, alerts.status().watched)
+        alerts.watch(watch, listOf("w1:evrmore", "w2:evrmore"))
+        assertEquals(2, alerts.status().watched)
+        alerts.set(false)
+        assertNull(alerts.status().watched)
+    }
+
+    @Test
     fun whenTheLastRunEndedAndWhetherAServerAnsweredAreKept() {
         on()
         assertNull(alerts.status().lastRun)
         time = 5_000
         alerts.ran(true)
-        assertEquals(Status(on = true, allowed = true, lastRun = 5_000, answered = true), alerts.status())
+        assertEquals(Status(on = true, allowed = true, lastRun = 5_000, answered = true, watched = 1), alerts.status())
         time = 9_000
         alerts.ran(false)
-        assertEquals(Status(on = true, allowed = true, lastRun = 9_000, answered = false), alerts.status())
+        assertEquals(Status(on = true, allowed = true, lastRun = 9_000, answered = false, watched = 1), alerts.status())
     }
 
     @Test

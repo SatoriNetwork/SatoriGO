@@ -23,17 +23,17 @@ const NO_ANSWER = ', but no server answered. It looks again by itself.';
 const HOW_OFTEN =
   'Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when Satori has not been opened for days.';
 const MONERO = 'Monero is not watched: it cannot be read without its view key, which stays locked.';
-const NOTHING_WATCHED = 'Nothing is watched: all your wallets are Monero.';
+const NOTHING_WATCHED = 'Nothing is watched.';
 
 /** A phone whose prompt for notifications is answered as `asking` says. */
 function fakePhone(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refused' = 'allowed') {
-  const state: AlertsStatus = { on: false, allowed: false, lastRun: null, answered: false, ...start };
+  const state: AlertsStatus = { on: false, allowed: false, lastRun: null, answered: false, watched: null, ...start };
   const now = async () => ({ ...state });
   const alerts: NativeAlerts = {
     set: async (on) => {
       calls.push(`set(${on})`);
       state.on = on;
-      if (!on) Object.assign(state, { lastRun: null, answered: false });
+      if (!on) Object.assign(state, { lastRun: null, answered: false, watched: null });
       return now();
     },
     status: now,
@@ -50,9 +50,9 @@ function fakePhone(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refus
   return { alerts, state };
 }
 
-async function show(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refused' = 'allowed', monero = false, onlyMonero = false) {
+async function show(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refused' = 'allowed', monero = false) {
   const phone = fakePhone(start, asking);
-  render(<LiveAlerts alerts={phone.alerts} monero={monero} onlyMonero={onlyMonero} />);
+  render(<LiveAlerts alerts={phone.alerts} monero={monero} />);
   await screen.findByRole('switch', { name: SWITCH });
   return phone;
 }
@@ -147,15 +147,25 @@ describe('The alerts switch', () => {
     expect(looked()).toBe(`Last looked ${time(today)}${NO_ANSWER}`);
   });
 
-  it('on, says that nothing is watched to a person whose wallets are all Monero, whatever a run left behind', async () => {
-    await show({ on: true, allowed: true }, 'allowed', true, true);
+  it('on, says that nothing is watched where the phone keeps no account to look at, whatever a run left behind', async () => {
+    await show({ on: true, allowed: true, watched: 0 });
     expect(looked()).toBe(NOTHING_WATCHED);
     cleanup();
-    await show({ on: true, allowed: true, lastRun: today, answered: false }, 'allowed', true, true);
+    await show({ on: true, allowed: true, watched: 0, lastRun: today, answered: false }, 'allowed', true);
     expect(looked()).toBe(NOTHING_WATCHED);
     cleanup();
-    await show({}, 'allowed', true, true);
+    await show({ watched: 0 });
     expect(text()).not.toContain(NOTHING_WATCHED);
+  });
+
+  it('on, does not say so before the phone is told what to watch, as on turning on, nor while it watches an account', async () => {
+    await show({ allowed: true });
+    fireEvent.click(theSwitch());
+    await waitFor(() => expect(calls).toEqual(['set(true)', 'writeWatch']));
+    expect(looked()).toBe('It has not looked yet.');
+    cleanup();
+    await show({ on: true, allowed: true, watched: 2 }, 'allowed', true);
+    expect(looked()).toBe('It has not looked yet.');
   });
 
   it('turned off, switches off and does nothing else', async () => {

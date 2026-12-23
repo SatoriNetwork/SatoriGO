@@ -32,7 +32,7 @@ const SWITCH = 'Notify me when money arrives';
 let LiveSettings: (typeof import('./LiveSettings'))['LiveSettings'];
 let store: typeof import('../../store/liveStore').useLiveStore;
 
-const phone = { status: async () => ({ on: false, allowed: false, lastRun: null, answered: false }) };
+const phone = { status: async () => ({ on: false, allowed: false, lastRun: null, answered: false, watched: null }) };
 
 const wallet = (id: string, family: 'utxo' | 'monero') => ({
   id,
@@ -111,11 +111,13 @@ describe('Settings > Notifications', () => {
     expect((screen.getByTestId('live-alerts').textContent ?? '').includes('Monero is not watched')).toBe(said);
   });
 
+  // The phone's own count decides, not the kinds of the wallets.
   it.each([
-    ['says nothing is watched to a person whose wallets are all Monero', ['monero', 'monero'] as const, true],
-    ['does not say so to a person with a wallet that is watched', ['utxo', 'monero'] as const, false],
-  ])('%s', async (_, families, said) => {
-    native.alerts = { status: async () => ({ on: true, allowed: true, lastRun: null, answered: false }) };
+    ['says nothing is watched where the phone keeps no account, to a person with a wallet of another kind too', ['utxo', 'monero'] as const, 0, true],
+    ['does not say so before the phone is told what to watch, to a person whose wallets are all Monero either', ['monero', 'monero'] as const, null, false],
+    ['does not say so where the phone watches an account', ['utxo', 'monero'] as const, 1, false],
+  ])('%s', async (_, families, watched, said) => {
+    native.alerts = { status: async () => ({ on: true, allowed: true, lastRun: null, answered: false, watched }) };
     native.shown = true;
     show('basic', [...families]);
     fireEvent.click(row()!);
