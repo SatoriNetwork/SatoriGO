@@ -418,7 +418,13 @@ describe('backup records: added from a file nothing shows to be their own', () =
     const unpaid = row(script());
     // A signature of theirs, but on another channel.
     const borrowed = row(script(), [paidFrom(paid)]);
-    expect((await add(() => ({ [channels]: [unpaid, mine, borrowed, toMe] })))[channels]).toEqual([taken(mine), taken(toMe)]);
+    // From a key that is not the wallet's first: it may be another of theirs, and nothing shows that they opened it.
+    const later = newKey();
+    const unpaidLater = { ...row(script(later)), key: bytesToHex(later.pub) };
+    const paidLater = script(later);
+    const fromLater = row(paidLater, [paidFrom(paidLater, later)]);
+    const rows = [unpaid, mine, borrowed, toMe, unpaidLater, fromLater];
+    expect((await add(() => ({ [channels]: rows })))[channels]).toEqual([taken(mine), taken(toMe), taken(fromLater)]);
   });
 
   it('brings a channel as its script and its signed payments, not with what the file says it holds', async () => {
@@ -428,6 +434,7 @@ describe('backup records: added from a file nothing shows to be their own', () =
     const unsigned = { partialTxHex: signed.partialTxHex, senderSigs: ['3044'] };
     const claimed = {
       ...row(of, [signed, unsigned]),
+      key: bytesToHex(newKey().pub),
       from: 'relay',
       hidden: true,
       coins: [{ txid: coin.txid, vout: 0, value: '900000000', since: 10 }],

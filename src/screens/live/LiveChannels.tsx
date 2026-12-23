@@ -131,6 +131,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
               </div>
               <CopyButton value={loaded.key} label="Copy your channel key" text="Copy key" size={14} testId="live-channels-key-copy" />
             </div>
+            {loaded.phoneNote && <Warning testId="live-channels-phone-note">{loaded.phoneNote}</Warning>}
             {loaded.chainNote && <Warning testId="live-channels-chain-note">{loaded.chainNote}</Warning>}
             {loaded.relayNote && <Warning testId="live-channels-relay-note">{loaded.relayNote}</Warning>}
             {asking && (

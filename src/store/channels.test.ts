@@ -1732,6 +1732,213 @@ describe('a phone with nothing but the words', () => {
   });
 });
 
+describe('MONEY: a channel on another of the wallet\'s keys than its first', () => {
+  // Fresh wallets of the same words, each counting one address: a key past that is one it gave out and does not count.
+  let from: LiveWalletService;
+  let to: LiveWalletService;
+  beforeEach(async () => {
+    from = await walletOf(PAYER_PHRASE);
+    to = await walletOf(RECEIVER_PHRASE);
+  });
+  const LATER = 3;
+  const hexOf = (who: LiveWalletService, index: number) => bytesToHex(who.deriveKey(index).publicKey);
+  const countOf = async (who: LiveWalletService) => (await who.channelAccess()).keys.length;
+  const scriptOf = (sender: Uint8Array, paidTo: string) => channelScript({ senderPubkey: sender, receiverPubkey: hexToBytes(paidTo), timeout: timeoutOfDays(30) });
+  /** The phone of `who` has the channel of `script`, on its key `key` when one is said, and nothing else of it. */
+  async function keeps(who: LiveWalletService, script: Uint8Array, key?: string) {
+    const row = { script: bytesToHex(script), ...(key ? { key } : {}), from: 'magic', hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] };
+    await storage.set(nameOf(who), [...(await kept(who)), row]);
+    return p2shAddress(script, EVRMORE_MAINNET);
+  }
+  /** 10 coins in the channel of `script`, in a block. */
+  function filled(script: Uint8Array) {
+    chain.mine();
+    chain.give(bytesToHex(p2shOutputScript(script)), 10n * COIN, false);
+    chain.mine();
+  }
+  /** The keys the relays were asked with since `calls` was emptied, those of `others` left out. */
+  const askedWith = (...others: string[]) =>
+    new Set(fakeRelays.calls.flatMap((call) => ('read' in call ? [...(call.read.to ?? []), ...(call.read.from ?? [])] : [])).filter((key) => !others.includes(key)));
+  /** The channel the wallet pays from its key LATER, to the receiver's first. */
+  async function paidFromLater() {
+    const script = scriptOf(from.deriveKey(LATER).publicKey, keyOf(receiver));
+    filled(script);
+    return keeps(from, script, hexOf(from, LATER));
+  }
+  async function pays(address: string, coin: bigint): Promise<Paid> {
+    as(from);
+    const quoted = await quotePay(address, money(coin));
+    if (!quoted.ok) throw new Error(quoted.message);
+    from.allowBroadcast = true;
+    return pay(quoted.draft);
+  }
+
+  it('paid to a later one: its payment is asked for with that key, and it is claimed with it, to it', async () => {
+    as(payer);
+    const quoted = await quoteOpen(hexOf(to, LATER), 30, money(10n * COIN));
+    if (!quoted.ok) throw new Error(quoted.message);
+    payer.allowBroadcast = true;
+    expect(await fund(quoted.draft)).toMatchObject({ ok: true });
+    chain.mine();
+    const { address, script } = quoted.draft;
+    await paid(address, 2n * COIN);
+
+    expect(await countOf(to)).toBe(1);
+    expect(await keeps(to, hexToBytes(script), hexOf(to, LATER))).toBe(address);
+    fakeRelays.calls = [];
+    expect(await channelsOf(to)).toMatchObject([{ address, role: 'receiver', paid: money(2n * COIN), canClaim: true }]);
+    expect(await countOf(to)).toBe(LATER + 1);
+    // With the first key and with that one, and with none of the others the wallet has.
+    expect(askedWith(keyOf(payer))).toEqual(new Set([keyOf(to), hexOf(to, LATER)]));
+
+    // More was paid since, which the claim asks for.
+    await paid(address, COIN);
+    as(to);
+    const drawnClaim = await quoteClaim(address);
+    if (!drawnClaim.ok) throw new Error(drawnClaim.message);
+    expect(drawnClaim.draft.paid).toEqual(money(3n * COIN));
+    to.allowBroadcast = true;
+    expect(await claim(drawnClaim.draft)).toMatchObject({ ok: true });
+    expect(sumOf(chain.unspent(lockOf(to, LATER)))).toBe(3n * COIN);
+    expect(chain.unspent(lockOf(to))).toEqual([]);
+  });
+
+  it('paid from a later one: it is paid on, told and taken back with that key', async () => {
+    const address = await paidFromLater();
+    expect(await channelsOf(from)).toMatchObject([{ address, role: 'payer', holds: money(10n * COIN) }]);
+    expect(await pays(address, COIN)).toMatchObject({ ok: true, published: true });
+    expect(await pays(address, 2n * COIN)).toMatchObject({ ok: true, published: true });
+    expect(new Set(given().map((note) => note.pubkey))).toEqual(new Set([hexOf(from, LATER).slice(2)]));
+    expect(await view(receiver, address)).toMatchObject({ role: 'receiver', paid: money(3n * COIN), canClaim: true });
+
+    chain.mine(1, 31 * DAY);
+    chain.mine(12);
+    as(from);
+    const quoted = await quoteTakeBack(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    from.allowBroadcast = true;
+    expect(await takeBack(quoted.draft)).toMatchObject({ ok: true });
+    expect(sumOf(chain.unspent(lockOf(from, LATER)))).toBe(quoted.draft.arrives.coin);
+    expect(quoted.draft.arrives.coin).toBeGreaterThan(9n * COIN);
+  });
+
+  it('what another phone with the same words paid from it is asked for with that key, before a payment, before one is told again, and by a look', async () => {
+    const address = await paidFromLater();
+    await channelsOf(from);
+    await pays(address, COIN);
+    const older = await kept(from);
+    await pays(address, 4n * COIN);
+    const more = { ok: false, changed: true, message: expect.stringMatching(/More was already paid/) };
+    const note = held();
+    for (const act of [() => pays(address, COIN), async () => (as(from), publishAgain(address))]) {
+      await storage.set(nameOf(from), older.map((row) => ({ ...row, unpublished: true })));
+      fakeRelays.calls = [];
+      expect(await act()).toEqual(more);
+      expect(askedWith()).toEqual(new Set([keyOf(from), hexOf(from, LATER)]));
+      expect(held()).toEqual(note);
+    }
+    await storage.set(nameOf(from), older);
+    expect((await view(from, address)).paid).toEqual(money(5n * COIN));
+    // Lost by the relays, it is told again with it too.
+    fakeRelays.lose(held());
+    await channelsOf(from);
+    expect(held().pubkey).toBe(hexOf(from, LATER).slice(2));
+  });
+
+  it('more money into it: the relays are asked of it with that key, and hear nothing they have', async () => {
+    const address = await paidFromLater();
+    await channelsOf(from);
+    await pays(address, COIN);
+    chain.give(lockOf(from), 5n * COIN);
+    const quoted = await quoteFund(address, money(COIN));
+    if (!quoted.ok) throw new Error(quoted.message);
+    fakeRelays.calls = [];
+    from.allowBroadcast = true;
+    expect(await fund(quoted.draft)).toMatchObject({ ok: true });
+    expect(askedWith()).toContain(hexOf(from, LATER));
+    expect(given()).toEqual([]);
+  });
+
+  it('a new one is opened from the first key, which is the one to give out, and is kept with no key of its own', async () => {
+    await paidFromLater();
+    as(from);
+    expect(await loadChannels()).toMatchObject({ ok: true, key: keyOf(from), phoneNote: null });
+    const quoted = await quoteOpen(keyOf(receiver), 60, money(COIN));
+    if (!quoted.ok) throw new Error(quoted.message);
+    expect(quoted.draft.script).toBe(
+      bytesToHex(channelScript({ senderPubkey: from.deriveKey(0).publicKey, receiverPubkey: hexToBytes(keyOf(receiver)), timeout: timeoutOfDays(60) })),
+    );
+    from.allowBroadcast = true;
+    expect(await fund(quoted.draft)).toMatchObject({ ok: true });
+    expect((await kept(from)).map((row) => row.key)).toEqual([hexOf(from, LATER), undefined]);
+    expect((await storage.keys()).filter((key) => key.startsWith('channels:'))).toEqual([nameOf(from)]);
+  });
+
+  it('one the relays bring to that key is kept with it, so that it is asked for with it on another phone too', async () => {
+    const [one, two] = [30, 40].map((days) =>
+      channelScript({ senderPubkey: payer.deriveKey(0).publicKey, receiverPubkey: hexToBytes(hexOf(to, LATER)), timeout: timeoutOfDays(days) }),
+    );
+    [one, two].forEach(filled);
+    await keeps(to, one, hexOf(to, LATER));
+    fakeRelays.given([
+      sealNote(
+        { kind: KIND.CHANNEL_PAYMENT, name: p2shAddress(two, EVRMORE_MAINNET), to: hexOf(to, LATER), content: JSON.stringify({ v: 1, blockchain: 'evrmore_mainnet', script: bytesToHex(two) }) },
+        payer.deriveKey(0).privateKey,
+      ),
+    ]);
+    expect(await channelsOf(to)).toHaveLength(2);
+    expect((await kept(to)).map((row) => row.key)).toEqual([hexOf(to, LATER), hexOf(to, LATER)]);
+    // A backup of it on a phone where the wallet has one address again.
+    const again = await walletOf(RECEIVER_PHRASE);
+    await storage.set(nameOf(to), (await kept(to)).slice(1));
+    expect(await countOf(again)).toBe(1);
+    expect(await channelsOf(again)).toHaveLength(1);
+    expect(await countOf(again)).toBe(LATER + 1);
+  });
+
+  it('between two keys of the wallet it is the one who pays: all that is in it comes back', async () => {
+    await from.addReceiveAddress();
+    const script = scriptOf(from.deriveKey(1).publicKey, keyOf(from));
+    filled(script);
+    const address = await keeps(from, script);
+    expect(await channelsOf(from)).toMatchObject([{ address, role: 'payer' }]);
+  });
+
+  it("a stranger's note never makes the wallet count one more address, nor does a row that does not say its key", async () => {
+    const strangers = secp256k1.getPublicKey(sha256(new TextEncoder().encode('a stranger')), true);
+    const scripts = [keyOf(to), hexOf(to, LATER), hexOf(to, 1)].map((key) => scriptOf(strangers, key));
+    scripts.forEach(filled);
+    const told = scripts.slice(0, 2).map((script, i) =>
+      sealNote(
+        { kind: KIND.CHANNEL_PAYMENT, name: p2shAddress(script, EVRMORE_MAINNET), to: hexOf(to, i * LATER), content: JSON.stringify({ v: 1, blockchain: 'evrmore_mainnet', script: bytesToHex(script) }) },
+        sha256(new TextEncoder().encode('a stranger')),
+      ),
+    );
+    fakeRelays.given(told);
+    await keeps(to, scripts[2]);
+    for (let look = 0; look < 2; look++) {
+      expect((await channelsOf(to)).map((c) => c.address)).toEqual([p2shAddress(scripts[0], EVRMORE_MAINNET)]);
+      expect(await countOf(to)).toBe(1);
+      expect(askedWith(bytesToHex(strangers))).toEqual(new Set([keyOf(to)]));
+    }
+  });
+
+  it('where the phone could not look for its key, it is said, and the others are there', async () => {
+    const strangers = secp256k1.getPublicKey(sha256(new TextEncoder().encode('a stranger')), true);
+    const [near, far] = [keyOf(to), hexOf(to, LATER)].map((key) => scriptOf(strangers, key));
+    await keeps(to, near);
+    await keeps(to, far, hexOf(to, LATER));
+    storage.failOn = 'liveWallets';
+    as(to);
+    const failed = await loadChannels();
+    expect(failed).toMatchObject({ ok: true, phoneNote: expect.stringMatching(/some may be missing here/), channels: [{ address: p2shAddress(near, EVRMORE_MAINNET) }] });
+    storage.failOn = null;
+    const loaded = await loadChannels();
+    expect(loaded).toMatchObject({ ok: true, phoneNote: null });
+    expect(loaded.ok && loaded.channels).toHaveLength(2);
+  });
+});
+
 describe('the relays and the key', () => {
   it('are asked nothing until the tool is opened, nor for a review', async () => {
     const address = await opened();

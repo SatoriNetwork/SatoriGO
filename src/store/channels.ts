@@ -92,6 +92,8 @@ interface KeptCoin {
 export interface Row {
   /** The redeem script, hex: the channel itself. */
   script: string;
+  /** Which of the wallet's keys is the script's, where it is not the first. */
+  key?: string;
   from: ChannelSource;
   hidden: boolean;
   createdAt: string;
@@ -189,6 +191,7 @@ const NOT_CLAIMABLE = 'That payment cannot be claimed any more: the money it was
 const RELAY_UNREAD = 'The relays did not answer, so a payment made to you since the last look may not show yet.';
 const NOT_ALL_ANSWERED =
   'Not every relay answered, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
+const NOT_LOOKED = 'The phone could not look for all your channels, so some may be missing here. Look again.';
 const strangersLeft = (count: number) =>
   `Many people say they opened a channel for you. The ${STRANGERS_AT_ONCE} newest were looked up, ${count} more ${count === 1 ? 'was' : 'were'} not.`;
 
@@ -232,7 +235,7 @@ function say(error: unknown, otherwise: string): Failed {
  *  its key here, as in the name its channels are kept under: the same words in twice are one. */
 export interface Reviewed {
   chainId: string;
-  /** The wallet's channel key. */
+  /** The wallet's first public key. */
   key: string;
 }
 
@@ -240,21 +243,27 @@ interface Me extends Reviewed {
   svc: LiveWalletService;
   client: ElectrumClient;
   net: ChainNetwork;
-  /** The channel key: the wallet's first, as Magic takes it. */
-  mine: DerivedKey;
-  keys: DerivedKey[];
+  /** The wallet's first key, as Magic takes it: a new channel is opened from it. What is done on a channel is done
+   *  with the key that channel is on (Known.mine). */
+  first: DerivedKey;
+  /** All its keys, by their public key. */
+  keys: ReadonlyMap<string, DerivedKey>;
+  /** LiveWalletService.channelAccess's. Only for what the person's own records name. */
+  reach: (named: readonly string[]) => Promise<DerivedKey[] | null>;
   ownCoins: () => Promise<SignableUtxo[]>;
   rows: string;
 }
 
+const byPublicKey = (keys: readonly DerivedKey[]) => new Map(keys.map((key) => [bytesToHex(key.publicKey), key]));
+
 async function who(): Promise<Me | null> {
   const svc = liveService();
   try {
-    const { client, net, keys, coins } = await svc.channelAccess();
+    const { client, net, keys, coins, reach } = await svc.channelAccess();
     if (!CHAINS.includes(net.chainId)) return null;
-    const mine = svc.deriveKey(0);
-    const key = bytesToHex(mine.publicKey);
-    return { svc, client, net, mine, keys, ownCoins: coins, chainId: net.chainId, key, rows: rowsKey(net.chainId, key) };
+    const [first] = keys;
+    const key = bytesToHex(first.publicKey);
+    return { svc, client, net, first, keys: byPublicKey(keys), reach, ownCoins: coins, chainId: net.chainId, key, rows: rowsKey(net.chainId, key) };
   } catch {
     // Locked, or not a wallet of coins.
     return null;
@@ -264,18 +273,38 @@ async function who(): Promise<Me | null> {
 const drawnHere = (me: Me, draft: Reviewed) => draft.chainId === me.chainId && draft.key === me.key;
 const reviewed = (me: Me): Reviewed => ({ chainId: me.chainId, key: me.key });
 
+/** Magic gave out the key of the first address nothing was paid to, one this wallet may not count as its own yet: what
+ *  names it makes it so. For the person's own records alone, never for a note: with one, anyone could make this wallet
+ *  grow. False: they could not be looked for. */
+async function reachKeys(me: Me, named: readonly string[]): Promise<boolean> {
+  const missing = named.filter((key) => !me.keys.has(key));
+  if (missing.length === 0) return true;
+  try {
+    const keys = await me.reach(missing);
+    if (keys) me.keys = byPublicKey(keys);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface Known {
   channel: Channel;
   terms: ChannelTerms;
   address: string;
   role: 'payer' | 'receiver';
+  /** The wallet's key that is the script's: it signs for this channel, and asks and tells the relays of it. */
+  mine: DerivedKey;
+  /** The same key, public, in hex. */
+  key: string;
 }
 
 /** Amounts by name, back from the digits they are kept as. */
 const satsOf = (kept: Record<string, string> = {}) => Object.fromEntries(Object.entries(kept).map(([name, sats]) => [name, BigInt(sats)]));
 
-/** The channel of a row, when its script is one and this wallet's key is one of its two. The role
- *  is read from the script alone, never from a record. */
+/** The channel of a row, when its script is one and one of its two keys is this wallet's. The role
+ *  is read from the script alone, never from a record. With both this wallet's it is the payer: all
+ *  that is in it comes back to who pays. */
 function known(me: Me, row: Pick<Row, 'script' | 'steps'>): Known | null {
   let script: Uint8Array;
   try {
@@ -285,8 +314,11 @@ function known(me: Me, row: Pick<Row, 'script' | 'steps'>): Known | null {
   }
   const terms = readChannelScript(script);
   if (!terms) return null;
-  const role = bytesToHex(terms.senderPubkey) === me.key ? 'payer' : bytesToHex(terms.receiverPubkey) === me.key ? 'receiver' : null;
-  return role && { channel: { script, net: me.net, steps: satsOf(row.steps) }, terms, address: p2shAddress(script, me.net), role };
+  const payer = bytesToHex(terms.senderPubkey);
+  const key = [payer, bytesToHex(terms.receiverPubkey)].find((k) => me.keys.has(k));
+  if (key === undefined) return null;
+  const channel = { script, net: me.net, steps: satsOf(row.steps) };
+  return { channel, terms, address: p2shAddress(script, me.net), role: key === payer ? 'payer' : 'receiver', mine: me.keys.get(key)!, key };
 }
 
 function rowAt(me: Me, rows: Row[], address: string): { row: Row; known: Known } | null {
@@ -295,6 +327,12 @@ function rowAt(me: Me, rows: Row[], address: string): { row: Row; known: Known }
     if (k?.address === address) return { row, known: k };
   }
   return null;
+}
+
+/** The row of the channel at `address`, for the relays to be asked of it; none when the phone has no such channel. */
+async function keptAt(me: Me, address: string): Promise<Row[]> {
+  const at = rowAt(me, await readRows(me.rows), address);
+  return at ? [at.row] : [];
 }
 
 // ---------------------------------------------------------------------------
@@ -467,17 +505,25 @@ interface Brought {
   noMore?: boolean;
 }
 
-/** What the relays hold for this wallet's channel key, paid to it or by it. Whatever they say is only
+/** What the relays hold for this wallet's first key and for each other one of its keys that a channel of `rows` is on,
+ *  paid to it or by it. Each key is asked for by itself, and no other key of the wallet is. Whatever they say is only
  *  brought here: the engine checks it. What came counts, whether or not each thing asked was `answered`
  *  by some relay, or the `whole` of it by every one. Anyone can write that they opened a channel for me,
  *  and each one is looked up on the chain: of those neither the phone nor a note of my own names, only the
  *  newest are brought, last. */
-async function fromRelays(me: Me, rows: readonly Row[]): Promise<{ brought: Brought[]; answered: boolean; whole: boolean; note: string | null }> {
-  const payers = rows.flatMap((row) => {
+async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise<{ brought: Brought[]; answered: boolean; whole: boolean; note: string | null }> {
+  const payersOf = new Map([[me.key, new Set<string>()]]);
+  for (const row of rows) {
     const k = known(me, row);
-    return k?.role === 'receiver' ? [bytesToHex(k.terms.senderPubkey)] : [];
-  });
-  const { payments, answered, whole } = await paymentsFor(me.net, me.mine, [...new Set(payers)]);
+    if (!k) continue;
+    const payers = payersOf.get(k.key) ?? new Set();
+    if (k.role === 'receiver') payers.add(bytesToHex(k.terms.senderPubkey));
+    payersOf.set(k.key, payers);
+  }
+  const reads = await Promise.all([...payersOf].map(([key, payers]) => paymentsFor(me.net, me.keys.get(key)!, [...payers])));
+  const payments = reads.flatMap((read) => read.payments);
+  const answered = reads.every((read) => read.answered);
+  const whole = reads.every((read) => read.whole);
   const kept = new Set(rows.map((row) => row.script));
   const strange = payments.filter(({ script }) => !kept.has(script) && known(me, { script })?.role !== 'payer');
   const named = [...new Set(strange.sort((a, b) => b.at - a.at).map(({ script }) => script))];
@@ -577,6 +623,8 @@ export type ChannelsLoaded =
       /** Why a payment made to this wallet may not show yet: the relays did not answer, or strangers
        *  name more channels than are looked up at once. */
       relayNote: string | null;
+      /** Why channels of this wallet may be missing, when the phone could not look for them all. */
+      phoneNote: string | null;
     }
   | Failed;
 
@@ -634,6 +682,8 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   if (!me) return no(NOT_OPEN);
   const clock = chainClock(me.client);
   const before = await readRows(me.rows);
+  // A backup may bring one to a wallet that has fewer addresses here than where it was made.
+  const looked = await reachKeys(me, before.flatMap((row) => row.key ?? []));
   const found = ask ? await fromRelays(me, before) : { brought: [], answered: false, note: null };
   const scripts = [...new Set([...before.map((row) => row.script), ...found.brought.map((b) => b.script)])];
   const read = new Map<string, Read>();
@@ -670,6 +720,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
       takeSteps(row, steps);
       const k = known(me, row);
       if (!k) continue;
+      if (k.key !== me.key) row.key = k.key;
       for (const b of brought) if (takeCommitment(k, row, b)) row.hidden = false;
       if (k.role !== 'payer' || !chain) continue;
       const payment = best(k, row, chain.coins)?.commitment;
@@ -697,7 +748,8 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
     stale ||= ask && !fresh;
     channels.push(viewOf(k, row, tip, fresh));
   }
-  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, chainNote: stale ? CHAIN_STALE : null, relayNote: found.note };
+  const notes = { chainNote: stale ? CHAIN_STALE : null, relayNote: found.note, phoneNote: looked ? null : NOT_LOOKED };
+  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, ...notes };
 }
 
 /** Hides a channel from the list, or shows it again. It stays on the phone either way, and new
@@ -744,7 +796,7 @@ async function checked(me: Me, coins: readonly SignableUtxo[], kind: 'evr' | 'as
 /** The wallet's coins of one asset, largest first, as many as hold `amount`. */
 async function assetCoins(me: Me, name: string, amount: bigint): Promise<SignableUtxo[]> {
   const all: SignableUtxo[] = [];
-  for (const key of me.keys) {
+  for (const key of me.keys.values()) {
     const hash = addressToHash160(key.address).hash;
     for (const u of await electrumListUnspent(me.client, addressToElectrumScripthash(key.address), name)) {
       // The server lists other unconfirmed outputs of the address here too.
@@ -812,7 +864,7 @@ export async function quoteOpen(receiverKey: string, days: number, pay: Amounts)
   let script: Uint8Array;
   try {
     const receiverPubkey = hexToBytes(receiverKey.trim().toLowerCase());
-    script = channelScript({ senderPubkey: me.mine.publicKey, receiverPubkey, timeout: timeoutOfDays(days) });
+    script = channelScript({ senderPubkey: me.first.publicKey, receiverPubkey, timeout: timeoutOfDays(days) });
   } catch (e) {
     return say(e, WORDS['bad-key']);
   }
@@ -881,7 +933,7 @@ export async function fund(draft: FundDraft): Promise<Done> {
 async function tellFunded(draft: FundDraft): Promise<void> {
   const me = await who();
   if (!me || !drawnHere(me, draft)) return;
-  const { brought, answered } = await fromRelays(me, []);
+  const { brought, answered } = await fromRelays(me, [draft]);
   if (answered && !brought.some((b) => b.script === draft.script)) await tell(me, draft.address, { orScript: true });
 }
 
@@ -981,7 +1033,7 @@ export async function pay(draft: PayDraft): Promise<Paid> {
     const me = await who();
     if (!me) return no(NOT_OPEN);
     if (!drawnHere(me, draft)) return no(OTHER_WALLET, true);
-    const { brought } = await fromRelays(me, []);
+    const { brought } = await fromRelays(me, await keptAt(me, draft.address));
     let coins: Coin[];
     try {
       const now = await refreshed(me, draft.address);
@@ -1000,7 +1052,7 @@ export async function pay(draft: PayDraft): Promise<Paid> {
         const { total, gives, fee, offer } = nextPayment(at.known, at.row, coins, draft.add);
         // A payment made since it was drawn, a second tap included, has moved the total.
         if (!sameAmounts(total, draft.total) || !sameAmounts(gives, draft.gives) || fee !== draft.fee) return no(CHANGED, true);
-        const { commitment } = signCommitment(at.known.channel, { ...offer, senderKey: me.mine.privateKey });
+        const { commitment } = signCommitment(at.known.channel, { ...offer, senderKey: at.known.mine.privateKey });
         at.row.commitments = [commitment, ...at.row.commitments.filter((c) => c.partialTxHex !== commitment.partialTxHex)];
         at.row.unpublished = true;
         return null;
@@ -1049,24 +1101,24 @@ async function forAMoment(work: Promise<unknown>): Promise<void> {
 async function tell(me: Me, address: string, { isNew = false, orScript = false } = {}): Promise<{ published: boolean; note: string | null }> {
   const now = Math.floor(Date.now() / 1000);
   try {
-    const drawn = await changeRows(me.rows, (rows): { said: ChannelSaid; date: number; before?: number } | null => {
+    const drawn = await changeRows(me.rows, (rows): { said: ChannelSaid; mine: DerivedKey; date: number; before?: number } | null => {
       const at = rowAt(me, rows, address);
       if (at?.known.role !== 'payer') return null;
-      const { row } = at;
+      const { row, known: { mine } } = at;
       const payment = best(at.known, row, unspent(row))?.commitment;
       if (!payment) delete row.unpublished;
       const before = row.lastNote;
-      if (!payment) return orScript ? { said: { script: row.script }, date: now - SCRIPT_AGE, before } : null;
+      if (!payment) return orScript ? { said: { script: row.script }, mine, date: now - SCRIPT_AGE, before } : null;
       const next = before === undefined ? now : before + 1;
       row.lastNote = isNew ? Math.max(now, next) : next;
-      return { said: { script: row.script, ...payment }, date: row.lastNote, before };
+      return { said: { script: row.script, ...payment }, mine, date: row.lastNote, before };
     });
     if (!drawn) return { published: false, note: NOT_CLAIMABLE };
-    const { said, before } = drawn;
+    const { said, mine, before } = drawn;
     let { date } = drawn;
     for (;;) {
       try {
-        await publishPayment(said, date, me.net, me.mine);
+        await publishPayment(said, date, me.net, mine);
         break;
       } catch (e) {
         if (!(e instanceof NostrError) || e.kind !== 'refused') throw e;
@@ -1102,7 +1154,7 @@ async function tell(me: Me, address: string, { isNew = false, orScript = false }
 export async function publishAgain(address: string): Promise<{ ok: true } | Failed> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
-  const { brought } = await fromRelays(me, []);
+  const { brought } = await fromRelays(me, await keptAt(me, address));
   // Which is the best is judged on the coins that are there now, or, unanswered, on those last seen.
   await refreshed(me, address).catch(() => null);
   try {
@@ -1179,7 +1231,7 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
       commitment: payment.commitment,
       coins: now.coins,
       address,
-      receiverKey: me.mine.privateKey,
+      receiverKey: now.known.mine.privateKey,
       own,
     });
     const paid = { coin: read.paid.coin > 0n ? read.paid.coin : 0n, assets: read.paid.assets };
@@ -1231,7 +1283,7 @@ export async function quoteTakeBack(address: string): Promise<TakeBackQuoted> {
       const from = claimDeadline(now.known.channel, now.coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
       return { ...no(now.coins.length === 0 ? EMPTY : NOT_YET), ...(from === null ? {} : { from }) };
     }
-    const reclaim = { coins: ready, senderKey: me.mine.privateKey };
+    const reclaim = { coins: ready, senderKey: now.known.mine.privateKey };
     let built;
     try {
       built = buildReclaim(now.known.channel, reclaim);

@@ -251,6 +251,12 @@ describe('backup records: a channel that is on the phone and in the file', () =>
     expect(after.map((r) => r.noMore)).toEqual([true, true]);
   });
 
+  it('which key of the wallet it is on is known when either side knew it', async () => {
+    const storage = await phoneWith({ [key]: [row({}), row({ script: '63cd', key: '02aa' })] });
+    await putBackRecords(storage, { [key]: [row({ key: '02bb' }), row({ script: '63cd' })] });
+    expect((await storage.get<{ key?: string }[]>(key))!.map((r) => r.key)).toEqual(['02bb', '02aa']);
+  });
+
   it('a file\'s row that cannot be read leaves the phone\'s own as it is', async () => {
     const mine = row({ commitments: [commitment(1)] });
     const storage = await phoneWith({ [key]: [mine] });
