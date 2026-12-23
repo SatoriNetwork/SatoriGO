@@ -109,6 +109,7 @@ function preview(over: Partial<BackupPreview> = {}): BackupPreview {
     wallets: [entry('w-1', { name: 'My savings' })],
     losing: [],
     gaining: [entry('w-1', { name: 'My savings' })],
+    alreadyHere: [],
     canMerge: false,
     deviceEmpty: true,
     hasAppPassword: false,
@@ -400,7 +401,7 @@ describe('recovery settings: restoring', () => {
     );
     cleanup();
 
-    await openPreview(preview({ canMerge: true, gaining: two, deviceEmpty: false }));
+    await openPreview(preview({ canMerge: true, wallets: two, gaining: two, deviceEmpty: false }));
     expect(screen.getByTestId('live-rec-restore-merge').textContent).toMatch(/Add 2 missing/);
   });
 
@@ -471,6 +472,17 @@ describe('recovery settings: restoring', () => {
     const both = withCopy('w-1', 'Wallet 1', PHRASE);
     await openPreview(preview({ canMerge: true, deviceEmpty: false, wallets: both, gaining: both }));
     expect(screen.getByTestId('live-rec-restore-merge').textContent).toBe('Add 1 missing');
+  });
+
+  it('counts as missing no wallet whose key is here, and still offers the chain of it that is not', async () => {
+    const [one, two] = [withCopy('w-1', 'Wallet 1', PHRASE), withCopy('w-3', 'Wallet 2', OTHER)];
+    const known = one.map((w) => w.id);
+    await openPreview(preview({ canMerge: true, deviceEmpty: false, wallets: [...one, ...two], gaining: [one[1], ...two], alreadyHere: known }));
+    expect(screen.getByTestId('live-rec-restore-merge').textContent).toBe('Add 1 missing');
+    cleanup();
+
+    await openPreview(preview({ canMerge: true, deviceEmpty: false, wallets: one, gaining: [one[1]], alreadyHere: known }));
+    expect(screen.getByTestId('live-rec-restore-merge').textContent).toBe('Add what is missing');
   });
 
   it('names what a replace removes by wallet, and an entry that goes alone by its own name', async () => {

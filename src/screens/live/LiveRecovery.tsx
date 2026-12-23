@@ -583,6 +583,8 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
     // Counted and listed by wallet, not by entry: one phrase or key with its copy is one wallet.
     const held = walletsBySecret(preview.wallets);
     const lost = walletsBySecret(preview.losing);
+    // Missing: a wallet of the file with nothing of its words or key on this phone.
+    const missing = held.filter((entries) => !entries.some((w) => preview.alreadyHere.includes(w.id))).length;
     return (
       <div style={{ marginTop: 11 }} data-testid="live-rec-restore-preview">
         <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 8px', lineHeight: 1.55 }}>
@@ -745,7 +747,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
               onClick={() => void apply('merge')}
               data-testid="live-rec-restore-merge"
             >
-              Add {walletsBySecret(preview.gaining).length} missing
+              {missing > 0 ? `Add ${missing} missing` : 'Add what is missing'}
             </Button>
           )}
           <Button

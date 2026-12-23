@@ -49,6 +49,28 @@ function keyHash(w: Addressed): string | null {
   return version === networkFor(w.network as ChainId).pubKeyHash ? bytesToHex(hash) : null;
 }
 
+/** What a coin chain's address says of the secret behind it: of two wallets of one kind with the same
+ *  `at`, the secrets are the same exactly where `key` is. null where the address cannot tell. */
+function secretOf(w: Addressed): { at: string; key: string } | null {
+  if (!onCoins(w)) return null;
+  try {
+    if (w.kind === 'pk') {
+      const hash = keyHash(w);
+      return hash === null ? null : { at: 'pk', key: hash };
+    }
+    const path = firstKeyPath(w);
+    return path === null ? null : { at: path, key: bytesToHex(addressToScript(w.address)) };
+  } catch {
+    return null;
+  }
+}
+
+/** secretOf in one string, to look up by: two wallets with one mark are of the same secret. */
+export function secretMark(w: Addressed): string | null {
+  const secret = secretOf(w);
+  return secret && `${secret.at} ${secret.key}`;
+}
+
 /** Are these two wallets of the same words, or of the same single key? Answered
  *  where their addresses can tell. Two single keys on chains of coins are the
  *  same key, compressed or not alike, when both addresses pay to one key hash.
@@ -61,15 +83,6 @@ function keyHash(w: Addressed): string | null {
 export function sameSecretByAddress(a: Addressed, b: Addressed): boolean | null {
   if (!onCoins(a) || !onCoins(b)) return null;
   if (a.kind !== b.kind) return false;
-  try {
-    if (a.kind === 'pk') {
-      const [one, other] = [keyHash(a), keyHash(b)];
-      return one === null || other === null ? null : one === other;
-    }
-    const path = firstKeyPath(a);
-    if (path === null || path !== firstKeyPath(b)) return null;
-    return bytesToHex(addressToScript(a.address)) === bytesToHex(addressToScript(b.address));
-  } catch {
-    return null;
-  }
+  const [one, other] = [secretOf(a), secretOf(b)];
+  return one && other && one.at === other.at ? one.key === other.key : null;
 }

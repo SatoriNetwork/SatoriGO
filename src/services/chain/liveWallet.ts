@@ -104,6 +104,7 @@ import { openRestoreKey, type RestoreKey } from './restoreKey';
 import { putBackRecords, readRecords, recordsOf, unprovenRecords, type BackupRecords } from './backupRecords';
 import { owingScan } from './restoreScan';
 import { addOwnCopies, BROUGHT_COPIES } from '../magicRecords';
+import { entriesNotIn, secretsNotIn } from './sameWallet';
 import {
   createElectrumClient,
   electrumListUnspent,
@@ -803,11 +804,13 @@ export interface BackupPreview {
   createdAt: string;
   /** The wallets inside it. */
   wallets: WalletSummary[];
-  /** Wallets on THIS device that the file does not have. A replace destroys
-   *  exactly these, which is why they are named on the confirmation. */
+  /** Wallets on THIS device whose words or key the file does not have. A replace
+   *  destroys these, which is why they are named on the confirmation. */
   losing: WalletSummary[];
-  /** Wallets in the file that this device does not have. */
+  /** Wallets in the file that this device does not have, chain by chain. */
   gaining: WalletSummary[];
+  /** Ids of the file's wallets whose words or key this device has, on any chain. */
+  alreadyHere: string[];
   /**
    * True when the file's app-key record is the one on this device, so every v2
    * wallet inside it opens under the master key already here and merging is
@@ -2611,15 +2614,15 @@ export class LiveWalletService implements WalletEngine {
     const restored = opened.store;
     if (!validateRestoredStore(restored)) return { ok: false, reason: 'malformed' };
     const current = await this.loadStore();
-    const inFile = new Set(restored.wallets.map((w) => w.id));
-    const here = new Set(current.wallets.map((w) => w.id));
+    const notHere = new Set(secretsNotIn(restored.wallets, current.wallets));
     const records = recordsOf(opened.records);
     const preview: BackupPreview = {
       createdAt: opened.createdAt,
       wallets: restored.wallets.map((w) => this.summaryOf(w, null)),
       // What a REPLACE destroys, named so the confirmation can name it.
-      losing: current.wallets.filter((w) => !inFile.has(w.id)).map((w) => this.summaryOf(w, null)),
-      gaining: restored.wallets.filter((w) => !here.has(w.id)).map((w) => this.summaryOf(w, null)),
+      losing: secretsNotIn(current.wallets, restored.wallets).map((w) => this.summaryOf(w, null)),
+      gaining: entriesNotIn(restored.wallets, current.wallets).map((w) => this.summaryOf(w, null)),
+      alreadyHere: restored.wallets.filter((w) => !notHere.has(w)).map((w) => w.id),
       canMerge: sameAppKeyLineage(current.appKey, restored.appKey),
       deviceEmpty: current.wallets.length === 0,
       hasAppPassword: !!restored.appKey,
@@ -2691,8 +2694,7 @@ export class LiveWalletService implements WalletEngine {
       await this.finishRestore();
       written = await this.updateStore((store) => {
         if (mode === 'merge') {
-          const have = new Set(store.wallets.map((w) => w.id));
-          const added = pending.store.wallets.filter((w) => !have.has(w.id));
+          const added = entriesNotIn(pending.store.wallets, store.wallets);
           if (added.length === 0 && !records) return NO_WRITE;
           store.wallets.push(...added.map(owingScan));
           if (records) store.restoring = records;

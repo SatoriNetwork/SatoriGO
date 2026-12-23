@@ -1,0 +1,109 @@
+// A wallet in a backup file and a wallet on this phone are the same where their
+// key is the same, whatever id each was given: typed in by hand, a phrase has a
+// new one. It is not added a second time, and Replace does not name it as gone.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mnemonicToSeed } from '@scure/bip39';
+import * as secp256k1 from '@noble/secp256k1';
+import { bytesToHex } from '@noble/hashes/utils';
+import { MemoryStorageAdapter, setStorageForTests } from '../storage';
+import { EVRMORE_MAINNET } from './chainParams';
+import type { ElectrumClient } from './electrumTypes';
+import { deriveAddress } from './keys';
+import { LiveWalletService } from './liveWallet';
+
+// Real scrypt, several times a test: see recovery.test.ts.
+vi.setConfig({ testTimeout: 120_000 });
+
+// BIP39's own test vectors.
+const ONE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const TWO = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const THREE = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
+const KEY = bytesToHex(secp256k1.utils.randomPrivateKey());
+const PW = 'wallet-password-one';
+const FILE_PW = 'the backup file password';
+
+const offlineClient = {
+  connect: async () => {},
+  isConnected: () => false,
+  endpoint: () => 'wss://fake',
+  close: () => {},
+  request: async () => {
+    throw new Error('no network in unit tests');
+  },
+  setPoolChain: () => {},
+} as unknown as ElectrumClient;
+
+/** A phone with nothing on it. */
+function newPhone(): LiveWalletService {
+  setStorageForTests(new MemoryStorageAdapter());
+  return new LiveWalletService(offlineClient);
+}
+
+/** The backup saved by a phone holding what `fill` puts on it. No app password on either
+ *  side, so its wallets can be added to another such phone's. */
+async function backupOf(fill: (svc: LiveWalletService) => Promise<void>): Promise<string> {
+  const svc = newPhone();
+  await fill(svc);
+  return (await svc.exportBackup(FILE_PW)).text;
+}
+
+async function open(svc: LiveWalletService, file: string) {
+  const read = await svc.readBackupFile(file, FILE_PW);
+  if (!read.ok) throw new Error(read.reason);
+  const { preview } = read;
+  const names = (list: { name: string }[]) => list.map((w) => w.name);
+  return {
+    gaining: names(preview.gaining),
+    losing: names(preview.losing),
+    alreadyHere: names(preview.wallets.filter((w) => preview.alreadyHere.includes(w.id))),
+  };
+}
+
+const onPhone = async (svc: LiveWalletService) => (await svc.listWallets()).map((w) => w.name);
+
+beforeEach(() => {
+  setStorageForTests(new MemoryStorageAdapter());
+});
+
+describe('a wallet of the file that is already here under another id', () => {
+  it('typed in by hand, is not added a second time, and what the file has of it on another chain is', async () => {
+    const file = await backupOf(async (svc) => {
+      await svc.import(ONE, PW, 'mainnet', 'Wallet A');
+      await svc.import(TWO, PW, 'mainnet', 'Wallet B');
+      await svc.import(ONE, PW, 'ravencoin-mainnet', 'Wallet A (Ravencoin)');
+      await svc.importPrivateKey(KEY, PW, 'mainnet', 'Key');
+    });
+    const svc = newPhone();
+    await svc.import(ONE, PW, 'mainnet', 'Typed');
+    await svc.importPrivateKey(KEY, PW, 'mainnet', 'Typed key');
+
+    expect(await open(svc, file)).toEqual({
+      gaining: ['Wallet B', 'Wallet A (Ravencoin)'],
+      losing: [],
+      alreadyHere: ['Wallet A', 'Wallet A (Ravencoin)', 'Key'],
+    });
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 2 });
+    expect(await onPhone(svc)).toEqual(['Typed', 'Typed key', 'Wallet B', 'Wallet A (Ravencoin)']);
+  });
+
+  it('on a chain the file does not have it on, is not one that replacing removes', async () => {
+    const file = await backupOf((svc) => svc.import(ONE, PW, 'mainnet', 'Wallet A'));
+    const svc = newPhone();
+    await svc.import(ONE, PW, 'ravencoin-mainnet', 'Typed');
+    await svc.import(THREE, PW, 'mainnet', 'Only here');
+
+    expect(await open(svc, file)).toEqual({ gaining: ['Wallet A'], losing: ['Only here'], alreadyHere: ['Wallet A'] });
+  });
+
+  it('a single key is not the phrase whose first address it holds', async () => {
+    const first = deriveAddress(await mnemonicToSeed(ONE), EVRMORE_MAINNET, 0, 0, 0);
+    const file = await backupOf((svc) => svc.import(ONE, PW, 'mainnet', 'Wallet A'));
+    const svc = newPhone();
+    await svc.importPrivateKey(bytesToHex(first.privateKey), PW, 'mainnet', 'One key');
+
+    expect(await open(svc, file)).toEqual({ gaining: ['Wallet A'], losing: ['One key'], alreadyHere: [] });
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 1 });
+    expect(await onPhone(svc)).toEqual(['One key', 'Wallet A']);
+  });
+});
