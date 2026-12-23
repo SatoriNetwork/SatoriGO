@@ -45,7 +45,7 @@ vi.mock('../LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveSharedWallet } from './LiveSharedWallet';
 import { useLiveStore } from '../../../store/liveStore';
-import { useSafePayments } from '../../../store/safePayments';
+import { resetSafeFloorsForTests, useSafePayments } from '../../../store/safePayments';
 import { resetEvmProvidersForTests } from '../../../store/evmBalances';
 import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
@@ -74,6 +74,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fake.fetch);
   resetEvmProvidersForTests();
   resetUnansweredEvmSendsForTests();
+  resetSafeFloorsForTests();
   // A send() a failed test never let go must not hold the next one's number.
   useSafePayments.setState({ underWay: {} });
   signer.signedTyped = 0;

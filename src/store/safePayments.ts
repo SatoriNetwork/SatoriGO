@@ -14,7 +14,7 @@ import { getStorage } from '../services/storage';
 import type { SafeTx, SafeTxMeaning } from '../services/chain/evm/safe';
 import type { SafeState } from '../services/chain/evm/safeChain';
 import type { SafeWaiting } from '../services/chain/evm/safeService';
-import type { EvmRpcBatchResult } from '../services/chain/evm/rpc';
+import type { EvmRpcBatchResult, EvmRpcClient } from '../services/chain/evm/rpc';
 import { evmProviderFor } from './evmBalances';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
 import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmChains';
@@ -318,6 +318,27 @@ let turn = 0;
 let listed: SafeWaiting[] = [];
 /** The one following of each transaction: one put off the list, or replaced, goes no further. */
 const following = new Map<string, symbol>();
+/** The least number each shared wallet's next transaction can have, by keptKey(): the highest a read gave, and one past
+ *  a payment told as used. It only goes up, so a node that answers with an older number takes nothing back. Of this run
+ *  of the app: nothing is stored. */
+const floors = new Map<string, bigint>();
+
+/** The floor of this shared wallet, raised to `nonce` when that is higher. */
+function floorOf(ref: SafeRef, nonce = 0n): bigint {
+  const key = keptKey(ref);
+  const known = floors.get(key) ?? 0n;
+  const floor = nonce > known ? nonce : known;
+  floors.set(key, floor);
+  return floor;
+}
+
+export const resetSafeFloorsForTests = () => floors.clear();
+
+/** The shared wallet as the chain has it, its number no lower than the floor. */
+async function readSafe(evm: Evm, rpc: EvmRpcClient, ref: SafeRef) {
+  const read = await evm.readSafe(rpc, ref.address);
+  return typeof read === 'string' ? read : { ...read, nonce: floorOf(ref, read.nonce) };
+}
 
 async function engine(ref: SafeRef) {
   const evm = await loadEvmModules();
@@ -341,10 +362,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
   /** The waiting payments: the service's and this phone's, each once, without those whose number is used. */
   async function gather(evm: Evm, ref: SafeRef, safe: SafeState, mine: number) {
     const { rpc } = await engine(ref);
+    // The floor, not `safe`'s number: a payment may have been told as used since `safe` was read.
+    const free = floorOf(ref);
     // One sent from here is kept, though its number is used, until its end is told.
-    const kept = await changeKept(evm, ref, (rows) => rows.filter((p) => p.tx.nonce >= safe.nonce || p.sending));
-    // A number this screen has seen used stays used, though a node that lags may not say so yet.
-    const free = get().sent.reduce((n, s) => ((s.kind === 'done' || s.kind === 'payment-failed') && s.tx.nonce >= n ? s.tx.nonce + 1n : n), safe.nonce);
+    const kept = await changeKept(evm, ref, (rows) => rows.filter((p) => p.tx.nonce >= free || p.sending));
     const all = new Map<string, Omit<SafePayment, 'signed' | 'strangers' | 'meaning' | 'share'>>();
     for (const w of listed) {
       if (w.tx.nonce < free) continue;
@@ -424,7 +445,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
   async function fromChain(ref: SafeRef, mine: number): Promise<SafeState | null> {
     try {
       const { evm, rpc } = await engine(ref);
-      const read = await evm.readSafe(rpc, ref.address);
+      const read = await readSafe(evm, rpc, ref);
       if (turn !== mine) return null;
       if (typeof read === 'string') {
         set({ safe: null, problem: NOT_SAFE[read] });
@@ -467,6 +488,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const tell = (kind: SafeSentKind, late: boolean) => {
       const explorerUrl = evmExplorerTxUrl(get().chain!, txid);
       const row: SafeSent = { hash, tx, meaning: evm.describeSafeTx(ref.address, tx), txid, explorerUrl, kind, late, unsure };
+      if (kind === 'done' || kind === 'payment-failed' || kind === 'number-used') floorOf(ref, tx.nonce + 1n);
       // A payment sent again: what its earlier sending said goes.
       set((s) => ({ sent: [...s.sent.filter((x) => x.hash !== hash), row] }));
     };
@@ -559,13 +581,24 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     if (!account) return { ok: false, message: NO_ACCOUNT };
     if (!sameAddress(account, draft.account)) return { ok: false, message: CHANGED, changed: true };
     const { evm, rpc } = await engine(ref);
-    const safe = await evm.readSafe(rpc, ref.address);
+    const safe = await readSafe(evm, rpc, ref);
     if (typeof safe === 'string') return { ok: false, message: NOT_SAFE[safe] };
     if (seenOf(safe) !== draft.seen || evm.safeTxHash(rpc.chain.chainId, safe.address, draft.tx) !== draft.hash) {
       await fromChain(ref, mine);
       return { ok: false, message: CHANGED, changed: true };
     }
     return { safe };
+  }
+
+  /** The call that sends `tx`, or why there is none. prepareSafeExec reads the shared wallet itself, so what it says
+   *  of the number is held to the floor too. */
+  async function prepare(evm: Evm, rpc: EvmRpcClient, ref: SafeRef, tx: SafeTx, candidates: string[], sender: string) {
+    const ready = await evm.prepareSafeExec(rpc, ref.address, tx, candidates, sender);
+    const floor = floorOf(ref);
+    if (tx.nonce < floor) return whyNotSent({ why: 'number-used' }, tx);
+    if (!('why' in ready)) return ready;
+    // An old number from the node: no payment is waiting to go before this one.
+    return ready.why === 'earlier-first' && tx.nonce === floor ? UNREAD : whyNotSent(ready, tx);
   }
 
   const failed = (err: unknown): { ok: false; message: string } => {
@@ -609,9 +642,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     underWay: {},
 
     payment(token, to, amount) {
-      const { safe, payments } = get();
-      if (!safe || !loaded || !loaded.isEvmAddress(to)) return null;
-      const nonce = nextSafeNonce(safe, payments);
+      const { ref, safe, payments } = get();
+      if (!ref || !safe || !loaded || !loaded.isEvmAddress(to)) return null;
+      // From the floor: the read after a payment was told as used may have failed.
+      const nonce = nextSafeNonce({ ...safe, nonce: floorOf(ref) }, payments);
       return token ? loaded.safeTokenPayment(token, to, amount, nonce) : loaded.safePayment(to, amount, nonce);
     },
 
@@ -654,7 +688,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const { evm, rpc } = await engine(ref);
         const read = evm.readSafeShare(text.trim(), { chainKey: ref.chainKey, safe: ref.address });
         if (!read.ok) return { ok: false, message: read.message };
-        if (read.tx.nonce < safe.nonce) {
+        if (read.tx.nonce < floorOf(ref)) {
           return { ok: false, message: `Payment number ${read.tx.nonce} is already used, so this one can no longer happen.` };
         }
         // Anyone can write a text, and one changed on the way carries signatures of something else. Kept, it would
@@ -730,8 +764,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       if (taken) return { ok: false, message: taken };
       try {
         const { evm, rpc, provider } = await engine(ref);
-        const ready = await evm.prepareSafeExec(rpc, ref.address, payment.tx, payment.candidates, account);
-        if ('why' in ready) return { ok: false, message: whyNotSent(ready, payment.tx) };
+        const ready = await prepare(evm, rpc, ref, payment.tx, payment.candidates, account);
+        if (typeof ready === 'string') return { ok: false, message: ready };
         const balance = BigInt(await rpc.call<string>('eth_getBalance', [account, 'latest']));
         const plan = await planEvmCall({
           provider,
@@ -765,8 +799,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const drawn = await asDrawn(ref, quote, mine);
         if (!('safe' in drawn)) return drawn;
         const { evm, rpc, provider } = await engine(ref);
-        const ready = await evm.prepareSafeExec(rpc, ref.address, quote.tx, payment.candidates, quote.account);
-        if ('why' in ready) return { ok: false, message: whyNotSent(ready, quote.tx) };
+        const ready = await prepare(evm, rpc, ref, quote.tx, payment.candidates, quote.account);
+        if (typeof ready === 'string') return { ok: false, message: ready };
         // The signatures that go may have changed (an owner signed meanwhile): the fee was quoted for these bytes.
         if (evm.toHexData(ready.data) !== evm.toHexData(quote.plan.data)) return { ok: false, message: CHANGED, changed: true };
         const refused = await evm.trySafeExec(rpc, quote.account, ready, quote.plan.unsigned.gasLimit);

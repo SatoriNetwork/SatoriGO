@@ -16,7 +16,7 @@ import * as liveModule from './liveStore';
 import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetUnansweredEvmSendsForTests } from './evmSend';
-import { useSafePayments } from './safePayments';
+import { resetSafeFloorsForTests, useSafePayments } from './safePayments';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, K1, K2, K3, O1, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
 import { safePayment, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
@@ -51,6 +51,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fake.fetch);
   resetEvmProvidersForTests();
   resetUnansweredEvmSendsForTests();
+  resetSafeFloorsForTests();
   // Held in memory, as is what a lost answer leaves: a send() a failed test never let go must not hold the next.
   useSafePayments.setState({ underWay: {} });
   await live().resetLiveWallet();
@@ -84,6 +85,7 @@ async function quoted(signedBy = K2) {
 async function restart() {
   safe().close();
   resetUnansweredEvmSendsForTests();
+  resetSafeFloorsForTests();
   useSafePayments.setState({ underWay: {} });
   fake.nodeDown = false;
   await safe().open(ref);
@@ -790,5 +792,172 @@ describe('told as paying nothing, and then this phone\'s own sending of it lands
     await vi.advanceTimersByTimeAsync(10_000);
     expect(asked()).toBe(0);
     expect(safe().sent).toEqual(before);
+  });
+});
+
+const CHANGED = { ok: false, message: 'Something changed since this was drawn. Check it again.', changed: true };
+const USED = { ok: false, message: 'Payment number 0 is already used, so this one can no longer happen.' };
+const UNREAD = { ok: false, message: 'The shared wallet could not be read from the network. Check your connection and try again.' };
+
+/** `quote` is sent and seen made, on a node that has the receipt and still gives the old number. */
+async function seenPaid(quote: Awaited<ReturnType<typeof quoted>>) {
+  vi.useFakeTimers();
+  await safe().send(quote);
+  await vi.advanceTimersByTimeAsync(100);
+  fake.mine('success');
+  fake.nonce = 0n;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(safe().sent).toMatchObject([{ kind: 'done' }]);
+}
+
+/** Nothing of number 0 waits, and nothing of `hash` can be sent. */
+async function goneFromTheList(hash: string) {
+  expect(safe().safe!.nonce).toBe(1n);
+  expect(safe().payments).toEqual([]);
+  expect((await safe().quoteSend(hash)).ok).toBe(false);
+}
+
+describe('a number that was seen used, and then a node that answers with the older one', () => {
+  it('stays used after another owner\'s sending, though Safe\'s service still lists the payment', async () => {
+    const quote = await quoted();
+    fake.nonce = 1n;
+    await safe().refresh();
+    fake.nonce = 0n;
+    await safe().refresh();
+    await goneFromTheList(quote.hash);
+  });
+
+  it('stays used for a payment seen paid, when the screen is opened again', async () => {
+    const quote = await quoted();
+    await seenPaid(quote);
+    safe().close();
+    await safe().open(ref);
+    await goneFromTheList(quote.hash);
+  });
+
+  it('stays used when this phone\'s sending was beaten to it', async () => {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await safe().send(quote);
+    fake.mine('beaten');
+    fake.nonce = 0n;
+    // The one node that has seen it: the look's own question for the number.
+    const nonce = selector('nonce()');
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      const body = String(init?.body ?? '');
+      if (body.startsWith('{') && body.includes(nonce)) {
+        const result = `0x${'1'.padStart(64, '0')}`;
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(body).id, result }), { status: 200 });
+      }
+      return fake.fetch(input, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(safe().sent).toMatchObject([{ kind: 'number-used' }]);
+    await goneFromTheList(quote.hash);
+  });
+
+  /** Sent and told as paid, and the read that follows fails: the page keeps the number it had. */
+  async function paidThenUnread() {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await safe().send(quote);
+    await vi.advanceTimersByTimeAsync(100);
+    // The node has the receipt, and then will not say what the shared wallet is.
+    between((body) => {
+      if (body.includes('eth_getStorageAt')) throw new TypeError('fetch failed');
+    });
+    fake.mine('success');
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(safe().sent).toMatchObject([{ kind: 'done' }]);
+    expect(safe().safe!.nonce).toBe(0n);
+    between(() => {});
+  }
+
+  it('takes no text of the used number when the read after Paid fails', async () => {
+    await paidThenUnread();
+    const before = await getStorage().get(KEPT);
+    const late = safePayment(PAYEE, ETH / 5n, 0n);
+    expect(await safe().take(writeSafeShare('base', SAFE, late, [signSafeTx(8453, SAFE, late, K2)]))).toEqual(USED);
+    expect(await getStorage().get(KEPT)).toEqual(before);
+  });
+
+  it('stays used when the read after Paid fails and another payment is taken in', async () => {
+    await paidThenUnread();
+    const next = safePayment(PAYEE, ETH / 10n, 1n);
+    await safe().take(writeSafeShare('base', SAFE, next, [signSafeTx(8453, SAFE, next, K2)]));
+    expect(safe().payments.map((p) => p.tx.nonce)).toEqual([1n]);
+    expect(safe().payment(null, PAYEE, ETH / 20n)!.nonce).toBe(2n);
+  });
+
+  it('gives the next payment the next number, right after one was seen paid', async () => {
+    await seenPaid(await quoted());
+    expect(safe().payment(null, PAYEE, ETH / 10n)!.nonce).toBe(1n);
+  });
+
+  it('signs nothing for a step drawn before the number was paid', async () => {
+    const quote = await quoted();
+    const drawn = safe().draft(safe().rejection(0n)!)!;
+    await seenPaid(quote);
+    expect(await safe().sign(drawn)).toEqual(CHANGED);
+    expect(fake.posted).toEqual([]);
+  });
+
+  it('signs a step drawn before, as nothing changed', async () => {
+    fake.nonce = 1n;
+    await safe().open(ref);
+    const drawn = safe().draft(safe().payment(null, PAYEE, ETH / 10n)!)!;
+    fake.nonce = 0n;
+    expect(await safe().sign(drawn)).toMatchObject({ ok: true });
+  });
+
+  it('sends nothing on it, and does not say that a payment has to go first', async () => {
+    fake.nonce = 1n;
+    fake.wait(safePayment(PAYEE, ETH / 10n, 1n), [K2]);
+    await safe().open(ref);
+    const quote = await quoteOf(safe().payments[0].hash);
+    fake.nonce = 0n;
+    expect(await safe().send(quote)).toEqual(UNREAD);
+    expect(await safe().quoteSend(quote.hash)).toEqual(UNREAD);
+    expect(fake.broadcast).toEqual([]);
+  });
+
+  it('prices no sending of a used number while the page still lists it', async () => {
+    const used = safePayment(PAYEE, ETH / 10n, 0n);
+    fake.wait(used, [K2]);
+    fake.wait(safePayment(PAYEE, ETH / 10n, 1n), [K2]);
+    await safe().open(ref);
+    // Read at 1, and still asking who signed the next one: the list is as it was.
+    const signers = hold(selector('approvedHashes(address,bytes32)'));
+    fake.nonce = 1n;
+    const reading = safe().refresh();
+    await signers.held;
+    expect(safe().payments).toHaveLength(2);
+    fake.nonce = 0n;
+    const priced = safe().quoteSend(safeTxHash(8453, SAFE, used));
+    signers.release();
+    expect(await priced).toEqual(USED);
+    await reading;
+  });
+
+  it('is of its own shared wallet alone: not of another, nor of the same address on another network', async () => {
+    const other = '0x1111111111111111111111111111111111111111';
+    fake.others[other] = {};
+    const tx = safePayment(PAYEE, ETH / 100n, 0n);
+    const keep = (chainKey: string, chainId: number, address: string) =>
+      getStorage().set(`safePayments:${chainKey}:${address.toLowerCase()}`, [
+        { share: writeSafeShare(chainKey, address, tx, [signSafeTx(chainId, address, tx, K2)]) },
+      ]);
+    await keep('base', 8453, other);
+    await keep('ethereum', 1, SAFE);
+    fake.nonce = 1n;
+    await safe().open(ref);
+    fake.nonce = 0n;
+    await safe().open({ chainKey: 'base', address: other });
+    expect(safe().payments).toHaveLength(1);
+    nodeSays((method) => (method === 'eth_chainId' ? { result: '0x1' } : undefined));
+    await safe().open({ chainKey: 'ethereum', address: SAFE });
+    expect(safe().safe!.nonce).toBe(0n);
+    expect(safe().payments).toHaveLength(1);
   });
 });

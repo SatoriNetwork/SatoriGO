@@ -41,7 +41,7 @@ import * as live from './liveStore';
 import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetUnansweredEvmSendsForTests } from './evmSend';
-import { nextSafeNonce, useSafePayments, type SafeDraft } from './safePayments';
+import { nextSafeNonce, resetSafeFloorsForTests, useSafePayments, type SafeDraft } from './safePayments';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, O1, O2, O3, K1, K2, K3, SAFE, STRANGER_KEY, USDC, PAYEE, type FakeSafe } from '../test/fakeSafe';
 import { SAFE_NEW, safePayment, safeRejection, safeTokenPayment, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
@@ -81,6 +81,7 @@ beforeEach(() => {
   followed = vi.spyOn(live, 'followEvmBroadcast').mockImplementation(() => {});
   resetEvmProvidersForTests();
   resetUnansweredEvmSendsForTests();
+  resetSafeFloorsForTests();
   signer.signedTyped = 0;
   signer.signedTx = 0;
   as(K1);
@@ -980,7 +981,8 @@ describe('sending', () => {
     fake.nonce = 0n;
     await vi.advanceTimersByTimeAsync(3_000);
     expect(state().sent).toMatchObject([{ kind: 'payment-failed' }]);
-    expect(state().safe!.nonce).toBe(0n);
+    // The older number counts as the one after the payment that used it.
+    expect(state().safe!.nonce).toBe(1n);
     expect(state().payments).toEqual([]);
   });
 
