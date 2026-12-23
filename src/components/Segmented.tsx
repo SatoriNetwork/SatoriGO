@@ -34,7 +34,8 @@ export function Segmented<T extends string>({ options, value, onChange, testIdPr
           onClick={() => onChange(option.value)}
         >
           {option.icon}
-          {option.label}
+          {/* In an element of its own when wrapping: what the stylesheet shortens a long one by. */}
+          {wrap ? <span>{option.label}</span> : option.label}
         </button>
       ))}
     </div>
