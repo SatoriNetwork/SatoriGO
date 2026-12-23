@@ -594,6 +594,23 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - On a phone set up from a backup or copy of another, the old version's keys
       cannot be opened. Add the wallets with the words or keys you wrote down.
 
+49. **A shared wallet (Safe) does not show or sign everything here.**
+    - A token that is not on this wallet's own list is not shown among what a
+      shared wallet holds, unless a waiting payment names it. Add the token to
+      your wallet to see it.
+    - A signature of an owner that is itself a contract (another shared wallet,
+      for one) cannot be checked here: it is not counted, and such a payment
+      cannot be passed on as text when no other owner signed it. An approval
+      that owner gave on the chain is counted.
+    - This app signs and sends only for Safe's own contracts of versions 1.3.0,
+      1.4.1 and 1.5.0, and only payments of the coin or of a token, and
+      rejections. Another version is only shown, and so is a payment that runs
+      another contract's code, pays a fee out of the shared wallet, changes the
+      shared wallet itself, lets another spend its token, calls a contract for
+      anything else or pays the zero address.
+    - Safe's own list may be short of a payment or a signature made here when its
+      server does not answer: this phone keeps it, and the text or QR carries it.
+
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
 QR-code scanning, 24 h price change, an in-wallet asset explorer,
