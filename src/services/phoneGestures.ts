@@ -57,8 +57,8 @@ function onTop(doc: Document, shown: (el: Element) => boolean): ParentNode {
 }
 
 /** Is Back held: a screen that waits for the answer to a payment it sent disables its arrow, and a site's request,
- *  which has none, says it is busy. */
-function backHeld(doc: Document, shown: (el: Element) => boolean): boolean {
+ *  which has none, says it is busy. The bottom tabs are held by the same (LiveNav). */
+export function backHeld(doc: Document, shown: (el: Element) => boolean = shownOnScreen): boolean {
   return [...onTop(doc, shown).querySelectorAll('button[aria-label="Back"]:disabled, .app-frame[aria-busy="true"]')].some(shown);
 }
 

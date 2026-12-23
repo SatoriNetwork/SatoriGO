@@ -11,6 +11,7 @@ import { createContext, useContext } from 'react';
 import { AlertTriangle, History, Settings, Wallet } from 'lucide-react';
 
 import { BrandLogo } from '../../components/BrandLogo';
+import { backHeld } from '../../services/phoneGestures';
 import { useLiveStore } from '../../store/liveStore';
 
 /** Which of the home screen's inner tabs is showing. */
@@ -52,6 +53,11 @@ export function LiveNav() {
   // no home tab is selected.
   const onHome = section === 'home';
 
+  // A screen that waits for the answer to what it sent disables its Back: a tab does not leave it either.
+  const unlessHeld = (go: () => void) => () => {
+    if (!backHeld(document)) go();
+  };
+
   return (
     <>
       {historyIssue && (
@@ -81,7 +87,7 @@ export function LiveNav() {
           role="tab"
           aria-selected={onHome && tab === 'assets'}
           className="nav-item"
-          onClick={() => openTab('assets')}
+          onClick={unlessHeld(() => openTab('assets'))}
           data-testid="live-tab-assets"
         >
           <Wallet size={19} />
@@ -92,7 +98,7 @@ export function LiveNav() {
           role="tab"
           aria-selected={onHome && tab === 'activity'}
           className="nav-item"
-          onClick={() => openTab('activity')}
+          onClick={unlessHeld(() => openTab('activity'))}
           data-testid="live-tab-activity"
           style={{ position: 'relative' }}
         >
@@ -133,7 +139,7 @@ export function LiveNav() {
           role="tab"
           aria-selected={section === 'settings'}
           className="nav-item"
-          onClick={openSettings}
+          onClick={unlessHeld(openSettings)}
           data-testid="live-settings-btn"
         >
           <Settings size={19} />
@@ -146,7 +152,7 @@ export function LiveNav() {
           role="tab"
           aria-selected={onHome && tab === 'network'}
           className="nav-item nav-item-mark"
-          onClick={() => openTab('network')}
+          onClick={unlessHeld(() => openTab('network'))}
           data-testid="live-tab-network"
           aria-label="Satori Network"
           title="Satori Network"

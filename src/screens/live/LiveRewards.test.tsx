@@ -36,16 +36,23 @@ vi.mock('../../services/chain/liveWallet', () => {
   return { LiveWalletService, BroadcastGatedError };
 });
 
-vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
-
 import { LiveRewards } from './LiveRewards';
 import { useLiveStore } from '../../store/liveStore';
-import { pressEveryBack, unanswered } from '../../test/pressBack';
+import { pressEveryBack, pressEveryTab, unanswered } from '../../test/pressBack';
+import { NavProvider } from './LiveNav';
 import { EMPTY_SATORI_REWARDS } from '../../store/satoriRewards';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
 const ADDRESS = '0x9858EfFD8358a6e59aC649c53F6e26311b4Cda94';
 const CONTRACT = '0x1111111111111111111111111111111111111111';
+
+const NAV = { tab: 'assets' as const, section: 'other' as const, openTab: vi.fn(), openSettings: vi.fn() };
+const renderRewards = () =>
+  render(
+    <NavProvider value={NAV}>
+      <LiveRewards onBack={() => {}} />
+    </NavProvider>,
+  );
 
 const BASE_INFO = {
   key: 'base',
@@ -125,7 +132,7 @@ afterEach(cleanup);
 describe('LiveRewards confirm step', () => {
   it('with Require password to send off: a notice, no tick, no password, and one click arms the gate and claims', async () => {
     const { calls, confirmSatoriClaim, verifyPassword } = setUp(false);
-    render(<LiveRewards onBack={() => {}} />);
+    renderRewards();
     expect(screen.getByTestId('live-rewards-review')).toBeInTheDocument();
     expect(screen.queryByTestId('live-rewards-arm')).toBeNull();
     expect(screen.queryByTestId('live-rewards-password')).toBeNull();
@@ -141,7 +148,7 @@ describe('LiveRewards confirm step', () => {
 
   it('with Require password to send on: the tick and the password are both required', async () => {
     const { confirmSatoriClaim } = setUp(true);
-    render(<LiveRewards onBack={() => {}} />);
+    renderRewards();
     expect(screen.queryByTestId('live-send-notice')).toBeNull();
     const confirm = screen.getByTestId('live-rewards-confirm');
     expect(confirm).toBeDisabled();
@@ -156,12 +163,30 @@ describe('LiveRewards confirm step', () => {
     await waitFor(() => expect(confirmSatoriClaim).toHaveBeenCalledTimes(1));
   });
 
+  it('a bottom tab changes nothing while it is unanswered, and leaves once the answer is on the screen', async () => {
+    setUp(false);
+    const node = unanswered<{ txid: string; explorerUrl: string; chainKey: string }>();
+    useLiveStore.setState({ confirmSatoriClaim: () => node.answer, clearSatoriClaim: () => {} } as never);
+    renderRewards();
+    fireEvent.click(screen.getByTestId('live-rewards-confirm'));
+
+    pressEveryTab();
+    expect(NAV.openTab).not.toHaveBeenCalled();
+    expect(NAV.openSettings).not.toHaveBeenCalled();
+
+    node.refused(new Error('the chain said no'));
+    await screen.findByText('the chain said no');
+    pressEveryTab();
+    expect(NAV.openTab.mock.calls).toEqual([['assets'], ['activity'], ['network']]);
+    expect(NAV.openSettings).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
     setUp(false);
     const node = unanswered<{ txid: string; explorerUrl: string; chainKey: string }>();
     const clearSatoriClaim = vi.fn();
     useLiveStore.setState({ confirmSatoriClaim: () => node.answer, clearSatoriClaim } as never);
-    render(<LiveRewards onBack={() => {}} />);
+    renderRewards();
     fireEvent.click(screen.getByTestId('live-rewards-confirm'));
 
     pressEveryBack();

@@ -13,7 +13,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage
 import { NavProvider } from './LiveNav';
 import type { SwapPlan, SwapQuote, SwapState, SwapToken } from '../../store/evmSwap';
 import type { EvmChainInfo } from '../../store/evmChains';
-import { pressEveryBack, unanswered } from '../../test/pressBack';
+import { pressEveryBack, pressEveryTab, unanswered } from '../../test/pressBack';
 
 class NoNetWebSocket {
   static readonly OPEN = 1;
@@ -462,6 +462,27 @@ describe('LiveSwap', () => {
       node.refused(new Error('the chain said no'));
       expect((await screen.findByTestId('live-swap-confirm-error')).textContent).toBe('the chain said no');
     }
+  });
+
+  it('a bottom tab changes nothing while it is unanswered, and leaves once the answer is on the screen', async () => {
+    const node = unanswered<{ txid: string; explorerUrl: string; chainKey: string; kind: 'swap' }>();
+    spies.confirmSwap.mockReturnValue(node.answer);
+    const openTab = vi.spyOn(NAV_VALUE, 'openTab');
+    const openSettings = vi.spyOn(NAV_VALUE, 'openSettings');
+    setup({ quote: QUOTE, plan: swapPlan(10) });
+    fireEvent.click(screen.getByTestId('live-swap-confirm'));
+
+    pressEveryTab();
+    expect(openTab).not.toHaveBeenCalled();
+    expect(openSettings).not.toHaveBeenCalled();
+
+    node.refused(new Error('the chain said no'));
+    await screen.findByTestId('live-swap-confirm-error');
+    pressEveryTab();
+    expect(openTab.mock.calls).toEqual([['assets'], ['activity'], ['network']]);
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    openTab.mockRestore();
+    openSettings.mockRestore();
   });
 
   it('a token list out of reach is said in words', async () => {

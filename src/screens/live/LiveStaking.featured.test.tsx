@@ -14,7 +14,7 @@ import { NavProvider } from './LiveNav';
 import { useLiveStore } from '../../store/liveStore';
 import { fetchFeaturedPools } from '../../services/featuredPools';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
-import { pressEveryBack } from '../../test/pressBack';
+import { pressEveryBack, pressEveryTab } from '../../test/pressBack';
 import type { PoolInfo } from '../../services/satoriPool';
 
 const NAV_VALUE = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
@@ -125,5 +125,24 @@ describe('joining or leaving a pool that is not answered yet', () => {
     expect(screen.getByTestId('staking-error').textContent).toContain('the pool said no');
     fireEvent.click(screen.getByLabelText('Back'));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('a bottom tab changes nothing, and leaves once what came of it is on the screen', () => {
+    const openTab = vi.fn();
+    const openSettings = vi.fn();
+    useLiveStore.setState((s) => ({ refreshStaking: async () => {}, staking: { ...s.staking, pools: POOLS, loaded: true, submitting: true } }));
+    render(
+      <NavProvider value={{ ...NAV_VALUE, openTab, openSettings }}>
+        <LiveStaking onBack={() => {}} />
+      </NavProvider>,
+    );
+    pressEveryTab();
+    expect(openTab).not.toHaveBeenCalled();
+    expect(openSettings).not.toHaveBeenCalled();
+
+    act(() => useLiveStore.setState((s) => ({ staking: { ...s.staking, submitting: false, error: 'the pool said no' } })));
+    pressEveryTab();
+    expect(openTab.mock.calls).toEqual([['assets'], ['activity'], ['network']]);
+    expect(openSettings).toHaveBeenCalledTimes(1);
   });
 });
