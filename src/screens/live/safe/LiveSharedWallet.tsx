@@ -925,7 +925,7 @@ function Take({ go }: { go(view: View): void }) {
 
   return (
     <Frame title="Add a payment" onBack={() => go({ name: 'main' })}>
-      <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 0 }}>
+      <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 0, marginBottom: 14 }}>
         Paste the text another owner sent you{__NATIVE__ ? ', or scan their code' : ''}. You see what it does before anything is signed.
       </p>
       {__NATIVE__ && (
@@ -935,7 +935,11 @@ function Take({ go }: { go(view: View): void }) {
       )}
       {refused && <CameraRefused refused={refused} askLabel="Allow camera" onAsk={() => void scan()} />}
       <TextField label="Payment text" placeholder="satori-safe:..." value={text} onChange={(e) => setText(e.target.value)} testId="live-safe-take-text" />
-      {error && <Banner tone="danger" testId="live-safe-take-error">{error}</Banner>}
+      {error && (
+        <div style={{ marginTop: 12 }}>
+          <Banner tone="danger" testId="live-safe-take-error">{error}</Banner>
+        </div>
+      )}
       <Button block onClick={() => void add(text)} disabled={!text.trim()} data-testid="live-safe-take-add" style={{ marginTop: 12 }}>
         Add
       </Button>

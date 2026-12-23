@@ -459,6 +459,15 @@ describe('a waiting payment', () => {
     gone('live-safe-notice');
   });
 
+  it('leaves a gap between the words at the top and the first field, and between that field and a refusal', async () => {
+    await open();
+    tap('live-safe-take');
+    expect(screen.getByText(/^Paste the text another owner sent you/)).toHaveStyle({ marginBottom: '14px' });
+    type('live-safe-take-text', 'nonsense');
+    tap('live-safe-take-add');
+    await waitFor(() => expect(byId('live-safe-take-error').parentElement).toHaveStyle({ marginTop: '12px' }));
+  });
+
   it('takes one in from text', async () => {
     fake.down = 500;
     await open();
