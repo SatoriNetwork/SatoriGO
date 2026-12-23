@@ -255,6 +255,68 @@ describe('a send whose answer was lost, pressed again', () => {
   });
 });
 
+/** The node keeps back its answer to `method` until released; `asked` resolves once it has the request. */
+function holdAnswer(method: string): { asked: Promise<void>; release: () => void } {
+  let release = () => {};
+  let arrived = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const asked = new Promise<void>((resolve) => (arrived = resolve));
+  vi.stubGlobal('fetch', (async (url: string, init?: RequestInit) => {
+    // The history source answers here, with nothing: rows are listed only once it has.
+    if (init?.method !== 'POST') return new Response('{"status":"0","message":"No transactions found","result":[]}');
+    const answer = await node.fetch(url, init);
+    if (String(init.body).includes(`"${method}"`)) {
+      arrived();
+      await gate;
+    }
+    return answer;
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+  resetEvmIndexersForTests();
+  return { asked, release: () => release() };
+}
+
+describe('the account switched while the node takes the transaction', () => {
+  it.each([
+    {
+      what: 'a send',
+      target: 'evm:base' as const,
+      review: () => state().quoteEvmSend({ to: TO, amountText: '0.5', assetId: 'ETH' }),
+      confirm: () => state().confirmEvmSend(),
+    },
+    {
+      what: 'a stake',
+      target: 'evm:epix' as const,
+      review: () => state().planEvmStake({ action: 'delegate', valoper: VALOPER, amountText: '10' }),
+      confirm: () => state().confirmEvmStake(),
+    },
+  ])('$what is listed under the account that sent it, not the one switched to', async ({ target, review, confirm }) => {
+    await importOn(target);
+    const main = state().wallets.find((w) => w.address === ME)!;
+    const added = await state().addEvmAccount('Second');
+    if (!added.ok) throw new Error(added.error);
+    await state().switchWallet(main.id);
+    for (let i = 0; i < 100 && state().assets.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(await review()).not.toBe(null);
+    state().arm(true);
+    const { asked, release } = holdAnswer('eth_sendRawTransaction');
+    const sending = confirm();
+    await asked;
+    await state().switchWallet(added.id);
+    release();
+    const { txid } = await sending;
+
+    expect(rowFor(txid)).toBeUndefined();
+    await state().refresh();
+    await vi.waitFor(() => expect(state().historyLoading).toBe(false));
+    expect(rowFor(txid)).toBeUndefined();
+
+    await state().switchWallet(main.id);
+    await state().refresh();
+    await vi.waitFor(() => expect(rowFor(txid)?.status).toBe('pending'));
+  });
+});
+
 describe('the account switched while the node is asked for the nonce', () => {
   it('sends nothing, rather than send from the account switched to', async () => {
     await importOn('evm:base');

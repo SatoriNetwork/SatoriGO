@@ -6529,6 +6529,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async confirmEvmSend() {
+    const stillOpen = evmStillOpen(get);
     const plan = get().evmSend;
     const chain = activeEvmChain(get());
     if (!plan || !chain) throw new EvmSendError('gated', 'Nothing to send.');
@@ -6547,32 +6548,29 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // SHOW IT NOW, exactly as the UTXO path does: the indexer will not report
     // the transaction for a while (and BNB Chain has no indexer at all), so the
     // row is built from the plan and retired when a sync reports the real one.
-    const address = get().address;
-    if (address) {
-      const pending = evm.localPendingEvmTx({
-        txid: result.txid,
-        from: plan.from,
-        to: plan.to,
-        asset: plan.asset.kind === 'native' ? plan.asset.ticker : plan.asset.symbol,
-        decimals: plan.asset.decimals,
-        amountBase: plan.amountBase,
-        // The ESTIMATED total, not the worst case. maxTotal is what has to be
-        // AVAILABLE (it guards the balance check and the caps); what the
-        // transaction is expected to COST is estimatedTotal, and it is the
-        // figure the indexer's real gasUsed x gasPrice will replace. Showing
-        // maxTotal here made a fresh row claim a fee roughly twice the one the
-        // chain then charged (2026-08-24).
-        feeBase: plan.quote.estimatedTotal,
-        nativeDecimals: chain.nativeDecimals,
-        nativeTicker: chain.nativeTicker,
-        timestamp: Date.now(),
-      });
-      localPendingTxs = [
-        { address, tx: pending, at: Date.now() },
-        ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
-      ];
-      set({ txs: [pending, ...get().txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx) });
-    }
+    const pending = evm.localPendingEvmTx({
+      txid: result.txid,
+      from: plan.from,
+      to: plan.to,
+      asset: plan.asset.kind === 'native' ? plan.asset.ticker : plan.asset.symbol,
+      decimals: plan.asset.decimals,
+      amountBase: plan.amountBase,
+      // The ESTIMATED total, not the worst case. maxTotal is what has to be
+      // AVAILABLE (it guards the balance check and the caps); what the
+      // transaction is expected to COST is estimatedTotal, and it is the
+      // figure the indexer's real gasUsed x gasPrice will replace. Showing
+      // maxTotal here made a fresh row claim a fee roughly twice the one the
+      // chain then charged (2026-08-24).
+      feeBase: plan.quote.estimatedTotal,
+      nativeDecimals: chain.nativeDecimals,
+      nativeTicker: chain.nativeTicker,
+      timestamp: Date.now(),
+    });
+    localPendingTxs = [
+      { address: plan.from, tx: pending, at: Date.now() },
+      ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
+    ];
+    if (stillOpen()) set({ txs: [pending, ...get().txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx) });
     // One send at a time: the plan is consumed, the gate closes, balances refresh.
     set({ evmSend: null });
     svc.allowBroadcast = false;
@@ -6869,6 +6867,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async confirmEvmStake() {
+    const stillOpen = evmStillOpen(get);
     const plan = get().evmStaking.plan;
     const chain = activeEvmChain(get());
     if (!plan || !chain) throw new EvmSendError('gated', 'Nothing to confirm.');
@@ -6891,30 +6890,27 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // at all, see store/evmHistory.ts). `amountBase` is 0n on purpose: a
     // delegation moves coins through the Cosmos module, not as the
     // transaction's value, and the staked amount is carried by the label.
-    const address = get().address;
-    if (address) {
-      const decoded = evm.decodeStakingCall(plan.data);
-      const pending = evm.localPendingEvmTx({
-        txid: result.txid,
-        from: plan.from,
-        to: plan.to,
-        asset: chain.nativeTicker,
-        decimals: chain.nativeDecimals,
-        amountBase: 0n,
-        // The ESTIMATED total, exactly as the send path above: the pending row
-        // must not show a worst-case fee the chain is not going to charge.
-        feeBase: plan.quote.estimatedTotal,
-        nativeDecimals: chain.nativeDecimals,
-        nativeTicker: chain.nativeTicker,
-        timestamp: Date.now(),
-        ...(decoded ? { staking: decoded } : {}),
-      });
-      localPendingTxs = [
-        { address, tx: pending, at: Date.now() },
-        ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
-      ];
-      set({ txs: [pending, ...get().txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx) });
-    }
+    const decoded = evm.decodeStakingCall(plan.data);
+    const pending = evm.localPendingEvmTx({
+      txid: result.txid,
+      from: plan.from,
+      to: plan.to,
+      asset: chain.nativeTicker,
+      decimals: chain.nativeDecimals,
+      amountBase: 0n,
+      // The ESTIMATED total, exactly as the send path above: the pending row
+      // must not show a worst-case fee the chain is not going to charge.
+      feeBase: plan.quote.estimatedTotal,
+      nativeDecimals: chain.nativeDecimals,
+      nativeTicker: chain.nativeTicker,
+      timestamp: Date.now(),
+      ...(decoded ? { staking: decoded } : {}),
+    });
+    localPendingTxs = [
+      { address: plan.from, tx: pending, at: Date.now() },
+      ...localPendingTxs.filter((p) => p.tx.txid !== pending.txid),
+    ];
+    if (stillOpen()) set({ txs: [pending, ...get().txs.filter((t) => t.txid !== pending.txid)].sort(compareLiveTx) });
     // One action at a time: the plan is consumed and the gate closes. The
     // staking figures and the balance both moved, so both are re-read (the
     // Cosmos LCD lags a block or two, hence the later ticks).
