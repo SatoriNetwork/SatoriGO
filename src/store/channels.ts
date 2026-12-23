@@ -994,14 +994,7 @@ export async function pay(draft: PayDraft): Promise<Paid> {
         const at = rowAt(me, rows, draft.address);
         if (!at || at.known.role !== 'payer') return no(NO_CHANNEL);
         if (at.row.noMore) return no(NO_MORE);
-        const had = [...at.row.commitments];
-        for (const b of brought) if (b.script === at.row.script) takeCommitment(at.known, at.row, b);
-        const most = at.row.commitments.length > had.length && best(at.known, at.row, coins);
-        if (most && !had.includes(most.commitment)) {
-          // The relays have it: nothing of this phone's waits for them.
-          delete at.row.unpublished;
-          return no(PAID_MORE, true);
-        }
+        if (takesMore(at, coins, brought)) return no(PAID_MORE, true);
         const { total, gives, fee, offer } = nextPayment(at.known, at.row, coins, draft.add);
         // A payment made since it was drawn, a second tap included, has moved the total.
         if (!sameAmounts(total, draft.total) || !sameAmounts(gives, draft.gives) || fee !== draft.fee) return no(CHANGED, true);
@@ -1018,6 +1011,17 @@ export async function pay(draft: PayDraft): Promise<Paid> {
   } finally {
     svc.allowBroadcast = false;
   }
+}
+
+/** Takes in what the relays `brought` of a channel this wallet pays into. True when they hold more than this phone
+ *  knew was paid, from another with the same words: then nothing of this phone's waits for them any more. */
+function takesMore({ row, known: k }: { row: Row; known: Known }, coins: readonly Coin[], brought: readonly Brought[]): boolean {
+  const had = [...row.commitments];
+  for (const b of brought) if (b.script === row.script) takeCommitment(k, row, b);
+  const most = row.commitments.length > had.length && best(k, row, coins);
+  if (!most || had.includes(most.commitment)) return false;
+  delete row.unpublished;
+  return true;
 }
 
 /** Waits for the relays to be told, and no longer than a moment: it goes on by itself, and what comes
@@ -1090,12 +1094,20 @@ async function tell(me: Me, address: string, { isNew = false, orScript = false }
   }
 }
 
-/** Tells the relays the best payment of a channel again, by hand. */
+/** Tells the relays the best payment of a channel again, by hand. They are asked first, as for a new one: told again
+ *  it is dated after the last of this phone's, and so may be after a larger one of another phone, whose place it
+ *  would take. */
 export async function publishAgain(address: string): Promise<{ ok: true } | Failed> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
+  const { brought } = await fromRelays(me, []);
   // Which is the best is judged on the coins that are there now, or, unanswered, on those last seen.
   await refreshed(me, address).catch(() => null);
+  const more = await changeRows(me.rows, (rows) => {
+    const at = rowAt(me, rows, address);
+    return at?.known.role === 'payer' && takesMore(at, unspent(at.row), brought);
+  }).catch(() => false);
+  if (more) return no(PAID_MORE, true);
   const { published, note } = await tell(me, address);
   return published ? { ok: true } : no(note ?? RELAY_SILENT);
 }

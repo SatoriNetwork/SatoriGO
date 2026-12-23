@@ -957,6 +957,25 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       expect((await fresh(receiver, address)).paid).toEqual(money(3n * COIN));
     });
 
+    it('nor does it when it was signed after the larger, and is sent again with no look between: it is told that more was paid', async () => {
+      phoneClock(1_800_000_000);
+      const address = await opened();
+      const here = await phone();
+      await paid(address, 3n * COIN);
+      const more = held();
+      await nowOn(here);
+      phoneClock(1_800_000_000 + HOUR);
+      fakeRelays.down = true;
+      expect(await paid(address, COIN)).toMatchObject({ ok: true, published: false });
+      fakeRelays.down = false;
+      fakeRelays.calls = [];
+      expect(await publishAgain(address)).toEqual({ ok: false, changed: true, message: expect.stringMatching(/^More was already paid on this channel than this phone knew/) });
+      expect(given()).toEqual([]);
+      expect(held()).toEqual(more);
+      expect((await channelsOf(payer, false))[0]).toMatchObject({ paid: money(3n * COIN), unpublished: false });
+      expect((await fresh(receiver, address)).paid).toEqual(money(3n * COIN));
+    });
+
     it('nor does a look at the list tell it', async () => {
       const { address, more } = await otherPaidMore();
       const before = given().length;
@@ -1561,6 +1580,9 @@ describe('MONEY: what the relays hold of a channel I pay into is my best payment
       await nowOn(here);
       phoneClock(NOW);
       fakeRelays.calls = [];
+      // It gets there once this phone has asked them.
+      fakeRelays.lose(more);
+      fakeRelays.onCall = (call) => 'publish' in call && fakeRelays.given([more]);
       expect(await publishAgain(address)).toMatchObject({ ok: false });
       expect(dates()).toEqual([NOW + 3 * 365 * DAY + 1, NOW]);
       expect(held()).toEqual(more);

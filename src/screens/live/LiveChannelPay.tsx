@@ -49,12 +49,22 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
     }
   };
 
+  /** Another phone with the same words paid meanwhile: back to the form, over the channel as it is now. */
+  const startOver = (message: string) => {
+    setSigned(null);
+    setDraft(null);
+    setFormError(message);
+    onChanged();
+  };
+
   const sendAgain = async () => {
     if (resending) return;
     setResending(true);
     try {
       const answer = await publishAgain(view.address);
-      setSigned(answer.ok ? { published: true, note: null } : { published: false, note: answer.message });
+      if (answer.ok) setSigned({ published: true, note: null });
+      else if (answer.changed) startOver(answer.message);
+      else setSigned({ published: false, note: answer.message });
     } finally {
       setResending(false);
     }
@@ -97,9 +107,7 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
             return null;
           }
           if (!paid.changed) return paid.message;
-          setDraft(null);
-          setFormError(paid.message);
-          onChanged();
+          startOver(paid.message);
           return null;
         }}
       />

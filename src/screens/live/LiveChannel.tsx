@@ -144,9 +144,8 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
               onClick={() =>
                 ask('publish', async () => {
                   const answer = await publishAgain(view.address);
-                  if (!answer.ok) return answer;
-                  onChanged();
-                  return null;
+                  if (answer.ok || answer.changed) onChanged();
+                  return answer.ok ? null : answer;
                 })
               }
               data-testid="live-channel-publish"
