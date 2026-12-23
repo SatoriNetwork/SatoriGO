@@ -105,7 +105,7 @@ import { openRestoreKey, type RestoreKey } from './restoreKey';
 import { putBackRecords, readRecords, recordsOf, unprovenRecords, type BackupRecords } from './backupRecords';
 import { owingScan } from './restoreScan';
 import { addOwnCopies, BROUGHT_COPIES } from '../magicRecords';
-import { entriesNotIn, secretsNotIn } from './sameWallet';
+import { entriesNotIn, secretsNotIn, withAddressesOf } from './sameWallet';
 import {
   createElectrumClient,
   electrumListUnspent,
@@ -2699,7 +2699,7 @@ export class LiveWalletService implements WalletEngine {
         if (mode === 'merge') {
           const added = entriesNotIn(pending.store.wallets, store.wallets);
           if (added.length === 0 && !records) return NO_WRITE;
-          store.wallets.push(...added.map(owingScan));
+          store.wallets = [...withAddressesOf(store.wallets, pending.store.wallets), ...added.map(owingScan)];
           if (records) store.restoring = records;
           return added.length;
         }

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mnemonicToSeed } from '@scure/bip39';
 import * as secp256k1 from '@noble/secp256k1';
 import { bytesToHex } from '@noble/hashes/utils';
-import { MemoryStorageAdapter, setStorageForTests } from '../storage';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { EVRMORE_MAINNET } from './chainParams';
 import type { ElectrumClient } from './electrumTypes';
 import { deriveAddress } from './keys';
@@ -94,6 +94,29 @@ describe('a wallet of the file that is already here under another id', () => {
     await svc.import(THREE, PW, 'mainnet', 'Only here');
 
     expect(await open(svc, file)).toEqual({ gaining: ['Wallet A'], losing: ['Only here'], alreadyHere: ['Wallet A'] });
+  });
+
+  it('typed in by hand, takes the addresses the file had of it, and looks for its coins again', async () => {
+    type Stored = { wallets: Record<string, unknown>[] };
+    const stored = async () => (await getStorage().get<Stored>('liveWallets'))!;
+    const file = await backupOf(async (svc) => {
+      await svc.import(ONE, PW, 'ravencoin-mainnet', 'Wallet A');
+      await svc.import(THREE, PW, 'mainnet', 'Wallet C');
+      const store = await stored();
+      Object.assign(store.wallets[0], { addressCount: 3, changeCount: 2 });
+      await getStorage().set('liveWallets', store);
+    });
+    const svc = newPhone();
+    await svc.import(ONE, PW, 'ravencoin-mainnet', 'Typed');
+    await svc.import(TWO, PW, 'mainnet', 'Only here');
+    const [, onlyHere] = (await stored()).wallets;
+
+    await open(svc, file);
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 1 });
+
+    const after = (await stored()).wallets;
+    expect(after[0]).toMatchObject({ name: 'Typed', addressCount: 3, changeCount: 2, widerScanned: false });
+    expect(after[1]).toEqual(onlyHere);
   });
 
   it('a single key is not the phrase whose first address it holds', async () => {
