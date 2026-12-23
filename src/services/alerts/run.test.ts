@@ -10,7 +10,7 @@ import { scriptToZcashAddress } from '../chain/zcash/address';
 import { parseZcashTx } from '../chain/zcash/tx';
 import { signatureLetters } from '../nostr/groupNotes';
 import { KIND, type Kind } from '../nostr/kinds';
-import { sealNote, type Draft } from '../nostr/note';
+import { nameOnRelays, sealNote, type Draft, type Note } from '../nostr/note';
 import type { ProposalToPublish } from '../nostr/groupShapes';
 import { fakeKeys, type FakeKey } from '../../test/fakeGroups';
 import { fakeRelays, publish, readNotes } from '../../test/fakeRelays';
@@ -782,6 +782,18 @@ describe('runCheck: another member signed a shared wallet payment', () => {
     await signs(B[0], PAY, undefined, at + 50);
     expect((await run()).told).toEqual([]);
     await signs(B[0], MORE);
+    expect((await run()).titles).toEqual([SIGNED]);
+  });
+
+  it("rule 2: a `d` is its writer's own: another writer's note under the same one tells", async () => {
+    // The app's letters never share a `d`, being made with each writer's own key, but a note may carry any.
+    const held: Note[] = [];
+    const note = (writer: FakeKey) =>
+      ({ kind: KIND.SHARED_SIGNATURE, pubkey: nameOnRelays(writer.hex), created_at: 1, tags: [['d', 'x']] }) as unknown as Note;
+    const run = phone(watchOf([shared()]), servers(none, { notes: async () => ({ notes: held, whole: true }) }));
+    held.push(note(B[0]));
+    await run();
+    held.push(note(C[0]));
     expect((await run()).titles).toEqual([SIGNED]);
   });
 
