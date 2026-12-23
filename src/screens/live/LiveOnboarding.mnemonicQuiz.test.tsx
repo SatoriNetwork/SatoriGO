@@ -303,6 +303,36 @@ describe('recovery-phrase quiz: answering it', () => {
     expect(chips().filter((c) => c.disabled)).toHaveLength(0);
   });
 
+  it('the wrong-answer line keeps its room, so no word or button moves when it comes or goes', () => {
+    showPhrase();
+    const words = renderedWords();
+    continueToQuiz();
+    const right = askedPositions().map((p) => words[p - 1]);
+    // What the screen stacks, part by part with the words in each. The same parts holding the same words
+    // take the same height on any width and text size, so nothing under them or between them shifts.
+    const stack = () => Array.from(byId('live-mnemonic-verify').children, (el) => [el.tagName, el.textContent]);
+    const line = () => screen.getByText('Those are not the right words. Check your backup and try again.').parentElement!;
+
+    const unanswered = stack();
+    const unsaid = line();
+    expect(unsaid).not.toBeVisible();
+
+    answer([right[1], right[2], right[0]]);
+    fireEvent.click(byId('live-mnemonic-verify-submit'));
+    expect(stack()).toEqual(unanswered);
+    expect(line()).toBeVisible();
+    // A screen reader speaks an alert as it arrives, so it arrives as a new one.
+    expect(screen.getByRole('alert')).toBe(line());
+    expect(line()).not.toBe(unsaid);
+
+    // A word picked takes the line back without taking its room.
+    answer([right[0]]);
+    expect(line()).not.toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(slot(askedPositions()[0]));
+    expect(stack()).toEqual(unanswered);
+  });
+
   it('lets the user recover: answer correctly after a miss and the error goes', () => {
     showPhrase();
     const words = renderedWords();

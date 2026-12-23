@@ -630,14 +630,14 @@ function MnemonicVerify({
   onConfirmed(): void;
 }) {
   const [answers, setAnswers] = useState<(QuizChoice | null)[]>(() => quiz.positions.map(() => null));
-  const [error, setError] = useState('');
+  const [wrong, setWrong] = useState(false);
 
   const usedIds = new Set(answers.filter((a): a is QuizChoice => !!a).map((a) => a.id));
   const complete = answers.every((a) => !!a);
 
   /** A tapped chip drops into the first empty blank, left to right. */
   const place = (choice: QuizChoice) => {
-    setError('');
+    setWrong(false);
     setAnswers((prev) => {
       const idx = prev.findIndex((a) => !a);
       if (idx < 0) return prev;
@@ -649,7 +649,7 @@ function MnemonicVerify({
 
   /** A tapped blank empties itself and returns its chip to the bank. */
   const clearSlot = (idx: number) => {
-    setError('');
+    setWrong(false);
     setAnswers((prev) => {
       if (!prev[idx]) return prev;
       const next = [...prev];
@@ -666,7 +666,7 @@ function MnemonicVerify({
     // Clearing on a wrong answer is deliberate: leaving three wrong words in
     // place invites re-submitting the same guess.
     setAnswers(quiz.positions.map(() => null));
-    setError('Those are not the right words. Check your backup and try again.');
+    setWrong(true);
   };
 
   return (
@@ -719,18 +719,6 @@ function MnemonicVerify({
         })}
       </div>
 
-      {error && (
-        <div
-          className="banner danger"
-          role="alert"
-          data-testid="live-mnemonic-verify-error"
-          style={{ marginBottom: 12, alignItems: 'flex-start' }}
-        >
-          <AlertTriangle size={14} />
-          <span>{error}</span>
-        </div>
-      )}
-
       <div
         data-testid="live-mnemonic-choices"
         style={{
@@ -771,6 +759,20 @@ function MnemonicVerify({
             </button>
           );
         })}
+      </div>
+
+      {/* Drawn always, and only unseen when there is nothing to say: it takes the same room either way, so no
+          word or button moves under a finger as it comes or goes. The key makes it a new element when it
+          speaks, which is when a screen reader reads an alert out. */}
+      <div
+        key={wrong ? 'said' : 'unsaid'}
+        className="banner danger"
+        role="alert"
+        data-testid={wrong ? 'live-mnemonic-verify-error' : undefined}
+        style={{ marginBottom: 14, alignItems: 'flex-start', visibility: wrong ? 'visible' : 'hidden' }}
+      >
+        <AlertTriangle size={14} />
+        <span>Those are not the right words. Check your backup and try again.</span>
       </div>
 
       <Button
