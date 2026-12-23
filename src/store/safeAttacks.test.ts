@@ -20,8 +20,10 @@ import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { resetSafeFloorsForTests, useSafePayments, type SafeDraft } from './safePayments';
 import { useSafeList } from './safeList';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
-import { fakeSafe, signSafeTx, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
-import { safePayment, safeTxHash, type SafeTx } from '../services/chain/evm/safe';
+import { fakeSafe, signSafeTx, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, type FakeSafe } from '../test/fakeSafe';
+import { safePayment, safeRejection, safeTxHash, type SafeTx } from '../services/chain/evm/safe';
+import { encodeAggregate3 } from '../services/chain/evm/multicall3';
+import { answerAggregate3 } from '../services/chain/evm/testing/multicall3';
 import { readSafeShare, writeSafeShare } from '../services/chain/evm/safeShare';
 import { decodeSignedTx, recoverTxPublicKey } from '../services/chain/evm/tx';
 import { selector } from '../services/chain/evm/erc20';
@@ -1497,5 +1499,184 @@ describe('a new payment, when another owner has made one with its number since t
     from = fake.service.length;
     expect(await safe().sign(draft)).toMatchObject({ ok: true });
     expect(toTheService(from)[0]).toBe('POST');
+  });
+});
+
+describe('a new payment\'s number against what else the other owners have put on the list', () => {
+  const mine = safePayment(PAYEE, ETH / 10n, 0n);
+  const theirs = safePayment(PAYEE, ETH / 5n, 0n);
+
+  it.each<[string, SafeTx, number]>([
+    ['another owner has only signed a rejection of it', safeRejection(SAFE, 0n), 2],
+    ['one signature is enough and another owner\'s payment has it', theirs, 1],
+  ])('is the next one where %s', async (_, other, threshold) => {
+    fake.threshold = threshold;
+    await safe().open(ref);
+    const draft = safe().draft(mine)!;
+    fake.wait(other, [K2]);
+    const got = await safe().sign(draft);
+    expect(got).toMatchObject({ ok: false, again: { tx: { nonce: 1n, value: ETH / 10n } } });
+    expect(await getStorage().get(KEPT)).toBeFalsy();
+    expect(await safe().sign((got as { again: SafeDraft }).again)).toMatchObject({ ok: true });
+    expect(safe().payments.map((p) => p.tx.nonce)).toEqual([0n, 1n]);
+  });
+
+  it('is not moved by one that only somebody who is no owner has signed', async () => {
+    await safe().open(ref);
+    const draft = safe().draft(mine)!;
+    fake.wait(theirs, [STRANGER_KEY]);
+    expect(await safe().sign(draft)).toEqual({ ok: true, hash: draft.hash, note: null });
+  });
+});
+
+/** The node's one answer to who approved: what `say` gives for so many asked, or its own where that is null. */
+function approvalsAnswered(say: (asked: number) => string | null) {
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    const res = await fake.fetch(input, init);
+    const body = String(init?.body);
+    if (!body.includes(APPROVALS)) return res;
+    const said = say(body.split(APPROVALS).length - 1);
+    if (said === null) return res;
+    const { id } = JSON.parse(body) as { id: number };
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id, result: said }), { status: 200 });
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+}
+
+/** Multicall3's answer holding these, each a call that succeeded. */
+function aggregated(returns: string[]) {
+  let at = 0;
+  return answerAggregate3(encodeAggregate3(returns.map(() => ({ to: SAFE, data: '0x00' }))), () => returns[at++]);
+}
+
+describe('who approved, when the node\'s one answer is not what was asked', () => {
+  const no = `0x${'0'.repeat(64)}`;
+  const nos = (n: number) => Array<string>(n).fill(no);
+
+  it.each<[string, (asked: number) => string]>([
+    ['one answer short', (n) => aggregated(nos(n - 1))],
+    ['one answer too many', (n) => aggregated(nos(n + 1))],
+    ['an empty answer among them', (n) => aggregated([...nos(n - 1), '0x'])],
+    ['an answer a byte short among them', (n) => aggregated([...nos(n - 1), `0x${'0'.repeat(62)}`])],
+    ['an answer of two words among them', (n) => aggregated([...nos(n - 1), `0x${'0'.repeat(128)}`])],
+    ['nothing at all', () => '0x'],
+  ])('reads nothing of what waits and gives no number when it is %s', async (_, said) => {
+    fake.wait(safePayment(PAYEE, ETH / 10n, 0n), [K2]);
+    fake.wait(safePayment(PAYEE, ETH / 10n, 1n), [K2]);
+    approvalsAnswered(said);
+    await safe().open(ref);
+    expect(safe().problem).not.toBeNull();
+    expect(safe().payments).toEqual([]);
+    expect(safe().waitingRead).toBe(false);
+    expect(safe().payment(null, PAYEE, 1n)).toBeNull();
+  });
+
+  it('reads nothing when only the second part of the asking fails, and all of it once that is answered', async () => {
+    // Fifty payments, each with sixteen owners to ask of: 500 reads and then 300.
+    fake.owners = [O1, O2, O3, ...Array.from({ length: 14 }, (_, i) => `0x${String(100 + i).padStart(40, '0')}`)];
+    const txs = Array.from({ length: 50 }, (_, n) => safePayment(PAYEE, ETH / 100n, BigInt(n)));
+    for (const tx of txs) fake.wait(tx, [K2]);
+    for (const n of [0, 40]) fake.approved.push({ owner: O3, hash: safeTxHash(8453, SAFE, txs[n]) });
+    let fails = true;
+    approvalsAnswered((asked) => (fails && asked === 300 ? '0x' : null));
+    await safe().open(ref);
+    expect(safe().payments).toEqual([]);
+    expect(safe().waitingRead).toBe(false);
+    fails = false;
+    await safe().refresh();
+    expect(safe().waitingRead).toBe(true);
+    expect(safe().payments.map((p) => p.signed.length)).toEqual(txs.map((_, n) => (n === 0 || n === 40 ? 2 : 1)));
+  });
+
+  it('counts an owner once who signed on the list and approved on the chain too', async () => {
+    const tx = safePayment(PAYEE, ETH / 10n, 0n);
+    fake.wait(tx, [K2]);
+    fake.approved.push(O2, O3);
+    await safe().open(ref);
+    expect([...safe().payments[0].signed].sort()).toEqual([O2, O3].sort());
+    expect(safe().payments[0].strangers).toBe(0);
+    expect(await safe().quoteSend(safe().payments[0].hash)).toMatchObject({ ok: true });
+  });
+});
+
+/** The next read stops where it gives way to the screen between two payments, till `resume`. */
+function stopBetweenTwoPayments() {
+  const real = globalThis.setTimeout;
+  let held: (() => void) | undefined;
+  let stop = () => {};
+  const stopped = new Promise<void>((resolve) => (stop = resolve));
+  vi.stubGlobal('setTimeout', (run: () => void, ms?: number) => {
+    if (ms !== 0 || held) return real(run, ms);
+    held = run;
+    stop();
+    return 0;
+  });
+  return { stopped, resume: () => held!() };
+}
+
+describe('what a person does while a read stands between two payments', () => {
+  const at = (n: bigint) => safePayment(PAYEE, ETH / 10n, n);
+
+  /** Three wait, the first ready to go. A refresh that brings a fourth is stopped between two of them. */
+  async function stopped() {
+    fake.wait(at(0n), [K2, K3]);
+    fake.wait(at(1n), [K2]);
+    fake.wait(at(2n), [K2]);
+    await safe().open(ref);
+    fake.wait(at(3n), [K2]);
+    const read = stopBetweenTwoPayments();
+    const older = safe().refresh();
+    await read.stopped;
+    return { older, resume: read.resume };
+  }
+
+  it('a payment sent is drawn by it as on its way, not as free to send', async () => {
+    const { older, resume } = await stopped();
+    const { hash } = safe().payments[0];
+    expect(await safe().send(await quoteOf(hash))).toMatchObject({ ok: true });
+    resume();
+    await older;
+    expect(safe().payments).toHaveLength(4);
+    expect(safe().payments[0].sentTxid).toBeTruthy();
+    expect(await safe().quoteSend(hash)).toEqual(BEING_SENT);
+  });
+
+  it('a signature made is not drawn over', async () => {
+    const { older, resume } = await stopped();
+    expect(await safe().sign(safe().draft(at(1n))!)).toMatchObject({ ok: true });
+    resume();
+    await older;
+    expect(safe().payments[1].signed).toContain(O1);
+  });
+
+  it('another shared wallet opened has nothing of it drawn on it', async () => {
+    const other = '0x2222222222222222222222222222222222222222';
+    fake.others[other] = {};
+    const { older, resume } = await stopped();
+    fake.down = 500;
+    await safe().open({ chainKey: 'base', address: other });
+    resume();
+    await older;
+    expect(safe().ref?.address).toBe(other);
+    expect(safe().payments).toEqual([]);
+  });
+});
+
+describe('a new payment held back by a check that could not read the node', () => {
+  it('can be made again once the node answers and the page is refreshed', async () => {
+    await safe().open(ref);
+    const draft = safe().draft(safePayment(PAYEE, ETH / 10n, 0n))!;
+    fake.wait(safePayment(PAYEE, ETH / 5n, 0n), [K2]);
+    const listing = fake.hold(`safes=${SAFE}`);
+    onTestFinished(listing.letGo);
+    const out = safe().sign(draft);
+    await vi.waitFor(() => expect(listing.asked()).toBe(true));
+    fake.nodeDown = true;
+    listing.letGo();
+    expect(await out).toMatchObject({ ok: false });
+    expect(safe().payment(null, PAYEE, 1n)).toBeNull();
+    fake.nodeDown = false;
+    await safe().refresh();
+    expect(safe().payment(null, PAYEE, 1n)?.nonce).toBe(1n);
   });
 });

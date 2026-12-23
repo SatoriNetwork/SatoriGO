@@ -52,6 +52,7 @@ import { resetEvmProvidersForTests } from '../../../store/evmBalances';
 import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
+import { toChecksumAddress } from '../../../services/chain/evm/keys';
 import { safePayment, safeRejection, safeTokenPayment, safeTxHash, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
 import { selector } from '../../../services/chain/evm/erc20';
@@ -703,6 +704,58 @@ describe('paying out of it', () => {
     tap('live-safe-review-button');
     expect(screen.getByText(/does not hold that much/)).toBeInTheDocument();
     gone('live-safe-review');
+  });
+
+  /** What the one signed payment this phone keeps would do. */
+  async function signedPayment() {
+    const [row] = (await getStorage().get<Array<{ share: string }>>(`safePayments:base:${SAFE.toLowerCase()}`))!;
+    const read = readSafeShare(row.share, { chainKey: 'base', safe: SAFE });
+    if (!read.ok) throw new Error(read.message);
+    return read.tx;
+  }
+
+  it('takes no amount from one asset to another after Back, and signs each in its own decimals', async () => {
+    await reviewed(1, '2.5');
+    tap('live-safe-back');
+    tap('live-safe-asset-0');
+    expect(typed()).toEqual(['ETH', PAYEE, '']);
+    type('live-safe-amount', '0.001');
+    tap('live-safe-review-button');
+    expect(byId('live-safe-review')).toHaveTextContent('Send 0.001 ETH');
+    tap('live-safe-back');
+    tap('live-safe-asset-1');
+    expect(typed()).toEqual(['USDC', PAYEE, '']);
+    type('live-safe-amount', '2.5');
+    tap('live-safe-review-button');
+    confirm();
+    await waitFor(() => expect(signer.signedTyped).toBe(1));
+    await waitFor(() => expect(byId('live-safe-payment')).toBeInTheDocument());
+    expect(await signedPayment()).toEqual(safeTokenPayment(USDC, PAYEE, 2_500_000n, 0n));
+  });
+
+  it('refuses an amount typed before the balance shrank under it', async () => {
+    await reviewed(1, '4');
+    fake.tokenBalance = 3_000_000n;
+    await sentBack();
+    expect(typed()).toEqual(['USDC', PAYEE, '4']);
+    tap('live-safe-review-button');
+    expect(screen.getByText(/does not hold that much/)).toBeInTheDocument();
+    gone('live-safe-review');
+  });
+
+  it('keeps what was typed for a token that a later read writes in other capitals', async () => {
+    // Not one the network lists: the wallet's own list says how it is written.
+    const token = toChecksumAddress(`0x${'ab'.repeat(20)}`);
+    const listed = (address: string) => getStorage().set('evmTokens:w1:base', [{ address, symbol: 'MINE', decimals: 6 }]);
+    await listed(token);
+    fake.heldOf[token.toLowerCase()] = 5_000_000n;
+    await reviewed(2, '1.5');
+    await listed(token.toLowerCase());
+    await sentBack();
+    expect(row()).toEqual(['ETH', 'USDC', 'MINE']);
+    expect(typed()).toEqual(['MINE', PAYEE, '1.5']);
+    tap('live-safe-review-button');
+    expect(byId('live-safe-review')).toHaveTextContent('Send 1.5 MINE');
   });
 });
 
