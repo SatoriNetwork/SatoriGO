@@ -206,7 +206,7 @@ export function LiveChangeAsset({ name, now, forGroup, onBack, onDone }: {
               onChange={(e) => set(setMoreText)(e.target.value)}
               testId="live-mint-amount"
               error={'problem' in more ? more.problem : undefined}
-              hint={`There are ${count(now.supplySats)} now`}
+              hint={`There are ${count(now.supplySats)} now.`}
             />
             <DecimalPlaces units={units} least={now.units} onChange={set(setUnits)} />
             <ChangeableRow checked={reissuable} onChange={set(setReissuable)} />

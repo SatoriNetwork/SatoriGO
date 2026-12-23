@@ -270,7 +270,7 @@ describe('Review on a form', () => {
     ]);
     // A refusal that is not about the name leaves it as the form found it.
     expect(lookUp).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('This name is free')).toBeTruthy();
+    expect(screen.getByText('This name is free.')).toBeTruthy();
   });
 
   /** The form's own lookup of a name, counted. */
@@ -284,12 +284,12 @@ describe('Review on a form', () => {
   it('asks the name once more where the refusal is that it was taken, so it is not said to be free beside it', async () => {
     const lookUp = watchLookUp();
     await fillNew();
-    expect(under()).toContain('This name is free');
+    expect(under()).toContain('This name is free.');
     chain.assets.NEWONE = { divisions: 0, sats_in_circulation: 1e8, reissuable: 0, has_ipfs: 0 };
     fireEvent.click(t('live-mint-review-open'));
-    await screen.findByText('This name is already taken');
+    await screen.findByText('This name is already taken.');
     expect(t('live-mint-form-error').textContent).toBe('The name NEWONE is already taken.');
-    expect(under()).not.toContain('This name is free');
+    expect(under()).not.toContain('This name is free.');
     expect(lookUp.mock.calls).toEqual([['NEWONE'], ['NEWONE']]);
     expect([typed('live-mint-name'), typed('live-mint-amount')]).toEqual(['NEWONE', '1000']);
   });
@@ -303,7 +303,7 @@ describe('Review on a form', () => {
     fireEvent.click(t('live-mint-review-open'));
     await screen.findByText('The name could not be checked. Check your connection.');
     expect(t('live-mint-form-error').textContent).toBe('NEWONE could not be looked up. Check your connection and try again.');
-    expect(under()).not.toContain('This name is free');
+    expect(under()).not.toContain('This name is free.');
     expect([typed('live-mint-name'), typed('live-mint-amount')]).toEqual(['NEWONE', '1000']);
     down = false;
     fireEvent.click(t('live-mint-name-again'));

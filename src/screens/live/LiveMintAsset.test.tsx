@@ -131,7 +131,7 @@ async function openReview(fields: { name?: string; amount?: string } = {}) {
   openForm();
   type('live-mint-name', fields.name ?? 'NEWTHING');
   type('live-mint-amount', fields.amount ?? '1000');
-  await screen.findByText('This name is free');
+  await screen.findByText('This name is free.');
   fireEvent.click(reviewButton());
   await screen.findByTestId('live-mint-review');
 }
@@ -147,15 +147,18 @@ function confirmAndSend(password = PW, before: () => void = () => {}) {
 describe('as a name is typed', () => {
   it('says what is wrong with a name the chain does not allow, without asking the network', async () => {
     openForm();
+    expect(screen.getByText('3 to 30 characters: capital letters, numbers, dots and underscores.')).toBeTruthy();
+    expect(screen.getByText('A file or note about the asset, kept with it.')).toBeTruthy();
     type('live-mint-amount', '10');
     for (const [typed, words] of [
-      ['AB', 'A name has 3 to 30 characters'],
-      ['MY ASSET', 'Use only capital letters, numbers, dots and underscores'],
-      ['.DOT', 'A dot or underscore cannot start or end a name'],
-      ['EVR', 'That name is reserved'],
+      ['AB', 'A name has 3 to 30 characters.'],
+      ['MY ASSET', 'Use only capital letters, numbers, dots and underscores.'],
+      ['.DOT', 'A dot or underscore cannot start or end a name.'],
+      ['A..B', 'Dots and underscores cannot be next to each other.'],
+      ['EVR', 'That name is reserved.'],
       // Something under an asset is made from that asset, with its own price said: not from here.
-      ['ABC/SUB', 'Use only capital letters, numbers, dots and underscores'],
-      ['ABC#a', 'Use only capital letters, numbers, dots and underscores'],
+      ['ABC/SUB', 'Use only capital letters, numbers, dots and underscores.'],
+      ['ABC#a', 'Use only capital letters, numbers, dots and underscores.'],
     ]) {
       type('live-mint-name', typed);
       expect(screen.getByRole('alert').textContent).toBe(words);
@@ -171,7 +174,7 @@ describe('as a name is typed', () => {
     type('live-mint-name', 'newthing');
     expect((screen.getByTestId('live-mint-name') as HTMLInputElement).value).toBe('NEWTHING');
     expect(reviewButton().disabled).toBe(true);
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     expect(onChain).toHaveBeenCalledWith('NEWTHING');
     expect(reviewButton().disabled).toBe(false);
   });
@@ -181,7 +184,7 @@ describe('as a name is typed', () => {
     openForm();
     type('live-mint-amount', '10');
     type('live-mint-name', 'TAKEN');
-    await screen.findByText('This name is already taken');
+    await screen.findByText('This name is already taken.');
     expect(reviewButton().disabled).toBe(true);
     fireEvent.submit(reviewButton().closest('form')!);
     expect(buildIssue).not.toHaveBeenCalled();
@@ -203,7 +206,7 @@ describe('as a name is typed', () => {
     type('live-mint-name', 'NEWTHING');
     await screen.findByText('The name could not be checked. Check your connection.');
     fireEvent.click(screen.getByTestId('live-mint-name-again'));
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     expect(onChain.mock.calls).toEqual([['NEWTHING'], ['NEWTHING']]);
     expect(reviewButton().disabled).toBe(false);
     expect(screen.queryByTestId('live-mint-name-again')).toBeNull();
@@ -212,11 +215,11 @@ describe('as a name is typed', () => {
   it('says what is wrong with an amount', async () => {
     openForm();
     type('live-mint-name', 'NEWTHING');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     type('live-mint-amount', '0');
-    expect(screen.getByRole('alert').textContent).toBe('The amount must be more than 0');
+    expect(screen.getByRole('alert').textContent).toBe('The amount must be more than 0.');
     type('live-mint-amount', '21000000001');
-    expect(screen.getByRole('alert').textContent).toBe('The most there can be is 21,000,000,000');
+    expect(screen.getByRole('alert').textContent).toBe('The most there can be is 21,000,000,000.');
     expect(reviewButton().disabled).toBe(true);
   });
 
@@ -241,7 +244,7 @@ describe('an IPFS text', () => {
     openForm();
     type('live-mint-name', 'NEWTHING');
     type('live-mint-amount', '10');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     type('live-mint-ipfs', 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi');
     expect(screen.getByRole('alert').textContent).toContain('This is not an IPFS hash');
     expect(reviewButton().disabled).toBe(true);
@@ -254,7 +257,7 @@ describe('an IPFS text', () => {
     type('live-mint-name', 'NEWTHING');
     type('live-mint-amount', '10');
     type('live-mint-ipfs', IPFS);
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await screen.findByTestId('live-mint-review');
     expect(buildIssue.mock.calls[0][0].ipfsText).toBe(IPFS);
@@ -269,7 +272,7 @@ describe('the review', () => {
     type('live-mint-amount', '1000.5');
     fireEvent.click(screen.getByTestId('live-mint-units-more'));
     fireEvent.click(screen.getByTestId('live-mint-units-more'));
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await screen.findByTestId('live-mint-review');
 
@@ -308,7 +311,7 @@ describe('the review', () => {
     type('live-mint-name', 'NEWTHING');
     type('live-mint-amount', '7');
     fireEvent.click(screen.getByTestId('live-mint-reissuable'));
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await screen.findByTestId('live-mint-review');
     expect(buildIssue.mock.calls[0][0].reissuable).toBe(false);
@@ -320,7 +323,7 @@ describe('the review', () => {
     openForm();
     type('live-mint-name', 'NEWTHING');
     type('live-mint-amount', '10');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     const said = (await screen.findByTestId('live-mint-form-error')).textContent;
     expect(said).toContain('You have 120 EVR, so 380.00412 EVR is missing');
@@ -471,7 +474,7 @@ describe('the send', () => {
     openForm();
     type('live-mint-name', 'NEWTHING');
     type('live-mint-amount', '10');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     expect((await screen.findByTestId('live-mint-form-error')).textContent).toContain('The wallet or network changed');
     expect(screen.queryByTestId('live-mint-review')).toBeNull();
@@ -552,14 +555,14 @@ describe('what is told after the send', () => {
     await screen.findByTestId('live-mint-result-not-made');
     fireEvent.click(screen.getByTestId('live-mint-change'));
     expect((screen.getByTestId('live-mint-name') as HTMLInputElement).value).toBe('NEWTHING');
-    expect(screen.getByText('This name is already taken')).toBeTruthy();
+    expect(screen.getByText('This name is already taken.')).toBeTruthy();
     expect(reviewButton().disabled).toBe(true);
 
     // Another name, reviewed afresh, can be sent.
     broadcast.mockClear();
     broadcast.mockResolvedValue(TXID);
     type('live-mint-name', 'OTHERNAME');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await screen.findByTestId('live-mint-review');
     confirmAndSend();
@@ -624,7 +627,7 @@ describe('a review that answers late', () => {
     openForm();
     type('live-mint-name', 'NEWTHING');
     type('live-mint-amount', '1000');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await waitFor(() => expect(buildIssue).toHaveBeenCalled());
   }
@@ -646,7 +649,7 @@ describe('a review that answers late', () => {
     type('live-mint-name', 'NEWTHING');
     type('live-mint-amount', '1000');
     type('live-mint-ipfs', IPFS);
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await waitFor(() => expect(buildIssue).toHaveBeenCalled());
     type('live-mint-ipfs', 'QmT5NvUtoM5nWFfrQdVrFtvGfKFmG7AHE8P34isapyhCxX');
@@ -779,7 +782,7 @@ describe('yours to change', () => {
     await openPage('ABC');
     fireEvent.click(screen.getByTestId('live-owned-unique'));
     type('live-mint-name', 'Card1');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await screen.findByTestId('live-mint-review');
     confirmAndSend();

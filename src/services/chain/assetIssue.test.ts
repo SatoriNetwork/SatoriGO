@@ -224,6 +224,7 @@ describe("names, as the node's assets.cpp takes them", () => {
     bad('.ABC', /start or end/i);
     bad('ABC_', /start or end/i);
     bad('AB._C', /next to each other/i);
+    expect(assetNameProblem('', EVRMORE_ISSUE)).toBe('Enter a name.');
   });
 
   it('reserved names, more of them on Evrmore', () => {
@@ -239,7 +240,7 @@ describe("names, as the node's assets.cpp takes them", () => {
     ok('ABC/D/E.F');
     ok('ABC/' + 'D'.repeat(26));
     bad('ABC/' + 'D'.repeat(27), /30 characters/);
-    bad('ABC/', /after the \//);
+    expect(assetNameProblem('ABC/', EVRMORE_ISSUE)).toBe('Add a name after the /.');
     bad('ABC/d', /capital/i);
     bad('ABC/.D', /start or end/i);
   });
@@ -249,8 +250,8 @@ describe("names, as the node's assets.cpp takes them", () => {
     ok('ABC/D#Tag-1@$%&*()[]{}_.?:');
     ok('ABC#' + 't'.repeat(27));
     bad('ABC#' + 't'.repeat(28), /31 characters/);
-    bad('ABC#', /after the #/);
-    bad('ABC#a b', /tag/i);
+    expect(assetNameProblem('ABC#', EVRMORE_ISSUE)).toBe('Add a tag after the #.');
+    expect(assetNameProblem('ABC#a b', EVRMORE_ISSUE)).toBe('A tag takes letters, numbers and @ $ % & * ( ) [ ] { } _ . ? : -.');
     bad('ABC#a/b', /tag/i);
     bad('ABC#a#b', /tag/i);
     bad('AB#a', /3 to 30/);
@@ -263,9 +264,9 @@ describe('amounts and IPFS text', () => {
     expect(amountProblem(MAX_ASSET_SATS, 0)).toBeNull();
     expect(amountProblem(0n, 8)).toMatch(/more than 0/);
     expect(amountProblem(MAX_ASSET_SATS + 1n, 8)).toMatch(/21,000,000,000/);
-    expect(amountProblem(ASSET_SATS / 2n, 0)).toMatch(/decimal/);
+    expect(amountProblem(ASSET_SATS / 2n, 0)).toBe('The amount has more decimal places than the asset.');
     expect(amountProblem(ASSET_SATS / 2n, 1)).toBeNull();
-    expect(amountProblem(ASSET_SATS, 9)).toMatch(/0 to 8/);
+    expect(amountProblem(ASSET_SATS, 9)).toBe('Decimals go from 0 to 8.');
   });
 
   it('takes a Qm hash or a 64-character transaction id, nothing else', () => {
@@ -284,18 +285,19 @@ describe('what is refused before anything is signed', () => {
     expect(none(fresh({ name: 'ab' }))).toThrow();
     expect(none(fresh({ amountSats: 0n }))).toThrow(/more than 0/);
     expect(none(fresh({ amountSats: 1n, units: 2 }))).toThrow(/decimal/);
-    expect(none(fresh({ name: 'MYASSET#a' }))).toThrow(/unique/i);
-    expect(none(fresh({ ipfs: new Uint8Array(32) }))).toThrow(/IPFS/);
+    expect(none(fresh({ name: 'MYASSET#a' }))).toThrow('A unique asset is exactly 1, with no decimals, and cannot be changed.');
+    expect(none(fresh({ ipfs: new Uint8Array(32) }))).toThrow('IPFS text must be 34 bytes.');
   });
 
   it('a reissue past the largest supply, finer than it was, or with fewer decimals', () => {
     expect(none(again({ addSats: MAX_ASSET_SATS - 100_000_000_000n }))).not.toThrow();
     expect(none(again({ addSats: MAX_ASSET_SATS - 100_000_000_000n + 1_000_000n }))).toThrow(/21,000,000,000/);
-    expect(none(again({ addSats: -1n }))).toThrow();
+    expect(none(again({ addSats: -1n }))).toThrow('The amount cannot be less than 0.');
+    expect(none(again({ units: 9 }))).toThrow('Decimals go from 0 to 8.');
     // Against the decimals it has now, as the node checks, not the new ones.
     expect(none(again({ addSats: 50_000_000n, oldUnits: 0, units: 2, supplySats: ASSET_SATS }))).toThrow(/decimal/);
     expect(none(again({ units: 1 }))).toThrow(/decimal places can only be added/i);
-    expect(none(again({ name: 'MYASSET#a' }))).toThrow(/unique/i);
+    expect(none(again({ name: 'MYASSET#a' }))).toThrow('A unique asset cannot be changed.');
   });
 });
 

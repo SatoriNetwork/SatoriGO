@@ -407,7 +407,7 @@ describe('the plan for more of an asset', () => {
     const { service } = await holderOf([{ name: 'ABC!', at: 0 }]);
     const plan = await service.buildIssue({ ...MORE, units: 4, reissuable: false });
     expect(tail(plan.built.rawHex).endsWith('040075')).toBe(true);
-    await expect(service.buildIssue({ ...MORE, units: 1 })).rejects.toThrow('Decimal places can only be added');
+    await expect(service.buildIssue({ ...MORE, units: 1 })).rejects.toThrow('Decimal places can only be added.');
   });
 
   it('can add nothing and only change the IPFS text, and keeps the present one when none is typed', async () => {
@@ -565,11 +565,11 @@ describe('why what a proposal asks cannot happen as the chain stands', () => {
   });
 
   it.each<[string, Partial<AssetOnChain>, Partial<ReadIssue>, string]>([
-    ['the places would go down', { units: 4 }, { units: 2 }, 'Decimal places can only be added'],
-    ['the amount is finer than the places it keeps', { units: 0 }, { addSats: ASSET_SATS / 2n }, 'The amount has more decimal places than the asset'],
+    ['the places would go down', { units: 4 }, { units: 2 }, 'Decimal places can only be added.'],
+    ['the amount is finer than the places it keeps', { units: 0 }, { addSats: ASSET_SATS / 2n }, 'The amount has more decimal places than the asset.'],
     // The node holds the amount to what the asset has today, whatever places are added with it.
-    ['the amount is finer than the places it has today', { units: 0 }, { addSats: ASSET_SATS / 2n, units: 2 }, 'The amount has more decimal places than the asset'],
-    ['the supply would pass the most there can be', { supplySats: 2_099_999_999_500_000_001n }, {}, 'The most there can be is 21,000,000,000'],
+    ['the amount is finer than the places it has today', { units: 0 }, { addSats: ASSET_SATS / 2n, units: 2 }, 'The amount has more decimal places than the asset.'],
+    ['the supply would pass the most there can be', { supplySats: 2_099_999_999_500_000_001n }, {}, 'The most there can be is 21,000,000,000.'],
   ])('is the rule, in words, where %s', (_, now, asked, words) => {
     const refused = why({ ...more, ...asked } as ReadIssue, { ...today, ...now });
     expect(refused).toBeInstanceOf(IssueProblemError);

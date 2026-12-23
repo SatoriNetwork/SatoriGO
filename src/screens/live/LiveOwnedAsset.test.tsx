@@ -286,6 +286,7 @@ describe('the form of a change', () => {
     type('live-mint-ipfs', IPFS);
     expect(reviewButton().disabled).toBe(true);
     expect(screen.getByText('Leave empty to keep what it has now.')).toBeTruthy();
+    expect(screen.getByText('There are 1,000 now.')).toBeTruthy();
   });
 
   it('refuses an IPFS text that cannot be stored', async () => {
@@ -383,9 +384,9 @@ describe('the form of a change', () => {
 describe('an asset that moved after its page was opened', () => {
   // The form holds to these rules itself, so the plan says one only of an asset that is no longer as read.
   it.each([
-    'Decimal places can only be added',
-    'The amount has more decimal places than the asset',
-    'The most there can be is 21,000,000,000',
+    'Decimal places can only be added.',
+    'The amount has more decimal places than the asset.',
+    'The most there can be is 21,000,000,000.',
   ])('is said to have moved, not "%s", and Back looks it up again', async (rule) => {
     buildIssue.mockRejectedValue(new Error(rule));
     await openForm();
@@ -577,7 +578,7 @@ async function reviewUnder(row: 'live-owned-under' | 'live-owned-unique', rest: 
   await openUnder(row);
   type('live-mint-name', rest);
   if (row === 'live-owned-under') type('live-mint-amount', '10');
-  await screen.findByText('This name is free');
+  await screen.findByText('This name is free.');
   fireEvent.click(reviewButton());
   await screen.findByTestId('live-mint-review');
 }
@@ -589,7 +590,7 @@ describe('an asset under it', () => {
     expect(nameField().getAttribute('autocapitalize')).toBe('characters');
     type('live-mint-name', 'sub');
     expect(nameField().value).toBe('SUB');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     expect(onChain).toHaveBeenLastCalledWith('ABC/SUB');
   });
 
@@ -597,7 +598,7 @@ describe('an asset under it', () => {
     await openUnder('live-owned-under');
     type('live-mint-name', rest);
     type('live-mint-amount', '10');
-    expect(fieldError()).toBe('Use only capital letters, numbers, dots and underscores');
+    expect(fieldError()).toBe('Use only capital letters, numbers, dots and underscores.');
     expect(reviewButton().disabled).toBe(true);
     await new Promise((r) => setTimeout(r, 600));
     expect(onChain.mock.calls).toEqual([['ABC']]);
@@ -605,10 +606,11 @@ describe('an asset under it', () => {
 
   it('says when the whole name is too long, and lets it be typed to be told', async () => {
     await openUnder('live-owned-under');
+    expect(screen.getByText('At most 30 characters with ABC/: capital letters, numbers, dots and underscores.')).toBeTruthy();
     type('live-mint-name', 'X'.repeat(26));
     expect(screen.queryByRole('alert')).toBeNull();
     type('live-mint-name', 'X'.repeat(27));
-    expect(fieldError()).toBe('The whole name can have at most 30 characters');
+    expect(fieldError()).toBe('The whole name can have at most 30 characters.');
     expect(nameField().maxLength).toBeGreaterThanOrEqual(27);
   });
 
@@ -617,7 +619,7 @@ describe('an asset under it', () => {
     await openUnder('live-owned-under');
     type('live-mint-name', 'SUB');
     type('live-mint-amount', '10');
-    await screen.findByText('This name is already taken');
+    await screen.findByText('This name is already taken.');
     expect(reviewButton().disabled).toBe(true);
   });
 
@@ -654,7 +656,7 @@ describe('an asset under it', () => {
     await openUnder('live-owned-under');
     type('live-mint-name', 'SUB');
     type('live-mint-amount', '10');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     expect((await screen.findByTestId('live-mint-form-error')).textContent).toBe(
       'ABC is no longer yours to change in this wallet. Nothing was made.',
@@ -667,7 +669,7 @@ describe('an asset under it', () => {
     await openUnder('live-owned-under');
     type('live-mint-name', 'SUB');
     type('live-mint-amount', '10');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await waitFor(() => expect(buildIssue).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -691,9 +693,10 @@ describe('a unique one', () => {
   it('keeps the letters as typed, so a1 and A1 are two, with a keyboard that does not start in capitals', async () => {
     await openUnder('live-owned-unique');
     expect(nameField().getAttribute('autocapitalize')).toBe('off');
+    expect(screen.getByText('At most 31 characters with ABC#. Small and capital letters stay as you type them.')).toBeTruthy();
     type('live-mint-name', 'a1');
     expect(nameField().value).toBe('a1');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     expect(onChain).toHaveBeenLastCalledWith('ABC#a1');
     type('live-mint-name', 'A1');
     await waitFor(() => expect(onChain).toHaveBeenLastCalledWith('ABC#A1'));
@@ -704,7 +707,7 @@ describe('a unique one', () => {
     type('live-mint-name', 'x'.repeat(27));
     expect(screen.queryByRole('alert')).toBeNull();
     type('live-mint-name', 'x'.repeat(28));
-    expect(fieldError()).toBe('The whole name can have at most 31 characters');
+    expect(fieldError()).toBe('The whole name can have at most 31 characters.');
     expect(nameField().maxLength).toBeGreaterThanOrEqual(28);
   });
 
@@ -738,7 +741,7 @@ describe('under an asset that is itself under one', () => {
     expect(screen.getByText(`ABC/SUB${mark}`)).toBeTruthy();
     type('live-mint-name', 'X');
     if (row === 'live-owned-under') type('live-mint-amount', '10');
-    await screen.findByText('This name is free');
+    await screen.findByText('This name is free.');
     expect(onChain).toHaveBeenLastCalledWith(`ABC/SUB${mark}X`);
     fireEvent.click(reviewButton());
     await screen.findByTestId('live-mint-review');

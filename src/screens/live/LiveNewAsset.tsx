@@ -95,7 +95,7 @@ export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
   // What is before a mark comes from the asset's own page, with its own price said, never from the typing.
   const nameProblem =
     name === '' ? null
-    : !unique && /[/#]/.test(typed) ? 'Use only capital letters, numbers, dots and underscores'
+    : !unique && /[/#]/.test(typed) ? 'Use only capital letters, numbers, dots and underscores.'
     : assetNameProblem(name, EVRMORE_ISSUE);
   const amount = unique ? { sats: ASSET_SATS } : amountText.trim() === '' ? null : mintAmount(amountText, units);
 
@@ -236,17 +236,17 @@ export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
 
   const nameHint =
     name === '' ? (
-        !under ? '3 to 30 characters: capital letters, numbers, dots and underscores'
-        : unique ? `At most 31 characters with ${prefix}. Small and capital letters stay as you type them`
-        : `At most 30 characters with ${prefix}: capital letters, numbers, dots and underscores`
+        !under ? '3 to 30 characters: capital letters, numbers, dots and underscores.'
+        : unique ? `At most 31 characters with ${prefix}. Small and capital letters stay as you type them.`
+        : `At most 30 characters with ${prefix}: capital letters, numbers, dots and underscores.`
       )
     : nameState === 'checking' ? 'Checking the name...'
-    : nameState === 'free' ? 'This name is free'
+    : nameState === 'free' ? 'This name is free.'
     : undefined;
   const nameError =
     nameProblem ??
     (name === '' ? undefined
-    : nameState === 'taken' ? 'This name is already taken'
+    : nameState === 'taken' ? 'This name is already taken.'
     : nameState === 'unchecked' ? 'The name could not be checked. Check your connection.'
     : undefined);
   return (
@@ -314,7 +314,7 @@ export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
                 setIpfsText(text);
                 setFormError('');
               }}
-              hint="A file or note about the asset, kept with it"
+              hint="A file or note about the asset, kept with it."
             />
           </div>
           <div className="send-cta">

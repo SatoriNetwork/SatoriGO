@@ -1228,9 +1228,9 @@ describe('an asset made or changed by the shared wallet', () => {
     ['it is fixed for good', {}, { reissuable: 0 }, 'ABC is fixed for good, so it cannot be changed.'],
     ['a change of it is in no block yet', {}, { source: { height: -1 } }, 'A change to ABC is not in a block yet. Try again in about a minute.'],
     ['the chain gives no asset of that name', {}, null, 'ABC could not be looked up. Check your connection and try again.'],
-    ['its decimal places would go down', { units: 2, oldUnits: 0 }, { divisions: 4 }, 'Decimal places can only be added'],
-    ['the amount has more places than the asset has today', HALF, { divisions: 0 }, 'The amount has more decimal places than the asset'],
-    ['the supply would pass the most there can be', {}, { sats_in_circulation_digits: '2099999999999999999' }, 'The most there can be is 21,000,000,000'],
+    ['its decimal places would go down', { units: 2, oldUnits: 0 }, { divisions: 4 }, 'Decimal places can only be added.'],
+    ['the amount has more places than the asset has today', HALF, { divisions: 0 }, 'The amount has more decimal places than the asset.'],
+    ['the supply would pass the most there can be', {}, { sats_in_circulation_digits: '2099999999999999999' }, 'The most there can be is 21,000,000,000.'],
     ['it changes nothing', SAME, {}, 'ABC is already like that, so there is nothing to change.'],
     ['the IPFS text is the one it has', { ...SAME, ipfs: ipfsBytes(IPFS)! }, { has_ipfs: 1, ipfs: IPFS }, 'ABC is already like that, so there is nothing to change.'],
   ])('will not sign or send a change where %s', async (_, change, today, why) => {
@@ -1431,8 +1431,8 @@ describe('an asset made or changed by the shared wallet', () => {
     ['nothing would change', { ...CHANGE, amountSats: 0n }, { ABC: said() }, 'ABC is already like that, so there is nothing to change.'],
     ['the chain gives no asset of that name', CHANGE, {}, 'ABC could not be looked up. Check your connection and try again.'],
     ['the text cannot be stored', { ...MAKE, ipfsText: 'hello' }, {}, 'The IPFS text cannot be stored. Correct it or clear it.'],
-    ['the name is not one the chain takes', { ...MAKE, name: 'new' }, {}, 'Use only capital letters, numbers, dots and underscores'],
-    ['decimal places would be taken away', { ...CHANGE, units: 1 }, { ABC: said() }, 'Decimal places can only be added'],
+    ['the name is not one the chain takes', { ...MAKE, name: 'new' }, {}, 'Use only capital letters, numbers, dots and underscores.'],
+    ['decimal places would be taken away', { ...CHANGE, units: 1 }, { ABC: said() }, 'Decimal places can only be added.'],
   ])('gives no draft, in words, where %s', async (_, request, assets, message) => {
     Object.assign(chain.assets, assets);
     await state().open(ref);

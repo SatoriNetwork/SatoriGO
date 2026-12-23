@@ -114,35 +114,35 @@ export function parentOf(name: string): string | null {
 }
 
 function partProblem(part: string): string | null {
-  if (!/^[A-Z0-9._]+$/.test(part)) return 'Use only capital letters, numbers, dots and underscores';
-  if (/^[._]|[._]$/.test(part)) return 'A dot or underscore cannot start or end a name';
-  if (/[._]{2}/.test(part)) return 'Dots and underscores cannot be next to each other';
+  if (!/^[A-Z0-9._]+$/.test(part)) return 'Use only capital letters, numbers, dots and underscores.';
+  if (/^[._]|[._]$/.test(part)) return 'A dot or underscore cannot start or end a name.';
+  if (/[._]{2}/.test(part)) return 'Dots and underscores cannot be next to each other.';
   return null;
 }
 
 /** null when the chain takes `name` (a whole name: ABC, ABC/SUB or ABC#tag);
  *  otherwise what is wrong with it, in words for the person typing it. */
 export function assetNameProblem(name: string, chain: IssueChain): string | null {
-  if (name === '') return 'Enter a name';
+  if (name === '') return 'Enter a name.';
   const kind = issueKindOf(name);
   const tagAt = kind === 'unique' ? name.indexOf('#') : name.length;
   const [root, ...subs] = name.slice(0, tagAt).split('/');
   const rootProblem = partProblem(root);
   if (rootProblem) return rootProblem;
-  if (root.length < 3 || root.length > 30) return 'A name has 3 to 30 characters';
-  if (chain.reserved.test(root)) return 'That name is reserved';
+  if (root.length < 3 || root.length > 30) return 'A name has 3 to 30 characters.';
+  if (chain.reserved.test(root)) return 'That name is reserved.';
   for (const sub of subs) {
-    if (sub === '') return 'Add a name after the /';
+    if (sub === '') return 'Add a name after the /.';
     const problem = partProblem(sub);
     if (problem) return problem;
   }
   if (kind === 'unique') {
     const tag = name.slice(tagAt + 1);
-    if (tag === '') return 'Add a tag after the #';
-    if (!UNIQUE_TAG.test(tag)) return 'A tag takes letters, numbers and @ $ % & * ( ) [ ] { } _ . ? : -';
-    return name.length > 31 ? 'The whole name can have at most 31 characters' : null;
+    if (tag === '') return 'Add a tag after the #.';
+    if (!UNIQUE_TAG.test(tag)) return 'A tag takes letters, numbers and @ $ % & * ( ) [ ] { } _ . ? : -.';
+    return name.length > 31 ? 'The whole name can have at most 31 characters.' : null;
   }
-  return name.length > 30 ? 'The whole name can have at most 30 characters' : null;
+  return name.length > 30 ? 'The whole name can have at most 30 characters.' : null;
 }
 
 /** Whether `sats` can be written with `units` decimal places. */
@@ -151,10 +151,10 @@ function fitsUnits(sats: bigint, units: number): boolean {
 }
 
 export function amountProblem(sats: bigint, units: number): string | null {
-  if (!Number.isInteger(units) || units < 0 || units > 8) return 'Decimals go from 0 to 8';
-  if (sats <= 0n) return 'The amount must be more than 0';
-  if (sats > MAX_ASSET_SATS) return 'The most there can be is 21,000,000,000';
-  if (!fitsUnits(sats, units)) return 'The amount has more decimal places than the asset';
+  if (!Number.isInteger(units) || units < 0 || units > 8) return 'Decimals go from 0 to 8.';
+  if (sats <= 0n) return 'The amount must be more than 0.';
+  if (sats > MAX_ASSET_SATS) return 'The most there can be is 21,000,000,000.';
+  if (!fitsUnits(sats, units)) return 'The amount has more decimal places than the asset.';
   return null;
 }
 
@@ -211,23 +211,23 @@ export class IssueProblemError extends Error {}
 export function issueProblem(chain: IssueChain, issue: Issue): string | null {
   const nameProblem = assetNameProblem(issue.name, chain);
   if (nameProblem) return nameProblem;
-  if (issue.ipfs && issue.ipfs.length !== 34) return 'IPFS text must be 34 bytes';
+  if (issue.ipfs && issue.ipfs.length !== 34) return 'IPFS text must be 34 bytes.';
   const unique = issueKindOf(issue.name) === 'unique';
   if (issue.type === 'new') {
     if (unique && (issue.amountSats !== ASSET_SATS || issue.units !== 0 || issue.reissuable)) {
-      return 'A unique asset is exactly 1, with no decimals, and cannot be changed';
+      return 'A unique asset is exactly 1, with no decimals, and cannot be changed.';
     }
     return amountProblem(issue.amountSats, issue.units);
   }
-  if (unique) return 'A unique asset cannot be changed';
-  if (issue.addSats < 0n) return 'The amount cannot be less than 0';
-  if (issue.units < issue.oldUnits) return 'Decimal places can only be added';
-  if (issue.units > 8 || !Number.isInteger(issue.units)) return 'Decimals go from 0 to 8';
+  if (unique) return 'A unique asset cannot be changed.';
+  if (issue.addSats < 0n) return 'The amount cannot be less than 0.';
+  if (issue.units < issue.oldUnits) return 'Decimal places can only be added.';
+  if (issue.units > 8 || !Number.isInteger(issue.units)) return 'Decimals go from 0 to 8.';
   if (issue.addSats >= MAX_ASSET_SATS || issue.supplySats + issue.addSats > MAX_ASSET_SATS) {
-    return 'The most there can be is 21,000,000,000';
+    return 'The most there can be is 21,000,000,000.';
   }
   // The node checks the new amount against the decimals the asset has now.
-  if (!fitsUnits(issue.addSats, issue.oldUnits)) return 'The amount has more decimal places than the asset';
+  if (!fitsUnits(issue.addSats, issue.oldUnits)) return 'The amount has more decimal places than the asset.';
   return null;
 }
 
