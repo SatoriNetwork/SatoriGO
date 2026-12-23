@@ -156,7 +156,7 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(shown.review!.feeSats).toBe(5n * EVR - EVR - shown.review!.outputs[1].valueSats);
     expect(shown.review!.feeSats).toBe(p.feeSats);
     expect(shown.review!.signers).toEqual([B[0].hex]);
-    expect(shown).toMatchObject({ onRelay: true, onPhone: false, inMagic: false, state: 'waiting', unreadable: null });
+    expect(shown).toMatchObject({ onPhone: false, shared: true, state: 'waiting', unreadable: null });
     expect(chain.calls.some((c) => c.method === ELECTRUM_METHODS.txGet && c.params[0] === p.inputs[0].txid)).toBe(true);
     expect(state().holds).toEqual({ coin: 5n * EVR, assets: {}, leftOut: [] });
   });
@@ -240,7 +240,7 @@ describe('what is shown is what the engine read (rule 1)', () => {
     await state().open(ref);
     expect(state().payments).toEqual([]);
     await restart(A, { group: other, neverPayInto: [] });
-    expect(only()).toMatchObject({ id: theirs.record.id, inMagic: true, unreadable: null });
+    expect(only()).toMatchObject({ id: theirs.record.id, onPhone: false, unreadable: null });
   });
 
   it('reads what Magic kept as waiting, and what the phone keeps, the same way', async () => {
@@ -260,10 +260,12 @@ describe('what is shown is what the engine read (rule 1)', () => {
     await storage.set(keptKey(A), [{ record: { ...p.record, signatures: [{}] } }, { record: { ...ended.record, partialTxHex: p.record.partialTxHex } }]);
     relay.fault = 'down';
     await state().open(ref);
-    expect(state().payments.map((x) => [x.id, x.unreadable, x.inMagic, x.onPhone])).toEqual([
-      [p.record.id, null, true, true],
-      [ended.record.id, 'id-mismatch', false, true],
+    expect(state().payments.map((x) => [x.id, x.unreadable, x.onPhone])).toEqual([
+      [p.record.id, null, true],
+      // Ended in Magic: nothing of its copy there is taken, or the payment would be read by it.
+      [ended.record.id, 'id-mismatch', true],
     ]);
+    // Only Magic's copy has it.
     expect(row(p.record.id).review!.signers).toEqual([B[0].hex]);
     expect(state().magicUnread).toBe(1);
     magic.fail = true;
@@ -808,8 +810,7 @@ describe('a no and a proposer name are unproved (rule 6)', () => {
     const p = await proposal([B[0]]);
     relay.post({ ...p.record, proposerPubkey: X[0].hex, rejectorPubkeys: [X[0].hex, C[0].hex, A[0].hex, B[0].hex] });
     await state().open(ref);
-    // A stranger is nobody's proposer: the member who told it is.
-    expect(only()).toMatchObject({ proposer: group.pubkeys[0], saidNo: group.pubkeys, signer: A[0].hex });
+    expect(only()).toMatchObject({ saidNo: group.pubkeys, signer: A[0].hex });
     for (const member of [C[0], A[0], B[0]]) relay.lose(KIND.SHARED_NO, member.hex);
     await state().refresh();
     expect(only()).toMatchObject({ saidNo: [] });
@@ -868,7 +869,9 @@ describe('a new payment (rule 7)', () => {
     arm();
     expect(await state().sign(made.draft)).toMatchObject({ ok: true, note: null });
     expect(onPhoneThen).toEqual([true]);
-    expect(only()).toMatchObject({ proposer: A[0].hex, onPhone: true, onRelay: true, shared: true, signer: null });
+    expect(only()).toMatchObject({ onPhone: true, shared: true, signer: null });
+    expect((await kept())[0].record.proposerPubkey).toBe(A[0].hex);
+    expect(relay.held().get(made.draft.review.record.id)!.proposerPubkey).toBe(A[0].hex);
     expect(only().review!.signers).toEqual([A[0].hex]);
   });
 
@@ -880,10 +883,11 @@ describe('a new payment (rule 7)', () => {
     arm();
     expect(await state().sign(made.draft)).toMatchObject({ ok: true, note: expect.stringMatching(/could not be reached/) });
     await restart();
-    expect(only()).toMatchObject({ shared: false, onRelay: false });
+    expect(only()).toMatchObject({ shared: false });
+    expect(relay.held().size).toBe(0);
     relay.fault = null;
     await restart();
-    expect(only()).toMatchObject({ shared: true, onRelay: true });
+    expect(only()).toMatchObject({ shared: true });
     expect(good(relay.held().get(made.draft.review.record.id)! as ProposalRecord, A[0])).toBe(true);
   });
 
@@ -952,7 +956,7 @@ describe('the relay down, or lying (rule 9)', () => {
     relay.fault = fault;
     await restart();
     expect(state().relay).toBe(kind);
-    expect(only()).toMatchObject({ id: p.record.id, onPhone: true, onRelay: false, shared: false, state: 'waiting' });
+    expect(only()).toMatchObject({ id: p.record.id, onPhone: true, shared: false, state: 'waiting' });
     expect(only().review!.outputs[0].valueSats).toBe(EVR);
     expect(only().review!.signers).toHaveLength(2);
   });
@@ -962,7 +966,8 @@ describe('the relay down, or lying (rule 9)', () => {
     const before = JSON.stringify(await kept());
     relay.post({ ...p.record, description: 'not what was agreed', proposerPubkey: C[0].hex });
     await restart();
-    expect(only()).toMatchObject({ description: null, proposer: B[0].hex, onRelay: true });
+    expect(only()).toMatchObject({ description: null, shared: true });
+    expect((await kept())[0].record.proposerPubkey).toBe(B[0].hex);
     expect(only().review!.signers).toHaveLength(2);
     expect(JSON.stringify(await kept())).toBe(before);
 
@@ -1096,7 +1101,7 @@ describe('what is told again after a read that is not whole', () => {
     expect(await openedAt(2)).toBe(6);
     expect(await openedAt(3)).toBe(0);
     // Still cut short: the other payment is out of it, and mine is what it names.
-    expect(only()).toMatchObject({ id: mine.record.id, onRelay: true, shared: true });
+    expect(only()).toMatchObject({ id: mine.record.id, shared: true });
   });
 });
 
@@ -1612,7 +1617,7 @@ describe('an asset made or changed by the shared wallet', () => {
     setStorageForTests(new MemoryStorageAdapter());
     await restart(B);
     const id = review.record.id;
-    expect(only()).toMatchObject({ id, onPhone: false, onRelay: true, state: 'waiting', signer: B[0].hex, asset: { onChain: null, whyNot: null } });
+    expect(only()).toMatchObject({ id, onPhone: false, shared: true, state: 'waiting', signer: B[0].hex, asset: { onChain: null, whyNot: null } });
     expect(only().review).toMatchObject({ issue: review.issue, burn: review.burn, feeSats: review.feeSats, signers: [A[0].hex] });
     arm();
     expect(await state().sign(state().draft(id)!)).toMatchObject({ ok: true });

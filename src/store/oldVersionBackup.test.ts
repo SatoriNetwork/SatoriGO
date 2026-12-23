@@ -179,7 +179,7 @@ describe("the old version's shared wallets in a backup", () => {
     expect(await restore(phone, text)).toMatchObject({ records: 'some', oldVersion: true });
     await openWallet(phone, 'Wallet A');
     expect((await openList(phone)).rows).toMatchObject([{ address: was.family.p2shAddress, name: 'Family', mine: true }]);
-    expect((await openPayments(phone, [was.a, ANN.hex])).payments).toMatchObject([{ id: was.payment.id, state: 'waiting', inMagic: true }]);
+    expect((await openPayments(phone, [was.a, ANN.hex])).payments).toMatchObject([{ id: was.payment.id, state: 'waiting', onPhone: false, shared: false }]);
     await bothFound(phone, was);
   });
 

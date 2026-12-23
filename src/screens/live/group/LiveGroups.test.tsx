@@ -79,7 +79,7 @@ function magicKept(records: object) {
 const t = (id: string) => screen.getByTestId(id);
 const q = (id: string) => screen.queryByTestId(id);
 const words = () => document.body.textContent ?? '';
-const loaded = () => waitFor(() => expect(useGroupList.getState()).toMatchObject({ loading: false, chainId: expect.any(String) }));
+const loaded = () => waitFor(() => expect(useGroupList.getState()).toMatchObject({ loading: false, myKey: expect.any(String) }));
 const type = (id: string, value: string) => fireEvent.change(t(id), { target: { value } });
 
 async function show() {
@@ -177,6 +177,9 @@ describe('nothing is asked before the screen is opened, and a changed wallet is 
   });
 
   it('the same wallet on another network: asked again, and the first network\'s are gone', async () => {
+    // One somebody added me to on the other network.
+    const there = recordOf(2, [ANN, ME[1].hex], ANN, EVRMORE_TESTNET);
+    relay.register(there);
     await show();
     await made(2, [ANN, ME[0].hex], 'Family');
     expect(words()).toContain('Family');
@@ -189,7 +192,7 @@ describe('nothing is asked before the screen is opened, and a changed wallet is 
     expect(words()).not.toContain('Family');
     await loaded();
     expect(asked.mock.calls.length).toBeGreaterThan(before);
-    expect(useGroupList.getState().chainId).toBe('evrmore-testnet');
+    expect(useGroupList.getState().added.map((r) => r.address)).toEqual([there.p2shAddress]);
     expect(words()).not.toContain('Family');
   });
 
@@ -214,7 +217,7 @@ describe('nothing is asked before the screen is opened, and a changed wallet is 
     await show();
     await made(2, [ANN, ME[0].hex], 'Family');
     cleanup();
-    expect(useGroupList.getState()).toMatchObject({ rows: [], myKey: null, chainId: null });
+    expect(useGroupList.getState()).toMatchObject({ rows: [], myKey: null });
   });
 });
 

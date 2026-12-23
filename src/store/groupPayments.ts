@@ -93,15 +93,11 @@ export interface GroupPayment {
   /** Null for an ordinary payment, and once one no longer waits. */
   asset: GroupAsset | null;
   onPhone: boolean;
-  onRelay: boolean;
-  inMagic: boolean;
   /** The relays showed it, and each signature and no of this wallet's own keys that is held here. False while
    *  they could not be asked. */
   shared: boolean;
-  /** Unproved, anyone can write these: the member it names as proposer, its note, its date, the members who said no. */
-  proposer: string | null;
+  /** Unproved, anyone can write these: its note, and the members who said no. */
   description: string | null;
-  createdAt: string;
   saidNo: string[];
   /** The key of this wallet that can still sign it; null when none is left, or nothing can be signed, as of one that
    *  cannot be done now. */
@@ -615,8 +611,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     const asset = review?.issue && state === 'waiting' ? await assetNow(now, review.issue) : null;
     const open = state === 'waiting' && !asset?.whyNot;
 
-    const { proposerPubkey, description, createdAt } = first;
-    const proposer = typeof proposerPubkey === 'string' ? proposerPubkey.toLowerCase() : '';
+    const { description } = first;
     const signers = review?.signers ?? [];
     return {
       id,
@@ -624,12 +619,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       unreadable: review ? null : (unreadable ?? 'unreadable'),
       asset,
       onPhone: !!copy.kept,
-      onRelay: !!copy.relay,
-      inMagic: !!copy.magic,
       shared,
-      proposer: group.pubkeys.includes(proposer) ? proposer : null,
       description: typeof description === 'string' ? description : null,
-      createdAt: typeof createdAt === 'string' ? createdAt : '',
       saidNo: group.pubkeys.filter((key) => said.includes(key)),
       signer: review && open ? (group.pubkeys.find((key) => now.myKeys.includes(key) && !signers.includes(key)) ?? null) : null,
       waits: !!review && open && waitsForKey(group, signers, said, now.myKeys) !== null,

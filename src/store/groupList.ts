@@ -23,7 +23,7 @@ import { create } from 'zustand';
 import { bytesToHex } from '@noble/hashes/utils';
 import { eachAtOnce } from '../services/eachAtOnce';
 import { getStorage } from '../services/storage';
-import type { ChainId, ChainNetwork } from '../services/chain/chainParams';
+import type { ChainNetwork } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import {
   groupRecord,
@@ -89,7 +89,6 @@ export interface GroupRow {
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
 
 interface GroupListView {
-  chainId: ChainId | null;
   loading: boolean;
   /** This wallet's first public key: what the others need to make a shared wallet with me. */
   myKey: string | null;
@@ -131,7 +130,6 @@ interface GroupListState extends GroupListView {
 }
 
 const EMPTY: GroupListView = {
-  chainId: null,
   loading: false,
   myKey: null,
   rows: [],
@@ -425,7 +423,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
       set({ ...EMPTY, loading: true });
     }
     opened = list;
-    set({ chainId: list.net.chainId, myKey: list.myKeys[0] });
+    set({ myKey: list.myKeys[0] });
     await draw(mine);
 
     await takeMagic(list, access, mine);

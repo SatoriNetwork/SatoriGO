@@ -157,10 +157,11 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
 
     const B = await start(b);
     expect(B.state().relay).toBe('ok');
-    expect(B.state().payments.map((p) => [p.id, p.state, p.review!.outputs[0].valueSats, p.review!.signers, p.proposer])).toEqual([
-      [first, 'waiting', EVR, [a.hex], a.hex],
-      [second, 'waiting', 2n * EVR, [a.hex], a.hex],
+    expect(B.state().payments.map((p) => [p.id, p.state, p.review!.outputs[0].valueSats, p.review!.signers])).toEqual([
+      [first, 'waiting', EVR, [a.hex]],
+      [second, 'waiting', 2n * EVR, [a.hex]],
     ]);
+    expect([(await onRelays(first)).proposerPubkey, (await onRelays(second)).proposerPubkey]).toEqual([a.hex, a.hex]);
     expect(await B.sign(B.state().draft(first)!)).toEqual({ ok: true, id: first, note: null });
 
     await A.refresh();

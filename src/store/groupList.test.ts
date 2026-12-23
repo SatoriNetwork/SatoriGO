@@ -565,6 +565,9 @@ describe('5. hundreds of groups I never joined', () => {
 
 describe('6. rows belong to one wallet and one chain', () => {
   it("another wallet's groups, and another chain's, are never shown", async () => {
+    // One somebody added me to on the other chain.
+    const there = recordOf(2, [ANN, ME[1].hex], ANN, EVRMORE_TESTNET);
+    relay.register(there);
     await open();
     const made = await state().make(2, [ANN, ME[0].hex], 'Rent');
     expect(addresses(state().rows)).toEqual([made.ok && made.address]);
@@ -572,7 +575,7 @@ describe('6. rows belong to one wallet and one chain', () => {
     await open(OTHER);
     expect(state()).toMatchObject({ rows: [], added: [], hidden: [], addedCount: 0, myKey: OTHER[0].hex });
     await open(ME, EVRMORE_TESTNET);
-    expect(state()).toMatchObject({ rows: [], added: [], hidden: [], addedCount: 0, chainId: 'evrmore-testnet' });
+    expect(state()).toMatchObject({ rows: [], added: [{ address: there.p2shAddress }], hidden: [], addedCount: 1 });
 
     await open();
     expect(state().rows).toMatchObject([{ address: made.ok && made.address, name: 'Rent' }]);
