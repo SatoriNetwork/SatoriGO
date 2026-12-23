@@ -385,25 +385,14 @@ describe('the send', () => {
     expect(broadcast).toHaveBeenCalledTimes(1);
   });
 
-  it('is waited for: the review cannot be left while it is out', async () => {
-    let finish: (txid: string) => void = () => {};
-    broadcast.mockImplementation(() => new Promise<string>((resolve) => (finish = resolve)));
-    await openReview();
-    confirmAndSend();
-    await screen.findByTestId('live-mint-sending');
-    fireEvent.click(screen.getByLabelText('Back'));
-    fireEvent.click(screen.getByText('Back'));
-    expect(screen.getByTestId('live-mint-review')).toBeTruthy();
-    finish(TXID);
-    await screen.findByTestId('live-mint-result-made');
-  });
-
   it.each(['sent', 'refused'] as const)('Back while it is unanswered changes nothing, and the screen tells it was %s', async (end) => {
     const node = unanswered<string>();
     broadcast.mockReturnValue(node.answer);
     await openReview();
     confirmAndSend();
-    await screen.findByTestId('live-mint-sending');
+    // Out: handed to the network, not answered. The line that says so shows sooner, from the press.
+    await waitFor(() => expect(broadcast).toHaveBeenCalled());
+    expect(screen.getByTestId('live-mint-sending')).toBeTruthy();
 
     pressEveryBack();
     expect(screen.getByTestId('live-mint-review')).toBeTruthy();
