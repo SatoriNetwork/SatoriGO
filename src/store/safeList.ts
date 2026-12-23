@@ -7,8 +7,8 @@
 // list opens and when the person asks again, never on a timer. What this phone found, was given or made is kept, so
 // the list stands when the service does not.
 //
-// A new one is kept, with what was asked and its transaction, before the node is waited for: an app closed meanwhile
-// finds it again.
+// A new one is kept, with what was asked, its transaction and when it was sent, before the node is waited for: an app
+// closed meanwhile finds it again, and knows how long it has been.
 //
 // Everything EVM is reached through loadEvmModules() (the build flag). The type-only imports are erased at compile time.
 
@@ -82,7 +82,7 @@ export interface Making {
   address: string | null;
   name: string | null;
   kind: MakingKind;
-  /** Still pending after FOLLOW_FOR_MS. */
+  /** Still pending FOLLOW_FOR_MS after it was sent: looked at again only on a refresh. */
   late: boolean;
 }
 
@@ -158,6 +158,8 @@ interface Pending {
   owners: string[];
   threshold: number;
   name?: string;
+  /** When it was sent, in ms. One kept before this was written has none, and is taken as late. */
+  at?: number;
   /** How it ended, once it has. */
   done?: Exclude<MakingKind, 'pending'>;
 }
@@ -364,15 +366,17 @@ export const useSafeList = create<SafeListState>((set, get) => {
   function follow(p: Pending, mine: number) {
     if (following.has(p.txid)) return;
     following.add(p.txid);
-    const started = Date.now();
+    // From when it was sent, not from when the list began to look: the list goes with every lock of the wallet.
+    const overdue = () => Date.now() - (p.at ?? 0) >= FOLLOW_FOR_MS;
     const look = async () => {
-      if (turn !== mine || !following.has(p.txid)) return;
       const chain = (await loadEvmChainInfos()).find((c) => c.key === p.chainKey);
-      if (!chain) return;
+      if (!chain || turn !== mine || !following.has(p.txid)) return;
       if (p.done) {
         show(p, mine, p.done, false, chain, p.done === 'made' ? p.address : null);
         return;
       }
+      // Told as it was kept before the node is asked: a late one is late at once, however slow the node.
+      if (!get().making.some((m) => m.txid === p.txid)) show(p, mine, 'pending', overdue(), chain);
       let outcome: { kind: MakingKind; safe?: SafeState } = { kind: 'pending' };
       try {
         const { evm, rpc } = await engine(p.chainKey);
@@ -382,10 +386,10 @@ export const useSafeList = create<SafeListState>((set, get) => {
       }
       if (turn !== mine || !following.has(p.txid)) return;
       const { kind, safe } = outcome;
-      const late = kind === 'pending' && Date.now() - started >= FOLLOW_FOR_MS;
+      const late = kind === 'pending' && overdue();
       if (kind === 'pending') {
         show(p, mine, kind, late, chain);
-        // A late one is looked at again on the next refresh.
+        // Late: no more looks by itself, and a refresh follows it again.
         if (late) following.delete(p.txid);
         else setTimeout(() => void look(), FOLLOW_EVERY_MS);
         return;
@@ -577,6 +581,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
           sign: (request) => {
             const signed = liveService().signEvmTransaction(request);
             record.txid = signed.hash;
+            record.at = Date.now();
             // Written before the node is given the bytes: closed from here on, the app still finds it.
             kept = changeRows<Pending>(PENDING_KEY, (rows) => [...rows, { ...record }]).catch(() => undefined);
             return signed;
@@ -587,7 +592,12 @@ export const useSafeList = create<SafeListState>((set, get) => {
         // Nothing was signed now: it is the very transaction of an earlier press whose answer was lost, and it went.
         if (!record.txid) {
           record.txid = sent.txid;
-          kept = changeRows<Pending>(PENDING_KEY, (rows) => (rows.some((r) => r.txid === sent.txid) ? rows : [...rows, { ...record }]));
+          kept = changeRows<Pending>(PENDING_KEY, (rows) => {
+            const was = rows.find((r) => r.txid === sent.txid);
+            // Timed from that press.
+            record.at = was ? was.at : Date.now();
+            return was ? rows : [...rows, { ...record }];
+          });
         }
       } catch (err) {
         await kept;

@@ -325,7 +325,7 @@ describe('making one', () => {
     if (!got.ok) throw new Error(got.message);
     return got.quote;
   }
-  const kept = () => getStorage().get<Array<{ txid: string }>>('safeNew');
+  const kept = () => getStorage().get<Array<{ txid: string; at?: number }>>('safeNew');
 
   it('prices it from the chain before anything is sent', async () => {
     const quote = await quoted();
@@ -490,6 +490,58 @@ describe('making one', () => {
     await vi.waitFor(() => expect(state().rows).toHaveLength(1), { timeout: 8_000 });
     await vi.waitFor(() => expect(state().making).toMatchObject([{ kind: 'made', txid }]));
     expect(state().making).toHaveLength(1);
+  });
+
+  it('is late at once when the list is opened again more than five minutes after it was sent, and stays late on a refresh', async () => {
+    vi.useFakeTimers();
+    const sent = Date.now();
+    await state().make(await quoted(), '');
+    expect(await kept()).toMatchObject([{ at: sent }]);
+    // The wallet locked itself, or the app was closed: the list went, and comes back six minutes after the sending.
+    state().close();
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    await state().open('base');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: true }]);
+    await state().refresh();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: true }]);
+    expect(await kept()).toMatchObject([{ at: sent }]);
+    // Looked at again, it is found once it is there.
+    fake.receipt = 'success';
+    await state().refresh();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state().making[0].kind).toBe('made');
+  });
+
+  it('says one is late before the node has answered, when the list is opened again', async () => {
+    vi.useFakeTimers();
+    await state().make(await quoted(), '');
+    state().close();
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+    void state().open('base');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: true }]);
+  });
+
+  it('times the one transaction from its first sending when the same one is asked for again', async () => {
+    vi.useFakeTimers();
+    fake.silent = 'lost';
+    const quote = await quoted();
+    await state().make(quote, '');
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: true }]);
+    fake.silent = null;
+    expect(await state().make(quote, '')).toEqual({ ok: true, note: null });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: true }]);
+  });
+
+  it('takes one that was kept without the time of its sending as late', async () => {
+    await getStorage().set('safeNew', [{ chainKey: 'base', txid: `0x${'1'.repeat(64)}`, address: THIRD, owners: [O1, O2], threshold: 2 }]);
+    await reopen();
+    await vi.waitFor(() => expect(state().making).toMatchObject([{ kind: 'pending', late: true }]));
   });
 
   it('stops looking after five minutes, says so, and looks again on a refresh', async () => {
