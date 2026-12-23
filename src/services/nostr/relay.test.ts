@@ -7,13 +7,14 @@ import { KIND, type Kind } from './kinds';
 import { nameOnRelays, sealNote, type Note } from './note';
 import { ask, tell, type Filter } from './relay';
 
-// The real readNote, made slow when a test says so: a relay can send faster than notes are checked.
-const slow = vi.hoisted(() => ({ ms: 0 }));
+// The real readNote, counted, and slow when a test says so: a relay can send faster than notes are checked.
+// The time it takes is put on the clock and not spent, so nothing hangs on how fast the machine is.
+const slow = vi.hoisted(() => ({ ms: 0, spent: 0, read: 0 }));
 vi.mock('./note', async (importOriginal) => {
   const real = await importOriginal<typeof import('./note')>();
   const readNote: typeof real.readNote = (value) => {
-    const until = performance.now() + slow.ms;
-    while (performance.now() < until);
+    slow.read++;
+    slow.spent += slow.ms;
     return real.readNote(value);
   };
   return { ...real, readNote };
@@ -48,10 +49,11 @@ async function timed<T>(call: () => Promise<T>): Promise<[T, number]> {
 
 let relay: FakeRelay;
 beforeEach(async () => {
-  slow.ms = 0;
+  Object.assign(slow, { ms: 0, spent: 0, read: 0 });
   relay = await fakeNostrRelay();
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await relay.close();
 });
 
@@ -174,11 +176,14 @@ describe('3. a flood', () => {
     const good = letter('good');
     relay.put(good);
     relay.manners.flood = JUNK_EVENT;
-    slow.ms = 50;
-    const [got, ms] = await timed(() => ask(relay.url, [FOR_BOB], ENOUGH));
-    expect(got).toEqual({ answered: false, notes: [good] });
-    // A hundred arrive at once: read without a look at the clock, they alone would take five seconds.
-    expect(ms).toBeLessThan(3500);
+    // Messages that come faster than they are read hold the timer back, so the clock is read as each
+    // arrives too. Here each takes a second of it: the time is up at the twentieth, long before the timer
+    // or the 2,000 events end the call.
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + slow.spent);
+    slow.ms = 1000;
+    expect(await ask(relay.url, [FOR_BOB], LONG)).toEqual({ answered: false, notes: [good] });
+    expect(slow.read).toBeLessThanOrEqual(20);
   });
 });
 
