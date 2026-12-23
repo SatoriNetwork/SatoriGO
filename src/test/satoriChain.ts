@@ -63,7 +63,7 @@ export class SatoriChain {
   private waiting: string[] = [];
   /** Takes transactions and mines none until mine(). */
   holdsBack = false;
-  /** After each transaction, this many reads are answered as of before it. */
+  /** After each transaction, this many reads and simulations are answered as of before it. */
   behind = 0;
   /** Reads that another node, not behind, answers before those. */
   freshFirst = 0;
@@ -181,6 +181,16 @@ export class SatoriChain {
     return ok(0n);
   }
 
+  /** What the node that answers this time has: behind or not. */
+  private seen(): Ledger {
+    if (this.fresh > 0) this.fresh--;
+    else if (this.stale > 0) {
+      this.stale--;
+      return this.before;
+    }
+    return this.now;
+  }
+
   private answer(method: string, params: unknown[]): unknown {
     const hex = (v: bigint | number) => `0x${BigInt(v).toString(16)}`;
     const { from = '', to = '', data = '0x' } = (params[0] ?? {}) as { from?: string; to?: string; data?: string };
@@ -198,7 +208,7 @@ export class SatoriChain {
       case 'eth_feeHistory':
         return { baseFeePerGas: Array(6).fill(hex(this.baseFee)), reward: Array(5).fill(['0x1', '0x1', '0x1']) };
       case 'eth_estimateGas': {
-        const { tx, gas } = this.run(copy(this.now), from.toLowerCase(), to.toLowerCase(), data);
+        const { tx, gas } = this.run(copy(this.seen()), from.toLowerCase(), to.toLowerCase(), data);
         if (tx.kind === this.refuses) throw new Error('execution reverted: not now');
         return hex(gas);
       }
@@ -219,10 +229,7 @@ export class SatoriChain {
       }
       case 'eth_call': {
         if (to.toLowerCase() === '0x420000000000000000000000000000000000000f') return `0x${word(this.l1Fee)}`;
-        const late = this.fresh === 0 && this.stale > 0;
-        const l = late ? this.before : this.now;
-        if (this.fresh > 0) this.fresh--;
-        else if (late) this.stale--;
+        const l = this.seen();
         const result =
           to.toLowerCase() === MULTICALL3.toLowerCase() && data.startsWith('0x82ad56cb')
             ? answerAggregate3(data, (t, d) => this.read(l, t.toLowerCase(), d))

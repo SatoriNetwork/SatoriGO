@@ -132,6 +132,13 @@ describe('a node behind its own receipt', () => {
     expect(chain.of('permit').map((tx) => tx.value)).toEqual([5n * ONE, 9n * ONE]);
   });
 
+  it('for longer than a simulation is asked again: the next step waits until the last one shows', async () => {
+    // One read every 2 s: 16 s, where a refused simulation is given up after 6 and a step not shown after 30.
+    chain.behind = 8;
+    await t.press();
+    allOnce();
+  });
+
   it('among others that are not: a key it still shows as owed is not taken for empty, and none is left out', async () => {
     chain.freshFirst = 1;
     chain.behind = 2;
