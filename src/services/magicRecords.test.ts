@@ -411,6 +411,21 @@ describe('beside the copies a restore brought to the phone', () => {
     expect(records.unread).toEqual([]);
   });
 
+  it('MONEY: gives with a channel what the other copies have of it, and nothing with one no other has', async () => {
+    const copy = (hex: string, more: object = {}) => list({ eChan: channel({ latestCommitmentHex: hex, ...more }) });
+    await brought({ [CHANNELS]: copy('02', { hidden: true }) }, { [CHANNELS]: list({ eChan: channel({ latestCommitmentHex: '03' }), eAlone: channel() }) }, {
+      'channels:ravencoin_mainnet': list({ eChan: channel({ blockchain: 'ravencoin_mainnet' }) }),
+    });
+    const { channels } = await readMagicRecords(phone({ [CHANNELS]: copy('01') }));
+    expect(channels.map((c) => [c.chainId, c.address, c.latestCommitmentHex])).toMatchObject([
+      ['evrmore-mainnet', 'eChan', '01'],
+      ['evrmore-mainnet', 'eAlone', expect.anything()],
+      ['ravencoin-mainnet', 'eChan', expect.anything()],
+    ]);
+    expect(channels[0].hidden).toBe(false);
+    expect(channels.map((c) => c.others?.map((o) => o.latestCommitmentHex))).toEqual([['02', '03'], undefined, undefined]);
+  });
+
   it('keeps the chains apart', async () => {
     await brought({ 'multisigs:ravencoin_mainnet': list({ eShared: multisig({ blockchain: 'ravencoin_mainnet' }) }) });
     const records = await readMagicRecords(phone({ [MULTISIGS]: list({ eShared: multisig() }) }));

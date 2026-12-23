@@ -43,6 +43,8 @@ export interface MagicChannel {
   remainderSats: bigint | null;
   createdAt: string;
   hidden: boolean;
+  /** The same channel in the other copies read beside this one, when it is in any: one of them can have a later payment. */
+  others?: MagicChannel[];
 }
 
 export interface MagicMultisig {
@@ -314,11 +316,15 @@ function once<T>(rows: readonly T[], name: (row: T) => string): T[] {
   return [...first.values()];
 }
 
-/** Several copies read as one: each record once, the first copy's standing. What one copy could not read and
- *  another could is not unread. */
+/** Several copies read as one: each record once, the first copy's standing, a channel's with what the others have of it.
+ *  What one copy could not read and another could is not unread. */
 function together(all: readonly MagicRecords[]): MagicRecords {
   const at = (r: { chainId: ChainId }, name: string) => `${r.chainId}:${name}`;
-  const channels = once(all.flatMap((r) => r.channels), (c) => at(c, c.address));
+  const every = all.flatMap((r) => r.channels);
+  const channels = once(every, (c) => at(c, c.address)).map((c) => {
+    const others = every.filter((o) => o !== c && at(o, o.address) === at(c, c.address));
+    return others.length ? { ...c, others } : c;
+  });
   const multisigs = once(all.flatMap((r) => r.multisigs), (m) => at(m, m.address));
   const transactions = once(all.flatMap((r) => r.transactions), (t) => at(t, t.id));
   const read = new Set([
