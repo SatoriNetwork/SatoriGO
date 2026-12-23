@@ -19,6 +19,14 @@ if (typeof HTMLCanvasElement !== 'undefined') {
     null) as typeof HTMLCanvasElement.prototype.getContext;
 }
 
+// A findBy or a waitFor gives up after 1 s unless told otherwise, which a busy machine can take
+// to draw one screen. Long enough for any load, and well short of a test's own 30 s, so that what
+// fails still says what it waited for. Only where there is a page: no other test pays the import.
+if (typeof window !== 'undefined') {
+  const { configure } = await import('@testing-library/react');
+  configure({ asyncUtilTimeout: 10_000 });
+}
+
 // jsdom lacks matchMedia (used by the theme sync hook).
 if (typeof window !== 'undefined' && !window.matchMedia) {
   window.matchMedia = (query: string): MediaQueryList =>

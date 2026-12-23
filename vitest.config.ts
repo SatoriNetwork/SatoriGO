@@ -41,5 +41,7 @@ export default defineConfig({
     // Real scrypt (N=2^17, ~128 MB) runs in vault/liveWallet tests; under full
     // parallel load the default 5 s per-test timeout flakes. Do NOT lower N.
     testTimeout: 30_000,
+    // A hook (a wallet made before each test) has 10 s unless told otherwise: the same machine, the same load.
+    hookTimeout: 30_000,
   },
 });
