@@ -169,6 +169,12 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     closed popup keeps what was answered and the next unlock asks the rest; an
     address answered empty is not asked again by that scan, only by the one
     Settings runs.
+    A wallet of words that comes out of a backup file runs it once more when it
+    is next opened, every address of it, as coins may have arrived on later
+    addresses since the file was saved. An account removed from the end of the
+    list comes back with it if it was ever used. EVM accounts are not part of
+    this: one first used after the file was saved is found by "Discover accounts"
+    in the wallet list.
     When an account has history, the scan also asks about the next one
     (`.../1'/...`), up to 20: each with history becomes a wallet of its own,
     "Account 2" and on, under the same heading in the wallet switcher, where
