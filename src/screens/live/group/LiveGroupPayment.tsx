@@ -1,5 +1,6 @@
 // One payment of a shared wallet, opened from its row: what it does, read from its own bytes, then a signature, a no
-// or the sending, and what came of each. A signature and a sending go through the one review there is (channelParts
+// or the sending, and what came of each. One that makes or changes an asset is read by what the chain says of it today,
+// and one that cannot be done now is neither signed nor sent. A signature and a sending go through the one review there is (channelParts
 // Review), which alone asks the tick and the password, arms the wallet and guards against a second tap.
 
 import { useEffect, useRef, useState } from 'react';
@@ -7,14 +8,14 @@ import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
 import type { Review as Read } from '../../../services/chain/multisig';
 import { useGroupList } from '../../../store/groupList';
-import { unreadableWords, useGroupPayments, type GroupDone, type GroupDraft } from '../../../store/groupPayments';
+import { unreadableWords, useGroupPayments, type GroupAsset, type GroupDone, type GroupDraft } from '../../../store/groupPayments';
 import { Outcome, Review } from '../channelParts';
 import { Banner, Frame, Row } from '../safe/parts';
 import { useSending } from '../useSending';
 import { useSuccessHaptic } from '../useSuccessHaptic';
 import { shortAccountAddress } from '../walletGroups';
 import { LiveGroupSigned } from './LiveGroupSigned';
-import { reviewRows, SEND_FINAL, SIGN_FINAL, SIGNING, standsWords, tickWords } from './paymentWords';
+import { lockWords, reviewRows, SEND_FINAL, SIGN_FINAL, SIGNING, standsWords, tickWords, titleWords } from './paymentWords';
 
 const TITLE = 'Payment';
 const NONE: readonly string[] = [];
@@ -55,10 +56,21 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
   useSuccessHaptic(came?.name === 'sent' && !came.note);
 
   const waiting = payment?.state === 'waiting';
+  const title = (payment?.review && titleWords(payment.review)) || TITLE;
+  /** Why it cannot be done now, of an asset. */
+  const cannot = payment?.asset?.whyNot ?? null;
+  // The chain's word of the asset, for a review: as it is while the payment waits. A sending of this screen's own ends
+  // the asking, and its review keeps what it said.
+  const asset = useRef<GroupAsset | null>(null);
+  if (payment?.state === 'waiting') asset.current = payment.asset;
   // Sent by another member, used up or gone from the list: a step begun on it is over.
   useEffect(() => {
     if (!waiting && !acting.current) setStep(null);
   }, [waiting]);
+  // What cannot be done now has no review to sign or send it on.
+  useEffect(() => {
+    if (cannot && !acting.current) setStep((at) => (at?.name === 'no' ? at : null));
+  }, [cannot]);
 
   const go = (next: Step) => {
     setMessage('');
@@ -73,10 +85,12 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
     try {
       const answer = await press();
       // Asked of the store now: a sending that is refused may have drawn the list again first.
-      const stillWaits = useGroupPayments.getState().payments.some((p) => p.id === id && p.state === 'waiting');
-      if (!answer.ok && !answer.changed && stillWaits) return answer.message;
+      const after = useGroupPayments.getState().payments.find((p) => p.id === id);
+      const why = after?.asset?.whyNot;
+      if (!answer.ok && !answer.changed && after?.state === 'waiting' && !why) return answer.message;
       if (answer.ok) setCame(done(answer.note));
-      else setMessage(answer.message);
+      // Why it cannot be done stands on the page itself.
+      else if (answer.message !== why) setMessage(answer.message);
       setStep(null);
       return null;
     } finally {
@@ -94,11 +108,11 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
     });
 
   if (came?.name === 'signed') {
-    return <LiveGroupSigned title={TITLE} draft={came.draft} id={id} note={came.note} onDone={onBack} />;
+    return <LiveGroupSigned title={title} draft={came.draft} id={id} note={came.note} onDone={onBack} />;
   }
   if (came?.name === 'sent') {
     return (
-      <Outcome title={TITLE} heading={came.note ? 'Not known yet' : 'Sent'} waits={!!came.note} testId="live-grouppay-sent" onDone={() => setCame(null)}>
+      <Outcome title={title} heading={came.note ? 'Not known yet' : 'Sent'} waits={!!came.note} testId="live-grouppay-sent" onDone={() => setCame(null)}>
         {came.note && <p>{came.note}</p>}
         {came.txid && <Txid label={came.note ? 'Transaction ID to look for' : 'Transaction ID'} txid={came.txid} />}
       </Outcome>
@@ -108,8 +122,8 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
     const { draft } = step;
     return (
       <Review
-        warning={null}
-        rows={reviewRows(draft.review, myKeys)}
+        warning={lockWords(draft.review)}
+        rows={reviewRows(draft.review, myKeys, asset.current)}
         {...tickWords(draft.review, SIGN_FINAL)}
         action="Sign"
         working={SIGNING}
@@ -121,8 +135,8 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
   if (step?.name === 'send') {
     return (
       <Review
-        warning={null}
-        rows={reviewRows(step.review, myKeys)}
+        warning={lockWords(step.review)}
+        rows={reviewRows(step.review, myKeys, asset.current)}
         {...tickWords(step.review, SEND_FINAL)}
         action="Send"
         onBack={() => setStep(null)}
@@ -141,7 +155,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
 
   return (
     // One step: the question about saying no goes first.
-    <Frame title={TITLE} onBack={() => (step ? go(null) : onBack())} held={no.sending}>
+    <Frame title={title} onBack={() => (step ? go(null) : onBack())} held={no.sending}>
       <div data-testid="live-grouppay-one">
         {message && <Banner tone="warning" testId="live-grouppay-one-message">{message}</Banner>}
         {problem && <Banner tone="danger" testId="live-grouppay-one-problem">{problem}</Banner>}
@@ -168,9 +182,25 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
             )}
             {review && (
               <>
+                {cannot && (
+                  <Banner tone="warning" testId="live-grouppay-one-why">
+                    {cannot}
+                    <span style={{ display: 'block', marginTop: 8 }}>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void useGroupPayments.getState().refresh()}
+                        disabled={loading}
+                        data-testid="live-grouppay-one-why-again"
+                      >
+                        Check again
+                      </Button>
+                    </span>
+                  </Banner>
+                )}
                 <div className="card solid" style={{ marginBottom: 12 }}>
                   <div className="summary-table" data-testid="live-grouppay-one-rows">
-                    {reviewRows(review, myKeys).map((row) => (
+                    {reviewRows(review, myKeys, payment.asset).map((row) => (
                       <Row key={row.id} label={row.name} mono={row.code}>{row.value}</Row>
                     ))}
                   </div>
@@ -212,7 +242,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
             )}
             {waiting && review && !step && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {review.enough && (
+                {review.enough && !cannot && (
                   <Button block onClick={() => go({ name: 'send', review })} data-testid="live-grouppay-send">Send</Button>
                 )}
                 {!review.enough && payment.signer && (

@@ -21,7 +21,7 @@ export function useAssetDraft(title: string, onDone: () => void, setFormError: (
       <LiveGroupDraftReview
         title={title}
         draft={draft}
-        rows={reviewRows(draft.review)}
+        rows={reviewRows(draft.review, undefined, draft.asset)}
         onBack={() => setDraft(null)}
         onChanged={(message) => {
           setDraft(null);

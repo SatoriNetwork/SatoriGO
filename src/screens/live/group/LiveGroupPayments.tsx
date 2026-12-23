@@ -15,7 +15,7 @@ import { Banner } from '../safe/parts';
 import { shortAccountAddress } from '../walletGroups';
 import { LiveGroupPay } from './LiveGroupPay';
 import { LiveGroupPayment } from './LiveGroupPayment';
-import { amountWords, standsWords } from './paymentWords';
+import { amountWords, standsWords, titleWords } from './paymentWords';
 
 const RELAY_FAILED = {
   unreachable: 'The relays could not be reached',
@@ -55,6 +55,7 @@ function Payments({ group, neverPayInto }: GroupRef) {
   const notFromRelay = relay === 'ok' ? null : relay === null ? (loading ? null : 'unasked') : relay;
   const whole = relay === 'ok' && !relayLeftOut && !magicUnread && !magicFailed;
   const holdsSomething = !!holds && (holds.coin > 0n || Object.values(holds.assets).some((sats) => sats > 0n));
+  const opened = over?.id ? payments.find((p) => p.id === over.id)?.review : null;
 
   return (
     <div data-testid="live-grouppay" style={{ marginBottom: 12 }}>
@@ -172,7 +173,7 @@ function Payments({ group, neverPayInto }: GroupRef) {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={over.mint ? 'Create an asset' : over.id ? 'Payment' : 'New payment'}
+            aria-label={over.mint ? 'Create an asset' : over.id ? (opened && titleWords(opened)) || 'Payment' : 'New payment'}
             style={{ position: 'absolute', inset: 0 }}
           >
             {over.mint ? (
@@ -189,10 +190,12 @@ function Payments({ group, neverPayInto }: GroupRef) {
   );
 }
 
-/** One payment: to whom, how much of what, and where it stands. One that cannot be read has no amount. */
+/** One payment: to whom, how much of what, and where it stands. One that makes or changes an asset says which, and
+ *  nothing of whom it pays: the coin it destroys is no payment. One that cannot be read has no amount. */
 function PaymentRow({ payment, onOpen }: { payment: GroupPayment; onOpen(e: MouseEvent<HTMLElement>): void }) {
   const { review, unreadable, state, txid } = payment;
-  const pays = review?.outputs.filter((o) => !o.change) ?? [];
+  const made = review && titleWords(review);
+  const pays = (!made && review?.outputs.filter((o) => !o.change)) || [];
   const stands = standsWords(payment);
   const title = { whiteSpace: 'normal', overflowWrap: 'anywhere' } as const;
   const line = { fontSize: 11.5, lineHeight: 1.45 } as const;
@@ -201,12 +204,13 @@ function PaymentRow({ payment, onOpen }: { payment: GroupPayment; onOpen(e: Mous
     <div data-testid="live-grouppay-row">
       <button type="button" className="list-row" onClick={onOpen} data-testid="live-grouppay-open" style={{ textAlign: 'left' }}>
         <span className="row-main">
+          {made && <span className="row-title" style={title}>{made}</span>}
           {pays.map((o, i) => (
             <span key={i} className="row-title" style={title}>
               {amountWords(o.valueSats, o.assetName)} to {shortAccountAddress(o.address)}
             </span>
           ))}
-          {review && !pays.length && <span className="row-title" style={title}>Only the network fee leaves it</span>}
+          {review && !made && !pays.length && <span className="row-title" style={title}>Only the network fee leaves it</span>}
           {!review && <span className="row-title" style={title}>A payment that cannot be read</span>}
           {stands && <span className="text-dim" style={line}>{stands}</span>}
           {!review && <span className="text-dim" style={line}>{unreadableWords(unreadable ?? '')}</span>}

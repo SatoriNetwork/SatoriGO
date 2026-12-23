@@ -309,6 +309,24 @@ describe('the signature', () => {
     expect(within(t('live-grouppay-waiting')).getAllByTestId('live-grouppay-row')).toHaveLength(1);
   });
 
+  const lines = () => [...t('live-channel-review').querySelectorAll('.summary-table .sum-row')].map((e) => e.textContent);
+
+  it('is asked under what there is today and what there is after, for a change', async () => {
+    await fillChange();
+    await review();
+    expect(lines().slice(0, 4)).toEqual(['ChangesABC', 'There are now1,000', 'How many more5', 'After this1,005']);
+    expect(q('live-channel-review-warning')).toBeNull();
+  });
+
+  it('MONEY: is asked under the warning that it locks, for a change that does', async () => {
+    await openAsset();
+    fireEvent.click(t('live-owned-change'));
+    fireEvent.click(t('live-mint-reissuable'));
+    await ready();
+    await review();
+    expect(t('live-channel-review-warning').textContent).toBe('After this nobody can ever make more of ABC, or change it.');
+  });
+
   it('that finds what was reviewed changed goes back to the form, with the words and what was typed', async () => {
     useGroupPayments.setState({ sign: async () => ({ ok: false, message: 'It is not so any more.', changed: true }) });
     await fillChange();

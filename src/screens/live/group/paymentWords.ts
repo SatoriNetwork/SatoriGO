@@ -124,8 +124,9 @@ export function reviewRows(review: Review, mine?: readonly string[], asset?: Gro
   ];
 }
 
-/** For a change that locks, in the wallet's own words (LiveChangeAsset.tsx); null for every other. */
-const lockWords = ({ issue }: Review) =>
+/** For a change that locks, in the wallet's own words (LiveChangeAsset.tsx); null for every other. It is the warning
+ *  of every review of one. */
+export const lockWords = ({ issue }: Review) =>
   issue?.type === 'reissue' && !issue.reissuable ? `After this nobody can ever make more of ${assetName(issue.name)}, or change it.` : null;
 
 /** The tick of one that makes or changes an asset: the coin destroyed, and for a lock the asset itself. */
