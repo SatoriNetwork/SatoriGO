@@ -46,13 +46,15 @@ function keysAnswering(...answers: MagicKeysAnswer[]) {
 function walletService(failing: string[] = []) {
   const wallets: WalletSummary[] = [];
   const service = {
-    import: vi.fn(async (words: string, _password?: string, network?: string) => {
+    import: vi.fn(async (words: string, _password?: string, network?: string, _name?: string, _passphrase?: string, told?: { onSaved?: (id: string) => void }) => {
       if (failing.includes(words)) throw new Error('no room');
       const address = network === 'ravencoin-mainnet' ? await onRavencoin(words) : ADDRESSES[words];
       wallets.forEach((w) => (w.active = false));
-      wallets.push({ id: `w${wallets.length}`, passwordless: true, kind: 'seed', family: 'utxo', address, active: true } as WalletSummary);
+      const id = `w${wallets.length}`;
+      wallets.push({ id, passwordless: true, kind: 'seed', family: 'utxo', address, active: true } as WalletSummary);
+      told?.onSaved?.(id);
     }),
-    importPrivateKey: vi.fn(async () => undefined),
+    importPrivateKey: vi.fn(async (_key?: string, _password?: string, _network?: string, _name?: string, _told?: { onSaved?: (id: string) => void }) => undefined),
     listWallets: vi.fn(async () => [...wallets]),
     removeWallet: vi.fn(async () => undefined),
     switchWallet: vi.fn(async (id: string) => {
@@ -543,9 +545,12 @@ describe('says where the wallets are, once the move has ended', () => {
   /** A stand-in that does make a wallet of a single key. */
   const takingAKey = () => {
     const { service, wallets } = walletService();
-    service.importPrivateKey.mockImplementation(async () => {
+    service.importPrivateKey.mockImplementation(async (_key, _password, _network, _name, told) => {
       wallets.forEach((w) => (w.active = false));
-      wallets.push({ id: `w${wallets.length}`, passwordless: true, kind: 'pk', family: 'utxo', address: evrmoreAddressOfWif(WIF), active: true } as WalletSummary);
+      const id = `w${wallets.length}`;
+      wallets.push({ id, passwordless: true, kind: 'pk', family: 'utxo', address: evrmoreAddressOfWif(WIF), active: true } as WalletSummary);
+      told?.onSaved?.(id);
+      return undefined;
     });
     return service;
   };
@@ -632,8 +637,10 @@ describe('says where the wallets are, once the move has ended', () => {
     // Made up for this test.
     const key = `0x${'07'.repeat(32)}`;
     const { service, wallets } = walletService();
-    service.importPrivateKey.mockImplementation(async () => {
+    service.importPrivateKey.mockImplementation(async (_key, _password, _network, _name, told) => {
       wallets.push({ id: 'daily', passwordless: true, kind: 'pk', family: 'evm', address: evmAddressOfKey(key), active: true } as WalletSummary);
+      told?.onSaved?.('daily');
+      return undefined;
     });
     show(keysAnswering(found([], { values: { 'daily.evmPrivateKey': key } })), service);
     expect(await summary()).toBe("Your wallet is now in the new version. The old version's copy stays on your phone.");

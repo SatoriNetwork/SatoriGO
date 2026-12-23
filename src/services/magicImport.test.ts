@@ -125,29 +125,33 @@ describe('what Magic held, and what each key becomes', () => {
   });
 });
 
+type Told = { family?: string; onSaved?: (id: string) => void };
+
 /** A wallet service that keeps only what listWallets shows. */
 function fakeService(opts: { wrongAddressFor?: string; throwFor?: string; noRavencoin?: boolean } = {}) {
   let next = 0;
   const wallets: WalletSummary[] = [];
-  const made = (secret: string, kind: 'seed' | 'pk', family: 'utxo' | 'evm', address: string, name: string) => {
+  const made = (secret: string, kind: 'seed' | 'pk', family: 'utxo' | 'evm', address: string, name: string, onSaved: Told['onSaved']) => {
     wallets.forEach((w) => (w.active = false));
-    wallets.push({ id: `w${next++}`, name, passwordless: true, kind, family, address: secret === opts.wrongAddressFor ? 'EnotIt' : address, active: true } as WalletSummary);
+    const id = `w${next++}`;
+    wallets.push({ id, name, passwordless: true, kind, family, address: secret === opts.wrongAddressFor ? 'EnotIt' : address, active: true } as WalletSummary);
+    onSaved?.(id);
     // Saved, then the call fails: half an import.
     if (secret === opts.throwFor) throw new Error('disk full');
   };
   const svc = {
-    import: vi.fn(async (words: string, _pw: string, net?: string, name?: string, _pass?: string, family?: { family?: string }) => {
+    import: vi.fn(async (words: string, _pw: string, net?: string, name?: string, _pass?: string, family?: Told) => {
       const evm = family?.family === 'evm';
       const ravencoin = net === 'ravencoin-mainnet';
       const address = evm ? evmAddressOfWords(words) : ravencoin ? await onRavencoin(words) : evrmoreAddressOfWords(words);
-      made(words, 'seed', evm ? 'evm' : 'utxo', address, name ?? '');
+      made(words, 'seed', evm ? 'evm' : 'utxo', address, name ?? '', family?.onSaved);
       // Saved, then the call fails: half an import.
       if (ravencoin && opts.noRavencoin) throw new Error('disk full');
     }),
-    importPrivateKey: vi.fn(async (key: string, _pw: string, net?: string, name?: string, family?: { family?: string }) => {
+    importPrivateKey: vi.fn(async (key: string, _pw: string, net?: string, name?: string, family?: Told) => {
       const evm = family?.family === 'evm';
       const ravencoin = net === 'ravencoin-mainnet';
-      made(key, 'pk', evm ? 'evm' : 'utxo', evm ? evmAddressOfKey(key) : ravencoin ? keyOnRavencoin(key) : evrmoreAddressOfWif(key), name ?? '');
+      made(key, 'pk', evm ? 'evm' : 'utxo', evm ? evmAddressOfKey(key) : ravencoin ? keyOnRavencoin(key) : evrmoreAddressOfWif(key), name ?? '', family?.onSaved);
       // Saved, then the call fails: half an import.
       if (ravencoin && opts.noRavencoin) throw new Error('disk full');
     }),
@@ -223,6 +227,14 @@ describe('moving them', () => {
     svc.removeWallet.mockRejectedValue(new Error('storage'));
     const results = await runMagicImport(svc, planMagicImport(held).items);
     expect([results['words-0'], results['words-1']]).toEqual(['not-moved', 'moved']);
+  });
+
+  it('lets the next run start after one that failed', async () => {
+    const { svc } = fakeService();
+    const { items } = planMagicImport(held);
+    svc.listWallets.mockRejectedValueOnce(new Error('storage'));
+    await expect(runMagicImport(svc, items)).rejects.toThrow('storage');
+    expect(Object.values(await runMagicImport(svc, items))).toEqual(['moved', 'moved', 'moved', 'moved']);
   });
 
   it("makes no wallet for a key it cannot read, or whose address is not Magic's record", async () => {
@@ -378,6 +390,111 @@ describe('moving them into the real wallet service', () => {
     expect(results['wif-0']).toBe('not-moved');
     // No copy of the key is left that opens without the password.
     expect((await svc.listWallets()).map((w) => w.name)).toEqual(['Mine']);
+  }, 120_000);
+
+  it('takes away a copy of a single key whose stored record opens to something that is no key', async () => {
+    const other = await createVault(LEGAL, '');
+    setStorageForTests(new Spoiled((all) => all.forEach((w) => (w.vault = other))));
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ wifs: JSON.stringify([WIF]) });
+    expect(await runMagicImport(svc, items)).toEqual({ 'wif-0': 'not-moved' });
+    expect(await svc.listWallets()).toEqual([]);
+  }, 120_000);
+
+  /** The next [times] looks at the list fail, from the moment the words' wallet on [network] is saved. */
+  function looksFailAfterImport(svc: LiveWalletService, network: string, times: number) {
+    const real = svc.import.bind(svc);
+    const list = vi.spyOn(svc, 'listWallets');
+    vi.spyOn(svc, 'import').mockImplementation(async (...args) => {
+      await real(...args);
+      if (args[2] === network) for (let i = 0; i < times; i++) list.mockRejectedValueOnce(new Error('storage'));
+    });
+  }
+  /** LETTER's two wallets, each once. */
+  const lettersTwo = [evrmoreAddressOfWords(LETTER), LETTER_RAVENCOIN];
+  const addresses = async (svc: LiveWalletService) => (await svc.listWallets()).map((w) => w.address);
+
+  it.each([
+    ['Evrmore', 'mainnet'],
+    ['Ravencoin', 'ravencoin-mainnet'],
+  ])('keeps the %s wallet it made when one look at the list fails just after, and says what is so', async (_chain, network) => {
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+    looksFailAfterImport(svc, network, 1);
+    expect(await runMagicImport(svc, items)).toEqual({ 'words-0': 'moved' });
+    const later = new LiveWalletService(offline());
+    expect(await addresses(later)).toEqual(lettersTwo);
+    expect(await runMagicImport(later, items)).toEqual({ 'words-0': 'already' });
+    expect(await addresses(later)).toEqual(lettersTwo);
+  }, 120_000);
+
+  it('takes nothing away when it cannot look at the wallet it made: the next open checks it', async () => {
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+    looksFailAfterImport(svc, 'mainnet', 2);
+    expect(await runMagicImport(svc, items)).toEqual({ 'words-0': 'not-moved' });
+    const later = new LiveWalletService(offline());
+    expect(await addresses(later)).toEqual([lettersTwo[0]]);
+    expect(await runMagicImport(later, items)).toEqual({ 'words-0': 'already' });
+    expect(await addresses(later)).toEqual(lettersTwo);
+  }, 120_000);
+
+  it('takes nothing away when the import fails without saying whether it saved a wallet: the next open checks it', async () => {
+    // The write lands and the answer to it is lost.
+    let lost = false;
+    class AnswerLost extends MemoryStorageAdapter {
+      async set(key: string, value: unknown) {
+        await super.set(key, value);
+        if (key === 'liveWallets' && !lost) {
+          lost = true;
+          throw new Error('no answer');
+        }
+      }
+    }
+    setStorageForTests(new AnswerLost());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+    expect(await runMagicImport(new LiveWalletService(offline()), items)).toEqual({ 'words-0': 'not-moved' });
+    const later = new LiveWalletService(offline());
+    expect(await addresses(later)).toEqual([lettersTwo[0]]);
+    expect(await runMagicImport(later, items)).toEqual({ 'words-0': 'already' });
+    expect(await addresses(later)).toEqual(lettersTwo);
+  }, 120_000);
+
+  it('runs once when a second call comes while one works, and tells both the same', async () => {
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) });
+    const [first, second] = await Promise.all([runMagicImport(svc, items), runMagicImport(new LiveWalletService(offline()), items)]);
+    expect(first).toEqual({ 'words-0': 'moved', 'wif-0': 'moved' });
+    expect(second).toEqual(first);
+    const all = [...lettersTwo, items[1].address, keyOnRavencoin(WIF)];
+    expect(await addresses(svc)).toEqual(all);
+    // That run is over: the next call looks for itself.
+    expect(await runMagicImport(new LiveWalletService(offline()), items)).toEqual({ 'words-0': 'already', 'wif-0': 'already' });
+    expect(await addresses(svc)).toEqual(all);
+  }, 120_000);
+
+  it.each([
+    ['Evrmore', 'mainnet', 'Wallet 1', ['New']],
+    ['Ravencoin', 'ravencoin-mainnet', 'Wallet 1 (Ravencoin)', ['Wallet 1', 'New']],
+  ])("leaves a wallet the person made while the %s copy was made, and takes away that copy alone", async (_chain, network, copy, left) => {
+    // The move's copy on that chain does not open.
+    setStorageForTests(
+      new Spoiled((all) =>
+        (all as { name?: string; vault: unknown }[])
+          .filter((w) => w.name === copy)
+          .forEach((w) => ((w.vault as { ciphertext: string }).ciphertext = 'A'.repeat(44))),
+      ),
+    );
+    const svc = new LiveWalletService(offline());
+    const real = svc.import.bind(svc);
+    vi.spyOn(svc, 'import').mockImplementation(async (...args) => {
+      await real(...args);
+      // Words nobody else holds: taken away, they are gone.
+      if (args[2] === network) await svc.create('their password', { name: 'New' });
+    });
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
+    await runMagicImport(svc, items);
+    expect((await svc.listWallets()).map((w) => w.name)).toEqual(left);
   }, 120_000);
 
   it('takes every key Magic takes: 12 to 24 words, each WIF, and a hex key', async () => {

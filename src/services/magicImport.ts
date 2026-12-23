@@ -23,7 +23,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { RAVENCOIN_MAINNET } from './chain/chainParams';
 import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
 import { siblingName } from './chain/siblings';
-import { getStorage } from './storage';
+import { getStorage, type KeyValueStorage } from './storage';
 
 /** What Magic's keys are, by where Magic kept them. */
 type MagicItemKind = 'words' | 'wif' | 'daily-words' | 'daily-key';
@@ -252,41 +252,53 @@ function lookAt(svc: MagicTarget, id: string): void {
 }
 
 /** Is this wallet, as it is on the disk, the key? unlock reads the stored secret back and opens it (under
- *  the app password it moves the wallet there first), and the key it gave must give Magic's address. */
+ *  the app password it moves the wallet there first), and the key it gave must give Magic's address. False
+ *  is that it is not; it throws when the wallet could not be looked at. */
 async function checked(svc: MagicTarget, id: string, item: MagicItem): Promise<boolean> {
   const read = async () => (await svc.listWallets()).find((w) => w.id === id)!;
   lookAt(svc, id);
   if (hasOwnPassword(await read())) return true;
-  if (!(await svc.unlock(''))) return false;
+  if (!(await svc.unlock('').catch(() => false))) return false;
   if ((await svc.hasAppPassword()) && !(await read()).appProtected) return false;
   return item.address !== null && sameAddress(svc.getAddress(), item.address);
 }
 
 async function moveOne(svc: MagicTarget, item: MagicItem, network: LiveNetworkId = 'mainnet'): Promise<MagicResult> {
   if (!usable(item)) return 'not-moved';
-  const before = await svc.listWallets();
   // Resumable: a wallet an earlier run made (or the person did) is not made twice.
-  for (const wallet of before.filter((w) => holds(w, item))) {
+  for (const wallet of (await svc.listWallets()).filter((w) => holds(w, item))) {
     if (await checked(svc, wallet.id, item).catch(() => false)) return 'already';
   }
-  const known = new Set(before.map((w) => w.id));
+  // The wallet this import saved, by the id the service gives for it: the one wallet that may be taken away
+  // again. Never one found as new in the list: the person makes wallets too, whose words may be nowhere else.
+  let made: string | undefined;
+  const onSaved = (id: string) => {
+    made = id;
+  };
+  let whole = true;
   try {
     const family = isEvm(item.kind) ? { family: 'evm' as const } : undefined;
     // Magic moved on to a new address at each receipt, and the move asks no server: on Evrmore the
     // words' first open owes a scan (needsWiderScan). Ravencoin owes one by its chain.
     const words = family ?? (network === 'mainnet' ? { owesScan: true } : undefined);
-    if (isPhrase(item.kind)) await svc.import(item.secret, '', network, item.name, '', words);
-    else await svc.importPrivateKey(item.secret, '', network, item.name, family);
-    const made = (await svc.listWallets()).filter((w) => !known.has(w.id));
-    if (made.length === 1 && holds(made[0], item) && (await checked(svc, made[0].id, item))) return 'moved';
+    if (isPhrase(item.kind)) await svc.import(item.secret, '', network, item.name, '', { ...words, onSaved });
+    else await svc.importPrivateKey(item.secret, '', network, item.name, { ...family, onSaved });
   } catch {
-    // The same as a wrong address: whatever was made is removed below.
+    whole = false;
   }
-  try {
-    for (const w of await svc.listWallets()) if (!known.has(w.id)) await svc.removeWallet(w.id);
-  } catch {
-    // The wallet stays; it is reported as not moved all the same.
-  }
+  // No word of a saved wallet: nothing is taken away. If one is there, the next run finds it and checks it.
+  if (made === undefined) return 'not-moved';
+  const id = made;
+  const look = async () => {
+    const wallet = (await svc.listWallets()).find((w) => w.id === id);
+    return !!wallet && holds(wallet, item) && (await checked(svc, id, item));
+  };
+  // What a failed import saved goes. A look that fails says nothing about the wallet: once more, and failing
+  // that it stays, for the next run to check.
+  const good = whole ? await look().catch(look).catch(() => undefined) : false;
+  if (good) return 'moved';
+  // One that cannot be taken away stays, and is reported as not moved all the same.
+  if (good === false) await svc.removeWallet(id).catch(() => undefined);
   return 'not-moved';
 }
 
@@ -304,7 +316,7 @@ function onRavencoin(item: MagicItem): MagicItem {
 }
 
 /** `note` is there from the second look on: what got in is left as it is, and so is the wallet in use. */
-export async function runMagicImport(
+async function moveAll(
   svc: MagicTarget,
   items: MagicItem[],
   onResult: (key: string, result: MagicResult) => void = () => undefined,
@@ -334,4 +346,19 @@ export async function runMagicImport(
     await svc.switchWallet(open.id).catch(() => undefined);
   }
   return results;
+}
+
+/** The run at work on a store of wallets. The app has the one store, so there is one run at a time. */
+const running = new WeakMap<KeyValueStorage, ReturnType<typeof moveAll>>();
+
+/** One run at a time, whoever calls: a call made while one works makes and removes nothing of its own, and
+ *  gets that run's results. Two at once would make keys twice, each moving the other's wallet under its check. */
+export function runMagicImport(...args: Parameters<typeof moveAll>): ReturnType<typeof moveAll> {
+  const store = getStorage();
+  let run = running.get(store);
+  if (!run) {
+    run = moveAll(...args).finally(() => running.delete(store));
+    running.set(store, run);
+  }
+  return run;
 }

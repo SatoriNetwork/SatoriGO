@@ -1778,7 +1778,7 @@ export class LiveWalletService implements WalletEngine {
     network: LiveNetworkId = 'mainnet',
     name?: string,
     passphrase = '',
-    family?: { family?: WalletFamily; evmChainKey?: string; owesScan?: boolean },
+    family?: { family?: WalletFamily; evmChainKey?: string; owesScan?: boolean; onSaved?: (id: string) => void },
   ): Promise<void> {
     const trimmed = mnemonic.trim().replace(/\s+/g, ' ');
     if (!validateMnemonic(trimmed)) throw new Error('Invalid recovery phrase');
@@ -1794,7 +1794,7 @@ export class LiveWalletService implements WalletEngine {
     network: LiveNetworkId,
     name?: string,
     passphrase = '',
-    family?: { family?: WalletFamily; evmChainKey?: string; owesScan?: boolean },
+    family?: { family?: WalletFamily; evmChainKey?: string; owesScan?: boolean; onSaved?: (id: string) => void },
     origin?: WalletOrigin,
     sealing?: SessionKeySealing,
   ): Promise<void> {
@@ -1909,6 +1909,8 @@ export class LiveWalletService implements WalletEngine {
       if (nebAccount) zeroNebAccount(nebAccount);
       throw new Error('could not save the wallet');
     }
+    // Told once it is in the store: whoever must take this wallet back, and no other, needs its id.
+    family?.onSaved?.(entry.id);
     this.activateEntry(entry);
     if (nebAccount) {
       // A NEB wallet unlocks to its one account; the BIP39 seed is not kept.
@@ -1929,7 +1931,7 @@ export class LiveWalletService implements WalletEngine {
     password: string,
     network: LiveNetworkId = 'mainnet',
     name?: string,
-    family?: { family?: WalletFamily; evmChainKey?: string },
+    family?: { family?: WalletFamily; evmChainKey?: string; onSaved?: (id: string) => void },
   ): Promise<void> {
     return this.importPrivateKeyAs(privateKeyInput, password, network, name, family);
   }
@@ -1942,11 +1944,11 @@ export class LiveWalletService implements WalletEngine {
     password: string,
     network: LiveNetworkId,
     name: string | undefined,
-    family: { family?: WalletFamily; evmChainKey?: string } | undefined,
+    family: { family?: WalletFamily; evmChainKey?: string; onSaved?: (id: string) => void } | undefined,
     sealing?: SessionKeySealing,
   ): Promise<void> {
     if (family?.family === 'evm') {
-      return this.importEvmPrivateKey(privateKeyInput, password, name, family.evmChainKey, sealing);
+      return this.importEvmPrivateKey(privateKeyInput, password, name, family.evmChainKey, sealing, family.onSaved);
     }
     const { privateKey, compressed } = parsePrivateKey(privateKeyInput);
     const net = this.netFor(network);
@@ -1987,6 +1989,7 @@ export class LiveWalletService implements WalletEngine {
       return entry;
     });
     if (created === NO_WRITE) throw new Error('could not save the wallet');
+    family?.onSaved?.(created.id);
     // activateEntry rather than setActiveNetwork(network): same chain, and it is
     // also what makes THIS page's session point at the wallet it just created.
     this.activateEntry(created);
@@ -2007,6 +2010,7 @@ export class LiveWalletService implements WalletEngine {
     name?: string,
     evmChainKey?: string,
     sealing?: SessionKeySealing,
+    onSaved?: (id: string) => void,
   ): Promise<void> {
     const evm = await this.requireEvm();
     const { privateKey } = parsePrivateKey(privateKeyInput);
@@ -2037,6 +2041,7 @@ export class LiveWalletService implements WalletEngine {
       return created;
     });
     if (entry === NO_WRITE) throw new Error('could not save the wallet');
+    onSaved?.(entry.id);
     this.activateEntry(entry);
     this.setActivePk(privateKey, true);
   }
