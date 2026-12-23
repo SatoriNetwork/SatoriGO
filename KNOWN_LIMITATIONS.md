@@ -584,12 +584,32 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     BLOZ was received and sent with Satori GO; mining rewards paid to a
     wallet address have not been tried. Start with small amounts.
 
-46. **Going back to 1.9.0 shows less than this version does.** Installing 1.9.0
-    over this version, or restoring a backup made here in it, loses no coin, and
-    updating shows everything again. Until then, Account 2 of a Bitcoin-family
-    phrase opens on Account 1's addresses, and coins on legacy addresses, on
-    Receive addresses past the 100th and on Zcash addresses past the first 10
-    receive and 5 change ones are not shown.
+46. **The released browser extension (1.9.1) keeps and shows less than this app
+    does.**
+    - A backup file it saves holds your wallets alone, and a file saved here and
+      restored into it brings your wallets alone: no shared wallet of either
+      kind, no payment under way, no payment channel and none of what the old
+      version kept of shared wallets and channels. So a file it saved does not
+      bring them to a new or emptied phone. A phone that still has them keeps
+      them when such a file is restored on it.
+    - Account 2 and up of a Bitcoin-family phrase open there on Account 1's
+      address and coins, under their own names, and a send from one spends
+      Account 1's coins.
+    - Coins on Bitcoin and Litecoin legacy addresses, on Ravencoin addresses
+      under Bitcoin's path (m/44'/0'), on Receive addresses past the 100th and
+      on Zcash addresses past the first 10 receive and 5 change ones are not
+      shown there, and cannot be spent there.
+    - So keep a backup file that this app saved.
+    - Without one, some can still come back from the relays: payment channels
+      with their latest payments, and Evrmore shared wallets, without their
+      names, with their payments under way. No end is set for how long: the app
+      puts no expiry on what it tells the relays, and the relay setup that
+      Satori publishes (SatoriNetwork/satori-relay, strfry.conf) drops none of
+      it for its age. Nothing promises that a relay runs that setup or keeps
+      anything. A shared wallet on an EVM network shows again, without its name,
+      where Safe's service names it for your account.
+    - Installing 1.9.1 over a build of this code loses none of this: what it
+      does not show is there again after updating.
 
 47. **A coin send whose answer was lost, refused at the next press by another
     server that has not seen its coins, counts as not sent**, though the first
