@@ -8,7 +8,7 @@ import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
 import { walletFamily } from '../../services/chain/engine';
 import { lookUpMagicSatori, magicSatoriOf, type MagicSatori } from '../../services/magicUsed';
 import { evmChainTarget } from '../../store/evmChains';
-import { activeChainTarget, useLiveStore, walletsOnChain } from '../../store/liveStore';
+import { activeChainTarget, useLiveStore, walletOnChain, walletsOnChain } from '../../store/liveStore';
 import { openAddChain } from './ChainSwitcher';
 import { useNav } from './LiveNav';
 
@@ -39,6 +39,9 @@ export function MagicSatoriLine({ onRewards }: { onRewards?(): void }) {
   const active = wallets.find((w) => w.id === activeWalletId);
   const onEvrmore = walletsOnChain(wallets, EVRMORE_MAINNET.chainId).some((w) => w.id === activeWalletId);
   const onBase = activeChainTarget() === BASE;
+
+  // What See it said of one wallet is not said of the next.
+  useEffect(() => setError(''), [activeWalletId]);
 
   useEffect(() => {
     if (!active || !(onEvrmore || onBase)) return undefined;
@@ -79,10 +82,14 @@ export function MagicSatoriLine({ onRewards }: { onRewards?(): void }) {
     };
     // As the list of wallets does: a wallet switched to is shown on its own tab.
     if (tab !== 'assets') openTab('assets');
-    const { openWalletOnChain, enableChain } = useLiveStore.getState();
+    const { openWalletOnChain, enableChain, wallets: all } = useLiveStore.getState();
     const account = ofWords().sort((a, b) => (a.hdIndex ?? 0) - (b.hdIndex ?? 0))[0];
     if (account) {
       await openWalletOnChain(account.id, BASE);
+    } else if (walletOnChain(all, BASE)) {
+      // The words have no Base account, so this is another's, paired with this wallet by their one name
+      // (sameSeed): enableChain would say this person has one, and the list of chains would open it.
+      return setError('Another account already has this wallet’s name. Give this wallet another name, then tap See it.');
     } else {
       // A password of its own, or the app's key gone from this session: then it takes the password, and the
       // list of chains asks for it, as for any chain added.
