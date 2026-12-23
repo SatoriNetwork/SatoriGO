@@ -582,8 +582,15 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
     const lost = walletsBySecret(preview.losing);
     // Missing: a wallet of the file with nothing of its words or key on this phone.
     const missing = held.filter((entries) => !entries.some((w) => preview.alreadyHere.includes(w.id))).length;
+    // Which of several files this is: Replace takes its names over any given since. It may not say.
+    const saved = new Date(preview.createdAt || NaN);
     return (
       <div style={{ marginTop: 11 }} data-testid="live-rec-restore-preview">
+        {!Number.isNaN(saved.getTime()) && (
+          <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 8px', lineHeight: 1.55 }} data-testid="live-rec-restore-saved">
+            This file was saved on {saved.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.
+          </p>
+        )}
         <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 8px', lineHeight: 1.55 }}>
           {held.length === 1 ? 'This backup holds 1 wallet:' : `This backup holds ${held.length} wallets:`}
         </p>

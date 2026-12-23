@@ -388,6 +388,21 @@ describe('recovery settings: restoring', () => {
     await waitFor(() => expect(screen.getByTestId('live-rec-restore-preview')).toBeTruthy());
   }
 
+  it('says when the file was saved, before what it holds, and nothing where the file does not say', async () => {
+    const createdAt = '2026-08-26T10:00:00.000Z';
+    await openPreview(preview({ createdAt }));
+    const said = new Date(createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const shown = screen.getByTestId('live-rec-restore-preview').textContent ?? '';
+    expect(shown).toContain(`This file was saved on ${said}.`);
+    expect(shown.indexOf(said)).toBeLessThan(shown.indexOf('This backup holds'));
+    // The date is outside what the file password seals, so a file can lack it or hold anything there.
+    for (const bad of ['', 'not a date', undefined, null]) {
+      cleanup();
+      await openPreview(preview({ createdAt: bad as unknown as string }));
+      expect(screen.queryByTestId('live-rec-restore-saved')).toBeNull();
+    }
+  });
+
   it('NAMES the wallets a replace would destroy, before the button that does it', async () => {
     await openPreview(
       preview({

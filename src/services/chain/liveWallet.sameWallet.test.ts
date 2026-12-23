@@ -130,3 +130,19 @@ describe('a wallet of the file that is already here under another id', () => {
     expect(await onPhone(svc)).toEqual(['One key', 'Wallet A']);
   });
 });
+
+describe('a backup saved before a wallet was renamed', () => {
+  it('adds what is gone from the phone, and the wallet that is here keeps its new name', async () => {
+    const svc = newPhone();
+    await svc.import(ONE, PW, 'mainnet', 'Old name');
+    await svc.import(TWO, PW, 'mainnet', 'Wallet B');
+    const file = (await svc.exportBackup(FILE_PW)).text;
+    const [first, second] = await svc.listWallets();
+    await svc.renameWallet(first.id, 'New name');
+    await svc.removeWallet(second.id);
+
+    await open(svc, file);
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 1 });
+    expect(await onPhone(svc)).toEqual(['New name', 'Wallet B']);
+  });
+});
