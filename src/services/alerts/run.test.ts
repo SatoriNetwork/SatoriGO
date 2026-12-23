@@ -997,6 +997,23 @@ describe('runCheck: a payment channel that pays you was updated', () => {
     expect((await run()).titles).toEqual([UPDATED]);
   });
 
+  it('rule 7: a later update of a channel takes the place of its notice, and each channel of each payer has its own', async () => {
+    const run = look();
+    await run();
+    // One write and one look at a time: each is told.
+    const told = async (payer: FakeKey, channel: string, at: number) => {
+      await pays(payer, channel, at);
+      const { titles, told: alerts } = await run();
+      expect(titles).toEqual([UPDATED]);
+      return alerts[0].id;
+    };
+    const first = await told(B[0], ONE, NOW);
+    expect(await told(B[0], ONE, NOW + 50)).toBe(first);
+    const other = await told(B[0], TWO, NOW + 60);
+    const another = await told(C[0], ONE, NOW + 70);
+    expect(new Set([first, other, another]).size).toBe(3);
+  });
+
   it('rule 7: the words say the channel was updated, name the wallet and no amount, and a tap opens it', async () => {
     // Its name goes through the wallet's sanitiser, as everywhere.
     const run = look(paid({}, { walletName: 'Sav\u202eings\u0007' }));
@@ -1004,7 +1021,7 @@ describe('runCheck: a payment channel that pays you was updated', () => {
     await pays(B[0]);
     const { told } = await run();
     expect(told).toEqual([
-      { id: expect.stringMatching(/^w1:mainnet:channel\|[0-9a-f]{20}$/), walletId: 'w1', title: UPDATED, text: 'Open Savings to see it.' },
+      { id: expect.stringMatching(/^w1:mainnet:channel\|[0-9a-f]{10}$/), walletId: 'w1', title: UPDATED, text: 'Open Savings to see it.' },
     ]);
     expect(`${told[0].title} ${told[0].text}`).not.toMatch(/receiv|EVR|\bpaid\b|\d/i);
   });

@@ -5,6 +5,7 @@
 import { formatAmount } from '../chain/amounts';
 import { SATORI_ASSET } from '../chain/network';
 import { displaySymbol, displayTokenName, MAX_DISPLAY_ASSET_NAME_LENGTH } from '../displaySymbol';
+import { channelIn } from './read/channel';
 import type { Told } from './rule';
 import type { WatchAccount, WatchToken } from './watch';
 import { normalizeAssetName } from '../chain/assetName';
@@ -62,7 +63,8 @@ export function alertsFor(account: WatchAccount, news: readonly Told[], words: C
   // Assets the person never chose: one notice for all of them, however many came.
   const strange: string[] = [];
   for (const n of news) {
-    const id = `${account.key}|${n.ref}`;
+    // A notice posted again under its id takes its own place: for a channel every later note of it does.
+    const id = `${account.key}|${account.channel ? channelIn(n.ref) : n.ref}`;
     // No amount: the payment is to be read in the wallet before it is signed.
     if ('waits' in n) {
       const said = account.safe

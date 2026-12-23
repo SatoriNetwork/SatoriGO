@@ -14,7 +14,9 @@ import type { Read, ReadContext } from './types';
 /** An id is 20 characters, all of which the state keeps: the channel as the relays show it (its writer and `d`, which
  *  is not its address), then the time of the note. So what was seen also says how late each channel was seen. */
 const PART = 10;
-const channelOf = (note: Waiting) => recordOf(note).slice(0, PART);
+/** The channel's part of such an id: what every note of one channel shares. */
+export const channelIn = (id: string) => id.slice(0, PART);
+const channelOf = (note: Waiting) => channelIn(recordOf(note));
 const idOf = (note: Waiting) => channelOf(note) + String(note.at).padStart(PART, '0');
 
 export async function readChannel(
@@ -30,7 +32,7 @@ export async function readChannel(
 
   const latest = new Map<string, number>();
   for (const id of state?.kind === 'waiting' ? state.seen : []) {
-    const channel = id.slice(0, PART);
+    const channel = channelIn(id);
     latest.set(channel, Math.max(Number(id.slice(PART)), latest.get(channel) ?? 0));
   }
   // Only a note later than the last seen of its channel is news: a relay that is behind gives an earlier one.
