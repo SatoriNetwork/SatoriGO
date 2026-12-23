@@ -560,6 +560,28 @@ describe('the cost and the confirm step', () => {
   });
 });
 
+describe('the review', () => {
+  // The button that opens it is at the foot of the form: the review is another page, read from its top.
+  it('stands at its top however far down the form was, and Back shows the form with everything as typed', async () => {
+    open();
+    type('live-newsafe-name', 'Family');
+    addOwner(O2);
+    addOwner(O3);
+    tap('live-newsafe-sign-3');
+    // An owner's address left in the box leaves nobody out, so it goes on to Review.
+    type('live-newsafe-owner-address', O2.toLowerCase());
+    const scrolled = () => document.querySelector('.app-content')!;
+    scrolled().scrollTop = 400;
+    await review();
+    expect(scrolled().scrollTop).toBe(0);
+    fireEvent.click(screen.getByText('Back', { selector: 'button' }));
+    expect(byId('live-newsafe-name')).toHaveValue('Family');
+    expect(all('live-newsafe-owner')).toHaveLength(3);
+    expect(byId('live-newsafe-threshold')).toHaveTextContent('3 of 3 must sign');
+    expect(byId('live-newsafe-owner-address')).toHaveValue(O2.toLowerCase());
+  });
+});
+
 /** From the press till its answer is on the screen, no Back and no tab leaves the review: what came of it would be told on a
  *  review that is gone. */
 describe('a making that is out', () => {

@@ -100,7 +100,8 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
       setReviewed(null);
     };
     return (
-      <Frame title="Check and make" onBack={back} held={act.sending}>
+      // A key of its own: in the form's place it would keep the form's scroll, and open with its first lines out of sight.
+      <Frame key="review" title="Check and make" onBack={back} held={act.sending}>
         <div data-testid="live-newsafe-review">
           <div className="card solid" style={{ marginBottom: 14 }}>
             <div className="summary-table">

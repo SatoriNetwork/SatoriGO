@@ -810,6 +810,16 @@ describe('making one', () => {
     expect(t('live-groups-row').textContent).toContain('Family');
   });
 
+  // The button that makes it is at the foot of the form: what it answers with is another page, read from its top.
+  it('says it is made at the top of a page of its own, however far down the form was', async () => {
+    await form();
+    add(ANN);
+    document.querySelector('.app-content')!.scrollTop = 400;
+    fireEvent.click(makeButton());
+    await screen.findByTestId('live-newgroup-made');
+    expect(document.querySelector('.app-content')!.scrollTop).toBe(0);
+  });
+
   it('made but not yet told to the relay: said, and it can be received at all the same', async () => {
     await form();
     add(ANN);

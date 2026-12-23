@@ -70,7 +70,8 @@ export function LiveNewGroup({ onBack }: Props) {
 
   if (made) {
     return (
-      <Frame title="New shared wallet" onBack={onBack}>
+      // A key of its own: in the form's place it would keep the form's scroll.
+      <Frame key="made" title="New shared wallet" onBack={onBack}>
         <div className="result-screen" data-testid="live-newgroup-made">
           <div className="result-icon success"><CheckCircle size={32} /></div>
           <h3>{name.trim() || 'Your shared wallet'} is made</h3>
