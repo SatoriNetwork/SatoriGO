@@ -1,7 +1,7 @@
 // The Satori page's requests as the app answers them (pageBridge.ts): what is
 // answered at once, what waits for the person, and what their answer does.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../storage';
 import { EVM_CHAINS, evmChainIdHex } from '../chain/evm';
 import { createPageBridge, type PageBridge } from './pageBridge';
@@ -106,6 +106,12 @@ describe('the answer to a connection', () => {
     expect(await connections()).toBeFalsy();
   });
 
+  it('a no that names the site binds nothing', async () => {
+    await bridge.settle('c', { error: 'user-rejected', approveOrigin: ORIGIN, walletId: 'evm1' });
+    expect(send).toHaveBeenCalledWith({ id: 'c', error: expect.objectContaining({ code: 4001 }) });
+    expect(await connections()).toBeFalsy();
+  });
+
   it('a second ask while one waits is refused, and the first still waits', async () => {
     await ask('c2', 'eth_requestAccounts');
     expect(send.mock.calls).toEqual([[{ id: 'c2', error: expect.objectContaining({ code: -32002 }) }]]);
@@ -115,6 +121,21 @@ describe('the answer to a connection', () => {
   it('what needs no answer from the person is still answered while one waits', async () => {
     await ask('e', 'eth_chainId');
     expect(send).toHaveBeenCalledWith({ id: 'e', result: '0x2105' });
+  });
+});
+
+describe('the chain a connection is made on', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is the one the page asked from, whatever it is by the time of the yes', async () => {
+    // Where an unconnected site is, as the wallet keeps it for the session.
+    const at = { chain: OTHER.key };
+    const get = async (key: string) => ({ [key]: at.chain });
+    vi.stubGlobal('chrome', { storage: { session: { get } } });
+    await ask('c', 'eth_requestAccounts');
+    at.chain = 'base';
+    await bridge.settle('c', { result: [ADDR], approveOrigin: ORIGIN, walletId: 'evm1' });
+    expect(await connections()).toEqual([{ origin: ORIGIN, walletId: 'evm1', chainKey: OTHER.key }]);
   });
 });
 
