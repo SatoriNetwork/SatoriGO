@@ -375,6 +375,17 @@ describe('4. gaps are said', () => {
     expect(addresses(state().rows)).toEqual([good.p2shAddress]);
   });
 
+  it("one of Magic's that is not listed here is said with the name the old app showed it by", async () => {
+    const notMine = recordOf(2, [ANN, BOB]);
+    const wrong = { ...recordOf(2, [BOB, ME[0].hex]), p2shAddress: recordOf(2, [ANN, ME[0].hex]).p2shAddress };
+    magicKept({ ...magicOf(notMine, { label: 'Shop till' }), ...magicOf(wrong, { label: ' Flat rent ' }) });
+    await open();
+    expect(state().magicUnread).toEqual([
+      { name: notMine.p2shAddress, why: 'not-mine', label: 'Shop till' },
+      { name: wrong.p2shAddress, why: 'wrong', label: 'Flat rent' },
+    ]);
+  });
+
   it("the phone not answering for Magic's records is said, and the rest goes on", async () => {
     relay.register(recordOf(2, [ANN, ME[0].hex], ANN));
     magic.fail = true;

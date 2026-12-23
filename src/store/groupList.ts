@@ -83,10 +83,12 @@ export interface GroupRow {
 
 /** One of Magic's that is not on the list. `not-mine`: sound, with no key of this wallet in it (another
  *  wallet's, or a key this wallet has not reached). `wrong`: its keys do not give its address. The rest are
- *  MagicUnread's own; a null name is Magic's whole list. */
+ *  MagicUnread's own; a null name is Magic's whole list. `name` is the record's address; `label` is what the
+ *  person called it in Magic, there for `not-mine` and `wrong` when they gave one. */
 export interface MagicGroupUnread {
   name: string | null;
   why: MagicUnread['why'] | 'not-mine' | 'wrong';
+  label?: string;
 }
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
@@ -344,7 +346,8 @@ export const useGroupList = create<GroupListState>((set, get) => {
       if (readGroupRecord(record, list.myKeys, list.net)) {
         theirs.push({ record, from: 'magic', name: named(m.label), hidden: m.hidden || undefined });
       } else {
-        unread.push({ name: m.address, why: readGroupRecord(record, m.participantPubkeys, list.net) ? 'not-mine' : 'wrong' });
+        const why = readGroupRecord(record, m.participantPubkeys, list.net) ? 'not-mine' : 'wrong';
+        unread.push({ name: m.address, why, label: named(m.label) });
       }
     }
     let written = true;
