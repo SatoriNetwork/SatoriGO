@@ -8,10 +8,10 @@ import { networkFor, type ChainId } from '../../services/chain/chainParams';
 import type { IssuePlan, IssueRequest } from '../../services/chain/assetIssuePlan';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, UnansweredCoinSendError } from '../../services/chain/unansweredSend';
 
-/** The chains this screen is for. */
+/** Evrmore's chains: where an asset is made here, and where shared wallets are too (group/groups.ts). */
 export const MINT_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet'];
 
-/** The chain on screen when an asset can be made on it here, else null. */
+/** The chain on screen when it is one of those, else null. */
 export function mintChain(): ChainId | null {
   if (activeFamily() !== 'utxo') return null;
   const { chainId } = networkFor(activeChainTarget() as ChainId);

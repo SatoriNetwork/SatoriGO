@@ -4,24 +4,21 @@
 
 import { isAndroid } from '#platform-native';
 import { formatAmount } from '../../../services/chain/amounts';
-import { networkFor, type ChainId } from '../../../services/chain/chainParams';
+import type { ChainId } from '../../../services/chain/chainParams';
 import { isPubkey, MAX_GROUP_KEYS } from '../../../services/chain/multisig';
 import type { GroupBalance } from '../../../store/groupList';
-import { activeChainTarget, activeFamily } from '../../../store/liveStore';
+import { MINT_CHAINS, mintChain } from '../mintAsset';
 import { shortAccountAddress } from '../walletGroups';
 
 /** The chains these shared wallets are on. */
-export const GROUP_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet'];
+export const GROUP_CHAINS = MINT_CHAINS;
 
 /**
  * The chain on screen when its shared wallets are offered here, else null. Only on an Evrmore wallet, and in the
  * Android app alone, the one they are proved in (the tools page's own rule, chainTools.ts).
  */
 export function groupsChain(): ChainId | null {
-  if (!isAndroid) return null;
-  if (activeFamily() !== 'utxo') return null;
-  const { chainId } = networkFor(activeChainTarget() as ChainId);
-  return GROUP_CHAINS.includes(chainId) ? chainId : null;
+  return isAndroid ? mintChain() : null;
 }
 
 // ---------------------------------------------------------------------------
