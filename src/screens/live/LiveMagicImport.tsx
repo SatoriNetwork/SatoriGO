@@ -91,7 +91,10 @@ function rowText(result: MagicResult | undefined): string {
     case 'own-half':
       return `${OWN_PASSWORD} ${NO_RAVENCOIN}`;
     case 'removed':
-      return 'The wallet at this address was removed, or a backup file took its place. The app does not add it back.';
+      return (
+        'The wallet at this address was removed, or a backup file took its place. The app does not add it back by itself. ' +
+        `To bring it back, add a wallet, then tap “${BRING_AGAIN}”.`
+      );
     case 'not-moved':
       return 'Not moved. It is still on your phone.';
   }

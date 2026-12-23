@@ -26,7 +26,7 @@ import { useLiveStore, chainDisplayName, headerWalletName } from '../../store/li
 import { EVM_NETWORK } from '../../services/chain/engine';
 import type { BackupPreview, WalletSummary } from '../../services/chain/liveWallet';
 import type { RestoreKey } from '../../services/chain/restoreKey';
-import { isAndroid, nativeMagicKeys } from '#platform-native';
+import { isAndroid } from '#platform-native';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
@@ -35,6 +35,7 @@ import { backupNoun, restoredFrom } from './walletKindTag';
 import { apartFromNamesake } from './walletGroups';
 import { walletsBySecret } from './walletsBySecret';
 import { useTypedInView } from './useTypedInView';
+import { useOldVersionKept } from './useOldVersionKept';
 
 /** The shortest an app password may be, mirrored for the backup file: a file
  *  someone else may hold is the one place a short password is worst. */
@@ -923,19 +924,6 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: num
 // The way in from the LOCK screen
 // ---------------------------------------------------------------------------
 
-/** Whether the old version may have kept something on this phone, which the Android
- *  app is the update of. Only an answer of none says it did not. */
-function useOldVersionKept(): boolean {
-  const [kept, setKept] = useState(nativeMagicKeys !== null);
-  useEffect(() => {
-    nativeMagicKeys?.read().then(
-      (answer) => setKept(answer.status !== 'none'),
-      () => {},
-    );
-  }, []);
-  return kept;
-}
-
 /**
  * "Forgot password?" — the code, or a backup file.
  *
@@ -958,7 +946,8 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useSecureWindow(mode === 'code'); // the recovery code is typed here
-  const oldVersionKept = useOldVersionKept();
+  // Said until the phone answers that it never had it.
+  const oldVersionKept = useOldVersionKept() !== false;
 
   const submit = async () => {
     setError('');

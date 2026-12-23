@@ -360,7 +360,9 @@ describe('over only when everything Magic held is in', () => {
 });
 
 describe('a wallet that got in and is here no more: removed, or replaced by a backup file', () => {
-  const REMOVED = 'The wallet at this address was removed, or a backup file took its place. The app does not add it back.';
+  const REMOVED =
+    'The wallet at this address was removed, or a backup file took its place. The app does not add it back by itself. ' +
+    "To bring it back, add a wallet, then tap “Bring in the old version's wallets again”.";
   const row = (i: number) => screen.getByTestId(`live-magic-wallet-words-${i}`).textContent;
   const summary = () => screen.getByTestId('live-magic-import-summary').textContent;
 
@@ -943,6 +945,19 @@ describe('asked for again (the button where a wallet is added)', () => {
     expect(await names()).toEqual(LEFT);
     expect(keys.finish).not.toHaveBeenCalled();
   }, 180_000);
+
+  it('keeps what it brought in, so that removed again it stays removed, though the move was not over for it', async () => {
+    const failing = [LEGAL];
+    const { service, wallets } = walletService(failing);
+    // The app's copy of the channels is never made, so every open looks again.
+    const keys = phone(found([LETTER, LEGAL], { copied: false }));
+    await (await visit(keys, false, service)).leave();
+    failing.length = 0;
+    await (await visit(keys, true, service)).leave();
+    wallets.length = 0; // removed, all of them
+    expect((await visit(keys, false, service)).seen).toBe('nothing');
+    expect(wallets).toEqual([]);
+  });
 
   it('asks the app password where the app is not unlocked, though an ordinary open would have nothing to ask for', async () => {
     const { service } = walletService();

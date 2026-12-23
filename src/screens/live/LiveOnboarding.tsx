@@ -26,6 +26,8 @@ import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
 import { NEB_TARGET } from '../../store/nebChain';
 import { RestorePanel } from './LiveRecovery';
+import { BRING_AGAIN, useOldVersionKept } from './useOldVersionKept';
+import { askOldVersionAgain } from '../../store/oldVersionAgain';
 
 type Step = 'choose' | 'create-form' | 'mnemonic' | 'import-form' | 'pk-form' | 'xmr-import-form' | 'restore-form';
 
@@ -1419,6 +1421,7 @@ export function LiveOnboarding() {
   const openAddedMoneroWallet = useLiveStore((s) => s.openAddedMoneroWallet);
   const cancelRestore = useLiveStore((s) => s.cancelRestore);
   const [step, setStep] = useState<Step>('choose');
+  const oldVersionKept = useOldVersionKept();
 
   // If wallet was just created and mnemonic is pending, show it.
   if (pendingMnemonic) {
@@ -1502,6 +1505,20 @@ export function LiveOnboarding() {
                   style={{ animationDelay: '470ms' }}
                 >
                   Import Monero wallet (25 words)
+                </Button>
+              )}
+
+              {/* The way back to a wallet the move made and the person has no more. */}
+              {oldVersionKept && (
+                <Button
+                  block
+                  variant="ghost"
+                  onClick={() => void askOldVersionAgain()}
+                  data-testid="live-choose-old-version"
+                  className="wow-in"
+                  style={{ animationDelay: '490ms' }}
+                >
+                  {BRING_AGAIN}
                 </Button>
               )}
 
