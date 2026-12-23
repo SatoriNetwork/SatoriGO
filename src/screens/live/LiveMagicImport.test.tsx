@@ -448,7 +448,7 @@ describe('what each end says', () => {
 
 describe('says where the wallets are, once the move has ended', () => {
   const RAVENCOIN =
-    'In Magic one wallet showed both Evrmore and Ravencoin. Here they are separate wallets: a name with "(Ravencoin)" after it is that same wallet on Ravencoin.';
+    'In Magic one wallet showed both Evrmore and Ravencoin. The addresses listed here are the Evrmore ones. To see your Ravencoin wallet, tap Evrmore at the top of the home screen, then tap Ravencoin.';
   const summary = async () => (await screen.findByTestId('live-magic-import-summary')).textContent;
   const ravencoin = () => screen.queryByTestId('live-magic-import-ravencoin')?.textContent ?? null;
   /** A stand-in that does make a wallet of a single key. */

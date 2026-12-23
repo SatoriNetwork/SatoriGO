@@ -14,7 +14,6 @@ import { PasswordField } from '../../components/TextField';
 import { appName } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
-import { siblingName } from '../../services/chain/siblings';
 import type { NativeMagicKeys } from '../../platform/types';
 import {
   magicIsOver,
@@ -61,11 +60,12 @@ function summary(items: MagicItem[], results: Record<string, MagicResult>): stri
   return `${n === 2 ? 'Both' : `All ${n}`} wallets are now in ${app}. Magic's copies stay on your phone.`;
 }
 
-/** The move makes a wallet of words its Ravencoin wallet beside it (runMagicImport): rows the person did not
- *  make. This says what such a row is and promises none, since the screen is not told whether each was made. */
+/** The move makes a wallet of words its Ravencoin wallet beside it (runMagicImport), and the addresses listed
+ *  here are the Evrmore ones. This says so, and how to reach the other from home (ChainSwitcher). */
 const RAVENCOIN_ROWS =
-  `In Magic one wallet showed both ${EVRMORE_MAINNET.displayName} and ${RAVENCOIN_MAINNET.displayName}. Here they are separate wallets: ` +
-  `a name with "${siblingName('', RAVENCOIN_MAINNET.displayName).trim()}" after it is that same wallet on ${RAVENCOIN_MAINNET.displayName}.`;
+  `In Magic one wallet showed both ${EVRMORE_MAINNET.displayName} and ${RAVENCOIN_MAINNET.displayName}. ` +
+  `The addresses listed here are the ${EVRMORE_MAINNET.displayName} ones. To see your ${RAVENCOIN_MAINNET.displayName} wallet, ` +
+  `tap ${EVRMORE_MAINNET.displayName} at the top of the home screen, then tap ${RAVENCOIN_MAINNET.displayName}.`;
 
 interface LiveMagicImportProps {
   keys: NativeMagicKeys;
