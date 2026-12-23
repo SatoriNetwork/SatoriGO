@@ -33,7 +33,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../../services/stor
 import { useGroupPayments } from '../../../store/groupPayments';
 import { liveService, useLiveStore } from '../../../store/liveStore';
 import { fakeKeys } from '../../../test/fakeGroups';
-import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
+import { asMember, fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
 
 configure({ asyncUtilTimeout: 8000 });
 vi.setConfig({ testTimeout: 30_000 });
@@ -144,8 +144,7 @@ beforeEach(() => {
   chain.pay(second.script, 600n * EVR, { 'XYZ!': EVR });
   chain.pay(poor.script, 5n * EVR);
   chain.assets.ABC = { divisions: 0, sats_in_circulation: 1000e8, reissuable: 1, has_ipfs: 0 };
-  wallet.access = async () => ({ client: chain.client, net: NET, keys: A });
-  wallet.client = chain.client;
+  asMember(wallet, chain, A);
   own.build.mockReset();
   own.broadcast.mockReset();
   Object.assign(liveService(), {

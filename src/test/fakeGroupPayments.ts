@@ -1,19 +1,20 @@
-// For one shared wallet's payments on Evrmore (store/groupPayments.ts): what other members' phones leave on the
-// relays (fakeRelays.ts, for the test's vi.mock of services/nostr/relays), and an Electrum server whose coins can be
-// spent. The keys are fakeGroups.ts's.
+// For shared wallets on Evrmore: what other members' phones leave on the relays of one's payments
+// (store/groupPayments.ts; fakeRelays.ts, for the test's vi.mock of services/nostr/relays), and the Electrum server
+// of these and of the list (store/groupList.ts), whose coins can be spent. The keys are fakeGroups.ts's.
 
+import { concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { EVRMORE_MAINNET, type ChainNetwork } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { scriptToElectrumScripthash } from '../services/chain/keys';
-import type { ProposalRecord } from '../services/chain/multisig';
+import { proposeSpend, reviewProposal, signProposal, type ProposalRecord, type Review, type SpendRequest } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shAssetScript, p2shOutputScript, txFromHex } from '../services/chain/p2sh';
+import { p2shAssetScript, p2shOutputScript, readP2shUtxos, txFromHex } from '../services/chain/p2sh';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters } from '../services/nostr/groupNotes';
 import { KIND, type Kind } from '../services/nostr/kinds';
 import { nameOnRelays } from '../services/nostr/note';
 import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, saysAlreadyOut, UnansweredCoinSendError } from '../services/chain/unansweredSend';
-import { openedNote, RelaySettings, writtenBy } from './fakeGroups';
+import { openedNote, RelaySettings, UNREADABLE_ASSET, writtenBy, type FakeKey } from './fakeGroups';
 import { fakeRelays, type RelayCall } from './fakeRelays';
 
 /** The relays as the payments see them: made anew, holding nothing. */
@@ -68,6 +69,7 @@ export function fakeSpendingChain(net: ChainNetwork = EVRMORE_MAINNET) {
 
   function file(txid: string, rawHex: string, outs: readonly TxOut[], height: number, touched: string[] = []) {
     raws.set(txid, rawHex);
+    // The amounts the server says are not believed: each is read from its transaction.
     outs.forEach((out, tx_pos) => {
       const at = filedUnder(out.scriptPubKey);
       unspent.set(at, [...(unspent.get(at) ?? []), { tx_hash: txid, tx_pos, height, value: 1 }]);
@@ -105,11 +107,18 @@ export function fakeSpendingChain(net: ChainNetwork = EVRMORE_MAINNET) {
     /** All the server says of an asset, by its name, where a test needs more than its divisions. */
     assets: {} as Record<string, unknown>,
     raws,
-    /** One transaction that pays the address of `script`: coins, and each asset by its name. Its txid. */
-    pay(script: Uint8Array, coin: bigint, assets: Record<string, bigint> = {}): string {
+    scripthash: (script: Uint8Array) => scriptToElectrumScripthash(p2shOutputScript(script)),
+    /** The script hashes whose coins were asked for. */
+    get asked(): string[] {
+      return chain.calls.filter((call) => call.method === ELECTRUM_METHODS.listUnspent).map((call) => call.params[0] as string);
+    },
+    /** One transaction that pays the address of `script`: coins, each asset by its name, and `unreadable` outputs
+     *  this wallet cannot read. Its txid. */
+    pay(script: Uint8Array, coin: bigint, assets: Record<string, bigint> = {}, unreadable = 0): string {
       const outs: TxOut[] = [
         { valueSats: coin, scriptPubKey: p2shOutputScript(script) },
         ...Object.entries(assets).map(([name, amount]) => ({ valueSats: 0n, scriptPubKey: p2shAssetScript(script, name, amount, net) })),
+        ...Array.from({ length: unreadable }, () => ({ valueSats: 0n, scriptPubKey: concatBytes(p2shOutputScript(script), hexToBytes(UNREADABLE_ASSET)) })),
       ];
       const tx = serializeSignedTx(unsignedTx([{ txid: (++paid).toString(16).padStart(64, '0'), vout: 0 }], outs));
       file(tx.txid, tx.rawHex, outs, ++tip);
@@ -152,6 +161,32 @@ export function fakeSpendingChain(net: ChainNetwork = EVRMORE_MAINNET) {
 }
 
 export type FakeSpendingChain = ReturnType<typeof fakeSpendingChain>;
+
+/** What a member's phone makes: a payment of one coin of EVR out of `spend.group` to `spend.to` as `chain` holds it,
+ *  unless `spend` says otherwise, signed by each of `signers`. */
+export async function memberProposal(
+  chain: FakeSpendingChain,
+  spend: Partial<SpendRequest> & Pick<SpendRequest, 'group' | 'to' | 'proposerPubkey'>,
+  signers: readonly FakeKey[] = [],
+): Promise<Review> {
+  const coins = await readP2shUtxos(chain.client, spend.group.script, EVRMORE_MAINNET);
+  const record = proposeSpend({ coins, amount: 100_000_000n, satPerByte: 1100n, createdAt: new Date('2026-05-06T07:08:09Z'), net: EVRMORE_MAINNET, ...spend });
+  let review = reviewProposal(spend.group, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), EVRMORE_MAINNET);
+  for (const s of signers) review = signProposal(review, review.record, s.privateKey);
+  return review;
+}
+
+/** Puts on screen the member who has `keys`: what fakeLiveWallet's `wallet` answers with from here. The network is
+ *  asked at each call, so that a test can change it under an open page. */
+export function asMember(
+  wallet: Pick<Parameters<typeof fakeLiveWallet>[0], 'access' | 'client'>,
+  chain: FakeSpendingChain,
+  keys: readonly FakeKey[],
+  net: () => ChainNetwork = () => EVRMORE_MAINNET,
+) {
+  wallet.access = async () => ({ client: chain.client, net: net(), keys });
+  wallet.client = chain.client;
+}
 
 /** The wallet's service as far as a shared wallet's payments use it, for vi.mock of chain/liveWallet. `wallet`
  *  says whose keys and which server, and with `held` the words of a send the wallet holds back. Its broadcast is

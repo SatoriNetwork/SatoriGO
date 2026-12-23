@@ -42,7 +42,7 @@ import { MemoryStorageAdapter, setStorageForTests } from '../../../services/stor
 import { useGroupPayments, type GroupDraft, type GroupSpend } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { fakeKeys, type FakeKey } from '../../../test/fakeGroups';
-import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
+import { asMember, fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
 
 const NET = EVRMORE_MAINNET;
 const EVR = 100_000_000n;
@@ -67,10 +67,7 @@ let net: ChainNetwork;
 /** The store's own actions, put back after a test that replaced one. */
 const real = { propose: useGroupPayments.getState().propose, sign: useGroupPayments.getState().sign };
 
-function as(keys: readonly FakeKey[]) {
-  wallet.access = async () => ({ client: chain.client, net, keys });
-  wallet.client = chain.client;
-}
+const as = (keys: readonly FakeKey[]) => asMember(wallet, chain, keys, () => net);
 
 const NAV = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
 const screenOf = (of: Group) => (

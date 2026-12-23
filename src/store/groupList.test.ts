@@ -32,9 +32,9 @@ import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork 
 import { LiveWalletService } from '../services/chain/liveWallet';
 import { makeGroup, proposeSpend, type GroupRecord } from '../services/chain/multisig';
 import { readP2shUtxos, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
-import { fakeSpendingChain } from '../test/fakeGroupPayments';
+import { fakeSpendingChain, type FakeSpendingChain } from '../test/fakeGroupPayments';
 import { useGroupPayments } from './groupPayments';
-import { fakeChain, fakeKey, fakeKeys, fakeRelay, flood, openedNote, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../test/fakeGroups';
+import { fakeKey, fakeKeys, fakeRelay, flood, openedNote, recordOf, recordOfSixteen, type FakeKey, type FakeRelay } from '../test/fakeGroups';
 import { fakeRelays } from '../test/fakeRelays';
 
 const EVR = 100_000_000n;
@@ -45,7 +45,7 @@ const BOB = fakeKey('bob').hex;
 
 const state = () => useGroupList.getState();
 let relay: FakeRelay;
-let chain: FakeChain;
+let chain: FakeSpendingChain;
 
 const access =
   (keys: readonly FakeKey[] = ME, net: ChainNetwork = EVRMORE_MAINNET) =>
@@ -77,7 +77,7 @@ function magicKept(records: object, chainName = 'evrmore_mainnet') {
 beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
   relay = fakeRelay();
-  chain = fakeChain();
+  chain = fakeSpendingChain();
   vi.stubGlobal('fetch', relay.fetch);
   Object.assign(magic, { values: {}, unreadable: [], fail: false, meanwhile: null });
 });
@@ -548,7 +548,7 @@ describe('5. hundreds of groups I never joined', () => {
     await state().make(2, [BOB, ME[0].hex], '');
     await state().hide(hidden.address);
     state().close();
-    chain.asked.length = 0;
+    chain.calls.length = 0;
 
     await open();
     expect(chain.asked).toEqual([chain.scripthash(mine.script)]);
@@ -1092,15 +1092,14 @@ describe('11. a key the old version gave out, of an address nothing was ever pai
     magicKept(magicOf(await withKey(1)));
     await openIt();
     const group = state().rows[0].group!;
-    const spending = fakeSpendingChain();
-    spending.pay(group.script, 5n * EVR);
-    const coins = await readP2shUtxos(spending.client, group.script, EVRMORE_MAINNET);
+    chain.pay(group.script, 5n * EVR);
+    const coins = await readP2shUtxos(chain.client, group.script, EVRMORE_MAINNET);
     const to = pubkeyToAddress(hexToBytes(BOB), EVRMORE_MAINNET);
     const record = proposeSpend({ group, coins, to, amount: EVR, satPerByte: 1100n, proposerPubkey: ANN, createdAt: new Date('2026-05-06T07:08:09Z'), net: EVRMORE_MAINNET });
     magic.values = { ...magic.values, 'multisigTransactions:evrmore_mainnet': JSON.stringify({ [record.id]: record }) };
 
     const payments = useGroupPayments.getState();
-    await payments.open({ group, neverPayInto: [] }, async () => ({ ...(await service.channelAccess()), client: spending.client }));
+    await payments.open({ group, neverPayInto: [] }, async () => ({ ...(await service.channelAccess()), client: chain.client }));
     const draft = payments.draft(record.id)!;
     expect(draft.member).toBe(mine);
     liveService().allowBroadcast = true;

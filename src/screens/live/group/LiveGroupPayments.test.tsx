@@ -27,19 +27,15 @@ import { pubkeyToP2pkhAddress } from '../../../services/chain/keys';
 import {
   finalTransaction,
   makeGroup,
-  proposeSpend,
-  reviewProposal,
-  signProposal,
   type Group,
   type Review,
   type SpendRequest,
 } from '../../../services/chain/multisig';
-import { readP2shUtxos } from '../../../services/chain/p2sh';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
 import { useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { fakeKeys, type FakeKey } from '../../../test/fakeGroups';
-import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
+import { asMember, fakeProposalRelay, fakeSpendingChain, memberProposal, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
 import { fakeRelays } from '../../../test/fakeRelays';
 
 const NET = EVRMORE_MAINNET;
@@ -58,29 +54,10 @@ let chain: FakeSpendingChain;
 let relay: FakeProposalRelay;
 let net: ChainNetwork;
 
-function as(keys: readonly FakeKey[]) {
-  wallet.access = async () => ({ client: chain.client, net, keys });
-  wallet.client = chain.client;
-}
+const as = (keys: readonly FakeKey[]) => asMember(wallet, chain, keys, () => net);
 
-/** What a member's phone makes: a payment from `of`, signed by `signers`. */
-async function proposal(signers: FakeKey[] = [], over: Partial<SpendRequest> = {}, of: Group = group): Promise<Review> {
-  const coins = await readP2shUtxos(chain.client, of.script, NET);
-  const record = proposeSpend({
-    group: of,
-    coins,
-    to: payee,
-    amount: EVR,
-    satPerByte: 1100n,
-    proposerPubkey: B[0].hex,
-    createdAt: new Date('2026-05-06T07:08:09Z'),
-    net: NET,
-    ...over,
-  });
-  let review = reviewProposal(of, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), NET);
-  for (const s of signers) review = signProposal(review, review.record, s.privateKey);
-  return review;
-}
+const proposal = (signers: FakeKey[] = [], over: Partial<SpendRequest> = {}, of: Group = group) =>
+  memberProposal(chain, { group: of, to: payee, proposerPubkey: B[0].hex, ...over }, signers);
 /** Another member's phone gave the relay this one. */
 const onRelay = async (signers: FakeKey[] = [B[0]], over: Partial<SpendRequest> = {}, of: Group = group) => {
   const p = await proposal(signers, over, of);

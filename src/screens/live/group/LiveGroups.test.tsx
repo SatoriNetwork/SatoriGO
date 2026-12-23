@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * The screens of the shared wallets on Evrmore (the list, one, making one) over the real store and engine, with the
- * relays, the Electrum server and what Magic kept stood in for (test/fakeGroups.ts): what a person sees and taps.
+ * relays, the Electrum server and what Magic kept stood in for (test/fakeGroups.ts, fakeGroupPayments.ts).
  * The keys are made for this test.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +35,8 @@ import { useGroupPayments } from '../../../store/groupPayments';
 import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork } from '../../../services/chain/chainParams';
 import { makeGroup, type GroupRecord } from '../../../services/chain/multisig';
-import { fakeChain, fakeKey, fakeKeys, fakeRelay, flood, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../../../test/fakeGroups';
+import { fakeSpendingChain, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
+import { fakeKey, fakeKeys, fakeRelay, flood, recordOf, recordOfSixteen, type FakeKey, type FakeRelay } from '../../../test/fakeGroups';
 import { pressPhoneBack } from '../../../test/pressBack';
 import { fakeRelays } from '../../../test/fakeRelays';
 
@@ -47,7 +48,7 @@ const BOB = fakeKey('bob').hex;
 const NETWORK_ID = { 'evrmore-mainnet': 'mainnet', 'evrmore-testnet': 'testnet', 'ravencoin-mainnet': 'ravencoin-mainnet' } as Record<string, string>;
 
 let relay: FakeRelay;
-let chain: FakeChain;
+let chain: FakeSpendingChain;
 /** The wallet on screen. */
 const wallet = { keys: ME as readonly FakeKey[], net: EVRMORE_MAINNET as ChainNetwork, family: 'utxo' };
 let asked: ReturnType<typeof vi.spyOn>;
@@ -101,7 +102,7 @@ async function made(threshold: number, keys: string[], name: string) {
 beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
   relay = fakeRelay();
-  chain = fakeChain();
+  chain = fakeSpendingChain();
   vi.stubGlobal('fetch', relay.fetch);
   Object.assign(magic, { values: {}, unreadable: [], fail: false });
   app.isAndroid = true;

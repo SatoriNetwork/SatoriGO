@@ -48,7 +48,7 @@ import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shOutputScript, readP2shUtxos, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { fakeKeys, recordOfSixteen, writtenBy, type FakeKey } from '../test/fakeGroups';
-import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../test/fakeGroupPayments';
+import { asMember, fakeProposalRelay, fakeSpendingChain, memberProposal, type FakeProposalRelay, type FakeSpendingChain } from '../test/fakeGroupPayments';
 import { RELAY_PAYMENTS_READ, useGroupPayments, type GroupRef } from './groupPayments';
 import { publishProposal } from '../services/nostr/groupRelay';
 import { noLetters, paymentLetters, signatureLetters } from '../services/nostr/groupNotes';
@@ -78,10 +78,7 @@ let relay: FakeProposalRelay;
 let storage: MemoryStorageAdapter;
 let net: ChainNetwork;
 
-function as(keys: FakeKey[]) {
-  wallet.access = async () => ({ client: chain.client, net, keys });
-  wallet.client = chain.client;
-}
+const as = (keys: FakeKey[]) => asMember(wallet, chain, keys, () => net);
 const arm = () => {
   liveService().allowBroadcast = true;
 };
@@ -89,22 +86,9 @@ const keptKey = (keys: FakeKey[], of: Group = group) => `groupPayments:evrmore-m
 const kept = async (keys: FakeKey[] = A, of: Group = group) =>
   (await getStorage().get<{ record: ProposalRecord; no?: string[]; sent?: { txid: string; unsure: boolean; at: number } }[]>(keptKey(keys, of))) ?? [];
 
-/** What a member's phone makes: a payment from `of`, signed by `signers`. */
+/** What a member's phone makes: a payment from `of`, signed by `signers`. What it asked of the chain is forgotten. */
 async function proposal(signers: FakeKey[] = [], over: Partial<SpendRequest> = {}, of: Group = group): Promise<Review> {
-  const coins = await readP2shUtxos(chain.client, of.script, NET);
-  const record = proposeSpend({
-    group: of,
-    coins,
-    to: payee,
-    amount: EVR,
-    satPerByte: 1100n,
-    proposerPubkey: B[0].hex,
-    createdAt: new Date('2026-05-06T07:08:09Z'),
-    net: NET,
-    ...over,
-  });
-  let review = reviewProposal(of, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), NET);
-  for (const s of signers) review = signProposal(review, review.record, s.privateKey);
+  const review = await memberProposal(chain, { group: of, to: payee, proposerPubkey: B[0].hex, ...over }, signers);
   chain.calls.length = 0;
   return review;
 }

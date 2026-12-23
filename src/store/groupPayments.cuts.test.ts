@@ -19,13 +19,13 @@ vi.mock('../services/chain/liveWallet', async () => (await import('../test/fakeG
 
 import { EVRMORE_MAINNET as NET } from '../services/chain/chainParams';
 import { pubkeyToP2pkhAddress, scriptToElectrumScripthash } from '../services/chain/keys';
-import { finalTransaction, makeGroup, proposeSpend, reviewProposal, signProposal } from '../services/chain/multisig';
+import { finalTransaction, makeGroup } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shOutputScript, readP2shUtxos } from '../services/chain/p2sh';
+import { p2shOutputScript } from '../services/chain/p2sh';
 import { groupsFor } from '../services/nostr/groupRelay';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { fakeKeys, type FakeKey } from '../test/fakeGroups';
-import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../test/fakeGroupPayments';
+import { asMember, fakeProposalRelay, fakeSpendingChain, memberProposal, type FakeProposalRelay, type FakeSpendingChain } from '../test/fakeGroupPayments';
 import { fakeRelays } from '../test/fakeRelays';
 import { useGroupList } from './groupList';
 import { useGroupPayments, type GroupRef } from './groupPayments';
@@ -50,10 +50,7 @@ const only = () => {
 let chain: FakeSpendingChain;
 let relay: FakeProposalRelay;
 
-function as(keys: FakeKey[]) {
-  wallet.access = async () => ({ client: chain.client, net: NET, keys });
-  wallet.client = chain.client;
-}
+const as = (keys: FakeKey[]) => asMember(wallet, chain, keys);
 const access = (keys: FakeKey[]) => async () => ({ client: chain.client, net: NET, keys, reach: async () => null });
 const arm = () => {
   liveService().allowBroadcast = true;
@@ -96,22 +93,8 @@ function killed() {
 }
 
 /** A payment from the shared wallet with the signature of each of `signers`, as their phones make it. */
-async function signedBy(signers: FakeKey[][]) {
-  const coins = await readP2shUtxos(chain.client, group.script, NET);
-  const record = proposeSpend({
-    group,
-    coins,
-    to: payee,
-    amount: EVR,
-    satPerByte: 1100n,
-    proposerPubkey: signers[0][0].hex,
-    createdAt: new Date('2026-05-06T07:08:09Z'),
-    net: NET,
-  });
-  let review = reviewProposal(group, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), NET);
-  for (const s of signers) review = signProposal(review, review.record, s[0].privateKey);
-  return review;
-}
+const signedBy = (signers: FakeKey[][]) =>
+  memberProposal(chain, { group, to: payee, proposerPubkey: signers[0][0].hex }, signers.map((s) => s[0]));
 
 /** A payment of two of three, signed by Bob and then here, so that this phone can send it. */
 async function ready() {

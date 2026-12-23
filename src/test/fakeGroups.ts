@@ -1,18 +1,14 @@
 // For the list of shared wallets on Evrmore (store/groupList.ts): what other members' phones leave on the relays
-// (fakeRelays.ts, for the test's vi.mock of services/nostr/relays), a server that holds coins on script addresses,
-// and wallets and records to put on them. The keys are made here.
+// (fakeRelays.ts, for the test's vi.mock of services/nostr/relays), and wallets and records to put there. The keys
+// are made here. The server that holds their coins is fakeGroupPayments.ts's.
 
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
 import { EVRMORE_MAINNET, type ChainNetwork } from '../services/chain/chainParams';
-import type { ElectrumClient } from '../services/chain/electrumTypes';
-import { hash160, scriptToElectrumScripthash } from '../services/chain/keys';
+import { hash160 } from '../services/chain/keys';
 import { groupRecord, makeGroup, relayChain, type GroupRecord } from '../services/chain/multisig';
-import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shAssetScript, p2shOutputScript } from '../services/chain/p2sh';
-import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
 import { walletLetters, walletsFrom, type Opened } from '../services/nostr/groupNotes';
 import { KIND } from '../services/nostr/kinds';
 import { nameOnRelays, openNote, sealNote, type Draft, type Note } from '../services/nostr/note';
@@ -137,50 +133,3 @@ export function fakeRelay() {
 }
 
 export type FakeRelay = ReturnType<typeof fakeRelay>;
-
-/** An Electrum server that knows what was paid to script addresses. */
-export function fakeChain(net: ChainNetwork = EVRMORE_MAINNET) {
-  const raws = new Map<string, string>();
-  const unspent = new Map<string, { tx_hash: string; tx_pos: number; height: number; value: number }[]>();
-  let paid = 0;
-  const chain = {
-    /** The script hashes whose coins were asked for. */
-    asked: [] as string[],
-    /** No answer to anything. */
-    down: false,
-    scripthash: (script: Uint8Array) => scriptToElectrumScripthash(p2shOutputScript(script)),
-    /** One transaction that pays the address of `script`: coins, each asset by its name, and `unreadable`
-     *  outputs this wallet cannot read. */
-    pay(script: Uint8Array, coin: bigint, assets: Record<string, bigint> = {}, unreadable = 0) {
-      const outs: TxOut[] = [
-        { valueSats: coin, scriptPubKey: p2shOutputScript(script) },
-        ...Object.entries(assets).map(([name, amount]) => ({ valueSats: 0n, scriptPubKey: p2shAssetScript(script, name, amount, net) })),
-        ...Array.from({ length: unreadable }, () => ({ valueSats: 0n, scriptPubKey: concatBytes(p2shOutputScript(script), hexToBytes(UNREADABLE_ASSET)) })),
-      ];
-      const tx = serializeSignedTx(unsignedTx([{ txid: (++paid).toString(16).padStart(64, '0'), vout: 0 }], outs));
-      raws.set(tx.txid, tx.rawHex);
-      const rows = unspent.get(chain.scripthash(script)) ?? [];
-      // The amounts the server says are not believed: each is read from its transaction.
-      outs.forEach((_, tx_pos) => rows.push({ tx_hash: tx.txid, tx_pos, height: 100 + paid, value: 1 }));
-      unspent.set(chain.scripthash(script), rows);
-    },
-    client: {
-      connect: async () => {},
-      isConnected: () => true,
-      endpoint: () => 'wss://fake',
-      close: () => {},
-      request: async (method: string, params: unknown[] = []) => {
-        if (chain.down) throw new Error('no answer');
-        if (method === ELECTRUM_METHODS.listUnspent) {
-          chain.asked.push(params[0] as string);
-          return (unspent.get(params[0] as string) ?? []) as never;
-        }
-        if (method === ELECTRUM_METHODS.txGet) return raws.get(params[0] as string) as never;
-        throw new Error(`unexpected method ${method}`);
-      },
-    } as ElectrumClient,
-  };
-  return chain;
-}
-
-export type FakeChain = ReturnType<typeof fakeChain>;
