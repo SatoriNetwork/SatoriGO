@@ -646,11 +646,12 @@ export interface ChannelView {
   /** False while a coin the payment spends is in no block: the payer could still move it away. */
   paidConfirmed: boolean;
   /** When the payer can first take money back, by the chain's clock: seconds since 1970, or a block
-   *  height for a lock in blocks. The oldest coin's. Null until a coin is in a block. */
+   *  height for a lock in blocks. The oldest coin's; for the payer, of the rest where what has come free is not worth
+   *  taking and there is a rest. Null until one of them is in a block. */
   takeBackFrom: number | null;
-  /** There is money whose lock has ended, by the chain's clock: the payer can take it back now. */
+  /** The lock of that coin has ended, by the chain's clock. */
   lockEnded: boolean;
-  /** The payer: there is such money, and it is worth more than taking it back costs. */
+  /** The payer: there is money whose lock has ended, and it is worth more than taking it back costs. */
   canTakeBack: boolean;
   /** The receiver: there is a payment to claim. */
   canClaim: boolean;
@@ -696,9 +697,14 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   const paidCoin = paid.coin > 0n ? paid.coin : 0n;
   const canClaim = k.role === 'receiver' && (paidCoin > 0n || Object.values(paid.assets).some((amount) => amount > 0n));
   const held = sumCoins(coins);
-  const takeBackFrom = claimDeadline(k.channel, coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
   const now = tip && nowFor(k, tip);
   const ready = now === null ? [] : maturedCoins(k.channel, coins, now);
+  const canTakeBack = k.role === 'payer' && nextReclaim(k.channel, ready).coins.length > 0;
+  // Anyone can send to the address: what has come free and is not worth taking says nothing to the payer of when the
+  // rest does. To the one who is paid the oldest coin of all does, as early is the safe side for a claim.
+  const rest = coins.filter((c) => !ready.includes(c));
+  const byRest = k.role === 'payer' && !canTakeBack && rest.length > 0;
+  const takeBackFrom = claimDeadline(k.channel, (byRest ? rest : coins).flatMap((c) => (c.since === undefined ? [] : [c.since])));
   return {
     address: k.address,
     role: k.role,
@@ -714,8 +720,8 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     needsCoin: payment?.read.needsCoin ?? 0n,
     paidConfirmed: payment?.read.confirmed ?? false,
     takeBackFrom,
-    lockEnded: ready.length > 0,
-    canTakeBack: k.role === 'payer' && nextReclaim(k.channel, ready).coins.length > 0,
+    lockEnded: ready.length > 0 && !byRest,
+    canTakeBack,
     canClaim,
     claimSoon: canClaim && now !== null && takeBackFrom !== null && now >= claimSoonFrom(lock, takeBackFrom),
     unpublished: k.role === 'payer' && !!row.unpublished,

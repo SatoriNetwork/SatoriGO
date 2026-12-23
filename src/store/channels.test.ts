@@ -29,6 +29,7 @@ import { openNote, sealNote, type Note } from '../services/nostr/note';
 import { putBackRecords } from '../services/chain/backupRecords';
 import { fakeChain, type FakeChain } from '../test/fakeChannelWorld';
 import { fakeRelays } from '../test/fakeRelays';
+import { backDay, backWords, noMoreWords } from '../screens/live/channelWords';
 import {
   claim,
   fund,
@@ -2754,6 +2755,82 @@ describe('MONEY: what a stranger sends to the address does not hold back what th
     expect(draft.back).toEqual(money(10n * COIN, { SATORI: 1n }));
     await takenBack(draft);
     expect(chain.unspent(lock).map((coin) => coin.value)).toEqual([1000n]);
+  });
+
+  describe('when the money can come back, with a coin that has come free and is worth less than its fee', () => {
+    const DUST_SENT = 100_000n;
+    async function added(address: string) {
+      as(payer);
+      const quoted = await quoteFund(address, money(10n * COIN));
+      if (!quoted.ok) throw new Error(quoted.message);
+      payer.allowBroadcast = true;
+      expect(await fund(quoted.draft)).toMatchObject({ ok: true });
+    }
+    /** That coin alone in the channel: what was put in before it is taken back. */
+    async function dustAlone() {
+      const { address, lock } = await sentTo([DUST_SENT]);
+      await takenBack(await takeBackDrawn(address));
+      chain.mine();
+      const [dust] = chain.unspent(lock);
+      return { address, itsDay: chain.medianTime(dust.height - 1) + lockOfDays(30) };
+    }
+    /** The line that no more can be paid, as the page draws it of such a channel. */
+    async function noMoreLine(address: string) {
+      const rows = await kept(payer);
+      rows[0].noMore = true;
+      await storage.set(nameOf(payer), rows);
+      return noMoreWords(await view(payer, address));
+    }
+
+    it('and money still locked: the day is that of the money, for the payer', async () => {
+      const { address } = await dustAlone();
+      await added(address);
+      chain.mine();
+      const from = chain.medianTime(chain.height - 1) + lockOfDays(30);
+      const seen = await view(payer, address);
+      expect(seen).toMatchObject({ holds: money(10n * COIN + DUST_SENT), takeBackFrom: from, lockEnded: false, canTakeBack: false });
+      expect(backWords(seen)).toBe(`From ${backDay(seen)}`);
+      expect(await noMoreLine(address)).toMatch(new RegExp(`You can take the money back from ${backDay(seen)}\\.$`));
+      // And on that day it can.
+      clockTo(from);
+      expect(await view(payer, address)).toMatchObject({ lockEnded: true, canTakeBack: true });
+    });
+
+    it('and money in no block: it counts from the block of the money', async () => {
+      const { address } = await dustAlone();
+      await added(address);
+      const seen = await view(payer, address);
+      expect(seen).toMatchObject({ holds: money(10n * COIN + DUST_SENT), takeBackFrom: null, lockEnded: false, canTakeBack: false });
+      expect(backWords(seen)).toBe('30 days after the money is in a block');
+    });
+
+    it('and nothing else: nothing now', async () => {
+      const { address } = await dustAlone();
+      const seen = await view(payer, address);
+      expect(seen).toMatchObject({ holds: money(DUST_SENT), lockEnded: true, canTakeBack: false });
+      expect(backWords(seen)).toBe('Nothing now: less than the fee');
+      expect(await noMoreLine(address)).not.toMatch(/take the money back/);
+    });
+
+    it('and money that has come free, with more still locked: now', async () => {
+      const { address } = await sentTo([DUST_SENT]);
+      await added(address);
+      chain.mine();
+      const seen = await view(payer, address);
+      expect(seen).toMatchObject({ holds: money(20n * COIN + DUST_SENT), lockEnded: true, canTakeBack: true });
+      expect(backWords(seen)).toBe('Now: the lock has ended');
+      expect(await noMoreLine(address)).toMatch(/you can take the money back now\.$/);
+    });
+
+    it('and money still locked: to the one who is paid it is the day of the oldest coin of all, and to claim it soon', async () => {
+      const { address, itsDay } = await dustAlone();
+      await added(address);
+      chain.mine();
+      expect(await paid(address, COIN)).toMatchObject({ ok: true, published: true });
+      const seen = await view(receiver, address);
+      expect(seen).toMatchObject({ paid: money(COIN), takeBackFrom: itsDay, lockEnded: true, canClaim: true, claimSoon: true });
+      expect(backWords(seen)).toBe('Now: the lock has ended');
+    });
   });
 
   it('450 of them make two take-backs: the money put in is in the first, and the rest is offered after it', async () => {
