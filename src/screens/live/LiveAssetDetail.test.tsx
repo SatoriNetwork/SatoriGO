@@ -21,7 +21,7 @@ vi.mock('../../services/prices', () => ({
 
 import { LiveAssetDetail } from './LiveAssetDetail';
 import { NavProvider } from './LiveNav';
-import { useLiveStore } from '../../store/liveStore';
+import { liveService, useLiveStore } from '../../store/liveStore';
 import { ACTIVITY_PER_PAGE } from '../../services/activityFeed';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import type { LiveAssetBalance, LiveTransaction } from '../../services/chain/electrumProvider';
@@ -233,5 +233,22 @@ describe("a unique asset's page", () => {
       </NavProvider>,
     );
     expect(rowIds()).toEqual([`live-tx-row-${tx(1).txid.slice(0, 8)}`]);
+  });
+});
+
+describe("an EVM token's page", () => {
+  // A token's name is a stranger's and may hold a #, which on a chain of assets
+  // would make its small letters count.
+  it('lists its history whatever case the name is written in, a # in it or not', () => {
+    const family = vi.spyOn(liveService(), 'activeWalletFamily').mockReturnValue('evm');
+    useLiveStore.setState({ txs: [tx(1, 'PASS#GOLD'), tx(2, 'pass#gold'), tx(3, 'USDT')] });
+    const held: LiveAssetBalance = { name: 'Pass#Gold', amountBase: 1n, scale: 0, decimals: 0, isNative: false };
+    render(
+      <NavProvider value={NAV_VALUE}>
+        <LiveAssetDetail asset={held} onBack={() => {}} onReceive={() => {}} onSend={() => {}} onSelectTx={() => {}} />
+      </NavProvider>,
+    );
+    expect(rowIds()).toEqual([1, 2].map((n) => `live-tx-row-${tx(n).txid.slice(0, 8)}`));
+    family.mockRestore();
   });
 });

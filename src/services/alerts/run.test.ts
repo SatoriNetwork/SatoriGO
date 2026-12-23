@@ -550,6 +550,19 @@ describe('runCheck: the other chains', () => {
     expect((await run()).told).toEqual([]);
   });
 
+  it('EVM: a token the person removed stays untold, whatever case its name was kept in', async () => {
+    const { node, source } = evmNode();
+    const PASS = '0x' + 'c'.repeat(40);
+    const extra = { tokens: [{ address: PASS, symbol: 'Pass#Gold', decimals: 6 }], hidden: ['PASS#GOLD'] };
+    const watch = watchOf([account({ key: 'e:base', kind: 'evm', chain: 'base', addresses: [EVM], ...extra })]);
+    const run = phone(watch, servers(() => none(), { evm: source }));
+    await run();
+    node.block = 110n;
+    node.usdt = 2_500000n;
+    node.moves = [USDT, PASS].map((contractAddress, i) => ({ hash: `0x${i + 1}`, from: PAYER, to: EVM, value: 2_500000n, blockNumber: 105n, contractAddress }));
+    expect((await run()).titles).toEqual(['Received 2.5 USDT']);
+  });
+
   it('EVM: what the person sent themselves is not money received: a swap either way, with a stranger paying beside it', async () => {
     const { node, source } = evmNode();
     const ROUTER = '0x' + 'd'.repeat(40);
