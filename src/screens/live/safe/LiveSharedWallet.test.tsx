@@ -330,6 +330,15 @@ describe('a waiting payment', () => {
     expect(byId('qr-code').parentElement).toHaveClass('qr-card');
   });
 
+  it('passes on no payment that no owner has signed, as its text would be refused at the other end', async () => {
+    fake.wait(pay(), []);
+    await openPayment();
+    gone('live-safe-share');
+    tap('live-safe-sign');
+    confirm();
+    await waitFor(() => expect(byId('live-safe-share')).toBeInTheDocument());
+  });
+
   it('takes one in from text', async () => {
     fake.down = 500;
     await open();

@@ -611,9 +611,12 @@ function Payment({ payment, go, setNotice }: {
             Put it on Safe's list
           </Button>
         )}
-        <Button block variant="secondary" onClick={() => setSharing((v) => !v)} data-testid="live-safe-share">
-          Pass it on as text or QR
-        </Button>
+        {/* A text no owner has signed is refused where it is added. */}
+        {payment.signed.length > 0 && (
+          <Button block variant="secondary" onClick={() => setSharing((v) => !v)} data-testid="live-safe-share">
+            Pass it on as text or QR
+          </Button>
+        )}
         {!!safe.version && owner && !sending && meaning.kind !== 'cancel' && !alreadyRejected && (
           <Button block variant="ghost" onClick={() => startSign(rejectDraft, true)} data-testid="live-safe-reject">Reject</Button>
         )}
