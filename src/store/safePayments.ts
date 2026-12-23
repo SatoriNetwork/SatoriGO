@@ -427,7 +427,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     // What is drawn as being sent is what is kept now, not before the node was asked who signed.
     const now = await readKept(evm, ref);
     const sentTxid = (hash: string) => now.find((k) => k.hash === hash)?.sending?.txid;
-    if (turn === mine && nth === reads) set({ payments: payments.map((p) => ({ ...p, sentTxid: sentTxid(p.hash) })), waitingRead: true });
+    // Held to the floor as it is now: a payment told as paid while this was read is not drawn as waiting.
+    if (turn === mine && nth === reads) set({ payments: payments.filter((p) => p.tx.nonce >= floorOf(ref)).map((p) => ({ ...p, sentTxid: sentTxid(p.hash) })), waitingRead: true });
     return payments;
   }
 

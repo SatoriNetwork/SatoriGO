@@ -1641,6 +1641,30 @@ describe('what a person does while a read stands between two payments', () => {
     expect(await safe().quoteSend(hash)).toEqual(BEING_SENT);
   });
 
+  it('a payment told as paid is not shown waiting again', async () => {
+    // The stand-in's receipt names the payment put on its list last.
+    fake.wait(at(1n), [K2]);
+    fake.wait(at(0n), [K2, K3]);
+    await safe().open(ref);
+    const read = stopBetweenTwoPayments();
+    const older = safe().refresh();
+    await read.stopped;
+    const { hash } = safe().payments[0];
+    fake.receipt = 'success';
+    const receipt = fake.hold('eth_getTransactionReceipt');
+    expect(await safe().send(await quoteOf(hash))).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(receipt.asked()).toBe(true));
+    // The read that follows the end is slow: what is drawn meanwhile is the older read's.
+    const after = fake.hold('eth_getStorageAt');
+    onTestFinished(after.letGo);
+    receipt.letGo();
+    await vi.waitFor(() => expect(after.asked()).toBe(true));
+    expect(safe().sent).toMatchObject([{ hash, kind: 'done' }]);
+    read.resume();
+    await older;
+    expect(safe().payments.map((p) => p.tx.nonce)).toEqual([1n]);
+  });
+
   it('a signature made is not drawn over', async () => {
     const { older, resume } = await stopped();
     expect(await safe().sign(safe().draft(at(1n))!)).toMatchObject({ ok: true });
