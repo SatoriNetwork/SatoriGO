@@ -84,7 +84,8 @@ type LiveSubView =
   | { name: 'staking'; from?: 'home' }
   | { name: 'rewards'; from?: 'staking' | 'home' }
   | { name: 'swap' }
-  | { name: 'tools' }
+  // `open`: the tool a notice's tap names; `tap` tells one tap from the next, to open it again.
+  | { name: 'tools'; open?: 'channels'; tap?: number }
   | { name: 'tx'; txid: string }
   // "Import Monero wallet" (25 words plus a restore height), reached from
   // Settings > Wallets on a ready wallet; the first-run entry lives in
@@ -134,9 +135,9 @@ export function LiveApp() {
     void init();
   }, [init]);
 
-  useAlertTap(() => {
+  useAlertTap((to) => {
     setTab('assets');
-    setSubView({ name: 'home' });
+    setSubView(to === 'channels' ? { name: 'tools', open: to, tap: Date.now() } : { name: 'home' });
   });
   // Money counts as shown to the person only while Home is the screen in front.
   useEffect(joinAlerts, []);
@@ -469,7 +470,7 @@ export function LiveApp() {
   }
 
   if (subView.name === 'tools') {
-    return wrap(<LiveChainTools onBack={() => setSubView({ name: 'home' })} />);
+    return wrap(<LiveChainTools key={subView.tap} open={subView.open} onBack={() => setSubView({ name: 'home' })} />);
   }
 
   if (subView.name === 'rewards') {

@@ -28,7 +28,7 @@ class PhoneNotices(private val context: Context) : Notices {
             context,
             0,
             Intent(context, MainActivity::class.java)
-                .setData(Uri.fromParts(TAP_SCHEME, alert.walletId, null))
+                .setData(Uri.fromParts(TAP_SCHEME, alert.walletId, alert.to))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )

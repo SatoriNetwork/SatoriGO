@@ -257,7 +257,7 @@ const WalletAlerts = /* @__PURE__ */ registerPlugin<{
   watch(options: { json: string; keys: string[] }): Promise<void>;
   watching(): Promise<{ json: string | null }>;
   shown(options: { key: string; json: string }): Promise<void>;
-  opened(): Promise<{ walletId: string | null }>;
+  opened(): Promise<{ walletId: string | null; to: string | null }>;
 }>('WalletAlerts');
 export const nativeAlerts: NativeAlerts | null = isAndroid
   ? {
@@ -273,7 +273,10 @@ export const nativeAlerts: NativeAlerts | null = isAndroid
       watch: (json, keys) => WalletAlerts.watch({ json, keys }),
       watching: async () => (await WalletAlerts.watching()).json,
       shown: (key, json) => WalletAlerts.shown({ key, json }),
-      opened: async () => (await WalletAlerts.opened()).walletId,
+      opened: async () => {
+        const { walletId, to } = await WalletAlerts.opened();
+        return walletId ? { walletId, ...(to === 'channels' ? { to } : {}) } : null;
+      },
     }
   : null;
 

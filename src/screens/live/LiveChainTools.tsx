@@ -8,8 +8,8 @@ import { chainDisplayName } from '../../store/liveStore';
 import { LiveNav } from './LiveNav';
 import { activeChainTools } from './chainTools';
 
-export function LiveChainTools({ onBack }: { onBack(): void }) {
-  const [openId, setOpenId] = useState<string | null>(null);
+export function LiveChainTools({ open: first, onBack }: { open?: string; onBack(): void }) {
+  const [openId, setOpenId] = useState<string | null>(first ?? null);
   const tools = activeChainTools();
   const open = tools.find((t) => t.id === openId);
   if (open) return <open.screen onBack={() => setOpenId(null)} />;

@@ -12,8 +12,9 @@ interface Box {
     fun put(changes: Map<String, String?>): Boolean
 }
 
-/** One notice, in the check's words. [id] is the same for the same payment every time. */
-data class Alert(val id: String, val walletId: String, val title: String, val text: String)
+/** One notice, in the check's words. [id] is the same for the same payment every time. [to] is where in
+ *  the wallet a tap goes, where not to its first page. */
+data class Alert(val id: String, val walletId: String, val title: String, val text: String, val to: String? = null)
 
 /** The phone's notices. */
 interface Notices {
@@ -142,7 +143,13 @@ class Alerts(
     fun status() = Status(on, notices.allowed(), box.get(RAN)?.toLongOrNull(), box.get(ANSWERED) != null, accounts()?.size)
 
     private fun alert(json: JSONObject) =
-        Alert(json.getString("id"), json.getString("walletId"), json.getString("title"), json.getString("text"))
+        Alert(
+            json.getString("id"),
+            json.getString("walletId"),
+            json.getString("title"),
+            json.getString("text"),
+            json.optString("to").ifEmpty { null },
+        )
 
     private fun keep(changes: Map<String, String?>) = check(box.put(changes)) { "not kept" }
 
@@ -157,7 +164,7 @@ class Alerts(
     }
 }
 
-/** The scheme of a notice's tap: `satori-alert:<wallet id>`. */
+/** The scheme of a notice's tap: `satori-alert:<wallet id>`, with `#<where>` for a place in it. */
 const val TAP_SCHEME = "satori-alert"
 
 /** The wallet a notice was tapped for. None when Android starts the app again from Recents with the old tap. */

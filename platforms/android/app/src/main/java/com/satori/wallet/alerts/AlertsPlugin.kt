@@ -13,6 +13,7 @@ import org.json.JSONObject
 class AlertsPlugin : Plugin() {
     /** The wallet of the notice tapped, until the page asks. */
     private var tapped: String? = null
+    private var tappedTo: String? = null
 
     private val alerts by lazy { AlertsPhone.alerts(context) }
 
@@ -68,11 +69,12 @@ class AlertsPlugin : Plugin() {
         call.resolve()
     }
 
-    /** `{walletId}`: the wallet of a notice just tapped, told once. */
+    /** `{walletId, to}`: the wallet of a notice just tapped and where in it the tap goes, told once. */
     @PluginMethod
     fun opened(call: PluginCall) {
-        call.resolve(JSObject().put("walletId", tapped ?: JSONObject.NULL))
+        call.resolve(JSObject().put("walletId", tapped ?: JSONObject.NULL).put("to", tappedTo ?: JSONObject.NULL))
         tapped = null
+        tappedTo = null
     }
 
     /** What a call asks for is done, or the call is refused with what went wrong. */
@@ -85,6 +87,9 @@ class AlertsPlugin : Plugin() {
     private fun take(intent: Intent?) {
         val data = intent?.data ?: return
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        tappedWallet(data.scheme, data.schemeSpecificPart, fromHistory)?.let { tapped = it }
+        tappedWallet(data.scheme, data.schemeSpecificPart, fromHistory)?.let {
+            tapped = it
+            tappedTo = data.fragment
+        }
     }
 }

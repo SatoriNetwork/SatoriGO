@@ -116,6 +116,20 @@ afterEach(() => {
   cleanup();
 });
 
+describe('a tap that names a tool', () => {
+  it('opens that tool at once, and Back returns to the list', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', 'mainnet');
+    tools.CHAIN_TOOLS.push(ROW);
+    render(
+      <NavProvider value={NAV}>
+        <LiveChainTools open="probe" onBack={() => {}} />
+      </NavProvider>,
+    );
+    fireEvent.click(screen.getByTestId('probe-screen'));
+    expect(screen.getByTestId('live-chain-tool-probe')).toBeTruthy();
+  });
+});
+
 describe('the way from Home to the chain tools', () => {
   it('is not there while the list has no row', async () => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'My Evrmore', 'mainnet');

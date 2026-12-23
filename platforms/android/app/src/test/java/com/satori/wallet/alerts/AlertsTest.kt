@@ -43,6 +43,13 @@ class AlertsTest {
     }
 
     @Test
+    fun aNoticeKeepsWhereItsTapGoes() {
+        on()
+        alerts.report("w1:evrmore", two().replace("\"In One\"}]", "\"In One\",\"to\":\"channels\"}]"), """{}""")
+        assertEquals(listOf(null, "channels"), notices.posted.map { it.to })
+    }
+
+    @Test
     fun aNoticeThatCannotBePostedLeavesTheAccountAsItWas() {
         on()
         notices.broken = "w1:evrmore|b"

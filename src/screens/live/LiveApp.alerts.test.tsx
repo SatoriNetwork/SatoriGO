@@ -33,6 +33,18 @@ vi.mock('./LiveHome', async () => {
     },
   };
 });
+const tap = vi.hoisted(() => ({ notice: null as { walletId: string; to?: 'channels' } | null }));
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  nativeAlerts: {
+    opened: async () => {
+      const { notice } = tap;
+      tap.notice = null;
+      return notice;
+    },
+  },
+}));
+vi.mock('./LiveChainTools', () => ({ LiveChainTools: ({ open }: { open?: string }) => <p>tools: {open ?? 'the list'}</p> }));
 vi.mock('./LiveSettings', () => ({ LiveSettings: ({ onBack }: { onBack: () => void }) => <button onClick={onBack}>back</button> }));
 
 import { LiveApp } from './LiveApp';
@@ -64,5 +76,21 @@ describe('LiveApp and the alerts', () => {
     expect(alerts.joined).toBe(1);
     unmount();
     expect(alerts.left).toBe(1);
+  });
+
+  it("opens a channel's notice at the wallet's payment channels, and again at the next tap", async () => {
+    const switchWallet = vi.fn(async () => undefined);
+    render(<LiveApp />);
+    await waitFor(() => expect(useLiveStore.getState().phase).not.toBe('boot'));
+    act(() => useLiveStore.setState({ phase: 'ready', syncing: 'idle', wallets: [{ id: 'w1' }] as never, activeWalletId: null, address: '', switchWallet }));
+    const tapped = async () => {
+      tap.notice = { walletId: 'w1', to: 'channels' };
+      await act(async () => void window.dispatchEvent(new Event('satori-resume')));
+    };
+    await tapped();
+    expect(screen.getByText('tools: channels')).toBeTruthy();
+    expect(switchWallet.mock.calls).toEqual([['w1']]);
+    await tapped();
+    expect(screen.getByText('tools: channels')).toBeTruthy();
   });
 });

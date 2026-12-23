@@ -21,6 +21,7 @@ vi.mock('#platform-native', async (original) => ({
 }));
 
 let tapped: string | null = null;
+let to: 'channels' | undefined;
 const switchWallet = vi.fn(async (_id: string) => undefined);
 const goHome = vi.fn();
 
@@ -30,11 +31,12 @@ const open = () => act(async () => void renderHook(() => useAlertTap(goHome)));
 
 beforeEach(() => {
   tapped = null;
+  to = undefined;
   native.alerts = {
     opened: vi.fn(async () => {
       const id = tapped;
       tapped = null;
-      return id;
+      return id ? { walletId: id, to } : null;
     }),
   };
   useLiveStore.setState({ phase: 'ready', wallets, switchWallet });
@@ -50,6 +52,17 @@ describe('A tap on a notice', () => {
     tapped = 'w2';
     await open();
     expect(goHome).toHaveBeenCalledTimes(1);
+    expect(switchWallet.mock.calls).toEqual([['w2']]);
+  });
+
+  it("of a channel to claim goes to that wallet's payment channels, behind the lock like any other", async () => {
+    useLiveStore.setState({ phase: 'locked' });
+    tapped = 'w2';
+    to = 'channels';
+    await open();
+    expect(goHome).not.toHaveBeenCalled();
+    await phase('ready');
+    expect(goHome.mock.calls).toEqual([['channels']]);
     expect(switchWallet.mock.calls).toEqual([['w2']]);
   });
 

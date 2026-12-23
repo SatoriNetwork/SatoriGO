@@ -207,8 +207,8 @@ export interface NativeAlerts {
   watching(): Promise<string | null>;
   /** What the open app has shown the person of one account, as JSON. */
   shown(key: string, json: string): Promise<void>;
-  /** The wallet of a notice just tapped, told once. */
-  opened(): Promise<string | null>;
+  /** The wallet of a notice just tapped, and where in it the tap goes (not said: its first page), told once. */
+  opened(): Promise<{ walletId: string; to?: 'channels' } | null>;
 }
 
 /** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down), or
