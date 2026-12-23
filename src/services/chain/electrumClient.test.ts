@@ -248,6 +248,36 @@ describe('WssElectrumClient.connect', () => {
     client.close();
   });
 
+  it('2b-bis. a message to the gateway bridge ends with no newline, one to a public node with one', async () => {
+    // The bridge hands each message to its server as one line, ending it itself:
+    // a newline of ours would be a second, empty line there, a bad request.
+    const client = new WssElectrumClient(buildEvrElectrumPool(GW, GW_TOKEN), { WebSocketImpl: MockWSImpl });
+    const connecting = client.connect();
+    await flush();
+    const bridge = MockWebSocket.instances[0];
+    bridge.emitOpen();
+    await flush();
+    bridge.emitMessage(versionReply(bridge.lastSent().id));
+    await connecting;
+    const asked = client.request('blockchain.headers.subscribe').catch(() => {});
+    await flush();
+    expect(bridge.sent).toHaveLength(2);
+    for (const message of bridge.sent) expect(message).not.toContain('\n');
+    client.close();
+    await asked;
+
+    const direct = new WssElectrumClient(PUBLIC_ELECTRUM_SERVERS, { WebSocketImpl: MockWSImpl });
+    const reaching = direct.connect();
+    await flush();
+    const publicNode = MockWebSocket.instances[1];
+    publicNode.emitOpen();
+    await flush();
+    publicNode.emitMessage(versionReply(publicNode.lastSent().id));
+    await reaching;
+    expect(publicNode.sent[0].endsWith('}\n')).toBe(true);
+    direct.close();
+  });
+
   it('2c. an EVR bridge failure falls through BOTH public fallbacks before giving up', async () => {
     const pool = buildEvrElectrumPool(GW, GW_TOKEN);
     const client = new WssElectrumClient(pool, { WebSocketImpl: MockWSImpl });

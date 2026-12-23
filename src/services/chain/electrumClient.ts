@@ -4,11 +4,12 @@
 // present in Node 21+, which is how the tests exercise it). No 'ws' package, no
 // Node APIs, CSP-safe, Uint8Array/strings only.
 //
-// Protocol: each JSON-RPC request is one text WebSocket message terminated with
-// '\n'. Each response is a text message containing one JSON object — but we stay
-// robust and split every inbound message on '\n', parsing each non-empty line as
-// its own JSON-RPC frame. Replies are correlated to requests by their `id`;
-// unsolicited subscription notifications (a `method`, no `id`) are ignored.
+// Protocol: each JSON-RPC request is one text WebSocket message, terminated with
+// '\n' except to the gateway's bridge (see lineEnd). Each response is a text
+// message containing one JSON object, but we stay robust and split every inbound
+// message on '\n', parsing each non-empty line as its own JSON-RPC frame.
+// Replies are correlated to requests by their `id`; unsolicited subscription
+// notifications (a `method`, no `id`) are ignored.
 
 import {
   type ElectrumClient,
@@ -171,6 +172,11 @@ export class WssElectrumClient implements ElectrumClient {
   private readonly sides = new Map<string, WssElectrumClient>();
 
   private ws: WebSocket | null = null;
+  /** What ends each message on the socket being used. The gateway's bridge hands
+   *  a message to its server as one line and ends it itself: a newline of ours
+   *  would be a second, empty line there, which the server takes as a bad
+   *  request. */
+  private lineEnd = '\n';
   /** When the server was last heard from (the socket opened or a message
    *  arrived). A socket can stay OPEN to the page after the far end is gone,
    *  e.g. once a phone has slept: then nothing is heard at all. */
@@ -257,6 +263,7 @@ export class WssElectrumClient implements ElectrumClient {
     // Resolved now, so servers the user configures AFTER startup are honoured.
     for (const server of this.pool()) {
       const url = electrumWssUrl(server);
+      this.lineEnd = server.gateway ? '' : '\n';
       try {
         await this.connectTo(url, server.protocols);
         // close() ran while the handshake was finishing. It already tore this
@@ -452,7 +459,7 @@ export class WssElectrumClient implements ElectrumClient {
       });
 
       try {
-        ws.send(JSON.stringify(payload) + '\n');
+        ws.send(JSON.stringify(payload) + this.lineEnd);
       } catch (err) {
         this.pending.delete(id);
         clearTimeout(timer);
