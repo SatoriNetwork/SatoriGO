@@ -6,6 +6,7 @@
 // Nothing here broadcasts.
 
 import { bytesToHex } from '@noble/hashes/utils';
+import { base58 } from '@scure/base';
 import { feePolicyFor, type EvrmoreNetwork } from './chainParams';
 import { assertFeeSane } from './feePolicy';
 import { ELECTRUM_METHODS } from './network';
@@ -85,6 +86,14 @@ export class AssetLockedError extends Error {
   }
 }
 
+/** The change asked for would leave the asset as it is: 100 EVR for nothing. */
+export class NothingToChangeError extends Error {
+  constructor() {
+    super('nothing-to-change');
+    this.name = 'NothingToChangeError';
+  }
+}
+
 /** What the chain says of an asset today. */
 export interface AssetOnChain {
   units: number;
@@ -92,6 +101,21 @@ export interface AssetOnChain {
   hasIpfs: boolean;
   /** How many there are. */
   supplySats: bigint;
+  /** Its IPFS text as the server writes it: the 34 bytes in base 58. */
+  ipfs?: string;
+}
+
+/**
+ * Whether a reissue asking for `request` would leave the asset as `now` has it:
+ * none more, the same decimal places, as open to change, and no IPFS text but the
+ * one it has. Text the chain cannot store is not judged here: it is refused.
+ */
+export function changesNothing(request: IssueRequest, now: AssetOnChain): boolean {
+  if (request.amountSats !== 0n || request.units !== now.units || request.reissuable !== now.reissuable) return false;
+  const typed = request.ipfsText.trim();
+  if (typed === '') return true;
+  const ipfs = ipfsBytes(typed);
+  return ipfs !== null && base58.encode(ipfs) === now.ipfs;
 }
 
 /**
@@ -113,6 +137,7 @@ export async function assetOnChain(client: ElectrumClient, name: string): Promis
     reissuable: Boolean(raw.reissuable),
     hasIpfs: Boolean(raw.has_ipfs),
     supplySats: BigInt(supply as string | number),
+    ...(typeof raw.ipfs === 'string' ? { ipfs: raw.ipfs } : {}),
   };
 }
 
@@ -129,6 +154,7 @@ async function issueOf(client: ElectrumClient, request: IssueRequest): Promise<I
   const now = await assetOnChain(client, name);
   if (!now) throw new Error('unknown-asset');
   if (!now.reissuable) throw new AssetLockedError(name);
+  if (changesNothing(request, now)) throw new NothingToChangeError();
   return { type: 'reissue', addSats: amountSats, oldUnits: now.units, supplySats: now.supplySats, ...asked };
 }
 
@@ -168,7 +194,8 @@ async function findOwnerToken(wallet: IssueWallet, token: string): Promise<Signa
 }
 
 /** Build and sign for review. Throws NotEnoughCoinError when coin is short,
- *  NoOwnerTokenError or AssetLockedError when the wallet may not issue it. */
+ *  NoOwnerTokenError or AssetLockedError when the wallet may not issue it, and
+ *  NothingToChangeError for a change that is none. */
 export async function planIssue(wallet: IssueWallet, request: IssueRequest): Promise<IssuePlan> {
   const chain = issueChainFor(wallet.net);
   if (!chain) throw new Error('assets-not-supported');

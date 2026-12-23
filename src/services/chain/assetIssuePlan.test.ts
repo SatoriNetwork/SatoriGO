@@ -2,13 +2,16 @@
 // it lacks, and what it refuses to build.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { base58 } from '@scure/base';
 import { LiveWalletService } from './liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { ELECTRUM_METHODS, PUBLIC_ELECTRUM_SERVERS } from './network';
 import { deriveAddress, mnemonicToSeed, addressToHash160, addressToElectrumScripthash, p2pkhScript } from './keys';
 import { EVRMORE_MAINNET } from './chainParams';
 import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes, issueOutputs, type Issue } from './assetIssue';
-import { AssetLockedError, NoOwnerTokenError, NotEnoughCoinError, type IssueRequest } from './assetIssuePlan';
+import {
+  AssetLockedError, changesNothing, NoOwnerTokenError, NothingToChangeError, NotEnoughCoinError, type IssueRequest,
+} from './assetIssuePlan';
 import { buildTransferAssetScript, decodeAssetScript } from './assetScript';
 import { WssElectrumClient } from './electrumClient';
 import { signOwnOutputs, txid as computeTxid, type SignableUtxo } from './txBuilder';
@@ -408,10 +411,21 @@ describe('the plan for more of an asset', () => {
     const { service } = await holderOf([{ name: 'ABC!', at: 0 }], { meta: { ...ABC, has_ipfs: true } });
     const changed = await service.buildIssue({ ...MORE, amountSats: 0n, ipfsText: IPFS });
     expect(tail(changed.built.rawHex).endsWith(`0000000000000000ff01${bytesToHex(ipfsBytes(IPFS)!)}75`)).toBe(true);
-    const kept = await service.buildIssue({ ...MORE, amountSats: 0n });
-    expect(tail(kept.built.rawHex).endsWith('0000000000000000ff0175')).toBe(true);
+    const kept = await service.buildIssue({ ...MORE, amountSats: 0n, reissuable: false });
+    expect(tail(kept.built.rawHex).endsWith('0000000000000000ff0075')).toBe(true);
     expect(kept.issue.ipfs).toBeUndefined();
     await expect(service.buildIssue({ ...MORE, ipfsText: 'hello' })).rejects.toThrow('ipfs-unreadable');
+  });
+
+  it.each([
+    ['nothing typed', ABC, {}],
+    ['only the IPFS hash it has', { ...ABC, has_ipfs: true, ipfs: IPFS }, { ipfsText: IPFS }],
+    ['the decimal places it has had since the screen read it', { ...ABC, divisions: 4 }, { units: 4 }],
+  ])('is refused where it would change nothing: %s', async (_, meta, over) => {
+    const { service, asked } = await holderOf([{ name: 'ABC!', at: 0 }], { meta });
+    const refused = await service.buildIssue({ ...MORE, amountSats: 0n, ...over }).catch((e) => e);
+    expect(refused).toBeInstanceOf(NothingToChangeError);
+    expect(fetched(asked)).toEqual([]);
   });
 
   it('is refused for a locked asset, and nothing is signed', async () => {
@@ -446,6 +460,40 @@ describe('the plan for more of an asset', () => {
     const { issue } = await service.buildIssue({ ...MORE, amountSats: 1n, units: 8 });
     expect(issue.type === 'reissue' && issue.supplySats).toBe(2_099_999_999_999_999_999n);
     await expect(service.buildIssue({ ...MORE, amountSats: 2n, units: 8 })).rejects.toThrow('The most there can be');
+  });
+});
+
+describe('whether a change would change anything', () => {
+  const OTHER_IPFS = 'QmT5NvUtoM5nWFfrQdVrFtvGfKFmG7AHE8P34isapyhCxX';
+  const TXID = 'ab'.repeat(32);
+  const now = { units: 2, reissuable: true, hasIpfs: true, ipfs: IPFS, supplySats: 1000n * ASSET_SATS };
+  const bare = { units: 2, reissuable: true, hasIpfs: false, supplySats: 1000n * ASSET_SATS };
+  /** The server writes a transaction id as it writes a hash: its 34 bytes in base 58. */
+  const withTxid = { ...now, ipfs: base58.encode(ipfsBytes(TXID)!) };
+  const asIs: IssueRequest = { ...MORE, amountSats: 0n };
+
+  it.each([
+    ['nothing is typed', now, {}],
+    ['the IPFS hash it has is typed again', now, { ipfsText: ` ${IPFS} ` }],
+    ['the transaction id it has is typed again, in capitals', withTxid, { ipfsText: TXID.toUpperCase() }],
+  ])('would not where %s', (_, chain, over) => {
+    expect(changesNothing({ ...asIs, ...over }, chain)).toBe(true);
+  });
+
+  it.each([
+    ['one more is made', now, { amountSats: 1n }],
+    ['decimal places are added', now, { units: 3 }],
+    ['it is locked', now, { reissuable: false }],
+    ['another IPFS hash is typed', now, { ipfsText: OTHER_IPFS }],
+    ['a first IPFS hash is typed', bare, { ipfsText: IPFS }],
+    ['text that cannot be stored is typed, which is refused as that', now, { ipfsText: 'hello' }],
+  ])('would where %s', (_, chain, over) => {
+    expect(changesNothing({ ...asIs, ...over }, chain)).toBe(false);
+  });
+
+  it('reads the IPFS text the asset has along with the rest', async () => {
+    const { service } = await holderOf([], { meta: { ...ABC, has_ipfs: true, ipfs: IPFS } });
+    expect((await service.assetOnChain('ABC'))?.ipfs).toBe(IPFS);
   });
 });
 
