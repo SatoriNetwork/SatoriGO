@@ -222,6 +222,17 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(row(two.record.id)).toMatchObject({ unreadable: null, state: 'sent' });
   });
 
+  it('lists none of what Magic kept for another shared wallet, which is listed under its own', async () => {
+    chain.pay(other.script, 3n * EVR);
+    const theirs = await proposal([B[0]], {}, other);
+    magic.values = { 'multisigTransactions:evrmore_mainnet': JSON.stringify({ [theirs.record.id]: theirs.record }) };
+    relay.fault = 'down';
+    await state().open(ref);
+    expect(state().payments).toEqual([]);
+    await restart(A, { group: other, neverPayInto: [] });
+    expect(only()).toMatchObject({ id: theirs.record.id, inMagic: true, unreadable: null });
+  });
+
   it('reads what Magic kept as waiting, and what the phone keeps, the same way', async () => {
     const p = await proposal([B[0]]);
     const ended = await proposal([B[0]], { amount: 2n * EVR });
@@ -320,6 +331,21 @@ describe('what is signed is what was shown (rule 2)', () => {
     });
     for (const keys of [A, C, [C[1], A[0]]]) for (const of of [group, other]) expect(await kept(keys, of)).toEqual([]);
     expect(relay.posts()).toEqual([]);
+  });
+
+  it('signs nothing for a payment that is no longer waiting, though it was drawn while it was', async () => {
+    const one = await proposal([B[0]]);
+    const two = await proposal([B[0], C[0]], { amount: 2n * EVR });
+    relay.post(one.record);
+    relay.post(two.record);
+    await state().open(ref);
+    const draft = state().draft(one.record.id)!;
+    chain.accept(finalTransaction(two).rawHex);
+    await state().refresh();
+    expect(row(one.record.id)).toMatchObject({ state: 'dead' });
+    arm();
+    expect(await state().sign(draft)).toEqual({ ok: false, message: expect.stringMatching(/Something changed/), changed: true });
+    expect(await kept()).toEqual([]);
   });
 
   it('gives a wallet that is no member nothing to sign', async () => {
@@ -494,6 +520,15 @@ describe('sending (rule 4)', () => {
     expect((await kept())[0].sent).toMatchObject({ txid, unsure: false });
   });
 
+  it('leaves one that is maybe sent as it is when a no is said to it', async () => {
+    const { id, txid } = await unanswered();
+    expect(await state().sayNo(id)).toMatchObject({ ok: true });
+    expect((await kept())[0]).toMatchObject({ no: [A[0].hex], sent: { txid, unsure: true } });
+    expect(only()).toMatchObject({ state: 'maybe-sent', txid });
+    await restart();
+    expect(only()).toMatchObject({ state: 'maybe-sent', txid });
+  });
+
   it('lets one the network has no trace of five minutes on wait again, and never because a lookup failed', async () => {
     const { id, txid } = await unanswered();
     await vi.advanceTimersByTimeAsync(4 * 60_000);
@@ -590,6 +625,21 @@ describe('sent or dead (rules 5 and 8)', () => {
     expect(finalTransaction(only().review!).txid).not.toBe(sent.txid);
   });
 
+  it('says the chain could not be read when a transaction of the history is not the bytes of its id', async () => {
+    const one = await proposal([B[0], C[0]]);
+    const all = await proposal([B[0], C[0]], { amount: 'all' });
+    relay.post(one.record);
+    relay.post(all.record);
+    await state().open(ref);
+    const [coin] = txFromHex(one.record.partialTxHex).inputs;
+    // Sent by the others, all of it: no coin of the shared wallet is in it, so its history alone names it.
+    const txid = chain.accept(finalTransaction(all).rawHex);
+    chain.raws.set(txid, chain.raws.get(coin.txid)!);
+    await state().refresh();
+    expect(state().problem).toMatch(/could not be read/);
+    expect(state().payments.map((p) => p.state)).toEqual(['waiting', 'waiting']);
+  });
+
   it('says nothing when the chain could not be read', async () => {
     const one = await proposal([B[0], C[0]]);
     const two = await proposal([B[0], C[0]], { amount: 2n * EVR });
@@ -626,6 +676,20 @@ describe('a no and a proposer name are unproved (rule 6)', () => {
     arm();
     expect(await state().send(p.record.id)).toMatchObject({ ok: true });
     expect(only()).toMatchObject({ state: 'sent' });
+  });
+
+  it('keeps a no said earlier when the same payment is signed after', async () => {
+    const p = await proposal([B[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    expect(await state().sayNo(p.record.id)).toMatchObject({ ok: true });
+    arm();
+    expect(await state().sign(state().draft(p.record.id)!)).toMatchObject({ ok: true });
+    expect((await kept())[0].no).toEqual([A[0].hex]);
+    // The phone alone says it.
+    relay.fault = 'down';
+    await restart();
+    expect(only().saidNo).toEqual([A[0].hex]);
   });
 
   it('says no on the phone first and to the relay, again when the relay was down, and can still sign', async () => {
@@ -813,6 +877,26 @@ describe('rows belong to one wallet, chain and shared wallet (rule 10)', () => {
     return go;
   }
   const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('sends nothing once the wallet is another, though the row is still drawn', async () => {
+    const p = await proposal([B[0], C[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    as(B);
+    arm();
+    expect(await state().send(p.record.id)).toEqual({ ok: false, message: expect.stringMatching(/Something changed/), changed: true });
+    expect(broadcasts()).toEqual([]);
+  });
+
+  it('keeps no no once the wallet is another, though the row is still drawn', async () => {
+    const p = await proposal([C[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    as(B);
+    expect(await state().sayNo(p.record.id)).toEqual({ ok: false, message: expect.stringMatching(/Something changed/), changed: true });
+    expect(await kept(B)).toEqual([]);
+    expect(await kept(A)).toEqual([]);
+  });
 
   it('puts nothing of one on the screen of another when the chain answers late', async () => {
     const p = await proposal([B[0]]);
