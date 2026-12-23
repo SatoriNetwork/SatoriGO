@@ -810,21 +810,25 @@ async function seenPaid(quote: Awaited<ReturnType<typeof quoted>>) {
   expect(safe().sent).toMatchObject([{ kind: 'done' }]);
 }
 
-/** Nothing of number 0 waits, and nothing of `hash` can be sent. */
-async function goneFromTheList(hash: string) {
-  expect(safe().safe!.nonce).toBe(1n);
+/** The page is at number `next`, nothing before it waits, and nothing of `hash` can be sent. */
+async function goneFromTheList(hash: string, next = 1n) {
+  expect(safe().safe!.nonce).toBe(next);
   expect(safe().payments).toEqual([]);
   expect((await safe().quoteSend(hash)).ok).toBe(false);
 }
 
 describe('a number that was seen used, and then a node that answers with the older one', () => {
   it('stays used after another owner\'s sending, though Safe\'s service still lists the payment', async () => {
-    const quote = await quoted();
+    // From 1, so that the older answer is a number too and not nothing.
+    fake.nonce = 1n;
+    fake.wait(safePayment(PAYEE, ETH / 10n, 1n), [K2]);
+    await safe().open(ref);
+    const { hash } = safe().payments[0];
+    fake.nonce = 2n;
+    await safe().refresh();
     fake.nonce = 1n;
     await safe().refresh();
-    fake.nonce = 0n;
-    await safe().refresh();
-    await goneFromTheList(quote.hash);
+    await goneFromTheList(hash, 2n);
   });
 
   it('stays used for a payment seen paid, when the screen is opened again', async () => {
