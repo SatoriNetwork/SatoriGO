@@ -140,6 +140,22 @@ function answer(words: string[]) {
   for (const w of words) tapWord(w);
 }
 
+// The words themselves, before any quiz: this is the one time they are shown.
+// jsdom lays out no text, so this holds the rule the layout follows. Measured
+// in a browser: the BIP39 list's widest word ("mushroom", 62px at this size)
+// beside a two-figure number needs a cell of 99.8px. Three tracks with no
+// floor of their own grew to that, and on a 320px phone the third column ran
+// out of the box to the screen's edge.
+describe('recovery-phrase words: each one whole in its cell', () => {
+  it('gives every word a cell wide enough to hold it whole, however narrow the screen', () => {
+    showPhrase();
+    const tracks = byId('live-mnemonic').style.gridTemplateColumns;
+    const floor = /^repeat\(auto-fill, minmax\((\d+)px, 1fr\)\)$/.exec(tracks);
+    expect(floor, tracks).not.toBeNull();
+    expect(Number(floor![1])).toBeGreaterThanOrEqual(100);
+  });
+});
+
 describe('recovery-phrase quiz: getting to it', () => {
   it('is what "I saved it, continue to wallet" now opens, instead of the wallet', () => {
     showPhrase();

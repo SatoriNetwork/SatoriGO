@@ -785,6 +785,14 @@ function MnemonicVerify({
   );
 }
 
+// How many words go in a row is not fixed, the width of a cell is: three tracks
+// that shared the width grew to hold their words, and on a 320px phone the
+// third ran out of the box to the screen's edge. So the grid takes as many per
+// row as fit at no less than this, the width that holds the BIP39 list's widest
+// word ("mushroom", 62px at this size) beside a two-figure number: three from
+// 372px wide, two below. The screen scrolls.
+const WORD_CELL_MIN_PX = 100;
+
 function MnemonicView({ mnemonic, hasPassphrase }: { mnemonic: string; hasPassphrase: boolean }) {
   const clearPendingMnemonic = useLiveStore((s) => s.clearPendingMnemonic);
   const words = mnemonic.trim().split(/\s+/);
@@ -849,7 +857,7 @@ function MnemonicView({ mnemonic, hasPassphrase }: { mnemonic: string; hasPassph
         data-testid="live-mnemonic"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
+          gridTemplateColumns: `repeat(auto-fill, minmax(${WORD_CELL_MIN_PX}px, 1fr))`,
           gap: 7,
           background: 'var(--bg-elev)',
           borderRadius: 'var(--r-md)',
