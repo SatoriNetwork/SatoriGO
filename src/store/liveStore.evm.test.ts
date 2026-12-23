@@ -100,8 +100,8 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fakeNodes().fetchImpl);
   await state().resetLiveWallet();
   await state().init();
-  // init() loads the EVM chains asynchronously; wait for them.
-  for (let i = 0; i < 50 && state().evm.chains.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+  // init() loads the EVM chains asynchronously; wait for them. The file's first load of the engine is cold.
+  for (const end = Date.now() + 10_000; !state().evm.chains.length && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5));
 });
 
 afterEach(() => {
