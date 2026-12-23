@@ -28,7 +28,7 @@ import {
   useLiveStore,
   walletEvmTokens,
 } from './liveStore';
-import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, writeQueue } from './writeAndFollow';
+import { failureWords, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, writeQueue } from './writeAndFollow';
 
 export interface SafeRef {
   chainKey: string;
@@ -644,14 +644,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     return ready.why === 'earlier-first' && tx.nonce === floor ? UNREAD : whyNotSent(ready, tx);
   }
 
-  const failed = (err: unknown): { ok: false; message: string } => {
-    // A node that did not answer: the node client's own words for it carry its servers' addresses.
-    if (loaded && err instanceof loaded.EvmRpcUnavailableError) {
-      const network = get().chain?.displayName ?? 'The network';
-      return { ok: false, message: `${network} could not be reached. Check your connection and try again.` };
-    }
-    return { ok: false, message: messageOf(err) };
-  };
+  const failed = (err: unknown): { ok: false; message: string } => ({
+    ok: false,
+    message: failureWords(err, loaded, get().chain?.displayName),
+  });
 
   /** Put a signed payment on Safe's list. Null when it is there, or why not. */
   async function post(evm: Evm, ref: SafeRef, tx: SafeTx, signatures: readonly string[], onService: boolean): Promise<string | null> {

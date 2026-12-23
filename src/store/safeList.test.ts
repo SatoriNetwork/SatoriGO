@@ -483,6 +483,34 @@ describe('making one', () => {
     expect((await kept()) ?? []).toEqual([]);
   });
 
+  it('says in plain words that the network could not be reached when pricing, with no server\'s address', async () => {
+    fake.nodeDown = true;
+    expect(await state().quote([O1, O2], 2)).toEqual({ ok: false, message: 'Base could not be reached. Check your connection and try again.' });
+  });
+
+  it('keeps the node\'s own words when it answers the pricing with an error', async () => {
+    const real = fake.fetch;
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      const body = String(init?.body);
+      if (!body.includes('"eth_getBalance"')) return real(input, init);
+      const { id } = JSON.parse(body) as { id: number };
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'the node is busy' } }), { status: 200 });
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    expect(await state().quote([O1, O2], 2)).toEqual({ ok: false, message: expect.stringContaining('the node is busy') });
+  });
+
+  it('says in plain words that the network was not there when making, and keeps nothing as sent', async () => {
+    const quote = await quoted();
+    fake.nodeDown = true;
+    const got = await state().make(quote, 'Family');
+    expect(got).toEqual({ ok: false, message: expect.stringMatching(/unreachable|could not be reached/) });
+    expect(JSON.stringify(got)).not.toContain('http');
+    expect(fake.broadcast).toEqual([]);
+    expect((await kept()) ?? []).toEqual([]);
+    expect(state().making).toEqual([]);
+  });
+
   it('says when the fee cannot be paid, and does not send', async () => {
     fake.balance = ETH;
     const quote = await quoted();

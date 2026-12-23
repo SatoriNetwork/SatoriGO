@@ -580,6 +580,27 @@ describe('the review', () => {
     expect(byId('live-newsafe-threshold')).toHaveTextContent('3 of 3 must sign');
     expect(byId('live-newsafe-owner-address')).toHaveValue(O2.toLowerCase());
   });
+
+  it('says on Review that the network could not be reached, keeps the form as typed, and goes on once it is back', async () => {
+    open();
+    type('live-newsafe-name', 'Family');
+    addOwner(O2);
+    addOwner(O3);
+    tap('live-newsafe-sign-3');
+    fake.nodeDown = true;
+    tap('live-newsafe-review-button');
+    await waitFor(() => expect(byId('live-newsafe-error')).toBeInTheDocument());
+    expect(byId('live-newsafe-error')).toHaveTextContent('Base could not be reached. Check your connection and try again.');
+    expect(document.body.textContent).not.toContain('http');
+    gone('live-newsafe-review');
+    expect(byId('live-newsafe-name')).toHaveValue('Family');
+    expect(all('live-newsafe-owner')).toHaveLength(3);
+    expect(byId('live-newsafe-threshold')).toHaveTextContent('3 of 3 must sign');
+    fake.nodeDown = false;
+    await review();
+    expect(byId('live-newsafe-review')).toHaveTextContent('3 of 3');
+    gone('live-newsafe-error');
+  });
 });
 
 /** From the press till its answer is on the screen, no Back and no tab leaves the review: what came of it would be told on a

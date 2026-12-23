@@ -22,7 +22,7 @@ import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmCha
 import { broadcastEvmPlan, EvmSendError } from './evmSend';
 import { followEvmBroadcast, liveEvmNonces, liveService } from './liveStore';
 import { safeSigner, sameAddress } from './safePayments';
-import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, writeQueue } from './writeAndFollow';
+import { failureWords, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, writeQueue } from './writeAndFollow';
 
 /** Shared wallets read from the network at once. */
 const READ_AT_ONCE = 4;
@@ -419,6 +419,8 @@ export const useSafeList = create<SafeListState>((set, get) => {
     return turn;
   }
 
+  const failureSaid = (err: unknown) => failureWords(err, loaded, get().chain?.displayName);
+
   return {
     ...EMPTY,
 
@@ -548,7 +550,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
         });
         return { ok: true, quote: { chainKey, account, owners: list, threshold, address, plan } };
       } catch (err) {
-        return { ok: false, message: messageOf(err) };
+        return { ok: false, message: failureSaid(err) };
       }
     },
 
@@ -601,10 +603,10 @@ export const useSafeList = create<SafeListState>((set, get) => {
         if (record.txid && !refused) {
           follow(record, mine);
           // The send path's own words for this speak of pressing its button again, which is not on the list.
-          return { ok: true, note: err instanceof EvmSendError && err.code === 'maybe-sent' ? UNANSWERED : messageOf(err) };
+          return { ok: true, note: err instanceof EvmSendError && err.code === 'maybe-sent' ? UNANSWERED : failureSaid(err) };
         }
         if (record.txid) await changeRows<Pending>(PENDING_KEY, (rows) => rows.filter((r) => r.txid !== record.txid));
-        return { ok: false, message: messageOf(err) };
+        return { ok: false, message: failureSaid(err) };
       }
       await kept;
       followEvmBroadcast(quote.chainKey, record.txid);
