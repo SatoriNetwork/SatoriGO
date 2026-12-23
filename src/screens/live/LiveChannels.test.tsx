@@ -282,7 +282,7 @@ describe('the list of channels', () => {
     renderList();
     await settled();
     expect(screen.getByTestId('live-channels-chain-note')).toHaveTextContent('The network did not answer just now. This is what the phone last saw.');
-    expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The relay did not answer, so a payment made to you since the last look may not show yet.');
+    expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The relays did not answer, so a payment made to you since the last look may not show yet.');
     // What the phone last saw is still there.
     expect(row(draft.address, 'live-channels-left')).toBe('Left to pay10 EVR');
   });
@@ -453,7 +453,7 @@ describe('opening a channel', () => {
     type('live-channel-password', PW);
     tap('live-channel-send');
     // What was drawn is no longer so: back to the form, with the store's words.
-    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('The network did not take it.');
+    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('The network did not take it, so nothing was sent.');
     expect(screen.queryByTestId('live-channel-sent')).toBeNull();
     expect(world.chain.sent).toEqual([]);
   });

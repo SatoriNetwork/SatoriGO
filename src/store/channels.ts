@@ -48,7 +48,7 @@ import {
   type RelayCommitment,
 } from '../services/chain/satoriRelay';
 import { DUST_THRESHOLD_SATS, type SignableUtxo } from '../services/chain/txBuilder';
-import { CoinSendHeldError, isCleanBroadcastRejection } from '../services/chain/unansweredSend';
+import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason } from '../services/chain/unansweredSend';
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
 import { getStorage } from '../services/storage';
 import { liveService } from './liveStore';
@@ -160,17 +160,16 @@ const NOTHING_TO_CLAIM = 'There is no payment to claim on this channel.';
 const NOT_YET = 'The lock has not ended yet.';
 const EMPTY = 'There is no money in this channel.';
 const NOT_SENT = 'It could not be sent. Try again.';
-const RELAY_NOT_CLEARED = 'The claim is done. The relay could not be told, so it may still list the payment for a while.';
+const RELAY_NOT_CLEARED = 'The claim is done. The relays could not be told, so they may still list the payment for a while.';
 const CHAIN_UNREAD = 'The network did not answer. Try again.';
 const CHAIN_STALE = 'The network did not answer just now. This is what the phone last saw.';
 const NOT_KEPT = 'The phone could not save it, so nothing was sent.';
 const CHANGED = 'The channel has changed since this was drawn. Look at it again.';
-const NO_MORE =
-  'A payment was made on this channel in the old app, in a way this app cannot add to safely. Take the money back when the lock ends, then open a new channel.';
+const NO_MORE = 'No more can be paid on this channel. When its lock ends, take back what is left, and open a new one to go on paying.';
 const LEAST = 'With the payments already made on this channel, the least that can be paid now is more than that.';
-const RELAY_REFUSED = 'The payment is signed and kept on this phone, but the relay did not take it. Send it again so the other side sees it.';
-const RELAY_SILENT = 'The payment is signed and kept on this phone, but the relay did not answer. Send it again so the other side sees it.';
-const RELAY_UNREAD = 'The relay did not answer, so a payment made to you since the last look may not show yet.';
+const RELAY_REFUSED = 'The payment is signed and kept on this phone, but the relays did not take it. Send it again so the other side sees it.';
+const RELAY_SILENT = 'The payment is signed and kept on this phone, but the relays did not answer. Send it again so the other side sees it.';
+const RELAY_UNREAD = 'The relays did not answer, so a payment made to you since the last look may not show yet.';
 
 const WORDS: Record<string, string> = {
   'bad-key': 'That is not a channel key. Ask the other person for theirs: 66 letters and numbers, not your own.',
@@ -194,7 +193,11 @@ function say(error: unknown, otherwise: string): Failed {
   if (error instanceof CoinSendHeldError) return no(error.message);
   const text = error instanceof Error ? error.message : String(error);
   if (/non-BIP68-final/i.test(text)) return no(NOT_YET);
-  if (isCleanBroadcastRejection(error)) return no('The network did not take it. Look at the channel again.', true);
+  if (isCleanBroadcastRejection(error)) {
+    // The reason alone: the server sends the whole transaction after it.
+    const reason = nodeReason(error);
+    return no(`The network did not take it, so nothing was sent. Look at the channel again.${reason && ` The reason it gave: ${reason}`}`, true);
+  }
   return no(WORDS[text] ?? otherwise);
 }
 
@@ -534,6 +537,10 @@ export interface ChannelView {
   /** What that payment leaves in the channel: what it holds, less all the payment lets the receiver
    *  take, the fee of the claim too. */
   left: Amounts;
+  /** Coin that payment holds back for the fee of its claim: neither paid nor left. */
+  heldBack: bigint;
+  /** Whether the chain ever showed money on it. False too when its funding was refused. */
+  everHeld: boolean;
   /** Coin of their own the receiver has to bring to claim it. */
   needsCoin: bigint;
   /** False while a coin the payment spends is in no block: the payer could still move it away. */
@@ -543,6 +550,8 @@ export interface ChannelView {
   takeBackFrom: number | null;
   /** The payer: there is money whose lock has ended. */
   canTakeBack: boolean;
+  /** The receiver: there is a payment to claim. */
+  canClaim: boolean;
   /** The receiver: there is a payment to claim and the payer can soon take the money back. */
   claimSoon: boolean;
   /** The payer: the newest payment is signed and kept, and the relay is not known to have it. */
@@ -576,7 +585,9 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   const lock = timeoutLength(k.terms.timeout);
   const payment = best(k, row, coins);
   const paid = payment?.read.paid ?? { coin: 0n, assets: {} };
-  const pays = paid.coin > 0n || Object.values(paid.assets).some((amount) => amount > 0n);
+  // Below zero is a fee the receiver brings: said in needsCoin.
+  const paidCoin = paid.coin > 0n ? paid.coin : 0n;
+  const canClaim = k.role === 'receiver' && (paidCoin > 0n || Object.values(paid.assets).some((amount) => amount > 0n));
   const held = holds(coins);
   const takeBackFrom = claimDeadline(k.channel, coins.flatMap((c) => (c.since === undefined ? [] : [c.since])));
   const now = tip && nowFor(k, tip);
@@ -590,14 +601,16 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     lock,
     holds: held,
     leftOut: row.leftOut ?? 0,
-    // Below zero is a fee the receiver brings: said in needsCoin.
-    paid: { coin: paid.coin > 0n ? paid.coin : 0n, assets: paid.assets },
+    paid: { coin: paidCoin, assets: paid.assets },
     left: payment ? combined(held, payment.read.gives, -1n) : held,
+    heldBack: payment ? payment.read.gives.coin - paidCoin : 0n,
+    everHeld: row.coins.length > 0,
     needsCoin: payment?.read.needsCoin ?? 0n,
     paidConfirmed: payment?.read.confirmed ?? false,
     takeBackFrom,
     canTakeBack: k.role === 'payer' && now !== null && maturedCoins(k.channel, coins, now).length > 0,
-    claimSoon: k.role === 'receiver' && pays && now !== null && takeBackFrom !== null && now >= takeBackFrom - soon,
+    canClaim,
+    claimSoon: canClaim && now !== null && takeBackFrom !== null && now >= takeBackFrom - soon,
     unpublished: k.role === 'payer' && !!row.unpublished,
     noMore: k.role === 'payer' && row.noMore ? NO_MORE : null,
     fresh,
@@ -1083,6 +1096,10 @@ export interface TakeBackDraft extends Reviewed {
   address: string;
   /** What leaves the channel for this wallet, before the fee. */
   back: Amounts;
+  /** What of it arrives, the fee taken off. */
+  arrives: Amounts;
+  /** Coin of this wallet's own that it costs, where the channel holds too little for the fee. */
+  needsCoin: bigint;
   fee: bigint;
   /** The signed take-back: what is reviewed is what is sent. */
   rawHex: string;
@@ -1121,7 +1138,10 @@ export async function quoteTakeBack(address: string): Promise<TakeBackQuoted> {
       built = buildReclaim(now.known.channel, { ...reclaim, own: await ownPlain(me, 2_000_000n) });
     }
     const { rawHex, txid, fee } = built;
-    return { ok: true, draft: { ...reviewed(me), address, back: holds(ready), fee, rawHex, txid } };
+    const back = holds(ready);
+    const net = back.coin - fee;
+    const arrives = { coin: net > 0n ? net : 0n, assets: back.assets };
+    return { ok: true, draft: { ...reviewed(me), address, back, arrives, needsCoin: net < 0n ? -net : 0n, fee, rawHex, txid } };
   } catch (e) {
     return say(e, CHAIN_UNREAD);
   }

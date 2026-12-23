@@ -784,6 +784,133 @@ async function claimDrawn(address: string): Promise<ClaimDraft> {
   return quoted.draft;
 }
 
+describe('what a screen is given, so that it adds up nothing itself', () => {
+  it('what is held back for the fee of the claim: with what was paid and what is left, all the channel holds', async () => {
+    const address = await opened();
+    expect((await view(payer, address)).heldBack).toBe(0n);
+    const draft = await payment(address, 3n * COIN);
+    payer.allowBroadcast = true;
+    await pay(draft);
+    for (const who of [payer, receiver]) {
+      const { holds, paid: given, left, heldBack } = await view(who, address);
+      expect(heldBack).toBe(draft.fee);
+      expect(given.coin + left.coin + heldBack).toBe(holds.coin);
+    }
+    expect(draft.fee).toBeGreaterThan(0n);
+  });
+
+  it('whether there is a payment to claim: only for the one who is paid, and not once it is claimed', async () => {
+    const address = await opened();
+    expect((await view(payer, address)).canClaim).toBe(false);
+    await paid(address, COIN);
+    expect((await view(payer, address)).canClaim).toBe(false);
+    expect((await view(receiver, address)).canClaim).toBe(true);
+    const draft = await claimDrawn(address);
+    receiver.allowBroadcast = true;
+    await claim(draft);
+    expect((await view(receiver, address)).canClaim).toBe(false);
+  });
+
+  it('whether money was ever seen on it: not before its funding is out, and still once all of it is gone', async () => {
+    const draft = await drawn();
+    chain.refuse = 'bad-txns-inputs-missingorspent';
+    payer.allowBroadcast = true;
+    expect(await fund(draft)).toMatchObject({ ok: false });
+    expect(await view(payer, draft.address)).toMatchObject({ holds: money(0n), everHeld: false });
+
+    chain.refuse = null;
+    payer.allowBroadcast = true;
+    expect(await fund(draft)).toMatchObject({ ok: true });
+    chain.mine();
+    const { takeBackFrom, everHeld } = await view(payer, draft.address);
+    expect(everHeld).toBe(true);
+    clockTo(takeBackFrom!);
+    const quoted = await quoteTakeBack(draft.address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    payer.allowBroadcast = true;
+    await takeBack(quoted.draft);
+    expect(await view(payer, draft.address)).toMatchObject({ holds: money(0n), everHeld: true });
+  });
+
+  it('what a take-back brings, its fee taken off, or what the fee costs the wallet where the channel holds no coin', async () => {
+    const address = await opened();
+    clockTo((await view(payer, address)).takeBackFrom!);
+    const quoted = await quoteTakeBack(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    const { arrives, needsCoin, fee } = quoted.draft;
+    expect(needsCoin).toBe(0n);
+    const before = sumOf(chain.unspent(lockOf(payer)));
+    payer.allowBroadcast = true;
+    await takeBack(quoted.draft);
+    expect(sumOf(chain.unspent(lockOf(payer))) - before).toBe(arrives.coin);
+    expect(arrives).toEqual(money(10n * COIN - fee));
+
+    chain.divisions.WHOLE = 0;
+    chain.give(whole(payer, 4n * COIN), 0n);
+    const assetOnly = await opened(20, money(0n, { WHOLE: 4n * COIN }));
+    clockTo((await view(payer, assetOnly)).takeBackFrom!);
+    const second = await quoteTakeBack(assetOnly);
+    if (!second.ok) throw new Error(second.message);
+    expect(second.draft).toMatchObject({ arrives: money(0n, { WHOLE: 4n * COIN }), needsCoin: second.draft.fee });
+  });
+});
+
+describe('what a person is told of a refusal', () => {
+  it('is the reason of the node alone, never the bytes of the transaction, whichever act was refused', async () => {
+    const said = (answer: object, rawHex: string) => {
+      const { message } = answer as { message: string };
+      expect(answer).toMatchObject({ ok: false, changed: true });
+      expect(message).toBe('The network did not take it, so nothing was sent. Look at the channel again. The reason it gave: min relay fee not met');
+      expect(message).not.toContain(rawHex.slice(0, 16));
+    };
+    const first = await drawn();
+    chain.refuse = 'min relay fee not met';
+    payer.allowBroadcast = true;
+    said(await fund(first), first.rawHex);
+    chain.refuse = null;
+
+    const address = await opened(20);
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    const claimed = await claimDrawn(address);
+    chain.refuse = 'min relay fee not met';
+    receiver.allowBroadcast = true;
+    said(await claim(claimed), claimed.rawHex);
+    chain.refuse = null;
+    clockTo((await view(payer, address)).takeBackFrom!);
+    const back = await quoteTakeBack(address);
+    if (!back.ok) throw new Error(back.message);
+    chain.refuse = 'min relay fee not met';
+    payer.allowBroadcast = true;
+    said(await takeBack(back.draft), back.draft.rawHex);
+  });
+
+  it('is what to do and no more on a channel that takes no further payment', async () => {
+    const address = await opened();
+    const rows = await kept(payer);
+    rows[0].noMore = true;
+    await storage.set(nameOf(payer), rows);
+    const words = 'No more can be paid on this channel. When its lock ends, take back what is left, and open a new one to go on paying.';
+    expect((await view(payer, address)).noMore).toBe(words);
+    expect(await quotePay(address, money(COIN))).toMatchObject({ ok: false, message: words });
+  });
+
+  it('names no server: the messages go over relays, more than one', async () => {
+    const address = await opened();
+    relay.down = true;
+    const silent = await paid(address, COIN);
+    relay.down = false;
+    relay.refuse = true;
+    const again = await publishAgain(address);
+    relay.refuse = false;
+    relay.down = true;
+    as(receiver);
+    const loaded = await loadChannels();
+    const words = [silent.ok && silent.note, !again.ok && again.message, loaded.ok && loaded.relayNote];
+    for (const said of words) expect(said).toMatch(/[Tt]he relays did not/);
+  });
+});
+
 describe('claiming', () => {
   it('brings the receiver the best payment kept, and leaves the rest in the channel', async () => {
     const address = await opened();

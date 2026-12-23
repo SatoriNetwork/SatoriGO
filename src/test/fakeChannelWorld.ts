@@ -145,7 +145,8 @@ export function fakeChain() {
           }
           if (method === ELECTRUM_METHODS.txBroadcast) {
             const raw = params[0] as string;
-            const no = (why: string) => new Error(`the transaction was rejected by network rules.\n\n${why}`);
+            // As the wallet's server and its client word one: the whole transaction after the reason.
+            const no = (why: string) => new Error(`the transaction was rejected by network rules.\n\n${why}\n[${raw}] (code 1)`);
             if (chain.refuse) throw no(chain.refuse);
             const tx = parseTx(raw);
             const spent = tx.inputs.map((input) => held.find((c) => !c.spent && c.txid === input.txid && c.vout === input.vout));
