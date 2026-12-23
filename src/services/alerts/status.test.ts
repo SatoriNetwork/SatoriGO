@@ -2,9 +2,12 @@
 // gives of an address says whether its list changed since it was last read.
 // Against the stand-in server, which counts the lists asked of it.
 import { describe, expect, it } from 'vitest';
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import type { ElectrumClient } from '../chain/electrumTypes';
 import { addressToElectrumScripthash, privateKeyToDerived } from '../chain/keys';
+import { statusOf } from './read/electrum';
 import { advance, sameList, type AccountState, type PaymentsReading, type ReadTx } from './rule';
 import { runCheck, type CheckState, type Servers } from './run';
 import { makeTx, Server } from './testing/electrum';
@@ -94,9 +97,12 @@ describe('Electrum: a run asks only for the lists that changed', () => {
 
   it('a script that block rewards are paid to is asked for its list only when its status changed', async () => {
     const s = new Server();
-    const { run } = phone(s, { ...account, addresses: [MAIN], rewardScripthashes: [addressToElectrumScripthash(SECOND)] });
+    const { run, kept } = phone(s, { ...account, addresses: [MAIN], rewardScripthashes: [addressToElectrumScripthash(SECOND)] });
     expect(await run()).toEqual({ titles: [], lists: 2 });
+    s.tip = 1001;
     expect(await run()).toEqual({ titles: [], lists: 0 });
+    // Reported, with no list of the script to read.
+    expect((JSON.parse(kept[KEY]) as { tip: number }).tip).toBe(1001);
     coin(s, SECOND, 2_00000000n, 0, 1);
     expect(await run()).toEqual({ titles: ['Received 2 EVR'], lists: 1 });
     expect(await run()).toEqual({ titles: [], lists: 0 });
@@ -195,6 +201,15 @@ describe('Electrum: a run asks only for the lists that changed', () => {
     };
     expect(await run()).toEqual({ titles: [], lists: 1 });
     expect(await run()).toEqual({ titles: [], lists: 1 });
+  });
+});
+
+describe('the status of a list', () => {
+  it('is the protocol\'s own: the hash of every "id:height:" in the order given, the heights as given, and none for no list', () => {
+    const [a, b, c] = ['cd', 'ab', 'ef'].map((x) => x.repeat(32));
+    const list = [{ tx_hash: a, height: 7 }, { tx_hash: b, height: 0 }, { tx_hash: c, height: -1 }];
+    expect(statusOf(list)).toBe(bytesToHex(sha256(utf8ToBytes(`${a}:7:${b}:0:${c}:-1:`))));
+    expect(statusOf([])).toBeNull();
   });
 });
 
