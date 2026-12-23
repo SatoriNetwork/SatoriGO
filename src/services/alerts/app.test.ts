@@ -68,9 +68,11 @@ function phone() {
   let writing = 0;
   const alerts = {
     most: 0,
+    /** While set, the phone takes no write until it ends. */
+    slow: null as Promise<void> | null,
     watch: vi.fn(async (json: string, keys: string[]) => {
       alerts.most = Math.max(alerts.most, ++writing);
-      await new Promise((r) => setTimeout(r, 0));
+      await (alerts.slow ?? new Promise((r) => setTimeout(r, 0)));
       writing--;
       kept.watch = json;
       kept.keys = keys;
@@ -203,7 +205,7 @@ describe('writeWatch: what the check is to look at', () => {
     expect(p.alerts.watch).toHaveBeenCalledTimes(2);
   });
 
-  it('follows the app: hidden balances reach it, and two changes in a row end with the last', async () => {
+  it('follows the app: hidden balances reach it, one write at a time, and changes in a row end with the last', async () => {
     const p = phone();
     at(named('Savings'));
     join();
@@ -211,10 +213,20 @@ describe('writeWatch: what the check is to look at', () => {
     await vi.waitFor(() => expect(p.watch().hideBalances).toBe(false));
     store.useLiveStore.setState({ hideBalances: true });
     await vi.waitFor(() => expect(p.watch().hideBalances).toBe(true));
+    // Changes that come while the phone is still taking one wait for it, and the last one stays.
+    let taken = () => {};
+    p.alerts.slow = new Promise((r) => (taken = r));
     store.useLiveStore.setState({ hideBalances: false });
+    await vi.waitFor(() => expect(p.alerts.watch).toHaveBeenCalledTimes(3));
     store.useLiveStore.setState({ hideBalances: true });
     store.useLiveStore.setState({ hideBalances: false });
-    await vi.waitFor(() => expect(p.watch().hideBalances).toBe(false));
+    store.useLiveStore.setState({ hideBalances: true });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(p.alerts.watch).toHaveBeenCalledTimes(3);
+    p.alerts.slow = null;
+    taken();
+    await vi.waitFor(() => expect(p.alerts.watch).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(p.watch().hideBalances).toBe(true));
     expect(p.alerts.most).toBe(1);
   });
 
