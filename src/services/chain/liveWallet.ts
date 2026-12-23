@@ -281,7 +281,7 @@ export interface WalletEntry {
    *  grows only when discoverUsedAddresses() proves an internal address was used
    *  by another wallet of the same phrase. Never set for kind:'pk'. */
   changeCount?: number;
-  /** Bitcoin and Litecoin seed entries only (EvrmoreNetwork.legacyBip44): the
+  /** Seed entries of a chain with EvrmoreNetwork.legacyBip44 only: the
    *  BIP-44 legacy addresses (m/44'/coin'/0'/…) the scan found in use. Absent =
    *  none. Never offered for receiving. */
   legacy?: AddressCounts;
@@ -3714,7 +3714,7 @@ export class LiveWalletService implements WalletEngine {
 
   /** Derive the signing key. Seed-wallets derive m/44'/coin'/0'/change/index
    *  (change 0 = receive chain, 1 = the internal change chain of a seed used in
-   *  another wallet); `legacy` is the m/44' P2PKH key of a segwit chain.
+   *  another wallet); `legacy` is the key of the chain's legacyBip44 addresses.
    *  pk-wallets have exactly ONE key so all three are ignored. */
   deriveKey(index = 0, change: 0 | 1 = 0, legacy = false, account = this.activeAccount): DerivedKey {
     if (this.activeFamily === 'evm') {
@@ -5199,7 +5199,7 @@ export class LiveWalletService implements WalletEngine {
    * newly-covered address becomes visible AND spendable with no other change.
    *
    * The receive chain, then the change chain (a seed used in another wallet has
-   * one); on Bitcoin and Litecoin the legacy (BIP-44) chains too, and on
+   * one); on a chain with legacyBip44 the legacy (BIP-44) chains too, and on
    * Bitcoin the watched ones. Zcash has its own walk (discoverZcashAddresses).
    *
    * "Used" means HAS HISTORY, not has a balance: an address that received coins
@@ -5668,7 +5668,7 @@ export class LiveWalletService implements WalletEngine {
     return sats > 0n ? sats : null;
   }
 
-  /** True for an unlocked Bitcoin, Litecoin or Zcash seed wallet the scan has
+  /** True for an unlocked seed wallet of Zcash or a legacyBip44 chain the scan has
    *  never had every answer for on its added addresses: the next unlock runs it,
    *  once, so a wallet imported before the scan looked there finds its coins by
    *  itself. */

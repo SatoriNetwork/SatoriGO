@@ -242,7 +242,7 @@ function rewardKeysRotate(): boolean {
 }
 
 /** The scan an unlock runs by itself: every time where the reward key moves, and
- *  once on a Bitcoin, Litecoin or Zcash wallet the wider scan has not finished on.
+ *  once on a wallet of Zcash or a legacyBip44 chain the wider scan has not finished on.
  *  Only that one-time scan looks for further accounts, and none removed below the
  *  highest comes back. */
 async function scanOnUnlock(scan: (opts: { accounts: boolean; byItself: true }) => Promise<unknown>): Promise<void> {
@@ -1325,7 +1325,7 @@ export interface ReceiveAddress {
    *  receiving. `index` is then the index on that chain. */
   change?: true;
   /** True for a BIP-44 legacy address another wallet of the same phrase used
-   *  (Bitcoin, Litecoin). Counted and spendable like `change`, never offered. */
+   *  (EvrmoreNetwork.legacyBip44). Counted and spendable like `change`, never offered. */
   legacy?: true;
 }
 
