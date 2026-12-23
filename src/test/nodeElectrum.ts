@@ -166,4 +166,18 @@ export function nodeElectrum() {
   };
 }
 
+/** The same server, each question asked of the node once. The node is asked by its command line here, which can take
+ *  seconds on a busy machine: for what is timed, that is paid before. */
+export function remembering(client: ElectrumClient): ElectrumClient {
+  const answers = new Map<string, unknown>();
+  return {
+    ...client,
+    async request<T>(method: string, params: unknown[] = []) {
+      const question = JSON.stringify([method, params]);
+      if (!answers.has(question)) answers.set(question, await client.request(method, params));
+      return answers.get(question) as T;
+    },
+  };
+}
+
 export type NodeElectrum = ReturnType<typeof nodeElectrum>;

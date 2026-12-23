@@ -13,12 +13,11 @@ export async function closeTheNetwork(relays: readonly string[]) {
   const [one, two] = await Promise.all([door(relays[0]), door(relays[1])]);
   /** What the app asked for that it was given no way to. */
   const strays: string[] = [];
-  // The two themselves are there for the test, to ask one alone.
+  // The two themselves and their doors are there for the test, to ask or tell one alone.
   const ways = new Map([
     [BUILT_IN_RELAYS[0], one.url],
     [BUILT_IN_RELAYS[1], two.url],
-    [relays[0], relays[0]],
-    [relays[1], relays[1]],
+    ...[one.url, two.url, ...relays].map((url) => [url, url] as const),
   ]);
   const Real = globalThis.WebSocket;
   vi.stubGlobal(

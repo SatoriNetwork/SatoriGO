@@ -18,18 +18,19 @@ vi.mock('../services/chain/electrumClient', async (original) => ({
 }));
 
 import { hexToBytes } from '@noble/hashes/utils';
-import { buildReclaim, type Amounts } from '../services/chain/channel';
+import { buildReclaim, passesAfterAsset, type Amounts } from '../services/chain/channel';
 import { EVRMORE_TESTNET as NET } from '../services/chain/chainParams';
-import { generateMnemonic, hash160, p2pkhScript } from '../services/chain/keys';
+import { deriveAddress, generateMnemonic, hash160, mnemonicToSeed, p2pkhScript } from '../services/chain/keys';
 import { p2shOutputScript } from '../services/chain/p2sh';
 import { KIND } from '../services/nostr/kinds';
 import { openNote } from '../services/nostr/note';
 import { readNotes } from '../services/nostr/relays';
 import { MemoryStorageAdapter } from '../services/storage';
 import { closeTheNetwork } from '../test/closedNetwork';
-import { nodeElectrum } from '../test/nodeElectrum';
+import { nodeElectrum, remembering } from '../test/nodeElectrum';
 import { RELAYS } from '../test/realRelays';
 import { CLI, mine, node, rows, send, tip } from '../test/regtestNode';
+import { timed } from '../test/timed';
 import type { ChannelView, Done, FundDraft, Quoted, Row } from './channels';
 
 const EVR = 100_000_000n;
@@ -45,6 +46,15 @@ chain.client = server.client;
 const phoneOf = (words = generateMnemonic()) => ({ words, storage: new MemoryStorageAdapter(), made: false });
 type Phone = ReturnType<typeof phoneOf>;
 
+/** One whose first address, which is its channel key, is of a key the node passes no coin of after an asset: 3 in 100. */
+async function refusedPhone(): Promise<Phone> {
+  for (;;) {
+    const phone = phoneOf();
+    const { publicKey } = deriveAddress(await mnemonicToSeed(phone.words), NET, 0, 0, 0);
+    if (!passesAfterAsset(publicKey)) return phone;
+  }
+}
+
 /** The app started on a phone: every module anew, over what the phone kept, and the wallet unlocked. */
 async function start(phone: Phone) {
   vi.resetModules();
@@ -55,7 +65,8 @@ async function start(phone: Phone) {
   else await svc.import(phone.words, PASSWORD, 'testnet');
   phone.made = true;
   const own = svc.deriveKey(0);
-  server.watch(p2pkhScript(hash160(own.publicKey)));
+  const watched = (key: { publicKey: Uint8Array }) => server.watch(p2pkhScript(hash160(key.publicKey)));
+  watched(own);
   /** An act of the store, confirmed first as the screen does. */
   const armed = <T>(act: () => Promise<T>) => {
     svc.allowBroadcast = true;
@@ -65,6 +76,13 @@ async function start(phone: Phone) {
     const quoted = await asked;
     if (!quoted.ok) throw new Error(quoted.message);
     return quoted.draft;
+  };
+  const funded = async (asked: Promise<Quoted<FundDraft>>) => {
+    const draft = await drawn(asked);
+    server.watch(p2shOutputScript(hexToBytes(draft.script)));
+    expect(await armed(() => store.fund(draft))).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(taken(draft.txid)).toBe(true);
+    return draft;
   };
   /** The list as its screen opens it, asked of the node and the relays. */
   const look = async () => {
@@ -79,16 +97,20 @@ async function start(phone: Phone) {
     key: Buffer.from(own.publicKey).toString('hex'),
     secret: own.privateKey,
     address: own.address,
+    /** Another address of the wallet, whose key the node passes on after an asset. */
+    async another(): Promise<string> {
+      for (;;) {
+        const { index, address } = await svc.addReceiveAddress();
+        watched(svc.deriveKey(index));
+        if (passesAfterAsset(svc.deriveKey(index).publicKey)) return address;
+      }
+    },
     look,
     channel: async (address: string): Promise<ChannelView> => (await look()).channels.find((c) => c.address === address)!,
     /** A channel opened, its funding in a block. */
-    async open(receiverKey: string, days: number, pay: Amounts): Promise<FundDraft> {
-      const draft = await drawn(store.quoteOpen(receiverKey, days, pay));
-      server.watch(p2shOutputScript(hexToBytes(draft.script)));
-      expect(await armed(() => store.fund(draft))).toEqual({ ok: true, txid: draft.txid, note: null });
-      expect(taken(draft.txid)).toBe(true);
-      return draft;
-    },
+    open: (receiverKey: string, days: number, pay: Amounts) => funded(store.quoteOpen(receiverKey, days, pay)),
+    /** More money in one, the same. */
+    add: (address: string, pay: Amounts) => funded(store.quoteFund(address, pay)),
     async pay(address: string, add: Amounts) {
       const quoted = await store.quotePay(address, add);
       if (!quoted.ok) throw new Error(quoted.message);
@@ -125,13 +147,6 @@ function clockTo(time: number) {
   expect(tip().mediantime).toBe(time);
 }
 
-/** What `act` gave, and how long it took in seconds. */
-async function timed<T>(act: () => Promise<T>): Promise<[T, number]> {
-  const from = performance.now();
-  const gave = await act();
-  return [gave, Math.round((performance.now() - from) / 10) / 100];
-}
-
 /** The last payment a payer's phone signed, and how many it knows of. */
 async function signedOn(phone: Phone, { key }: App) {
   const [{ commitments }] = (await phone.storage.get<Row[]>(`channels:evrmore-testnet:${key}`))!;
@@ -166,8 +181,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
   afterAll(() => net?.end());
 
   /** A payer with 50 coins and a receiver with none, each with the app open. */
-  async function phones() {
-    const [payer, receiver] = [phoneOf(), phoneOf()];
+  async function phones(payer = phoneOf(), receiver = phoneOf()) {
     const B = await start(receiver);
     const A = await start(payer);
     give(A.address, 50);
@@ -452,6 +466,127 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect(taken(both.draft.txid)).toBe(true);
     expect(held(B.address)).toBe(5n * EVR);
   });
+
+  it('an asset: opened with it and a little coin, paid in the steps it moves in, claimed, and the rest of both taken back', async () => {
+    const { A, B } = await phones();
+    const asset = `CHANNELS${Date.now() % 1_000_000_000}`;
+    // It moves in tenths.
+    node('issue', asset, 100, '', '', 1);
+    mine();
+    node('transfer', asset, 20, A.address);
+    mine();
+    const of = (amount: bigint) => ({ [asset]: amount });
+    const { address, fee } = await A.open(B.key, 30, money(EVR, of(10n * EVR)));
+    expect([held(address), held(address, asset)]).toEqual([EVR, 10n * EVR]);
+    expect(await B.channel(address)).toMatchObject({ holds: money(EVR, of(10n * EVR)), paid: money(0n), canClaim: false });
+
+    expect(await A.store.quotePay(address, money(0n, of(EVR / 4n)))).toEqual({ ok: false, message: 'That asset cannot be split that small.' });
+    expect(await A.pay(address, money(0n, of(EVR / 2n)))).toEqual(SENT);
+    expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(EVR / 2n)), canClaim: true });
+    expect(await A.pay(address, money(0n, of(2n * EVR)))).toEqual(SENT);
+    const paid = (5n * EVR) / 2n;
+    expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(paid)), canClaim: true, needsCoin: 0n });
+
+    const { draft, done } = await B.claim(address);
+    expect(draft).toMatchObject({ paid: money(0n, of(paid)), needsCoin: 0n, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(taken(draft.txid)).toBe(true);
+    expect(held(B.address, asset)).toBe(paid);
+    const left = await A.channel(address);
+    expect(left).toMatchObject({ holds: money(EVR - draft.fee, of(10n * EVR - paid)), paid: money(0n) });
+
+    clockTo(left.takeBackFrom!);
+    const back = await A.takeBack(address);
+    expect(back.done).toEqual({ ok: true, txid: back.draft.txid, note: null });
+    expect(taken(back.draft.txid)).toBe(true);
+    expect([held(address), held(address, asset)]).toEqual([0n, 0n]);
+    expect(held(A.address, asset)).toBe(20n * EVR - paid);
+    expect(held(A.address)).toBe(50n * EVR - fee - draft.fee - back.draft.fee);
+  });
+
+  it('an asset alone, for one whose first address is of a key the node passes no coin of after an asset: told so, and claimed with a coin at another; the payer, of such a key too, takes the rest back', async () => {
+    const { A, B } = await phones(await refusedPhone(), await refusedPhone());
+    const asset = `ALONE${Date.now() % 1_000_000_000}`;
+    node('issue', asset, 10);
+    mine();
+    node('transfer', asset, 10, A.address);
+    mine();
+    const of = (amount: bigint) => ({ [asset]: amount });
+    const { address } = await A.open(B.key, 30, money(0n, of(6n * EVR)));
+    expect(await A.pay(address, money(0n, of(2n * EVR)))).toEqual(SENT);
+    expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(2n * EVR)), canClaim: true });
+    expect(await B.store.quoteClaim(address)).toEqual({ ok: false, message: 'This wallet needs a little coin of its own for the fee.' });
+    give(B.address, 5);
+    expect(await B.store.quoteClaim(address)).toEqual({ ok: false, message: expect.stringMatching(/^The EVR of this wallet cannot pay for this claim from the address it is on/) });
+
+    give(await B.another(), 1);
+    const { draft, done } = await B.claim(address);
+    expect(draft).toMatchObject({ paid: money(0n, of(2n * EVR)), needsCoin: draft.fee, note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(taken(draft.txid)).toBe(true);
+    expect(held(B.address, asset)).toBe(2n * EVR);
+    // The five it had there, and what the fee left of the one.
+    expect(held(B.address)).toBe(6n * EVR - draft.fee);
+
+    clockTo((await A.channel(address)).takeBackFrom!);
+    const back = await A.takeBack(address);
+    expect(back.done).toEqual({ ok: true, txid: back.draft.txid, note: null });
+    expect(taken(back.draft.txid)).toBe(true);
+    expect(held(A.address, asset)).toBe(8n * EVR);
+  });
+
+  it('several coins, money added after a payment and again after the next: each payment stands, and the last is claimed across all of them', async () => {
+    const { A, B, address } = await opened();
+    expect(await A.pay(address, money(3n * EVR))).toEqual(SENT);
+    await A.add(address, money(6n * EVR));
+    for (const side of [A, B]) expect(await side.channel(address)).toMatchObject({ holds: money(16n * EVR), paid: money(3n * EVR) });
+    // More than the first coin holds.
+    expect(await A.pay(address, money(9n * EVR))).toEqual(SENT);
+    expect((await B.channel(address)).paid).toEqual(money(12n * EVR));
+    await A.add(address, money(4n * EVR));
+    expect(await B.channel(address)).toMatchObject({ holds: money(20n * EVR), paid: money(12n * EVR), paidConfirmed: true });
+    expect(await A.pay(address, money(7n * EVR))).toEqual(SENT);
+    expect(await B.channel(address)).toMatchObject({ paid: money(19n * EVR), paidConfirmed: true });
+
+    const { draft, done } = await B.claim(address);
+    expect(draft).toMatchObject({ paid: money(19n * EVR), note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid, note: null });
+    expect(taken(draft.txid)).toBe(true);
+    expect(node<{ vin: unknown[] }>('getrawtransaction', draft.txid, 1).vin).toHaveLength(3);
+    expect(held(B.address)).toBe(19n * EVR);
+    expect(held(address)).toBe(EVR - draft.fee);
+    expect(await A.channel(address)).toMatchObject({ holds: money(EVR - draft.fee), paid: money(0n) });
+  });
+
+  const second = [
+    ['both relays up', () => net.two.up()],
+    ['one relay down, refusing connections', () => net.two.down()],
+    ['one relay hung, taking connections and never answering', () => net.two.hang()],
+  ] as const;
+  for (const [how, set] of second) {
+    it(`how long the list and a payment take with ${how}`, async ({ task }) => {
+      const { payer, A, B, address } = await opened();
+      expect(await A.pay(address, money(EVR))).toEqual(SENT);
+      await hold(RELAYS, B, (await signedOn(payer, A)).last);
+      await set();
+      // A first look, so that the seconds are the app's and the relays' alone.
+      chain.client = remembering(server.client);
+      try {
+        await (await start(phoneOf(payer.words))).look();
+        const phone = await start(phoneOf(payer.words));
+        const [list, listIn] = await timed(phone.look);
+        expect(list).toMatchObject({ chainNote: null, relayNote: null, channels: [{ address, paid: money(EVR), unpublished: false }] });
+        const quoted = await phone.store.quotePay(address, money(EVR));
+        if (!quoted.ok) throw new Error(quoted.message);
+        const [paid, paidIn] = await timed(() => phone.armed(() => phone.store.pay(quoted.draft)));
+        expect(paid).toEqual(SENT);
+        Object.assign(task.meta, { seconds: { 'the list opens': listIn, 'a payment is made': paidIn } });
+      } finally {
+        chain.client = server.client;
+      }
+      expect((await B.channel(address)).paid).toEqual(money(2n * EVR));
+    });
+  }
 
   it('connected to nothing but the two relays it was given: no live relay, and nothing else', () => {
     expect(net.strays).toEqual([]);

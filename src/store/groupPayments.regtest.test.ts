@@ -9,8 +9,7 @@
 //   EVR_CLI="/path/to/evrmore-cli -regtest -datadir=... -rpcport=..." \
 //     NOSTR_RELAYS="ws://<host>:<port>,ws://<host>:<port>" npx vitest run groupPayments.regtest
 //
-// The app asks for its own relays, which are live ones, by their names. Here each of those names leads to one of the
-// two given, through a forwarder (test/relayDoors.ts), the network's list is answered empty, and the last test
+// The app's own relays are live ones: test/closedNetwork.ts leads their names to the two given, and the last test
 // holds the record of what the process connected to.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -36,17 +35,17 @@ import { signatureLetters } from '../services/nostr/groupNotes';
 import { proposalsFor } from '../services/nostr/groupRelay';
 import { KIND } from '../services/nostr/kinds';
 import { nameOnRelays, openNote, sealNote } from '../services/nostr/note';
-import { BUILT_IN_RELAYS, publish, readNotes } from '../services/nostr/relays';
+import { publish, readNotes } from '../services/nostr/relays';
 import { MemoryStorageAdapter } from '../services/storage';
-import { nodeElectrum } from '../test/nodeElectrum';
+import { closeTheNetwork } from '../test/closedNetwork';
+import { nodeElectrum, remembering } from '../test/nodeElectrum';
 import { RELAYS } from '../test/realRelays';
 import { CLI, mine, node } from '../test/regtestNode';
-import { door, recordDials, type Door } from '../test/relayDoors';
+import type { Door } from '../test/relayDoors';
+import { timed } from '../test/timed';
 import type { GroupDraft, GroupPayment, GroupRef } from './groupPayments';
 
 const EVR = 100_000_000n;
-/** Where the app asks for the network's list of relays. */
-const NETWORK_LIST = 'https://network.satorinet.io/api/v1/peer/relays';
 
 const server = nodeElectrum();
 
@@ -103,41 +102,10 @@ async function start(who: Person, of: GroupRef = ref) {
   return phone;
 }
 
-/** The forwarders before the first relay and the second, and what was asked of the network. */
+/** The doors before the first relay and the second, and the record of what the process asked for. */
 let one: Door;
 let two: Door;
-let record: ReturnType<typeof recordDials>;
-const sockets: string[] = [];
-const fetches: string[] = [];
-
-/** The network as the app finds it: the names of its own relays lead to the two doors, the doors and the two relays
- *  themselves are there for the test to ask one alone, and there is nothing else. */
-async function closeTheNetwork() {
-  record = recordDials();
-  [one, two] = await Promise.all([door(RELAYS[0]), door(RELAYS[1])]);
-  const ways = new Map([
-    [BUILT_IN_RELAYS[0], one.url],
-    [BUILT_IN_RELAYS[1], two.url],
-    ...[one.url, two.url, RELAYS[0], RELAYS[1]].map((url) => [url, url] as const),
-  ]);
-  const Real = globalThis.WebSocket;
-  vi.stubGlobal(
-    'WebSocket',
-    class extends Real {
-      constructor(url: string) {
-        sockets.push(url);
-        const way = ways.get(url);
-        if (!way) throw new Error(`no way to ${url} from here`);
-        super(way);
-      }
-    },
-  );
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
-    fetches.push(String(input));
-    if (String(input) === NETWORK_LIST) return new Response('[]');
-    throw new Error(`no way to ${String(input)} from here`);
-  });
-}
+let net: Awaited<ReturnType<typeof closeTheNetwork>>;
 
 /** What the shared wallet's relays hold, asked as any member would. */
 async function onRelays(id: string, of = group): Promise<ProposalRecord> {
@@ -165,43 +133,19 @@ function fund(coins: number, address = group.address) {
 }
 const received = (address: string) => node<number>('getreceivedbyaddress', address, 0);
 
-/** The node's server, each question asked of the node once. The node is asked by its command line here, which can take
- *  seconds on a busy machine: for what is timed, that is paid before. */
-function remembering(): typeof server.client {
-  const answers = new Map<string, unknown>();
-  return {
-    ...server.client,
-    async request<T>(method: string, params: unknown[] = []) {
-      const question = JSON.stringify([method, params]);
-      if (!answers.has(question)) answers.set(question, await server.client.request(method, params));
-      return answers.get(question) as T;
-    },
-  };
-}
-
-/** How long `act` took, in seconds. */
-async function timed(act: () => Promise<unknown>) {
-  const from = performance.now();
-  await act();
-  return Math.round((performance.now() - from) / 10) / 100;
-}
-
 describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phones, a real node and two real relays', { timeout: 300_000 }, () => {
   beforeAll(async () => {
     server.watch(p2shOutputScript(group.script));
     wallet.client = server.client;
-    await closeTheNetwork();
+    net = await closeTheNetwork(RELAYS);
+    ({ one, two } = net);
   });
 
   afterEach(async () => {
     await Promise.all([one.up(), two.up()]);
   });
 
-  afterAll(async () => {
-    await Promise.all([one.down(), two.down()]);
-    record.stop();
-    vi.unstubAllGlobals();
-  });
+  afterAll(() => net?.end());
 
   it('pays coin, 2 of 3: one proposes, the other signs, the first sends; a second payment over the same coin is dead', async () => {
     fund(3);
@@ -365,16 +309,16 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
       const id = await A.pay({ to: payee, amount: EVR / 8n });
 
       // A first look, so that the seconds are the app's and the relays' alone.
-      const chain = remembering();
+      const chain = remembering(server.client);
       await (await launch(b, chain)).open();
       const B = await launch(b, chain);
-      const listOpen = await timed(() => B.openList());
-      const open = await timed(() => B.open());
+      const [, listOpen] = await timed(() => B.openList());
+      const [, open] = await timed(() => B.open());
       expect(B.list().relay).toBe('ok');
       expect(B.state().relay).toBe('ok');
       expect(B.row(id).review!.signers).toEqual([a.hex]);
       const draft = B.state().draft(id)!;
-      const sign = await timed(async () => expect(await B.sign(draft)).toEqual({ ok: true, id, note: null }));
+      const [, sign] = await timed(async () => expect(await B.sign(draft)).toEqual({ ok: true, id, note: null }));
       Object.assign(task.meta, { seconds: { 'the list opens': listOpen, 'a shared wallet opens': open, 'a signature takes': sign } });
 
       await A.refresh();
@@ -488,11 +432,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
   });
 
   it('connected to nothing but the two relays it was given: no live relay, and nothing else', () => {
-    const given = RELAYS.map((url) => new URL(url)).map(({ hostname, port }) => `${hostname}:${port}`);
-    const doors = [one, two].map((way) => `127.0.0.1:${way.port}`);
-    expect(record.dials.filter((to) => ![...given, ...doors].includes(to))).toEqual([]);
-    for (const to of [...given, ...doors]) expect(record.dials).toContain(to);
-    expect(sockets.filter((url) => ![...BUILT_IN_RELAYS, one.url, two.url, ...RELAYS].includes(url))).toEqual([]);
-    expect(fetches.filter((url) => url !== NETWORK_LIST)).toEqual([]);
+    expect(net.strays).toEqual([]);
+    expect(net.dialled()).toEqual(net.allowed);
   });
 });
