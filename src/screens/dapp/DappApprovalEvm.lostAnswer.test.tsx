@@ -23,6 +23,8 @@ let pendingRequest: Record<string, unknown> = {};
 let node: LossyNode;
 /** The answer to the next transaction handed over, held till the test gives it. */
 let out: ReturnType<typeof unanswered<void>> | null = null;
+/** The node has that one. */
+let handed = false;
 let refusal = '';
 const walletsRecord = { activeId: 'a1', wallets: [{ id: 'a1', name: 'Account 1', address: ME, family: 'evm', vault: { version: 1 } }] };
 
@@ -56,6 +58,7 @@ function answer(req: Req): Record<string, unknown> {
 const fakeFetch = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
   const body = JSON.parse(String(init?.body)) as Req | Req[];
   if (!Array.isArray(body) && body.method === 'eth_sendRawTransaction' && out) {
+    handed = true;
     await out.answer.catch((err: Error) => {
       refusal = err.message;
     });
@@ -114,6 +117,7 @@ import { resetUnansweredEvmSendsForTests } from '../../store/evmSend';
 beforeEach(() => {
   sent.length = 0;
   out = null;
+  handed = false;
   refusal = '';
   node = lossyNode(fakeFetch);
   resetUnansweredEvmSendsForTests();
@@ -182,6 +186,7 @@ describe("a website's transaction that is out", () => {
     const confirm = await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
     const node = (out = unanswered<void>());
     fireEvent.click(confirm);
+    await waitFor(() => expect(handed).toBe(true));
 
     pressPhoneBack();
     expect(under).not.toHaveBeenCalled();

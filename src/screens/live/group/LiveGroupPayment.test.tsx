@@ -422,6 +422,7 @@ describe('the press', () => {
     press('send');
     await waitFor(() => expect(useGroupPayments.getState().payments[0].state).toBe('sent'));
     await act(async () => undefined);
+    pressEveryBack();
     expect(t('live-channel-sending').textContent).toContain('Sending.');
     await act(async () => written());
     await here('live-grouppay-sent');

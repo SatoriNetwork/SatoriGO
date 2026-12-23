@@ -14,8 +14,20 @@ import { NavProvider } from './LiveNav';
 import { useLiveStore } from '../../store/liveStore';
 import { fetchFeaturedPools } from '../../services/featuredPools';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
-import { pressEveryBack, pressEveryTab } from '../../test/pressBack';
-import type { PoolInfo } from '../../services/satoriPool';
+import { pressEveryBack, pressEveryTab, unanswered } from '../../test/pressBack';
+import { joinPool, leavePool, type PoolInfo } from '../../services/satoriPool';
+import { LiveWalletService } from '../../services/chain/liveWallet';
+
+// The EVM engine, as the build with it loads it: the store's join and leave want a Base account.
+vi.mock('../../services/chain/engine', async (original) => ({
+  ...(await original<typeof import('../../services/chain/engine')>()),
+  loadEvmModules: async () => import('../../services/chain/evm'),
+}));
+vi.mock('../../services/satoriPool', async (original) => ({
+  ...(await original<typeof import('../../services/satoriPool')>()),
+  joinPool: vi.fn(),
+  leavePool: vi.fn(),
+}));
 
 const NAV_VALUE = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
 
@@ -110,54 +122,75 @@ describe('featured pools on the staking screen', () => {
 });
 
 describe('joining or leaving a pool that is not answered yet', () => {
-  it('Back changes nothing, and what came of it is told', () => {
-    const onBack = vi.fn();
-    useLiveStore.setState((s) => ({ refreshStaking: async () => {}, staking: { ...s.staking, pools: POOLS, loaded: true, submitting: true } }));
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A Base account on the screen, and the press that joins or leaves, through the store's own action: the pool has
+   *  been asked and has not answered. */
+  async function asked(does: 'join' | 'leave', props: { onBack?(): void; onRewards?(): void } = {}, nav = NAV_VALUE) {
+    const pool = unanswered<void>();
+    const call = vi.mocked(does === 'join' ? joinPool : leavePool);
+    call.mockReset().mockReturnValue(pool.answer as ReturnType<typeof call>);
+    vi.stubGlobal('fetch', async () => Promise.reject(new Error('offline')));
+    // The chains are read once, as the app starts; the account is Base's, with a key that signs.
+    await useLiveStore.getState().init();
+    await waitFor(() => expect(useLiveStore.getState().evm.chains.length).toBeGreaterThan(0));
+    vi.spyOn(LiveWalletService.prototype, 'activeWalletFamily').mockReturnValue('evm');
+    vi.spyOn(LiveWalletService.prototype, 'evmChainKey').mockReturnValue('base');
+    vi.spyOn(LiveWalletService.prototype, 'satoriPoolSigner').mockReturnValue({ address: addr(9), sign: () => ({ aliasPubkey: '', signature: '' }) });
+    useLiveStore.setState((s) => ({
+      refreshStaking: async () => {},
+      assets: [{ name: 'SATORI', amountBase: 100n, scale: 0 }] as unknown as typeof s.assets,
+      staking: { ...s.staking, pools: POOLS, loaded: true, addressStatuses: does === 'leave' ? [{ address: addr(9), poolAddress: POOLS[2].address }] : [] },
+    }));
     render(
-      <NavProvider value={NAV_VALUE}>
-        <LiveStaking onBack={onBack} />
+      <NavProvider value={nav}>
+        <LiveStaking onBack={props.onBack ?? (() => {})} onRewards={props.onRewards} />
       </NavProvider>,
     );
+    fireEvent.click(screen.getByTestId(does === 'join' ? `staking-join-${POOLS[2].address.slice(0, 8)}` : 'staking-leave'));
+    fireEvent.click(screen.getByTestId('staking-confirm-submit'));
+    await waitFor(() => expect(call).toHaveBeenCalled());
+    return pool;
+  }
+
+  /** The pool says no, and the screen tells it. */
+  async function refused(pool: { refused(err: Error): void }) {
+    act(() => pool.refused(new Error('the pool said no')));
+    await waitFor(() => expect(screen.getByTestId('staking-error').textContent).toContain('the pool said no'));
+  }
+
+  it('Back changes nothing, and what came of it is told', async () => {
+    const onBack = vi.fn();
+    const pool = await asked('join', { onBack });
     pressEveryBack();
     expect(onBack).not.toHaveBeenCalled();
 
-    act(() => useLiveStore.setState((s) => ({ staking: { ...s.staking, submitting: false, error: 'the pool said no' } })));
-    expect(screen.getByTestId('staking-error').textContent).toContain('the pool said no');
+    await refused(pool);
     fireEvent.click(screen.getByLabelText('Back'));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it('a bottom tab changes nothing, and leaves once what came of it is on the screen', () => {
+  it('a bottom tab changes nothing, and leaves once what came of it is on the screen', async () => {
     const openTab = vi.fn();
     const openSettings = vi.fn();
-    useLiveStore.setState((s) => ({ refreshStaking: async () => {}, staking: { ...s.staking, pools: POOLS, loaded: true, submitting: true } }));
-    render(
-      <NavProvider value={{ ...NAV_VALUE, openTab, openSettings }}>
-        <LiveStaking onBack={() => {}} />
-      </NavProvider>,
-    );
+    const pool = await asked('leave', {}, { ...NAV_VALUE, openTab, openSettings });
     pressEveryTab();
     expect(openTab).not.toHaveBeenCalled();
     expect(openSettings).not.toHaveBeenCalled();
 
-    act(() => useLiveStore.setState((s) => ({ staking: { ...s.staking, submitting: false, error: 'the pool said no' } })));
+    await refused(pool);
     pressEveryTab();
     expect(openTab.mock.calls).toEqual([['assets'], ['activity'], ['network']]);
     expect(openSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('Claim rewards does not leave, and does once what came of it is on the screen', () => {
+  it('Claim rewards does not leave, and does once what came of it is on the screen', async () => {
     const onRewards = vi.fn();
-    useLiveStore.setState((s) => ({ refreshStaking: async () => {}, staking: { ...s.staking, pools: POOLS, loaded: true, submitting: true } }));
-    render(
-      <NavProvider value={NAV_VALUE}>
-        <LiveStaking onBack={() => {}} onRewards={onRewards} />
-      </NavProvider>,
-    );
+    const pool = await asked('join', { onRewards });
     fireEvent.click(screen.getByTestId('staking-rewards'));
     expect(onRewards).not.toHaveBeenCalled();
 
-    act(() => useLiveStore.setState((s) => ({ staking: { ...s.staking, submitting: false, error: 'the pool said no' } })));
+    await refused(pool);
     fireEvent.click(screen.getByTestId('staking-rewards'));
     expect(onRewards).toHaveBeenCalledTimes(1);
   });

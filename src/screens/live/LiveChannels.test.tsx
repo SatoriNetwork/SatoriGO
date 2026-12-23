@@ -1229,6 +1229,22 @@ describe('claiming and taking back', () => {
     }
   });
 
+  it('a claim that is out is not left: no Back leaves its review, and it is told that it was sent', async () => {
+    await openPage(await paidByOther());
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    const network = unanswered<void>();
+    let handed = false;
+    world.chain.onBroadcast = () => ((handed = true), network.answer);
+    await confirm();
+    await waitFor(() => expect(handed).toBe(true));
+
+    pressEveryBack();
+    expect(screen.getByTestId('live-channel-review')).toBeInTheDocument();
+    network.sent();
+    expect(await screen.findByTestId('live-channel-claim-sent')).toBeInTheDocument();
+  });
+
   it('a claim says when not every relay answered, beside any other warning, and can still be sent', async () => {
     const address = await paidByOther();
     await openPage(address);

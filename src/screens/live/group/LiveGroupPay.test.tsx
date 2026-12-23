@@ -433,14 +433,17 @@ describe('the signature', () => {
     expect(relay.posts()).toHaveLength(0);
   });
 
-  it('says it is signing while it is out, not that anything is sent', async () => {
-    watchSign(() => new Promise(() => undefined));
+  it('says it is signing while it is out, not that anything is sent, and no Back leaves it', async () => {
+    const signing = watchSign(() => new Promise(() => undefined));
     await openForm();
     fill();
     await review();
     tickAndType();
     fireEvent.click(t('live-channel-send'));
-    await waitFor(() => expect(q('live-channel-sending')).not.toBeNull());
+    await waitFor(() => expect(signing).toHaveBeenCalled());
+    // Neither Back of the review. (The arrow of the page under it is this test's own, and does nothing.)
+    fireEvent.click(screen.getByText('Back', { selector: 'button' }));
+    screen.getAllByLabelText('Back').forEach((back) => fireEvent.click(back));
     expect(t('live-channel-sending').textContent).toBe('Signing, and telling the other members. Keep this open.');
   });
 
