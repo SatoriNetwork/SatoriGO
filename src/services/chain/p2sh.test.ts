@@ -308,6 +308,16 @@ describe('what is on the address', () => {
     expect(await readP2shUtxos(server([3, 4, 9]).client, group, EVRMORE_MAINNET)).toEqual([]);
   });
 
+  it('the one output asked for is read, or refused when it cannot be read or does not pay the address', () => {
+    expect(readP2shOutput(prev.rawHex, prev.txid, 0, group, EVRMORE_MAINNET)).toEqual({ txid: prev.txid, vout: 0, valueSats: 123_000_000n });
+    const sent = funding([{ valueSats: 0n, scriptPubKey: concatBytes(p2shOutputScript(group), hexToBytes(UNREADABLE_ASSET)) }]);
+    expect(() => readP2shOutput(sent.rawHex, sent.txid, 0, group, EVRMORE_MAINNET)).toThrow('input-verify-failed');
+    // An ordinary address, another script address, and an output that is not there.
+    for (const vout of [3, 4, 9]) {
+      expect(() => readP2shOutput(prev.rawHex, prev.txid, vout, group, EVRMORE_MAINNET), String(vout)).toThrow('input-verify-failed');
+    }
+  });
+
   it('what cannot be fetched fails the read: the list, a transaction, or bytes that are not that transaction', async () => {
     const failing = (method: string) =>
       ({

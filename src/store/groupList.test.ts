@@ -204,6 +204,21 @@ describe('2. whose it is', () => {
     expect(await state().make(2, many('here'), '')).toMatchObject({ ok: false });
     expect(state().rows).toHaveLength(2);
   });
+
+  it('making one somebody added me to, from the same keys, makes it mine', async () => {
+    const theirs = recordOf(2, [ANN, ME[0].hex], ANN);
+    relay.register(theirs);
+    await open();
+    // On the phone, and still not mine: a name alone keeps nothing.
+    await state().rename(theirs.p2shAddress, 'Theirs');
+    expect(state().added).toMatchObject([{ address: theirs.p2shAddress, mine: false, receiveAt: null }]);
+    expect(state().rows).toEqual([]);
+
+    expect(await state().make(2, [ME[0].hex, ANN], '')).toMatchObject({ ok: true, address: theirs.p2shAddress });
+    expect(state().added).toEqual([]);
+    expect(state().rows).toMatchObject([{ address: theirs.p2shAddress, mine: true, name: 'Theirs', receiveAt: theirs.p2shAddress }]);
+    expect(await onPhone()).toMatchObject([{ from: 'here' }]);
+  });
 });
 
 describe('3. nothing is lost', () => {
@@ -377,6 +392,16 @@ describe('4. gaps are said', () => {
     expect(state()).toMatchObject({ magicFailed: true, relay: 'ok', addedCount: 1, loading: false });
   });
 
+  it("one Magic kept on another chain is not called unreadable here: it is on its own chain's list", async () => {
+    const onTestnet = recordOf(2, [ANN, ME[0].hex], ANN, EVRMORE_TESTNET);
+    magicKept(magicOf(onTestnet), 'evrmore_testnet');
+    await open();
+    expect(state()).toMatchObject({ magicUnread: [], rows: [], added: [], hidden: [] });
+    await open(ME, EVRMORE_TESTNET);
+    expect(addresses(state().rows)).toEqual([onTestnet.p2shAddress]);
+    expect(state().magicUnread).toEqual([]);
+  });
+
   it('a balance that could not be read is unknown, never zero', async () => {
     await open();
     const made = await state().make(2, [ANN, ME[0].hex], '');
@@ -525,6 +550,20 @@ describe('6. rows belong to one wallet and one chain', () => {
     expect(await onPhone()).toMatchObject([{ kept: true }]);
     expect((await onPhone())[0].hidden).toBeUndefined();
   });
+
+  it("the wallet changed and the relay cannot be asked: refresh() shows nothing of the first wallet's", async () => {
+    relay.register(recordOf(2, [ANN, ME[0].hex], ANN));
+    let keys: readonly FakeKey[] = ME;
+    await state().open(async () => ({ client: chain.client, net: EVRMORE_MAINNET, keys }));
+    await state().make(2, [BOB, ME[0].hex], 'Mine');
+    expect(state()).toMatchObject({ myKey: ME[0].hex, addedCount: 1 });
+    expect(state().rows).toHaveLength(1);
+
+    keys = OTHER;
+    relay.fault = 'down';
+    await state().refresh();
+    expect(state()).toMatchObject({ myKey: OTHER[0].hex, rows: [], added: [], addedCount: 0, hidden: [], relay: 'unreachable', loading: false });
+  });
 });
 
 describe('7. nothing is asked until the person opens this', () => {
@@ -601,6 +640,15 @@ describe('8. a name and "hidden" stay on the phone', () => {
     expect(state().hidden).toEqual([]);
     // Magic's were on the relay by its own doing: none is sent from here.
     expect(calls(PUBLISH)).toEqual([]);
+  });
+
+  it('a name is cut at its 40 characters, given when it is made or after', async () => {
+    await open();
+    const made = await state().make(2, [ANN, ME[0].hex], `  ${'n'.repeat(55)}  `);
+    expect(state().rows).toMatchObject([{ name: 'n'.repeat(40) }]);
+    await state().rename(made.ok ? made.address : '', 'r'.repeat(41));
+    expect(state().rows).toMatchObject([{ name: 'r'.repeat(40) }]);
+    expect(await onPhone()).toMatchObject([{ name: 'r'.repeat(40) }]);
   });
 });
 
