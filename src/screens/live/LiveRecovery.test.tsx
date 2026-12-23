@@ -588,9 +588,13 @@ describe('recovery settings: restoring', () => {
   });
 
   it('says what else the file brings before adding it to the wallets here', async () => {
-    await openPreview(preview({ deviceEmpty: false, canMerge: true }));
+    await openPreview(preview({ deviceEmpty: true }));
+    const onNewPhone = screen.getByTestId('live-rec-restore-not-carried').textContent;
+    cleanup();
+    // Under the same app password, Add brings what a new phone would get.
+    await openPreview(preview({ deviceEmpty: false, canMerge: true, hasAppPassword: true }));
     expect(screen.getByTestId('live-rec-restore-merge')).toBeTruthy();
-    expect(screen.getByTestId('live-rec-restore-not-carried').textContent).toContain('with their shared wallets and payment channels.');
+    expect(screen.getByTestId('live-rec-restore-not-carried').textContent).toBe(onNewPhone);
     cleanup();
 
     // Nothing else in it, or nothing to add: nothing to say.
@@ -599,6 +603,18 @@ describe('recovery settings: restoring', () => {
       expect(screen.queryByTestId('live-rec-restore-not-carried')).toBeNull();
       cleanup();
     }
+  });
+
+  it('says what Add will not bring as their own, where the file has no app password', async () => {
+    await openPreview(preview({ deviceEmpty: false, canMerge: true, hasAppPassword: false }));
+    const note = screen.getByTestId('live-rec-restore-not-carried').textContent ?? '';
+    expect(note).toContain('Add does not put shared wallets on your list: you keep each one yourself.');
+    expect(note).toContain('Their names, and payments under way, do not come.');
+    cleanup();
+
+    // A new phone takes the whole file.
+    await openPreview(preview({ deviceEmpty: true, hasAppPassword: false }));
+    expect(screen.getByTestId('live-rec-restore-not-carried').textContent).not.toMatch(/your list/);
   });
 
   it('does not ask on a device that has wallets: a replace there ends at the lock, as before', async () => {

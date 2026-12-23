@@ -371,29 +371,59 @@ describe('backup records: added from a file nothing shows to be their own', () =
     expect(Object.keys(after).filter((key) => /^(groupPayments|safePayments):/.test(key))).toEqual([]);
   });
 
+  const newKey = () => {
+    const key = secp256k1.utils.randomPrivateKey();
+    return { key, pub: secp256k1.getPublicKey(key, true) };
+  };
+  type Key = ReturnType<typeof newKey>;
+  const me = newKey();
+  const channels = `channels:evrmore-mainnet:${bytesToHex(me.pub)}`;
+  const script = (sender: Key = me, receiver: Key = newKey()) =>
+    channelScript({ senderPubkey: sender.pub, receiverPubkey: receiver.pub, timeout: timeoutOfDays(90) });
+  const coin = { txid: 'ab'.repeat(32), vout: 0, valueSats: 500_000_000n, height: 10 };
+  const paidFrom = (of: Uint8Array, payer: Key = me) =>
+    signCommitment(
+      { script: of, net: EVRMORE_MAINNET },
+      { coins: [coin], known: [], pay: { coin: 100_000_000n, assets: {} }, senderKey: payer.key },
+    ).commitment;
+  const row = (of: Uint8Array, commitments: unknown[] = []) => ({
+    script: bytesToHex(of), from: 'here', hidden: false, createdAt: '2026-12-01T00:00:00.000Z', commitments, coins: [],
+  });
+  /** A row as it is taken: its script and its payments, and nothing else of the file's. */
+  const taken = (of: { script: string; commitments: unknown[] }) => ({
+    script: of.script, from: 'file', hidden: false, createdAt: expect.any(String), commitments: of.commitments, coins: [],
+  });
+
   it('brings a channel they pay into only where a payment on it carries their own signature', async () => {
-    const newKey = () => {
-      const key = secp256k1.utils.randomPrivateKey();
-      return { key, pub: secp256k1.getPublicKey(key, true) };
-    };
-    const me = newKey();
-    const script = (sender = me, receiver = newKey()) =>
-      channelScript({ senderPubkey: sender.pub, receiverPubkey: receiver.pub, timeout: timeoutOfDays(90) });
-    const paidFrom = (of: Uint8Array) =>
-      signCommitment(
-        { script: of, net: EVRMORE_MAINNET },
-        { coins: [{ txid: 'ab'.repeat(32), vout: 0, valueSats: 500_000_000n, height: 10 }], known: [], pay: { coin: 100_000_000n, assets: {} }, senderKey: me.key },
-      ).commitment;
-    const row = (of: Uint8Array, commitments: unknown[] = []) => ({
-      script: bytesToHex(of), from: 'here', hidden: false, createdAt: '2026-12-01T00:00:00.000Z', commitments, coins: [],
-    });
     const paid = script();
     const toMe = row(script(newKey(), me));
     const mine = row(paid, [paidFrom(paid)]);
     const unpaid = row(script());
     // A signature of theirs, but on another channel.
     const borrowed = row(script(), [paidFrom(paid)]);
-    const channels = `channels:evrmore-mainnet:${bytesToHex(me.pub)}`;
-    expect((await add(() => ({ [channels]: [unpaid, mine, borrowed, toMe] })))[channels]).toEqual([mine, toMe]);
+    expect((await add(() => ({ [channels]: [unpaid, mine, borrowed, toMe] })))[channels]).toEqual([taken(mine), taken(toMe)]);
+  });
+
+  it('brings a channel as its script and its signed payments, not with what the file says it holds', async () => {
+    const payer = newKey();
+    const of = script(payer, me);
+    const signed = paidFrom(of, payer);
+    const unsigned = { partialTxHex: signed.partialTxHex, senderSigs: ['3044'] };
+    const claimed = {
+      ...row(of, [signed, unsigned]),
+      from: 'relay',
+      hidden: true,
+      coins: [{ txid: coin.txid, vout: 0, value: '900000000', since: 10 }],
+      steps: { SATORI: '1' },
+      leftOut: 3,
+    };
+    expect((await add(() => ({ [channels]: [claimed] })))[channels]).toEqual([taken(row(of, [signed]))]);
+  });
+
+  it('takes no row of a channel list that cannot be read', async () => {
+    const good = row(script(newKey(), me));
+    const noScript = { ...row(script()), script: 'not a script' };
+    const noList = { ...row(script(newKey(), me)), commitments: 'none' };
+    expect((await add(() => ({ [channels]: [noScript, noList, good] })))[channels]).toEqual([taken(good)]);
   });
 });

@@ -496,6 +496,8 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
   const asksKey = !!preview && preview.deviceEmpty && preview.hasAppPassword;
   // Whether the wallets the file has and this phone lacks can be added to those here.
   const adds = !!preview && preview.canMerge && preview.gaining.length > 0 && !preview.deviceEmpty;
+  // With no app password on the file nothing shows whose it is, and Add takes less of it (backupRecords.ts).
+  const addsLess = adds && !preview.hasAppPassword;
   useSecureWindow(asksKey && useCode); // the recovery code is typed here
 
   // The picker closed with nothing chosen. Listened for on the element: React
@@ -594,7 +596,9 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
             data-testid="live-rec-restore-not-carried"
           >
             {preview.records === 'some'
-              ? 'The file holds your wallets, with their shared wallets and payment channels. Contacts, settings and anything else you added by hand, like a token, are not in it.'
+              ? `The file holds your wallets, with their shared wallets and payment channels. Contacts, settings and anything else you added by hand, like a token, are not in it.${
+                  addsLess ? ' Add does not put shared wallets on your list: you keep each one yourself. Their names, and payments under way, do not come.' : ''
+                }`
               : preview.records === 'none'
                 ? 'The file holds your wallets only. Contacts, settings and anything else you added by hand, like a token, are not in it.'
                 : 'The file holds your wallets only. It was saved before a backup held shared wallets and payment channels, so those are not in it. Nor are contacts, settings or anything else you added by hand, like a token.'}

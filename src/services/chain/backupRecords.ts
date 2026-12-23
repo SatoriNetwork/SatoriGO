@@ -82,13 +82,16 @@ const RECORDS: readonly RecordLine<unknown>[] = [
       ],
       ...(file.noMore ? { noMore: true as const } : {}),
     }),
-    // One they pay into reads as one they opened: only a payment their own key
-    // signed shows that. One that pays them is anybody's to open.
+    // Unproven, it is what a relay would bring: the script and the payments its
+    // payer signed. What it holds is the chain's to say. One they pay into reads
+    // as one they opened, and only a payment their own key signed shows that.
     unproven: (r, key) => {
       const script = hexToBytes(r.script);
       const payer = readChannelScript(script)?.senderPubkey;
       const pays = !!payer && bytesToHex(payer) === key.slice(key.lastIndexOf(':') + 1);
-      return !pays || r.commitments.some((c) => signedByPayer(script, c)) ? r : null;
+      const commitments = r.commitments.filter((c) => signedByPayer(script, c));
+      if (pays && !commitments.length) return null;
+      return { script: r.script, from: 'file', hidden: false, createdAt: new Date().toISOString(), commitments, coins: [] };
     },
   }),
 
