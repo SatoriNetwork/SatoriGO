@@ -23,6 +23,7 @@ const NO_ANSWER = ', but no server answered. It looks again by itself.';
 const HOW_OFTEN =
   'Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when Satori has not been opened for days.';
 const MONERO = 'Monero is not watched: it cannot be read without its view key, which stays locked.';
+const NOTHING_WATCHED = 'Nothing is watched: all your wallets are Monero.';
 
 /** A phone whose prompt for notifications is answered as `asking` says. */
 function fakePhone(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refused' = 'allowed') {
@@ -49,9 +50,9 @@ function fakePhone(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refus
   return { alerts, state };
 }
 
-async function show(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refused' = 'allowed', monero = false) {
+async function show(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refused' = 'allowed', monero = false, onlyMonero = false) {
   const phone = fakePhone(start, asking);
-  render(<LiveAlerts alerts={phone.alerts} monero={monero} />);
+  render(<LiveAlerts alerts={phone.alerts} monero={monero} onlyMonero={onlyMonero} />);
   await screen.findByRole('switch', { name: SWITCH });
   return phone;
 }
@@ -144,6 +145,17 @@ describe('The alerts switch', () => {
   it('on, says when it looked and no server answered', async () => {
     await show({ on: true, allowed: true, lastRun: today, answered: false });
     expect(looked()).toBe(`Last looked ${time(today)}${NO_ANSWER}`);
+  });
+
+  it('on, says that nothing is watched to a person whose wallets are all Monero, whatever a run left behind', async () => {
+    await show({ on: true, allowed: true }, 'allowed', true, true);
+    expect(looked()).toBe(NOTHING_WATCHED);
+    cleanup();
+    await show({ on: true, allowed: true, lastRun: today, answered: false }, 'allowed', true, true);
+    expect(looked()).toBe(NOTHING_WATCHED);
+    cleanup();
+    await show({}, 'allowed', true, true);
+    expect(text()).not.toContain(NOTHING_WATCHED);
   });
 
   it('turned off, switches off and does nothing else', async () => {

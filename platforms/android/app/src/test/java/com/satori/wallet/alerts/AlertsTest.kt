@@ -180,6 +180,17 @@ class AlertsTest {
     }
 
     @Test
+    fun withNoAccountToWatchThereIsNothingToRun() {
+        alerts.set(true)
+        alerts.watch("""{"v":1,"accounts":[]}""", emptyList())
+        assertNull("a watch list of only wallets that cannot be watched", alerts.input())
+        alerts.watch(watch, listOf("w1:evrmore"))
+        assertTrue(alerts.input() != null)
+        alerts.watch("""{"v":1,"accounts":[]}""", emptyList())
+        assertNull("its one account gone", alerts.input())
+    }
+
+    @Test
     fun whenTheLastRunEndedAndWhetherAServerAnsweredAreKept() {
         on()
         assertNull(alerts.status().lastRun)

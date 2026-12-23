@@ -2,6 +2,7 @@ package com.satori.wallet.alerts
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,6 +52,15 @@ class RunTest {
         assertFalse(run.start())
         assertTrue(posted.isEmpty())
         assertTrue(box.kept["ran"] == null)
+    }
+
+    @Test
+    fun withNoAccountToWatchNothingIsBuiltAndNoRunIsNoted() {
+        alerts.set(true)
+        alerts.watch("""{"v":1,"accounts":[]}""", emptyList())
+        assertFalse(run.start())
+        assertTrue(posted.isEmpty())
+        assertNull("no run that no server answered", alerts.status().lastRun)
     }
 
     @Test

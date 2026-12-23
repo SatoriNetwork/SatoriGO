@@ -110,4 +110,16 @@ describe('Settings > Notifications', () => {
     await screen.findByRole('switch', { name: SWITCH });
     expect((screen.getByTestId('live-alerts').textContent ?? '').includes('Monero is not watched')).toBe(said);
   });
+
+  it.each([
+    ['says nothing is watched to a person whose wallets are all Monero', ['monero', 'monero'] as const, true],
+    ['does not say so to a person with a wallet that is watched', ['utxo', 'monero'] as const, false],
+  ])('%s', async (_, families, said) => {
+    native.alerts = { status: async () => ({ on: true, allowed: true, lastRun: null, answered: false }) };
+    native.shown = true;
+    show('basic', [...families]);
+    fireEvent.click(row()!);
+    await screen.findByRole('switch', { name: SWITCH });
+    expect((screen.getByTestId('live-alerts').textContent ?? '').includes('Nothing is watched')).toBe(said);
+  });
 });

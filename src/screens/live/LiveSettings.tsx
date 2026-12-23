@@ -2267,7 +2267,11 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       {section === 'phone' && nativePhoneData && <LivePhoneData phone={nativePhoneData} />}
 
       {section === 'notifications' && nativeAlerts && (
-        <LiveAlerts alerts={nativeAlerts} monero={wallets.some((w) => w.family === 'monero')} />
+        <LiveAlerts
+          alerts={nativeAlerts}
+          monero={wallets.some((w) => w.family === 'monero')}
+          onlyMonero={wallets.every((w) => w.family === 'monero')}
+        />
       )}
 
       {section === 'notifications' && !nativeAlerts && (

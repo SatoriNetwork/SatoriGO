@@ -74,7 +74,7 @@ class Alerts(
     @Synchronized
     fun watch(json: String, keys: List<String>) {
         if (!on) return
-        val before = box.get(KEYS)?.let { JSONArray(it) }?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
+        val before = accounts()
         val gone = box.keys().filter { it.startsWith(STATE) && it.removePrefix(STATE) !in keys } +
             box.keys().filter { it.startsWith(SHOWN) && it.removePrefix(SHOWN) !in keys }
         keep(mapOf(WATCH to json, KEYS to JSONArray(keys).toString()) + gone.associateWith { null })
@@ -97,13 +97,19 @@ class Alerts(
         if (on) jobs.every()
     }
 
-    /** What the page is given, `{watch, state, shown}`, or null when there is nothing to run. */
+    /**
+     * What the page is given, `{watch, state, shown}`, or null when there is nothing to run:
+     * off, no notice could be shown, or no account to watch (every wallet of a kind that cannot be).
+     */
     @Synchronized
     fun input(): String? {
-        if (!on || !notices.allowed()) return null
+        if (!on || !notices.allowed() || accounts().isEmpty()) return null
         val watch = box.get(WATCH) ?: return null
         return """{"watch":$watch,"state":${perAccount(STATE)},"shown":${perAccount(SHOWN)}}"""
     }
+
+    /** The accounts of the watch list kept. */
+    private fun accounts() = box.get(KEYS)?.let { JSONArray(it) }?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
 
     /** The texts kept under [prefix], by account key, as one JSON object. */
     private fun perAccount(prefix: String) = box.keys().filter { it.startsWith(prefix) }

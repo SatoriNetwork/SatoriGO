@@ -23,6 +23,8 @@ const SWITCH = 'Notify me when money arrives';
 /** The taps in the page openSettings opens. "Money received" is the notices' own category there. */
 const TAPS = 'In settings, tap Notifications, then turn them on, and Money received with them.';
 const UNREADABLE = 'Could not read the alerts on this phone.';
+/** In place of when it last looked: with nothing to look at, the shell runs nothing. */
+const NOTHING_WATCHED = 'Nothing is watched: all your wallets are Monero.';
 const NOTE = { fontSize: 11, margin: '10px 2px 0', lineHeight: 1.5 };
 
 const REFRESH_MS = 5000;
@@ -37,9 +39,11 @@ interface LiveAlertsProps {
   alerts: NativeAlerts;
   /** The person has a Monero wallet. */
   monero: boolean;
+  /** And no wallet of another kind. */
+  onlyMonero: boolean;
 }
 
-export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
+export function LiveAlerts({ alerts, monero, onlyMonero }: LiveAlertsProps) {
   const [status, setStatus] = useState<AlertsStatus | null>(null);
   /** Turning it on stopped at the phone's no, and goes on once notifications are allowed. */
   const [refused, setRefused] = useState(false);
@@ -131,7 +135,7 @@ export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
 
       {on && (
         <p data-testid="live-alerts-looked" style={{ margin: '10px 2px 0' }}>
-          {looked(status)}
+          {onlyMonero ? NOTHING_WATCHED : looked(status)}
         </p>
       )}
 
