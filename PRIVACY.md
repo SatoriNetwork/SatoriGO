@@ -254,7 +254,8 @@ For shared wallets:
   addresses together, to ask which shared wallets name them. Each shared wallet of
   yours that you have not hidden and that the relays do not have is then told to
   them, those the old version kept on the phone among them.
-- **Opening one**, and refreshing it, asks for the notes about its payments. The
+- **Opening one**, refreshing it, and opening a payment of it that waits to make
+  or change an asset, asks for the notes about its payments. The
   question itself names every member's public key, not only yours. A payment that
   waits on your phone and that the relays do not show is written to them again.
 - **Making one, proposing a payment, signing it or saying no to it** writes notes,
