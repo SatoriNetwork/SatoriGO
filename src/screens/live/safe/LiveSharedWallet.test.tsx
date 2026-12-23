@@ -5,6 +5,9 @@
  * (test/fakeSafe.ts): what a person sees and taps.
  */
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { keccak_256 } from '@noble/hashes/sha3';
+import { concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTyped: 0, signedTx: 0 }));
@@ -49,7 +52,7 @@ import { resetEvmProvidersForTests } from '../../../store/evmBalances';
 import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
-import { safePayment, safeRejection, safeTokenPayment, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
+import { safePayment, safeRejection, safeTokenPayment, safeTxHash, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
 import { fakeSafe, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
 import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../../test/pressBack';
@@ -979,5 +982,71 @@ describe('the node going quiet once it is done', () => {
     gone('live-safe-notice');
     expect(fake.posted).toEqual([]);
     expect(await getStorage().get(`safePayments:base:${SAFE.toLowerCase()}`)).toBeFalsy();
+  });
+});
+
+/** A signature that did not reach a payment on Safe's list has to have a way onto it: with three signers or more the
+ *  others never see it there otherwise. */
+describe('a signature Safe’s list lacks', () => {
+  const MISSING = "Add signatures to Safe's list";
+  const onTheList = () => (fake.rows[0].confirmations as unknown[]).length;
+
+  /** Tap it, and both signatures are on the list, with no button left. */
+  async function add() {
+    expect(byId('live-safe-post')).toHaveTextContent(MISSING);
+    tap('live-safe-post');
+    await waitFor(() => expect(byId('live-safe-notice')).toHaveTextContent("Safe's list has the signatures now, where the other owners can see them."));
+    gone('live-safe-post');
+    expect(onTheList()).toBe(2);
+  }
+
+  it('is offered to it after a signing the service did not take', async () => {
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    gone('live-safe-post');
+    tap('live-safe-sign');
+    // The service fails on the write only: it answered the reading.
+    const posting = fake.hold('"signatures"');
+    onTestFinished(posting.letGo);
+    confirm();
+    await waitFor(() => expect(posting.asked()).toBe(true));
+    fake.down = 503;
+    posting.letGo();
+    await waitFor(() => expect(byId('live-safe-notice')).toHaveTextContent(/kept on this phone\..*did not answer/));
+    fake.down = null;
+    expect(onTheList()).toBe(1);
+    await add();
+  });
+
+  it('is offered to it when it came in as text', async () => {
+    fake.wait(pay(), [K2]);
+    await open();
+    tap('live-safe-take');
+    type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K3)]));
+    tap('live-safe-take-add');
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('2 of 2 signed'));
+    await add();
+  });
+
+  /** K2's signature of `tx` as a wallet that signs it as a message gives it: as good, in other bytes. */
+  function asMessage(tx: SafeTx) {
+    const hash = hexToBytes(safeTxHash(8453, SAFE, tx).slice(2));
+    const signed = secp256k1.sign(keccak_256(concatBytes(utf8ToBytes('\x19Ethereum Signed Message:\n32'), hash)), K2);
+    return `0x${signed.toCompactHex()}${(signed.recovery + 31).toString(16)}`;
+  }
+
+  it.each([
+    ['nothing of its own', () => null],
+    ['another signature of an owner who is on it', () => asMessage(pay())],
+    ['a signature of nobody who owns it', () => signSafeTx(8453, SAFE, pay(), STRANGER_KEY)],
+  ])('is not offered where this phone has %s', async (_what, extra) => {
+    const signature = extra();
+    if (signature) await getStorage().set(`safePayments:base:${SAFE.toLowerCase()}`, [{ share: writeSafeShare('base', SAFE, pay(), [signature]) }]);
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed');
+    // Read here, or nothing is shown by the button's absence.
+    if (_what.includes('nobody')) expect(byId('live-safe-payment')).toHaveTextContent('1 signature does not match any owner');
+    gone('live-safe-post');
   });
 });

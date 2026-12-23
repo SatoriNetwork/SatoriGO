@@ -548,7 +548,9 @@ function Payment({ payment, go, setNotice }: {
     const done = await putOnList(payment.hash);
     setBusy('');
     if (done.ok) {
-      const text = "It is on Safe's list now, where the other owners can see it.";
+      const text = payment.onService
+        ? "Safe's list has the signatures now, where the other owners can see them."
+        : "It is on Safe's list now, where the other owners can see it.";
       setNotice(done.note ? { tone: 'warning', text: `${text} ${done.note}` } : { tone: 'info', text });
     } else setError(done.message);
   };
@@ -632,9 +634,9 @@ function Payment({ payment, go, setNotice }: {
             {canSend ? 'Sign only' : 'Sign'}
           </Button>
         )}
-        {!payment.onService && payment.signed.length > 0 && !sending && (
+        {(!payment.onService || payment.unlisted) && payment.signed.length > 0 && !sending && (
           <Button block variant="secondary" loading={busy === 'post'} onClick={() => void post()} data-testid="live-safe-post">
-            Put it on Safe's list
+            {payment.onService ? "Add signatures to Safe's list" : "Put it on Safe's list"}
           </Button>
         )}
         {/* A text no owner has signed is refused where it is added. */}

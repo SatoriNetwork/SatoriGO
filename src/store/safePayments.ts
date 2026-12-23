@@ -64,6 +64,8 @@ export interface SafePayment {
   /** Signatures that read as no owner's. */
   strangers: number;
   onService: boolean;
+  /** On the service's list, which lacks an owner's signature that this phone has. */
+  unlisted: boolean;
   hashDiffers: boolean;
   sentTxid?: string;
   /** The line of text (or QR) that passes it on, with the signatures this phone checked. */
@@ -369,10 +371,12 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const free = floorOf(ref);
     // One sent from here is kept, though its number is used, until its end is told.
     const kept = await changeKept(evm, ref, (rows) => rows.filter((p) => p.tx.nonce >= free || p.sending));
-    const all = new Map<string, Omit<SafePayment, 'signed' | 'strangers' | 'meaning' | 'share'>>();
+    const all = new Map<string, Omit<SafePayment, 'signed' | 'strangers' | 'unlisted' | 'meaning' | 'share'>>();
+    const onList = new Map<string, readonly string[]>();
     for (const w of listed) {
       if (w.tx.nonce < free) continue;
       all.set(w.hash, { hash: w.hash, tx: w.tx, candidates: w.signatures, unread: w.unread, onService: true, hashDiffers: w.hashDiffers });
+      onList.set(w.hash, w.signatures);
     }
     for (const k of kept) {
       if (k.tx.nonce < free) continue;
@@ -391,7 +395,11 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       const theirs = evm.judgeSignatures(p.hash, p.candidates, safe.owners);
       const signed = (await evm.withApprovals(rpc, safe, p.hash, theirs.signed)).map((s) => s.owner);
       const share = evm.writeSafeShare(ref.chainKey, safe.address, p.tx, theirs.signed.map((s) => s.signature));
-      payments.push({ ...p, signed, strangers: theirs.strangers, share, meaning: evm.describeSafeTx(safe.address, p.tx) });
+      // By owner and not by the bytes, as one owner can have two good signatures: the list's come first in
+      // `candidates` and one an owner is kept, so only an owner it has none of is left with another's bytes.
+      const listedOnes = onList.get(p.hash);
+      const unlisted = !!listedOnes && theirs.signed.some((s) => !listedOnes.includes(s.signature));
+      payments.push({ ...p, signed, strangers: theirs.strangers, unlisted, share, meaning: evm.describeSafeTx(safe.address, p.tx) });
     }
     const cancels = (p: SafePayment) => Number(p.meaning.kind === 'cancel');
     payments.sort((a, b) => (a.tx.nonce === b.tx.nonce ? cancels(a) - cancels(b) : a.tx.nonce < b.tx.nonce ? -1 : 1));
