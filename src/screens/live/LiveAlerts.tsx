@@ -17,7 +17,7 @@ import { when } from './LivePhoneData';
 import type { AlertsStatus, NativeAlerts } from '../../platform/types';
 
 const SWITCH = 'Notify me about money and shared wallets';
-const WHAT_IS_TOLD = 'Money received, and shared wallet payments to sign or signed. Also while Satori is closed.';
+const WHAT_IS_TOLD = 'Money received, and news of shared wallets and payment channels. Also while Satori is closed.';
 /** The taps in the page openSettings opens. The quoted name is the notices' own category there (strings.xml). */
 const TAPS = 'In settings, tap Notifications, then turn them on, and "Money and shared wallets" with them.';
 const UNREADABLE = 'Could not read the alerts on this phone.';

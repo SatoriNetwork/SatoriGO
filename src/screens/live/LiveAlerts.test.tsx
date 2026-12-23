@@ -17,7 +17,7 @@ vi.mock('../../services/alerts/app', () => ({
 }));
 
 const SWITCH = 'Notify me about money and shared wallets';
-const WHAT_IS_TOLD = 'Money received, and shared wallet payments to sign or signed. Also while Satori is closed.';
+const WHAT_IS_TOLD = 'Money received, and news of shared wallets and payment channels. Also while Satori is closed.';
 const NOT_ALLOWED =
   'Satori is not allowed to show notifications on this phone, so this is off. In settings, tap Notifications, then turn them on, and "Money and shared wallets" with them.';
 const NO_ANSWER = ', but no server answered. It looks again by itself.';

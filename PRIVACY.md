@@ -401,7 +401,8 @@ Bittensor: the wallet's address.
 For shared wallets on EVM networks: those you added that one of your wallets
 owns. For shared wallets on Evrmore: those you keep and have not hidden, that one
 of your wallets is in; one that somebody else added you to counts once you keep it.
-For payment channels: those you have not hidden that pay one of your wallets.
+For payment channels: those you have not hidden that pay one of your wallets; one
+that somebody else opened to you counts once Payment channels has listed it.
 Monero is not watched.
 
 **Working out those addresses.** The app does this while it is open and the
