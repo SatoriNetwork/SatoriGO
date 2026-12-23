@@ -47,6 +47,7 @@ import { fakeSafe, O1, O2, O3, K1, K2, K3, SAFE, STRANGER_KEY, USDC, PAYEE, type
 import { SAFE_NEW, safePayment, safeRejection, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
 import { writeSafeShare } from '../services/chain/evm/safeShare';
 import { privateKeyToEvmKey } from '../services/chain/evm';
+import { decodeSignedTx } from '../services/chain/evm/tx';
 
 const CHAIN = 8453;
 const ETH = 10n ** 18n;
@@ -763,6 +764,30 @@ describe('sending', () => {
     const hash = await ready();
     fake.exec = false;
     expect(await state().quoteSend(hash)).toEqual({ ok: false, message: 'The payment itself would fail, so nothing was sent.' });
+  });
+
+  it('tries it with the gas it is sent with, when pricing it and again at the tap', async () => {
+    const hash = await ready();
+    const made = watch();
+    /** The gas of each trial of the payment since the last look. */
+    const tried = () =>
+      made
+        .splice(0)
+        .filter((r) => !r.url.includes('api.safe.global'))
+        .flatMap((r) => [JSON.parse(r.body) as NodeCall | NodeCall[]].flat())
+        .filter((c) => c.method === 'eth_call')
+        .map((c) => c.params![0] as { to: string; gas?: string })
+        .filter((c) => c.to.toLowerCase() === SAFE.toLowerCase() && c.gas)
+        .map((c) => BigInt(c.gas!));
+    const quoted = await state().quoteSend(hash);
+    if (!quoted.ok) throw new Error(quoted.message);
+    const atQuote = tried();
+    fake.receipt = 'success';
+    await state().send(quoted.quote);
+    const atTap = tried();
+    const { gasLimit } = decodeSignedTx(fake.broadcast[0]).tx;
+    expect(atQuote).toEqual([gasLimit]);
+    expect(atTap).toEqual([gasLimit]);
   });
 
   it('tries it again at the tap, and sends nothing then either', async () => {
