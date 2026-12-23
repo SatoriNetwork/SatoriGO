@@ -550,9 +550,11 @@ describe('See it', () => {
 
   it('asks for the password where it takes one, keeps the line when that is left, and goes on to Rewards when given', async () => {
     base.owe(evrmore(0, 0).base, 5n * ONE);
+    // Scripted before the app is opened: a read of the hint it had begun on the real service could land
+    // after the panel's own and leave it saying that no password is needed.
+    vi.spyOn(liveService(), 'sessionKeyOpensActive').mockResolvedValue(false);
     await install();
     await says();
-    vi.spyOn(liveService(), 'sessionKeyOpensActive').mockResolvedValue(false);
     await press();
     const password = () => document.querySelector<HTMLInputElement>('input[type="password"]');
     await vi.waitFor(() => expect(password()).not.toBeNull(), { timeout: 30_000 });
