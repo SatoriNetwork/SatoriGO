@@ -192,6 +192,17 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
 // Small parts
 // ---------------------------------------------------------------------------
 
+/** Why no new payment can be made: said once nothing is reading any more. */
+function NotAllRead() {
+  const stuck = useSafePayments((s) => !s.waitingRead && !s.loading);
+  if (!stuck) return null;
+  return (
+    <p className="text-dim" data-testid="live-safe-unread" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 0 6px' }}>
+      Not all waiting payments are read. Refresh before making a new one.
+    </p>
+  );
+}
+
 /** The payments sent from here, or one of them, and how each went. */
 function SentList({ only }: { only?: string }) {
   const words = useWords();
@@ -227,7 +238,7 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
   const close = useSafePayments((s) => s.close);
   const refresh = useSafePayments((s) => s.refresh);
   const ref = useSafePayments((s) => s.ref);
-  const { safe, payments, loading, problem, sent } = useSafePayments();
+  const { safe, payments, waitingRead, loading, problem, sent } = useSafePayments();
   const [view, setView] = useState<View>({ name: 'main' });
   const [notice, setNotice] = useState<{ tone: 'info' | 'warning' | 'danger'; text: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -281,7 +292,8 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
         {banner}
         <SentList only={view.hash} />
         {payment && <Payment key={payment.hash} payment={payment} go={go} setNotice={setNotice} />}
-        {!shown && <p className="text-dim" data-testid="live-safe-payment">This payment no longer waits: its number is used.</p>}
+        {/* Off a page not all read, one not on it is not known to be gone. */}
+        {!shown && <p className="text-dim" data-testid="live-safe-payment">{waitingRead ? 'This payment no longer waits: its number is used.' : 'This payment is not read yet. Go back and refresh if it does not show.'}</p>}
       </Frame>
     );
   }
@@ -314,7 +326,7 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
 function Main({ go }: { go(view: View): void }) {
   const words = useWords();
   const { nameOf, short, amountOf, chain } = words;
-  const { safe, payments, holdings, holdingsComplete, problem, serviceNote, leftOut, more, loading, sent } = useSafePayments();
+  const { safe, payments, waitingRead, holdings, holdingsComplete, problem, serviceNote, leftOut, more, loading, sent } = useSafePayments();
   const wallets = useLiveStore((s) => s.wallets);
   useLiveStore((s) => s.address);
   if (!safe || !chain) return null;
@@ -322,8 +334,9 @@ function Main({ go }: { go(view: View): void }) {
   const owner = isSafeOwner(safe, account);
   const other = owner ? undefined : wallets.find((w) => isSafeOwner(safe, w.address));
   const version = safe.version;
-  // With the service not answering, or a row of it unread, an empty list is not known to be all there is.
-  const unsure = !!serviceNote || leftOut > 0;
+  // With the service not answering, a row of it unread, or the payments not all read, an empty list is not known to be
+  // all there is.
+  const unsure = !!serviceNote || leftOut > 0 || !waitingRead;
 
   return (
     <>
@@ -397,8 +410,9 @@ function Main({ go }: { go(view: View): void }) {
       })}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9, margin: '12px 0' }}>
+        {owner && version && <NotAllRead />}
         {owner && version && (
-          <Button block onClick={() => go({ name: 'pay' })} data-testid="live-safe-new">Pay from this wallet</Button>
+          <Button block disabled={!waitingRead} onClick={() => go({ name: 'pay' })} data-testid="live-safe-new">Pay from this wallet</Button>
         )}
         <Button block variant="secondary" onClick={() => go({ name: 'take' })} data-testid="live-safe-take">
           Add a payment from text or QR
@@ -818,7 +832,7 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
 function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
   const words = useWords();
   const { chain, amountOf } = words;
-  const { safe, holdings, payments } = useSafePayments();
+  const { safe, holdings, payments, waitingRead } = useSafePayments();
   const { payment, draft } = useSafePayments.getState();
   const wallets = useLiveStore((s) => s.wallets);
   const addressBook = useLiveStore((s) => s.addressBook);
@@ -914,7 +928,8 @@ function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
       {nonce > safe.nonce && (
         <Banner tone="info">This will be number {nonce.toString()}: it can be sent after the payments waiting before it.</Banner>
       )}
-      <Button block onClick={review} data-testid="live-safe-review-button">Review</Button>
+      <NotAllRead />
+      <Button block disabled={!waitingRead} onClick={review} data-testid="live-safe-review-button">Review</Button>
     </Frame>
   );
 }

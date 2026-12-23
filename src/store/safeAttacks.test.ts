@@ -1171,3 +1171,110 @@ describe('a payment signed while the page could not be read again, and then anot
     ]);
   });
 });
+
+const APPROVALS = selector('approvedHashes(address,bytes32)').slice(2);
+
+/** The first request naming `what` waits until `release()`, the ones after it are answered. */
+function holdFirst(what: string) {
+  let release = () => {};
+  let arrived = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const held = new Promise<void>((resolve) => (arrived = resolve));
+  let first = true;
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    if (first && String(init?.body).includes(what)) {
+      first = false;
+      arrived();
+      await gate;
+    }
+    return fake.fetch(input, init);
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+  onTestFinished(release);
+  return { held, release };
+}
+
+describe('the number of the next payment, when the page lacks one this phone or the list has', () => {
+  const a = safePayment(PAYEE, ETH / 10n, 0n);
+  const next = () => safe().payment(null, PAYEE, ETH / 5n)?.nonce;
+
+  it('is not that of one just signed here, the page not read again', async () => {
+    await safe().open(ref);
+    expect(await quietAtThePosting(() => safe().sign(safe().draft(a)!))).toMatchObject({ ok: true, stale: true });
+    expect(next()).not.toBe(0n);
+  });
+
+  it('is not that of one just taken in as text, the page not read again', async () => {
+    fake.down = 500;
+    await safe().open(ref);
+    // Safe's service not answering holds no payment back.
+    expect(next()).toBe(0n);
+    const storage = getStorage();
+    const set = storage.set.bind(storage);
+    const keeping = vi.spyOn(storage, 'set').mockImplementation(async (key, value) => {
+      await set(key, value);
+      if (key === KEPT) fake.nodeDown = true;
+    });
+    expect(await safe().take(writeSafeShare('base', SAFE, a, [signSafeTx(8453, SAFE, a, K2)]))).toMatchObject({ ok: true, stale: true });
+    keeping.mockRestore();
+    fake.nodeDown = false;
+    expect(next()).not.toBe(0n);
+  });
+
+  it('is not that of one still being read as the wallet opens', async () => {
+    fake.wait(a, [K2]);
+    const late = fake.hold(APPROVALS);
+    onTestFinished(late.letGo);
+    const opening = safe().open(ref);
+    await vi.waitFor(() => expect(late.asked()).toBe(true));
+    const got = next();
+    late.letGo();
+    await opening;
+    expect(got).not.toBe(0n);
+  });
+
+  it('is not given at all when the first read failed after the owners were read', async () => {
+    fake.wait(a, [K2]);
+    const late = fake.hold(APPROVALS);
+    onTestFinished(late.letGo);
+    const opening = safe().open(ref);
+    await vi.waitFor(() => expect(late.asked()).toBe(true));
+    fake.nodeDown = true;
+    late.letGo();
+    await opening;
+    expect(safe().safe).not.toBeNull();
+    expect(safe().payments).toEqual([]);
+    expect(next()).toBeUndefined();
+    fake.nodeDown = false;
+    await safe().refresh();
+    expect(next()).toBe(1n);
+  });
+
+  it('is not given off a refresh that brought one from the list and then could not read the node', async () => {
+    await safe().open(ref);
+    expect(next()).toBe(0n);
+    fake.wait(a, [K2]);
+    fake.nodeDown = true;
+    await safe().refresh();
+    expect(safe().payments).toEqual([]);
+    expect(next()).toBeUndefined();
+    fake.nodeDown = false;
+    await safe().refresh();
+    expect(next()).toBe(1n);
+  });
+
+  it('is not that of one taken in while an older read was still out', async () => {
+    const b = safePayment(PAYEE, ETH / 20n, 1n);
+    fake.wait(a, [K2]);
+    await safe().open(ref);
+    // The refresh's asking of who approved is held: it has read what is kept by then.
+    const late = holdFirst(APPROVALS);
+    const refreshing = safe().refresh();
+    await late.held;
+    expect(await safe().take(writeSafeShare('base', SAFE, b, [signSafeTx(8453, SAFE, b, K2)]))).toMatchObject({ ok: true });
+    late.release();
+    await refreshing;
+    expect(safe().payments.map((p) => p.tx.nonce)).toEqual([0n, 1n]);
+    expect(next()).toBe(2n);
+  });
+});

@@ -54,6 +54,7 @@ import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../s
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
 import { safePayment, safeRejection, safeTokenPayment, safeTxHash, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
+import { selector } from '../../../services/chain/evm/erc20';
 import { fakeSafe, signSafeTx, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
 import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../../test/pressBack';
 
@@ -1155,5 +1156,91 @@ describe('the screen closed while a signing is out, and opened again', () => {
     pressPhoneBack();
     gone('live-safe-review');
     expect(byId('live-safe-payment')).toBeInTheDocument();
+  });
+});
+
+const APPROVALS = selector('approvedHashes(address,bytes32)').slice(2);
+const NOT_ALL_READ = 'Not all waiting payments are read. Refresh before making a new one.';
+
+describe('a page whose waiting payments were not all read', () => {
+  const read = () => waitFor(() => expect(useSafePayments.getState().loading).toBe(false));
+
+  it('makes no new payment, says why, and never that nothing waits, till a refresh reads them', async () => {
+    fake.wait(pay(), [K2]);
+    const late = fake.hold(APPROVALS);
+    onTestFinished(late.letGo);
+    render(
+      <NavProvider value={NAV}>
+        <LiveSharedWallet chainKey="base" address={SAFE} name="Family" onBack={vi.fn()} />
+      </NavProvider>,
+    );
+    await waitFor(() => expect(late.asked()).toBe(true));
+    // While they are read there is nothing to explain.
+    expect(byId('live-safe-new')).toBeDisabled();
+    gone('live-safe-unread');
+    fake.nodeDown = true;
+    late.letGo();
+    await read();
+    expect(byId('live-safe-new')).toBeDisabled();
+    expect(byId('live-safe-unread')).toHaveTextContent(NOT_ALL_READ);
+    expect(screen.queryByText('Nothing is waiting to be signed.')).not.toBeInTheDocument();
+    expect(heading()).toBe('Waiting');
+    fake.nodeDown = false;
+    tap('live-safe-refresh');
+    await read();
+    expect(byId('live-safe-new')).toBeEnabled();
+    gone('live-safe-unread');
+    expect(heading()).toBe('Waiting (1)');
+  });
+
+  it('keeps Review off in the form, and never calls the address a typo, when a refresh brings what it cannot read', async () => {
+    await open();
+    const listing = fake.hold(`safes=${SAFE}`);
+    onTestFinished(listing.letGo);
+    tap('live-safe-refresh');
+    tap('live-safe-new');
+    type('live-safe-to', PAYEE);
+    type('live-safe-amount', '0.1');
+    await waitFor(() => expect(listing.asked()).toBe(true));
+    fake.wait(pay(), [K2]);
+    fake.nodeDown = true;
+    listing.letGo();
+    await read();
+    tap('live-safe-review-button');
+    expect(screen.queryByText(/typo/)).not.toBeInTheDocument();
+    gone('live-safe-review');
+    expect(byId('live-safe-review-button')).toBeDisabled();
+    expect(byId('live-safe-unread')).toHaveTextContent(NOT_ALL_READ);
+  });
+
+  it('does not say of one just added that its number is used, while a later read is still out', async () => {
+    await open();
+    const listing = fake.hold(`safes=${SAFE}`);
+    onTestFinished(listing.letGo);
+    tap('live-safe-refresh');
+    // Each asking of who approved waits to be let go, one by one.
+    const asks: Array<() => void> = [];
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      if (String(init?.body).includes(APPROVALS)) await new Promise<void>((resolve) => asks.push(resolve));
+      return fake.fetch(input, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    const answer = async (at: number) => {
+      await waitFor(() => expect(asks.length).toBeGreaterThan(at));
+      await act(async () => asks[at]());
+    };
+    tap('live-safe-take');
+    type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]));
+    tap('live-safe-take-add');
+    // The text's own check, then the read that follows it: held while the refresh goes on to read too.
+    await answer(0);
+    await waitFor(() => expect(asks.length).toBe(2));
+    listing.letGo();
+    await waitFor(() => expect(asks.length).toBe(3));
+    await answer(1);
+    await waitFor(() => expect(byId('live-safe-payment')).toBeInTheDocument());
+    expect(byId('live-safe-payment')).not.toHaveTextContent('number is used');
+    await answer(2);
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
   });
 });

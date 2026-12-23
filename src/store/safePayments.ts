@@ -132,6 +132,8 @@ interface SafeView {
   /** By lower-case address. */
   tokens: Record<string, SafeToken>;
   payments: SafePayment[];
+  /** The waiting payments shown are all this phone knows of: only then has a new one a number. In memory only. */
+  waitingRead: boolean;
   /** Why the list from Safe's service is not here. */
   serviceNote: string | null;
   leftOut: number;
@@ -144,8 +146,8 @@ interface SafePaymentsState extends SafeView {
    *  leave it: it is of the phone, not of a screen. */
   underWay: Readonly<Record<string, string>>;
   open(ref: SafeRef): Promise<void>;
-  /** A payment out of the Safe, numbered after those waiting. Null before the Safe is read, and for an address that
-   *  is not one: mixed capitals that do not add up are a typo, never to be written over. */
+  /** A payment out of the Safe, numbered after those waiting. Null before the Safe and they are read, and for an
+   *  address that is not one: mixed capitals that do not add up are a typo, never to be written over. */
   payment(token: string | null, to: string, amount: bigint): SafeTx | null;
   /** The transaction that only uses up number `nonce`. */
   rejection(nonce: bigint): SafeTx | null;
@@ -171,6 +173,7 @@ const EMPTY: SafeView = {
   holdingsComplete: true,
   tokens: {},
   payments: [],
+  waitingRead: false,
   serviceNote: null,
   leftOut: 0,
   more: false,
@@ -312,6 +315,9 @@ let loaded: Evm | null = null;
 
 /** Bumped by open() and close(): an answer for a screen that has gone changes nothing. */
 let turn = 0;
+/** Goes up at each read of the waiting payments for the open screen, and whenever there is more to read than is shown.
+ *  A read draws only when neither has happened since it began. */
+let reads = 0;
 /** The service's list as last read, so what is taken in or signed can be shown without asking it again. */
 let listed: SafeWaiting[] = [];
 /** The one following of each transaction: one put off the list, or replaced, goes no further. */
@@ -358,8 +364,16 @@ const NOT_SIGNED =
   'No owner of this shared wallet has signed this payment, so it was not added. It may have been changed on the way: ask for it again.';
 
 export const useSafePayments = create<SafePaymentsState>((set, get) => {
+  /** This phone knows of more than is shown, till the waiting payments are read again. */
+  const unread = () => {
+    reads++;
+    set({ waitingRead: false });
+  };
+
   /** The waiting payments: the service's and this phone's, each once, without those whose number is used. */
   async function gather(evm: Evm, ref: SafeRef, safe: SafeState, mine: number) {
+    // One for a screen that has gone draws nothing, and does not count against the open screen's.
+    const nth = turn === mine ? ++reads : 0;
     const { rpc } = await engine(ref);
     // The floor, not `safe`'s number: a payment may have been told as used since `safe` was read.
     const free = floorOf(ref);
@@ -400,7 +414,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     // What is drawn as being sent is what is kept now, not before the node was asked who signed.
     const now = await readKept(evm, ref);
     const sentTxid = (hash: string) => now.find((k) => k.hash === hash)?.sending?.txid;
-    if (turn === mine) set({ payments: payments.map((p) => ({ ...p, sentTxid: sentTxid(p.hash) })) });
+    if (turn === mine && nth === reads) set({ payments: payments.map((p) => ({ ...p, sentTxid: sentTxid(p.hash) })), waitingRead: true });
   }
 
   /** What the Safe holds: its coin, the tokens this wallet lists, and those a waiting payment names. */
@@ -571,6 +585,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     if (turn !== mine) return;
     if (answer?.ok) {
       listed = answer.waiting;
+      unread();
       set({ serviceNote: null, leftOut: answer.leftOut, more: answer.more });
     } else {
       set({ serviceNote: answer?.message ?? null });
@@ -644,12 +659,15 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const answer = await evm.waitingOnSafe(ref.chainKey, ref.address);
     if (turn !== mine || !answer.ok) return;
     listed = answer.waiting;
+    unread();
     set({ serviceNote: null, leftOut: answer.leftOut, more: answer.more });
   }
 
   /** The answer for what was signed, added or put on the list. It is done by now: a page that cannot be read again
    *  after it is told beside that, and is never its failure. */
-  async function done(hash: string, note: string | null, readAgain: () => Promise<void>): Promise<SafeDone> {
+  async function done(mine: number, hash: string, note: string | null, readAgain: () => Promise<void>): Promise<SafeDone> {
+    // What is kept now is not all shown until it is read again.
+    if (turn === mine) unread();
     try {
       await readAgain();
       return { ok: true, hash, note };
@@ -663,8 +681,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     underWay: {},
 
     payment(token, to, amount) {
-      const { ref, safe, payments } = get();
-      if (!ref || !safe || !loaded || !loaded.isEvmAddress(to)) return null;
+      const { ref, safe, payments, waitingRead } = get();
+      if (!ref || !safe || !waitingRead || !loaded || !loaded.isEvmAddress(to)) return null;
       // From the floor: the read after a payment was told as used may have failed.
       const nonce = nextSafeNonce({ ...safe, nonce: floorOf(ref) }, payments);
       return token ? loaded.safeTokenPayment(token, to, amount, nonce) : loaded.safePayment(to, amount, nonce);
@@ -722,7 +740,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         // no room for the signatures still to come.
         const owners = theirs.map((s) => s.signature);
         await changeKept(evm, ref, (rows) => withSignatures(rows, read.tx, read.hash, owners));
-        return done(read.hash, null, async () => {
+        return done(mine, read.hash, null, async () => {
           await gather(evm, ref, safe, mine);
           await holdings(ref, safe, chain, mine);
         });
@@ -753,7 +771,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const known = [signed.signature, ...(onService ? [] : kept.find((p) => p.hash === draft.hash)!.signatures)];
         const signatures = evm.verifiedSignatures(draft.hash, known, safe.owners).map((s) => s.signature);
         const note = await post(evm, ref, draft.tx, signatures, onService);
-        return done(draft.hash, note, async () => {
+        return done(mine, draft.hash, note, async () => {
           if (note === null) await relist(evm, ref, mine);
           await gather(evm, ref, safe, mine);
         });
@@ -773,7 +791,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         if (!signatures.length) return { ok: false, message: 'No owner has signed it yet.' };
         const note = await post(evm, ref, payment.tx, signatures, payment.onService);
         if (note !== null) return { ok: false, message: note };
-        return done(hash, null, async () => {
+        return done(mine, hash, null, async () => {
           await relist(evm, ref, mine);
           await gather(evm, ref, safe, mine);
         });
