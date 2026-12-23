@@ -23,6 +23,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { RAVENCOIN_MAINNET } from './chain/chainParams';
 import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
 import { siblingName } from './chain/siblings';
+import { recordMagicRavencoin } from './magicRavencoin';
 import { getStorage, type KeyValueStorage } from './storage';
 
 /** What Magic's keys are, by where Magic kept them. */
@@ -332,7 +333,17 @@ async function moveAll(
     // chain to know of. No server is asked: that wallet's own scan finds them when it is opened. Whatever
     // comes of it, the key is in: one that cannot be made is taken away and the list of chains still offers it.
     if (magicShowedOnRavencoin(item) && !left && isIn(results[item.key])) {
-      await moveOne(svc, onRavencoin(item), 'ravencoin-mainnet').catch(() => undefined);
+      const there = onRavencoin(item);
+      const made = await moveOne(svc, there, 'ravencoin-mainnet').catch(() => undefined);
+      // For home to tell of coins there (magicRavencoin.ts), kept now, while the words are at hand.
+      if (made === 'moved') {
+        try {
+          const wallet = (await svc.listWallets()).filter((w) => holds(w, there)).pop()!;
+          await recordMagicRavencoin(wallet.id, wallet.address, item.kind === 'words' ? squash(item.secret) : undefined);
+        } catch {
+          // Only that is lost: the wallets are there all the same.
+        }
+      }
     }
   }
   const wallets = await svc.listWallets();
