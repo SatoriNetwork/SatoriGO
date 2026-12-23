@@ -1,6 +1,6 @@
-// For the list of shared wallets on Evrmore (store/groupList.ts): a relay with the routes of the Satori app's own
-// server behind fetch, a server that holds coins on script addresses, and wallets and records to put on them. The
-// keys are made here.
+// For the list of shared wallets on Evrmore (store/groupList.ts): what other members' phones leave on the relays
+// (fakeRelays.ts, for the test's vi.mock of services/nostr/relays), a server that holds coins on script addresses,
+// and wallets and records to put on them. The keys are made here.
 
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
@@ -12,8 +12,12 @@ import { hash160, scriptToElectrumScripthash } from '../services/chain/keys';
 import { groupRecord, makeGroup, relayChain, type GroupRecord } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shAssetScript, p2shOutputScript } from '../services/chain/p2sh';
-import { SATORI_RELAY_URL } from '../services/chain/satoriRelay';
+import type { RelayGroup } from '../services/chain/satoriRelay';
 import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
+import { walletLetters, walletsFrom, type Opened } from '../services/nostr/groupNotes';
+import { KIND } from '../services/nostr/kinds';
+import { nameOnRelays, openNote, sealNote, type Draft, type Note } from '../services/nostr/note';
+import { fakeRelays, type RelayCall } from './fakeRelays';
 
 /** What follows the address in an output that says "asset" where no asset is read: the marker two bytes later
  *  than its place, one further than the node looks. */
@@ -25,9 +29,13 @@ export interface FakeKey {
   hex: string;
 }
 
+/** The private key of every key made here, by its 33 bytes in hex: another member's phone signs with it. */
+const secrets = new Map<string, Uint8Array>();
+
 export function fakeKey(name: string): FakeKey {
   const privateKey = sha256(utf8ToBytes(`group list test ${name}`));
   const publicKey = secp256k1.getPublicKey(privateKey, true);
+  secrets.set(bytesToHex(publicKey), privateKey);
   return { privateKey, publicKey, hex: bytesToHex(publicKey) };
 }
 
@@ -57,65 +65,58 @@ export function recordOfSixteen(keys: readonly string[], net: ChainNetwork = EVR
   };
 }
 
-export interface RelayCall {
-  method: string;
-  path: string;
-  body: unknown;
+/** The notes the phone of `writer`, a key made here, makes of these letters. */
+export const writtenBy = (writer: string, letters: readonly Draft[]): Note[] =>
+  letters.map((letter) => sealNote(letter, secrets.get(writer.toLowerCase())!));
+
+/** What a note says, read with whichever of its two keys was made here; none when neither was. */
+export function openedNote(note: Note): Opened[] {
+  const secretOf = (name: string | undefined) => [...secrets].find(([hex]) => nameOnRelays(hex) === name)?.[1];
+  const key = secretOf(note.pubkey) ?? secretOf(note.tags.find((tag) => tag[0] === 'p')?.[1]);
+  const content = key ? openNote(note, key) : null;
+  return content === null ? [] : [{ kind: note.kind, writer: note.pubkey, createdAt: note.created_at, content }];
 }
 
-/** What the relay files a record by; the rest of it is kept unread. */
-interface Filed {
-  p2shAddress: string;
-  participantPubkeys: string[];
-}
-
-/** The relay: it takes any record and files it under each key it names; asked for keys, it answers every record
- *  filed under one of them, in the order they came. */
-export function fakeRelay() {
-  const records = new Map<string, Filed>();
-  const byKey = new Map<string, Set<string>>();
-  const answer = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
-  const relay = {
-    calls: [] as RelayCall[],
-    /** `down`: no answer. A number: that HTTP status. A text: that, as its answer. */
-    fault: null as null | 'down' | number | string,
-    /** Each answer waits for this. */
-    hold: Promise.resolve() as Promise<unknown>,
-    /** Called as a request arrives, before it is answered. */
-    onCall: (() => undefined) as (call: RelayCall) => unknown,
-    records: () => [...records.values()] as unknown[],
-    /** What another member's phone does. */
-    register<T extends Filed>(record: T) {
-      records.set(record.p2shAddress, record);
-      for (const key of record.participantPubkeys) {
-        if (!byKey.has(key)) byKey.set(key, new Set());
-        byKey.get(key)!.add(record.p2shAddress);
-      }
-    },
-    fetch: async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const url = String(input);
-      if (!url.startsWith(SATORI_RELAY_URL)) throw new Error(`not the relay: ${url}`);
-      const call = { method: init?.method ?? 'GET', path: url.slice(SATORI_RELAY_URL.length), body: init?.body ? JSON.parse(String(init.body)) : undefined };
-      relay.calls.push(call);
-      const { fault } = relay;
-      await relay.onCall(call);
-      await relay.hold;
-      if (fault === 'down') throw new TypeError('fetch failed');
-      if (typeof fault === 'number') return new Response('{"error":"no"}', { status: fault });
-      if (typeof fault === 'string') return new Response(fault, { status: 200 });
-      if (call.method === 'POST' && call.path === '/multisig/address') {
-        relay.register(call.body);
-        return answer({ ok: true });
-      }
-      if (call.method === 'POST' && call.path === '/multisig/addresses/batch') {
-        const seen = new Set<string>();
-        for (const key of (call.body as { pubkeys?: string[] }).pubkeys ?? []) for (const a of byKey.get(key) ?? []) seen.add(a);
-        return answer([...seen].map((a) => records.get(a)));
-      }
-      return new Response('{"error":"Not found"}', { status: 404 });
-    },
+/** What a test sets and reads of the relays, whatever it keeps on them. */
+export class RelaySettings {
+  /** `down`: none answers. `refusing`: every one says no to what is written. */
+  set fault(how: null | 'down' | 'refusing') {
+    Object.assign(fakeRelays, { down: how === 'down', refusing: how === 'refusing' });
+  }
+  /** Each answer waits for this. */
+  set hold(until: Promise<unknown>) {
+    fakeRelays.hold = until;
+  }
+  /** Called as a call arrives, before it is answered. */
+  set onCall(then: (call: RelayCall) => unknown) {
+    fakeRelays.onCall = then;
+  }
+  get calls() {
+    return fakeRelays.calls;
+  }
+  /** Nothing of a test reaches the network. */
+  fetch = async (): Promise<Response> => {
+    throw new TypeError('no network in a test');
   };
-  return relay;
+}
+
+/** The relays as the list sees them: made anew, holding nothing. */
+export function fakeRelay() {
+  fakeRelays.reset();
+  const wallets = (notes: readonly Note[]) => walletsFrom(notes.filter((note) => note.kind === KIND.SHARED_WALLET).flatMap(openedNote));
+  return Object.assign(new RelaySettings(), {
+    /** The keys each question about shared wallets was asked with. */
+    asked: (): string[][] =>
+      fakeRelays.calls.flatMap((call) => ('read' in call && call.read.kinds.includes(KIND.SHARED_WALLET) ? [[...(call.read.to ?? [])]] : [])),
+    /** Each shared wallet this phone told, as a member reads it. */
+    told: (): RelayGroup[] => fakeRelays.calls.flatMap((call) => ('publish' in call ? wallets(call.publish.slice(0, 1)) : [])),
+    /** The shared wallets the relays hold, each once. */
+    records: (): RelayGroup[] => [...new Map(wallets(fakeRelays.notes()).map((w) => [w.p2shAddress, w])).values()],
+    /** What another member's phone does: the one `record` names as its proposer. */
+    register(record: RelayGroup) {
+      fakeRelays.given(writtenBy(record.proposerPubkey, walletLetters(record)));
+    },
+  });
 }
 
 export type FakeRelay = ReturnType<typeof fakeRelay>;

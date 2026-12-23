@@ -91,6 +91,6 @@ export const mustSignWords = (threshold: number, members: number) => `${threshol
 export const NEVER_PAY =
   'Never pay into this shared wallet. It has 16 members, one more than the network can ever pay out for: money sent to it is stuck for good.';
 export const NOT_TOLD =
-  'The other members do not see it yet: the Satori server could not be told. It is kept on this phone, and told again the next time you open your shared wallets.';
+  'The other members do not see it yet: the relays could not be told. It is kept on this phone, and told again the next time you open your shared wallets.';
 export const NOT_KEPT =
   'This shared wallet is not on your list. Somebody made it with your key in it, which anyone who has your key can do. Keep it only if you know who made it. Until you keep it, it has no address to receive at.';

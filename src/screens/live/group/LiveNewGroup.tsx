@@ -1,7 +1,7 @@
 // Making a shared wallet on Evrmore: your key to give to the others, their keys, how many must sign, a name.
 // Your key is always one of its members.
 // Nothing is paid and nothing is sent to the network: the keys and the number are the shared wallet, and
-// store/groupList.ts keeps it and tells the Satori server. Its rules for the keys are in groups.ts.
+// store/groupList.ts keeps it and tells the relays. Its rules for the keys are in groups.ts.
 
 import { useState } from 'react';
 import { CheckCircle, Plus, X } from 'lucide-react';

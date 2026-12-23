@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 const magic = vi.hoisted(() => ({ values: {} as Record<string, string>, unreadable: [] as string[], fail: false }));
 // Where the screens run: the relay answers the Android app alone (platform/native.ts).
 const app = vi.hoisted(() => ({ reachesRelay: true }));
+vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   get reachesRelay() {
@@ -39,8 +40,6 @@ const ME = fakeKeys('me');
 const OTHER = fakeKeys('another wallet of mine');
 const ANN = fakeKey('ann').hex;
 const BOB = fakeKey('bob').hex;
-const BATCH = '/multisig/addresses/batch';
-const PUBLISH = '/multisig/address';
 const NETWORK_ID = { 'evrmore-mainnet': 'mainnet', 'evrmore-testnet': 'testnet', 'ravencoin-mainnet': 'ravencoin-mainnet' } as Record<string, string>;
 
 let relay: FakeRelay;
@@ -76,7 +75,6 @@ function magicKept(records: object) {
 const t = (id: string) => screen.getByTestId(id);
 const q = (id: string) => screen.queryByTestId(id);
 const words = () => document.body.textContent ?? '';
-const calls = (path: string) => relay.calls.filter((c) => c.path === path);
 const loaded = () => waitFor(() => expect(useGroupList.getState()).toMatchObject({ loading: false, chainId: expect.any(String) }));
 const type = (id: string, value: string) => fireEvent.change(t(id), { target: { value } });
 
@@ -127,8 +125,7 @@ describe('nothing is asked before the screen is opened, and a changed wallet is 
     expect(asked).not.toHaveBeenCalled();
     await show();
     expect(relay.calls).toHaveLength(1);
-    expect(relay.calls[0]).toMatchObject({ method: 'POST', path: BATCH });
-    expect((relay.calls[0].body as { pubkeys: string[] }).pubkeys.sort()).toEqual(ME.map((k) => k.hex).sort());
+    expect([...relay.asked()[0]].sort()).toEqual(ME.map((k) => k.hex).sort());
   });
 
   it('bringing the screens into the app opens no list and asks nobody', async () => {
@@ -169,8 +166,7 @@ describe('nothing is asked before the screen is opened, and a changed wallet is 
     expect(words()).not.toContain('Family');
     release();
     await loaded();
-    const last = calls(BATCH).at(-1)!;
-    expect((last.body as { pubkeys: string[] }).pubkeys.sort()).toEqual(OTHER.map((k) => k.hex).sort());
+    expect([...relay.asked().at(-1)!].sort()).toEqual(OTHER.map((k) => k.hex).sort());
     expect(words()).not.toContain('Family');
     expect(screen.getAllByTestId('live-groups-added-row')).toHaveLength(1);
   });
@@ -366,7 +362,7 @@ describe('only on an Evrmore wallet in the Android app', () => {
     expect(q('live-groups-unavailable')).toBeNull();
     expect(t('live-groups-empty').textContent).toContain('No shared wallets yet');
     expect(t('live-groups-new')).toBeTruthy();
-    expect(calls(BATCH)).toHaveLength(1);
+    expect(relay.asked()).toHaveLength(1);
   });
 });
 
@@ -411,13 +407,13 @@ describe('the list', () => {
     expect(words()).not.toContain('0 EVR');
   });
 
-  it.each(['down', 500, 'not an answer'] as const)('the relay could not be asked (%s): said, and what the phone keeps is still there', async (fault) => {
+  it('the relays could not be asked: said, and what the phone keeps is still there', async () => {
     await show();
     await made(2, [ANN, ME[0].hex], 'Family');
     expect(q('live-groups-relay')).toBeNull();
-    relay.fault = fault;
+    relay.fault = 'down';
     await act(() => useGroupList.getState().refresh());
-    expect(t('live-groups-relay').textContent).toContain('The Satori server could not be asked just now');
+    expect(t('live-groups-relay').textContent).toContain('The relays could not be asked just now');
     expect(t('live-groups-relay').textContent).toContain('may be missing');
     expect(t('live-groups-row').textContent).toContain('Family');
     relay.fault = null;
@@ -453,6 +449,29 @@ describe('the list', () => {
     magic.fail = true;
     await show();
     expect(t('live-groups-magic-failed').textContent).toContain('may be missing here');
+  });
+
+  it('no words of it name the version before by a name nobody saw', async () => {
+    const before = () => {
+      expect(words()).toContain('The old version');
+      expect(words()).not.toMatch(/magic/i);
+    };
+    magicKept({ ...magicOf(recordOf(2, [ANN, BOB])), ...magicOf(recordOf(2, [ANN, ME[1].hex]), { threshold: undefined }) });
+    magicKept(magicOf({ ...recordOf(2, [BOB, ME[0].hex]), p2shAddress: recordOf(2, [BOB, ANN]).p2shAddress }));
+    await show();
+    before();
+    for (const unreadable of [{ 'multisigs:evrmore_mainnet': 'not JSON' }, {}]) {
+      cleanup();
+      magic.values = unreadable as Record<string, string>;
+      magic.unreadable = 'multisigs:evrmore_mainnet' in unreadable ? [] : ['multisigs:evrmore_mainnet'];
+      await show();
+      before();
+    }
+    cleanup();
+    magic.unreadable = [];
+    magic.fail = true;
+    await show();
+    before();
   });
 
   it('a hidden one is off the list, counted under Hidden, and comes back at a tap', async () => {
@@ -542,7 +561,7 @@ describe('one shared wallet', () => {
     await made(2, [ANN, ME[0].hex], 'Family');
     expect(t('live-groups-not-told').textContent).toContain('The other members do not see it yet');
     fireEvent.click(t('live-groups-open'));
-    expect(t('live-group-not-told').textContent).toContain('the Satori server could not be told');
+    expect(t('live-group-not-told').textContent).toContain('the relays could not be told');
     // Usable all the same.
     expect(t('live-group-address').textContent).toBe(useGroupList.getState().rows[0].receiveAt);
   });
@@ -570,7 +589,7 @@ describe('making one', () => {
     expect(members()).toEqual([ME[0].hex]);
     expect(problem()).toContain('Add the key of at least one other member');
     expect(makeButton().disabled).toBe(true);
-    expect(calls(PUBLISH)).toEqual([]);
+    expect(relay.told()).toEqual([]);
   });
 
   it.each([
@@ -617,7 +636,7 @@ describe('making one', () => {
     expect(problem()).toContain('3 must sign, but there are only 2 keys');
     expect(makeButton().disabled).toBe(true);
     fireEvent.click(makeButton());
-    expect(calls(PUBLISH)).toEqual([]);
+    expect(relay.told()).toEqual([]);
     fireEvent.click(t('live-newgroup-sign-2'));
     expect(q('live-newgroup-problem')).toBeNull();
     expect(t('live-newgroup-must-sign').textContent).toContain('2 of 2 must sign');
@@ -670,8 +689,7 @@ describe('making one', () => {
     expect(t('live-newgroup-told')).toBeTruthy();
     expect(q('live-newgroup-not-told')).toBeNull();
     expect(t('live-newgroup-address').textContent).toBe(group.address);
-    expect(calls(PUBLISH)).toHaveLength(1);
-    expect(calls(PUBLISH)[0].body).toMatchObject({ p2shAddress: group.address, threshold: 2, proposerPubkey: ME[0].hex });
+    expect(relay.told()).toMatchObject([{ p2shAddress: group.address, threshold: 2, proposerPubkey: ME[0].hex }]);
     fireEvent.click(t('live-newgroup-done'));
     expect(t('live-groups-row').textContent).toContain('Family');
   });

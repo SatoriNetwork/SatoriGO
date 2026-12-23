@@ -13,6 +13,8 @@ const under = (note: Note) => `${note.kind}:${note.pubkey}:${tag(note, 'd')}`;
 
 const held = new Map<string, Note>();
 
+export type RelayCall = { publish: Note[] } | { read: Query };
+
 export const fakeRelays = {
   /** No relay answers. */
   down: false,
@@ -24,19 +26,25 @@ export const fakeRelays = {
   hold: Promise.resolve() as Promise<unknown>,
   /** Each answer to what is written waits for this too. */
   holdWrites: Promise.resolve() as Promise<unknown>,
-  calls: [] as ({ publish: Note[] } | { read: Query })[],
+  calls: [] as RelayCall[],
+  /** Called as a call arrives, before it is answered. */
+  onCall: (() => undefined) as (call: RelayCall) => unknown,
   /** What another relay, one that is behind, still holds: a read gives these beside the others. */
   behind: [] as Note[],
   /** The relay that holds the notes answers no read, and still hears what is written. The other one, which
    *  holds [behind], answers, and takes what is written too. */
   silent: false,
   notes: (): Note[] => [...held.values()],
+  /** What another phone wrote: held as its newest, with no call of this one's. */
+  given(notes: readonly Note[]) {
+    for (const note of notes) held.set(under(note), note);
+  },
   lose(note: Note) {
     if (held.get(under(note))?.id === note.id) held.delete(under(note));
   },
   reset() {
     held.clear();
-    Object.assign(fakeRelays, { down: false, refusing: false, latest: Infinity, hold: Promise.resolve(), holdWrites: Promise.resolve(), calls: [], behind: [], silent: false });
+    Object.assign(fakeRelays, { down: false, refusing: false, latest: Infinity, hold: Promise.resolve(), holdWrites: Promise.resolve(), calls: [], behind: [], silent: false, onCall: () => undefined });
   },
 };
 
@@ -57,9 +65,15 @@ function otherTakes(note: Note): boolean {
   return true;
 }
 
+async function arrives(call: RelayCall) {
+  fakeRelays.calls.push(call);
+  await fakeRelays.onCall(call);
+  await fakeRelays.hold;
+}
+
 export async function publish(notes: readonly Note[]): Promise<void> {
-  fakeRelays.calls.push({ publish: [...notes] });
-  await Promise.all([fakeRelays.hold, fakeRelays.holdWrites]);
+  await arrives({ publish: [...notes] });
+  await fakeRelays.holdWrites;
   if (fakeRelays.down) throw new NostrError('unreachable');
   if (fakeRelays.refusing || notes.some((note) => note.created_at > fakeRelays.latest)) throw new NostrError('refused');
   let older = false;
@@ -79,8 +93,7 @@ export async function publish(notes: readonly Note[]): Promise<void> {
 
 export async function readNotes(query: Query): Promise<Note[]> {
   if (!query.to && !query.from) throw new Error('a read names who the notes are to, or who wrote them');
-  fakeRelays.calls.push({ read: query });
-  await fakeRelays.hold;
+  await arrives({ read: query });
   if (fakeRelays.down) throw new NostrError('unreachable');
   const kinds: readonly number[] = query.kinds;
   const to = query.to?.map(nameOnRelays);

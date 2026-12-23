@@ -2,20 +2,22 @@
 // are not here.
 //
 // A shared wallet is found in three places: what this phone keeps, what Magic kept (services/magicRecords.ts), and
-// the relay, asked once an open with every key of this wallet. Whatever names one, it counts only as the engine
+// the relays (services/nostr/groupRelay.ts), asked once an open with every key of this wallet. Whatever names one, it counts only as the engine
 // reads it with this wallet's keys (chain/multisig.ts readGroupRecord): its address and script are the engine's
 // answer, never the record's own words.
 //
-// Anyone can register one with a key of mine in it. So one the relay alone names is listed apart, as one somebody
-// added me to, and gives no address to receive at until the person keeps it. All the relay names are read and held
+// Anyone can make one with a key of mine in it. So one the relays alone name is listed apart, as one somebody
+// added me to, and gives no address to receive at until the person keeps it. All the relays name are read and held
 // in memory; they are drawn a page at a time with their count, and none is written to the phone until the person
 // keeps, names or hides it. No chain is read for one that is not the person's own.
 //
-// A row on the phone is never deleted, only hidden. A new one is on the phone before the relay is told; a relay
-// that does not take it leaves it usable, marked as not yet seen by the others, and is told again at the next open.
-// A name and "hidden" stay on the phone.
+// A row on the phone is never deleted, only hidden. A new one is on the phone before the relays are told; relays
+// that do not take it leave it usable, marked as not yet seen by the others. At each open the relays answer, what
+// is mine and shown and they do not name is told them again: they lose notes, or never had one Magic's server
+// kept. A name and "hidden" stay on the phone.
 //
-// Nothing is asked of anyone until open(): the first question tells the relay this wallet's public keys.
+// Nothing is asked of anyone until open(): the first question tells the relays this wallet's public keys, and a
+// key is used only to sign or open a note, never kept.
 
 import { create } from 'zustand';
 import { bytesToHex } from '@noble/hashes/utils';
@@ -32,7 +34,7 @@ import {
   type ReadGroup,
 } from '../services/chain/multisig';
 import { readP2shCoins, type P2shCoins } from '../services/chain/p2sh';
-import { groupsFor, publishGroup, RelayError } from '../services/chain/satoriRelay';
+import { groupsFor, publishGroup, type Mine } from '../services/nostr/groupRelay';
 import { readMagicRecords, type MagicUnread } from '../services/magicRecords';
 import { liveService } from './liveStore';
 
@@ -45,7 +47,7 @@ const MAX_NAME = 40;
 export interface GroupAccess {
   client: ElectrumClient;
   net: ChainNetwork;
-  keys: readonly { publicKey: Uint8Array }[];
+  keys: readonly Mine[];
 }
 
 export interface GroupBalance {
@@ -101,9 +103,9 @@ interface GroupListView {
   addedCount: number;
   /** Hidden, mine or not. */
   hidden: GroupRow[];
-  /** null until the relay was asked this time. Else `ok`, or why it gave nothing: the lists are then the phone's
-   *  own, and are not all there may be. */
-  relay: null | 'ok' | RelayError['kind'];
+  /** null until the relays were asked this time. `unreachable`: none answered, so the lists are the phone's own,
+   *  and are not all there may be. */
+  relay: null | 'ok' | 'unreachable';
   magicUnread: MagicGroupUnread[];
   /** The phone could not be asked for Magic's records. */
   magicFailed: boolean;
@@ -122,7 +124,7 @@ interface GroupListState extends GroupListView {
   rename(address: string, name: string): Promise<void>;
   hide(address: string): Promise<void>;
   show(address: string): Promise<void>;
-  /** `pubkeys`: every member's, one of mine among them. `published` false: kept and usable, the relay not told yet. */
+  /** `pubkeys`: every member's, one of mine among them. `published` false: kept and usable, the relays not told yet. */
   make(threshold: number, pubkeys: readonly string[], name: string): Promise<Result<{ address: string; published: boolean }>>;
 }
 
@@ -145,14 +147,14 @@ const EMPTY: GroupListView = {
 // ---------------------------------------------------------------------------
 
 export interface Kept {
-  /** As it is, or would be, on the relay. Read by the engine at every draw. */
+  /** As it is, or would be, on the relays. Read by the engine at every draw. */
   record: GroupRecord;
-  /** Where it was first found. One from the relay is mine only once `kept`. */
+  /** Where it was first found. One from the relays is mine only once `kept`. */
   from: 'here' | 'magic' | 'relay';
   kept?: boolean;
   name?: string;
   hidden?: boolean;
-  /** Made here and not on the relay yet. */
+  /** Made here and not on the relays yet. */
   unpublished?: boolean;
 }
 
@@ -207,7 +209,7 @@ interface Open {
 let turn = 0;
 let asked: (() => Promise<GroupAccess>) | null = null;
 let opened: Open | null = null;
-/** What the relay named this time and the engine read, by address. */
+/** What the relays named this time and the engine read, by address. */
 const finds = new Map<string, { record: GroupRecord; read: ReadGroup }>();
 /** What the chain said of each this time, by address. */
 const balances = new Map<string, GroupBalance>();
@@ -221,6 +223,7 @@ function forget() {
 }
 
 const addressOf = (read: ReadGroup) => (read.kind === 'group' ? read.group.address : read.address);
+
 
 function rowOf(read: ReadGroup, kept: Kept, myKeys: readonly string[]): GroupRow {
   const group = read.kind === 'group' ? read.group : null;
@@ -250,7 +253,7 @@ const NOT_MINE = 'One of the keys must be yours.';
 const NOT_KEPT = 'It could not be kept on this phone, so it was not made.';
 
 export const useGroupList = create<GroupListState>((set, get) => {
-  /** The lists, from what is kept, what the relay named and what the chain said this time. */
+  /** The lists, from what is kept, what the relays named and what the chain said this time. */
   async function draw(mine: number) {
     const list = opened;
     if (!list) return;
@@ -350,10 +353,11 @@ export const useGroupList = create<GroupListState>((set, get) => {
     if (turn === mine) set({ magicUnread: unread, magicFailed: !written });
   }
 
-  /** Give the relay a group made here; true once it has it and the phone knows. */
-  async function tell(list: Open, record: GroupRecord, known = false): Promise<boolean> {
+  /** Give the relays a group of mine with the keys `by` gives, or with none when they name it already; true once
+   *  they have it and the phone knows. */
+  async function tell(list: Open, record: GroupRecord, by?: () => Promise<readonly Mine[]>): Promise<boolean> {
     try {
-      if (!known) await publishGroup(record);
+      if (by) await publishGroup(record, await by());
       await changeRows(list.key, (rows) => rows.map((r) => (r.record.p2shAddress === record.p2shAddress ? { ...r, unpublished: undefined } : r)));
       return true;
     } catch {
@@ -364,8 +368,12 @@ export const useGroupList = create<GroupListState>((set, get) => {
   async function load(mine: number) {
     set({ loading: true, problem: null });
     let list: Open;
+    // For this load's own calls: no key is kept past it.
+    let keys: readonly Mine[];
     try {
-      const { client, net, keys } = await asked!();
+      const access = await asked!();
+      const { client, net } = access;
+      keys = access.keys;
       if (turn !== mine) return;
       relayChain(net);
       const myKeys = keys.map((key) => bytesToHex(key.publicKey));
@@ -394,9 +402,9 @@ export const useGroupList = create<GroupListState>((set, get) => {
     let relay: GroupListView['relay'] = 'ok';
     let answer: GroupRecord[] = [];
     try {
-      answer = await groupsFor(list.myKeys);
-    } catch (err) {
-      relay = err instanceof RelayError ? err.kind : 'unreachable';
+      answer = await groupsFor(keys);
+    } catch {
+      relay = 'unreachable';
     }
     if (turn !== mine) return;
     if (relay === 'ok') {
@@ -405,10 +413,13 @@ export const useGroupList = create<GroupListState>((set, get) => {
         const read = readGroupRecord(record, list.myKeys, list.net);
         if (read) finds.set(addressOf(read), { record, read });
       }
-      // What was made here while the relay could not be told.
+      // What is mine and they do not name is told them; what they name is seen by the others.
       for (const k of await readList(list.key)) {
         if (turn !== mine) return;
-        if (k.unpublished && readGroupRecord(k.record, list.myKeys, list.net)) await tell(list, k.record, finds.has(k.record.p2shAddress));
+        const read = readGroupRecord(k.record, list.myKeys, list.net);
+        if (!read) continue;
+        const named = finds.has(addressOf(read));
+        if (named ? k.unpublished : isMine(k) && !k.hidden) await tell(list, k.record, named ? undefined : async () => keys);
       }
     }
     if (turn !== mine) return;
@@ -420,7 +431,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
     if (turn === mine) set({ loading: false });
   }
 
-  /** Change the row of `address` on the phone. One the relay named, and the phone does not have, is written. */
+  /** Change the row of `address` on the phone. One the relays named, and the phone does not have, is written. */
   async function change(address: string, how: (row: Kept) => Kept) {
     const list = opened;
     if (!list) return;
@@ -489,7 +500,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
       } catch {
         return { ok: false, message: NOT_KEPT };
       }
-      const published = !row.unpublished || (await tell(list, row.record));
+      const published = !row.unpublished || (await tell(list, row.record, async () => (await asked!()).keys));
       if (opened === list) {
         await draw(turn);
         await readBalances(list, turn, get().rows.filter((r) => r.address === group.address));

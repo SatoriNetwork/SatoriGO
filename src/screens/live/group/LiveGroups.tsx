@@ -32,16 +32,16 @@ function magicWords(u: MagicGroupUnread): string {
   const name = u.name && addressEnds(u.name);
   if (name === null) {
     return u.why === 'locked'
-      ? `The Magic app kept shared wallets on this phone, and the phone could not open that copy. They are not shown here. ${UNTOUCHED}`
-      : `The Magic app kept shared wallets on this phone, and that list could not be read. They are not shown here. ${UNTOUCHED}`;
+      ? `The old version kept shared wallets on this phone, and the phone could not open that copy. They are not shown here. ${UNTOUCHED}`
+      : `The old version kept shared wallets on this phone, and that list could not be read. They are not shown here. ${UNTOUCHED}`;
   }
   if (u.why === 'not-mine') {
-    return `The Magic app kept a shared wallet (${name}) that none of this wallet's keys belong to. It is not shown here. If it is another wallet's, switch to that wallet to see it.`;
+    return `The old version kept a shared wallet (${name}) that none of this wallet's keys belong to. It is not shown here. If it is another wallet's, switch to that wallet to see it.`;
   }
   if (u.why === 'wrong') {
-    return `The Magic app kept a shared wallet whose keys do not give its address (${name}). It is not shown here, and it is not safe to pay into.`;
+    return `The old version kept a shared wallet whose keys do not give its address (${name}). It is not shown here, and it is not safe to pay into.`;
   }
-  return `One shared wallet the Magic app kept (${name}) could not be read, and is not shown here. ${UNTOUCHED}`;
+  return `One shared wallet the old version kept (${name}) could not be read, and is not shown here. ${UNTOUCHED}`;
 }
 
 export function LiveGroups({ onBack, payments }: Props) {
@@ -110,7 +110,7 @@ export function LiveGroups({ onBack, payments }: Props) {
         {problem && <Banner tone="danger" testId="live-groups-problem">{problem}</Banner>}
         {relayFailed && (
           <Banner tone="warning" testId="live-groups-relay">
-            The Satori server could not be asked just now, so this is only what this phone keeps. A shared wallet somebody
+            The relays could not be asked just now, so this is only what this phone keeps. A shared wallet somebody
             made with you since may be missing.
             <span style={{ display: 'block', marginTop: 8 }}>
               <Button size="sm" variant="secondary" onClick={() => void refresh()} disabled={loading} data-testid="live-groups-relay-again">
@@ -121,7 +121,7 @@ export function LiveGroups({ onBack, payments }: Props) {
         )}
         {magicFailed && (
           <Banner tone="warning" testId="live-groups-magic-failed">
-            The phone could not be asked for what the Magic app kept. Shared wallets you made in Magic may be missing here. {UNTOUCHED}
+            The phone could not be asked for what the old version kept. Shared wallets you made in the old version may be missing here. {UNTOUCHED}
           </Banner>
         )}
         {magicUnread.map((u, i) => (
@@ -133,7 +133,7 @@ export function LiveGroups({ onBack, payments }: Props) {
         {!problem && (
           <>
             <p className="text-dim" style={{ fontSize: 12, marginTop: 0, marginBottom: 14, lineHeight: 1.5 }} data-testid="live-groups-about">
-              A shared wallet is one that several people must sign to spend from. The Magic app called it a multisig. These are
+              A shared wallet is one that several people must sign to spend from. The old version called it a multisig. These are
               on Evrmore.
             </p>
 

@@ -10,7 +10,12 @@ import { p2shAssetScript, p2shOutputScript, txFromHex } from '../services/chain/
 import { SATORI_RELAY_URL } from '../services/chain/satoriRelay';
 import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, saysAlreadyOut, UnansweredCoinSendError } from '../services/chain/unansweredSend';
-import type { RelayCall } from './fakeGroups';
+
+interface RelayCall {
+  method: string;
+  path: string;
+  body?: unknown;
+}
 
 type Held = Omit<ProposalRecord, 'participantPubkeys'> & { participantPubkeys?: string[] };
 
