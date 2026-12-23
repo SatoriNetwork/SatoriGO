@@ -13,6 +13,7 @@ import {
   AssetLockedError, NoOwnerTokenError, NotInABlockError, NothingToChangeError, NotEnoughCoinError,
 } from '../../services/chain/assetIssuePlan';
 import { CoinSendHeldError } from '../../services/chain/unansweredSend';
+import type { ReviewRow } from './channelParts';
 import { sendReviewed, type IssueOutcome, type Reviewed } from './mintAsset';
 import { Header, ReviewPage } from './pageParts';
 import { useSuccessHaptic } from './useSuccessHaptic';
@@ -153,27 +154,37 @@ export function SumRow({
   );
 }
 
-/** The review's card: the rows of what is asked, then what it destroys and costs. `after` are rows below those. */
-export function ReviewCard({
-  burnSats,
-  feeSats,
-  after,
-  children,
-}: {
-  burnSats: bigint;
-  feeSats: bigint;
-  after?: ReactNode;
-  children: ReactNode;
-}) {
+/** The test ids these reviews give the lines of assetRows. */
+const LINE_IDS: Record<string, string> = {
+  makes: 'live-mint-review-name',
+  'how-many': 'live-mint-review-amount',
+  changes: 'live-change-review-name',
+  now: 'live-change-review-now',
+  more: 'live-change-review-more',
+  after: 'live-change-review-after',
+  units: 'live-mint-review-units',
+  changeable: 'live-mint-review-change',
+  ipfs: 'live-mint-review-ipfs',
+  burn: 'live-mint-review-burn',
+  fee: 'live-mint-review-fee',
+};
+
+/** The review's card: what is made or changed and what it costs, line by line (assetRows). */
+export function ReviewCard({ rows }: { rows: ReviewRow[] }) {
   return (
     <div className="card solid" style={{ marginBottom: 14 }}>
       <div className="summary-table">
-        {children}
-        <SumRow label="Destroyed for good" testId="live-mint-review-burn" valueStyle={{ color: 'var(--danger)' }}>
-          {evr(burnSats)}
-        </SumRow>
-        <SumRow label="Network fee" testId="live-mint-review-fee">{evr(feeSats)}</SumRow>
-        {after}
+        {rows.map((row) => (
+          <SumRow
+            key={row.id}
+            label={row.name}
+            testId={LINE_IDS[row.id]}
+            valueClass={row.code ? 'sum-val mono' : undefined}
+            valueStyle={row.code ? { fontSize: 11, wordBreak: 'break-all' } : row.id === 'burn' ? { color: 'var(--danger)' } : undefined}
+          >
+            {row.value}
+          </SumRow>
+        ))}
       </div>
     </div>
   );

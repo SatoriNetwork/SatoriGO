@@ -115,6 +115,9 @@ afterEach(() => {
 
 const type = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
 const reviewButton = () => screen.getByTestId('live-mint-review-open') as HTMLButtonElement;
+/** Every line of the review's card, as it reads. */
+const cardLines = () =>
+  [...screen.getByTestId('live-mint-review').querySelectorAll('.sum-row')].map((r) => `${r.children[0].textContent}: ${r.children[1].textContent}`);
 const sendButton = () => screen.getByTestId('live-mint-send') as HTMLButtonElement;
 
 function openForm() {
@@ -262,6 +265,17 @@ describe('an IPFS text', () => {
     await screen.findByTestId('live-mint-review');
     expect(buildIssue.mock.calls[0][0].ipfsText).toBe(IPFS);
     expect(screen.getByTestId('live-mint-review-ipfs').textContent).toContain(IPFS);
+    expect(screen.getByTestId('live-mint-review-ipfs').children[1].className).toBe('sum-val mono');
+    expect(cardLines()).toEqual([
+      'Makes: NEWTHING',
+      'How many: 10',
+      'Decimal places: None: whole ones only',
+      'Can be changed later: Yes: more can be made',
+      `IPFS: ${IPFS}`,
+      'Destroyed for good: 500 EVR',
+      'Network fee: 0.00412 EVR',
+      'Arrives in: This wallet',
+    ]);
   });
 });
 
@@ -279,13 +293,23 @@ describe('the review', () => {
     expect(buildIssue).toHaveBeenCalledWith({
       type: 'new', name: 'NEWTHING', amountSats: 100_050_000_000n, units: 2, reissuable: true, ipfsText: '',
     });
-    expect(screen.getByTestId('live-mint-review-name').textContent).toBe('You are makingNEWTHING');
+    expect(screen.getByTestId('live-mint-review-name').textContent).toBe('MakesNEWTHING');
     expect(screen.getByTestId('live-mint-review-amount').textContent).toBe('How many1,000.5');
     expect(screen.getByTestId('live-mint-review-units').textContent).toBe('Decimal places2');
-    expect(screen.getByTestId('live-mint-review-change').textContent).toBe('Can be changed laterYes: you can make more');
+    expect(screen.getByTestId('live-mint-review-change').textContent).toBe('Can be changed laterYes: more can be made');
     expect(screen.getByTestId('live-mint-review-burn').textContent).toBe('Destroyed for good500 EVR');
     expect(screen.getByTestId('live-mint-review-fee').textContent).toBe('Network fee0.00412 EVR');
     expect(screen.getByTestId('live-mint-review').textContent).toContain('destroys 500 EVR for good');
+    expect(cardLines()).toEqual([
+      'Makes: NEWTHING',
+      'How many: 1,000.5',
+      'Decimal places: 2',
+      'Can be changed later: Yes: more can be made',
+      'Destroyed for good: 500 EVR',
+      'Network fee: 0.00412 EVR',
+      'Arrives in: This wallet',
+    ]);
+    expect((screen.getByTestId('live-mint-review-burn').children[1] as HTMLElement).style.color).toBe('var(--danger)');
   });
 
   it('with "Require password to send" off, says plainly what is destroyed where the tick was, and sends at one tap', async () => {

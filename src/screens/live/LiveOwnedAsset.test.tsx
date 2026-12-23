@@ -117,6 +117,9 @@ const type = (testId: string, value: string) => fireEvent.change(byId(testId), {
 const tap = (testId: string) => fireEvent.click(byId(testId));
 const reviewButton = () => byId('live-mint-review-open') as HTMLButtonElement;
 const sendButton = () => byId('live-mint-send') as HTMLButtonElement;
+/** Every line of the review's card, as it reads. */
+const cardLines = () =>
+  [...screen.getByTestId('live-mint-review').querySelectorAll('.sum-row')].map((r) => `${r.children[0].textContent}: ${r.children[1].textContent}`);
 const said = (testId: string) => byId(testId).textContent;
 
 function open(name = 'ABC') {
@@ -426,7 +429,7 @@ describe('an asset that moved after its page was opened', () => {
 describe('the review of a change', () => {
   it('says what is changed, how many there are now, more and after, and what it costs', async () => {
     await openReview();
-    expect(said('live-change-review-name')).toBe('You are changingABC');
+    expect(said('live-change-review-name')).toBe('ChangesABC');
     expect(said('live-change-review-now')).toBe('There are now1,000');
     expect(said('live-change-review-more')).toBe('How many more500');
     expect(said('live-change-review-after')).toBe('After this1,500');
@@ -438,6 +441,17 @@ describe('the review of a change', () => {
     expect(said('live-mint-review-fee')).toBe('Network fee0.00412 EVR');
     expect(screen.getByText('This change destroys 100 EVR for good. It cannot be undone.')).toBeTruthy();
     expect(sendButton().textContent).toBe('Change asset');
+    expect(cardLines()).toEqual([
+      'Changes: ABC',
+      'There are now: 1,000',
+      'How many more: 500',
+      'After this: 1,500',
+      'Decimal places: 2',
+      'Can be changed later: Yes',
+      'Destroyed for good: 100 EVR',
+      'Network fee: 0.00412 EVR',
+      'Arrives in: This wallet',
+    ]);
   });
 
   it('marks what changes, says a new IPFS text, and warns that fixing it is for good', async () => {
@@ -453,6 +467,18 @@ describe('the review of a change', () => {
     expect(said('live-mint-review-change')).toBe('Can be changed laterNo (was yes)');
     expect(said('live-mint-review-ipfs')).toBe(`New IPFS${IPFS}`);
     expect(said('live-change-review-locks')).toBe('After this nobody can ever make more of ABC, or change it.');
+    // None more of it: nothing arrives, and no line says it does.
+    expect(cardLines()).toEqual([
+      'Changes: ABC',
+      'There are now: 1,000',
+      'How many more: None',
+      'After this: 1,000',
+      'Decimal places: 1 (was none)',
+      'Can be changed later: No (was yes)',
+      `New IPFS: ${IPFS}`,
+      'Destroyed for good: 100 EVR',
+      'Network fee: 0.00412 EVR',
+    ]);
   });
 
   // The chain may have moved since the page was opened: what is reviewed is what was planned and signed.
@@ -741,6 +767,13 @@ describe('a unique one', () => {
     expect(screen.queryByTestId('live-mint-review-units')).toBeNull();
     expect(screen.queryByTestId('live-mint-review-change')).toBeNull();
     expect(said('live-mint-review')).toContain('Making this asset destroys 5 EVR for good.');
+    expect(cardLines()).toEqual([
+      'Makes: ABC#a1',
+      'How many: Exactly one, for good',
+      'Destroyed for good: 5 EVR',
+      'Network fee: 0.00412 EVR',
+      'Arrives in: This wallet',
+    ]);
   });
 
   it('is sent and said to be made', async () => {

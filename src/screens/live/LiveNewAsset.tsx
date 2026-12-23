@@ -7,16 +7,17 @@ import { CheckCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
 import { liveService } from '../../store/liveStore';
-import { formatAmount, readAmount, type ReadAmount } from '../../services/chain/amounts';
+import { readAmount, type ReadAmount } from '../../services/chain/amounts';
 import { amountProblem, ASSET_SATS, assetNameProblem, EVRMORE_ISSUE, type IssueKind } from '../../services/chain/assetIssue';
 import type { IssueRequest } from '../../services/chain/assetIssuePlan';
 import { normalizeAssetName } from '../../services/chain/assetName';
+import { assetRows } from './assetRows';
 import { useAssetDraft } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
 import { buildForReview, mintChain, type IssueOutcome, type Reviewed } from './mintAsset';
 import {
   buildProblem, ChangeableRow, DecimalPlaces, evr, IpfsField, ipfsProblem, IssueResult, IssueReview,
-  ReviewCard, SumRow,
+  ReviewCard,
 } from './mintParts';
 import { Header } from './pageParts';
 
@@ -202,34 +203,7 @@ export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
         onBack={backToForm}
         onSent={setOutcome}
       >
-        <ReviewCard burnSats={burnSats} feeSats={feeSats} after={<SumRow label="Arrives in">This wallet</SumRow>}>
-          <SumRow label="You are making" testId="live-mint-review-name">{issue.name}</SumRow>
-          {issue.type === 'new' && (
-            <SumRow label="How many" testId="live-mint-review-amount">
-              {unique ? 'Exactly one, for good' : formatAmount(issue.amountSats, 8, { grouping: true })}
-            </SumRow>
-          )}
-          {!unique && (
-            <>
-              <SumRow label="Decimal places" testId="live-mint-review-units">
-                {issue.units === 0 ? 'None: whole ones only' : issue.units}
-              </SumRow>
-              <SumRow label="Can be changed later" testId="live-mint-review-change">
-                {issue.reissuable ? 'Yes: you can make more' : 'No: fixed for good'}
-              </SumRow>
-            </>
-          )}
-          {reviewed.ipfsText !== '' && (
-            <SumRow
-              label="IPFS"
-              testId="live-mint-review-ipfs"
-              valueClass="sum-val mono"
-              valueStyle={{ fontSize: 11, wordBreak: 'break-all' }}
-            >
-              {reviewed.ipfsText}
-            </SumRow>
-          )}
-        </ReviewCard>
+        <ReviewCard rows={assetRows({ issue, ipfs: reviewed.ipfsText, burnSats, feeSats, arrivesIn: 'This wallet' })} />
       </IssueReview>
     );
   }

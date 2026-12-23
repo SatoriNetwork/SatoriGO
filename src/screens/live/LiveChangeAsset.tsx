@@ -4,19 +4,19 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
-import { formatAmount, readAmount } from '../../services/chain/amounts';
+import { readAmount } from '../../services/chain/amounts';
 import { EVRMORE_ISSUE, MAX_ASSET_SATS } from '../../services/chain/assetIssue';
 import { changesNothing, type AssetOnChain, type IssueRequest } from '../../services/chain/assetIssuePlan';
+import { assetRows, count, lockSentence } from './assetRows';
 import { useAssetDraft } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
 import { buildForReview, type IssueOutcome, type Reviewed } from './mintAsset';
 import {
   buildProblem, ChangeableRow, DecimalPlaces, evr, IpfsField, ipfsProblem, IssueResult, IssueReview,
-  ReviewCard, SumRow,
+  ReviewCard,
 } from './mintParts';
 import { Header } from './pageParts';
 
-const count = (sats: bigint) => formatAmount(sats, 8, { grouping: true });
 const places = (units: number) => `${units} decimal place${units === 1 ? '' : 's'}`;
 
 /** How many more, in the chain's units (none typed is none); or what is wrong with it, in words. */
@@ -154,39 +154,19 @@ export function LiveChangeAsset({ name, now, forGroup, onBack, onDone }: {
       >
         {!issue.reissuable && (
           <div className="banner warning" style={{ marginBottom: 14 }} data-testid="live-change-review-locks">
-            After this nobody can ever make more of {name}, or change it.
+            {lockSentence(name)}
           </div>
         )}
         <ReviewCard
-          burnSats={burnSats}
-          feeSats={feeSats}
-          after={issue.addSats > 0n && <SumRow label="Arrives in">This wallet</SumRow>}
-        >
-          <SumRow label="You are changing" testId="live-change-review-name">{issue.name}</SumRow>
-          <SumRow label="There are now" testId="live-change-review-now">{count(issue.supplySats)}</SumRow>
-          <SumRow label="How many more" testId="live-change-review-more">
-            {issue.addSats === 0n ? 'None' : count(issue.addSats)}
-          </SumRow>
-          <SumRow label="After this" testId="live-change-review-after">{after}</SumRow>
-          <SumRow label="Decimal places" testId="live-mint-review-units">
-            {issue.units === issue.oldUnits
-              ? issue.units || 'None'
-              : `${issue.units} (was ${issue.oldUnits || 'none'})`}
-          </SumRow>
-          <SumRow label="Can be changed later" testId="live-mint-review-change">
-            {issue.reissuable ? 'Yes' : 'No (was yes)'}
-          </SumRow>
-          {reviewed.ipfsText !== '' && (
-            <SumRow
-              label="New IPFS"
-              testId="live-mint-review-ipfs"
-              valueClass="sum-val mono"
-              valueStyle={{ fontSize: 11, wordBreak: 'break-all' }}
-            >
-              {reviewed.ipfsText}
-            </SumRow>
-          )}
-        </ReviewCard>
+          rows={assetRows({
+            issue,
+            today: { units: issue.oldUnits, supplySats: issue.supplySats },
+            ipfs: reviewed.ipfsText,
+            burnSats,
+            feeSats,
+            arrivesIn: 'This wallet',
+          })}
+        />
       </IssueReview>
     );
   }
