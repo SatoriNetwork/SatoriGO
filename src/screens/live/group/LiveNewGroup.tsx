@@ -9,16 +9,14 @@ import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
 import { TextField } from '../../../components/TextField';
 import { MAX_GROUP_KEYS } from '../../../services/chain/multisig';
-import { useGroupList } from '../../../store/groupList';
+import { MAX_NAME, useGroupList } from '../../../store/groupList';
 import { Banner, Frame } from '../safe/parts';
-import { groupProblem, keyProblem, keysIn, mustSignWords, NOT_TOLD, tooManyProblem } from './groups';
+import { groupProblem, keyProblem, keysIn, mustSignWords, NOT_TOLD, tooManyProblem, MONO } from './groups';
 
 interface Props {
   /** Back to the list, which shows the new one once it is made. */
   onBack(): void;
 }
-
-const MONO = { fontSize: 11, overflowWrap: 'anywhere' } as const;
 
 export function LiveNewGroup({ onBack }: Props) {
   const myKey = useGroupList((s) => s.myKey);
@@ -124,7 +122,7 @@ export function LiveNewGroup({ onBack }: Props) {
         onChange={(e) => setName(e.target.value)}
         testId="live-newgroup-name"
         autoComplete="off"
-        maxLength={40}
+        maxLength={MAX_NAME}
       />
 
       <div className="section-label">Members ({keys.length})</div>

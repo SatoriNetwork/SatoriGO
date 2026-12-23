@@ -26,6 +26,8 @@ const UNTOUCHED = 'What a shared wallet holds is untouched by this.';
 const WAY_BACK =
   "To have one here again, make it new with the same members' keys and the same number who must sign: it gets the same address.";
 
+const NEVER_PAY_ROW = 'Never pay into it: money sent to it is stuck for good.';
+
 /** One thing of Magic's that is not on the list, said. It is named by the ends of its address, enough to know it
  *  by and not enough to pay into: no address is shown whole but the one to receive at. */
 function magicWords(u: MagicGroupUnread): string {
@@ -114,7 +116,6 @@ export function LiveGroups({ onBack }: ChainToolProps) {
   const elsewhere = magicUnread.filter((u) => u.why === 'not-mine');
   // Under a card that says the old version kept some, there are not "none yet".
   const nothing = !rows.length && !added.length && !hidden.length && !magicUnread.length;
-  const relayFailed = relay !== null && relay !== 'ok';
 
   return (
     <Frame
@@ -136,7 +137,7 @@ export function LiveGroups({ onBack }: ChainToolProps) {
     >
       <div data-testid="live-groups">
         {problem && <Banner tone="danger" testId="live-groups-problem">{problem}</Banner>}
-        {relayFailed && (
+        {relay === 'unreachable' && (
           <Banner tone="warning" testId="live-groups-relay">
             The relays could not be asked just now, so this is only what this phone keeps. A shared wallet somebody
             made with you since may be missing.
@@ -268,7 +269,7 @@ function OwnRow({ row, loading, onOpen }: { row: GroupRow; loading: boolean; onO
         <div className="token-sub">{mustSignWords(row.threshold, row.pubkeys.length)}</div>
         {row.unpayable ? (
           <div className="token-sub" style={{ color: 'var(--danger)' }} data-testid="live-groups-never-pay">
-            Never pay into it: money sent to it is stuck for good.
+            {NEVER_PAY_ROW}
           </div>
         ) : (
           <div className="token-sub" data-testid="live-groups-holds">{holdsWords(row.balance, loading)}</div>
@@ -298,7 +299,7 @@ function AddedRow({ row, onOpen }: { row: GroupRow; onOpen(): void }) {
           {others.length > 3 ? ` and ${others.length - 3} more` : ''}
         </div>
         {row.unpayable && (
-          <div className="token-sub" style={{ color: 'var(--danger)' }}>Never pay into it: money sent to it is stuck for good.</div>
+          <div className="token-sub" style={{ color: 'var(--danger)' }}>{NEVER_PAY_ROW}</div>
         )}
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

@@ -81,9 +81,11 @@ export function holdsWords(balance: GroupBalance | null, loading: boolean): stri
   return [`${amount(balance.coin)} EVR`, ...assets.map(([name, sats]) => `${amount(sats)} ${name}`)].join(', ');
 }
 
-
 /** What one of the person's own is called: its name, or the ends of its address where it has none. */
 export const nameOf = (row: { name: string | null; address: string }) => row.name ?? `Shared wallet ${shortAccountAddress(row.address)}`;
+
+/** How a key or an address written out whole is set. */
+export const MONO = { fontSize: 11, overflowWrap: 'anywhere' } as const;
 
 export const mustSignWords = (threshold: number, members: number) => `${threshold} of ${members} must sign`;
 

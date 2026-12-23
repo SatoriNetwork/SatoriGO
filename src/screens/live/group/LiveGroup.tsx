@@ -6,18 +6,16 @@ import { Pencil } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
 import { TextField } from '../../../components/TextField';
-import { useGroupList, type GroupRow } from '../../../store/groupList';
+import { MAX_NAME, useGroupList, type GroupRow } from '../../../store/groupList';
 import { Banner, Frame, Row } from '../safe/parts';
 import { leftOutWords } from '../leftOut';
-import { holdsWords, nameOf, NEVER_PAY, NOT_KEPT, NOT_TOLD } from './groups';
+import { holdsWords, nameOf, NEVER_PAY, NOT_KEPT, NOT_TOLD, MONO } from './groups';
 import { LiveGroupPayments } from './LiveGroupPayments';
 
 interface Props {
   row: GroupRow;
   onBack(): void;
 }
-
-const MONO = { fontSize: 11, overflowWrap: 'anywhere' } as const;
 
 export function LiveGroup({ row, onBack }: Props) {
   const keep = useGroupList((s) => s.keep);
@@ -79,7 +77,7 @@ export function LiveGroup({ row, onBack }: Props) {
               testId="live-group-name-input"
               autoComplete="off"
               autoFocus
-              maxLength={40}
+              maxLength={MAX_NAME}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') save();
                 if (e.key === 'Escape') setMode('shown');

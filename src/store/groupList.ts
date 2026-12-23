@@ -44,7 +44,8 @@ import { writeQueue } from './writeAndFollow';
 /** How many of those somebody added me to are drawn at first, and by each more(). */
 export const GROUP_PAGE = 50;
 const READ_AT_ONCE = 4;
-const MAX_NAME = 40;
+/** The most characters of a name a person gives one. */
+export const MAX_NAME = 40;
 
 /** What the list needs of the open wallet: its server, its chain and its keys, the first one first. */
 export interface GroupAccess {
@@ -198,8 +199,6 @@ function changeRows(key: string, change: (rows: Kept[]) => Kept[]): Promise<void
   });
 }
 
-const hexOf = (keys: readonly Mine[]) => keys.map((key) => bytesToHex(key.publicKey));
-
 const at = (rows: Kept[], address: string) => rows.find((r) => r.record.p2shAddress === address);
 
 /** Put `row` in the list in place of the one with its address, or at its end. */
@@ -241,10 +240,9 @@ function forget() {
 
 const addressOf = (read: ReadGroup) => (read.kind === 'group' ? read.group.address : read.address);
 
-
 function rowOf(read: ReadGroup, kept: Kept, myKeys: readonly string[]): GroupRow {
   const group = read.kind === 'group' ? read.group : null;
-  const { address, threshold, pubkeys } = group ?? (read as Exclude<ReadGroup, { kind: 'group' }>);
+  const { address, threshold, pubkeys } = read.kind === 'group' ? read.group : read;
   const mine = isMine(kept);
   return {
     address,
@@ -262,9 +260,16 @@ function rowOf(read: ReadGroup, kept: Kept, myKeys: readonly string[]): GroupRow
   };
 }
 
-const walletAccess = (): Promise<GroupAccess> => liveService().channelAccess();
+export const walletAccess = (): Promise<GroupAccess> => liveService().channelAccess();
 
-const NO_WALLET = 'Switch to an Evrmore wallet of yours first.';
+/** The open wallet's public keys, the first one first. Throws for one that has none, or is not Evrmore's. */
+export function publicKeysOf({ net, keys }: GroupAccess): string[] {
+  relayChain(net);
+  if (!keys.length) throw new Error('no keys');
+  return keys.map((key) => bytesToHex(key.publicKey));
+}
+
+export const NO_WALLET = 'Switch to an Evrmore wallet of yours first.';
 const BAD_KEYS = 'These keys cannot make a shared wallet. It takes 2 to 15 different public keys, and no more signers than keys.';
 const NOT_MINE = 'One of the keys must be yours.';
 const NOT_KEPT = 'It could not be kept on this phone, so it was not made.';
@@ -348,7 +353,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
       const keys = await access.reach(strange.flatMap((r) => r.participantPubkeys.map((key) => key.toLowerCase())));
       if (keys) {
         access.keys = keys;
-        list.myKeys = hexOf(keys);
+        list.myKeys = publicKeysOf(access);
       }
       return true;
     } catch {
@@ -435,9 +440,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
       access = await asked!();
       const { client, net } = access;
       if (turn !== mine) return;
-      relayChain(net);
-      const myKeys = hexOf(access.keys);
-      if (!myKeys.length) throw new Error('no keys');
+      const myKeys = publicKeysOf(access);
       list = { key: listKey(net.chainId, myKeys[0]), net, client, myKeys };
     } catch {
       // Locked, not a wallet of this kind, or not Evrmore.
@@ -491,8 +494,8 @@ export const useGroupList = create<GroupListState>((set, get) => {
       if (turn !== mine) return;
       const read = readGroupRecord(k.record, list.myKeys, list.net);
       if (!read) continue;
-      const named = finds.has(addressOf(read));
-      if (named ? k.unpublished : isMine(k) && !k.hidden) await tell(list, k.record, named ? undefined : async () => keys);
+      const onRelays = finds.has(addressOf(read));
+      if (onRelays ? k.unpublished : isMine(k) && !k.hidden) await tell(list, k.record, onRelays ? undefined : async () => keys);
     }
     await draw(mine);
   }

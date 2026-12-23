@@ -7,7 +7,7 @@
 // of the shared wallet wrote it, and a signature or a no only when its writer is the member it is of.
 
 import { EVRMORE_MAINNET, EVRMORE_TESTNET } from '../chain/chainParams';
-import { proposalIdOf, readGroupRecord, type GroupRecord, type ProposalRecord } from '../chain/multisig';
+import { proposalIdOf, readGroupRecord, relayChain, type GroupRecord, type ProposalRecord } from '../chain/multisig';
 import { txFromHex } from '../chain/p2sh';
 import { readGroup, readProposal, type ProposalToPublish } from './groupShapes';
 import { KIND } from './kinds';
@@ -78,10 +78,7 @@ export function walletsFrom(opened: readonly Opened[]): GroupRecord[] {
   });
 }
 
-const NETS = new Map([
-  ['evrmore_mainnet', EVRMORE_MAINNET],
-  ['evrmore_testnet', EVRMORE_TESTNET],
-]);
+const NETS = new Map([EVRMORE_MAINNET, EVRMORE_TESTNET].map((net) => [relayChain(net), net]));
 
 /** One telling of a payment, with nothing signed: null unless its writer is one of the keys it names, those keys give
  *  the shared wallet's address, and its bytes are those of its id. */

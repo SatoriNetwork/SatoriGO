@@ -41,7 +41,7 @@ import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTra
 import { readMagicRecords } from '../services/magicRecords';
 import { NostrError } from '../services/nostr/errors';
 import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
-import { useGroupList, type GroupAccess, type GroupBalance } from './groupList';
+import { NO_WALLET, publicKeysOf, useGroupList, walletAccess, type GroupAccess, type GroupBalance } from './groupList';
 import { liveService } from './liveStore';
 import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, writeQueue } from './writeAndFollow';
 
@@ -161,7 +161,6 @@ const EMPTY: GroupPaymentsView = {
 };
 
 const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
-const NO_WALLET = 'Switch to an Evrmore wallet of yours first.';
 const CHANGED = 'Something changed since this was drawn. Check it again.';
 const NOT_ARMED = 'Confirm first.';
 const NOT_MEMBER = 'This wallet is not a member of this shared wallet.';
@@ -318,7 +317,7 @@ interface Now {
 
 /** Bumped by open() and close(): an answer for a screen that has gone changes nothing. */
 let turn = 0;
-let asked: () => Promise<GroupAccess> = () => liveService().channelAccess();
+let asked: () => Promise<GroupAccess> = walletAccess;
 /** The wallet and chain the rows on screen were drawn for. */
 let drawnFor: { wallet: string; chainId: ChainId } | null = null;
 /** What the relays hold, as last read or told. */
@@ -362,10 +361,9 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     const access = await asked().catch(() => {
       throw new NoWallet();
     });
-    const myKeys = access.keys.map((k) => bytesToHex(k.publicKey));
+    let myKeys: string[];
     try {
-      relayChain(access.net);
-      if (!myKeys.length) throw new Error('no keys');
+      myKeys = publicKeysOf(access);
     } catch {
       throw new NoWallet();
     }
@@ -642,7 +640,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     async open(ref, access) {
       const mine = ++turn;
       forget();
-      asked = access ?? (() => liveService().channelAccess());
+      asked = access ?? walletAccess;
       set({ ...EMPTY, ref });
       await load(ref, mine);
     },

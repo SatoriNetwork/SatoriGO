@@ -8,8 +8,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
-import type { Group } from '../../../services/chain/multisig';
-import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
+import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment, type GroupRef } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { Banner } from '../safe/parts';
 import { shortAccountAddress } from '../walletGroups';
@@ -23,15 +22,8 @@ const RELAY_FAILED = {
   unasked: 'The relays have not been asked',
 } as const;
 
-/** What a shared wallet's payments are opened with (store/groupPayments.ts, open()). */
-interface PaymentsOf {
-  group: Group;
-  /** The addresses of this person's shared wallets that can never pay out. */
-  neverPayInto: string[];
-}
-
 /** Another wallet, network or shared wallet starts it over, so that nothing of the old one stays. */
-export function LiveGroupPayments({ group, neverPayInto }: PaymentsOf) {
+export function LiveGroupPayments({ group, neverPayInto }: GroupRef) {
   const walletId = useLiveStore((s) => s.activeWalletId);
   const address = useLiveStore((s) => s.address);
   const network = useLiveStore((s) => s.wallets.find((w) => w.id === s.activeWalletId)?.network);
@@ -39,7 +31,7 @@ export function LiveGroupPayments({ group, neverPayInto }: PaymentsOf) {
   return <Payments key={of} group={group} neverPayInto={neverPayInto} />;
 }
 
-function Payments({ group, neverPayInto }: PaymentsOf) {
+function Payments({ group, neverPayInto }: GroupRef) {
   const { loading, problem, holds, payments, relay, relayLeftOut, magicUnread, magicFailed, refresh } = useGroupPayments();
   const [showDone, setShowDone] = useState(false);
   // What is open over the page, a payment or a new one, and where the page's own frame hangs.
