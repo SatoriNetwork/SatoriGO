@@ -255,14 +255,51 @@ let owedScanMayRun = false;
 /** The latest refreshSatoriAllotments: an earlier one still at it stops there. */
 let allotmentsRun: object | null = null;
 
-/** The scan an unlock runs by itself: every time where the reward key moves, and
- *  once on a wallet that is owed it and has not had it whole (needsWiderScan).
- *  Only that one-time scan looks for further accounts, and none removed below the
- *  highest comes back. */
-async function scanOnUnlock(scan: (opts: { accounts: boolean; byItself: true }) => Promise<unknown>): Promise<void> {
-  const wider = await svc.needsWiderScan();
-  if (wider) owedScanMayRun = true;
-  if (wider || rewardKeysRotate()) await scan({ accounts: wider, byItself: true });
+/** The newest claim made by whileOwed: an open whose claim it no longer is has been followed. */
+let latestClaim: object | null = null;
+
+/** The header says Syncing while `run` does (AddressScanState.owed). Only its own claim is ever
+ *  taken back, so one that ends after another wallet was opened touches nothing of that one's. */
+async function whileOwed(run: (claim: { latest: () => boolean; release: () => void }) => Promise<unknown>): Promise<void> {
+  const owed = (latestClaim = {});
+  const say = (next?: object) => useLiveStore.setState((s) => ({ addressScan: { ...s.addressScan, owed: next } }));
+  const release = () => {
+    if (useLiveStore.getState().addressScan.owed === owed) say(undefined);
+  };
+  say(owed);
+  try {
+    await run({ latest: () => latestClaim === owed, release });
+  } finally {
+    release();
+  }
+}
+
+/** An open's first read, then the scan an unlock runs by itself: every time where the
+ *  reward key moves, and once on a wallet that is owed it and has not had it whole
+ *  (needsWiderScan). Only that one-time scan looks for further accounts, and none
+ *  removed below the highest comes back. */
+async function scanOnUnlock(read: () => Promise<unknown>, get: LiveGet): Promise<void> {
+  // Claimed before anything is read: no balance of an owed wallet is shown as "Synced".
+  await whileOwed(async ({ latest, release }) => {
+    await Promise.all([
+      read(),
+      // Owed nothing: said at once, as Monero's, Zcash's and an EVM read go on past "Synced".
+      // A check that fails here is asked again below.
+      svc.needsWiderScan().then(
+        (owed) => {
+          if (!owed) release();
+        },
+        () => {},
+      ),
+    ]);
+    const wider = await svc.needsWiderScan();
+    // Another wallet was opened in between: its own open sees to it.
+    if (!latest()) return;
+    if (wider) owedScanMayRun = true;
+    if (wider || rewardKeysRotate()) await get().scanForUsedAddresses({ accounts: wider, byItself: true });
+  }).catch(() => {
+    // A read of the storage failed: nothing is scanned, and the next open asks again.
+  });
 }
 
 /** Told by each refresh whether it read the balances (owedScanMayRun). */
@@ -273,7 +310,7 @@ async function scanStillOwed(read: boolean, get: LiveGet): Promise<void> {
     owedScanMayRun = false;
     const { address } = get();
     if ((await svc.needsWiderScan()) && get().address === address) {
-      await get().scanForUsedAddresses({ accounts: true, byItself: true });
+      await whileOwed(() => get().scanForUsedAddresses({ accounts: true, byItself: true }));
     }
   }
 }
@@ -1439,6 +1476,10 @@ export interface AddressScanState {
   } | null;
   /** Last scan error (locked wallet, no wallet), or null. */
   error: string | null;
+  /** Set from before an open's first read until the one scan the wallet is owed has run and what
+   *  it found is read: the balance may be a part of the whole, so the header says Syncing. The
+   *  value tells one claim from another (whileOwed); a wallet owed nothing drops it at once. */
+  owed?: object;
 }
 
 /** Default EVRMORE block-explorer URL template. `{txid}` is replaced with the
@@ -3630,7 +3671,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (get().addressScan.scanning) {
       return { ok: false, error: 'A scan is already running.' };
     }
-    set({ addressScan: { scanning: true, scanned: 0, result: null, error: null } });
+    set({ addressScan: { scanning: true, scanned: 0, result: null, error: null, owed: get().addressScan.owed } });
     const run = {};
     addressScanRun = run;
     // This scan may end on a locked screen or on another wallet's: neither is told.
@@ -3657,7 +3698,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         Math.max(0, res.addressCountAfter - res.addressCountBefore) +
         Math.max(0, res.changeCountAfter - res.changeCountBefore) +
         Math.max(0, res.legacyCountAfter - res.legacyCountBefore);
-      tell(() => ({
+      tell((s) => ({
+        ...s,
         scanning: false,
         scanned: res.scanned,
         result: {
@@ -3677,7 +3719,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         // fetch: a scan that found nothing leaves the wallet deriving exactly
         // the addresses it already had, so a refresh here would be pure load.
         await get().loadAddresses();
-        void get().refresh();
+        // Waited for: a read begun before these addresses may still come back and end the
+        // loading this one began, so the owed claim is not over until this one is.
+        await get().refresh();
       }
       return { ok: true, found };
     } catch (err) {
@@ -3721,13 +3765,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         });
         void get().loadWallets();
         void get().loadWalletAssets();
-        void get()
-          .loadAddresses()
-          .then(() => get().refresh())
-          // See scanOnUnlock. After the first refresh, so the known balance
-          // paints first and the scan only ever adds to it. scanForUsedAddresses
-          // never throws.
-          .then(() => scanOnUnlock(get().scanForUsedAddresses));
+        // See scanOnUnlock. The scan comes after the first refresh, so the known
+        // balance paints first and the scan only ever adds to it.
+        // scanForUsedAddresses never throws.
+        void scanOnUnlock(() => get().loadAddresses().then(() => get().refresh()), get);
         return true;
       }
       set({ error: 'Incorrect password' });
@@ -3945,9 +3986,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         await get().loadAddresses();
         // Landing on a wallet with no password prompt is this wallet's unlock,
         // so the same repeat scan applies (see unlock()).
-        void get()
-          .refresh()
-          .then(() => scanOnUnlock(get().scanForUsedAddresses));
+        void scanOnUnlock(() => get().refresh(), get);
         return;
       }
       // A passwordless wallet needs no password — auto-unlock it (skip the lock
@@ -4962,9 +5001,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     await get().loadWalletAssets();
     // See scanOnUnlock: the words of an added Zcash wallet may have been used by
     // another wallet. A no-op for the other families that land here.
-    void get()
-      .refresh()
-      .then(() => scanOnUnlock(get().scanForUsedAddresses));
+    void scanOnUnlock(() => get().refresh(), get);
   },
 
   // --- reveal secrets (password-gated; never logged or persisted) -----------

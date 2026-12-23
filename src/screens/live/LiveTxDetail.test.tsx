@@ -22,6 +22,7 @@ const hoisted = vi.hoisted(() => ({
     explorerUrlTemplate: '',
     evm: { chains: [] as unknown[] },
     evmStaking: { snapshot: null },
+    addressScan: {},
   },
 }));
 

@@ -825,6 +825,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const syncing = useLiveStore((s) => s.syncing);
   const syncProgress = useLiveStore((s) => s.syncProgress);
   const lastSyncAt = useLiveStore((s) => s.lastSyncAt);
+  const owedScan = useLiveStore((s) => !!s.addressScan.owed);
   const unreadActivity = useLiveStore((s) => s.unreadActivity);
   const markActivitySeen = useLiveStore((s) => s.markActivitySeen);
   const staking = useLiveStore((s) => s.staking);
@@ -1912,6 +1913,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     syncProgress,
     lastSyncAt,
     tipAgeMs,
+    owedScan,
   });
   // The Monero scan is its own sync: the header says so for as long as it runs,
   // in the form the transaction-history sync uses ("Syncing 120/3,400"), even

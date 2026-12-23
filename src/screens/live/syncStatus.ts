@@ -44,6 +44,8 @@ export interface SyncStatusInput {
   /** Age of the CHAIN TIP in ms, or null when unknown. Passed in rather than
    *  computed here so this stays a pure function of its arguments. */
   tipAgeMs?: number | null;
+  /** The one scan the wallet is owed is not through (AddressScanState.owed). */
+  owedScan?: boolean;
 }
 
 /** The compact header label + LED color it drives, plus a fuller tooltip
@@ -64,7 +66,8 @@ export interface SyncStatus {
  *      this fires EVEN IF none of the older "syncing" conditions below would,
  *      because a background classification can keep running quietly after
  *      the initial-load flags have all cleared.
- *   3. loadingRefresh / syncing !== 'idle' / no network yet -> "Syncing…"
+ *   3. loadingRefresh / syncing !== 'idle' / no network yet / owedScan
+ *      -> "Syncing…"
  *   4. connected + idle + lastSyncAt set   -> green LED, "Synced" (the
  *      "fully synced" signal)
  *   5. connected + idle + lastSyncAt null  -> "Syncing…" (right after unlock,
@@ -88,7 +91,7 @@ export function deriveSyncStatus(input: SyncStatusInput): SyncStatus {
     };
   }
 
-  if (loadingRefresh || syncing !== 'idle' || !network) {
+  if (loadingRefresh || syncing !== 'idle' || !network || input.owedScan) {
     return { ledState: 'syncing', label: 'Syncing…', tooltip: 'Syncing…' };
   }
 

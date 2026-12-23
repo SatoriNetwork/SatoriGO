@@ -19,6 +19,7 @@ interface MockState {
   syncing: string;
   syncProgress: { done: number; total: number } | null;
   lastSyncAt: number | null;
+  addressScan: { owed?: object };
 }
 
 // vi.mock factories are hoisted above imports, so the shared mutable state they
@@ -46,6 +47,7 @@ const SYNCED: MockState = {
   syncing: 'idle',
   syncProgress: null,
   lastSyncAt: Date.now(),
+  addressScan: {},
 };
 
 afterEach(cleanup);

@@ -32,6 +32,7 @@ export function SyncStatusPill({
   const syncing = useLiveStore((s) => s.syncing);
   const syncProgress = useLiveStore((s) => s.syncProgress);
   const lastSyncAt = useLiveStore((s) => s.lastSyncAt);
+  const owedScan = useLiveStore((s) => !!s.addressScan.owed);
 
   // Tip age is computed here, not inside the derivation, so that stays pure.
   const tipAgeMs = network?.tipTime != null ? Date.now() - network.tipTime : null;
@@ -43,6 +44,7 @@ export function SyncStatusPill({
     syncProgress,
     lastSyncAt,
     tipAgeMs,
+    owedScan,
   });
   const pillState = pillStateFor(status.ledState, network?.state);
 
