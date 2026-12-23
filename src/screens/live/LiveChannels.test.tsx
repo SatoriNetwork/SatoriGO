@@ -278,6 +278,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('the words for a lock', () => {
+  // Mid-day, so that it is one day wherever the test runs.
+  const from = Date.UTC(2027, 2, 23, 12) / 1000;
+  const days = { seconds: 90 * 86_400 };
+
+  it('for how long it runs', () => {
+    expect([days, { seconds: 86_400 }, { seconds: 7200 }, { seconds: 600 }, { blocks: 1 }, { blocks: 1440 }].map(lockWords)).toEqual([
+      '90 days',
+      '1 day',
+      '2 hours',
+      '1 hour',
+      '1 block',
+      '1,440 blocks',
+    ]);
+  });
+
+  it('for when the money can go back: after a block, from a day or a block, and now', () => {
+    expect(backWords({ lock: days, takeBackFrom: null, canTakeBack: false })).toBe('90 days after the money is in a block');
+    expect(backWords({ lock: days, takeBackFrom: from, canTakeBack: false })).toBe('From Mar 23, 2027');
+    expect(backWords({ lock: { blocks: 1440 }, takeBackFrom: 1_234_567, canTakeBack: false })).toBe('From block 1,234,567');
+    expect(backWords({ lock: days, takeBackFrom: from, canTakeBack: true })).toBe('Now: the lock has ended');
+  });
+});
+
 describe('the list of channels', () => {
   it('with none: says so, and shows the key to give a payer, which can be copied', async () => {
     renderList();
@@ -422,6 +446,12 @@ describe('opening a channel', () => {
     await settled();
     tap('live-channels-open');
     expect(screen.getByTestId('live-channel-days')).toHaveValue('90');
+    // No day is promised: a claim starts the lock again.
+    expect(
+      screen.getByText(
+        '1 to 388 days. What you have not paid by then can come back to you. When they claim, the lock starts again on what is left.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('live-channel-review-open')).toBeDisabled();
     type('live-channel-key', `  ${THEIR_KEY.toUpperCase()} `);
     type('live-channel-amount', '5');
@@ -443,7 +473,12 @@ describe('opening a channel', () => {
     expect(screen.getByTestId('live-channel-review-fee')).toHaveTextContent('0.00123456 EVR');
     expect(screen.getByTestId('live-channel-review-lock')).toHaveTextContent('7 days');
     expect(screen.getByTestId('live-channel-review-receiver')).toHaveTextContent(THEIR_KEY);
-    expect(screen.getByTestId('live-channel-tick')).toHaveTextContent('4.99999999 EVR and 2 SATORI is locked in the channel for 7 days');
+    expect(screen.getByTestId('live-channel-tick').textContent).toBe(
+      'I understand that 4.99999999 EVR and 2 SATORI is locked in the channel for 7 days, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me.',
+    );
+    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(
+      'Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left.',
+    );
     expect(screen.getByTestId('live-channel-review')).not.toHaveTextContent('5 EVR');
   });
 
@@ -493,7 +528,9 @@ describe('opening a channel', () => {
     await screen.findByTestId('live-channel-review');
     expect(screen.queryByTestId('live-channel-tick')).toBeNull();
     expect(screen.queryByTestId('live-channel-password')).toBeNull();
-    expect(screen.getByTestId('live-send-notice')).toHaveTextContent('5 EVR is locked in the channel for 90 days');
+    expect(screen.getByTestId('live-send-notice')).toHaveTextContent(
+      '5 EVR is locked in the channel for 90 days. Each claim starts the lock again on what is left. Only what you have not paid can come back to you.',
+    );
     expect(world.chain.sent).toEqual([]);
     tap('live-channel-send');
     await screen.findByTestId('live-channel-sent');

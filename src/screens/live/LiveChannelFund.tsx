@@ -75,7 +75,7 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
     const locked = `${amountWords(draft.pay, ticker)} is locked in the channel for ${lock}`;
     return (
       <Review
-        warning="Money in a channel is locked. What you have not paid comes back to you only after the lock ends."
+        warning="Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left."
         rows={[
           { id: 'amount', name: 'Goes into the channel', value: amountWords(draft.pay, ticker) },
           { id: 'receiver', name: 'Can be paid to', value: draft.receiverKey, code: true },
@@ -83,8 +83,8 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
           { id: 'fee', name: 'Network fee', value: coinWords(draft.fee, ticker) },
           { id: 'address', name: 'Channel address', value: draft.address, code: true },
         ]}
-        agree={`I understand that ${locked}, and that only what I have not paid comes back to me after that.`}
-        notice={`${locked}. Only what you have not paid comes back to you after that.`}
+        agree={`I understand that ${locked}, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me.`}
+        notice={`${locked}. Each claim starts the lock again on what is left. Only what you have not paid can come back to you.`}
         action={into ? 'Add money' : 'Open channel'}
         onBack={() => setDraft(null)}
         act={async () => {
@@ -166,7 +166,7 @@ export function LiveChannelFund({ into, ticker, holdsAssets, onBack, onDone }: P
                   setFormError('');
                 }}
                 testId="live-channel-days"
-                hint={`${LOCK_DAYS.least} to ${LOCK_DAYS.most} days. What you have not paid by then comes back to you.`}
+                hint={`${LOCK_DAYS.least} to ${LOCK_DAYS.most} days. What you have not paid by then can come back to you. When they claim, the lock starts again on what is left.`}
               />
             )}
           </div>

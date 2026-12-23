@@ -103,7 +103,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
       <div className="app-content" data-testid="live-channels">
         <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px 12px' }}>
           A channel holds money for one person. You pay them from it a little at a time, and what you have not paid
-          comes back to you after its lock ends.
+          can come back to you after its lock ends.
         </p>
         {loaded === null && <p className="text-faint" style={{ fontSize: 12.5, margin: '0 2px' }}>Looking for your channels...</p>}
         {loaded && !loaded.ok && <Warning testId="live-channels-unavailable">{loaded.message}</Warning>}
