@@ -893,6 +893,8 @@ describe('11. a key the old version gave out, of an address nothing was ever pai
     return wallets.map((w) => [w.addressCount ?? 1, w.changeCount ?? 0]);
   };
   const notMine = (record: GroupRecord) => ({ name: record.p2shAddress, why: 'not-mine' });
+  /** Where each row this wallet's list keeps on the phone came from. */
+  const onPhoneOf = async (first: string) => (await getStorage().get<{ from: string }[]>(`groupList:evrmore-mainnet:${first}`))!.map((r) => r.from);
 
   beforeEach(async () => {
     service = new LiveWalletService(chain.client);
@@ -968,6 +970,39 @@ describe('11. a key the old version gave out, of an address nothing was ever pai
     expect(state().magicFailed).toBe(true);
     expect(await counts()).toEqual([[4, 0]]);
   });
+
+  for (const how of ['made', 'kept'] as const) {
+    it(`one ${how} here under a later key, added by a backup to the same wallet with fewer addresses, is on the list; one only found raises nothing`, async () => {
+      expect(await service.setAppPassword('the app password')).toBe(true);
+      const fewer = await getStorage().get('liveWallets');
+      for (let i = 0; i < 4; i++) await service.addReceiveAddress();
+      const [mine, found] = [await withKey(3), await withKey(4)];
+      relay.register(found);
+      if (how === 'kept') relay.register(mine);
+      await openIt();
+      if (how === 'kept') await state().keep(mine.p2shAddress);
+      else expect(await state().make(2, mine.participantPubkeys, '')).toMatchObject({ ok: true, address: mine.p2shAddress });
+      // Written on the phone, and still somebody else's.
+      await state().rename(found.p2shAddress, 'Who is this');
+      expect(await onPhoneOf(await keyAt(0))).toEqual([how === 'kept' ? 'relay' : 'here', 'relay']);
+      const { text } = await service.exportBackup('the file password');
+      state().close();
+
+      // Another phone under the same app password, with the wallet as it was.
+      setStorageForTests(new MemoryStorageAdapter());
+      await getStorage().set('liveWallets', fewer);
+      relay.fault = 'down';
+      service = new LiveWalletService(chain.client);
+      expect(await service.unlock('pw')).toBe(true);
+      expect(await service.readBackupFile(text, 'the file password')).toMatchObject({ ok: true, preview: { canMerge: true } });
+      expect(await service.applyRestore('merge')).toMatchObject({ ok: true });
+      expect(await counts()).toEqual([[1, 0]]);
+      await openIt();
+      expect(addresses(state().rows)).toEqual([mine.p2shAddress]);
+      expect(state()).toMatchObject({ added: [], hidden: [], magicFailed: false });
+      expect(await counts()).toEqual([[4, 0]]);
+    }, 60_000);
+  }
 
   it("a wallet locked, or left for another, meanwhile: no count is raised, and nothing is called another wallet's", async () => {
     await new LiveWalletService(chain.client).import(OTHERS, 'pw');

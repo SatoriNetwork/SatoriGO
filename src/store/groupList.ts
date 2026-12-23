@@ -344,8 +344,8 @@ export const useGroupList = create<GroupListState>((set, get) => {
   }
 
   /** Magic gave out the key of the first address nothing was paid to, one this wallet does not count as its own
-   *  yet: what names one makes it so. For Magic's own records alone: with a relay's, anyone could make this wallet
-   *  grow. False: it could not be looked for. */
+   *  yet: what names one makes it so. For Magic's records and the rows that are mine alone: with one only found,
+   *  anyone could make this wallet grow. False: it could not be looked for. */
   async function reachKeys(list: Open, access: GroupAccess, records: readonly GroupRecord[]): Promise<boolean> {
     const strange = records.filter((r) => !readGroupRecord(r, list.myKeys, list.net) && readGroupRecord(r, r.participantPubkeys, list.net));
     if (!strange.length) return true;
@@ -378,9 +378,9 @@ export const useGroupList = create<GroupListState>((set, get) => {
           createdAt: m.createdAt,
         } as GroupRecord,
       }));
-    // The rows too: one the person's own backup brought has no copy of Magic's on this phone.
-    const taken = (await readList(list.key)).filter((r) => r.from === 'magic');
-    const looked = await reachKeys(list, access, [...taken, ...records].map((r) => r.record));
+    // The rows too: a backup may bring one of mine to a wallet that has fewer addresses here than where it was made.
+    const own = (await readList(list.key)).filter(isMine);
+    const looked = await reachKeys(list, access, [...own, ...records].map((r) => r.record));
     if (!magic) {
       if (turn === mine) set({ magicFailed: true });
       return;

@@ -193,23 +193,42 @@ describe('a key of the next addresses, named by a record of the person\'s own', 
       expect((await counts()).receive).toBe(5);
     });
 
-    it('a wallet left for another gives no key, and the other gets no count', async () => {
-      const service = await wallet();
-      const mine = (await store()).activeId;
-      await new LiveWalletService(silent).import(OTHER, 'pw');
-      const other = (await store()).wallets.find((w) => w.id !== mine)!.id;
-      // The next of both: nothing but whose wallet was asked for keeps the count from the other.
-      const names = [await keyAt(1), await keyAt(1, 0, 0, OTHER)];
-      const { reach } = await service.channelAccess();
-      const leave = async () => {
-        await service.switchWallet(other);
-        expect(await service.unlock('pw')).toBe(true);
-      };
-      storage.afterRead(leave);
-      await expect(reach(names)).rejects.toThrow('another wallet is open');
-      await expect(reach(names)).rejects.toThrow('another wallet is open');
-      expect([await counts(mine), await counts(other)]).toEqual(Array(2).fill({ receive: 1, change: 0 }));
-    }, 60_000);
+    // The look reads the store four times: before its turn to write, in it, just before the write, and for the keys.
+    // A switch writes too: begun at one read, it is through at that read or `later` reads after it.
+    for (const [nth, later, when] of [
+      [1, 0, 'before its turn to write'],
+      [1, 3, 'before its turn to write, by a switch whose own turn is first'],
+      [2, 2, 'in its turn'],
+      [3, 1, 'just before the write'],
+      [4, 0, 'when the keys are read'],
+    ] as const) {
+      it(`a wallet left for another gives no key, and neither is raised by the other's: ${when}`, async () => {
+        const service = await wallet();
+        const mine = (await store()).activeId;
+        await new LiveWalletService(silent).import(OTHER, 'pw');
+        const other = (await store()).wallets.find((w) => w.id !== mine)!.id;
+        // The other's are its first and a later one than mine, so that a count says whose key raised it.
+        const names = [await keyAt(1), await keyAt(0, 0, 0, OTHER), await keyAt(4, 0, 0, OTHER)];
+        const { reach } = await service.channelAccess();
+        storage.afterRead(async () => {
+          const switched = service.switchWallet(other);
+          const through = async () => {
+            await switched;
+            expect(await service.unlock('pw')).toBe(true);
+          };
+          if (later) storage.afterRead(through, later);
+          else await through();
+        }, nth);
+        await expect(reach(names)).rejects.toThrow('another wallet is open');
+        // The other is the one open, and mine has at most its own key.
+        expect(service.activeWalletId()).toBe(other);
+        expect(await counts(other)).toEqual({ receive: 1, change: 0 });
+        expect(await counts(mine)).toEqual({ receive: nth === 1 ? 1 : 2, change: 0 });
+        // Asked again, it is still refused.
+        await expect(reach(names)).rejects.toThrow('another wallet is open');
+        expect(await counts(other)).toEqual({ receive: 1, change: 0 });
+      }, 60_000);
+    }
 
     // At each read of the store: before its turn to write, in it, just before the write, and after.
     for (const nth of [1, 2, 3, 4]) {
