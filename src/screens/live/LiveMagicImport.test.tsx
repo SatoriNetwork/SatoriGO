@@ -151,7 +151,7 @@ describe('LiveMagicImport', () => {
     show(keysAnswering(found([LETTER, LEGAL], { unreadable: ['wifs'] })), walletService([LEGAL]).service);
     await screen.findByText('1 of 2 wallets is now in Satori.');
     expect(text()).toContain('Not moved.');
-    expect(screen.getByTestId('live-magic-import-more').textContent).toContain('could not be read');
+    expect(screen.getByTestId('live-magic-import-warning').textContent).toContain('could not be read');
   });
 
   it('goes on even when the marker cannot be written', async () => {
@@ -439,10 +439,37 @@ describe('what each end says', () => {
     expect(text()).toContain('still waiting');
   });
 
-  it('nothing of the sort once everything is in', async () => {
-    show(keysAnswering(found([LETTER])));
+  const UNREAD = "Some of Magic's keys could not be read, so a wallet may be missing here.";
+  const KEPT = "Nothing of Magic's was deleted. Do not uninstall this app or clear its data: that would delete what Magic kept.";
+  const WAY_ON =
+    'The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can also add it yourself in the wallet.';
+
+  it.each([
+    ['one not moved', found([LETTER, LEGAL]), [LEGAL], KEPT],
+    ['none moved', found([LETTER, LEGAL]), [LETTER, LEGAL], KEPT],
+    ['every listed one in, and something unreadable', found([LETTER, LEGAL], { unreadable: ['wifs'] }), [], `${UNREAD} ${KEPT}`],
+    ['one not moved, and something unreadable', found([LETTER, LEGAL], { unreadable: ['wifs'] }), [LEGAL], `${UNREAD} ${KEPT}`],
+  ])('warns right under the result, above the wallets, and says it once: %s', async (_end, answer, failing, words) => {
+    show(keysAnswering(answer), walletService(failing).service);
+    const result = await screen.findByTestId('live-magic-import-summary');
+    const warning = screen.getByTestId('live-magic-import-warning');
+    expect(warning.textContent).toBe(words);
+    expect(warning.className).toBe('banner warning');
+    expect(result.nextElementSibling).toBe(warning);
+    expect(warning.nextElementSibling).toBe(screen.getByTestId('live-magic-wallet-words-0'));
+    expect(text().split('Do not uninstall')).toHaveLength(2);
+    expect(screen.getByText(WAY_ON)).toBeTruthy();
+    expect(text()).not.toContain('Magic held more');
+  });
+
+  it.each([
+    ['one wallet', [LETTER]],
+    ['two wallets', [LETTER, LEGAL]],
+  ])('nothing of the sort once everything is in: %s', async (_how, phrases) => {
+    show(keysAnswering(found(phrases)));
     await screen.findByTestId('live-magic-import-summary');
-    expect(text()).not.toContain('uninstall');
+    expect(screen.queryByTestId('live-magic-import-warning')).toBeNull();
+    expect(text()).not.toMatch(/uninstall|could not be read|tries again/);
   });
 });
 
@@ -621,7 +648,7 @@ describe('says where the wallets are, once the move has ended', () => {
     });
     show(keysAnswering(found([LETTER, LEGAL])), service);
     await screen.findByText('Checked');
-    expect(text()).not.toMatch(/in Satori|Ravencoin/);
+    expect(text()).not.toMatch(/in Satori|Ravencoin|uninstall/);
     release();
     expect(await summary()).toBe("Both wallets are now in Satori. Magic's copies stay on your phone.");
   });

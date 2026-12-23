@@ -43,6 +43,8 @@ type View =
 
 /** Said wherever something of Magic's is not in: it is all still there, and uninstalling is what would lose it. */
 const KEPT = "Nothing of Magic's was deleted. Do not uninstall this app or clear its data: that would delete what Magic kept.";
+/** The list is not all of it: said before KEPT, so a person who counts their rows knows one may be absent. */
+const UNREAD = "Some of Magic's keys could not be read, so a wallet may be missing here.";
 
 const wallets = (n: number) => `${n} ${n === 1 ? 'wallet' : 'wallets'}`;
 
@@ -190,6 +192,9 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
     );
   }
 
+  /** The move has ended with something of Magic's not in: warned of above the list, where Continue cannot be
+   *  pressed without it in sight. */
+  const notAllIn = view.kind === 'found' && view.finished && !magicIsOver(view.items, view.results, view.unreadable);
   const heading =
     view.kind === 'found' || view.kind === 'password'
       ? `We found ${wallets(view.items.length)} from Magic`
@@ -220,6 +225,12 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                     <span>{working(view.items, view.results)}</span>
                   </p>
                 )}
+                {notAllIn && (
+                  <div className="banner warning" data-testid="live-magic-import-warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>
+                    {view.unreadable.length > 0 && `${UNREAD} `}
+                    {KEPT}
+                  </div>
+                )}
                 {view.items.map((item) => {
                   const result = view.results[item.key];
                   return (
@@ -240,11 +251,6 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                     </div>
                   );
                 })}
-                {view.unreadable.length > 0 && (
-                  <p className="text-dim" data-testid="live-magic-import-more" style={PARA}>
-                    Magic held more that could not be read, so it is not listed here.
-                  </p>
-                )}
                 {view.finished && (
                   <>
                     {inNow(view.items, view.results).some((i) => i.kind === 'words') && (
@@ -252,10 +258,10 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                         {RAVENCOIN_ROWS}
                       </p>
                     )}
-                    {!magicIsOver(view.items, view.results, view.unreadable) && (
+                    {notAllIn && (
                       <p className="text-dim" style={PARA}>
-                        {KEPT} The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can
-                        also add it yourself in the wallet.
+                        The app tries again each time it opens. If you wrote down the words or key of one that is missing, you can also add
+                        it yourself in the wallet.
                       </p>
                     )}
                   </>
