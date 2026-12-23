@@ -97,8 +97,8 @@ export interface Row {
   from: ChannelSource;
   hidden: boolean;
   createdAt: string;
-  /** Newest first. The payer's: every one signed, or brought by a record. The receiver's: what the
-   *  engine's keepCommitments returns. */
+  /** Newest first. The payer's: the last one signed here on each set of coins, and what the relays, a
+   *  record or a file brought since. The receiver's: what the engine's keepCommitments returns. */
   commitments: Commitment[];
   /** Every coin ever read on its address, spent ones too. */
   coins: KeptCoin[];
@@ -487,9 +487,10 @@ function scriptOf(net: ChainNetwork, record: MagicChannel): Uint8Array | null {
   }
 }
 
-function inputsOf(partialTxHex: string): number | null {
+/** The coins a payment is made on, by outpoint; null when it cannot be read. */
+function madeOn({ partialTxHex }: Commitment): string[] | null {
   try {
-    return txFromHex(partialTxHex).inputs.length;
+    return txFromHex(partialTxHex).inputs.map(outpoint);
   } catch {
     return null;
   }
@@ -504,7 +505,7 @@ function broughtBy(net: ChainNetwork, record: MagicChannel): Brought[] | null {
   const payments = copies.flatMap(({ latestCommitmentHex: hex, latestSenderSigsHex: sigs }): Commitment[] =>
     hex ? [{ partialTxHex: hex.toLowerCase(), senderSigs: (sigs ?? []).map((sig) => sig.toLowerCase()) }] : [],
   );
-  const several = copies.some((copy) => copy.utxos.length > 1) || payments.some((p) => inputsOf(p.partialTxHex) !== 1);
+  const several = copies.some((copy) => copy.utxos.length > 1) || payments.some((p) => madeOn(p)?.length !== 1);
   const channel: Brought = {
     script: bytesToHex(script),
     from: 'magic',
@@ -1124,7 +1125,11 @@ export async function pay(draft: PayDraft): Promise<Paid> {
         // A payment made since it was drawn, a second tap included, has moved the total.
         if (!sameAmounts(total, draft.total) || !sameAmounts(gives, draft.gives) || fee !== draft.fee) return no(CHANGED, true);
         const { commitment } = signCommitment(at.known.channel, { ...offer, senderKey: at.known.mine.privateKey });
-        at.row.commitments = [commitment, ...at.row.commitments.filter((c) => c.partialTxHex !== commitment.partialTxHex)];
+        // It takes the place of those made on exactly the same coins: it gives no less on any of them (the engine's
+        // floors), so it covers each of those whole, however the receiver mixes the signatures. One on fewer or other
+        // coins stays: a coin can vanish from the chain, and that one is then the best there is.
+        const coinsOf = (c: Commitment) => madeOn(c)?.join();
+        at.row.commitments = [commitment, ...at.row.commitments.filter((c) => coinsOf(c) !== coinsOf(commitment))];
         at.row.unpublished = true;
         return null;
       });

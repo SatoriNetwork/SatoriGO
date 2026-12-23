@@ -1056,6 +1056,8 @@ describe('paying on a channel', () => {
     const rows = (await storage.get<{ commitments: unknown[] }[]>(`channels:evrmore-mainnet:${myKey()}`)) ?? [];
     return (await viewOf(address)) && rows[0].commitments.length;
   };
+  /** The last payment signed here: a relay that is behind can bring an earlier one back beside it. */
+  const newest = async () => ((await storage.get<{ commitments: unknown[] }[]>(`channels:evrmore-mainnet:${myKey()}`)) ?? [])[0].commitments[0];
 
   it('is reviewed: the amount now, what they can claim in all and the fee, each the store\'s; nothing signed without the password', async () => {
     const { address } = await opened();
@@ -1295,11 +1297,11 @@ describe('paying on a channel', () => {
       tap('live-channel-publish');
       expect(await screen.findByTestId('live-channel-problem')).toHaveTextContent(words);
       fakeRelays[how] = false;
-      const before = await signed(address);
+      const before = await newest();
       tap('live-channel-publish');
       await waitFor(() => expect(screen.queryByTestId('live-channels-undelivered')).toBeNull());
       // The same payment, not another.
-      expect(await signed(address)).toBe(before);
+      expect(await newest()).toEqual(before);
       cleanup();
     }
     fakeRelays.down = true;

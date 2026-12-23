@@ -3,8 +3,9 @@
 // signing half of a spend of it (a commitment) and handing that over off the chain; the receiver
 // completes the newest, best one and broadcasts it. Everything money can be lost by is here: the
 // script, the commitment's layout and signatures, what a commitment really pays, the claim and the
-// take-back. No screen, no storage, no network: coins come in as read from the chain (readP2shUtxos),
-// and whoever keeps the commitments keeps what keepCommitments returns.
+// take-back. No screen, no storage, no network: coins come in as read from the chain (readP2shUtxos).
+// The receiver keeps the commitments that keepCommitments returns. The payer keeps its last one on each
+// set of coins: that one gives no less on any of them than those before it on the same.
 //
 // A payer's signature covers its own input and the one output at the same position (0x83), nothing
 // else, and the receiver chooses the rest. So in every commitment made here output i is what is left
@@ -523,7 +524,8 @@ export function offered(channel: Channel, known: readonly Commitment[], coins: r
 export interface Payment {
   /** The unspent coins of the channel, as the chain has them. */
   coins: readonly ChannelCoin[];
-  /** Every commitment signed or seen for this channel, wherever it was made. */
+  /** The commitments signed or seen for this channel, wherever they were made. One may be left out only
+   *  where a later one on the same coins is here. */
   known: readonly Commitment[];
   /** What the receiver is to get in all, not what is added to the last offer. */
   pay: Amounts;

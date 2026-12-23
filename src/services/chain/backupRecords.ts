@@ -72,7 +72,7 @@ const RECORDS: readonly RecordLine<unknown>[] = [
   line<ChannelRow>({
     keys: 'channels',
     row: (r) => r.script,
-    // Every payment either side knows, the phone's first. The payer's next
+    // Every payment either side keeps, the phone's first. The payer's next
     // payment counts from all of them and the receiver claims the best of
     // them, so neither goes back whichever side is the older. A payer told to
     // sign no more stays told, and which key of the wallet it is on is known

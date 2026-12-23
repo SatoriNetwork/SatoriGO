@@ -12,7 +12,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { EVRMORE_ISSUE, issueOutputs } from '../services/chain/assetIssue';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
-import { channelScript, passesAfterAsset, timeoutOfDays } from '../services/chain/channel';
+import { channelScript, offered, passesAfterAsset, timeoutOfDays, type Commitment } from '../services/chain/channel';
 import { EVRMORE_MAINNET } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToHash160, p2pkhScript, scriptToElectrumScripthash } from '../services/chain/keys';
@@ -553,6 +553,138 @@ describe('rule 2: a payment that was signed counts as given, whatever the relays
     const again = await restarted();
     expect(await again.publishAgain(address)).toEqual({ ok: true });
     expect(says(held())).toEqual(says(given()[0]));
+  });
+});
+
+describe('MONEY: a new payment takes the place of the earlier ones on exactly the same coins, and of no other', () => {
+  const payments = async () => (await kept(payer))[0].commitments as Commitment[];
+  const channelLock = async () => bytesToHex(p2shOutputScript(hexToBytes((await kept(payer))[0].script as string)));
+  async function added(address: string, coin: bigint) {
+    const quoted = await quoteFund(address, money(coin));
+    if (!quoted.ok) throw new Error(quoted.message);
+    payer.allowBroadcast = true;
+    expect(await fund(quoted.draft)).toMatchObject({ ok: true });
+  }
+
+  it('one made before more money was put in stays, and is the best and what the relays are told when that money vanishes', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    const [first] = await payments();
+    await added(address, 5n * COIN);
+    await paid(address, 2n * COIN);
+    await paid(address, COIN);
+    const both = await payments();
+    expect(both.map((c) => parseTx(c.partialTxHex).inputs.length)).toEqual([2, 1]);
+    expect(both[1]).toEqual(first);
+    expect(says(held()).partialTxHex).toBe(both[0].partialTxHex);
+
+    // The money put in later was in no block, and its transaction is gone.
+    chain.unspent(await channelLock()).find((coin) => coin.height === 0)!.spent = true;
+    expect(await view(payer, address)).toMatchObject({ holds: money(10n * COIN), paid: money(COIN), unpublished: false });
+    expect(says(held())).toMatchObject(first);
+    expect(await view(receiver, address)).toMatchObject({ paid: money(COIN), canClaim: true });
+  });
+
+  it('one made on other coins stays: when the claim of it vanishes, its own coin is there again and it can be claimed again', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    const [first] = await payments();
+    const [opening] = chain.unspent(await channelLock());
+    await channelsOf(receiver);
+    const quoted = await quoteClaim(address);
+    if (!quoted.ok) throw new Error(quoted.message);
+    receiver.allowBroadcast = true;
+    expect(await claim(quoted.draft)).toMatchObject({ ok: true });
+    // What the claim gave back to the channel, one coin as before.
+    await paid(address, 2n * COIN);
+    expect((await payments()).map((c) => parseTx(c.partialTxHex).inputs.length)).toEqual([1, 1]);
+    expect((await payments())[1]).toEqual(first);
+
+    for (const coin of chain.unspent(await channelLock())) coin.spent = true;
+    opening.spent = false;
+    expect(await view(payer, address)).toMatchObject({ holds: money(10n * COIN), paid: money(COIN), unpublished: false });
+    expect(says(held())).toMatchObject(first);
+    expect((await payment(address, COIN)).total).toEqual(money(2n * COIN));
+  });
+
+  it('of three on the same coins the last is kept, and the next gives no coin for less than with all three', async () => {
+    const address = await opened();
+    await added(address, 5n * COIN);
+    chain.mine();
+    const all: Commitment[] = [];
+    for (const coin of [2n, 9n, 1n]) {
+      await paid(address, coin * COIN);
+      all.unshift((await payments())[0]);
+    }
+    expect(await payments()).toEqual([all[0]]);
+
+    const script = hexToBytes((await kept(payer))[0].script as string);
+    const coins = chain.unspent(await channelLock()).map((c) => ({ txid: c.txid, vout: c.vout, valueSats: c.value, height: c.height }));
+    expect(coins).toHaveLength(2);
+    const channel = { script, net: EVRMORE_MAINNET };
+    for (const coin of coins) {
+      const bound = offered(channel, all, [coin]);
+      expect(bound.coin).toBeGreaterThan(0n);
+      expect(offered(channel, await payments(), [coin])).toEqual(bound);
+    }
+    expect((await payment(address, COIN)).total).toEqual(money(13n * COIN));
+    expect((await view(receiver, address)).paid).toEqual(money(12n * COIN));
+  });
+
+  it('one laid out another way, brought by a relay, is taken the place of too, and no coin is given for less than it gave', async () => {
+    const address = await opened();
+    await added(address, 5n * COIN);
+    chain.mine();
+    await view(payer, address);
+    // Another program with the same words: all of the coin that a payment of ours takes from last, and little of the other.
+    const script = hexToBytes((await kept(payer))[0].script as string);
+    const coins = chain.unspent(await channelLock()).sort((a, b) => (a.txid < b.txid ? -1 : 1));
+    const [little, all] = coins;
+    const tx = unsignedTx(coins, [
+      { valueSats: little.value - 1_000_000n, scriptPubKey: p2shOutputScript(script) },
+      { valueSats: all.value, scriptPubKey: hexToBytes(lockOf(receiver)) },
+    ]);
+    const key = payer.deriveKey(0).privateKey;
+    const theirs = {
+      partialTxHex: serializeSignedTx(tx).rawHex,
+      senderSigs: coins.map((_, i) => bytesToHex(signP2shInput(tx, i, script, key, SIGHASH_SINGLE_ANYONECANPAY))),
+    };
+    fakeRelays.given([written(address, { v: 1, blockchain: 'evrmore_mainnet', script: bytesToHex(script), ...theirs })]);
+    const seen = await view(payer, address);
+    expect(seen.paid.coin).toBeGreaterThanOrEqual(all.value);
+    expect(await payments()).toEqual([theirs]);
+
+    expect(await paid(address, COIN)).toMatchObject({ ok: true, published: true });
+    expect(await payments()).toHaveLength(1);
+    expect(await payments()).not.toEqual([theirs]);
+    const gives = async (by: Commitment[]) =>
+      coins.map((c) => offered({ script, net: EVRMORE_MAINNET }, by, [{ txid: c.txid, vout: c.vout, valueSats: c.value }]).coin);
+    expect(await gives([theirs])).toEqual([1_000_000n, all.value]);
+    const [first, last] = await gives(await payments());
+    expect(first).toBeGreaterThan(1_000_000n);
+    expect(last).toBe(all.value);
+    expect((await view(receiver, address)).paid.coin).toBe(seen.paid.coin + COIN);
+  });
+
+  it('earlier ones that slow relays bring back change nothing, and are gone with the next payment', async () => {
+    const address = await opened();
+    const notes: Note[] = [];
+    for (let i = 0; i < 3; i++) {
+      await paid(address, COIN);
+      notes.push(held());
+    }
+    const [newest] = await payments();
+    for (const older of [notes[0], notes[1], notes[0], notes[1]]) {
+      fakeRelays.behind = [older];
+      expect(await view(payer, address)).toMatchObject({ paid: money(3n * COIN), unpublished: false });
+      expect((await payments())[0]).toEqual(newest);
+    }
+    expect(await payments()).toHaveLength(3);
+    fakeRelays.behind = [notes[1]];
+    expect(await paid(address, COIN)).toMatchObject({ ok: true, published: true });
+    expect(await payments()).toHaveLength(1);
+    expect((await view(payer, address)).paid).toEqual(money(4n * COIN));
+    expect((await view(receiver, address)).paid).toEqual(money(4n * COIN));
   });
 });
 

@@ -288,7 +288,8 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     await Promise.all([net.one.up(), net.two.up()]);
     expect(await A.channel(address)).toMatchObject({ paid: money(3n * EVR), unpublished: false });
     await hold(RELAYS, B, waits.last);
-    expect(await signedOn(payer, A)).toEqual(waits);
+    // None was signed: beside it is the first alone, which the phone had let go of and the relays still held.
+    expect(await signedOn(payer, A)).toEqual({ last: waits.last, count: waits.count + 1 });
     expect((await B.channel(address)).paid).toEqual(money(3n * EVR));
 
     const { draft, done } = await B.claim(address);
