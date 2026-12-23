@@ -52,6 +52,8 @@ const verifyPassword = vi.fn(async (pw: string) => pw === 'right');
 const onBack = vi.fn();
 const onMade = vi.fn();
 const realQuote = useSafeList.getState().quote;
+/** O2 with the capital of one letter changed. */
+const TYPO = O2.replace(/[a-fA-F]/, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
 
 beforeEach(async () => {
   setStorageForTests(new MemoryStorageAdapter());
@@ -149,22 +151,14 @@ describe('who owns it and how many must sign', () => {
     ['what is not an address', '0x12', /0x followed by 40 letters and numbers/],
     ['an owner a second time', O1.toLowerCase(), /already an owner/],
     ['the zero address', '0x0000000000000000000000000000000000000000', /zero address/],
-  ])('refuses %s', (_what, text, words) => {
+    ['an owner with a typo in its capitals', TYPO, /typo: its capital letters do not add up/],
+  ])('refuses %s where it is typed, and says why', (_what, text, words) => {
     open();
     addOwner(text);
     expect(screen.getByRole('alert')).toHaveTextContent(words);
     expect(all('live-newsafe-owner')).toHaveLength(1);
-  });
-
-  it('says which owner has a typo in its capitals, and prices nothing', async () => {
-    open();
-    const typo = O2.replace(/[a-fA-F]/, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
-    expect(typo).not.toBe(O2);
-    addOwner(typo);
-    tap('live-newsafe-review-button');
-    await waitFor(() => expect(byId('live-newsafe-error')).toHaveTextContent(typo));
-    expect(byId('live-newsafe-error')).toHaveTextContent(/not an address/);
-    gone('live-newsafe-review');
+    // What was typed stays, to be put right.
+    expect(byId('live-newsafe-owner-address')).toHaveValue(text);
   });
 
   it('says that with one signature any one owner can take it all', () => {

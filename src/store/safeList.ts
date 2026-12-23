@@ -107,6 +107,8 @@ interface SafeListState extends SafeListView {
   open(chainKey: string): Promise<void>;
   refresh(): Promise<void>;
   close(): void;
+  /** False for what is not an address, and for one whose mixed capitals do not add up: a typo. */
+  isAddress(text: string): boolean;
   check(text: string): Promise<Result<{ found: SafeFound }>>;
   add(found: SafeFound, name: string): Promise<void>;
   /** Make one that only the service named the person's own. */
@@ -201,6 +203,8 @@ let turn = 0;
 /** What the chain said of each this time, by lower-case address. */
 const reads = new Map<string, SafeState>();
 const following = new Set<string>();
+/** The engine, once the list has loaded it, for what is checked at a tap. */
+let loaded: Awaited<ReturnType<typeof loadEvmModules>> = null;
 
 function warningsOf(safe: SafeState): SafeWarning[] {
   const out: SafeWarning[] = [];
@@ -231,6 +235,9 @@ const PROBLEMS = {
   duplicate: 'An owner is on the list twice.',
   threshold: 'Choose how many must sign: at least 1, and no more than the number of owners.',
 };
+
+/** Said of 0x and 40 letters and numbers whose capitals do not add up. */
+export const ADDRESS_TYPO = 'That address has a typo: its capital letters do not add up. Copy it again.';
 
 const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err));
 
@@ -275,6 +282,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
   async function gather(chainKey: string, mine: number) {
     const chain = (await loadEvmChainInfos()).find((c) => c.key === chainKey) ?? null;
     const evm = await loadEvmModules();
+    loaded = evm;
     if (turn !== mine) return;
     if (!chain || !evm || !evm.SAFE_CHAINS[chainKey]) {
       set({ problem: NOT_HERE });
@@ -426,6 +434,8 @@ export const useSafeList = create<SafeListState>((set, get) => {
     close() {
       start(null);
     },
+
+    isAddress: (text) => !!loaded?.isEvmAddress(text),
 
     async check(text) {
       const { chainKey, chain } = get();

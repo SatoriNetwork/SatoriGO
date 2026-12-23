@@ -8,7 +8,7 @@ import { Button } from '../../../components/Button';
 import { TextField } from '../../../components/TextField';
 import { formatAmount } from '../../../services/chain/amounts';
 import { useLiveStore, walletsOnChain } from '../../../store/liveStore';
-import { useSafeList, type NewSafeQuote } from '../../../store/safeList';
+import { ADDRESS_TYPO, useSafeList, type NewSafeQuote } from '../../../store/safeList';
 import { safeSigner, sameAddress } from '../../../store/safePayments';
 import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
@@ -28,6 +28,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
   const chain = useSafeList((s) => s.chain);
   const quote = useSafeList((s) => s.quote);
   const make = useSafeList((s) => s.make);
+  const isAddress = useSafeList((s) => s.isAddress);
   const wallets = useLiveStore((s) => s.wallets);
   const addressBook = useLiveStore((s) => s.addressBook);
   useLiveStore((s) => s.address);
@@ -64,6 +65,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
     if (!EVM_ADDRESS_RE.test(address)) return setTypedError('Enter an address: 0x followed by 40 letters and numbers.');
     if (ZERO_RE.test(address)) return setTypedError('That is the zero address. Nobody can sign for it.');
     if (isOwner(address)) return setTypedError('That address is already an owner.');
+    if (!isAddress(address)) return setTypedError(ADDRESS_TYPO);
     setTypedError('');
     setTyped('');
     setOwners([...owners, address]);
