@@ -402,7 +402,8 @@ describe('adding one by its address', () => {
     await open();
     await addByAddress(SAFE, 'Family');
     await lookUp(SAFE);
-    await waitFor(() => expect(byId('live-safes-found-card')).toHaveTextContent(/on your list already/));
+    // Named, so that it is not read as the account the words before it speak of.
+    await waitFor(() => expect(byId('live-safes-found-card')).toHaveTextContent(/This shared wallet is on your list already\./));
     gone('live-safes-add-save');
     tap('live-safes-add-open');
     await waitFor(() => expect(byId('live-safe-card')).toHaveTextContent(SAFE));

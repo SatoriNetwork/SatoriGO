@@ -512,7 +512,7 @@ function Add({ onBack, onOpen }: { onBack(): void; onOpen(address: string): void
                 : found.owner
                   ? `${me} is one of the owners.`
                   : `${me} is not one of the owners: it can look, but cannot sign.`}
-              {found.listed ? ' It is on your list already.' : ''}
+              {found.listed ? ' This shared wallet is on your list already.' : ''}
             </div>
           </div>
           {found.listed ? (
