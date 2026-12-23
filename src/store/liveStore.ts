@@ -3301,10 +3301,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       } else if (forceAppPassword) {
         // BEFORE every other branch, deliberately, including `svc.isUnlocked()`:
         // a page whose service already holds a seed from earlier in its own
-        // session must not walk past the screen either. This is the ONLY place
-        // the phase is entered, and the only way out of it is setting the
-        // password, so "closed the window" means "asked again at the next
-        // launch", which is what forced has to mean.
+        // session must not walk past the screen either. The only way out of it
+        // is setting the password (or Android's "Not now"), so "closed the
+        // window" means "asked again at the next launch", which is what forced
+        // has to mean.
         set({ phase: 'force-app-password' });
       } else if (svc.isUnlocked()) {
         // Wallet was already unlocked in this session (re-open).
@@ -3325,10 +3325,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         // it with the empty passphrase and go straight to the ready wallet
         // instead of showing a lock screen.
         //
-        // NARROW NOW, AND DELIBERATELY KEPT. Reaching here with a passwordless
-        // wallet means the forced-setup branch above declined, which happens
-        // only in the one damaged state where an app password CANNOT be set
-        // (§12). Opening the wallet as it has always opened is the right answer
+        // DELIBERATELY KEPT. Reaching here with a passwordless wallet means the
+        // forced-setup branch above declined: on Android after "Not now", and
+        // elsewhere only in the one damaged state where an app password CANNOT
+        // be set (§12). Opening the wallet as it has always opened is the right answer
         // there: the alternative is a lock screen for a password that does not
         // exist, which is the brick this whole flow is written to avoid.
         await landWithNoAppPassword();
@@ -7501,8 +7501,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   //
   // A wallet with `passwordless: true` holds its seed under an EMPTY passphrase,
   // i.e. effectively in the clear, and this is the flow that stops that from
-  // being a state the wallet can be left in. It is entered from init() alone and
-  // there is no action here that leaves it without setting the password.
+  // being a state the wallet can be left in. No action here leaves its screen
+  // without setting the password, but Android's "Not now" (declineAppPassword).
 
   async revealPasswordlessBackup(walletId: string) {
     try {
@@ -7548,8 +7548,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async finishForcedAppPassword() {
-    // FORCED MEANS FORCED: this is the only door out of the screen, and it opens
-    // only once the password it demanded actually exists. The screen never calls
+    // FORCED MEANS FORCED: but for Android's "Not now", this is the only door out
+    // of the screen, and it opens only once the password it demanded actually exists. The screen never calls
     // it before then, but "the screen never does that" is a convention and this
     // is a gate, so it is asked of the SERVICE (is there a record on disk?)
     // rather than of a flag this page set.
