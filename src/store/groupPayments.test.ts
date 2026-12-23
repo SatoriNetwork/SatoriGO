@@ -182,6 +182,35 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(only()).toMatchObject({ unreadable: null });
   });
 
+  it('says so too when the lookup that fails is of a coin already spent, which only a payment still names', async () => {
+    const one = await proposal([B[0], C[0]]);
+    const two = await proposal([B[0], C[0]], { amount: 2n * EVR });
+    relay.post(one.record);
+    relay.post(two.record);
+    await state().open(ref);
+    arm();
+    expect(await state().send(two.record.id)).toMatchObject({ ok: true });
+    // The coin both spent is gone: no list of coins names its transaction now, the two payments alone do.
+    const [spent] = txFromHex(one.record.partialTxHex).inputs;
+    const asked: string[] = [];
+    chain.before = (method, params) => {
+      if (method !== ELECTRUM_METHODS.txGet) return;
+      asked.push(params[0] as string);
+      if (params[0] === spent.txid) throw new Error('request timeout');
+    };
+    await restart();
+    expect(asked).toContain(spent.txid);
+    expect(asked.filter((txid) => txid !== spent.txid)).not.toEqual([]);
+    expect(state().problem).toMatch(/could not be read/);
+    expect(state().payments).toEqual([]);
+    chain.before = () => undefined;
+    await state().refresh();
+    expect(state().problem).toBeNull();
+    expect(state().payments).toHaveLength(2);
+    expect(row(one.record.id)).toMatchObject({ unreadable: null, state: 'dead' });
+    expect(row(two.record.id)).toMatchObject({ unreadable: null, state: 'sent' });
+  });
+
   it('reads what Magic kept as waiting, and what the phone keeps, the same way', async () => {
     const p = await proposal([B[0]]);
     const ended = await proposal([B[0]], { amount: 2n * EVR });
