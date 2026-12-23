@@ -8,7 +8,7 @@ import { TextField } from '../../components/TextField';
 import { Toggle } from '../../components/Toggle';
 import { useLiveStore } from '../../store/liveStore';
 import { formatAmount } from '../../services/chain/amounts';
-import { ipfsBytes } from '../../services/chain/assetIssue';
+import { ipfsBytes, IssueProblemError } from '../../services/chain/assetIssue';
 import {
   AssetLockedError, NoOwnerTokenError, NotInABlockError, NothingToChangeError, NotEnoughCoinError,
 } from '../../services/chain/assetIssuePlan';
@@ -31,20 +31,28 @@ export function buildProblem(err: unknown, changing?: string): string {
   if (err instanceof NotEnoughCoinError) {
     return `Not enough EVR. This needs ${evr(err.burnSats + err.feeSats)}: ${evr(err.burnSats)} that is destroyed and a network fee of ${evr(err.feeSats)}. You have ${evr(err.haveSats)}, so ${evr(err.missingSats)} is missing.`;
   }
+  // A rule of the chain. A change's form holds to them by what its page read: one from the plan means the asset has
+  // moved since.
+  if (err instanceof IssueProblemError) {
+    return changing
+      ? `${changing} is not as it was when this page opened. ${nothing} Go back to see it as it is now.`
+      : `${err.message} ${nothing}`;
+  }
   const message = err instanceof Error ? err.message : String(err);
   if (message === 'ipfs-unreadable') return 'The IPFS text cannot be stored. Correct it or clear it.';
   if (message === 'wallet-changed') return `The wallet or network changed. ${nothing} Start again.`;
   if (message === 'input-verify-failed' || message === 'input-value-mismatch') {
     return `Your EVR could not be checked against the network. ${nothing} Try again in a moment.`;
   }
-  // A change's form holds to these by what its page read: from the plan, they mean the asset has moved since.
-  if (changing && /^(Decimal places|The amount has more decimal places|The most there can be)/.test(message)) {
-    return `${changing} is not as it was when this page opened. ${nothing} Go back to see it as it is now.`;
-  }
   if (message === 'unknown-asset' || message === 'asset-lookup-failed') {
     return `The network did not say how this asset stands. ${nothing} Try again in a moment.`;
   }
-  return `This could not be prepared. ${nothing} (${message})`;
+  // Trying again cannot help here, so it is not left to read as the network's silence.
+  if (message.startsWith('fee-too-high')) {
+    return `This would gather so many small amounts that its network fee would be too high. ${nothing} Send larger amounts of EVR to this wallet first.`;
+  }
+  // What is not known is never printed: it is the code's own words.
+  return `This could not be read from the network. ${nothing} Check your connection and try again.`;
 }
 
 /** What is wrong with the IPFS text typed; null for one that can be stored, and for none. */

@@ -15,7 +15,7 @@ vi.mock('../../services/prices', () => ({
 }));
 
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
-import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes, issueKindOf } from '../../services/chain/assetIssue';
+import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes, issueKindOf, IssueProblemError } from '../../services/chain/assetIssue';
 import {
   AssetLockedError, NoOwnerTokenError, NothingToChangeError, type AssetOnChain, type IssuePlan, type IssueRequest,
   NotInABlockError,
@@ -371,6 +371,10 @@ describe('the form of a change', () => {
     [new NothingToChangeError(), 'ABC is already like that. Nothing was changed.'],
     [new Error('unknown-asset'), 'The network did not say how this asset stands. Nothing was changed. Try again in a moment.'],
     [new Error('asset-lookup-failed'), 'The network did not say how this asset stands. Nothing was changed. Try again in a moment.'],
+    [new Error('input-verify-failed'), 'Your EVR could not be checked against the network. Nothing was changed. Try again in a moment.'],
+    [new Error('input-value-mismatch'), 'Your EVR could not be checked against the network. Nothing was changed. Try again in a moment.'],
+    [new Error('wallet-changed'), 'The wallet or network changed. Nothing was changed. Start again.'],
+    [new Error('ipfs-unreadable'), 'The IPFS text cannot be stored. Correct it or clear it.'],
   ])('says why there is no review in words: %s', async (error, words) => {
     buildIssue.mockRejectedValue(error);
     await openForm();
@@ -378,6 +382,21 @@ describe('the form of a change', () => {
     fireEvent.click(reviewButton());
     expect((await screen.findByTestId('live-mint-form-error')).textContent).toBe(words);
     expect(screen.queryByTestId('live-mint-review')).toBeNull();
+  });
+
+  it.each([
+    'electrum-not-connected',
+    'request timeout after 15000ms (blockchain.scripthash.listunspent)',
+    "Cannot read properties of undefined (reading 'tx_hash')",
+  ])('says of no review only that the network could not be read, never "%s"', async (message) => {
+    buildIssue.mockRejectedValue(new Error(message));
+    await openForm();
+    type('live-mint-amount', '5');
+    fireEvent.click(reviewButton());
+    expect((await screen.findByTestId('live-mint-form-error')).textContent).toBe(
+      'This could not be read from the network. Nothing was changed. Check your connection and try again.',
+    );
+    expect(document.body.textContent).not.toContain(message);
   });
 });
 
@@ -387,8 +406,10 @@ describe('an asset that moved after its page was opened', () => {
     'Decimal places can only be added.',
     'The amount has more decimal places than the asset.',
     'The most there can be is 21,000,000,000.',
+    // A rule is known by its class: worded another way, it says the same.
+    'Places after the point can only be added.',
   ])('is said to have moved, not "%s", and Back looks it up again', async (rule) => {
-    buildIssue.mockRejectedValue(new Error(rule));
+    buildIssue.mockRejectedValue(new IssueProblemError(rule));
     await openForm();
     type('live-mint-amount', '5');
     fireEvent.click(reviewButton());

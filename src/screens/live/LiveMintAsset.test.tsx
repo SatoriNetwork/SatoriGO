@@ -20,7 +20,7 @@ vi.mock('../../services/prices', () => ({
 }));
 
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
-import { ASSET_SATS } from '../../services/chain/assetIssue';
+import { ASSET_SATS, IssueProblemError } from '../../services/chain/assetIssue';
 import { NotEnoughCoinError, type IssuePlan, type IssueRequest } from '../../services/chain/assetIssuePlan';
 import { CoinSendHeldError, lastSendUnknownText, UnansweredCoinSendError } from '../../services/chain/unansweredSend';
 import type { BuiltTx } from '../../services/chain/txBuilder';
@@ -827,4 +827,42 @@ describe('yours to change', () => {
       expect(rows()).toEqual(['XYZ']);
     },
   );
+});
+
+describe('when no review of a new asset can be opened', () => {
+  async function pressReview(error: Error) {
+    buildIssue.mockRejectedValue(error);
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '10');
+    await screen.findByText('This name is free.');
+    fireEvent.click(reviewButton());
+    const said = (await screen.findByTestId('live-mint-form-error')).textContent;
+    expect(screen.queryByTestId('live-mint-review')).toBeNull();
+    return said;
+  }
+
+  it.each([
+    'electrum-not-connected',
+    'request timeout after 15000ms (blockchain.scripthash.listunspent)',
+    "Cannot read properties of undefined (reading 'tx_hash')",
+  ])('says only that the network could not be read, never "%s"', async (message) => {
+    expect(await pressReview(new Error(message))).toBe(
+      'This could not be read from the network. Nothing was made. Check your connection and try again.',
+    );
+    expect(document.body.textContent).not.toContain(message);
+  });
+
+  it('says a rule of the chain in its own sentence, and that nothing was made', async () => {
+    expect(await pressReview(new IssueProblemError('A name has 3 to 30 characters.'))).toBe(
+      'A name has 3 to 30 characters. Nothing was made.',
+    );
+  });
+
+  it('says a fee past the ceiling is the small amounts\' doing, not the network\'s', async () => {
+    const error = new Error('fee-too-high: 200000000 sats exceeds the 100000000-sat safety ceiling (possible hostile fee estimate)');
+    expect(await pressReview(error)).toBe(
+      'This would gather so many small amounts that its network fee would be too high. Nothing was made. Send larger amounts of EVR to this wallet first.',
+    );
+  });
 });
