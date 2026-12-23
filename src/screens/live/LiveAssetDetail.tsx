@@ -18,6 +18,8 @@ import { displaySymbol } from '../../services/displaySymbol';
 import { ACTIVITY_PER_PAGE, paginate } from '../../services/activityFeed';
 import type { LiveAssetBalance, LiveTransaction } from '../../services/chain/electrumProvider';
 import { LiveNav } from './LiveNav';
+import { isFirstLoad } from './firstLoad';
+import { Skeleton } from '../../components/Skeleton';
 import { useAssetFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
@@ -153,6 +155,7 @@ function AssetTxRow({
 export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, onStake, onRewards }: LiveAssetDetailProps) {
   const removeAsset = useLiveStore((s) => s.removeAsset);
   const txs = useLiveStore((s) => s.txs);
+  const unread = useLiveStore(isFirstLoad);
   const stakingStatuses = useLiveStore((s) => s.staking.addressStatuses);
   // Validator names for a native-staking row below, from the same cache the
   // Stake screen fills. Undefined on every chain without it, and a row then
@@ -321,6 +324,7 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
             // An 18 decimal token would fill two lines of hero type, so the
             // figure stops at 8 places (truncated) and the rest is in the tooltip.
             const shown = formatAmount(asset.amountBase, asset.scale, { grouping: true, maxFractionDigits: Math.min(ownDigits, 8) });
+            if (unread) return <Skeleton width={160} height={36} style={{ margin: '4px auto' }} />;
             return (
               <div
                 className="hero-value"
@@ -344,7 +348,7 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
           })()}
           {/* What it is worth, the unit price and the 24h move: the same three
               facts its row on Home shows, which this screen used to drop. */}
-          {unitFiat && (
+          {unitFiat && !unread && (
             <div className="text-dim" data-testid="live-asset-detail-fiat" style={{ fontSize: 12.5, fontVariantNumeric: 'tabular-nums', textAlign: 'center' }}>
               <span style={{ fontWeight: 600, color: 'var(--text)' }}>
                 {formatFiatValue({ value: amountToNumber(asset.amountBase, asset.scale) * unitFiat.value, currency: unitFiat.currency })}

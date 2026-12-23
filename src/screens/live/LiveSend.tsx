@@ -32,6 +32,7 @@ import { ELECTRUM_CLOSED, ELECTRUM_NOT_CONNECTED } from '../../services/chain/el
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
+import { isFirstLoad } from './firstLoad';
 import type { NativeTicker } from '../../services/chain/chainParams';
 import { normalizeAssetName } from '../../services/chain/assetName';
 
@@ -149,6 +150,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const addressBook = useLiveStore((s) => s.addressBook);
   const addContact = useLiveStore((s) => s.addContact);
   const assets = useLiveStore((s) => s.assets);
+  const unread = useLiveStore(isFirstLoad);
   const pinnedAssets = useLiveStore((s) => s.pinnedAssets);
   const hiddenAssets = useLiveStore((s) => s.hiddenAssets);
   const estimateMaxEvr = useLiveStore((s) => s.estimateMaxEvr);
@@ -206,7 +208,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   // error. Nonzero-but-insufficient native balance still flows to the existing
   // build-time error, since the exact fee isn't known until build.
   const evrBase = assets.find((a) => a.isNative || a.name === nativeTicker)?.amountBase ?? 0n;
-  const noEvrForGas = isAsset && evrBase === 0n;
+  const noEvrForGas = isAsset && !unread && evrBase === 0n;
 
   // Other wallets you own (skip the active one + any with no known address) so
   // funds can be moved between your wallets in one tap. Scoped to the ACTIVE
@@ -890,10 +892,12 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
           <div className="send-amount-meta">
             <span className="text-dim" data-testid="live-send-available">
               Available:{' '}
-              {formatAmount(availableBase, balanceScale, {
-                grouping: true,
-                maxFractionDigits: Math.max(0, Math.min(assetDecimals, balanceScale)),
-              })}{' '}
+              {unread
+                ? 'Loading…'
+                : formatAmount(availableBase, balanceScale, {
+                    grouping: true,
+                    maxFractionDigits: Math.max(0, Math.min(assetDecimals, balanceScale)),
+                  })}{' '}
               {shownAsset}
             </span>
             {typedAmountFiat(amount, assetUnitFiat) && (

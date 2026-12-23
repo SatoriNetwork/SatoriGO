@@ -71,6 +71,7 @@ import type { PriceMap, PriceQuote } from '../../services/prices';
 import { formatFiatValue, quoteInCurrency, sumFiat, type FiatValue } from '../../services/fiat';
 import { useFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
+import { isFirstLoad } from './firstLoad';
 import { isOldPrice } from '../../services/priceAge';
 import { networkFor, isYoungChain } from '../../services/chain/chainParams';
 import { copyText } from '../../services/clipboard';
@@ -1545,7 +1546,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assets, pinnedAssets, hiddenAssets, assetOrder, prices, nativeTicker, registryVersion]);
   const nativeRow = displayAssets.find((a) => a.isNative);
-  const firstLoad = loadingRefresh && assets.length === 0;
+  const firstLoad = useLiveStore(isFirstLoad);
   // A Monero wallet's own scan is what fills it in. While it runs the hero
   // shows what is known (nothing yet on a new wallet) instead of a grey
   // placeholder that would last as long as the scan does.

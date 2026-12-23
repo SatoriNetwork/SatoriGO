@@ -24,6 +24,7 @@ import { useLiveStore, activeEvmChain } from '../../store/liveStore';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
 import { LiveNav } from './LiveNav';
 import { useSending } from './useSending';
+import { isFirstLoad } from './firstLoad';
 
 interface LiveStakeEvmProps {
   onBack(): void;
@@ -178,6 +179,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
   const evm = useLiveStore((s) => s.evm);
   const evmStaking = useLiveStore((s) => s.evmStaking);
   const assets = useLiveStore((s) => s.assets);
+  const unread = useLiveStore(isFirstLoad);
   const wallets = useLiveStore((s) => s.wallets);
   const activeWalletId = useLiveStore((s) => s.activeWalletId);
   const storeError = useLiveStore((s) => s.error);
@@ -672,7 +674,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
             />
             <div className="text-dim" style={{ fontSize: 11.5, margin: '6px 2px 8px' }} data-testid="live-stake-available">
               {form.action === 'delegate'
-                ? `Available: ${formatAmount(availableBase, decimals, { grouping: true })} ${ticker}`
+                ? `Available: ${unread ? 'Loading…' : formatAmount(availableBase, decimals, { grouping: true })} ${ticker}`
                 : `Staked with this validator: ${formatAmount(capBase, decimals, { grouping: true })} ${ticker}`}
             </div>
 
@@ -786,7 +788,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
             <div className="sum-row">
               <span className="sum-key text-dim" style={{ fontSize: 11 }}>Available to stake</span>
               <span className="sum-val text-dim" style={{ fontSize: 11 }}>
-                {formatListAmount(availableBase, decimals)} {ticker}
+                {unread ? 'Loading…' : formatListAmount(availableBase, decimals)} {ticker}
               </span>
             </div>
           </div>
