@@ -95,6 +95,16 @@ describe('findBackButton (swipe back)', () => {
     expect(findBackButton(document, shown)).toBeNull();
   });
 
+  it('finds nothing while what lies over a screen is busy, though that screen has an arrow', () => {
+    render(
+      <>
+        <button type="button" aria-label="Back">‹</button>
+        <div className="app-frame" aria-busy="true">asked by a site</div>
+      </>,
+    );
+    expect(findBackButton(document, shown)).toBeNull();
+  });
+
   it("on a site's request is its marked No, and nothing while that is held", () => {
     const view = render(
       <>

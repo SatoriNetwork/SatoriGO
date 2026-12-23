@@ -217,7 +217,6 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   const handleBack = () => {
     if (step === 'review') {
       clearNebSend();
-      setSent(null);
       setArmed(false);
       setPassword('');
       setPasswordError('');
