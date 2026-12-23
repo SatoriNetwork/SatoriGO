@@ -936,6 +936,20 @@ describe('runCheck: a payment channel that pays you was updated', () => {
     // The relay with the newer one is gone: the one behind answers alone, with what was never read here.
     held.splice(0, 1, note(NOW));
     expect((await run()).told).toEqual([]);
+    // One later than that, and still earlier than the latest seen: the latest is what counts, not the last read.
+    held.splice(0, 1, note(NOW + 25));
+    expect((await run()).told).toEqual([]);
+  });
+
+  it('rule 2: a later note of one channel is told beside another of the same payer with nothing new', async () => {
+    const run = look();
+    await run();
+    await pays(B[0], ONE, NOW);
+    await pays(B[0], TWO, NOW);
+    await run();
+    // The relays give the newest first, so the channel with nothing new is read after it.
+    await pays(B[0], ONE, NOW + 50);
+    expect((await run()).titles).toEqual([UPDATED]);
   });
 
   it('rule 2: what is kept of each note differs within its first 20 characters, by channel and by time', async () => {
