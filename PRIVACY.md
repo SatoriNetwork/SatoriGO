@@ -1,11 +1,12 @@
 # Privacy Policy: Satori GO
 
-**Last updated: 22 December 2026**
+**Last updated: 23 December 2026**
 
 Satori GO is a non-custodial multi-chain wallet distributed as a browser extension.
 This policy describes exactly what data the extension handles, what leaves your
-device, and who can see it. It also covers [Phone data](#phone-data-the-satori-app-for-android-only),
-a feature only of the Satori app for Android, which holds the same wallet.
+device, and who can see it. It also covers two features only of the Satori app for
+Android, which holds the same wallet: [Notifications](#notifications-the-satori-app-for-android-only)
+and [Phone data](#phone-data-the-satori-app-for-android-only).
 
 Every statement below was checked against the source code, which is public at
 <https://github.com/SatoriNetwork/SatoriGO>. You can verify all of it yourself.
@@ -163,6 +164,10 @@ other's payments through a service Safe runs, not us.
   waiting to be signed.
 - **Signing or rejecting a payment** sends the payment and your signature, where
   the other owners, Safe's own app included, see them.
+- **[Notifications](#notifications-the-satori-app-for-android-only) in the Android
+  app**, while on, send the address of each shared wallet you added that one of
+  your wallets owns, to ask what is waiting, at most once every 3 hours each, also
+  while the app is closed.
 
 Safe sees these requests and your IP address. Nothing is sent to it unless you use
 shared wallets.
@@ -177,6 +182,59 @@ licence check**. Fonts and images are inside the package, so nothing is loaded f
 a content delivery network. Links to block explorers and project websites are
 ordinary links: nothing is fetched unless you click one, and clicking one opens your
 normal browser tab, where that site sees you as any visitor.
+
+## Notifications (the Satori app for Android only)
+
+The Android app can tell you that money arrived, or that a payment of a shared
+wallet on an EVM network is waiting for your signature, also while Satori is
+closed. For that the phone looks by itself. This is off until you turn on "Notify
+me when money arrives" in Settings > Notifications and allow Android's
+notifications.
+
+**When it looks.** About every 15 minutes, the shortest Android allows, whenever
+the phone has a network (mobile data too), with the app open, closed or locked,
+and again after the phone restarts. Android runs it less often while the phone
+sleeps or when Satori has not been opened for days. It also looks right after you
+turn it on, and when there is something new to watch. Safe's service is asked
+about a shared wallet no more than once every 3 hours.
+
+**What it asks about.** The public addresses of all your wallets in the app, not
+only the one you have open. For Evrmore, Bitcoin and the other networks of their
+kind: each wallet's first address, and the others it listed while it was open. For
+an EVM wallet: your address on every EVM network you have not hidden. For Zcash:
+the wallet's transparent addresses. For NEB and Bittensor: the wallet's address.
+For shared wallets on EVM networks: those you added that one of your wallets
+owns. Monero is not watched.
+
+**Who is asked, and what they see.** No new server: the ones in sections 1, 2 and
+4 above, and your own where you added some in Settings. They see those addresses,
+or identifiers derived from them, the transactions and tokens looked up, your IP
+address and the time. One look asks about all your wallets within a few minutes,
+from the same IP address, so a server can tell that they belong together. Looking
+sends no transaction and signs nothing, and uses no password, recovery phrase or
+private key.
+
+**What a notice shows.** The amount, the coin or token, the wallet's name and the
+network, with no amount or coin while balances are hidden. A shared wallet's
+notice gives its name and network. Where your phone hides private content on its
+lock screen, the notice there says only "New alert".
+
+**What stays on the phone.** In the app's private storage, not encrypted: the list
+of what to watch (wallet names, public addresses, networks, the tokens and assets
+you show or removed, your own servers, your shared wallets' names and addresses,
+which of their payments you signed or sent, and whether balances are hidden); what
+has already been seen, so that each payment is told once (transaction ids and
+balances); and when it last looked. Never your recovery phrase, private keys or
+password. Cloud backup of the app is off.
+
+**Turning it off.** Turn the switch off: the looking stops and all of the above is
+deleted. Notices already shown stay until you clear them. If you block Satori's
+notifications in Android's settings instead, it does not look, but what it kept
+stays until you allow them again and turn the switch off, or uninstall the app. A
+forced stop of the app also stops it, until you open Satori again.
+
+**Permissions it uses.** Notifications, to show them. Internet and the state of
+the network, to look. Starting after a restart of the phone, to go on looking.
 
 ## Phone data (the Satori app for Android only)
 
