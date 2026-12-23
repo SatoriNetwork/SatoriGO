@@ -1,7 +1,9 @@
 // Shared wallets on a real Evrmore node: regtest only, with mainnet's rules for
 // what is relayed. Each case funds a group of throwaway keys, proposes, reviews
 // and signs a payment with the wallet's engine, and asks the node whether it
-// takes it. Where MAGIC_SIGN is set, Magic's own code signs one half.
+// takes it. Where MAGIC_SIGN is set, Magic's own code signs one half. A shared
+// wallet also makes assets and changes one, and the node's own reading of each
+// is printed and checked.
 //
 // Run:
 //   EVRMORE_CLI='evrmore-cli -regtest -datadir=<dir> -rpcport=<port>' \
@@ -16,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
+import { ASSET_SATS, EVRMORE_TESTNET_ISSUE, type Issue } from '../src/services/chain/assetIssue';
 import { EVRMORE_TESTNET as NET } from '../src/services/chain/chainParams';
 import type { ElectrumClient } from '../src/services/chain/electrumTypes';
 import { scriptToElectrumScripthash } from '../src/services/chain/keys';
@@ -23,6 +26,7 @@ import {
   finalTransaction,
   joinSignatures,
   makeGroup,
+  proposeIssue,
   proposeSpend,
   reviewProposal,
   signProposal,
@@ -182,10 +186,17 @@ function send(reviewed: Review) {
   const got = accepted(rawHex);
   must(got.allowed, `the node refused it: ${got.why}`);
   must(node('sendrawtransaction', rawHex) === txid, 'the txid is not the one said');
+  // The node's own figures for it, while it waits for a block.
+  const { size, fee } = json<{ size: number; fee: number }>('getmempoolentry', txid);
+  must(size === rawHex.length / 2 && sats(fee) === reviewed.feeSats, `the node says ${size} bytes, fee ${fee}`);
   mine();
-  const paid = `${rawHex.length / 2} bytes, fee ${coinText(reviewed.feeSats)}`;
-  console.log(`       sent ${txid.slice(0, 16)}.. (${paid})`);
+  const rate = (Number(reviewed.feeSats) / size).toFixed(1);
+  console.log(`       sent ${txid.slice(0, 16)}.. (${size} bytes, fee ${coinText(reviewed.feeSats)}, ${rate} sat/byte)`);
+  return txid;
 }
+
+/** An amount as the node's JSON writes it, in sats. */
+const sats = (amount: number) => BigInt(Math.round(amount * 1e8));
 
 /** A payment one signature short is refused by the engine and by the node. */
 function oneShort(wallet: Wallet, short: Review) {
@@ -290,6 +301,167 @@ const cases: [string, () => Promise<void>][] = [
     },
   ],
 ];
+
+// ---- a shared wallet makes assets ----
+
+/** The record goes from member to member: each reads it as it was passed on, then signs. */
+function passedRound(wallet: Wallet, record: ProposalRecord, keys: Uint8Array[]): Review {
+  let passed = record;
+  let signed!: Review;
+  for (const key of keys) {
+    const read = review(wallet, JSON.parse(JSON.stringify(passed)) as ProposalRecord);
+    signed = signProposal(read, read.record, key);
+    passed = signed.record;
+  }
+  return signed;
+}
+
+/** At the lowest rate the engine pays, so that the node's own minimum is what is tried. */
+const proposeAsset = async (wallet: Wallet, issue: Issue) =>
+  proposeIssue({
+    group: wallet.group,
+    coins: await readP2shUtxos(client, wallet.group.script, NET),
+    issue,
+    satPerByte: 1n,
+    proposerPubkey: wallet.group.pubkeys[0],
+    createdAt: new Date(),
+    net: NET,
+  });
+
+interface Vout {
+  n: number;
+  value: number;
+  scriptPubKey: { type: string; addresses?: string[]; asset?: { name: string; amount: number } };
+}
+
+/** The node's decode of a transaction that is in a block, one line an output. */
+function nodeOutputs({ group }: Wallet, txid: string): Vout[] {
+  const tx = json<{ confirmations?: number; vout: Vout[] }>('getrawtransaction', txid, '1');
+  must((tx.confirmations ?? 0) > 0, 'not in a block');
+  for (const { n, value, scriptPubKey } of tx.vout) {
+    const { type, addresses: to, asset } = scriptPubKey;
+    const what = asset ? `${type} ${asset.name} ${asset.amount}` : `${value} EVR`;
+    console.log(`         node: out ${n}  ${what}  to ${to?.[0] === group.address ? 'the shared wallet' : to?.[0]}`);
+  }
+  return tx.vout;
+}
+
+const byName = (held: [string, bigint][]) =>
+  held
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([name, amount]) => `${name} = ${coinText(amount)}`)
+    .join(', ');
+
+/** What the wallet's own reading finds on the shared address: exactly these assets, each owner token in one
+ *  piece, and this much coin. */
+async function holds({ group }: Wallet, assets: Record<string, bigint>, coin: bigint) {
+  const coins = await readP2shUtxos(client, group.script, NET);
+  const found = new Map<string, bigint>();
+  let plain = 0n;
+  for (const c of coins) {
+    if (c.assetName) found.set(c.assetName, (found.get(c.assetName) ?? 0n) + c.valueSats);
+    else plain += c.valueSats;
+  }
+  console.log(`       the wallet reads: ${byName([...found])}; coin ${coinText(plain)}`);
+  must(byName([...found]) === byName(Object.entries(assets)), 'not the assets expected');
+  must(plain === coin, `not the coin expected: ${coinText(coin)}`);
+  for (const name of Object.keys(assets).filter((n) => n.endsWith('!'))) {
+    must(coins.filter((c) => c.assetName === name).length === 1, `${name} is not there in one piece`);
+  }
+}
+
+const coinHeld = async ({ group }: Wallet) =>
+  (await readP2shUtxos(client, group.script, NET)).filter((c) => !c.assetName).reduce((t, c) => t + c.valueSats, 0n);
+
+/** The shared wallet makes or changes an asset: proposed from what it holds, read from its record by each who
+ *  signs, sent and mined. Then the node's reading of it, and what is then held: `assets`, and the coin less
+ *  the burn and the fee. */
+async function makes(wallet: Wallet, issue: Issue, keys: Uint8Array[], burnEvr: bigint, assets: Record<string, bigint>) {
+  const kind = issue.type === 'reissue' ? 'reissue' : issue.name.includes('#') ? 'unique' : issue.name.includes('/') ? 'sub' : 'root';
+  const { address } = EVRMORE_TESTNET_ISSUE.burn[kind];
+  const before = await coinHeld(wallet);
+  const signed = passedRound(wallet, await proposeAsset(wallet, issue), keys);
+  must(signed.issue?.name === issue.name && signed.issue.type === issue.type, 'the member read another asset');
+  must(signed.burn?.address === address && signed.burn.sats === burnEvr * EVR, 'the member read another burn');
+  const outputs = nodeOutputs(wallet, send(signed));
+  const burnt = outputs.filter((o) => o.scriptPubKey.addresses?.[0] === address);
+  must(burnt.length === 1 && sats(burnt[0].value) === burnEvr * EVR, `not ${burnEvr} EVR to ${address}`);
+  await holds(wallet, assets, before - burnEvr * EVR - signed.feeSats);
+  const said = json<{ amount: number; units: number; reissuable: number }>('getassetdata', issue.name);
+  console.log(`         node: ${issue.name} there are ${said.amount}, decimals ${said.units}, reissuable ${said.reissuable}`);
+}
+
+// One shared wallet: each case goes on from the one before.
+const maker = newGroup(2, 3);
+const made = `ABC${Date.now() % 100_000_000}`;
+const [sub, tag] = [`${made}/SUB`, `${made}#tag`];
+const ONE = ASSET_SATS;
+const afterNew = { [`${made}!`]: ONE, [made]: 1000n * ONE };
+const afterSub = { ...afterNew, [`${sub}!`]: ONE, [sub]: 10n * ONE };
+const afterTag = { ...afterSub, [tag]: ONE };
+const afterMore = { ...afterTag, [made]: 2000n * ONE };
+const change = (addSats: bigint, supplySats: bigint, reissuable: boolean): Issue => ({
+  type: 'reissue',
+  name: made,
+  addSats,
+  units: 2,
+  oldUnits: 2,
+  supplySats,
+  reissuable,
+});
+
+cases.push(
+  [
+    `2 of 3 makes ${made}`,
+    async () => {
+      const { relayfee } = json<{ relayfee: number }>('getnetworkinfo');
+      console.log(`       the node's minimum relay fee: ${sats(relayfee) / 1000n} sat/byte`);
+      fund(maker, 500n * EVR, 300n * EVR, 200n * EVR);
+      const issue: Issue = { type: 'new', name: made, amountSats: 1000n * ONE, units: 2, reissuable: true };
+      await makes(maker, issue, maker.keys.slice(0, 2), 500n, afterNew);
+    },
+  ],
+  [
+    `2 of 3 makes ${sub}`,
+    () => makes(maker, { type: 'new', name: sub, amountSats: 10n * ONE, units: 0, reissuable: true }, maker.keys.slice(1), 100n, afterSub),
+  ],
+  [
+    `2 of 3 makes ${tag}, small letters after the #`,
+    () => makes(maker, { type: 'new', name: tag, amountSats: ONE, units: 0, reissuable: false }, [maker.keys[2], maker.keys[0]], 5n, afterTag),
+  ],
+  [`2 of 3 makes a thousand more ${made}`, () => makes(maker, change(1000n * ONE, 1000n * ONE, true), maker.keys.slice(0, 2), 100n, afterMore)],
+  [`2 of 3 locks ${made}`, () => makes(maker, change(0n, 2000n * ONE, false), maker.keys.slice(1), 100n, afterMore)],
+  [
+    'one more change after the lock',
+    async () => {
+      // The engine cannot know of the lock: it is the chain that says it.
+      const signed = passedRound(maker, await proposeAsset(maker, change(1000n * ONE, 2000n * ONE, false)), maker.keys.slice(0, 2));
+      refused(finalTransaction(signed).rawHex, `more of ${made} after the lock`);
+    },
+  ],
+  [
+    `${made} paid out to an ordinary address`,
+    async () => {
+      const to = outsider();
+      const before = await coinHeld(maker);
+      const record = await propose(maker, { to, asset: made, amount: 5n * ONE, satPerByte: 1n });
+      const signed = passedRound(maker, record, maker.keys.slice(0, 2));
+      nodeOutputs(maker, send(signed));
+      must(held(to, made) === 5n * ONE, 'not what was sent');
+      await holds(maker, { ...afterMore, [made]: 1995n * ONE }, before - signed.feeSats);
+    },
+  ],
+  [
+    '15 of 15 makes an asset, the longest script',
+    async () => {
+      const wallet = newGroup(15, 15);
+      fund(wallet, 501n * EVR);
+      const name = `${made}BIG`;
+      const issue: Issue = { type: 'new', name, amountSats: 21n * ONE, units: 8, reissuable: true };
+      await makes(wallet, issue, wallet.keys, 500n, { [`${name}!`]: ONE, [name]: 21n * ONE });
+    },
+  ],
+);
 
 if (magicSign.length) {
   cases.push(
