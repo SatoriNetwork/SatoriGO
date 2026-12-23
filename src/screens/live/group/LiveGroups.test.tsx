@@ -192,6 +192,23 @@ describe('nothing is asked before the screen is opened, and a changed wallet is 
     expect(words()).not.toContain('Family');
   });
 
+  it('another wallet while making one: back to the list, and nothing of the form is kept', async () => {
+    await show();
+    fireEvent.click(t('live-groups-new'));
+    type('live-newgroup-name', 'Family');
+    type('live-newgroup-key', ANN);
+    fireEvent.click(t('live-newgroup-key-add'));
+    type('live-newgroup-key', BOB.slice(0, 10));
+    expect(screen.getAllByTestId('live-newgroup-member')).toHaveLength(2);
+    act(() => as(OTHER, EVRMORE_MAINNET, 'utxo', 'w2'));
+    await loaded();
+    expect(q('live-newgroup-name')).toBeNull();
+    fireEvent.click(t('live-groups-new'));
+    expect((t('live-newgroup-name') as HTMLInputElement).value).toBe('');
+    expect((t('live-newgroup-key') as HTMLInputElement).value).toBe('');
+    expect(screen.getAllByTestId('live-newgroup-member')).toHaveLength(1);
+  });
+
   it('leaving the screen closes the list', async () => {
     await show();
     await made(2, [ANN, ME[0].hex], 'Family');
