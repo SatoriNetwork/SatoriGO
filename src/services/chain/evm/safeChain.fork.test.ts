@@ -9,7 +9,7 @@
 //   name       node
 //   base       https://mainnet.base.org
 //   ethereum   https://ethereum-rpc.publicnode.com
-//   bsc        https://bsc-dataseed.bnbchain.org
+//   bsc        https://bsc-rpc.publicnode.com
 //   avalanche  https://api.avax.network/ext/bc/C/rpc
 //   robinhood  https://rpc.mainnet.chain.robinhood.com
 // Every run also reads one thing from Ethereum itself: the code of its token.
@@ -144,7 +144,8 @@ describe.skipIf(!FORK)(`Safe on a fork of ${CHAIN} (EVM_SAFE_FORK)`, () => {
 
   async function mined(txid: string) {
     for (let i = 0; i < 100; i++) {
-      if (await rpc.call('eth_getTransactionReceipt', [txid])) return;
+      // Not mined yet, anvil asks the node it forked, and some public nodes refuse that question: ask again.
+      if (await rpc.call('eth_getTransactionReceipt', [txid]).catch(() => null)) return;
       await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error(`${txid} was not mined`);
