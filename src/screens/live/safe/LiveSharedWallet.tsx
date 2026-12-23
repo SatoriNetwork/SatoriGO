@@ -320,6 +320,8 @@ function Main({ go }: { go(view: View): void }) {
   const owner = isSafeOwner(safe, account);
   const other = owner ? undefined : wallets.find((w) => isSafeOwner(safe, w.address));
   const version = safe.version;
+  // With the service not answering, or a row of it unread, an empty list is not known to be all there is.
+  const unsure = !!serviceNote || leftOut > 0;
 
   return (
     <>
@@ -362,7 +364,7 @@ function Main({ go }: { go(view: View): void }) {
         <div className="text-dim" style={{ fontSize: 11, marginTop: 6 }}>Another token shows once you add it to your wallet.</div>
       </div>
 
-      <div className="section-label">Waiting ({payments.length})</div>
+      <div className="section-label">Waiting{!payments.length && unsure ? '' : ` (${payments.length})`}</div>
       {(serviceNote || leftOut > 0 || more) && (
         <div data-testid="live-safe-service">
           {serviceNote && <Banner tone="warning">{serviceNote}</Banner>}
@@ -372,8 +374,7 @@ function Main({ go }: { go(view: View): void }) {
           {more && <Banner tone="warning">More payments wait than are shown here.</Banner>}
         </div>
       )}
-      {/* With the service not answering, an empty list is not known to be all there is. */}
-      {!payments.length && (loading || !serviceNote) && (
+      {!payments.length && (loading || !unsure) && (
         <p className="text-dim" style={{ fontSize: 12.5 }}>{loading ? 'Looking…' : 'Nothing is waiting to be signed.'}</p>
       )}
       {payments.map((p) => {
@@ -631,7 +632,7 @@ function Payment({ payment, go, setNotice }: {
 
       {sharing && (
         <div className="card solid" style={{ textAlign: 'center', marginBottom: 14 }}>
-          <p className="text-dim" style={{ fontSize: 12, marginTop: 0 }}>
+          <p className="text-dim" style={{ fontSize: 12, margin: '0 0 10px' }}>
             Another owner opens this shared wallet and adds a payment from text or QR.
           </p>
           {payment.share.length <= MAX_QR_TEXT ? (

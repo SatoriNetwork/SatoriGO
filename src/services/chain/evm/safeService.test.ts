@@ -193,7 +193,7 @@ describe('what waits on a Safe', () => {
       ok: false,
       why: 'unreachable',
       message:
-        "Safe's service did not answer. Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with the button below.",
+        'Safe\'s service did not answer. Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with "Add a payment from text or QR".',
     });
   });
 

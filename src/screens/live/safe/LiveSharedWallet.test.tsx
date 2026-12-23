@@ -98,6 +98,9 @@ async function open(onBack = vi.fn()) {
   return onBack;
 }
 
+/** The heading over the waiting payments. */
+const heading = () => screen.getByText(/^Waiting/, { selector: '.section-label' }).textContent;
+
 /** Open the screen and tap the waiting payment at `at`. */
 async function openPayment(at = 0) {
   await open();
@@ -169,14 +172,25 @@ describe('the shared wallet', () => {
     fake.down = 503;
     await open();
     expect(byId('live-safe-service').textContent).toBe(
-      "Safe's service did not answer. Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with the button below.",
+      'Safe\'s service did not answer. Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with "Add a payment from text or QR".',
     );
     expect(screen.queryByText('Nothing is waiting to be signed.')).not.toBeInTheDocument();
+    // Nor how many wait: the heading gives no number.
+    expect(heading()).toBe('Waiting');
     // Once the service answers, with nothing on its list, that is known and said.
     fake.down = null;
     tap('live-safe-refresh');
     await waitFor(() => expect(screen.getByText('Nothing is waiting to be signed.')).toBeInTheDocument());
+    expect(heading()).toBe('Waiting (0)');
     gone('live-safe-service');
+  });
+
+  it('says neither that nothing waits nor that none do when a row of the service could not be read', async () => {
+    fake.rows.push({ nonce: 'x' });
+    await open();
+    expect(byId('live-safe-service')).toHaveTextContent(/1 waiting payment.*could not be read/);
+    expect(screen.queryByText('Nothing is waiting to be signed.')).not.toBeInTheDocument();
+    expect(heading()).toBe('Waiting');
   });
 
   it('says when rows were left out or could not be checked', async () => {
@@ -184,6 +198,8 @@ describe('the shared wallet', () => {
     fake.rows.push({ nonce: 'x' });
     await open();
     expect(byId('live-safe-service')).toHaveTextContent(/1 waiting payment.*could not be read/);
+    // Those that are shown are still counted.
+    expect(heading()).toBe('Waiting (1)');
     tap('live-safe-waiting');
     expect(byId('live-safe-payment')).toHaveTextContent('1 signature does not match any owner and is not counted.');
     expect(byId('live-safe-payment')).toHaveTextContent(/different fingerprint/);
@@ -352,6 +368,8 @@ describe('a waiting payment', () => {
     await waitFor(() => expect(byId('qr-code')).toBeInTheDocument());
     // In the box every QR code of the wallet stands in: white round it, in the middle of its card.
     expect(byId('qr-code').parentElement).toHaveClass('qr-card');
+    // The line over it stands off the box as the other lines of the card stand off each other.
+    expect(screen.getByText(/^Another owner opens this shared wallet/)).toHaveStyle({ marginBottom: '10px' });
   });
 
   it('passes on no payment that no owner has signed, as its text would be refused at the other end', async () => {

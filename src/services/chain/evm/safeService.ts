@@ -59,7 +59,7 @@ const SAYS: Record<SafeServiceWhy, string> = {
 const BY_TEXT = 'You can still pass the payment on as text or a QR code.';
 const BY_ADDRESS = 'You can still add a shared wallet by its address.';
 const MISSING_HERE =
-  'Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with the button below.';
+  'Payments the other owners made may be missing here. To get one, ask them for its text or QR code, and add it with "Add a payment from text or QR".';
 
 function failed(why: SafeServiceWhy, otherWay: string): SafeServiceFailure {
   const settled = why === 'input' || why === 'already';
