@@ -2695,7 +2695,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           )}
           <p className="text-faint" style={{ fontSize: 11, margin: '8px 2px 4px', lineHeight: 1.5 }}>
             The wallet tries servers top-to-bottom and uses the first that connects.{' '}
-            {inApp('The app', 'A browser can')} only use a server with a VALID TLS certificate. A self-signed certificate won't
+            {inApp('The app only uses', 'A browser can only use')} a server with a VALID TLS certificate. A self-signed certificate won't
             work.
           </p>
         </>

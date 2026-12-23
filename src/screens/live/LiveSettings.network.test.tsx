@@ -249,3 +249,24 @@ describe('Settings > Network with the gateway Electrum bridge', () => {
     expect(rows[0].querySelector('[data-testid^="live-server-remove-"]')).toBeNull();
   }, 30_000);
 });
+
+describe('Settings > Network: what it says of certificates', () => {
+  afterEach(() => {
+    delete document.documentElement.dataset.native;
+  });
+
+  it.each([
+    ['the phone app', 'true', 'The app only uses a server with a VALID TLS certificate.'],
+    ['a browser', '', 'A browser can only use a server with a VALID TLS certificate.'],
+  ])('is a whole sentence in %s', async (_where, native, sentence) => {
+    if (native) document.documentElement.dataset.native = native;
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'EVR', 'mainnet');
+    await state().loadWallets();
+
+    openNetworkSection();
+
+    expect(document.body.textContent).toContain(
+      `uses the first that connects. ${sentence} A self-signed certificate won't work.`,
+    );
+  }, 30_000);
+});
