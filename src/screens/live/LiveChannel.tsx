@@ -16,7 +16,7 @@ import {
   type TakeBackDraft,
 } from '../../store/channels';
 import { Figures, Header, Outcome, Review, Warning, type ReviewRow } from './channelParts';
-import { amountWords, coinWords, isNothing } from './channelWords';
+import { amountWords, coinWords, isNothing, noMoreWords } from './channelWords';
 import { LiveChannelFund } from './LiveChannelFund';
 import { LiveChannelPay } from './LiveChannelPay';
 import { LiveNav } from './LiveNav';
@@ -128,7 +128,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
         {chainNote && <Warning testId="live-channel-chain-note">{chainNote}</Warning>}
         {/* It is of payments made to this wallet: not a word for the one who pays. */}
         {relayNote && !pays && <Warning testId="live-channel-relay-note">{relayNote}</Warning>}
-        {view.noMore && <Warning testId="live-channel-no-more">{view.noMore}</Warning>}
+        {view.noMore && <Warning testId="live-channel-no-more">{noMoreWords(view)}</Warning>}
         <div className="card solid" style={{ marginBottom: 14 }}>
           <Figures view={view} ticker={ticker} />
         </div>

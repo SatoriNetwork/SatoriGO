@@ -47,6 +47,13 @@ export function backDay({ lock, takeBackFrom }: Pick<ChannelView, 'lock' | 'take
   return new Date(takeBackFrom * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
 
+/** That no more can be paid, in the store's words, and from when the money can be taken back. */
+export function noMoreWords(view: Pick<ChannelView, 'noMore' | 'lock' | 'takeBackFrom' | 'canTakeBack'>): string {
+  const day = backDay(view);
+  if (view.canTakeBack) return `${view.noMore} Its lock has ended: you can take the money back now.`;
+  return day === null ? `${view.noMore}` : `${view.noMore} You can take the money back from ${day}.`;
+}
+
 /** When the money that was not paid can go back to the one who put it in. */
 export function backWords(view: Pick<ChannelView, 'lock' | 'takeBackFrom' | 'canTakeBack'>): string {
   if (view.canTakeBack) return 'Now: the lock has ended';

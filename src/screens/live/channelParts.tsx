@@ -74,7 +74,7 @@ export function Figures({ view, ticker, opens }: { view: ChannelView; ticker: st
       </div>
       {isNothing(view.holds) && (
         <p className="text-dim" style={NOTE} data-testid="live-channels-nothing-in">
-          {view.everHeld ? 'Nothing is in it now.' : 'Nothing is in it yet.'}
+          {view.everHeld ? 'Nothing is in it now.' : view.fresh ? 'Nothing is in it yet.' : 'What is in it is not known yet.'}
         </p>
       )}
       {view.heldBack > 0n && (

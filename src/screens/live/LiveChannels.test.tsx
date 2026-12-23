@@ -472,6 +472,91 @@ describe('the list of channels', () => {
   });
 });
 
+describe('what the old version kept of channels', () => {
+  const EVRMORE_ADDRESS = 'eHNUGzw8ZG9PGC8gKtnneyMaQXQTtAUm98';
+  const OTHERS = 'eQ4WPqhHeqMjGCqrPq2ZAZP2kmqmTjtRsk';
+  const ends = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+  type Unread = Extract<import('../../store/channels').ChannelsLoaded, { ok: true }>['unread'];
+  /** The list with this said beside it. */
+  async function saying(unread: Unread, phoneNote: string | null = null) {
+    store.loaded = (answer) => (answer.ok ? { ...answer, unread, phoneNote } : answer);
+    renderList();
+    await settled();
+  }
+  const text = (id: string) => screen.getByTestId(id).textContent;
+
+  it("one of another wallet's is news, with that wallet's name and how to get to it", async () => {
+    await saying([{ name: EVRMORE_ADDRESS, why: 'not-mine', wallet: 'Household money' }]);
+    expect(text('live-channels-magic-elsewhere')).toBe(
+      `A payment channel of the old version (${ends(EVRMORE_ADDRESS)}) is in your wallet Household money. Switch to that wallet to see it.`,
+    );
+    expect(screen.getByTestId('live-channels-magic-elsewhere').className).toContain('info');
+    expect(screen.queryByTestId('live-channels-magic-unread')).toBeNull();
+    // There is one, so it is not said that there are none yet.
+    expect(screen.getByTestId('live-channels-empty')).toHaveTextContent('No channels shown');
+  });
+
+  it('several are one card with a line each, and one of a wallet not known here says what to switch to', async () => {
+    await saying([{ name: EVRMORE_ADDRESS, why: 'not-mine', wallet: 'Household money' }, { name: OTHERS, why: 'not-mine' }]);
+    expect(screen.getAllByTestId('live-channels-magic-line').map((line) => line.textContent)).toEqual([
+      `A payment channel of the old version (${ends(EVRMORE_ADDRESS)}) is in your wallet Household money.`,
+      `A payment channel of the old version (${ends(OTHERS)}) was made with a key of another wallet.`,
+    ]);
+    expect(text('live-channels-magic-elsewhere')).toMatch(/To see one, switch to its wallet\.$/);
+    cleanup();
+    await saying([{ name: OTHERS, why: 'not-mine' }]);
+    expect(text('live-channels-magic-elsewhere')).toMatch(/was made with a key of another wallet\. Switch to the wallet it was made with to see it\.$/);
+  });
+
+  it('what could not be read is a warning, in its own words', async () => {
+    const all: [Unread[number], string][] = [
+      [{ name: null, why: 'locked' }, 'The old version kept payment channels on this phone, and the phone could not open that copy. What a channel holds is untouched by this.'],
+      [{ name: null, why: 'damaged' }, 'The old version kept payment channels on this phone, and that list could not be read. What a channel holds is untouched by this.'],
+      [{ name: OTHERS, why: 'field' }, `One payment channel the old version kept (${ends(OTHERS)}) could not be read, and is not shown here. What a channel holds is untouched by this.`],
+      [{ name: OTHERS, why: 'wrong' }, `The old version kept a payment channel whose keys do not give its address (${ends(OTHERS)}). It is not shown here, and it is not safe to pay into.`],
+    ];
+    await saying(all.map(([unread]) => unread));
+    const cards = screen.getAllByTestId('live-channels-magic-unread');
+    expect(cards.map((c) => c.textContent)).toEqual(all.map(([, words]) => words));
+    expect(cards.map((c) => /warning|danger/.exec(c.className)?.[0])).toEqual(['warning', 'warning', 'warning', 'danger']);
+    expect(document.body.textContent).not.toMatch(/magic/i);
+  });
+
+  it('that the phone could not give it is said, and the channels it has are there', async () => {
+    await saying([], 'The words of the store.');
+    expect(screen.getByTestId('live-channels-empty')).toHaveTextContent('No channels shown');
+    cleanup();
+    const { address } = await opened();
+    await saying([], 'The words of the store.');
+    expect(text('live-channels-phone-note')).toBe('The words of the store.');
+    expect(card(address)).toBeTruthy();
+  });
+
+  it('what is in one the chain was never read for is not known, and is not said to be nothing', async () => {
+    await opened();
+    altered({ holds: { coin: 0n, assets: {} }, everHeld: false, fresh: false });
+    renderList();
+    await settled();
+    expect(text('live-channels-nothing-in')).toBe('What is in it is not known yet.');
+  });
+
+  it('a channel that takes no more says from which day the money can be taken back, and that it can be now', async () => {
+    const { address } = await opened();
+    const takeBackFrom = (await viewOf(address)).takeBackFrom!;
+    altered({ noMore: 'No more, says the store.' });
+    await openPage(address);
+    expect(text('live-channel-no-more')).toBe(`No more, says the store. You can take the money back from ${backDay({ lock: { seconds: 1 }, takeBackFrom })}.`);
+    cleanup();
+    clockTo(takeBackFrom);
+    await openPage(address);
+    expect(text('live-channel-no-more')).toBe('No more, says the store. Its lock has ended: you can take the money back now.');
+    cleanup();
+    altered({ noMore: 'No more, says the store.', takeBackFrom: null, canTakeBack: false });
+    await openPage(address);
+    expect(text('live-channel-no-more')).toBe('No more, says the store.');
+  });
+});
+
 describe('opening a channel', () => {
   it('asks the key, the amount and the days (90 to start), and sends nothing for a review', async () => {
     renderList();

@@ -15,6 +15,14 @@ import type { ChainToolProps } from './chainTools';
 import { LiveChannel } from './LiveChannel';
 import { LiveChannelFund } from './LiveChannelFund';
 import { LiveNav } from './LiveNav';
+import { OldVersionCards, type OldKind } from './oldVersion';
+
+const OLD: OldKind = {
+  thing: 'payment channel',
+  untouched: 'What a channel holds is untouched by this.',
+  whose: 'Switch to the wallet it was made with to see it.',
+  testId: 'live-channels-magic',
+};
 
 const UNREAD: ChannelsLoaded = { ok: false, message: 'Your channels could not be read. Try again.' };
 
@@ -95,6 +103,8 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
   const hidden = loaded?.ok ? loaded.channels.filter((c) => c.hidden) : [];
   const paying = shown.filter((c) => c.role === 'payer');
   const paid = shown.filter((c) => c.role === 'receiver');
+  // Under a card that says some may be missing, or are elsewhere, there are not "none yet".
+  const mayBeMore = hidden.length > 0 || (loaded?.ok && (loaded.unread.length > 0 || loaded.phoneNote !== null));
   const cards = (views: ChannelView[]) => views.map((view) => <Card key={view.address} view={view} ticker={ticker} onOpen={() => setOpen(view.address)} />);
 
   return (
@@ -132,6 +142,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
               <CopyButton value={loaded.key} label="Copy your channel key" text="Copy key" size={14} testId="live-channels-key-copy" />
             </div>
             {loaded.phoneNote && <Warning testId="live-channels-phone-note">{loaded.phoneNote}</Warning>}
+            <OldVersionCards unread={loaded.unread} kind={OLD} />
             {loaded.chainNote && <Warning testId="live-channels-chain-note">{loaded.chainNote}</Warning>}
             {loaded.relayNote && <Warning testId="live-channels-relay-note">{loaded.relayNote}</Warning>}
             {asking && (
@@ -147,7 +158,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
               <div data-testid="live-channels-empty">
                 <EmptyState
                   icon={<ArrowUpRight size={22} />}
-                  title={hidden.length > 0 ? 'No channels shown' : 'No channels yet'}
+                  title={mayBeMore ? 'No channels shown' : 'No channels yet'}
                   description="Open one to pay someone, or give your channel key to someone who will pay you."
                 />
               </div>

@@ -3,7 +3,7 @@
 //
 // The phone keeps one row a channel, under the wallet and the chain it belongs to, and nothing between
 // two calls but those rows: a restart goes on from them. What a channel holds is the chain's word and
-// what a payment pays is the engine's. The relays, Magic's records and a file only bring scripts and
+// what a payment pays is the engine's. The relays, Magic's records and a backup only bring scripts and
 // payments, each checked by the engine before it counts. Nothing here deletes a row.
 //
 // Every act is reviewed first: a quote gives a draft, and the act takes that draft, on the wallet and
@@ -27,6 +27,7 @@ import {
   signCommitment,
   timeoutLength,
   timeoutOfDays,
+  timeoutOfMinutes,
   type Amounts,
   type Channel,
   type ChannelCoin,
@@ -39,14 +40,16 @@ import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { addressToElectrumScripthash, addressToHash160, type DerivedKey } from '../services/chain/keys';
 import { BroadcastGatedError, type LiveWalletService } from '../services/chain/liveWallet';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { holdsAssets, p2shAddress, readP2shCoins, sumCoins } from '../services/chain/p2sh';
+import { holdsAssets, p2shAddress, readP2shCoins, sumCoins, txFromHex } from '../services/chain/p2sh';
 import { DUST_THRESHOLD_SATS, type SignableUtxo } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason } from '../services/chain/unansweredSend';
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
+import { readMagicRecords, type MagicChannel } from '../services/magicRecords';
 import { fits, paymentsFor, publishPayment, type ChannelSaid } from '../services/nostr/channelRelay';
 import { NostrError } from '../services/nostr/errors';
 import { getStorage } from '../services/storage';
 import { liveService } from './liveStore';
+import { otherWallets, type MagicNotShown } from './oldVersion';
 import { writeQueue } from './writeAndFollow';
 
 /** The chains a channel can be on. */
@@ -181,6 +184,8 @@ const CHAIN_STALE = 'The network did not answer just now. This is what the phone
 const NOT_KEPT = 'The phone could not save it, so nothing was sent.';
 const CHANGED = 'The channel has changed since this was drawn. Look at it again.';
 const PAID_MORE = 'More was already paid on this channel than this phone knew, so nothing was paid now. Look at the channel again.';
+const OLD_NOT_GIVEN = 'The phone could not be asked for what the old version kept. Payment channels of the old version may be missing here. What they hold is untouched by this.';
+const SAME_CHANNEL = 'A channel to them for as many days is there already, and no more can be paid on it. Choose another number of days.';
 const NO_MORE = 'No more can be paid on this channel. When its lock ends, take back what is left, and open a new one to go on paying.';
 const TOO_MANY = 'This channel holds too many separate amounts for one payment. When its lock ends, take back what is left, and open a new one to go on paying.';
 const LEAST = 'With the payments already made on this channel, the least that can be paid now is more than that.';
@@ -431,8 +436,8 @@ async function readCoins(me: Me, k: Known, before: readonly KeptCoin[], clock: C
 }
 
 /** Puts what the chain has now into the row: a coin it no longer lists is marked spent, never
- *  dropped. True when a coin is new. */
-function takeCoins(row: Row, { coins: fresh, leftOut }: Read): boolean {
+ *  dropped. Gives the coins that are new, by outpoint. */
+function takeCoins(row: Row, { coins: fresh, leftOut }: Read): string[] {
   if (leftOut > 0) row.leftOut = leftOut;
   else delete row.leftOut;
   const now = new Map(fresh.map((c) => [outpoint(c), c]));
@@ -443,7 +448,7 @@ function takeCoins(row: Row, { coins: fresh, leftOut }: Read): boolean {
   });
   for (const coin of now.values()) coins.push(keptOf(coin));
   row.coins = coins;
-  return now.size > 0;
+  return [...now.keys()];
 }
 
 const assetNames = (coins: readonly ChannelCoin[]) => [...new Set(coins.flatMap((c) => (c.assetName === undefined ? [] : [c.assetName])))];
@@ -480,7 +485,7 @@ async function refreshed(me: Me, address: string, { clock = chainClock(me.client
   return changeRows(me.rows, (rows) => {
     const now = rowAt(me, rows, address);
     if (!now) return null;
-    if (takeCoins(now.row, read)) now.row.hidden = false;
+    if (takeCoins(now.row, read).length > 0) now.row.hidden = false;
     takeSteps(now.row, steps);
     const k = known(me, now.row)!;
     for (const b of brought) if (b.script === now.row.script && takeCommitment(k, now.row, b)) now.row.hidden = false;
@@ -503,6 +508,85 @@ interface Brought {
   createdAt?: string;
   /** The payer's record of a payment this app must not add to. */
   noMore?: boolean;
+  /** The coins its record had, by outpoint: one of them is no new money in the channel, and no more is taken from this. */
+  seen?: readonly string[];
+}
+
+/** The script a record's two keys and its lock make; null when its address is not that one's. */
+function scriptOf(net: ChainNetwork, record: MagicChannel): Uint8Array | null {
+  try {
+    const [senderPubkey, receiverPubkey] = [record.senderPubkey, record.receiverPubkey].map((key) => hexToBytes(key.toLowerCase()));
+    const script = channelScript({ senderPubkey, receiverPubkey, timeout: record.timeoutBlocks ?? timeoutOfMinutes(record.timeoutMinutes ?? 0) });
+    return p2shAddress(script, net) === record.address ? script : null;
+  } catch {
+    return null;
+  }
+}
+
+function inputsOf(partialTxHex: string): number | null {
+  try {
+    return txFromHex(partialTxHex).inputs.length;
+  } catch {
+    return null;
+  }
+}
+
+/** What one of Magic's records brings: the channel, and each payment that any copy of it has. Null when none of the
+ *  copies is sound. Neither its role nor what it holds is taken from a record. */
+function broughtBy(net: ChainNetwork, record: MagicChannel): Brought[] | null {
+  const copies = [record, ...(record.others ?? [])];
+  const script = copies.map((copy) => scriptOf(net, copy)).find((made) => made !== null);
+  if (!script) return null;
+  const payments = copies.flatMap(({ latestCommitmentHex: hex, latestSenderSigsHex: sigs }): Commitment[] =>
+    hex ? [{ partialTxHex: hex.toLowerCase(), senderSigs: (sigs ?? []).map((sig) => sig.toLowerCase()) }] : [],
+  );
+  const several = copies.some((copy) => copy.utxos.length > 1) || payments.some((p) => inputsOf(p.partialTxHex) !== 1);
+  const channel: Brought = {
+    script: bytesToHex(script),
+    from: 'magic',
+    hidden: record.hidden,
+    createdAt: record.createdAt,
+    noMore: several && payments.length > 0,
+    seen: copies.flatMap((copy) => copy.utxos.map(outpoint)),
+  };
+  return payments.length > 0 ? payments.map((commitment) => ({ ...channel, commitment })) : [channel];
+}
+
+/** What Magic kept of this wallet's channels on this chain, and what of it is not on the list. The keys that its
+ *  records and the kept `rows` name are looked for first, and where they could not be, none is called another wallet's. */
+async function fromMagic(me: Me, rows: readonly Row[]): Promise<{ brought: Brought[]; unread: MagicNotShown[]; note: string | null }> {
+  const magic = await readMagicRecords().catch(() => null);
+  const records = (magic?.channels ?? [])
+    .filter((record) => record.chainId === me.chainId)
+    .map((record) => ({ record, brought: broughtBy(me.net, record) }));
+  const keysOf = (brought: readonly Brought[]) => {
+    const { senderPubkey, receiverPubkey } = readChannelScript(hexToBytes(brought[0].script))!;
+    return [senderPubkey, receiverPubkey].map(bytesToHex);
+  };
+  const strange = records.flatMap(({ brought }) => (brought && !known(me, brought[0]) ? keysOf(brought) : []));
+  // The rows too: a backup may bring one to a wallet that has fewer addresses here than where it was made.
+  const looked = await reachKeys(me, [...rows.flatMap((row) => row.key ?? []), ...strange]);
+
+  const unread = (magic?.unread ?? [])
+    .filter((u) => u.kind === 'channel' && u.chainId === me.chainId)
+    .map(({ name, why }): MagicNotShown => ({ name, why }));
+  const mine: Brought[] = [];
+  const elsewhere: { name: string; brought: Brought[] }[] = [];
+  for (const { record, brought } of records) {
+    if (!brought) unread.push({ name: record.address, why: 'wrong' });
+    else if (known(me, brought[0])) mine.push(...brought);
+    else if (looked && !record.hidden) elsewhere.push({ name: record.address, brought });
+  }
+  if (elsewhere.length > 0) {
+    const lists = async () => (await keptChannelLists()).filter((list) => list.chainId === me.chainId);
+    const others = await otherWallets(me.net, me.key, lists, (list) => list.rows.map((row) => row.script));
+    for (const { name, brought } of elsewhere) {
+      // Not one that wallet's own list has: there it is found already.
+      if (others.kept.has(brought[0].script)) continue;
+      unread.push({ name, why: 'not-mine', wallet: keysOf(brought).map(others.walletOf).find(Boolean)?.name });
+    }
+  }
+  return { brought: mine, unread, note: !magic ? OLD_NOT_GIVEN : looked ? null : NOT_LOOKED };
 }
 
 /** What the relays hold for this wallet's first key and for each other one of its keys that a channel of `rows` is on,
@@ -540,16 +624,20 @@ async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise
   return { brought, answered, whole, note: notes.join(' ') || null };
 }
 
+/** The same payment under the same signatures: one kept with broken ones does not keep the signed one out. */
+const isSame = (a: Commitment, b: Commitment) => a.partialTxHex === b.partialTxHex && a.senderSigs.join() === b.senderSigs.join();
+
 /** Takes in a payment that was brought. True when the receiver has one it did not have. */
 function takeCommitment(k: Known, row: Row, { commitment, noMore, at }: Brought): boolean {
+  // Before anything else: the relays may have brought that same payment first.
+  if (k.role === 'payer' && noMore) row.noMore = true;
   // The payer's own payment, perhaps from another phone: the next is dated after it, and not after a script alone.
   if (k.role === 'payer' && commitment && at !== undefined && at > (row.lastNote ?? 0)) row.lastNote = at;
-  if (!commitment || row.commitments.some((c) => c.partialTxHex === commitment.partialTxHex)) return false;
+  if (!commitment || row.commitments.some((c) => isSame(c, commitment))) return false;
   if (k.role === 'payer') {
     // The payer's own, from a note or a record: known from now on, so that no coin is later offered
     // for less.
     row.commitments.push(commitment);
-    if (noMore) row.noMore = true;
     return false;
   }
   try {
@@ -623,6 +711,8 @@ export type ChannelsLoaded =
       /** Why a payment made to this wallet may not show yet: the relays did not answer, or strangers
        *  name more channels than are looked up at once. */
       relayNote: string | null;
+      /** What Magic kept of channels on this network and is not among these, and why. */
+      unread: MagicNotShown[];
       /** Why channels of this wallet may be missing, when the phone could not look for them all. */
       phoneNote: string | null;
     }
@@ -682,10 +772,11 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   if (!me) return no(NOT_OPEN);
   const clock = chainClock(me.client);
   const before = await readRows(me.rows);
-  // A backup may bring one to a wallet that has fewer addresses here than where it was made.
-  const looked = await reachKeys(me, before.flatMap((row) => row.key ?? []));
-  const found = ask ? await fromRelays(me, before) : { brought: [], answered: false, note: null };
-  const scripts = [...new Set([...before.map((row) => row.script), ...found.brought.map((b) => b.script)])];
+  const old = await fromMagic(me, before);
+  const found = ask ? await fromRelays(me, [...before, ...old.brought]) : { brought: [], answered: false, note: null };
+  // Magic's first: a new row is what its record says, hidden there or not.
+  const all = [...old.brought, ...found.brought];
+  const scripts = [...new Set([...before, ...all].map(({ script }) => script))];
   const read = new Map<string, Read>();
   let steps: Record<string, string> = {};
   let tip: Tip | null = null;
@@ -703,37 +794,40 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
     steps = await assetSteps(me, assetNames([...read.values()].flatMap((r) => r.coins)));
   }
   const untold: string[] = [];
-  let rows = await changeRows(me.rows, (all) => {
+  let rows = await changeRows(me.rows, (kept) => {
     for (const script of scripts) {
       const chain = read.get(script);
-      const brought = found.brought.filter((b) => b.script === script);
-      let row = all.find((r) => r.script === script);
+      const brought = all.filter((b) => b.script === script);
+      const told = brought.filter((b) => b.from === 'relay');
+      let row = kept.find((r) => r.script === script);
       if (!row) {
         // Anyone can leave a payment at the relays: a channel only they speak of is taken up once the
         // chain shows money on it.
-        if (brought.length === 0 || (brought.every((b) => b.from === 'relay') && !chain?.coins.length)) continue;
+        if (brought.length === 0 || (told.length === brought.length && !chain?.coins.length)) continue;
         const { from, hidden = false, createdAt = new Date().toISOString() } = brought[0];
         row = { script, from, hidden, createdAt, commitments: [], coins: [] };
-        all.push(row);
+        kept.push(row);
       }
-      if (chain && takeCoins(row, chain)) row.hidden = false;
+      const seen = brought.flatMap((b) => b.seen ?? []);
+      if (chain && takeCoins(row, chain).some((coin) => !seen.includes(coin))) row.hidden = false;
       takeSteps(row, steps);
       const k = known(me, row);
       if (!k) continue;
       if (k.key !== me.key) row.key = k.key;
-      for (const b of brought) if (takeCommitment(k, row, b)) row.hidden = false;
+      // A record is no news: what the person hid stays hidden.
+      for (const b of brought) if (takeCommitment(k, row, b) && b.from === 'relay') row.hidden = false;
       if (k.role !== 'payer' || !chain) continue;
       const payment = best(k, row, chain.coins)?.commitment;
       const hasIt = (b: Brought) => !payment || b.commitment?.partialTxHex === payment.partialTxHex;
-      const told = brought.some(hasIt);
-      if (told || !payment) delete row.unpublished;
+      const isTold = told.some(hasIt);
+      if (isTold || !payment) delete row.unpublished;
       // Each relay gives its own note: with another beside the best, one of them is behind, and who reads that
       // one alone would claim less than was paid.
-      if ((told && brought.every(hasIt)) || !found.answered || chain.coins.length === 0) continue;
-      if (!told && payment) row.unpublished = true;
+      if ((isTold && told.every(hasIt)) || !found.answered || chain.coins.length === 0) continue;
+      if (!isTold && payment) row.unpublished = true;
       untold.push(k.address);
     }
-    return all;
+    return kept;
   });
   if (untold.length > 0) {
     await forAMoment(Promise.all(untold.map((address) => tell(me, address, { orScript: true }))));
@@ -748,8 +842,8 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
     stale ||= ask && !fresh;
     channels.push(viewOf(k, row, tip, fresh));
   }
-  const notes = { chainNote: stale ? CHAIN_STALE : null, relayNote: found.note, phoneNote: looked ? null : NOT_LOOKED };
-  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, ...notes };
+  const notes = { chainNote: stale ? CHAIN_STALE : null, relayNote: found.note, phoneNote: old.note };
+  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, unread: old.unread, ...notes };
 }
 
 /** Hides a channel from the list, or shows it again. It stays on the phone either way, and new
@@ -868,6 +962,9 @@ export async function quoteOpen(receiverKey: string, days: number, pay: Amounts)
   } catch (e) {
     return say(e, WORDS['bad-key']);
   }
+  // The same person for as many days is the same channel.
+  const same = (await readRows(me.rows)).find((row) => row.script === bytesToHex(script));
+  if (same?.noMore) return no(SAME_CHANNEL);
   return quoteFunding(me, script, pay);
 }
 
@@ -878,6 +975,7 @@ export async function quoteFund(address: string, pay: Amounts): Promise<Quoted<F
   const at = rowAt(me, await readRows(me.rows), address);
   if (!at) return no(NO_CHANNEL);
   if (at.known.role !== 'payer') return no(NOT_PAYER);
+  if (at.row.noMore) return no(NO_MORE);
   return quoteFunding(me, at.known.channel.script, pay);
 }
 
