@@ -403,18 +403,21 @@ describe('the wallet left', () => {
     expect(await t.state().unlock('')).toBe(true);
     await t.until(() => expect(t.state().address).toBeTruthy());
     chain.owe(t.key('0/0'), 5n * ONE);
-    let opened: Promise<unknown> | null = null;
-    let told: string | null = null;
     const permit = vi.spyOn(t.svc, 'signSatoriPermit');
-    chain.onMined = (_tx, n) => {
-      if (n !== 1) return;
-      t.state().lock();
-      opened = t.state().unlock('').then(() => t.state().planSatoriSweep()).then(() => (told = t.sweep().error));
-    };
-    chain.behind = 6;
-    await expect(t.press()).rejects.toThrow(/locked/);
-    await quickly(opened!);
-    expect(told).toBe('What you started before is still being sent. Try again in a moment.');
+    await quickly(t.state().planSatoriSweep());
+    // The claim's receipt is kept back: the run is still waiting for it, however long the unlock takes.
+    const held = t.w.node.holdNext('eth_getTransactionReceipt');
+    t.state().arm(true);
+    let over = false;
+    const run = t.state().confirmSatoriSweep().finally(() => (over = true));
+    await quickly(held.asked);
+    t.state().lock();
+    expect(await t.state().unlock('')).toBe(true);
+    expect(over).toBe(false);
+    expect(await quickly(t.state().planSatoriSweep())).toBeNull();
+    expect(t.sweep().error).toBe('What you started before is still being sent. Try again in a moment.');
+    held.release();
+    await expect(quickly(run)).rejects.toThrow(/locked/);
     expect(permit).not.toHaveBeenCalled();
     expect(kinds()).toEqual(['claim']);
   });
