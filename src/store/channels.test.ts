@@ -2286,6 +2286,69 @@ describe('an asset in a channel', () => {
     expect(spent).not.toContain(fresh.txid);
   });
 
+  describe('a funding with it takes the largest coins of it, each checked against its own transaction, until they hold the amount', () => {
+    /** The payer has coins of FRESH of these amounts, moved since they were made. */
+    const has = (...amounts: bigint[]) =>
+      amounts.map((amount) => chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(payer.deriveKey(0).address).hash, 'FRESH', amount)), 0n).txid);
+    /** One of this amount, still in the script that made it. */
+    function justMade(amountSats: bigint) {
+      const { address } = payer.deriveKey(0);
+      const made = issueOutputs(
+        EVRMORE_ISSUE,
+        { type: 'new', name: 'FRESH', amountSats, units: 8, reissuable: false },
+        { to: address, changeAddress: address, changeSats: 0n },
+      );
+      return chain.give(bytesToHex(made[made.length - 1].scriptPubKey), 0n).txid;
+    }
+    /** The funding of this much of it and 1 coin, and how many transactions the server was asked for. */
+    async function funding(amount: bigint) {
+      as(payer);
+      chain.asked = [];
+      const quoted = await quoteOpen(keyOf(receiver), 30, money(COIN, { FRESH: amount }));
+      const read = chain.asked.filter((method) => method === ELECTRUM_METHODS.txGet).length;
+      return { quoted, read, spent: quoted.ok ? parseTx(quoted.draft.rawHex).inputs.map((input) => input.txid) : [] };
+    }
+    /** For the coin of the wallet's own beside it, which pays the fee. */
+    const plain = 1;
+
+    it('and asks for the transaction of no other', async () => {
+      const all = has(...Array.from({ length: 60 }, (_, i) => COIN + BigInt(i)));
+      const one = await funding(COIN);
+      expect(one.spent.filter((txid) => all.includes(txid))).toEqual([all[59]]);
+      expect(one.read).toBe(plain + 1);
+      const three = await funding(3n * COIN);
+      expect(three.spent.filter((txid) => all.includes(txid))).toEqual([all[59], all[58], all[57]]);
+      expect(three.read).toBe(plain + 3);
+    });
+
+    it('MONEY: the largest still in the scripts that made them, they are passed over and count for nothing, and the next are taken', async () => {
+      const made = [justMade(20n * COIN), justMade(10n * COIN)];
+      const [five, three, one] = has(5n * COIN, 3n * COIN, COIN);
+      const { quoted, spent, read } = await funding(7n * COIN);
+      expect(quoted).toMatchObject({ ok: true });
+      expect(spent.filter((txid) => [...made, five, three, one].includes(txid))).toEqual([five, three]);
+      expect(read).toBe(plain + 4);
+      expect((await funding(9n * COIN)).quoted).toMatchObject({ ok: true });
+      expect((await funding(9n * COIN + 1n)).quoted).toEqual({ ok: false, message: 'There is not enough for that.' });
+    });
+
+    it.each([
+      ['the first it takes', 5n * COIN, false],
+      ['the second it takes', 3n * COIN, false],
+      ['one it does not take', COIN, true],
+    ])('MONEY: the server lies about the amount of %s', async (_, lied, ok) => {
+      has(5n * COIN, 3n * COIN, COIN);
+      const request = chain.client.request;
+      chain.client.request = (async (method: string, params?: unknown[]) => {
+        const answer = await request(method, params);
+        if (method !== ELECTRUM_METHODS.listUnspent || params?.[1] !== 'FRESH') return answer;
+        return (answer as { value: number }[]).map((row) => (row.value === Number(lied) ? { ...row, value: row.value - 1 } : row));
+      }) as typeof request;
+      const { quoted } = await funding(7n * COIN);
+      expect(quoted).toMatchObject(ok ? { ok } : { ok, message: expect.stringMatching(/does not match the chain, so nothing was signed/) });
+    });
+  });
+
   it('is funded, paid and read in the steps its divisions allow, and not read at all while they are not known', async () => {
     chain.divisions.WHOLE = 0;
     chain.give(whole(payer, 10n * COIN), 0n);

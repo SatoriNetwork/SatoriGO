@@ -880,7 +880,8 @@ async function checked(me: Me, coins: readonly SignableUtxo[], kind: 'evr' | 'as
   return verifyInputAmounts(me.client, inputs, me.net.assetMarkerPrefix);
 }
 
-/** The wallet's coins of one asset, largest first, as many as hold `amount`. */
+/** The wallet's coins of one asset, largest first, as many as hold `amount`, and no other is checked: a wallet can have
+ *  hundreds, and each check asks the server for a transaction. */
 async function assetCoins(me: Me, name: string, amount: bigint): Promise<SignableUtxo[]> {
   const all: SignableUtxo[] = [];
   for (const key of me.keys.values()) {
@@ -899,13 +900,13 @@ async function assetCoins(me: Me, name: string, amount: bigint): Promise<Signabl
       });
     }
   }
-  // One that has not moved since it was made lies in another script, which the funding does not sign.
-  const onChain = await checked(me, all, 'asset');
-  const plain = all.filter((coin, i) => onChain[i] === coin.scriptPubKeyHex).sort(largestFirst);
   const chosen: SignableUtxo[] = [];
   let have = 0n;
-  for (const coin of plain) {
+  for (const coin of all.sort(largestFirst)) {
     if (have >= amount) break;
+    const [onChain] = await checked(me, [coin], 'asset');
+    // One that has not moved since it was made lies in another script, which the funding does not sign.
+    if (onChain !== coin.scriptPubKeyHex) continue;
     chosen.push(coin);
     have += coin.valueSats;
   }
