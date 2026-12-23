@@ -88,7 +88,16 @@ describe('A secret on the screen on Android', () => {
   it('is over once the page is gone', () => {
     expect(activity).toMatch(/bridgeBuilder\.addWebViewListener\(new WebViewListener\(\)[\s\S]*super\.onCreate\(savedInstanceState\);/);
     expect(activity).toMatch(/void onPageCommitVisible\([^)]*\) \{\s*secretOnScreen\(false\);/);
-    expect(activity).toMatch(/boolean onRenderProcessGone\([^)]*\) \{\s*secretOnScreen\(false\);\s*return false;/);
+    expect(activity).toMatch(/boolean onRenderProcessGone\([^)]*\) \{\s*secretOnScreen\(false\);/);
+  });
+});
+
+// The web view's process can be taken by Android for its memory, or crash, and every web view of the
+// app is drawn by the one process. A lost web view is dead: the activity is made anew, which opens the
+// wallet at its lock. Unanswered (false), Android ends the whole app.
+describe('A lost web view process on Android', () => {
+  it('does not end the app: the activity is made anew', () => {
+    expect(activity).toMatch(/boolean onRenderProcessGone\([^)]*\) \{[^}]*\brecreate\(\);\s*return true;\s*\}/);
   });
 });
 

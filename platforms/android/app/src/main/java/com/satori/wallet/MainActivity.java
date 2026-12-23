@@ -83,10 +83,13 @@ public class MainActivity extends BridgeActivity {
                 secretOnScreen(false);
             }
 
+            // One process draws every web view of the app, and a lost web view is dead. The activity is
+            // made anew, so the wallet opens at its lock; unanswered, Android ends the whole app.
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 secretOnScreen(false);
-                return false;
+                recreate();
+                return true;
             }
         });
         super.onCreate(savedInstanceState);
