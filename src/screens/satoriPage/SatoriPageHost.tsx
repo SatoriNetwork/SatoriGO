@@ -5,14 +5,18 @@
 // Locked, nothing of it is shown: the request waits in the bridge and is asked
 // once the wallet is open. What is public the bridge answers all the same.
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { NativeSatoriPage } from '../../platform/types';
 import { createPageBridge } from '../../services/satoriPage/pageBridge';
 import { hostedFrame, type DappHostSession } from '../dapp/DappApproval';
 import { DappApprovalEvm } from '../dapp/DappApprovalEvm';
 
 export default function SatoriPageHost({ page, session }: { page: NativeSatoriPage; session: DappHostSession }) {
-  const [bridge] = useState(() => createPageBridge({ send: (message) => page.send(JSON.stringify(message)) }));
+  const now = useRef(session);
+  useEffect(() => void (now.current = session), [session]);
+  const [bridge] = useState(() =>
+    createPageBridge({ send: (message) => page.send(JSON.stringify(message)), wallet: () => now.current }),
+  );
   const pending = useSyncExternalStore(bridge.subscribe, bridge.pending);
 
   useEffect(
@@ -38,6 +42,7 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
       key={pending.id}
       pending={pending}
       hosted
+      satoriTab
       session={session}
       settle={(outcome) => bridge.settle(pending.id, outcome)}
       frame={(children) => hostedFrame(pending.id, children)}

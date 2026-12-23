@@ -71,6 +71,8 @@ export interface DappApprovalEvmProps {
   pending: PendingEvmRequest;
   hosted: boolean;
   session?: DappHostSession;
+  /** The app's Satori tab: Connect is for the open account alone, and says where Satori's keys come from. */
+  satoriTab?: boolean;
   settle(payload: { result?: unknown; error?: unknown; approveOrigin?: string; walletId?: string }): Promise<void>;
   frame(children: ReactNode): ReactNode;
 }
@@ -109,7 +111,7 @@ export function personalSignMessage(params: readonly unknown[]): unknown {
 
 const toWei = (v: unknown): bigint => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? BigInt(v) : 0n);
 
-export function DappApprovalEvm({ pending, hosted, session, settle, frame }: DappApprovalEvmProps) {
+export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, frame }: DappApprovalEvmProps) {
   const [wallet, setWallet] = useState<EvmWalletInfo | null>(null);
   const [choices, setChoices] = useState<EvmWalletInfo[]>([]);
   const [chain, setChain] = useState<EvmChainInfo | null>(null);
@@ -221,14 +223,15 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame }: Dap
           }
         }
         if (cancelled) return;
-        setChoices(evmWallets);
+        const offered = satoriTab ? evmWallets.filter((w) => w.id === session?.activeWalletId) : evmWallets;
+        setChoices(offered);
         setChain(thisChain);
         setTyped(parsed);
         setWallet(
           isConnect
-            ? (evmWallets.find((w) => w.id === pending.walletId) ??
-                evmWallets.find((w) => w.id === record?.activeId) ??
-                evmWallets[0] ??
+            ? (offered.find((w) => w.id === pending.walletId) ??
+                offered.find((w) => w.id === record?.activeId) ??
+                offered[0] ??
                 null)
             : (evmWallets.find((w) => w.id === pending.walletId) ?? null),
         );
@@ -579,11 +582,18 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame }: Dap
                 </select>
               </div>
             )}
-            {accountCard('Account')}
+            {(wallet || !satoriTab) && accountCard('Account')}
             {!wallet && (
               <div className="banner warning" style={{ marginBottom: 10, flexShrink: 0 }} data-testid="dapp-no-evm-wallet">
-                This site needs an EVM account. Open Satori GO, add Base (or another EVM network) to a wallet, then retry from the site.
+                {satoriTab
+                  ? 'Satori connects the account that is open in your wallet. Open one with Base, then connect again.'
+                  : 'This site needs an EVM account. Open Satori GO, add Base (or another EVM network) to a wallet, then retry from the site.'}
               </div>
+            )}
+            {wallet && satoriTab && (
+              <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px 10px', flexShrink: 0 }} data-testid="dapp-satori-keys">
+                Satori makes its own keys from this account, so they come back when you restore your wallet.
+              </p>
             )}
             <div style={{ display: 'flex', gap: 10, marginTop: 4, flexShrink: 0 }}>
               <Button block variant="secondary" data-testid="dapp-reject" onClick={reject}>Reject</Button>

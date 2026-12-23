@@ -117,6 +117,8 @@ describe('window.ethereum approval', () => {
     pendingRequest = request('eth_requestAccounts', []);
     render(<DappApproval requestId="req-evm" />);
     const select = (await screen.findByTestId('dapp-wallet-select')) as HTMLSelectElement;
+    // The sentence on Satori's keys is the app's Satori tab's alone.
+    expect(screen.queryByTestId('dapp-satori-keys')).toBeNull();
     expect([...select.options].map((o) => o.value)).toEqual(['a1', 'a2']);
     expect(screen.getByTestId('dapp-evm-chain').textContent).toBe('Base');
     fireEvent.change(select, { target: { value: 'a2' } });

@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../storage';
 import { EVM_CHAINS, evmChainIdHex } from '../chain/evm';
+import { handleEvmDappRequest } from '../../background/evmDapp';
 import { createPageBridge, type PageBridge } from './pageBridge';
 
 const rpcCall = vi.fn();
@@ -21,6 +22,12 @@ const OTHER = EVM_CHAINS.find((c) => c.key !== 'base')!;
 
 let send: ReturnType<typeof vi.fn>;
 let bridge: PageBridge;
+/** The wallet as it is open in the app, and what it was asked to derive. */
+let unlocked: boolean;
+let open: string;
+const PAIR = { alias: 'a1'.repeat(32), nostr: 'b2'.repeat(32) };
+const derive = vi.fn(() => PAIR);
+const wallet = () => ({ unlocked, service: { getAddress: () => open, satoriDerivedKeys: derive } });
 
 const ask = (id: string, method: string, params?: unknown) => bridge.request({ id, method, params }, ORIGIN);
 const connections = () => getStorage().get<unknown[]>('dappEvmApprovedOrigins');
@@ -39,7 +46,10 @@ beforeEach(async () => {
   });
   rpcCall.mockReset();
   send = vi.fn();
-  bridge = createPageBridge({ send });
+  unlocked = true;
+  open = ADDR;
+  derive.mockClear();
+  bridge = createPageBridge({ send, wallet });
 });
 
 describe('the Satori page, before the person has connected it', () => {
@@ -207,5 +217,91 @@ describe('what is not a request', () => {
     setStorageForTests(broken);
     await ask('r', 'eth_accounts');
     expect(send.mock.calls).toEqual([[{ id: 'r', error: { code: -32603, message: 'storage is gone' } }]]);
+  });
+});
+
+// The one ask that is the app's own: the Satori site's two keys for the account it is
+// connected to (satori src/keys/derive.js), which the site asks for when it connects.
+describe("the Satori site's keys", () => {
+  const keys = (params: unknown = [ADDR], origin = ORIGIN) =>
+    bridge.request({ id: 'k', method: 'satori_derivedKeys', params }, origin);
+
+  it('are given at once for the connected account, open and unlocked: nothing waits', async () => {
+    await connect('evm1');
+    await keys();
+    expect(send.mock.calls).toEqual([[{ id: 'k', result: PAIR }]]);
+    expect(bridge.pending()).toBeNull();
+  });
+
+  it('are given however the address is written', async () => {
+    const lettered = '0x52908400098527886E0F7030069857D2E4169EE7';
+    await getStorage().set('liveWallets', { version: 1, activeId: 'w', wallets: [{ id: 'w', address: lettered, family: 'evm' }] });
+    await connect('w');
+    open = lettered;
+    await keys([lettered.toLowerCase()]);
+    expect(send).toHaveBeenCalledWith({ id: 'k', result: PAIR });
+  });
+
+  // Each of these fails one condition and meets the others. The error is one the site
+  // does not take for "this wallet has no such thing" (4200, -32601): it would then
+  // make random keys, which do not come back.
+  const refused = async (ask: () => Promise<void>) => {
+    await ask();
+    expect(send.mock.calls).toEqual([[{ id: 'k', error: { code: 4100, message: expect.any(String) } }]]);
+    expect(derive).not.toHaveBeenCalled();
+  };
+
+  it('are for the Satori site alone, whatever another site is connected to', async () => {
+    const other = 'https://app.satorinet.io.example';
+    await getStorage().set('dappEvmApprovedOrigins', [{ origin: other, walletId: 'evm1', chainKey: 'base' }]);
+    await refused(() => keys([ADDR], other));
+  });
+
+  it('are for the account connected to the site, not another that is open', async () => {
+    await connect('evm2');
+    await refused(() => keys([ADDR]));
+  });
+
+  it('are not given to a site with no account connected', () => refused(() => keys()));
+
+  it('are not given for an ask that names no account', async () => {
+    await connect('evm1');
+    await refused(() => keys([]));
+  });
+
+  it('are for the open account: not for the connected one while another is open', async () => {
+    await connect('evm2');
+    await refused(() => keys([ADDR2]));
+    expect(send.mock.calls[0][0].error.message).toMatch(/^Open the account/);
+  });
+
+  it('are not given while the wallet is locked', async () => {
+    await connect('evm1');
+    unlocked = false;
+    await refused(() => keys());
+    expect(send.mock.calls[0][0].error.message).toMatch(/^Unlock/);
+  });
+
+  it('are not kept, stored or logged', async () => {
+    await connect('evm1');
+    const written = vi.spyOn(MemoryStorageAdapter.prototype, 'set');
+    const logged = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((level) => vi.spyOn(console, level));
+    try {
+      await keys();
+      expect(send).toHaveBeenCalledWith({ id: 'k', result: PAIR });
+      expect(written).not.toHaveBeenCalled();
+      for (const spy of logged) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("are unknown to the extension's handler, connected or not", async () => {
+    await connect('evm1');
+    const r = await handleEvmDappRequest(
+      { type: 'evm-dapp', id: 'k', method: 'satori_derivedKeys', params: [ADDR], origin: ORIGIN },
+      { defer: vi.fn(), pushEvent: vi.fn() },
+    );
+    expect(r).toEqual({ error: { code: 4200, message: expect.stringContaining('satori_derivedKeys') } });
   });
 });

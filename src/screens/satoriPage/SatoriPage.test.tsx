@@ -56,11 +56,13 @@ function fakePage() {
 }
 
 const sign = vi.fn(async () => ({ address: ADDR, signature: '0xsigned' }));
-const session = (unlocked: boolean) =>
+const PAIR = { alias: 'a1'.repeat(32), nostr: 'b2'.repeat(32) };
+const service = { personalSignEvm: sign, getAddress: () => ADDR, satoriDerivedKeys: () => PAIR };
+const session = (unlocked: boolean, activeWalletId = 'w1') =>
   ({
-    service: { personalSignEvm: sign },
+    service,
     unlocked,
-    activeWalletId: 'w1',
+    activeWalletId,
     sendNeedsPassword: false,
     verifyPassword: async () => true,
   }) as unknown as DappHostSession;
@@ -164,6 +166,72 @@ describe('the page itself', () => {
     show(false);
     await page.says('c', 'eth_requestAccounts');
     expect(page.covered()).toBe(false);
+  });
+});
+
+describe('the Satori site’s keys', () => {
+  it('are answered from the wallet as it is now: open, locked, open again', async () => {
+    await getStorage().set('dappEvmApprovedOrigins', [{ origin: ORIGIN, walletId: 'w1', chainKey: 'base' }]);
+    const view = show();
+    await page.says('a', 'satori_derivedKeys', [ADDR]);
+    view.rerender(<SatoriPageHost page={page.seam} session={session(false)} />);
+    await page.says('b', 'satori_derivedKeys', [ADDR]);
+    view.rerender(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await page.says('c', 'satori_derivedKeys', [ADDR]);
+    await waitFor(() => expect(page.heard).toHaveLength(3));
+    expect(page.heard).toEqual([
+      { id: 'a', result: PAIR },
+      { id: 'b', error: expect.objectContaining({ code: 4100 }) },
+      { id: 'c', result: PAIR },
+    ]);
+    expect(approval()).toBeNull();
+  });
+});
+
+describe('connecting in the Satori tab', () => {
+  const ADDR2 = '0x2222222222222222222222222222222222222222';
+  beforeEach(() =>
+    getStorage().set('liveWallets', {
+      version: 1,
+      activeId: 'w1',
+      wallets: [
+        { id: 'w1', name: 'Mine', address: ADDR, family: 'evm', vault: { version: 1 } },
+        { id: 'w2', name: 'Second', address: ADDR2, family: 'evm', vault: { version: 1 } },
+        { id: 'btc', name: 'Coins', address: 'bc1qexample', family: 'utxo', network: 'bitcoin-mainnet', vault: { version: 1 } },
+      ],
+    }),
+  );
+  const open = async (activeWalletId: string) => {
+    render(<SatoriPageHost page={page.seam} session={session(true, activeWalletId)} />);
+    await page.says('c', 'eth_requestAccounts');
+    await waitFor(() => expect(approval()).toBeTruthy());
+  };
+
+  it('is for the account that is open: no other is offered', async () => {
+    await open('w2');
+    expect(screen.queryByTestId('dapp-wallet-picker')).toBeNull();
+    expect(screen.getByTestId('dapp-wallet-name').textContent).toBe('Second');
+    await tap('dapp-approve');
+    expect(page.heard).toEqual([{ id: 'c', result: [ADDR2] }]);
+    expect(await connections()).toEqual([{ origin: ORIGIN, walletId: 'w2', chainKey: 'base' }]);
+  });
+
+  it('with an account open that Satori cannot use, offers none and says which to open', async () => {
+    await open('btc');
+    expect(screen.queryByTestId('dapp-wallet-picker')).toBeNull();
+    expect(screen.queryByTestId('dapp-wallet-name')).toBeNull();
+    expect(screen.getByTestId('dapp-no-evm-wallet').textContent).toBe(
+      'Satori connects the account that is open in your wallet. Open one with Base, then connect again.',
+    );
+    expect(screen.queryByTestId('dapp-satori-keys')).toBeNull();
+    expect((screen.getByTestId('dapp-approve') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says in a sentence that the keys come from this account and come back with it', async () => {
+    await open('w1');
+    expect(screen.getByTestId('dapp-satori-keys').textContent).toBe(
+      'Satori makes its own keys from this account, so they come back when you restore your wallet.',
+    );
   });
 });
 
