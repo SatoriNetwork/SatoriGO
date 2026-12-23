@@ -1032,9 +1032,11 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
   const [B, C] = [fakeKeys('alerts bob')[0], fakeKeys('alerts carol')[0]];
   /** The first key of Savings, of Key and of Miner. */
   let S: DerivedKey, K: DerivedKey, M: DerivedKey;
+  /** Savings', for its later keys. */
+  let seed: Uint8Array;
 
   beforeAll(async () => {
-    const seed = await mnemonicToSeed(PHRASE);
+    seed = await mnemonicToSeed(PHRASE);
     S = deriveAddress(seed, EVRMORE_MAINNET, 0, 0, 0);
     K = privateKeyToDerived(hexToBytes(KEY_HEX), EVRMORE_MAINNET);
     M = deriveAddress(seed, networkFor('xfer-mainnet'), 0, 0, 0);
@@ -1076,6 +1078,32 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
     });
     expect(channelsIn(p)).toEqual([account(named('Savings'), S, B), account(named('Key'), K, C)]);
     expect(p.kept.keys).toEqual(expect.arrayContaining([`${named('Savings').id}:mainnet:channel`, `${named('Key').id}:mainnet:channel`]));
+  });
+
+  it('a channel on a later key of the wallet is watched too, each key with the payers of its own channels', async () => {
+    const p = phone();
+    const [L, L2] = [1, 2].map((n) => deriveAddress(seed, EVRMORE_MAINNET, 0, 0, n));
+    const onL = (payer: { publicKey: Uint8Array }, more: Partial<ChannelRow> = {}) => row(payer, L, { key: hex(L), ...more });
+    // Paid on the later key by Carol and by this wallet's own first key; a hidden channel names a third key.
+    const rows = [row(B, S), onL(C), onL(S), row(B, L2, { key: hex(L2), hidden: true })];
+    await keep(S, ...rows);
+    at(named('Coins'));
+    await app.writeWatch();
+    const id = named('Savings').id;
+    const first = { key: `${id}:mainnet:channel`, walletId: id, walletName: 'Savings', kind: 'channel', chain: 'mainnet', addresses: [] };
+    const atFirst = { ...first, channel: { myKey: hex(S), payers: [hex(B)] } };
+    const later = { ...first, key: `${id}:mainnet:channel:${hex(L)}`, channel: { myKey: hex(L), payers: [hex(C)], later: true } };
+    expect(channelsIn(p)).toEqual([atFirst, later]);
+    expect(p.kept.keys).toEqual(expect.arrayContaining([atFirst.key, later.key]));
+    // The key gone, and back.
+    await keep(S, row(B, S), onL(C, { hidden: true }));
+    await app.writeWatch();
+    expect(channelsIn(p)).toEqual([atFirst]);
+    expect(p.kept.keys).not.toContain(later.key);
+    await keep(S, onL(C));
+    await app.writeWatch();
+    expect(channelsIn(p)).toEqual([later]);
+    expect(p.kept.keys).toContain(later.key);
   });
 
   it('the same keys held twice are one', async () => {
@@ -1155,5 +1183,40 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
     expect(await look()).toEqual([]);
     await says(B, S);
     expect(await look()).toEqual([{ walletId: named('Savings').id, title: 'A payment channel to you was updated', text: 'Open Savings to see it.' }]);
+  });
+
+  it('the check asks the relays for the notes to a later key too, and tells its update', async () => {
+    const p = phone();
+    fakeRelays.reset();
+    const L = deriveAddress(seed, EVRMORE_MAINNET, 0, 0, 1);
+    await keep(S, row(B, S), row(C, L, { key: hex(L) }));
+    at(named('Coins'));
+    await app.writeWatch();
+    const state: CheckState = {};
+    const none = () => {
+      throw new Error('not in this test');
+    };
+    const servers: Servers = { ...liveServers, electrum: none, zcash: none, neb: none, tao: none, notes: readNotes };
+    const look = async () => {
+      const told: string[] = [];
+      await runCheck({ ...p.watch(), accounts: channelsIn(p) }, state, async (key, alerts, next) => {
+        told.push(...alerts.map((a) => `${a.walletId} ${a.title}`));
+        state[key] = next;
+      }, { servers });
+      return told;
+    };
+    const now = Math.floor(Date.now() / 1000);
+    const says = (from: { privateKey: Uint8Array }, to: { publicKey: Uint8Array }, at = now - 100) =>
+      publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, to: hex(to), name: 'the channel', content: '{}', at }, from.privateKey)]);
+    const updated = [`${named('Savings').id} A payment channel to you was updated`];
+    expect(await look()).toEqual([]);
+    // Bob pays on the first key, not on this one.
+    await says(B, L);
+    expect(await look()).toEqual([]);
+    await says(C, L);
+    expect(await look()).toEqual(updated);
+    expect(await look()).toEqual([]);
+    await says(C, L, now);
+    expect(await look()).toEqual(updated);
   });
 });

@@ -25,10 +25,12 @@ export interface WatchGroup {
 /** What the check needs of the payment channels that pay a wallet on one chain: public
  *  keys alone. */
 export interface WatchChannel {
-  /** The wallet's channel key: its first. */
+  /** A key of the wallet's that one pays. */
   myKey: string;
   /** Who pays into one, the person's own wallets left out. */
   payers: string[];
+  /** The key is not the wallet's first: its account is named by it too. */
+  later?: true;
 }
 
 /** What the check needs of a shared wallet on an EVM chain. Its address is the
@@ -112,7 +114,7 @@ export interface WatchSources {
   /** Per wallet id, what to look at of the shared wallets (multisig) it keeps on its chain. */
   groups?: Record<string, WatchGroup>;
   /** Per wallet id, whose notes to look for of the channels that pay it on its chain. */
-  channels?: Record<string, WatchChannel>;
+  channels?: Record<string, readonly WatchChannel[]>;
   /** Per wallet id, the shared wallets on EVM chains to watch for it. */
   safes?: Record<string, readonly SafeSource[]>;
   /** The list written last time: addresses learned from a wallet that was open
@@ -166,8 +168,11 @@ export function buildWatch(src: WatchSources): Watch {
     }
     const group = src.groups?.[w.id];
     if (group) accounts.push({ key: `${w.id}:${w.network}:group`, walletId: w.id, walletName: w.name, kind: 'group', chain: w.network, addresses: [], group });
-    const channel = src.channels?.[w.id];
-    if (channel) accounts.push({ key: `${w.id}:${w.network}:channel`, walletId: w.id, walletName: w.name, kind: 'channel', chain: w.network, addresses: [], channel });
+    for (const channel of src.channels?.[w.id] ?? []) {
+      // The first key's account keeps the name it had when it was the only one, so what was seen of it stays.
+      const key = `${w.id}:${w.network}:channel${channel.later ? `:${channel.myKey}` : ''}`;
+      accounts.push({ key, walletId: w.id, walletName: w.name, kind: 'channel', chain: w.network, addresses: [], channel });
+    }
     for (const { chain, address, name, answered } of src.safes?.[w.id] ?? []) {
       const safe: WatchSafe = { owner: w.address! };
       if (name) safe.name = name;

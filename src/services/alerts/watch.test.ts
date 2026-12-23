@@ -152,7 +152,7 @@ describe('buildWatch on the stored wallet record', () => {
     const seed = of('utxo');
     const twin: WalletEntry = { ...seed, id: 'twin' };
     const channels = (mine: WatchChannel, theirs: WatchChannel) =>
-      buildWatch(src({ wallets: [seed, twin], channels: { [seed.id]: mine, twin: theirs } }))
+      buildWatch(src({ wallets: [seed, twin], channels: { [seed.id]: [mine], twin: [theirs] } }))
         .accounts.filter((a) => a.kind === 'channel')
         .map((a) => a.walletId);
     const less = { myKey: '02aa', payers: ['02bb'] };
@@ -166,7 +166,7 @@ describe('buildWatch on the stored wallet record', () => {
     const seed = of('utxo');
     const twin: WalletEntry = { ...seed, id: 'twin' };
     const mine = { myKey: '02aa', payers: ['02bb'] };
-    const watch = buildWatch(src({ wallets: [seed, twin], channels: { [seed.id]: mine, twin: { ...mine, myKey: '02cc' } } }));
+    const watch = buildWatch(src({ wallets: [seed, twin], channels: { [seed.id]: [mine], twin: [{ ...mine, myKey: '02cc' }] } }));
     expect(watch.accounts.filter((a) => a.kind === 'channel').map((a) => a.walletId)).toEqual([seed.id, 'twin']);
   });
 

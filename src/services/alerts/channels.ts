@@ -18,7 +18,7 @@ function keysOf(row: Row): { payer: string; paid: string } | null {
   }
 }
 
-/** `rows` is the list one wallet keeps on one chain under its first key, `myKey`. A channel counts that pays that key,
+/** `rows` is the list one wallet keeps on one chain, `myKey` one of the wallet's keys. A channel counts that pays that key,
  *  that the person has not hidden, and whose payer is none of the person's own keys (`ownKeys`). null where none is. */
 export function watchChannel(rows: readonly Row[], myKey: string, ownKeys: readonly string[]): WatchChannel | null {
   const me = myKey.toLowerCase();
@@ -31,14 +31,15 @@ export function watchChannel(rows: readonly Row[], myKey: string, ownKeys: reado
   return payers.size ? { myKey: me, payers: [...payers].sort() } : null;
 }
 
-/** Per wallet id, what the check is to look at of the channels that pay it on its chain. All is read from what is stored
- *  in the open. */
+/** Per wallet id, what the check is to look at of the channels that pay it on its chain, key by key. All is read from
+ *  what is stored in the open. A channel may pay a later key of the wallet, which its row names: those are looked at and
+ *  no other key, as a relay learns each one asked of. */
 export async function channelsOf(
   wallets: WatchSources['wallets'],
   addressesOf: (wallet: WatchSources['wallets'][number]) => readonly string[],
-): Promise<Record<string, WatchChannel>> {
+): Promise<Record<string, WatchChannel[]>> {
   const lists = await keptChannelLists();
-  const channels: Record<string, WatchChannel> = {};
+  const channels: Record<string, WatchChannel[]> = {};
   if (!lists.length) return channels;
   const { utxo, ownOf, listOf } = walletKeys(wallets, addressesOf);
   const payers = new Set(lists.flatMap((l) => l.rows.flatMap((r) => keysOf(r)?.payer ?? [])));
@@ -46,8 +47,14 @@ export async function channelsOf(
 
   for (const wallet of utxo) {
     const list = lists.find((l) => listOf(l, wallet));
-    const channel = list && watchChannel(list.rows, list.firstKey, own);
-    if (channel) channels[wallet.w.id] = channel;
+    if (!list) continue;
+    const first = list.firstKey.toLowerCase();
+    const named = list.rows.flatMap((row) => (typeof row.key === 'string' ? row.key.toLowerCase() : []));
+    const found = [...new Set([first, ...named.sort()])].flatMap((key) => {
+      const channel = watchChannel(list.rows, key, own);
+      return channel ? [key === first ? channel : { ...channel, later: true as const }] : [];
+    });
+    if (found.length) channels[wallet.w.id] = found;
   }
   return channels;
 }

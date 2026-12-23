@@ -247,7 +247,7 @@ while on, ask about those.
   the other members', also while the app is closed. They ask about every 15
   minutes, for each shared wallet of yours that you have not hidden, in any of
   your wallets and not only the open one. They also ask for notes on the payment
-  channels that pay you, naming your key and the payers'.
+  channels that pay you, naming your keys they pay and the payers'.
 
 **What a relay sees.** In the clear: which public key wrote to which, what kind
 of note it is (a shared wallet, a payment, a signature, a no or a channel's
@@ -396,7 +396,7 @@ list of what to watch (wallet names, public addresses, networks, the tokens and
 assets you show or removed, your own servers, your shared wallets' names and
 addresses, which of their payments you signed or sent, for shared wallets on
 Evrmore your public keys that are in one and the other members', for payment
-channels that pay you your wallet's public key and the payers', and whether
+channels that pay you your public keys they pay and the payers', and whether
 balances are hidden); what has already been seen, so that each thing is told once
 (transaction ids, balances, a short fingerprint of each signature, and of each
 channel note with its time); and when it last looked. Never your recovery phrase,
