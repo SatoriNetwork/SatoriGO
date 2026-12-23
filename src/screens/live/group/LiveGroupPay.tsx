@@ -7,17 +7,14 @@ import { Button } from '../../../components/Button';
 import { TextField } from '../../../components/TextField';
 import { formatAmount } from '../../../services/chain/amounts';
 import { useGroupPayments, type GroupDraft } from '../../../store/groupPayments';
-import { AmountFields, Header, Outcome, Review, Warning, type ReviewRow } from '../channelParts';
+import { AmountFields, Header, Review, Warning, type ReviewRow } from '../channelParts';
 import { readAmount } from '../channelWords';
 import { LiveNav } from '../LiveNav';
-import { useSuccessHaptic } from '../useSuccessHaptic';
-import { amountWords, reviewRows, tickWords } from './paymentWords';
+import { LiveGroupSigned } from './LiveGroupSigned';
+import { amountWords, reviewRows, SIGN_FINAL, SIGNING, tickWords } from './paymentWords';
 
 const TITLE = 'New payment';
 const NO_FEE = 'A payment needs a little EVR in the shared wallet for the network fee. Send some to it first.';
-export const SIGN_FINAL = 'Once you sign, your signature cannot be taken back.';
-export const SIGNING = 'Signing, and telling the other members. Keep this open.';
-
 /** The review's lines, and the maker's own words: anyone can write those, so they are no part of the transaction. */
 function draftRows({ review }: GroupDraft): ReviewRow[] {
   const words = review.record.description;
@@ -26,7 +23,6 @@ function draftRows({ review }: GroupDraft): ReviewRow[] {
 
 export function LiveGroupPay({ onBack }: { onBack(): void }) {
   const holds = useGroupPayments((s) => s.holds);
-  const payments = useGroupPayments((s) => s.payments);
   const [to, setTo] = useState('');
   /** '' is EVR. */
   const [asset, setAsset] = useState('');
@@ -37,7 +33,6 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
   const [formError, setFormError] = useState('');
   const [draft, setDraft] = useState<GroupDraft | null>(null);
   const [signed, setSigned] = useState<{ id: string; note: string | null } | null>(null);
-  useSuccessHaptic(signed !== null);
 
   const assets = Object.keys(holds?.assets ?? {})
     .filter((name) => holds!.assets[name] > 0n)
@@ -68,25 +63,7 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
   };
 
   if (signed && draft) {
-    // This wallet's signature, and every other the payment is listed with.
-    const listed = payments.find((p) => p.id === signed.id)?.review?.signers ?? [];
-    const more = draft.review.group.threshold - new Set([draft.member, ...listed]).size;
-    return (
-      <Outcome
-        title={TITLE}
-        heading={signed.note ? 'Signed, waiting to reach the others' : 'Signed'}
-        waits={!!signed.note}
-        testId="live-grouppay-signed"
-        onDone={onBack}
-      >
-        <p data-testid="live-grouppay-signed-next">
-          {more <= 0
-            ? 'It can now be sent, from the list.'
-            : `${more} more ${more === 1 ? 'member' : 'members'} must sign before it can be sent.`}
-        </p>
-        {signed.note && <p data-testid="live-grouppay-signed-note">{signed.note}</p>}
-      </Outcome>
-    );
+    return <LiveGroupSigned title={TITLE} draft={draft} id={signed.id} note={signed.note} onDone={onBack} />;
   }
 
   if (draft) {

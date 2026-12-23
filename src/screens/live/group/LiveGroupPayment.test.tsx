@@ -1,0 +1,644 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * One payment of a shared wallet, opened from its row: read, signed, said no to and sent, over the real store and
+ * engine (test/fakeGroupPayments.ts). The keys are made for this test.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const wallet = vi.hoisted(() => ({
+  access: null as null | (() => Promise<unknown>),
+  client: null as null | { request(method: string, params: unknown[]): Promise<unknown> },
+  held: null as string | null,
+}));
+
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  nativeMagicRecords: { read: async () => ({ values: {}, unreadable: [] }) },
+}));
+vi.mock('../../../services/chain/liveWallet', async () => (await import('../../../test/fakeGroupPayments')).fakeLiveWallet(wallet));
+
+import { LiveGroupPayments } from './LiveGroupPayments';
+import { NavProvider } from '../LiveNav';
+import { EVRMORE_MAINNET, type ChainNetwork } from '../../../services/chain/chainParams';
+import { addressToScript, pubkeyToP2pkhAddress } from '../../../services/chain/keys';
+import {
+  finalTransaction,
+  makeGroup,
+  proposalIdOf,
+  proposeSpend,
+  reviewProposal,
+  signProposal,
+  type Group,
+  type Review,
+  type SpendRequest,
+} from '../../../services/chain/multisig';
+import { readP2shUtxos, txFromHex } from '../../../services/chain/p2sh';
+import { serializeSignedTx, unsignedTx } from '../../../services/chain/txBuilder';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
+import { useGroupList } from '../../../store/groupList';
+import { useGroupPayments, type GroupDraft } from '../../../store/groupPayments';
+import { liveService, useLiveStore } from '../../../store/liveStore';
+import { fakeKeys, type FakeKey } from '../../../test/fakeGroups';
+import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
+
+const NET = EVRMORE_MAINNET;
+const EVR = 100_000_000n;
+const A = fakeKeys('one payment alice', 2);
+const B = fakeKeys('one payment bob', 2);
+const C = fakeKeys('one payment carol', 2);
+const X = fakeKeys('one payment stranger', 4);
+const group = makeGroup(2, [A[0].hex, B[0].hex, C[0].hex], NET);
+const second = makeGroup(2, [A[0].hex, B[0].hex, X[0].hex], NET);
+const payee = pubkeyToP2pkhAddress(X[1].publicKey, NET);
+const another = pubkeyToP2pkhAddress(X[2].publicKey, NET);
+const third = pubkeyToP2pkhAddress(X[3].publicKey, NET);
+const PASSWORD = 'right password';
+const short = (key: string) => `${key.slice(0, 6)}…${key.slice(-4)}`;
+const REFUSAL = 'Electrum error: the transaction was rejected by network rules.\n\nmin relay fee not met\n[00] (code 1)';
+
+let chain: FakeSpendingChain;
+let relay: FakeProposalRelay;
+let net: ChainNetwork;
+const real = {
+  draft: useGroupPayments.getState().draft,
+  sign: useGroupPayments.getState().sign,
+  send: useGroupPayments.getState().send,
+  sayNo: useGroupPayments.getState().sayNo,
+  arm: useLiveStore.getState().arm,
+};
+
+function as(keys: readonly FakeKey[]) {
+  wallet.access = async () => ({ client: chain.client, net, keys });
+  wallet.client = chain.client;
+}
+
+/** What a member's phone makes: a payment from `of`, signed by `signers`. */
+async function proposal(signers: FakeKey[] = [], over: Partial<SpendRequest> = {}, of: Group = group): Promise<Review> {
+  const coins = await readP2shUtxos(chain.client, of.script, NET);
+  const record = proposeSpend({
+    group: of,
+    coins,
+    to: payee,
+    amount: EVR,
+    satPerByte: 1100n,
+    proposerPubkey: B[0].hex,
+    createdAt: new Date('2026-05-06T07:08:09Z'),
+    net: NET,
+    ...over,
+  });
+  let review = reviewProposal(of, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), NET);
+  for (const s of signers) review = signProposal(review, review.record, s.privateKey);
+  return review;
+}
+
+/** A payment that pays three, which this app's form never makes and any member can. */
+async function paysThree(signers: FakeKey[] = [B[0]]): Promise<Review> {
+  const coins = await readP2shUtxos(chain.client, group.script, NET);
+  const one = await proposal();
+  const tx = txFromHex(one.record.partialTxHex);
+  const [pay, change] = tx.outputs;
+  const hex = serializeSignedTx(
+    unsignedTx(tx.inputs, [
+      pay,
+      { valueSats: EVR / 2n, scriptPubKey: addressToScript(another) },
+      { valueSats: EVR / 4n, scriptPubKey: addressToScript(third) },
+      { valueSats: change.valueSats - EVR / 2n - EVR / 4n, scriptPubKey: change.scriptPubKey },
+    ]),
+  ).rawHex;
+  const record = { ...one.record, id: proposalIdOf(hex), partialTxHex: hex };
+  let review = reviewProposal(group, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), NET);
+  for (const s of signers) review = signProposal(review, review.record, s.privateKey);
+  return review;
+}
+
+/** Another member's phone gave the relay this one. */
+async function onRelay(signers: FakeKey[] = [B[0]], over: Partial<SpendRequest> = {}) {
+  const p = await proposal(signers, over);
+  relay.post(p.record);
+  return p;
+}
+
+const NAV = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
+const screenOf = (of: Group) => (
+  <NavProvider value={NAV}>
+    <div>
+      <div className="app-frame">
+        <LiveGroupPayments group={of} neverPayInto={[]} />
+      </div>
+    </div>
+  </NavProvider>
+);
+
+const t = (id: string) => screen.getByTestId(id);
+const q = (id: string) => screen.queryByTestId(id);
+const loaded = () => waitFor(() => expect(useGroupPayments.getState().loading).toBe(false));
+const here = (id: string) => waitFor(() => expect(q(id)).not.toBeNull());
+const said = () => t('live-grouppay-one').textContent ?? '';
+const rows = () => [...t('live-grouppay-one-rows').querySelectorAll('.sum-row')].map((e) => e.textContent);
+const reviewSaid = () => [...t('live-channel-review').querySelectorAll('.summary-table .sum-row')].map((e) => e.textContent);
+/** The buttons of the page that are there. */
+const buttons = () => ['sign', 'send', 'no'].filter((name) => q(`live-grouppay-${name}`) !== null);
+const refresh = () => act(() => useGroupPayments.getState().refresh());
+
+async function show() {
+  const made = render(screenOf(group));
+  await loaded();
+  return made;
+}
+/** Back to the list, and into the first payment on it. */
+function openRow() {
+  if (!q('live-grouppay-open')) fireEvent.click(t('live-grouppay-done-toggle'));
+  fireEvent.click(screen.getAllByTestId('live-grouppay-open')[0]);
+}
+/** The page of the one payment the relay has, signed by `signers`. */
+async function open(signers: FakeKey[] = [B[0]], over: Partial<SpendRequest> = {}) {
+  const p = await onRelay(signers, over);
+  const made = await show();
+  openRow();
+  return { p, made };
+}
+function tickAndType(password = PASSWORD) {
+  if (t('live-channel-tick').getAttribute('aria-checked') !== 'true') fireEvent.click(t('live-channel-tick'));
+  fireEvent.change(t('live-channel-password'), { target: { value: password } });
+}
+/** Sign or Send, from the page to the press on the review. */
+function press(which: 'sign' | 'send') {
+  fireEvent.click(t(`live-grouppay-${which}`));
+  tickAndType();
+  fireEvent.click(t('live-channel-send'));
+}
+function sayNo() {
+  fireEvent.click(t('live-grouppay-no'));
+  fireEvent.click(t('live-grouppay-no-yes'));
+}
+function watch<K extends 'sign' | 'send' | 'sayNo' | 'draft'>(name: K) {
+  const watched = vi.fn(real[name] as (...args: never[]) => unknown);
+  useGroupPayments.setState({ [name]: watched });
+  return watched;
+}
+
+beforeEach(() => {
+  setStorageForTests(new MemoryStorageAdapter());
+  chain = fakeSpendingChain();
+  relay = fakeProposalRelay();
+  net = NET;
+  vi.stubGlobal('fetch', relay.fetch);
+  chain.pay(group.script, 5n * EVR);
+  chain.pay(second.script, 5n * EVR);
+  useLiveStore.setState({
+    activeWalletId: 'w1',
+    address: 'mine',
+    wallets: [
+      { id: 'w1', name: 'Mine', address: 'mine', network: 'mainnet', family: 'utxo' },
+      { id: 'w2', name: 'Other', address: 'other', network: 'mainnet', family: 'utxo' },
+      { id: 'w3', name: 'Test', address: 'test', network: 'testnet', family: 'utxo' },
+    ] as never,
+    requirePasswordToSend: true,
+    verifyPassword: async (password: string) => password === PASSWORD,
+    arm: real.arm,
+  });
+  useGroupList.setState({ rows: [{ address: group.address, myKeys: [A[0].hex] }] as never, added: [], hidden: [] });
+  as(A);
+});
+
+afterEach(() => {
+  cleanup();
+  useGroupPayments.getState().close();
+  useGroupPayments.setState({ draft: real.draft, sign: real.sign, send: real.send, sayNo: real.sayNo });
+  useLiveStore.setState({ arm: real.arm });
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('the page', () => {
+  it('is opened by its row, with how it stands on top in the words of the list', async () => {
+    await onRelay([B[0]]);
+    await show();
+    const row = t('live-grouppay-open');
+    expect(row.tagName).toBe('BUTTON');
+    expect(row.textContent).toContain('1 of 2 signed · waits for you');
+    fireEvent.click(row);
+    expect(t('live-grouppay-one-stands').textContent).toBe('1 of 2 signed · waits for you');
+  });
+
+  it('shows every line of the payment, and who has signed', async () => {
+    const { p } = await open([B[0]]);
+    expect(rows()).toEqual([
+      'Pays1 EVR',
+      `To${payee}`,
+      expect.stringMatching(/^Back to the shared wallet[\d.]+ EVR$/),
+      expect.stringMatching(/^Network fee0\.\d+ EVR$/),
+      'Must sign2 of 3 members',
+      'Signed1 of 2: not you',
+    ]);
+    expect(rows()[3]).toContain(`${Number(p.feeSats) / 1e8}`);
+  });
+
+  it('says so when the others do not see all of it yet', async () => {
+    const p = await proposal([B[0]]);
+    await getStorage().set(`groupPayments:evrmore-mainnet:${A[0].hex}:${group.address}`, [{ record: p.record }]);
+    relay.fault = 'down';
+    await show();
+    openRow();
+    expect(t('live-grouppay-one-unshared').textContent).toBe(
+      'The other members do not see all of it yet. It is kept on this phone and given again when you open this.',
+    );
+    relay.fault = null;
+    await refresh();
+    expect(q('live-grouppay-one-unshared')).toBeNull();
+  });
+});
+
+describe('MONEY: what is shown is what is signed', () => {
+  it('1. the review is of the bytes, whatever the words beside them say', async () => {
+    const lie = `Pays 9 EVR to ${another}`;
+    await open([B[0]], { description: lie });
+    expect(rows().slice(0, 2)).toEqual(['Pays1 EVR', `To${payee}`]);
+    expect(rows().join()).not.toContain(another);
+    fireEvent.click(t('live-grouppay-sign'));
+    expect(reviewSaid().slice(0, 2)).toEqual(['Pays1 EVR', `To${payee}`]);
+    expect(t('live-channel-review').textContent).not.toContain(another);
+  });
+
+  it('2. sign() gets the very draft taken when Sign was tapped, and a refresh changes neither it nor the rows', async () => {
+    const draft = watch('draft');
+    const sign = watch('sign');
+    const { p } = await open([B[0]]);
+    fireEvent.click(t('live-grouppay-sign'));
+    expect(draft).toHaveBeenCalledTimes(1);
+    const taken = draft.mock.results[0].value as GroupDraft;
+    const before = reviewSaid();
+    // Carol signs while this review is open.
+    relay.post(signProposal(p, p.record, C[0].privateKey).record);
+    await refresh();
+    expect(useGroupPayments.getState().payments[0].review!.signers).toHaveLength(2);
+    expect(reviewSaid()).toEqual(before);
+    tickAndType();
+    fireEvent.click(t('live-channel-send'));
+    await here('live-grouppay-signed');
+    expect((sign.mock.calls[0] as unknown[])[0]).toBe(taken);
+    expect(draft).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['one that waits for me', ['sign', 'no'], async () => { await onRelay([B[0]]); }],
+    ['one I have signed, with no signer left', [], async () => { await onRelay([A[0]]); }],
+    ['one with enough signatures', ['send'], async () => { await onRelay([B[0], C[0]]); }],
+    ['one I said no to', ['sign'], async () => { relay.post({ ...(await proposal([B[0]])).record, rejectorPubkeys: [A[0].hex] }); }],
+    [
+      'one that was sent',
+      [],
+      async () => {
+        const p = await onRelay([B[0], C[0]]);
+        chain.accept(finalTransaction(p).rawHex);
+      },
+    ],
+    [
+      'one that is dead',
+      [],
+      async () => {
+        await onRelay([B[0], C[0]]);
+        chain.accept(finalTransaction(await proposal([B[0], C[0]], { to: another })).rawHex);
+      },
+    ],
+    [
+      'one not known yet',
+      [],
+      async () => {
+        const p = await proposal([B[0], C[0]]);
+        await getStorage().set(`groupPayments:evrmore-mainnet:${A[0].hex}:${group.address}`, [
+          { record: p.record, sent: { txid: finalTransaction(p).txid, unsure: true, at: Date.now() } },
+        ]);
+      },
+    ],
+    ['one that cannot be read', [], async () => { relay.post({ ...(await proposal([B[0]])).record, id: 'f'.repeat(64) }); }],
+  ] as const)('3. %s has the buttons %j', async (_, offered, make) => {
+    await make();
+    await show();
+    openRow();
+    expect(buttons()).toEqual(offered);
+  });
+
+  it('4. a sending the network did not answer reads "Not known yet", with its ID, and no Send anywhere', async () => {
+    const { p } = await open([B[0], C[0]]);
+    const { txid } = finalTransaction(p);
+    chain.before = (method) => {
+      if (method === 'blockchain.transaction.broadcast') throw new Error('no answer');
+    };
+    press('send');
+    await here('live-grouppay-sent');
+    const last = t('live-grouppay-sent');
+    expect(last.querySelector('h3')!.textContent).toBe('Not known yet');
+    expect(last.textContent).toContain('The network did not answer, so it is not known yet whether this was sent.');
+    expect(last.textContent).toContain('Transaction ID to look for');
+    expect(t('live-grouppay-txid').textContent).toBe(txid);
+    expect(screen.getByLabelText('Copy the transaction ID')).toBeTruthy();
+    expect(last.textContent).not.toMatch(/nothing was/i);
+    expect(q('live-grouppay-send')).toBeNull();
+    expect(q('live-channel-send')).toBeNull();
+
+    fireEvent.click(t('live-channel-done'));
+    expect(t('live-grouppay-one-stands').textContent).toBe('The network has not answered yet. It may have gone through.');
+    expect(t('live-grouppay-txid').textContent).toBe(txid);
+    expect(buttons()).toEqual([]);
+
+    fireEvent.click(screen.getByLabelText('Back'));
+    expect(q('live-grouppay-one')).toBeNull();
+    openRow();
+    expect(buttons()).toEqual([]);
+  });
+
+  it('a sending the network took reads "Sent", with its ID to copy', async () => {
+    const { p } = await open([B[0], C[0]]);
+    press('send');
+    await here('live-grouppay-sent');
+    expect(t('live-grouppay-sent').querySelector('h3')!.textContent).toBe('Sent');
+    expect(t('live-grouppay-txid').textContent).toBe(finalTransaction(p).txid);
+    expect(screen.getByLabelText('Copy the transaction ID')).toBeTruthy();
+    fireEvent.click(t('live-channel-done'));
+    expect(t('live-grouppay-one-stands').textContent).toBe('Sent');
+    expect(buttons()).toEqual([]);
+  });
+
+  it('5. sent by another member while my Send review is open: the review gives way, and send() cannot be reached', async () => {
+    const send = watch('send');
+    const { p } = await open([B[0], C[0]]);
+    fireEvent.click(t('live-grouppay-send'));
+    tickAndType();
+    chain.accept(finalTransaction(p).rawHex);
+    await refresh();
+    await waitFor(() => expect(q('live-channel-review')).toBeNull());
+    expect(t('live-grouppay-one-stands').textContent).toBe('Sent');
+    expect(buttons()).toEqual([]);
+    expect(q('live-channel-send')).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('the press', () => {
+  it('5. my own sending keeps its review until the store has answered', async () => {
+    await open([B[0], C[0]]);
+    // The phone is slow to write down that it was sent: the store shows it sent before send() answers.
+    let written = () => {};
+    vi.spyOn(getStorage(), 'set').mockImplementationOnce(() => new Promise<void>((r) => (written = r)));
+    press('send');
+    await waitFor(() => expect(useGroupPayments.getState().payments[0].state).toBe('sent'));
+    await act(async () => undefined);
+    expect(t('live-channel-sending').textContent).toContain('Sending.');
+    await act(async () => written());
+    await here('live-grouppay-sent');
+  });
+
+  it('6. two taps on Send call send() once', async () => {
+    const send = watch('send');
+    await open([B[0], C[0]]);
+    fireEvent.click(t('live-grouppay-send'));
+    tickAndType();
+    await act(async () => {
+      fireEvent.click(t('live-channel-send'));
+      fireEvent.click(t('live-channel-send'));
+    });
+    await here('live-grouppay-sent');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('6. two taps on the yes of Say no call sayNo() once', async () => {
+    const no = watch('sayNo');
+    await open([B[0]]);
+    fireEvent.click(t('live-grouppay-no'));
+    await act(async () => {
+      fireEvent.click(t('live-grouppay-no-yes'));
+      fireEvent.click(t('live-grouppay-no-yes'));
+    });
+    await here('live-grouppay-one-said-no');
+    expect(no).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['sign', [B[0]], 'live-grouppay-signed'],
+    ['send', [B[0], C[0]], 'live-grouppay-sent'],
+  ] as const)('7. no %s() without the tick and the password, armed for that one try only', async (which, signers, after) => {
+    const called = watch(which);
+    const arm = vi.fn(real.arm);
+    useLiveStore.setState({ arm });
+    await open([...signers]);
+    fireEvent.click(t(`live-grouppay-${which}`));
+    // The right password and no tick: neither the button nor Return.
+    fireEvent.change(t('live-channel-password'), { target: { value: PASSWORD } });
+    await act(async () => {
+      fireEvent.click(t('live-channel-send'));
+      fireEvent.keyDown(t('live-channel-password'), { key: 'Enter' });
+    });
+    expect(called).not.toHaveBeenCalled();
+    // A wrong password arms nothing.
+    tickAndType('wrong');
+    await act(async () => {
+      fireEvent.click(t('live-channel-send'));
+    });
+    expect(called).not.toHaveBeenCalled();
+    expect(arm).not.toHaveBeenCalledWith(true);
+    expect(liveService().allowBroadcast).toBe(false);
+    tickAndType();
+    fireEvent.click(t('live-channel-send'));
+    await here(after);
+    expect(called).toHaveBeenCalledTimes(1);
+    expect(arm.mock.calls).toEqual([[true], [false]]);
+    expect(liveService().allowBroadcast).toBe(false);
+  });
+
+  it("8. a signature refused stays on the review with the store's words, and a second try works", async () => {
+    await open([B[0]]);
+    fireEvent.click(t('live-grouppay-sign'));
+    wallet.access = async () => {
+      throw new Error('locked');
+    };
+    tickAndType();
+    fireEvent.click(t('live-channel-send'));
+    await here('live-channel-send-error');
+    expect(t('live-channel-send-error').textContent).toBe('Switch to an Evrmore wallet of yours first.');
+    as(A);
+    fireEvent.click(t('live-channel-send'));
+    await here('live-grouppay-signed');
+  });
+
+  it("8. a sending refused stays on the review with the store's words, and a second try works", async () => {
+    await open([B[0], C[0]]);
+    chain.before = (method) => {
+      if (method === 'blockchain.transaction.broadcast') throw new Error(REFUSAL);
+    };
+    press('send');
+    await here('live-channel-send-error');
+    expect(t('live-channel-send-error').textContent).toBe('The network did not take it, so nothing was sent. min relay fee not met');
+    chain.before = () => undefined;
+    fireEvent.click(t('live-channel-send'));
+    await here('live-grouppay-sent');
+  });
+
+  it.each([
+    ['sign', [B[0]]],
+    ['send', [B[0], C[0]]],
+  ] as const)('8. %s: something changed goes back to the page with the message', async (which, signers) => {
+    await open([...signers]);
+    fireEvent.click(t(`live-grouppay-${which}`));
+    // The store is asked of another wallet's keys than the payment was drawn with.
+    as(B);
+    tickAndType();
+    fireEvent.click(t('live-channel-send'));
+    await here('live-grouppay-one-message');
+    expect(t('live-grouppay-one-message').textContent).toBe('Something changed since this was drawn. Check it again.');
+    expect(q('live-channel-review')).toBeNull();
+  });
+
+  it('9. one that cannot be read: the reason, no amount, no button', async () => {
+    relay.post({ ...(await proposal([B[0]], { description: 'Rent, 5 EVR' })).record, id: 'f'.repeat(64) });
+    await show();
+    openRow();
+    expect(t('live-grouppay-one-stands').textContent).toBe('A payment that cannot be read');
+    expect(said()).toContain('What it pays was changed after it was made.');
+    expect(said()).not.toContain('EVR');
+    expect(q('live-grouppay-one-rows')).toBeNull();
+    expect(buttons()).toEqual([]);
+  });
+
+  const CHANGES = [
+    ['the wallet', () => useLiveStore.setState({ activeWalletId: 'w2', address: 'other' })],
+    ['the network', () => useLiveStore.setState({ activeWalletId: 'w3' })],
+    ['the shared wallet', null],
+  ] as const;
+  const PLACES = [
+    ['the page', [B[0]], () => {}],
+    ['the review to sign', [B[0]], () => fireEvent.click(t('live-grouppay-sign'))],
+    ['the review to send', [B[0], C[0]], () => fireEvent.click(t('live-grouppay-send'))],
+    ['the no being asked', [B[0]], () => fireEvent.click(t('live-grouppay-no'))],
+  ] as const;
+
+  describe.each(PLACES)('10. on %s', (_, signers, go) => {
+    it.each(CHANGES)('%s changed: it is gone, and nothing can be signed or sent', async (__, change) => {
+      const calls = [watch('sign'), watch('send'), watch('sayNo')];
+      const { made } = await open([...signers]);
+      go();
+      await act(async () => {
+        if (change) change();
+        else made.rerender(screenOf(second));
+      });
+      for (const id of ['live-grouppay-one', 'live-channel-review', 'live-channel-send', 'live-grouppay-no-yes']) {
+        expect(q(id)).toBeNull();
+      }
+      for (const call of calls) expect(call).not.toHaveBeenCalled();
+      await loaded();
+    });
+  });
+});
+
+describe('what came of it', () => {
+  it('signed: the last screen of a new payment, and Done leads to the list', async () => {
+    await open([B[0]]);
+    press('sign');
+    await here('live-grouppay-signed');
+    expect(t('live-grouppay-signed').querySelector('h3')!.textContent).toBe('Signed');
+    expect(t('live-grouppay-signed-next').textContent).toBe('It can now be sent, from the list.');
+    fireEvent.click(t('live-channel-done'));
+    expect(q('live-grouppay-one')).toBeNull();
+    expect(t('live-grouppay-waiting').textContent).toContain('2 of 2 signed · can be sent');
+  });
+
+  it('while it signs it says it is signing', async () => {
+    useGroupPayments.setState({ sign: () => new Promise(() => undefined) });
+    await open([B[0]]);
+    press('sign');
+    await here('live-channel-sending');
+    expect(t('live-channel-sending').textContent).toBe('Signing, and telling the other members. Keep this open.');
+  });
+
+  it('a no is asked once, with no password, and can be taken back before it is said', async () => {
+    const no = watch('sayNo');
+    await open([B[0]]);
+    fireEvent.click(t('live-grouppay-no'));
+    expect(t('live-grouppay-no-ask').textContent).toContain(
+      'Say no to this payment? The other members see that you did. It does not stop it: if enough of them sign, it can still be sent.',
+    );
+    expect(q('live-channel-password')).toBeNull();
+    fireEvent.click(t('live-grouppay-no-back'));
+    expect(q('live-grouppay-no-ask')).toBeNull();
+    expect(no).not.toHaveBeenCalled();
+    sayNo();
+    await here('live-grouppay-one-said-no');
+    expect(t('live-grouppay-one-said-no').textContent).toBe('Said no: you. A no does not stop a payment.');
+    expect(q('live-grouppay-one-message')).toBeNull();
+    expect(buttons()).toEqual(['sign']);
+  });
+
+  it('11. the note that comes with a signature is shown', async () => {
+    await open([B[0]]);
+    relay.fault = 'down';
+    press('sign');
+    await here('live-grouppay-signed');
+    expect(t('live-grouppay-signed').querySelector('h3')!.textContent).toBe('Signed, waiting to reach the others');
+    expect(t('live-grouppay-signed-note').textContent).toContain('The relay could not be reached');
+  });
+
+  it('11. the note that comes with a no is shown', async () => {
+    await open([B[0]]);
+    relay.fault = 'down';
+    sayNo();
+    await here('live-grouppay-one-message');
+    expect(t('live-grouppay-one-message').textContent).toContain('The relay could not be reached');
+  });
+
+  it('a no refused is said where it was asked, to try again', async () => {
+    await open([B[0]]);
+    wallet.access = async () => {
+      throw new Error('locked');
+    };
+    sayNo();
+    await here('live-grouppay-no-error');
+    expect(t('live-grouppay-no-error').textContent).toContain('Switch to an Evrmore wallet of yours first.');
+    as(A);
+    fireEvent.click(t('live-grouppay-no-yes'));
+    await here('live-grouppay-one-said-no');
+  });
+
+  it('12. the words sent with it and the no are named as what they are, never among the lines of the review', async () => {
+    const { p } = await open([B[0]]);
+    relay.post({ ...p.record, description: 'the words with it', rejectorPubkeys: [C[0].hex] });
+    await refresh();
+    expect(t('live-grouppay-one-words').textContent).toBe(
+      'Words sent with itthe words with itAny member can write these. What the payment does is above.',
+    );
+    expect(t('live-grouppay-one-said-no').textContent).toBe(`Said no: another member (${short(C[0].hex)}). A no does not stop a payment.`);
+    expect(rows().join()).not.toMatch(/words|Said no/);
+    fireEvent.click(t('live-grouppay-sign'));
+    expect(t('live-channel-review').textContent).not.toMatch(/words with it|Said no/);
+  });
+
+  it('13. MONEY: with more than one paid, the tick says how many, for a signature', async () => {
+    relay.post((await paysThree([B[0]])).record);
+    await show();
+    openRow();
+    expect(rows().filter((line) => line!.startsWith('Pays'))).toHaveLength(3);
+    fireEvent.click(t('live-grouppay-sign'));
+    expect(t('live-channel-tick').textContent).toBe(
+      'This pays 3 addresses. I have checked each one and its amount. Once you sign, your signature cannot be taken back.',
+    );
+  });
+
+  it('13. MONEY: and for a sending', async () => {
+    relay.post((await paysThree([B[0], C[0]])).record);
+    await show();
+    openRow();
+    fireEvent.click(t('live-grouppay-send'));
+    expect(t('live-channel-tick').textContent).toBe(
+      'This pays 3 addresses. I have checked each one and its amount. A payment that is sent cannot be taken back.',
+    );
+  });
+
+  it('with one paid, the tick to send is in the words for one', async () => {
+    await open([B[0], C[0]]);
+    fireEvent.click(t('live-grouppay-send'));
+    expect(t('live-channel-tick').textContent).toBe(
+      'I have checked what is paid and to whom. A payment that is sent cannot be taken back.',
+    );
+  });
+});

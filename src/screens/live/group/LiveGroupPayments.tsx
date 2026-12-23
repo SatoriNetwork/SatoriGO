@@ -1,8 +1,9 @@
 // A shared wallet's payments, on its page: the way to a new one (LiveGroupPay.tsx), those that wait, those not known
-// yet, and what was sent or can no longer happen. store/groupPayments.ts does all of it; this draws it. Every amount
-// and every count of signatures here is the store's, the engine's own reading of a payment's bytes.
+// yet, and what was sent or can no longer happen, each opened by a tap (LiveGroupPayment.tsx). store/groupPayments.ts
+// does all of it; this draws it. Every amount and every count of signatures here is the store's, the engine's own
+// reading of a payment's bytes.
 
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button } from '../../../components/Button';
@@ -13,7 +14,8 @@ import { Banner } from '../safe/parts';
 import { addressEnds } from './groups';
 import type { PaymentsOf } from './LiveGroup';
 import { LiveGroupPay } from './LiveGroupPay';
-import { amountWords } from './paymentWords';
+import { LiveGroupPayment } from './LiveGroupPayment';
+import { amountWords, standsWords } from './paymentWords';
 
 const RELAY_FAILED = {
   unreachable: 'The Satori server could not be reached',
@@ -36,8 +38,10 @@ export function LiveGroupPayments({ group, neverPayInto }: PaymentsOf) {
 function Payments({ group, neverPayInto }: PaymentsOf) {
   const { loading, problem, holds, payments, relay, relayLeftOut, magicUnread, magicFailed, refresh } = useGroupPayments();
   const [showDone, setShowDone] = useState(false);
-  // Where the page's own frame hangs, while a new payment is open over it.
-  const [over, setOver] = useState<Element | null>(null);
+  // What is open over the page, a payment or a new one, and where the page's own frame hangs.
+  const [over, setOver] = useState<{ at: Element; id: string | null } | null>(null);
+  const openOver = (id: string | null) => (e: MouseEvent<HTMLElement>) =>
+    setOver({ at: e.currentTarget.closest('.app-frame')?.parentElement ?? document.body, id });
 
   // Before paint, so that no row of an earlier one is ever seen.
   useLayoutEffect(() => {
@@ -100,7 +104,7 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
       {holdsSomething && (
         <Button
           block
-          onClick={(e) => setOver(e.currentTarget.closest('.app-frame')?.parentElement ?? document.body)}
+          onClick={openOver(null)}
           data-testid="live-grouppay-new"
           style={{ marginBottom: 10 }}
         >
@@ -111,13 +115,13 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
       {waiting.length > 0 && (
         <div data-testid="live-grouppay-waiting">
           <div className="section-label">Waiting ({waiting.length})</div>
-          {waiting.map((p) => <PaymentRow key={p.id} payment={p} />)}
+          {waiting.map((p) => <PaymentRow key={p.id} payment={p} onOpen={openOver(p.id)} />)}
         </div>
       )}
       {unsure.length > 0 && (
         <div data-testid="live-grouppay-unsure">
           <div className="section-label">Not known yet ({unsure.length})</div>
-          {unsure.map((p) => <PaymentRow key={p.id} payment={p} />)}
+          {unsure.map((p) => <PaymentRow key={p.id} payment={p} onOpen={openOver(p.id)} />)}
         </div>
       )}
       {loading ? (
@@ -143,34 +147,24 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
           >
             {showDone ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Sent, or can no longer happen ({done.length})
           </button>
-          {showDone && done.map((p) => <PaymentRow key={p.id} payment={p} />)}
+          {showDone && done.map((p) => <PaymentRow key={p.id} payment={p} onOpen={openOver(p.id)} />)}
         </div>
       )}
 
       {over &&
         // A whole screen over the page. Modal, so that the phone's Back presses its arrow and not the page's.
         createPortal(
-          <div role="dialog" aria-modal="true" aria-label="New payment" style={{ position: 'absolute', inset: 0 }}>
-            <LiveGroupPay onBack={() => setOver(null)} />
+          <div role="dialog" aria-modal="true" aria-label={over.id ? 'Payment' : 'New payment'} style={{ position: 'absolute', inset: 0 }}>
+            {over.id ? <LiveGroupPayment key={over.id} id={over.id} onBack={() => setOver(null)} /> : <LiveGroupPay onBack={() => setOver(null)} />}
           </div>,
-          over,
+          over.at,
         )}
     </div>
   );
 }
 
-/** Where one payment stands, in a line. */
-function standsWords({ state, review, waits }: GroupPayment): string | null {
-  if (state === 'maybe-sent') return 'The network has not answered yet. It may have gone through.';
-  if (state === 'sent') return 'Sent';
-  if (state === 'dead') return 'Can no longer happen: another payment used its coins';
-  if (!review) return null;
-  const next = review.enough ? ' · can be sent' : waits ? ' · waits for you' : '';
-  return `${review.signers.length} of ${review.group.threshold} signed${next}`;
-}
-
 /** One payment: to whom, how much of what, and where it stands. One that cannot be read has no amount. */
-function PaymentRow({ payment }: { payment: GroupPayment }) {
+function PaymentRow({ payment, onOpen }: { payment: GroupPayment; onOpen(e: MouseEvent<HTMLElement>): void }) {
   const { review, unreadable, state, txid } = payment;
   const pays = review?.outputs.filter((o) => !o.change) ?? [];
   const stands = standsWords(payment);
@@ -178,26 +172,30 @@ function PaymentRow({ payment }: { payment: GroupPayment }) {
   const line = { fontSize: 11.5, lineHeight: 1.45 } as const;
 
   return (
-    <div className="list-row" data-testid="live-grouppay-row">
-      <div className="row-main">
-        {pays.map((o, i) => (
-          <span key={i} className="row-title" style={title}>
-            {amountWords(o.valueSats, o.assetName)} to {addressEnds(o.address)}
-          </span>
-        ))}
-        {review && !pays.length && <span className="row-title" style={title}>Only the network fee leaves it</span>}
-        {!review && <span className="row-title" style={title}>A payment that cannot be read</span>}
-        {stands && <span className="text-dim" style={line}>{stands}</span>}
-        {!review && <span className="text-dim" style={line}>{unreadableWords(unreadable ?? '')}</span>}
-        {state === 'sent' && txid && (
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-            <span className="text-faint mono" style={{ fontSize: 10.5, overflowWrap: 'anywhere', minWidth: 0, flex: 1 }} data-testid="live-grouppay-txid">
-              {txid}
+    <div data-testid="live-grouppay-row">
+      <button type="button" className="list-row" onClick={onOpen} data-testid="live-grouppay-open" style={{ textAlign: 'left' }}>
+        <span className="row-main">
+          {pays.map((o, i) => (
+            <span key={i} className="row-title" style={title}>
+              {amountWords(o.valueSats, o.assetName)} to {addressEnds(o.address)}
             </span>
-            <CopyButton value={txid} label="Copy the transaction ID" />
+          ))}
+          {review && !pays.length && <span className="row-title" style={title}>Only the network fee leaves it</span>}
+          {!review && <span className="row-title" style={title}>A payment that cannot be read</span>}
+          {stands && <span className="text-dim" style={line}>{stands}</span>}
+          {!review && <span className="text-dim" style={line}>{unreadableWords(unreadable ?? '')}</span>}
+        </span>
+        <ChevronRight size={16} className="text-faint" style={{ flexShrink: 0 }} />
+      </button>
+      {/* Outside the row's button: it has one of its own. */}
+      {state === 'sent' && txid && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 13px 8px' }}>
+          <span className="text-faint mono" style={{ fontSize: 10.5, overflowWrap: 'anywhere', minWidth: 0, flex: 1 }} data-testid="live-grouppay-txid">
+            {txid}
           </span>
-        )}
-      </div>
+          <CopyButton value={txid} label="Copy the transaction ID" />
+        </div>
+      )}
     </div>
   );
 }
