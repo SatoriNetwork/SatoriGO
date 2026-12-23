@@ -506,6 +506,35 @@ describe('a waiting payment', () => {
   });
 });
 
+describe('a payment being taken in', () => {
+  it.each<[string, () => void, object]>([
+    ['is added', () => {}, { ok: true, note: null }],
+    ['is added and cannot be read again', () => (fake.nodeDown = true), { ok: true, stale: true }],
+  ])('shows it is busy, and once left moves nobody and says nothing when it %s', async (_, meanwhile, answer) => {
+    const real = useSafePayments.getState().take;
+    const taking = vi.fn(real);
+    useSafePayments.setState({ take: taking });
+    onTestFinished(() => useSafePayments.setState({ take: real }));
+    await open();
+    tap('live-safe-take');
+    type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]));
+    // What it holds is read again once the payment is kept.
+    const balance = fake.hold('eth_getBalance');
+    onTestFinished(balance.letGo);
+    tap('live-safe-take-add');
+    await waitFor(() => expect(balance.asked()).toBe(true));
+    expect(byId('live-safe-take-add')).toBeDisabled();
+    expect(byId('live-safe-take-add').querySelector('.spinner')).not.toBeNull();
+    pressPhoneBack();
+    tap('live-safe-new');
+    meanwhile();
+    balance.letGo();
+    await act(async () => expect(await taking.mock.results[0].value).toMatchObject(answer));
+    expect(byId('live-safe-to')).toBeInTheDocument();
+    gone('live-safe-notice');
+  });
+});
+
 /** The last thing read before a signature or a sending: each rule here is looked for on that step itself. */
 describe.each([
   { step: 'sign', button: 'live-safe-sign', heading: 'Check and sign' },

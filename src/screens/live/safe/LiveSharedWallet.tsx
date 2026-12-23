@@ -957,11 +957,23 @@ function PayForm({ banner, typed, go }: { banner: ReactNode; typed?: Typed; go(v
 function Take({ go, setNotice }: Pick<StepProps<View>, 'go' | 'setNotice'>) {
   const take = useSafePayments((s) => s.take);
   const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // An answer can come after the person has left this page: it then moves them nowhere and says nothing.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   const add = async (value: string) => {
     setError('');
+    setBusy(true);
     const done = await take(value);
+    if (!here.current) return;
+    setBusy(false);
     if (!done.ok) return setError(done.message);
     go(done.stale ? { name: 'main' } : { name: 'payment', hash: done.hash });
     if (done.note) setNotice({ tone: 'warning', text: `Added. ${done.note}` });
@@ -996,7 +1008,7 @@ function Take({ go, setNotice }: Pick<StepProps<View>, 'go' | 'setNotice'>) {
           <Banner tone="danger" testId="live-safe-take-error">{error}</Banner>
         </div>
       )}
-      <Button block onClick={() => void add(text)} disabled={!text.trim()} data-testid="live-safe-take-add" style={{ marginTop: 12 }}>
+      <Button block loading={busy} onClick={() => void add(text)} disabled={!text.trim()} data-testid="live-safe-take-add" style={{ marginTop: 12 }}>
         Add
       </Button>
     </Frame>
