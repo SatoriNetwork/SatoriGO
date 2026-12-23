@@ -35,8 +35,9 @@ import { useGroupPayments } from '../../../store/groupPayments';
 import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET, type ChainNetwork } from '../../../services/chain/chainParams';
 import { makeGroup, type GroupRecord } from '../../../services/chain/multisig';
-import { fakeChain, fakeKey, fakeKeys, fakeRelay, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../../../test/fakeGroups';
+import { fakeChain, fakeKey, fakeKeys, fakeRelay, flood, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../../../test/fakeGroups';
 import { pressPhoneBack } from '../../../test/pressBack';
+import { fakeRelays } from '../../../test/fakeRelays';
 
 const EVR = 100_000_000n;
 const ME = fakeKeys('me');
@@ -366,6 +367,41 @@ describe('only on an Evrmore wallet in the Android app', () => {
     expect(t('live-groups-empty').textContent).toContain('No shared wallets yet');
     expect(t('live-groups-new')).toBeTruthy();
     expect(relay.asked()).toHaveLength(1);
+  });
+});
+
+describe('more sent to this wallet than the relays give at once', () => {
+  const LINE =
+    'More messages were sent to this wallet than the relays give at once, so a new shared wallet may be missing. ' +
+    'Make it here with the same keys and the same number that must sign, and it is the same one.';
+
+  it('is one dim line under the wallets, which are there as before; a list read whole has none', async () => {
+    await show();
+    await made(2, [ANN, ME[0].hex], 'Family');
+    expect(q('live-groups-cut')).toBeNull();
+    fakeRelays.given(flood(ME[0].hex));
+    await act(() => useGroupList.getState().refresh());
+    expect([t('live-groups-cut').textContent, t('live-groups-cut').className]).toEqual([LINE, 'text-dim']);
+    expect(t('live-groups-row').textContent).toContain('Family');
+    expect(q('live-groups-relay')).toBeNull();
+  });
+
+  it('never stands beside the word that the relays could not be asked', async () => {
+    fakeRelays.given(flood(ME[0].hex));
+    await show();
+    expect(q('live-groups-cut')).not.toBeNull();
+    relay.fault = 'down';
+    await act(() => useGroupList.getState().refresh());
+    expect(q('live-groups-relay')).not.toBeNull();
+    expect(q('live-groups-cut')).toBeNull();
+  });
+
+  it('with none on the list it does not say there are none yet', async () => {
+    fakeRelays.given(flood(ME[0].hex));
+    await show();
+    expect(t('live-groups-cut').textContent).toBe(LINE);
+    expect(t('live-groups-empty').textContent).toContain('None on your list');
+    expect(words()).not.toContain('No shared wallets yet');
   });
 });
 

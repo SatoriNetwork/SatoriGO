@@ -636,6 +636,12 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       the wallet on that chain to see.
     - On a phone set up from a backup or copy of another, the old version's keys
       cannot be opened. Add the wallets with the words or keys you wrote down.
+    - Not only after an update: the relays give at most 500 messages at once. When
+      more than that has been sent to a wallet, a shared wallet somebody has just
+      made with it may not be listed (the list says so), and a payment channel from
+      a payer this phone does not know yet may not be listed either. A shared
+      wallet made here from the same keys and the same number that must sign is the
+      same one.
 
 49. **A shared wallet (Safe) does not show or sign everything here.**
     - A token that is not on this wallet's own list is not shown among what a

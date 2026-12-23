@@ -4,7 +4,7 @@
 import { NostrError } from './errors';
 import { filtersOf, type Query } from './filters';
 import type { Note } from './note';
-import { readFrom, type Ask } from './pages';
+import { ofAll, readFrom, type Ask } from './pages';
 import { ask, tell } from './relay';
 
 /** Ours. Used with the network's own list, and alone when Central does not answer. */
@@ -95,6 +95,9 @@ export interface NotesRead {
    *  one did not answer, or its answer was cut, and it may hold more. A note written anew while the pages of a read to
    *  the end come in may be missed till the next read. */
   whole: boolean;
+  /** Some relay's one answer was full (500 notes, 8 MB or 2,000 events): it holds more than it gave, or may. Left out
+   *  when none was, and of a read to the end. */
+  cut?: true;
 }
 
 /** One question to one relay. */
@@ -121,10 +124,7 @@ async function read(query: Query, toEnd: boolean, options?: RelayOptions): Promi
   const notes = new Map(reads.flatMap((each) => each.notes).map((note) => [note.id, note]));
   // Notes that came from a relay that never said that was all are given too.
   if (!notes.size && !reads.some((each) => each.answered)) throw new NostrError('unreachable');
-  return {
-    notes: [...notes.values()].sort((a, b) => b.created_at - a.created_at),
-    whole: reads.every((each) => each.whole),
-  };
+  return { notes: [...notes.values()].sort((a, b) => b.created_at - a.created_at), ...ofAll(reads) };
 }
 
 /** One answer a relay to each part of the question: the newest it holds, which is what a look for news wants. */

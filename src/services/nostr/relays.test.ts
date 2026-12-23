@@ -819,10 +819,12 @@ describe('14. a read of one answer', () => {
 
   it('is not whole when cut at 8 MB, nor at 2,000 events, and asks no more', async () => {
     a.put(...large(150));
-    expect((await readNotes(FROM, through(LONG, a))).whole).toBe(false);
+    // Fewer events than were asked for, so the size alone says this answer was cut.
+    const heavy = await readNotes(FROM, through(LONG, a));
+    expect([heavy.whole, heavy.cut]).toEqual([false, true]);
     const note = letter('one');
     b.manners.slips = [...junk(2000), note];
-    expect(await readNotes(TO_BOB, through(LONG, b))).toStrictEqual({ notes: [], whole: false });
+    expect(await readNotes(TO_BOB, through(LONG, b))).toStrictEqual({ notes: [], whole: false, cut: true });
     expect([a.visits(), b.visits()]).toEqual([1, 1]);
   });
 
@@ -830,7 +832,30 @@ describe('14. a read of one answer', () => {
     memory.fakeRelays.reset();
     memory.fakeRelays.given(history(600));
     const got = await memory.readNotes(FROM);
-    expect([got.notes.length, got.whole]).toEqual([500, false]);
+    expect([got.notes.length, got.whole, got.cut]).toEqual([500, false, true]);
+    expect((await memory.readAllNotes(FROM)).cut).toBeUndefined();
+  });
+
+  it('says an answer was cut where it was full, and never of a read to the end', async () => {
+    a.put(...history(600));
+    expect((await readNotes(FROM, through(LONG, a))).cut).toBe(true);
+    expect((await readAllNotes(FROM, through(LONG, a))).cut).toBeUndefined();
+  });
+
+  it('a relay that does not answer is not one that was cut, and beside a cut one both are told of', async () => {
+    a.put(...history(3));
+    b.manners.silent = true;
+    const got = await readNotes(FROM, through(WAITS, a, b));
+    expect([got.notes.length, got.whole, 'cut' in got]).toEqual([3, false, false]);
+    a.put(...history(600).slice(3));
+    expect((await readNotes(FROM, through(WAITS, a, b))).cut).toBe(true);
+  });
+
+  it('an answer that stops short of 500 with no word that it is all is not called cut', async () => {
+    a.put(...history(3));
+    a.manners.ending = 'nothing';
+    const got = await readNotes(FROM, through(WAITS, a));
+    expect([got.notes.length, got.whole, 'cut' in got]).toEqual([3, false, false]);
   });
 });
 

@@ -5,7 +5,7 @@ import { NostrError } from '../services/nostr/errors';
 import { filtersOf, type Query } from '../services/nostr/filters';
 import { DELETION } from './deletionNote';
 import { readNote, type Note } from '../services/nostr/note';
-import { readFrom, type Ask } from '../services/nostr/pages';
+import { ofAll, readFrom, type Ask } from '../services/nostr/pages';
 import type { NotesRead } from '../services/nostr/relays';
 import { relayStore } from './relayRules';
 
@@ -105,7 +105,7 @@ async function read(query: Query, toEnd: boolean): Promise<NotesRead> {
     };
   const reads = (await Promise.all([near, far].map((relay) => readFrom(filters, asks(relay), toEnd)))).flat();
   const all = new Map(reads.flatMap((each) => each.notes).map((note) => [note.id, note]));
-  return { notes: [...all.values()].sort((a, b) => b.created_at - a.created_at), whole: reads.every((each) => each.whole) };
+  return { notes: [...all.values()].sort((a, b) => b.created_at - a.created_at), ...ofAll(reads) };
 }
 
 export const readNotes = (query: Query) => read(query, false);

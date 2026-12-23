@@ -47,7 +47,7 @@ export function LiveGroups({ onBack }: ChainToolProps) {
   const close = useGroupList((s) => s.close);
   const refresh = useGroupList((s) => s.refresh);
   const more = useGroupList((s) => s.more);
-  const { loading, problem, myKey, rows, added, addedCount, hidden, relay, magicUnread, magicFailed } = useGroupList();
+  const { loading, problem, myKey, rows, added, addedCount, hidden, relay, cut, magicUnread, magicFailed } = useGroupList();
   const [view, setView] = useState<View>({ name: 'list' });
   const [showHidden, setShowHidden] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -78,8 +78,8 @@ export function LiveGroups({ onBack }: ChainToolProps) {
   }
   if (view.name === 'new' && myKey) return <LiveNewGroup onBack={list} />;
 
-  // Under a card that says the old version kept some, there are not "none yet".
-  const nothing = !rows.length && !added.length && !hidden.length && !magicUnread.length;
+  // Under a card that says the old version kept some, or beside the line that not all was read, there are not "none yet".
+  const nothing = !cut && !rows.length && !added.length && !hidden.length && !magicUnread.length;
 
   return (
     <Frame
@@ -140,6 +140,13 @@ export function LiveGroups({ onBack }: ChainToolProps) {
                   <OwnRow key={r.address} row={r} loading={loading} onOpen={() => setView({ name: 'one', address: r.address })} />
                 ))}
               </div>
+            )}
+
+            {cut && (
+              <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '10px 0 0' }} data-testid="live-groups-cut">
+                More messages were sent to this wallet than the relays give at once, so a new shared wallet may be missing. Make
+                it here with the same keys and the same number that must sign, and it is the same one.
+              </p>
             )}
 
             <div style={{ margin: '14px 0' }}>

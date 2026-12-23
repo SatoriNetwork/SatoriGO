@@ -327,7 +327,7 @@ describe('cut off while the relays are being told', () => {
       await list().refresh();
       const marked = list().rows[0].unpublished;
       for (const [who, other] of [['second', SECOND], ['third', THIRD]] as const) {
-        const found = (await groupsFor(other)).some((w) => w.p2shAddress === group.address);
+        const found = (await groupsFor(other)).groups.some((w) => w.p2shAddress === group.address);
         if (!found) lost.push(`killed after ${n} notes: ${who} never finds it, maker warned: ${marked}`);
       }
     }

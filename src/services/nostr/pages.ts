@@ -19,6 +19,8 @@ interface Read {
   answered: boolean;
   /** That is all the relay holds for the filter. */
   whole: boolean;
+  /** The answer was full: the relay holds more than it gave, or may. Only a read of one answer says so. */
+  cut?: boolean;
 }
 
 interface Left {
@@ -26,11 +28,19 @@ interface Left {
   heard: number;
 }
 
-/** One answer. It is not the whole when it has as many events as were asked for: the newest of more, it may be. */
+/** One answer. It is full when it has as many events as were asked for, or more than one call takes (answered, with no
+ *  word that it is all): the newest of more, it may be. */
 async function readOne(filter: Filter, ask: Ask): Promise<Read> {
   const { notes, answered, ended, events } = await ask(filter);
-  return { notes, answered, whole: ended && events < (filter.limit ?? Infinity) };
+  const cut = events >= (filter.limit ?? Infinity) || (answered && !ended);
+  return { notes, answered, whole: ended && !cut, cut };
 }
+
+/** What the reads of all the relays say of the whole. A relay that did not answer is no `cut`. */
+export const ofAll = (reads: readonly Read[]): { whole: boolean; cut?: true } => ({
+  whole: reads.every((each) => each.whole),
+  ...(reads.some((each) => each.cut) && { cut: true }),
+});
 
 /**
  * All a relay holds for a filter. A relay gives so many notes to a question and no more, some fewer than are asked

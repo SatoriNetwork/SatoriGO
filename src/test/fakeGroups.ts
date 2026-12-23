@@ -71,6 +71,21 @@ export const writtenBy = (writer: string, letters: readonly Draft[]): Note[] => 
   return letters.map((letter) => sealNote({ at, ...letter }, secrets.get(writer.toLowerCase())!));
 };
 
+/** `count` notes of a stranger to `to`, dated now. Nothing in them opens, or is even signed right, and a relay
+ *  gives them before what is older all the same. `mark` keeps two floods apart. */
+export const flood = (to: string, count = 500, mark = 'a'): Note[] => {
+  const at = Math.floor(Date.now() / 1000);
+  return Array.from({ length: count }, (_, i) => ({
+    id: bytesToHex(sha256(utf8ToBytes(`flood ${mark} ${i}`))),
+    pubkey: 'f'.repeat(64),
+    created_at: at,
+    kind: KIND.SHARED_WALLET,
+    tags: [['d', `${mark} ${i}`], ['p', nameOnRelays(to)]],
+    content: 'x',
+    sig: '0'.repeat(128),
+  }));
+};
+
 /** What a note says, read with whichever of its two keys was made here; none when neither was. */
 export function openedNote(note: Note): Opened[] {
   const secretOf = (name: string | undefined) => [...secrets].find(([hex]) => nameOnRelays(hex) === name)?.[1];

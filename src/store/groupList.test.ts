@@ -34,7 +34,7 @@ import { makeGroup, proposeSpend, type GroupRecord } from '../services/chain/mul
 import { readP2shUtxos, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
 import { fakeSpendingChain } from '../test/fakeGroupPayments';
 import { useGroupPayments } from './groupPayments';
-import { fakeChain, fakeKey, fakeKeys, fakeRelay, openedNote, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../test/fakeGroups';
+import { fakeChain, fakeKey, fakeKeys, fakeRelay, flood, openedNote, recordOf, recordOfSixteen, type FakeChain, type FakeKey, type FakeRelay } from '../test/fakeGroups';
 import { fakeRelays } from '../test/fakeRelays';
 
 const EVR = 100_000_000n;
@@ -325,6 +325,65 @@ describe('3. nothing is lost', () => {
     expect(await state().make(2, [ANN, ME[0].hex], '')).toMatchObject({ ok: false });
     expect(relay.calls).toEqual([]);
     expect(state().rows).toEqual([]);
+  });
+});
+
+describe('more sent to my keys than a relay gives at once', () => {
+  const toMe = (count?: number, mark?: string) => flood(ME[0].hex, count, mark);
+
+  it.each<[string, () => void]>([
+    ['one of the two relays', () => fakeRelays.given(toMe())],
+    ['both', () => {
+      fakeRelays.given(toMe());
+      fakeRelays.behind = toMe(500, 'b');
+    }],
+    ['one of them, the other silent', () => {
+      fakeRelays.silent = true;
+      fakeRelays.behind = toMe();
+    }],
+  ])('the list says it was cut: from %s', async (_, sent) => {
+    sent();
+    await open();
+    expect(state()).toMatchObject({ relay: 'ok', cut: true });
+  });
+
+  it.each<[string, () => void]>([
+    ['nothing was sent', () => undefined],
+    ['one short of what a relay gives at once', () => fakeRelays.given(toMe(499))],
+    ['a relay is silent and the other is not full', () => {
+      fakeRelays.silent = true;
+      fakeRelays.behind = toMe(3);
+    }],
+  ])('a list read whole says nothing of it: %s', async (_, sent) => {
+    sent();
+    await open();
+    expect(state()).toMatchObject({ relay: 'ok', cut: false });
+  });
+
+  it('a wallet just made with me can be behind a stranger’s notes: the list says so, and keeps what the phone has', async () => {
+    await open();
+    const made = await state().make(2, [ANN, ME[0].hex], 'Rent');
+    relay.register(recordOf(2, [BOB, ME[0].hex], BOB));
+    fakeRelays.given(toMe());
+    await state().refresh();
+    expect(state()).toMatchObject({ cut: true, addedCount: 0 });
+    expect(state().rows).toMatchObject([{ address: made.ok && made.address, name: 'Rent' }]);
+  });
+
+  it('what one read said is not left for the next: a whole one says nothing, and none answering says only that', async () => {
+    const sent = toMe();
+    fakeRelays.given(sent);
+    await open();
+    expect(state().cut).toBe(true);
+    sent.forEach(fakeRelays.lose);
+    await state().refresh();
+    expect(state()).toMatchObject({ relay: 'ok', cut: false });
+    fakeRelays.given(sent);
+    await state().refresh();
+    expect(state().cut).toBe(true);
+    relay.fault = 'down';
+    await state().refresh();
+    expect(state()).toMatchObject({ relay: 'unreachable', cut: false });
   });
 });
 

@@ -102,6 +102,9 @@ interface GroupListView {
   /** null until the relays were asked this time. `unreachable`: none answered, so the lists are the phone's own,
    *  and are not all there may be. */
   relay: null | 'ok' | 'unreachable';
+  /** A relay had more for my keys than it gives at once: a shared wallet somebody just made with me may not be among
+   *  what was read. */
+  cut: boolean;
   magicUnread: MagicNotShown[];
   /** The phone could not be asked for Magic's records. */
   magicFailed: boolean;
@@ -135,6 +138,7 @@ const EMPTY: GroupListView = {
   addedCount: 0,
   hidden: [],
   relay: null,
+  cut: false,
   magicUnread: [],
   magicFailed: false,
   problem: null,
@@ -430,8 +434,9 @@ export const useGroupList = create<GroupListState>((set, get) => {
     // One question, for all my keys.
     let relay: GroupListView['relay'] = 'ok';
     let answer: GroupRecord[] = [];
+    let cut = false;
     try {
-      answer = await groupsFor(access.keys);
+      ({ groups: answer, cut } = await groupsFor(access.keys));
     } catch {
       relay = 'unreachable';
     }
@@ -443,7 +448,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
         if (read) finds.set(addressOf(read), { record, read });
       }
     }
-    set({ relay });
+    set({ relay, cut });
     await draw(mine);
     if (turn !== mine) return;
 

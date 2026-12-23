@@ -7,9 +7,10 @@ import { EVRMORE_MAINNET } from '../chain/chainParams';
 import { makeGroup, proposalIdOf } from '../chain/multisig';
 import { p2shOutputScript } from '../chain/p2sh';
 import { serializeSignedTx, unsignedTx } from '../chain/txBuilder';
-import { fakeKey, recordOf, type FakeKey } from '../../test/fakeGroups';
+import { fakeKey, flood, recordOf, writtenBy, type FakeKey } from '../../test/fakeGroups';
 import { fakeRelays, publish } from '../../test/fakeRelays';
 import { fits, groupsFor, proposalsFor, publishGroup, publishProposal } from './groupRelay';
+import { walletLetters } from './groupNotes';
 import type { ProposalToPublish } from './groupShapes';
 import type { GroupRecord } from '../chain/multisig';
 import { KIND } from './kinds';
@@ -76,8 +77,8 @@ describe('the keys that open the notes of a read', () => {
 describe('1. a shared wallet is found by its members, with their own keys alone', () => {
   it('Bob and Cat find the one Ann made, and Eve finds nothing', async () => {
     await publishGroup(WALLET, [EVE, ANN]);
-    for (const member of [ANN, BOB, CAT]) expect(await groupsFor([member])).toEqual([WALLET]);
-    expect(await groupsFor([EVE])).toEqual([]);
+    for (const member of [ANN, BOB, CAT]) expect(await groupsFor([member])).toEqual({ groups: [WALLET], cut: false });
+    expect(await groupsFor([EVE])).toEqual({ groups: [], cut: false });
   });
 
   it('one of no key of mine is not written', async () => {
@@ -87,7 +88,14 @@ describe('1. a shared wallet is found by its members, with their own keys alone'
 
   it('keys Magic wrote in capitals are the same members', async () => {
     await publishGroup({ ...WALLET, participantPubkeys: MEMBERS.map((k) => k.toUpperCase()) }, [ANN]);
-    expect(await groupsFor([BOB])).toEqual([WALLET]);
+    expect((await groupsFor([BOB])).groups).toEqual([WALLET]);
+  });
+
+  it('says when a relay had more for my keys than it gives at once: a wallet may be behind a stranger’s notes', async () => {
+    fakeRelays.given(writtenBy(ANN.hex, walletLetters(WALLET)));
+    expect(await groupsFor([BOB])).toEqual({ groups: [WALLET], cut: false });
+    fakeRelays.given(flood(BOB.hex));
+    expect(await groupsFor([BOB])).toEqual({ groups: [], cut: true });
   });
 });
 

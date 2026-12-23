@@ -56,9 +56,11 @@ export async function publishGroup(group: GroupRecord, mine: readonly Mine[]): P
   await publishOwnLast(sealed(walletLetters(record), writer), mine);
 }
 
-export async function groupsFor(mine: readonly Mine[]): Promise<GroupRecord[]> {
-  const { notes } = await readNotes({ kinds: [KIND.SHARED_WALLET], to: mine.map(written) });
-  return walletsFrom(opened(notes, mine));
+/** The shared wallets made with a key of `mine`. `cut`: a relay had more for these keys than it gives at once. Who
+ *  wrote them is not known, so there is no reading on, and a wallet may be behind a stranger's notes. */
+export async function groupsFor(mine: readonly Mine[]): Promise<{ groups: GroupRecord[]; cut: boolean }> {
+  const { notes, cut = false } = await readNotes({ kinds: [KIND.SHARED_WALLET], to: mine.map(written) });
+  return { groups: walletsFrom(opened(notes, mine)), cut };
 }
 
 /** Everything this phone has to say of a payment, at once: the payment, the signatures of its own keys, and a no
