@@ -201,6 +201,33 @@ describe('the shared wallet', () => {
     await waitFor(() => expect(fake.service).toHaveLength(2));
   });
 
+  it('opens each of its pages at the top, however far down the one before was, and is still pulled down to ask again', async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    fake.wait(pay(), [K2]);
+    await open();
+    const scrolled = () => document.querySelector('.app-content')!;
+    /** Scrolled down, `id` is tapped: the page it leads to, known by `there`. */
+    const goOn = async (id: string, there: string) => {
+      scrolled().scrollTop = 400;
+      tap(id);
+      await waitFor(() => byId(there));
+      expect(scrolled().scrollTop).toBe(0);
+    };
+    await goOn('live-safe-waiting', 'live-safe-payment');
+    await goOn('live-safe-sign', 'live-safe-review');
+    tap('live-safe-back');
+    await goOn('live-safe-send', 'live-safe-review');
+    tap('live-safe-back');
+    tap('live-safe-back');
+    await goOn('live-safe-new', 'live-safe-to');
+    tap('live-safe-back');
+    await goOn('live-safe-take', 'live-safe-take-text');
+    tap('live-safe-back');
+    const asked = fake.service.length;
+    pullDown(byId('live-safe-card'));
+    await waitFor(() => expect(fake.service).toHaveLength(asked + 1));
+  });
+
   it('says when the service does not answer and leaves the text way open', async () => {
     fake.down = 429;
     await open();

@@ -297,7 +297,8 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
     const shown = payment ?? gone;
     const number = shown?.tx.nonce.toString();
     return (
-      <Frame title={!shown ? 'Payment' : shown.meaning.kind === 'cancel' ? `Rejection of number ${number}` : `Payment number ${number}`} onBack={() => go({ name: 'main' })}>
+      // A key of its own: in the wallet page's place it would keep that page's scroll, and open with what it pays out of sight.
+      <Frame key="payment" title={!shown ? 'Payment' : shown.meaning.kind === 'cancel' ? `Rejection of number ${number}` : `Payment number ${number}`} onBack={() => go({ name: 'main' })}>
         {banner}
         <SentList only={view.hash} />
         {payment && <Payment key={payment.hash} payment={payment} go={go} setNotice={setNotice} />}
