@@ -7,14 +7,18 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+/** What the shell answers about the old version's files on this phone. */
+const magic = vi.hoisted(() => ({ read: vi.fn<() => Promise<{ status: string }>>(async () => ({ status: 'none' })) }));
 
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
   nativePhoneLock: async () => 'passed',
+  nativeMagicKeys: { read: magic.read, finish: async () => {} },
 }));
 
-import { RecoverySettings } from './LiveRecovery';
+import { AppRecoverPanel, RecoverySettings } from './LiveRecovery';
 import { useLiveStore } from '../../store/liveStore';
 
 afterEach(cleanup);
@@ -52,5 +56,41 @@ describe('recovery with no app password', () => {
     expect(screen.getByTestId('live-rec-code-card')).toBeTruthy();
     expect(screen.getByTestId('live-rec-phrase-note')).toBeTruthy();
     expect(screen.queryByTestId('live-rec-code-needs-password')).toBeNull();
+  });
+});
+
+describe('forgot the password, on a phone that may have had the old version', () => {
+  const KEPT = 'Do not uninstall this app or clear its data: that would delete what the old version kept on this phone.';
+  const floor = () => screen.getByTestId('live-recover-floor').textContent;
+  /** The panel, once the phone has answered. */
+  const forgot = async () => {
+    useLiveStore.setState({ wallets: [] });
+    await act(async () => {
+      render(<AppRecoverPanel onBack={() => {}} />);
+    });
+  };
+
+  it.each(['done', 'found', 'lost', 'failed'])('says first not to uninstall it, and sends nobody to a fresh install (%s)', async (status) => {
+    magic.read.mockResolvedValue({ status });
+    await forgot();
+    const menu = screen.getByTestId('live-recover-menu');
+    expect(screen.getByTestId('live-recover-keep').textContent).toBe(KEPT);
+    expect(menu.firstElementChild).toBe(screen.getByTestId('live-recover-keep'));
+    expect(floor()).toContain('on another phone.');
+    expect(menu.textContent).not.toContain('fresh install');
+  });
+
+  it('says it where the phone could not be asked', async () => {
+    magic.read.mockRejectedValue(new Error('no answer'));
+    await forgot();
+    expect(screen.getByTestId('live-recover-keep')).toBeTruthy();
+    expect(floor()).toContain('on another phone.');
+  });
+
+  it('says what it said before on a phone that never had it', async () => {
+    magic.read.mockResolvedValue({ status: 'none' });
+    await forgot();
+    expect(screen.queryByTestId('live-recover-keep')).toBeNull();
+    expect(floor()).toContain('on a fresh install.');
   });
 });

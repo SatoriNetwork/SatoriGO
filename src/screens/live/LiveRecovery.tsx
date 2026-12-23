@@ -25,6 +25,7 @@ import { useLiveStore, chainDisplayName, headerWalletName } from '../../store/li
 import { EVM_NETWORK } from '../../services/chain/engine';
 import type { BackupPreview, WalletSummary } from '../../services/chain/liveWallet';
 import type { RestoreKey } from '../../services/chain/restoreKey';
+import { nativeMagicKeys } from '#platform-native';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
@@ -858,6 +859,19 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
 // The way in from the LOCK screen
 // ---------------------------------------------------------------------------
 
+/** Whether the old version may have kept something on this phone, which the Android
+ *  app is the update of. Only an answer of none says it did not. */
+function useOldVersionKept(): boolean {
+  const [kept, setKept] = useState(nativeMagicKeys !== null);
+  useEffect(() => {
+    nativeMagicKeys?.read().then(
+      (answer) => setKept(answer.status !== 'none'),
+      () => {},
+    );
+  }, []);
+  return kept;
+}
+
 /**
  * "Forgot password?" — the code, or a backup file.
  *
@@ -880,6 +894,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useSecureWindow(mode === 'code'); // the recovery code is typed here
+  const oldVersionKept = useOldVersionKept();
 
   const submit = async () => {
     setError('');
@@ -987,6 +1002,11 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
 
   return (
     <div data-testid="live-recover-menu">
+      {oldVersionKept && (
+        <div className="banner warning" style={{ marginBottom: 12, textAlign: 'left' }} data-testid="live-recover-keep">
+          Do not uninstall this app or clear its data: that would delete what the old version kept on this phone.
+        </div>
+      )}
       <Button
         block
         variant="secondary"
@@ -1014,10 +1034,10 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
       </Button>
       {/* The honest floor. Everything above needs something the user made in
           advance; this is what is left when they did not. */}
-      <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }}>
-        With neither, your wallets can only be brought back from their {restoredFrom(wallets)}, on a
-        fresh install. Your password is not stored anywhere but this device, so there is nothing we
-        can reset for you.
+      <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }} data-testid="live-recover-floor">
+        With neither, your wallets can only be brought back from their {restoredFrom(wallets)}, on{' '}
+        {oldVersionKept ? 'another phone' : 'a fresh install'}. Your password is not stored anywhere but this
+        device, so there is nothing we can reset for you.
       </p>
       <Button
         block
