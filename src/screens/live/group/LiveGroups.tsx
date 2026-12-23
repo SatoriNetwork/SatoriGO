@@ -12,7 +12,7 @@ import { useGroupList, type GroupRow, type MagicGroupUnread } from '../../../sto
 import type { ChainToolProps } from '../chainTools';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { Banner, Frame } from '../safe/parts';
-import { groupsChain, holdsWords, leftOutWords, mustSignWords } from './groups';
+import { addressEnds, groupsChain, holdsWords, leftOutWords, mustSignWords, nameOf } from './groups';
 import { LiveGroup, type PaymentsOf } from './LiveGroup';
 import { LiveNewGroup } from './LiveNewGroup';
 
@@ -28,7 +28,7 @@ const UNTOUCHED = 'What a shared wallet holds is untouched by this.';
 /** One thing of Magic's that is not on the list, said. It is named by the ends of its address, enough to know it
  *  by and not enough to pay into: no address is shown whole but the one to receive at. */
 function magicWords(u: MagicGroupUnread): string {
-  const name = u.name && `${u.name.slice(0, 6)}…${u.name.slice(-4)}`;
+  const name = u.name && addressEnds(u.name);
   if (name === null) {
     return u.why === 'locked'
       ? `The Magic app kept shared wallets on this phone, and the phone could not open that copy. They are not shown here. ${UNTOUCHED}`
@@ -209,7 +209,8 @@ export function LiveGroups({ onBack, payments }: Props) {
 }
 
 // ---------------------------------------------------------------------------
-// Rows. None shows an address: the only one to receive at is on a shared wallet's own page.
+// Rows. None shows an address: the only one to receive at is on a shared wallet's own page. One with no name is
+// told from the next by the ends of its address.
 // ---------------------------------------------------------------------------
 
 /** The part of a row that opens it. */
@@ -228,7 +229,7 @@ const OPEN = {
 const shortKey = (key: string) => `${key.slice(0, 8)}…${key.slice(-6)}`;
 
 function OwnRow({ row, loading, onOpen }: { row: GroupRow; loading: boolean; onOpen(): void }) {
-  const title = row.name ?? 'Shared wallet';
+  const title = nameOf(row);
   const leftOut = leftOutWords(row.balance);
   return (
     <div className="token-row" data-testid="live-groups-row" style={{ alignItems: 'flex-start', gap: 8 }}>
@@ -283,7 +284,7 @@ function HiddenRow({ row }: { row: GroupRow }) {
   return (
     <div className="token-row" data-testid="live-groups-hidden-row" style={{ alignItems: 'center', gap: 8 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div className="token-name">{row.mine ? (row.name ?? 'Shared wallet') : 'Not on your list'}</div>
+        <div className="token-name">{row.mine ? nameOf(row) : `Not on your list ${addressEnds(row.address)}`}</div>
         <div className="token-sub">{mustSignWords(row.threshold, row.pubkeys.length)}</div>
       </div>
       <Button size="sm" variant="secondary" onClick={() => void show(row.address)} data-testid="live-groups-show">Show again</Button>

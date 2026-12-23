@@ -1,4 +1,5 @@
 // Making a shared wallet on Evrmore: your key to give to the others, their keys, how many must sign, a name.
+// Your key is always one of its members.
 // Nothing is paid and nothing is sent to the network: the keys and the number are the shared wallet, and
 // store/groupList.ts keeps it and tells the Satori server. Its rules for the keys are in groups.ts.
 
@@ -10,7 +11,7 @@ import { TextField } from '../../../components/TextField';
 import { MAX_GROUP_KEYS } from '../../../services/chain/multisig';
 import { useGroupList } from '../../../store/groupList';
 import { Banner, Frame } from '../safe/parts';
-import { groupProblem, keyProblem, keysIn, mustSignWords, NOT_TOLD } from './groups';
+import { groupProblem, keyProblem, keysIn, mustSignWords, NOT_TOLD, tooManyProblem } from './groups';
 
 interface Props {
   /** Back to the list, which shows the new one once it is made. */
@@ -35,7 +36,7 @@ export function LiveNewGroup({ onBack }: Props) {
   if (!myKey) return null;
 
   const full = keys.length >= MAX_GROUP_KEYS;
-  const problem = groupProblem(mustSign, keys, myKey);
+  const problem = groupProblem(mustSign, keys);
   const advice = [
     !problem && mustSign === 1 && 'With one signature, any one of them can take it all, alone.',
     !problem && mustSign === keys.length && 'When all of them must sign, one lost key and the money is stuck for good.',
@@ -49,9 +50,11 @@ export function LiveNewGroup({ onBack }: Props) {
     let next = keys;
     for (const [i, key] of found.entries()) {
       const wrong = keyProblem(key, next);
-      if (wrong) return setTypedError(found.length > 1 ? `Key ${i + 1} of ${found.length}: ${wrong}` : wrong);
+      if (wrong) return setTypedError(found.length > 1 ? `Key ${i + 1} of ${found.length}: ${wrong} None was added.` : wrong);
       next = [...next, key];
     }
+    const tooMany = tooManyProblem(next.length, found.length);
+    if (tooMany) return setTypedError(tooMany);
     setKeys(next);
     setTyped('');
     setTypedError('');
@@ -126,35 +129,30 @@ export function LiveNewGroup({ onBack }: Props) {
 
       <div className="section-label">Members ({keys.length})</div>
       <div className="card solid" style={{ marginBottom: 12 }}>
-        {!keys.length && <div className="text-dim" style={{ fontSize: 12.5 }}>No key yet.</div>}
         {keys.map((key) => (
           <div key={key} data-testid="live-newgroup-member" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 12.5, fontWeight: 600 }}>{key === myKey ? 'You' : 'Another member'}</div>
               <div className="mono text-dim" style={MONO}>{key}</div>
             </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => {
-                setError('');
-                setKeys(keys.filter((k) => k !== key));
-              }}
-              aria-label={key === myKey ? 'Take your key off' : `Take the key ${key.slice(0, 8)} off`}
-              data-testid="live-newgroup-member-remove"
-              style={{ width: 26, height: 26, flexShrink: 0 }}
-            >
-              <X size={15} />
-            </button>
+            {key !== myKey && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  setError('');
+                  setKeys(keys.filter((k) => k !== key));
+                }}
+                aria-label={`Take the key ${key.slice(0, 8)} off`}
+                data-testid="live-newgroup-member-remove"
+                style={{ width: 26, height: 26, flexShrink: 0 }}
+              >
+                <X size={15} />
+              </button>
+            )}
           </div>
         ))}
       </div>
-
-      {!keys.includes(myKey) && !full && (
-        <Button block variant="secondary" onClick={() => setKeys([myKey, ...keys])} data-testid="live-newgroup-add-mine" style={{ marginBottom: 12 }}>
-          Put my key back
-        </Button>
-      )}
 
       {full ? (
         <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '0 2px 12px' }} data-testid="live-newgroup-full">
@@ -207,7 +205,7 @@ export function LiveNewGroup({ onBack }: Props) {
         ))}
       </div>
       {problem ? (
-        <Banner tone={keys.length < 2 && keys.includes(myKey) ? 'info' : 'danger'} testId="live-newgroup-problem">{problem}</Banner>
+        <Banner tone={keys.length < 2 ? 'info' : 'danger'} testId="live-newgroup-problem">{problem}</Banner>
       ) : (
         <div style={{ fontSize: 13, marginBottom: 12 }} data-testid="live-newgroup-must-sign">
           {mustSignWords(mustSign, keys.length)} every payment.

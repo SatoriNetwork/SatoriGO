@@ -367,6 +367,24 @@ describe('the list', () => {
     expect(q('live-groups-not-told')).toBeNull();
   });
 
+  it('two without a name are told apart by the ends of their addresses, and neither address is whole in the list', async () => {
+    await show();
+    const first = await made(2, [ANN, ME[0].hex], '');
+    const second = await made(2, [BOB, ME[0].hex], '');
+    const ends = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+    const titles = screen.getAllByTestId('live-groups-open').map((b) => b.querySelector('.token-name')?.textContent);
+    expect(titles).toEqual([`Shared wallet ${ends(first)}`, `Shared wallet ${ends(second)}`]);
+    expect(new Set(titles).size).toBe(2);
+    expect(words()).not.toContain(first);
+    expect(words()).not.toContain(second);
+    // Hidden, they are still two.
+    await act(() => useGroupList.getState().hide(first));
+    await act(() => useGroupList.getState().hide(second));
+    fireEvent.click(t('live-groups-hidden-toggle'));
+    expect(screen.getAllByTestId('live-groups-hidden-row').map((r) => r.querySelector('.token-name')?.textContent)).toEqual(titles);
+    expect(words()).not.toContain(first);
+  });
+
   it('what it holds could not be read: said, never shown as nothing', async () => {
     await show();
     await made(2, [ANN, ME[0].hex], 'Family');
@@ -481,7 +499,7 @@ describe('one shared wallet', () => {
     await show();
     await made(2, [ANN, ME[0].hex], '');
     fireEvent.click(t('live-groups-open'));
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Shared wallet');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(/^Shared wallet \w{6}…\w{4}$/);
     fireEvent.click(t('live-group-rename'));
     type('live-group-name-input', '  Holiday fund ');
     fireEvent.click(t('live-group-name-save'));
@@ -561,17 +579,16 @@ describe('making one', () => {
     expect(members()).toEqual([ME[0].hex, ANN]);
   });
 
-  it('my own key missing is said, nothing can be made, and it comes back at a tap', async () => {
+  it('my key is always a member: the others can be taken off, mine has no way off', async () => {
     await form();
     add(`${ANN} ${BOB}`);
-    fireEvent.click(screen.getAllByTestId('live-newgroup-member-remove')[0]);
-    expect(members()).toEqual([ANN, BOB]);
-    expect(problem()).toContain('Your own key is not one of them');
-    expect(makeButton().disabled).toBe(true);
-    fireEvent.click(t('live-newgroup-add-mine'));
     expect(members()).toEqual([ME[0].hex, ANN, BOB]);
-    expect(q('live-newgroup-problem')).toBeNull();
-    expect(makeButton().disabled).toBe(false);
+    const you = screen.getAllByTestId('live-newgroup-member')[0];
+    expect(you.textContent).toBe(`You${ME[0].hex}`);
+    expect(within(you).queryByRole('button')).toBeNull();
+    expect(screen.getAllByTestId('live-newgroup-member-remove')).toHaveLength(2);
+    fireEvent.click(screen.getAllByTestId('live-newgroup-member-remove')[0]);
+    expect(members()).toEqual([ME[0].hex, BOB]);
   });
 
   it('more to sign than there are keys is said, and nothing can be made until it is put right', async () => {
@@ -579,7 +596,7 @@ describe('making one', () => {
     add(`${ANN}\n${BOB}`);
     fireEvent.click(t('live-newgroup-sign-3'));
     expect(t('live-newgroup-must-sign').textContent).toContain('3 of 3 must sign');
-    fireEvent.click(screen.getAllByTestId('live-newgroup-member-remove')[2]);
+    fireEvent.click(screen.getAllByTestId('live-newgroup-member-remove')[1]);
     expect(problem()).toContain('3 must sign, but there are only 2 keys');
     expect(makeButton().disabled).toBe(true);
     fireEvent.click(makeButton());
@@ -593,8 +610,11 @@ describe('making one', () => {
     const others = Array.from({ length: 15 }, (_, i) => fakeKey(`member ${i}`).hex);
     await form();
     add(others.join(', '));
-    expect(keyError()).toContain('at most 15 members');
+    expect(keyError()).toContain('These 15 keys would make 16 members. A shared wallet has at most 15 members.');
     expect(keyError()).toContain('stuck for good');
+    expect(keyError()).toContain('None was added.');
+    // No one key of them is the fault.
+    expect(keyError()).not.toMatch(/Key \d+ of/);
     expect(members()).toEqual([ME[0].hex]);
     add(others.slice(0, 14).join(' '));
     expect(members()).toHaveLength(15);
@@ -616,6 +636,7 @@ describe('making one', () => {
     add(`${ANN}, nonsense, ${BOB}`);
     expect(keyError()).toContain('Key 2 of 3');
     expect(keyError()).toContain(NOT_A_KEY);
+    expect(keyError()).toContain('None was added.');
     expect(members()).toEqual([ME[0].hex]);
   });
 

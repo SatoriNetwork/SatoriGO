@@ -9,7 +9,7 @@ import { TextField } from '../../../components/TextField';
 import type { Group } from '../../../services/chain/multisig';
 import { useGroupList, type GroupRow } from '../../../store/groupList';
 import { Banner, Frame, Row } from '../safe/parts';
-import { holdsWords, leftOutWords, NEVER_PAY, NOT_KEPT, NOT_TOLD } from './groups';
+import { holdsWords, leftOutWords, nameOf, NEVER_PAY, NOT_KEPT, NOT_TOLD } from './groups';
 
 /** What a shared wallet's payments are opened with (store/groupPayments.ts, open()). */
 export interface PaymentsOf {
@@ -35,7 +35,7 @@ export function LiveGroup({ row, onBack, payments }: Props) {
   const neverPayInto = useGroupList((s) => [...s.rows, ...s.added, ...s.hidden].filter((r) => r.unpayable).map((r) => r.address).join(' '));
   const [mode, setMode] = useState<'shown' | 'naming' | 'hiding'>('shown');
   const [name, setName] = useState('');
-  const title = row.mine ? (row.name ?? 'Shared wallet') : 'Not on your list';
+  const title = row.mine ? nameOf(row) : 'Not on your list';
   const leftOut = leftOutWords(row.balance);
 
   const save = () => {

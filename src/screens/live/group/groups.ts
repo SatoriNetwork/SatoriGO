@@ -46,15 +46,19 @@ export function keysIn(text: string): string[] {
 export function keyProblem(key: string, keys: readonly string[]): string | null {
   if (!isPubkey(key)) return NOT_A_KEY;
   if (keys.includes(key.toLowerCase())) return TWICE;
-  if (keys.length >= MAX_GROUP_KEYS) return TOO_MANY;
   return null;
 }
 
+/** Why `added` more keys cannot join, when they would make `members`, more than there can be; else null. */
+export function tooManyProblem(members: number, added: number): string | null {
+  if (members <= MAX_GROUP_KEYS) return null;
+  return added === 1
+    ? `This key would make ${members} members. ${TOO_MANY}`
+    : `These ${added} keys would make ${members} members. ${TOO_MANY} None was added.`;
+}
+
 /** What stops `keys`, of which `mustSign` sign every payment, from making a shared wallet; null when they can. */
-export function groupProblem(mustSign: number, keys: readonly string[], myKey: string): string | null {
-  if (!keys.includes(myKey)) {
-    return 'Your own key is not one of them. A shared wallet made without it is not yours: this wallet could never sign for it.';
-  }
+export function groupProblem(mustSign: number, keys: readonly string[]): string | null {
   if (keys.length < 2) return 'Add the key of at least one other member.';
   if (keys.length > MAX_GROUP_KEYS) return TOO_MANY;
   if (mustSign > keys.length) {
@@ -84,6 +88,12 @@ export function leftOutWords(balance: GroupBalance | null): string | null {
     ? '1 amount paid into it cannot be read by this app. It is not counted, and cannot be spent from here.'
     : `${count} amounts paid into it cannot be read by this app. They are not counted, and cannot be spent from here.`;
 }
+
+/** The ends of an address: enough to tell one shared wallet from another, and not enough to pay into. */
+export const addressEnds = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+
+/** What one of the person's own is called: its name, or the ends of its address where it has none. */
+export const nameOf = (row: { name: string | null; address: string }) => row.name ?? `Shared wallet ${addressEnds(row.address)}`;
 
 export const mustSignWords = (threshold: number, members: number) => `${threshold} of ${members} must sign`;
 
