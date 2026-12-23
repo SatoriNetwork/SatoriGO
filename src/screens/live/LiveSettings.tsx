@@ -35,7 +35,8 @@ import {
   Wallet,
   Activity,
 } from 'lucide-react';
-import { nativePhoneData } from '#platform-native';
+import { nativeAlerts, nativePhoneData } from '#platform-native';
+import { ALERTS_IN_SETTINGS, LiveAlerts } from './LiveAlerts';
 import { isSetUp, LivePhoneData, STOPS_AND_DELETES } from './LivePhoneData';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
@@ -1218,6 +1219,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     const visible = (id: RootRowId) => {
       // Browser only: dApp grants (no dApp can reach the app) and the deposit
       // alerts, which the extension's background worker checks.
+      // The Android app's own alerts take the section instead (LiveAlerts.tsx).
+      if (id === 'notifications' && nativeAlerts) return ALERTS_IN_SETTINGS;
       if (__NATIVE__ && (id === 'sites' || id === 'notifications')) return false;
       if (id === 'phone') return nativePhoneData !== null;
       // Monero rows follow the engine and the active wallet, not the mode.
@@ -2263,7 +2266,11 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       {section === 'recovery' && <RecoverySettings />}
       {section === 'phone' && nativePhoneData && <LivePhoneData phone={nativePhoneData} />}
 
-      {section === 'notifications' && (
+      {section === 'notifications' && nativeAlerts && (
+        <LiveAlerts alerts={nativeAlerts} monero={wallets.some((w) => w.family === 'monero')} />
+      )}
+
+      {section === 'notifications' && !nativeAlerts && (
         <>
           <div className="list-row">
             <span className="row-main">

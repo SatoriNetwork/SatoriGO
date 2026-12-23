@@ -180,6 +180,10 @@ export interface NativeAlerts {
   /** The switch. On runs a first look at once, off forgets all that was kept. */
   set(on: boolean): Promise<AlertsStatus>;
   status(): Promise<AlertsStatus>;
+  /** Asks Android to allow notifications, where it still asks. `status` says what came of it. */
+  ask(): Promise<void>;
+  /** The app's page in the phone's Settings, for notifications Android no longer asks about. */
+  openSettings(): Promise<void>;
   /** What the check is to look at, as JSON, and its accounts' keys. */
   watch(json: string, keys: string[]): Promise<void>;
   /** The watch as the shell last kept it, or null. */

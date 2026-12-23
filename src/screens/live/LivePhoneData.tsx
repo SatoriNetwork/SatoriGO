@@ -49,7 +49,7 @@ const PROBLEMS: Record<Exclude<PhoneDataProblem, 'no-location-service'>, string>
 
 const REFRESH_MS = 5000;
 
-function when(at: number): string {
+export function when(at: number): string {
   const d = new Date(at);
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   if (d.toDateString() === new Date().toDateString()) return time;

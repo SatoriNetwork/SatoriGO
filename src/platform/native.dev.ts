@@ -3,9 +3,11 @@
 // without reloading, which would lose the dev server's wallet. vite.config.ts points
 // `#platform-native` here only while it serves, so no build carries this file. Without `?native`
 // there is no phone, as in the extension. "Open settings" acts as the person allowing everything
-// there and coming back.
+// there and coming back. Settings > Notifications likewise: `&alerts=<state>`, the states in ALERTS.
 
 import type {
+  AlertsStatus,
+  NativeAlerts,
   NativeCamera,
   NativeHaptic,
   NativePhoneData,
@@ -131,13 +133,50 @@ function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr; 
   return { phone, scan, camera: { allowed: async () => cameraAllowed, openSettings: phone.openSettings } };
 }
 
+/** The alerts' switch: what the shell says, and whether the phone refuses notifications when asked. */
+const ALERTS: Record<string, () => { status?: Partial<AlertsStatus>; refuses?: boolean }> = {
+  // Off: flip the switch.
+  new: () => ({}),
+  refused: () => ({ refuses: true }),
+  first: () => ({ status: { on: true, allowed: true } }),
+  on: () => ({ status: { on: true, allowed: true, lastRun: minutesAgo(4), answered: true } }),
+  'no-answer': () => ({ status: { on: true, allowed: true, lastRun: minutesAgo(4) } }),
+  // Notifications turned off for the app in the phone's settings.
+  'turned-off': () => ({ status: { on: true, lastRun: minutesAgo(40), answered: true } }),
+};
+
+function fakeAlerts(scene: { status?: Partial<AlertsStatus>; refuses?: boolean }): NativeAlerts {
+  const status: AlertsStatus = { on: false, allowed: false, lastRun: null, answered: false, ...scene.status };
+  const now = async () => ({ ...status });
+  return {
+    set: async (on) => {
+      Object.assign(status, { on, lastRun: null, answered: false });
+      return now();
+    },
+    status: now,
+    ask: async () => {
+      status.allowed = !scene.refuses;
+    },
+    openSettings: async () => {
+      status.allowed = true;
+      setTimeout(() => window.dispatchEvent(new Event('satori-resume')), 1500);
+    },
+    watch: async () => undefined,
+    watching: async () => null,
+    shown: async () => undefined,
+    opened: async () => null,
+  };
+}
+
 const query = () => new URLSearchParams(location.search);
-const scene = () => new URLSearchParams(location.hash.slice(1)).get('phone') ?? query().get('phone') ?? 'new';
-const make = () => fakePhone((SCENES[scene()] ?? SCENES.new!)());
+const said = (name: string) => new URLSearchParams(location.hash.slice(1)).get(name) ?? query().get(name) ?? 'new';
+const make = () => fakePhone((SCENES[said('phone')] ?? SCENES.new!)());
+const makeAlerts = () => fakeAlerts((ALERTS[said('alerts')] ?? ALERTS.new!)());
 
 let fake = typeof location === 'undefined' || query().get('native') === null ? null : make();
 
 export const nativePhoneData: NativePhoneData | null = fake && { ...fake.phone };
+export const nativeAlerts: NativeAlerts | null = fake && makeAlerts();
 export const nativeScanQr: NativeScanQr = async (instructions) => (fake ? fake.scan(instructions) : null);
 export const nativeCamera: NativeCamera = {
   allowed: async () => (fake ? fake.camera.allowed() : false),
@@ -149,6 +188,7 @@ if (fake) {
   window.addEventListener('hashchange', () => {
     fake = make();
     Object.assign(nativePhoneData!, fake.phone);
+    Object.assign(nativeAlerts!, makeAlerts());
     window.dispatchEvent(new Event('satori-resume'));
   });
 }

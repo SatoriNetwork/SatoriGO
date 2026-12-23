@@ -243,6 +243,13 @@ export const nativeAlerts: NativeAlerts | null = isAndroid
   ? {
       set: (on) => WalletAlerts.set({ on }),
       status: () => WalletAlerts.status(),
+      ask: async () => {
+        const { notifications } = await Permissions.checkPermissions();
+        if (notifications !== 'prompt' && notifications !== 'prompt-with-rationale') return;
+        // The switch's screen holds nothing of the wallet.
+        await Permissions.requestPermissions({ permissions: ['notifications'], readBehind: true });
+      },
+      openSettings: () => Permissions.openSettings(),
       watch: (json, keys) => WalletAlerts.watch({ json, keys }),
       watching: async () => (await WalletAlerts.watching()).json,
       shown: (key, json) => WalletAlerts.shown({ key, json }),
