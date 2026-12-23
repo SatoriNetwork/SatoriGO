@@ -5,7 +5,8 @@ only what a web view cannot do, behind `src/platform/native.ts`: `SecureVaultPlu
 sealed with a key in the Android Keystore), `FileSavePlugin` (backup and CSV through the system's
 save dialog), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
 in once), `MagicRecordsPlugin` (its channels and multisigs, read back), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
-location, below), `PhoneHttpPlugin` (the app's own requests, below), `MainActivity`. Kotlin tests run on the JVM.
+location, below), `PhoneHttpPlugin` (the app's own requests, below), `AlertsPlugin` (money received, told
+while the app is closed, below), `MainActivity`. Kotlin tests run on the JVM.
 
 Capacitor writes nothing to the phone's log, in a debug build either (`loggingBehavior: 'none'` in
 `capacitor.config.ts`): it would write every plugin call whole. The page's console is therefore not in
@@ -52,6 +53,36 @@ Its screen is Settings > Phone data (`src/screens/live/LivePhoneData.tsx`). In `
 `?native=36,24&phone=<state>` stands a fake phone behind it (`src/platform/native.dev.ts`, the states
 listed there). The dev server forgets the wallet on a reload, so change the state with
 `#phone=<state>` on the page already open, then open Phone data again.
+
+## Alerts
+
+While its switch is on, the phone looks for money received while the app is closed and shows a
+notice of each payment. Android's JobScheduler starts `alerts/AlertsJob`: job 7301 every quarter
+hour, and job 7302 at once when the switch is turned on and when the open app names an account not
+watched before. Both wait for a network and are kept over a restart of the phone; a force stop
+cancels them, and the app sets them again when it is opened. `Runs` lets one run go at a time: a
+job that comes during a run waits and is run when that one ends. A `Run` opens `CheckPage`, a web
+view drawn nowhere, which loads `alerts.html` (`src/alertsPage/`, the check of
+`src/services/alerts`) from the app's own files and goes nowhere else. The page asks what to look
+at, reads the chains' servers (those that list no web origin through `PageHttp`, the phone's own
+HTTP of `PhoneHttp`: https only, the answer capped) and reports each account: `PhoneNotices` posts
+its notices, one for each payment, and then its state is kept. A run has 5 minutes at most, and 30
+seconds where the page's script never starts. Nothing is run while the switch is off, while Android
+would show no notice, or with no account to watch. Monero is not watched: it cannot be read without
+its view key, which stays locked.
+
+What is kept is in SharedPreferences `alerts`: `on`, `watch` (what to look at, as the open app
+wrote it: addresses, never a key), `keys` (its accounts), `state:<account>` (what the runs have
+seen and told), `shown:<account>` (what the open app has shown the person), `ran` and `answered`
+(when a run last ended, and whether a server answered). Turning the switch off erases all of it.
+`Alerts`, `Runs`, `Run`, `PageHttp` and `PageFiles` have no Android in them and are tested on the
+JVM; `AlertsJob`, `AlertsPhone`, `CheckPage`, `PhoneNotices` and the plugin are Android around
+them, and `src/platform/androidAlerts.test.ts` reads the settings of theirs that no JVM test sees.
+
+Its screen is Settings > Notifications (`src/screens/live/LiveAlerts.tsx`). Settings does not show
+it yet: `ALERTS_IN_SETTINGS` there stays off until an alert has been seen on a phone with the app
+closed. With that line on, in `npm run dev`, `?native=36,24&alerts=<state>` stands a fake phone
+behind it (`src/platform/native.dev.ts`, the states listed there).
 
 ## What differs from iOS
 
