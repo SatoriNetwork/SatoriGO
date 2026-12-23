@@ -54,7 +54,7 @@ vi.mock('../services/chain/electrumClient', async (original) => ({
 vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import { liveService, useLiveStore } from './liveStore';
+import { liveService, useLiveStore, walletOnChain } from './liveStore';
 import { evrmoreAddressOfWords, planMagicImport, runMagicImport } from '../services/magicImport';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
 import { RAVENCOIN_MAINNET } from '../services/chain/chainParams';
@@ -78,6 +78,8 @@ const WORDS =
 const OWN = 'RDjNvZL1TJQ7R8L23jDutdEioQG4eTC38V';
 const MAGIC_RECEIVE = 'RV7NLxDC7un7Yp9wRd4xNC9gdnn9HQttus';
 const MAGIC_CHANGE = 'RSKVAkogTjwQAAZExNidaaQgRKFUaKgidz';
+/** Another of BIP39's own test vectors: a second wallet of Magic's. */
+const OTHER_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const APP_PASSWORD = 'one password for the whole wallet';
 /** An asset made up for this test, and five of it in the chain's units. */
 const ASSET = 'MAGICTHING';
@@ -262,4 +264,76 @@ describe("a wallet moved from Magic, and its Ravencoin wallet", () => {
     expect(await move()).toEqual({ 'words-0': 'already' });
     expect(await listed()).toEqual(BOTH);
   }, 180_000);
+});
+
+/** The words' first address on Ravencoin, worked out here from the words. */
+const ravencoinOf = async (words: string) => deriveAddress(await mnemonicToSeed(words), RAVENCOIN_MAINNET, 0, 0, 0).address;
+
+/** Magic held two wallets of different words under these names; the move ran and the app has its password. */
+async function moveTwo(first: string, second: string): Promise<void> {
+  const held = {
+    mnemonics: JSON.stringify([WORDS, OTHER_WORDS]),
+    walletNames: JSON.stringify({ [WORDS]: first, [OTHER_WORDS]: second }),
+  };
+  expect(await runMagicImport(liveService(), planMagicImport(held).items)).toEqual({ 'words-0': 'moved', 'words-1': 'moved' });
+  await state().init();
+  expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+  await state().finishForcedAppPassword();
+  expect(state().phase).toBe('ready');
+  expect(await listed()).toEqual([
+    [first, 'mainnet'],
+    [`${first} (Ravencoin)`, 'ravencoin-mainnet'],
+    [second, 'mainnet'],
+    [`${second} (Ravencoin)`, 'ravencoin-mainnet'],
+  ]);
+}
+
+/** The person opens the wallet Magic showed for these words, as the list of wallets does. */
+async function openEvrmoreOf(words: string): Promise<void> {
+  const evrmore = evrmoreAddressOfWords(words);
+  await state().switchWallet(state().wallets.find((w) => w.address === evrmore)!.id);
+  expect(state().phase).toBe('ready');
+  expect(state().address).toBe(evrmore);
+}
+
+describe('two wallets of Magic, of different words, whatever they are called', () => {
+  it.each([
+    ['the same name', 'Savings', 'Savings'],
+    ['names that differ only in case', 'Savings', 'savings'],
+    ["one named as the other's Ravencoin wallet is", 'X', 'X (Ravencoin)'],
+    ['one named as the other with its own chain after it', 'X', 'X (Evrmore)'],
+  ])(
+    '%s: from each, Ravencoin in the list of chains is the wallet of its own words, and Evrmore from there is too',
+    async (_case, first, second) => {
+      expect(await ravencoinOf(WORDS)).toBe(OWN);
+      await moveTwo(first, second);
+
+      for (const words of [OTHER_WORDS, WORDS, OTHER_WORDS]) {
+        await openEvrmoreOf(words);
+        await state().switchChain('ravencoin-mainnet');
+        // No password is asked for it.
+        expect(state().phase).toBe('ready');
+        expect(state().address).toBe(await ravencoinOf(words));
+        await state().switchChain('mainnet');
+        expect(state().phase).toBe('ready');
+        expect(state().address).toBe(evrmoreAddressOfWords(words));
+      }
+    },
+    240_000,
+  );
+
+  it('offers Ravencoin anew to a wallet whose own the person removed, and never opens the other of that name', async () => {
+    await moveTwo('Savings', 'Savings');
+    const own = await ravencoinOf(WORDS);
+    await state().removeWallet(state().wallets.find((w) => w.address === own)!.id);
+
+    await openEvrmoreOf(WORDS);
+    expect(walletOnChain(state().wallets, 'ravencoin-mainnet')).toBeNull();
+    await state().switchChain('ravencoin-mainnet');
+    expect(state().address).toBe(evrmoreAddressOfWords(WORDS));
+    // The other's is where it was, for the other.
+    await openEvrmoreOf(OTHER_WORDS);
+    await state().switchChain('ravencoin-mainnet');
+    expect(state().address).toBe(await ravencoinOf(OTHER_WORDS));
+  }, 240_000);
 });

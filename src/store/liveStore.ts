@@ -33,6 +33,7 @@ import {
   type NotificationItem,
 } from '../services/notifications';
 import { isValidAddress } from '../services/chain/keys';
+import { sameWordsByAddress, siblingName, withoutChainTag } from '../services/chain/siblings';
 import {
   feePolicyFor,
   isNewChain,
@@ -577,13 +578,7 @@ function baseWalletName(w: { name: string; network: string; family?: WalletFamil
             : family === 'neb'
               ? [NEB_CHAIN.displayName]
               : [networkFor(w.network as LiveNetworkId).displayName, networkFor(w.network as LiveNetworkId).ticker];
-  for (const tag of tags) {
-    const suffix = ` (${tag})`;
-    if (name.length > suffix.length && name.toLowerCase().endsWith(suffix.toLowerCase())) {
-      return name.slice(0, name.length - suffix.length).trim();
-    }
-  }
-  return name;
+  return withoutChainTag(name, tags);
 }
 
 /** The wallet name the HEADER's wallet picker shows: the name with the chain
@@ -673,7 +668,8 @@ export function belongsToSeedGroup(w: Pick<WalletSummary, 'kind'> & { moneroKeyS
   return w.kind === 'seed' && w.moneroKeySource !== 'words';
 }
 
-/** Whether `a` and `b` are wallets of the SAME recovery phrase: they share a
+/** Whether `a` and `b` are wallets of the SAME recovery phrase: their addresses
+ *  say so where they can (sameWordsByAddress); otherwise they share a
  *  `seedGroup` when both carry one (a Monero sibling and its source, the
  *  accounts of one EVM seed), or the same seed-group base name (enableChain
  *  names a sibling `<base> (<chain>)`, and siblingBaseName roots a renamed
@@ -681,6 +677,11 @@ export function belongsToSeedGroup(w: Pick<WalletSummary, 'kind'> & { moneroKeyS
  *  carry DIFFERENT group ids (each is keyed by its own index-0 address), so
  *  the name rule is what joins the families. */
 function sameSeed(wallets: WalletSummary[], a: WalletSummary, b: WalletSummary): boolean {
+  // Where the two addresses can tell (sameWordsByAddress: Evrmore and
+  // Ravencoin), they are the proof, and neither a group nor a name is asked:
+  // two phrases named alike are never joined there, with or without a group.
+  const told = sameWordsByAddress(a, b);
+  if (told !== null) return told;
   // Seed groups live in TWO namespaces: a group keyed by a UTXO address (a
   // UTXO seed wallet and the engine siblings added FROM it) and a group keyed
   // by the EVM account-0 address (the EVM accounts of one seed, and the
@@ -4100,7 +4101,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // An EVM account is tagged with the family, not a chain: it spans them all.
     // The base comes from the SEED GROUP (siblingBaseName), so a renamed Monero
     // sibling does not lend its name to the next chain added from it.
-    const name = `${siblingBaseName(wallets, active)} (${targetInfo.family === 'evm' ? 'EVM' : targetInfo.displayName})`;
+    const name = siblingName(siblingBaseName(wallets, active), targetInfo.family === 'evm' ? 'EVM' : targetInfo.displayName);
 
     // "ADD MONERO" (the Monero engine design notes §9, §10): a vault-copy
     // sibling of the ACTIVE seed wallet, keys re-derived from its phrase, no

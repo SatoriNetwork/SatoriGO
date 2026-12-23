@@ -55,6 +55,7 @@ import {
 } from './keys';
 import { signMessageWithKey } from './message';
 import { StoreWriteFailedError, isStoreWriteFailed } from './storeWrite';
+import { siblingName } from './siblings';
 import { verifyInputAmounts, parseTx } from './verifyUtxo';
 import { assetOnChain, planIssue, type AssetOnChain, type IssuePlan, type IssueRequest } from './assetIssuePlan';
 import {
@@ -3903,7 +3904,7 @@ export class LiveWalletService implements WalletEngine {
         const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
         if (!src.seedGroup) src.seedGroup = seedGroup;
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
-        const walletName = name?.trim() || `${src.name} (Monero)`;
+        const walletName = name?.trim() || siblingName(src.name, 'Monero');
         const entry: WalletEntry = {
           id,
           name: walletName,
@@ -4088,7 +4089,7 @@ export class LiveWalletService implements WalletEngine {
         const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
         if (!src.seedGroup) src.seedGroup = seedGroup;
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
-        const walletName = name?.trim() || `${src.name} (Zcash)`;
+        const walletName = name?.trim() || siblingName(src.name, 'Zcash');
         const entry: WalletEntry = {
           id,
           name: walletName,
@@ -4177,7 +4178,7 @@ export class LiveWalletService implements WalletEngine {
         const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
         if (!src.seedGroup) src.seedGroup = seedGroup;
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
-        const walletName = name?.trim() || `${src.name} (Bittensor)`;
+        const walletName = name?.trim() || siblingName(src.name, 'Bittensor');
         const entry: WalletEntry = {
           id,
           name: walletName,
@@ -4284,7 +4285,7 @@ export class LiveWalletService implements WalletEngine {
         const seedGroup = src.seedGroup ?? (src.address || address).toLowerCase();
         if (!src.seedGroup) src.seedGroup = seedGroup;
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
-        const walletName = name?.trim() || `${src.name} (NEB)`;
+        const walletName = name?.trim() || siblingName(src.name, 'NEB');
         const entry: WalletEntry = {
           id,
           name: walletName,

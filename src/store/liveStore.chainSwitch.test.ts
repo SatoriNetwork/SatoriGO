@@ -602,6 +602,30 @@ describe('enableChain', () => {
     expect(state().wallets).toHaveLength(2);
   });
 
+  it("adds and opens each phrase's OWN Ravencoin wallet when two phrases carry the same name", async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'Main', 'mainnet');
+    await state().loadWallets();
+    expect((await state().enableChain('ravencoin-mainnet', PW)).ok).toBe(true);
+    await state().importWallet(VECTOR_MNEMONIC_2, PW, 'Main', 'mainnet');
+    await state().loadWallets();
+    const second = state().activeWalletId;
+    const activeAddress = () => state().wallets.find((w) => w.id === state().activeWalletId)?.address;
+
+    // The first phrase's "Main (Ravencoin)" pays to another key: the switch
+    // stays put, and this phrase's own can be added.
+    await state().switchChain('ravencoin-mainnet');
+    expect(state().activeWalletId).toBe(second);
+    expect((await state().enableChain('ravencoin-mainnet', PW)).ok).toBe(true);
+    const own = deriveAddress(await mnemonicToSeed(VECTOR_MNEMONIC_2), RAVENCOIN_MAINNET, 0, 0, 0).address;
+    expect(activeAddress()).toBe(own);
+
+    // Both are now "Main (Ravencoin)"; each phrase still lands on its own.
+    await state().switchChain('mainnet');
+    expect(state().activeWalletId).toBe(second);
+    await state().switchChain('ravencoin-mainnet');
+    expect(activeAddress()).toBe(own);
+  });
+
   it('fails cleanly when there is no wallet at all', async () => {
     const res = await state().enableChain('ravencoin-mainnet', PW);
     expect(res.ok).toBe(false);

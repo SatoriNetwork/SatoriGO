@@ -22,6 +22,7 @@ import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
 import { RAVENCOIN_MAINNET } from './chain/chainParams';
 import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
+import { siblingName } from './chain/siblings';
 import { getStorage } from './storage';
 
 /** What Magic's keys are, by where Magic kept them. */
@@ -287,11 +288,12 @@ async function moveOne(svc: MagicTarget, item: MagicItem, network: LiveNetworkId
 }
 
 /** Magic showed every wallet of words on Ravencoin too: the same key there, named as the wallet names
- *  another chain of the same words. */
+ *  another chain of the same words. The list of chains ties it to these words by that key, never by
+ *  the name (sameWordsByAddress). */
 function onRavencoin(item: MagicItem): MagicItem {
   const payload = b58c.decode(item.address!);
   payload[0] = RAVENCOIN_P2PKH;
-  return { ...item, name: `${item.name} (${RAVENCOIN_MAINNET.displayName})`, address: b58c.encode(payload) };
+  return { ...item, name: siblingName(item.name, RAVENCOIN_MAINNET.displayName), address: b58c.encode(payload) };
 }
 
 /** `note` is there from the second look on: what got in is left as it is, and so is the wallet in use. */
