@@ -61,7 +61,7 @@ class CheckPage(context: Context, private val run: Run, input: String) : Page {
     /** `window.AlertsBridge` (src/alertsPage/bridge.ts). Called on the web view's own thread. */
     private inner class Bridge(private val input: String) {
         @JavascriptInterface
-        fun input() = input
+        fun input() = input.also { run.spoke() }
 
         @JavascriptInterface
         fun report(key: String, alerts: String, state: String) =

@@ -203,6 +203,18 @@ class AlertsTest {
     }
 
     @Test
+    fun aRunsEndThePhoneDoesNotKeepThrowsNothing() {
+        on()
+        time = 2_000
+        alerts.ran(true)
+        box.full = true
+        time = 3_000
+        alerts.ran(false)
+        assertEquals("the run before", 2_000L, alerts.status().lastRun)
+        assertTrue(alerts.status().answered)
+    }
+
+    @Test
     fun theAppOpenedSetsTheRunAgainOnlyWhileOn() {
         alerts.appStarted()
         assertEquals(emptyList<String>(), jobs.calls)

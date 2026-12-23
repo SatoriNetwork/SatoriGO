@@ -91,6 +91,53 @@ class RunTest {
     }
 
     @Test
+    fun aPageThatNeverSpokeIsGivenUpOnLongBeforeTheRunsWholeLength() {
+        on()
+        run.start()
+        next()
+        next(Run.START_MS)
+        assertEquals(1, closed)
+        assertEquals(1, finished)
+        assertTrue("about what a start takes, not the run's length", Run.START_MS * 5 <= Run.LIMIT_MS)
+    }
+
+    @Test
+    fun aPageThatSpokeHasTheRunsWholeLength() {
+        on()
+        run.start()
+        next()
+        run.spoke()
+        next(Run.START_MS)
+        assertEquals(0, closed)
+        assertEquals(0, finished)
+        next(Run.LIMIT_MS)
+        assertEquals(1, closed)
+        assertEquals(1, finished)
+    }
+
+    @Test
+    fun aRunEndsAndAndroidIsToldWhenThePhoneCannotWrite() {
+        on()
+        run.start()
+        next()
+        box.full = true
+        run.done()
+        next()
+        assertEquals(1, closed)
+        assertEquals(1, finished)
+    }
+
+    @Test
+    fun aRunAndroidStopsWhileThePhoneCannotWriteThrowsNothing() {
+        on()
+        run.start()
+        next()
+        box.full = true
+        run.stop()
+        assertEquals(1, closed)
+    }
+
+    @Test
     fun aRunAndroidStopsClosesItsPageAndTellsAndroidNothing() {
         on()
         run.start()

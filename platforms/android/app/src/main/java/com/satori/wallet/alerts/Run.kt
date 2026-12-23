@@ -28,12 +28,21 @@ class Run(
     @Volatile
     private var answered = false
 
+    @Volatile
+    private var heard = false
+
     /** False when there is nothing to do: off, nothing to watch, or no notice could be shown. */
     fun start(): Boolean {
         val input = alerts.input() ?: return false
         main(0) { if (!ended) page = open(this, input) }
+        main(START_MS) { if (!heard) end() }
         main(LIMIT_MS) { end() }
         return true
+    }
+
+    /** The page's script is running: it has asked what to look at, the first thing it does. */
+    fun spoke() {
+        heard = true
     }
 
     /** One account read. False where it was not told and kept. */
@@ -72,5 +81,12 @@ class Run(
     companion object {
         /** A server that never answers does not hold the page open past this. */
         const val LIMIT_MS = 5 * 60_000L
+
+        /**
+         * A page that has not spoken by now has a script that did not start, and is given up on.
+         * A start takes seconds (1 to 8 seen); the run's whole length, every quarter hour, is
+         * half of what Android gives a sleeping app's jobs in a window.
+         */
+        const val START_MS = 30_000L
     }
 }

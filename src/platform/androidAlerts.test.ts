@@ -43,6 +43,10 @@ describe('The check on Android', () => {
     expect(page).toContain('served(url.scheme, url.host, url.path, request.isForMainFrame)');
   });
 
+  it('tells its run that the script has started, when it asks what to look at', () => {
+    expect(page).toContain('fun input() = input.also { run.spoke() }');
+  });
+
   it('ends its run, not the app, when the web view loses its renderer', () => {
     expect(page).toMatch(/fun onRenderProcessGone\([^)]*\): Boolean \{\s*run\.end\(\)\s*return true/);
   });

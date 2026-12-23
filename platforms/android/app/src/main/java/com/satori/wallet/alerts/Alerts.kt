@@ -128,10 +128,13 @@ class Alerts(
         keep(mapOf(STATE + key to state))
     }
 
-    /** A run ended. [answered]: a server answered for at least one account. */
+    /**
+     * A run ended. [answered]: a server answered for at least one account. Where the phone does
+     * not keep it nothing is thrown: the switch shows the run before, and this one ends as it should.
+     */
     @Synchronized
     fun ran(answered: Boolean) {
-        if (on) keep(mapOf(RAN to now().toString(), ANSWERED to if (answered) "1" else null))
+        if (on) box.put(mapOf(RAN to now().toString(), ANSWERED to if (answered) "1" else null))
     }
 
     @Synchronized
