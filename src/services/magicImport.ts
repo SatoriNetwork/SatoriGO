@@ -72,10 +72,10 @@ function evmAddress(publicKey65: Uint8Array): string {
 }
 
 /** The address Magic shows for these words (BIP39, no passphrase). Throws on words that are not a phrase. */
-export function evrmoreAddressOfWords(words: string, change: 0 | 1 = 0, index = 0): string {
+export function evrmoreAddressOfWords(words: string): string {
   const phrase = squash(words);
   if (!validateMnemonic(phrase, wordlist)) throw new Error('not a recovery phrase');
-  const key = HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)).derive(`m/44'/175'/0'/${change}/${index}`);
+  const key = HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)).derive("m/44'/175'/0'/0/0");
   if (!key.publicKey) throw new Error('no key at that path');
   return hash160Address(key.publicKey);
 }

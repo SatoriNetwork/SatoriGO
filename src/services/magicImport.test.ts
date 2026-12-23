@@ -31,8 +31,8 @@ import type { ElectrumClient } from './chain/electrumTypes';
 const ABANDON = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const ABANDON_EVM = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
 const LETTER = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
-/** LETTER's address far along the change chain: m/44'/175'/0'/1/61. */
-const LETTER_CHANGE_61 = 'EPoBra4iK1GU1jK8NiBD1NoK4rxmdomWvB';
+/** LETTER's first address, m/44'/175'/0'/0/0. */
+const LETTER_EVRMORE = 'EWEUJKE86ckaDtogr2HMirk9hDdjGvWeqP';
 const LEGAL = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 /** A key made for these tests, and its Base address. */
 const KEY = '0x70734f3d5cd00365060d44a18bc1e27ed8aeb3e504f2da7bb908625f1b65da05';
@@ -52,7 +52,7 @@ const LETTER_RAVENCOIN = 'RNMktFGuGVGEJba2WMGxpF6PgqbCT7Ajp6';
 
 describe('the address of a Magic key', () => {
   it('matches what another library gives for the same words', () => {
-    expect(evrmoreAddressOfWords(LETTER, 1, 61)).toBe(LETTER_CHANGE_61);
+    expect(evrmoreAddressOfWords(LETTER)).toBe(LETTER_EVRMORE);
     expect(evmAddressOfWords(ABANDON)).toBe(ABANDON_EVM);
   });
 
