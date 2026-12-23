@@ -57,6 +57,17 @@ export function isCleanBroadcastRejection(err: unknown): boolean {
   return /rejected by network rules/i.test(errorText(err)) && !saysAlreadyOut(err);
 }
 
+/** The node's own reason, out of a refusal: what a person is shown of one. The wallet's server
+ *  words a refusal "the transaction was rejected by network rules.\n\n<reason>\n[<the whole
+ *  transaction>]", and the wallet's client ends it with " (code 1)": neither is the reason. */
+export function nodeReason(err: unknown): string {
+  return errorText(err)
+    .replace(/^[\s\S]*?rejected by network rules\.?/i, '')
+    .replace(/\s*\(code -?\d+\)\s*$/, '')
+    .replace(/\s*\[[0-9a-f]*\]\s*$/i, '')
+    .trim();
+}
+
 /** A transaction id as both sides write it: exactly 64 hex characters. */
 const TXID_HEX_RE = /^[0-9a-f]{64}$/i;
 

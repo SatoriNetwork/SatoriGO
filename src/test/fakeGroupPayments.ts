@@ -115,10 +115,10 @@ export function fakeSpendingChain(net: ChainNetwork = EVRMORE_MAINNET) {
   function accept(rawHex: string): string {
     const tx = txFromHex(rawHex);
     const { txid } = serializeSignedTx(tx);
-    if (raws.has(txid)) throw new Error('Electrum error: the transaction was rejected by network rules.\n\ntransaction already in block chain');
+    if (raws.has(txid)) throw new Error(`Electrum error: the transaction was rejected by network rules.\n\ntransaction already in block chain\n[${rawHex}] (code 1)`);
     const spent = tx.inputs.map((input) => {
       for (const [at, rows] of unspent) if (rows.some((r) => r.tx_hash === input.txid && r.tx_pos === input.vout)) return at;
-      throw new Error('Electrum error: the transaction was rejected by network rules.\n\nbad-txns-inputs-missingorspent');
+      throw new Error(`Electrum error: the transaction was rejected by network rules.\n\nbad-txns-inputs-missingorspent\n[${rawHex}] (code 1)`);
     });
     tx.inputs.forEach((input, i) => {
       unspent.set(spent[i], unspent.get(spent[i])!.filter((r) => !(r.tx_hash === input.txid && r.tx_pos === input.vout)));

@@ -43,7 +43,7 @@ import {
   type RelayProposal,
 } from '../services/chain/satoriRelay';
 import { serializeSignedTx } from '../services/chain/txBuilder';
-import { CoinSendHeldError, saysNoSuchTransaction, UnansweredCoinSendError } from '../services/chain/unansweredSend';
+import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTransaction, UnansweredCoinSendError } from '../services/chain/unansweredSend';
 import { readMagicRecords } from '../services/magicRecords';
 import type { GroupAccess, GroupBalance } from './groupList';
 import { liveService } from './liveStore';
@@ -274,6 +274,9 @@ function keep(rows: Kept[], record: ProposalRecord, more: { no?: string; sent?: 
 /** The server did not answer, or not with what was asked: nothing is said about any payment. */
 class ChainUnread extends Error {}
 
+/** The wallet is locked, or is no Evrmore wallet of the person's. */
+class NoWallet extends Error {}
+
 /** `client`, each question put to it once. A transaction's bytes never change: those stay in `raws`. */
 function onceEach(client: ElectrumClient, raws: Map<string, Promise<unknown>>): ElectrumClient {
   const answers = new Map<string, Promise<unknown>>();
@@ -368,10 +371,16 @@ function shows(review: Review, answer: unknown, signers: readonly string[]): boo
 export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
   /** The wallet now, for the shared wallet `ref`. Throws while it is locked, or not Evrmore's. */
   async function nowFor(ref: GroupRef): Promise<Now> {
-    const access = await asked();
-    relayChain(access.net);
+    const access = await asked().catch(() => {
+      throw new NoWallet();
+    });
     const myKeys = access.keys.map((k) => bytesToHex(k.publicKey));
-    if (!myKeys.length) throw new Error('no keys');
+    try {
+      relayChain(access.net);
+      if (!myKeys.length) throw new Error('no keys');
+    } catch {
+      throw new NoWallet();
+    }
     const { chainId } = access.net;
     return {
       access,
@@ -658,6 +667,12 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
   }
 
   const refused = (message: string, changed?: boolean): GroupDone => ({ ok: false, message, ...(changed ? { changed } : {}) });
+  /** Why nothing was done, for a person: words of this store, never a code of the engine's or the wallet's. */
+  const failed = (err: unknown): GroupDone => {
+    if (err instanceof NoWallet) return refused(NO_WALLET);
+    const why = messageOf(err);
+    return why === 'proposal-changed' || why === 'not-a-member' ? refused(CHANGED, true) : refused(UNREAD);
+  };
 
   return {
     ...EMPTY,
@@ -751,8 +766,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         if (turn === mine) await gather(mine, now, ref);
         return { ok: true, id: record.id, note };
       } catch (err) {
-        const why = messageOf(err);
-        return why === 'proposal-changed' || why === 'not-a-member' ? refused(CHANGED, true) : refused(why);
+        return failed(err);
       } finally {
         svc.allowBroadcast = false;
       }
@@ -775,7 +789,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         if (turn === mine) await gather(mine, now, ref);
         return { ok: true, id, note };
       } catch (err) {
-        return refused(messageOf(err));
+        return failed(err);
       }
     },
 
@@ -808,7 +822,9 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
             if (turn === mine && (await gather(mine, again, ref)) && get().payments.some((p) => p.id === id && p.state === 'sent')) {
               return { ok: true, id, note: null };
             }
-            return refused(`The network did not take it, so nothing was sent. ${messageOf(err)}`);
+            // The node's reason alone: the server's own words for a refusal carry the whole transaction.
+            const reason = isCleanBroadcastRejection(err) ? ` ${nodeReason(err)}` : '';
+            return refused(`The network did not take it, so nothing was sent.${reason}`);
           }
           // It left and nothing came back: kept as maybe sent and looked for, not offered again meanwhile.
           sent = { txid, unsure: true, at: Date.now() };
@@ -820,7 +836,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         if (turn === mine && sent.unsure) follow(mine, now, ref, id, sent);
         return { ok: true, id, note: sent.unsure ? MAYBE_SENT : null };
       } catch (err) {
-        return refused(messageOf(err));
+        return failed(err);
       } finally {
         svc.allowBroadcast = false;
       }

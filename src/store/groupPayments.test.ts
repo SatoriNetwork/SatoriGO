@@ -561,6 +561,37 @@ describe('sending (rule 4)', () => {
     expect((await kept())[0].sent).toBeUndefined();
   });
 
+  it('says in words, never as a code, why nothing was signed, refused or sent', async () => {
+    const p = await proposal([B[0], C[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    const { id } = p.record;
+    const draft = state().draft(id)!;
+    const sign = () => {
+      arm();
+      return state().sign(draft);
+    };
+    const send = () => {
+      arm();
+      return state().send(id);
+    };
+    // The wallet locked, or switched to one that is not Evrmore's.
+    wallet.access = async () => {
+      throw new Error('wallet-locked');
+    };
+    for (const done of [await state().sayNo(id), await sign(), await send()]) {
+      expect(done).toEqual({ ok: false, message: 'Switch to an Evrmore wallet of yours first.' });
+    }
+    // The phone cannot keep it.
+    as(A);
+    vi.spyOn(storage, 'set').mockRejectedValue(new Error('storage-quota-exceeded'));
+    for (const done of [await state().sayNo(id), await sign()]) {
+      expect(done).toEqual({ ok: false, message: expect.stringMatching(/could not be read/) });
+    }
+    expect(broadcasts()).toEqual([]);
+    expect(await kept()).toEqual([]);
+  });
+
   it('tells a payment another member sent first as sent', async () => {
     const id = await ready();
     const theirs = sentBy(only().review!, [B[0], C[0]]);
@@ -577,7 +608,10 @@ describe('sending (rule 4)', () => {
     const { rawHex, txid } = finalTransaction(rival);
     chain.accept(rawHex);
     arm();
-    expect(await state().send(id)).toMatchObject({ ok: false, message: expect.stringMatching(/did not take it, so nothing was sent.*missingorspent/s) });
+    // The server's words for a refusal end with the whole transaction: the person is given the reason alone.
+    const refusal = await state().send(id);
+    expect(refusal).toEqual({ ok: false, message: 'The network did not take it, so nothing was sent. bad-txns-inputs-missingorspent' });
+    expect(JSON.stringify(refusal)).not.toMatch(/[0-9a-f]{16}|code 1/);
     expect(only()).toMatchObject({ state: 'dead', txid });
     expect((await kept())[0].sent).toBeUndefined();
   });
