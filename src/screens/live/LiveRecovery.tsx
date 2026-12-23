@@ -361,6 +361,8 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
+  // The file was saved without all the old version kept on this phone.
+  const [oldMissed, setOldMissed] = useState(false);
 
   const save = async () => {
     setError('');
@@ -392,6 +394,7 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
       setError('The backup file was not saved. Make it again and choose where to keep it.');
       return;
     }
+    setOldMissed(!!result.oldVersionMissed);
     setSaved(result.fileName);
   };
 
@@ -405,6 +408,12 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
           {__NATIVE__ ? 'phone' : 'computer'}, and remember the password you just chose: without it the file cannot be
           opened by anyone, including us.
         </p>
+        {oldMissed && (
+          <p style={{ color: 'var(--warning)', fontSize: 11.5, margin: '9px 0 0', lineHeight: 1.55 }} data-testid="live-rec-backup-old-missed">
+            The old version&apos;s shared wallets and payment channels may not all be in this file: the phone could not
+            open what it kept.
+          </p>
+        )}
         <Button block size="sm" style={{ marginTop: 9 }} onClick={onDone} data-testid="live-rec-backup-done">
           Done
         </Button>
@@ -601,7 +610,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
             {preview.records === 'some'
               ? `The file holds your wallets, with their shared wallets and payment channels. Contacts, settings and anything else you added by hand, like a token, are not in it.${
                   addsLess ? ' Add does not put shared wallets on your list: you keep each one yourself. Their names, and payments under way, do not come.' : ''
-                }`
+                }${addsLess && preview.oldVersion ? ' Nor do shared wallets of the old version that this app never listed.' : ''}`
               : preview.records === 'none'
                 ? 'The file holds your wallets only. Contacts, settings and anything else you added by hand, like a token, are not in it.'
                 : 'The file holds your wallets only. It was saved before a backup held shared wallets and payment channels, so those are not in it. Nor are contacts, settings or anything else you added by hand, like a token.'}

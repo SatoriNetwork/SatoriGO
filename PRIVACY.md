@@ -73,6 +73,10 @@ When you open Shared wallets, those of the old version that a key of the open
 wallet is in are also written into the app's own list, in plain form, with the
 names they had.
 
+A backup file you save carries that copy too, whether or not you opened Shared
+wallets, sealed under the file's password like the rest of the file. Restoring
+the file puts what it carries into the app's private storage, in plain form.
+
 Removing a wallet in the app does not touch the old version's files or that copy:
 its phrase or key stays on the phone. Removing an Evrmore wallet does not remove
 its Ravencoin wallet, or the other way round. Uninstalling the app, or clearing
@@ -226,7 +230,7 @@ up to eight in all, relays on the Satori network's public list. The app asks
 
 **When.** Nothing is sent to a relay before you open Shared wallets (Home, Tools),
 with one exception: on a phone where you restored a backup that holds shared
-wallets, Notifications, while on, ask about those.
+wallets from your list, Notifications, while on, ask about those.
 
 - **Opening your list** sends the public keys of the open wallet, those of all its
   addresses together, to ask which shared wallets name them. Each shared wallet of

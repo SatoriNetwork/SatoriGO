@@ -2590,7 +2590,9 @@ interface LiveState {
   /** Open the app with the recovery code and set a new password in one act. */
   unlockWithRecoveryCode(code: string, newPassword: string): Promise<{ ok: boolean; error?: string }>;
   /** The whole store, encrypted under a password of the FILE's own. */
-  exportBackup(filePassword: string): Promise<{ ok: true; text: string; fileName: string } | { ok: false; error: string }>;
+  exportBackup(
+    filePassword: string,
+  ): Promise<{ ok: true; text: string; fileName: string; oldVersionMissed?: boolean } | { ok: false; error: string }>;
   /** Open a backup file and describe what restoring it would do. Writes nothing. */
   readBackupFile(text: string, filePassword: string): Promise<{ ok: true; preview: BackupPreview } | { ok: false; error: string }>;
   /** Apply the backup that readBackupFile() decoded. With `key`, what its
@@ -7890,8 +7892,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   async exportBackup(filePassword: string) {
     try {
       if (!(await passPhoneLockForNoPasswordWallets())) return { ok: false as const, error: phoneLockRefusal() ?? '' };
-      const { text, fileName } = await svc.exportBackup(filePassword);
-      return { ok: true as const, text, fileName };
+      return { ok: true as const, ...(await svc.exportBackup(filePassword)) };
     } catch (err) {
       return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
     }

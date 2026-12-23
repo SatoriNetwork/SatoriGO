@@ -1,6 +1,7 @@
 // What Magic kept of payment channels, multisigs and the multisigs' waiting transactions, as typed
 // records (the Android app is an update of Magic; platforms/android/.../MagicRecordsPlugin.kt gives
-// the copies the first start sealed).
+// the copies the first start sealed). A backup file carries the copies as the phone gives them, and
+// a restore keeps them under BROUGHT_COPIES: they are read from both.
 //
 // The shapes are those of Magic's own toJson and fromJson. Each list is a JSON object, name to record:
 // the P2SH address for a channel or a multisig, the transaction's id for a waiting one. A record with
@@ -10,6 +11,7 @@
 import { nativeMagicRecords } from '#platform-native';
 import type { MagicCopies, NativeMagicRecords } from '../platform/types';
 import type { ChainId } from './chain/chainParams';
+import { getStorage } from './storage';
 
 export interface MagicUtxo {
   txid: string;
@@ -287,7 +289,82 @@ export function parseMagicRecords({ values, unreadable }: MagicCopies): MagicRec
   return out;
 }
 
-/** What Magic left on this phone; nothing outside the Android app. Rejects when the phone cannot be asked. */
+/** The key, in a backup file and then on the phone it is restored on, of the copies a backup carries: a row is
+ *  one phone's `values`, as it gave them (chain/backupRecords.ts). */
+export const BROUGHT_COPIES = 'oldVersionCopies';
+
+/** What tells two rows apart: their values. */
+export const copiesName = (values: MagicCopies['values']): string => JSON.stringify(Object.entries(values).sort());
+
+const NO_COPIES: MagicCopies = { values: {}, unreadable: [] };
+/** Every list's name, as the phone names them. */
+const LISTS = Object.keys(KINDS).flatMap((kind) => Object.keys(CHAINS).map((chain) => `${kind}:${chain}`));
+
+/** A row a restore brought. It is a file's, so it can be anything: only what is under a list's name is taken,
+ *  and what is no text there is a list that cannot be read. */
+function broughtCopies(row: unknown): MagicCopies {
+  const lists = isObject(row) ? Object.entries(row).filter(([name]) => Object.hasOwn(KINDS, name.split(':')[0])) : [];
+  return { values: Object.fromEntries(lists.map(([name, text]) => [name, isText(text) ? text : '?'])), unreadable: [] };
+}
+
+/** The first of each name. */
+function once<T>(rows: readonly T[], name: (row: T) => string): T[] {
+  const first = new Map<string, T>();
+  for (const row of rows) if (!first.has(name(row))) first.set(name(row), row);
+  return [...first.values()];
+}
+
+/** Several copies read as one: each record once, the first copy's standing. What one copy could not read and
+ *  another could is not unread. */
+function together(all: readonly MagicRecords[]): MagicRecords {
+  const at = (r: { chainId: ChainId }, name: string) => `${r.chainId}:${name}`;
+  const channels = once(all.flatMap((r) => r.channels), (c) => at(c, c.address));
+  const multisigs = once(all.flatMap((r) => r.multisigs), (m) => at(m, m.address));
+  const transactions = once(all.flatMap((r) => r.transactions), (t) => at(t, t.id));
+  const read = new Set([
+    ...channels.map((c) => `channel:${at(c, c.address)}`),
+    ...multisigs.map((m) => `multisig:${at(m, m.address)}`),
+    ...transactions.map((t) => `transaction:${at(t, t.id)}`),
+  ]);
+  const unread = once(all.flatMap((r) => r.unread), (u) => JSON.stringify(u)).filter((u) => !read.has(`${u.kind}:${u.chainId}:${u.name}`));
+  return { channels, multisigs, transactions, unread };
+}
+
+/**
+ * What Magic left on this phone, and what a backup restored here brought of it or of another phone's: each record
+ * once, the phone's own first. Nothing outside the Android app, unless a backup brought it. Rejects when the phone
+ * cannot be asked and no backup brought anything.
+ */
 export async function readMagicRecords(source: NativeMagicRecords | null = nativeMagicRecords): Promise<MagicRecords> {
-  return parseMagicRecords(source ? await source.read() : { values: {}, unreadable: [] });
+  const stored = await getStorage().get<unknown>(BROUGHT_COPIES);
+  const brought = Array.isArray(stored) ? stored : [];
+  let own = NO_COPIES;
+  try {
+    if (source) own = await source.read();
+  } catch (e) {
+    if (!brought.length) throw e;
+    // What a backup brought is read all the same. The phone's own could hold anything: none of it could be opened.
+    own = { values: {}, unreadable: LISTS };
+  }
+  return together([own, ...brought.map(broughtCopies)].map(parseMagicRecords));
+}
+
+/**
+ * Puts this phone's own copies among a backup's records, beside those a restore brought here, each once. A list
+ * with nothing in it is left out. True when the phone could not give them all: the file may lack some.
+ */
+export async function addOwnCopies(records: Record<string, unknown[]>, source: NativeMagicRecords | null = nativeMagicRecords): Promise<boolean> {
+  let own = NO_COPIES;
+  try {
+    if (source) own = await source.read();
+  } catch {
+    return true;
+  }
+  const values = Object.fromEntries(Object.entries(own.values).filter(([, text]) => text !== '' && text !== '{}'));
+  if (Object.keys(values).length) {
+    const name = copiesName(values);
+    const others = (records[BROUGHT_COPIES] ?? []).filter((row) => !isObject(row) || copiesName(row as MagicCopies['values']) !== name);
+    records[BROUGHT_COPIES] = [values, ...others];
+  }
+  return own.unreadable.length > 0;
 }

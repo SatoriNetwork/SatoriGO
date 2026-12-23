@@ -29,6 +29,8 @@ import type { Kept as GroupKept } from '../../store/groupList';
 import type { Kept as GroupPaymentKept } from '../../store/groupPayments';
 import type { Kept as SafeKept, Pending as SafePending } from '../../store/safeList';
 import type { Kept as SafePaymentKept } from '../../store/safePayments';
+import type { MagicCopies } from '../../platform/types';
+import { BROUGHT_COPIES, copiesName } from '../magicRecords';
 import type { KeyValueStorage } from '../storage';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { readChannelScript, signedByPayer } from './channel';
@@ -121,6 +123,11 @@ const RECORDS: readonly RecordLine<unknown>[] = [
     },
     unproven: () => null,
   }),
+
+  // What the old version of the app kept of shared wallets and channels, as a phone gave it, whether or not a list
+  // above was ever made of it. A backup takes the phone's own too, and both are read as one
+  // (services/magicRecords.ts). A shared wallet in it reads as the person's own: it is not taken unproven.
+  line<MagicCopies['values']>({ keys: BROUGHT_COPIES, row: copiesName, unproven: () => null }),
 ];
 
 const lineOf = (key: string) => RECORDS.find((l) => key === l.keys || key.startsWith(`${l.keys}:`));

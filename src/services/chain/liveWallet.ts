@@ -103,6 +103,7 @@ import {
 import { openRestoreKey, type RestoreKey } from './restoreKey';
 import { putBackRecords, readRecords, recordsOf, unprovenRecords, type BackupRecords } from './backupRecords';
 import { owingScan } from './restoreScan';
+import { addOwnCopies, BROUGHT_COPIES } from '../magicRecords';
 import {
   createElectrumClient,
   electrumListUnspent,
@@ -824,6 +825,8 @@ export interface BackupPreview {
    *  a backup held them, so any there were are not in it, and the person is
    *  told so. */
   records: 'some' | 'none' | 'before';
+  /** Among them, the old version's own copies (services/magicRecords.ts). */
+  oldVersion?: boolean;
 }
 
 /** What restoring a backup answers. */
@@ -2559,7 +2562,7 @@ export class LiveWalletService implements WalletEngine {
    * app password is survivable, and encrypting it with the forgotten thing
    * would make it useless in exactly that case.
    */
-  async exportBackup(filePassword: string): Promise<{ text: string; fileName: string }> {
+  async exportBackup(filePassword: string): Promise<{ text: string; fileName: string; oldVersionMissed: boolean }> {
     if (!filePassword) throw new Error('A backup password cannot be empty.');
     // What a restore has not put back yet is put back first: the file holds
     // the records from under their own keys, never a restore's leftovers.
@@ -2571,9 +2574,13 @@ export class LiveWalletService implements WalletEngine {
       );
     }
     const now = new Date();
+    const records = await readRecords(getStorage());
+    // The old version's copies too, whether or not a list was ever made of them.
+    const oldVersionMissed = await addOwnCopies(records);
     return {
-      text: await createBackup(store, filePassword, now, await readRecords(getStorage())),
+      text: await createBackup(store, filePassword, now, records),
       fileName: backupFileName(now),
+      oldVersionMissed,
     };
   }
 
@@ -2618,6 +2625,7 @@ export class LiveWalletService implements WalletEngine {
       hasAppPassword: !!restored.appKey,
       hasRecoveryCode: recordHasRecovery(restored.appKey),
       records: opened.records === undefined ? 'before' : Object.keys(records).length > 0 ? 'some' : 'none',
+      ...(records[BROUGHT_COPIES] ? { oldVersion: true } : {}),
     };
     this.pendingRestore = { store: restored, preview, records };
     return { ok: true, preview };

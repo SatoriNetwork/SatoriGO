@@ -306,6 +306,27 @@ describe('recovery settings: saving a backup', () => {
     expect(saved).toMatch(/including us/i);
   });
 
+  it("says when the old version's shared wallets may not be in the file, and only then", async () => {
+    vi.spyOn(saveFile, 'saveTextFile').mockResolvedValue(true);
+    const save = async (oldVersionMissed: boolean) => {
+      seed({
+        exportBackup: vi.fn(async () => ({ ok: true as const, text: '{}', fileName: 'backup.json', oldVersionMissed })),
+      });
+      render(<RecoverySettings />);
+      fireEvent.click(screen.getByTestId('live-rec-backup-open'));
+      fireEvent.change(screen.getByTestId('live-rec-backup-pw'), { target: { value: 'a good file password' } });
+      fireEvent.change(screen.getByTestId('live-rec-backup-pw2'), { target: { value: 'a good file password' } });
+      fireEvent.click(screen.getByTestId('live-rec-backup-save'));
+      await waitFor(() => expect(screen.getByTestId('live-rec-backup-saved')).toBeTruthy());
+      return screen.queryByTestId('live-rec-backup-old-missed')?.textContent ?? null;
+    };
+    expect(await save(true)).toBe(
+      "The old version's shared wallets and payment channels may not all be in this file: the phone could not open what it kept.",
+    );
+    cleanup();
+    expect(await save(false)).toBeNull();
+  });
+
   // The apps' two other answers (saveFile.ts): the sheet or the dialog closed, and a write that failed.
   it.each([
     ['closed without saving', () => Promise.resolve(false)],
@@ -620,6 +641,20 @@ describe('recovery settings: restoring', () => {
     // A new phone takes the whole file.
     await openPreview(preview({ deviceEmpty: true, hasAppPassword: false }));
     expect(screen.getByTestId('live-rec-restore-not-carried').textContent).not.toMatch(/your list/);
+  });
+
+  it("says that Add takes none of the old version's own lists, where the file holds them", async () => {
+    const said = "Nor do shared wallets of the old version that this app never listed.";
+    await openPreview(preview({ deviceEmpty: false, canMerge: true, hasAppPassword: false, oldVersion: true }));
+    expect(screen.getByTestId('live-rec-restore-not-carried').textContent).toContain(said);
+    cleanup();
+
+    // None in the file, or Add takes all of it: nothing of an old version is said.
+    for (const over of [{ hasAppPassword: false }, { hasAppPassword: true, oldVersion: true }]) {
+      await openPreview(preview({ deviceEmpty: false, canMerge: true, ...over }));
+      expect(screen.getByTestId('live-rec-restore-not-carried').textContent).not.toMatch(/old version/);
+      cleanup();
+    }
   });
 
   // A replace writes the file's app password over the one here, or takes it away. So on a phone with

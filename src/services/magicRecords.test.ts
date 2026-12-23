@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { parseMagicRecords, readMagicRecords } from './magicRecords';
+import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
 
 // Records in the order and the shapes Magic's toJson writes them (channel.dart, multisig.dart,
 // multisig_transaction.dart, p2sh_utxo.dart). Every key, address and id here is made up.
@@ -373,5 +374,81 @@ describe('reading them from the phone', () => {
   it('fails, rather than say there is nothing, when the phone cannot be asked', async () => {
     const source = { read: () => Promise.reject(new Error('Could not read what Magic kept')) };
     await expect(readMagicRecords(source)).rejects.toThrow('Could not read');
+  });
+});
+
+describe('beside the copies a restore brought to the phone', () => {
+  beforeEach(() => {
+    setStorageForTests(new MemoryStorageAdapter());
+  });
+
+  const brought = (...rows: unknown[]) => getStorage().set('oldVersionCopies', rows);
+  const phone = (values: Record<string, string>, unreadable: string[] = []) => ({ read: async () => ({ values, unreadable }) });
+
+  it("reads both, each record once, the phone's own first", async () => {
+    await brought(
+      {
+        [MULTISIGS]: list({ eShared: multisig({ label: 'From the file' }), eOther: multisig({ label: 'Only there' }) }),
+        [CHANNELS]: list({ eChan: channel({ hidden: true }) }),
+        [TRANSACTIONS]: list({ 'tx-1': transaction({ id: 'tx-1', description: 'From the file' }) }),
+      },
+      { [MULTISIGS]: list({ eOther: multisig({ label: 'Later' }), eThird: multisig({ label: 'Third' }) }) },
+    );
+    const records = await readMagicRecords(
+      phone({
+        [MULTISIGS]: list({ eShared: multisig({ label: 'Own' }) }),
+        [CHANNELS]: list({ eChan: channel({ hidden: false }) }),
+        [TRANSACTIONS]: list({ 'tx-1': transaction({ id: 'tx-1', description: 'Own' }) }),
+      }),
+    );
+    expect(records.multisigs.map((m) => [m.address, m.label])).toEqual([
+      ['eShared', 'Own'],
+      ['eOther', 'Only there'],
+      ['eThird', 'Third'],
+    ]);
+    expect(records.channels.map((c) => [c.address, c.hidden])).toEqual([['eChan', false]]);
+    expect(records.transactions.map((t) => [t.id, t.description])).toEqual([['tx-1', 'Own']]);
+    expect(records.unread).toEqual([]);
+  });
+
+  it('keeps the chains apart', async () => {
+    await brought({ 'multisigs:ravencoin_mainnet': list({ eShared: multisig({ blockchain: 'ravencoin_mainnet' }) }) });
+    const records = await readMagicRecords(phone({ [MULTISIGS]: list({ eShared: multisig() }) }));
+    expect(records.multisigs.map((m) => m.chainId)).toEqual(['evrmore-mainnet', 'ravencoin-mainnet']);
+  });
+
+  it('does not call unread what another copy could read, and says a gap once', async () => {
+    await brought(
+      { [MULTISIGS]: list({ eShared: multisig(), eBroken: multisig({ threshold: 'two' }) }) },
+      { [MULTISIGS]: list({ eBroken: multisig({ threshold: 'two' }) }) },
+    );
+    const records = await readMagicRecords(phone({ [MULTISIGS]: list({ eShared: multisig({ threshold: 'two' }) }) }, [CHANNELS]));
+    expect(records.multisigs.map((m) => m.address)).toEqual(['eShared']);
+    expect(records.unread.map((u) => [u.kind, u.name, u.why])).toEqual([
+      ['channel', null, 'locked'],
+      ['multisig', 'eBroken', 'field'],
+    ]);
+  });
+
+  it('takes a row of anything for what it is: nothing, or a list that cannot be read', async () => {
+    await brought(5, 'text', null, [], { [MULTISIGS]: 7, 'other:evrmore_mainnet': '{}', constructor: 'x' }, { [TRANSACTIONS]: '{{' });
+    const records = await readMagicRecords(phone({}));
+    expect(records.multisigs).toEqual([]);
+    expect(records.transactions).toEqual([]);
+    expect(records.unread.map((u) => [u.kind, u.name, u.why])).toEqual([
+      ['multisig', null, 'damaged'],
+      ['transaction', null, 'damaged'],
+    ]);
+  });
+
+  it("reads them when the phone cannot be asked, and says each of the phone's own lists could not be opened", async () => {
+    await brought({ [MULTISIGS]: list({ eShared: multisig() }) });
+    const records = await readMagicRecords({ read: () => Promise.reject(new Error('Could not read')) });
+    expect(records.multisigs.map((m) => m.address)).toEqual(['eShared']);
+    expect(records.unread.filter((u) => u.chainId === 'evrmore-mainnet').map((u) => [u.kind, u.name, u.why])).toEqual([
+      ['channel', null, 'locked'],
+      ['multisig', null, 'locked'],
+      ['transaction', null, 'locked'],
+    ]);
   });
 });
