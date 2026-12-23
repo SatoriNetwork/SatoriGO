@@ -165,7 +165,7 @@ export interface Pending {
 }
 
 // A backup carries these rows: each key has its line in services/chain/backupRecords.ts.
-const listKey = (chainKey: string) => `safeList:${chainKey}`;
+export const listKey = (chainKey: string) => `safeList:${chainKey}`;
 const PENDING_KEY = 'safeNew';
 
 // One write after another: each reads what the one before wrote.

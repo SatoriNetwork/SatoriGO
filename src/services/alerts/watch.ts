@@ -32,7 +32,8 @@ export interface WatchSafe {
   /** The wallet's address: the owner it is watched for. */
   owner: string;
   name?: string;
-  /** Ids of the payments signed on this phone. Safe's service may not have them. */
+  /** Ids of the payments signed on this phone, or sent from it: a sending keeps
+   *  no signature of the sender's. Safe's service may have neither. */
   answered?: string[];
 }
 
@@ -81,6 +82,14 @@ interface Entry {
   zcashWatchMore?: readonly string[];
 }
 
+/** A shared wallet on an EVM chain (Safe) that a wallet's address owns. */
+export interface SafeSource {
+  chain: string;
+  address: string;
+  name?: string;
+  answered?: readonly string[];
+}
+
 export interface WatchSources {
   /** The app's list of wallets, or the stored entries of it. */
   wallets: readonly Entry[];
@@ -95,6 +104,8 @@ export interface WatchSources {
   hidden?: Record<string, readonly string[]>;
   /** Per wallet id and chain key, the store's two token lists. */
   evmTokens?: Record<string, Record<string, { tracked: readonly (WatchToken & { trusted?: boolean })[]; discovered: readonly (WatchToken & { trusted?: boolean })[] }>>;
+  /** Per wallet id, the shared wallets on EVM chains to watch for it. */
+  safes?: Record<string, readonly SafeSource[]>;
   /** The list written last time: addresses learned from a wallet that was open
    *  then stay while the wallet is there. */
   previous?: Watch;
@@ -138,14 +149,22 @@ export function buildWatch(src: WatchSources): Watch {
       if (src.hidden?.[w.id]?.length) account.hidden = [...src.hidden[w.id]];
       accounts.push(account);
     }
+    for (const { chain, address, name, answered } of src.safes?.[w.id] ?? []) {
+      const safe: WatchSafe = { owner: w.address! };
+      if (name) safe.name = name;
+      if (answered?.length) safe.answered = [...answered];
+      const key = `safe:${w.id}:${chain}:${address.toLowerCase()}`;
+      accounts.push({ key, walletId: w.id, walletName: w.name, kind: 'safe', chain, addresses: [address], safe });
+    }
   }
   return { v: 1, hideBalances: src.hideBalances, accounts: withoutRepeats(accounts) };
 }
 
 /** The same key imported twice, or a phrase's first address also imported as a
- *  key, is watched once, so that one payment is one notice. */
+ *  key, is watched once, so that one payment is one notice. Two owners of one
+ *  shared wallet are two: each has its own signature to give. */
 function withoutRepeats(accounts: WatchAccount[]): WatchAccount[] {
   const covers = (a: WatchAccount, b: WatchAccount) =>
-    a.kind === b.kind && a.chain === b.chain && b.addresses.every((x) => a.addresses.includes(x));
+    a.kind === b.kind && a.chain === b.chain && a.safe?.owner === b.safe?.owner && b.addresses.every((x) => a.addresses.includes(x));
   return accounts.filter((b, i) => !accounts.some((a, j) => j !== i && covers(a, b) && (j < i || !covers(b, a))));
 }

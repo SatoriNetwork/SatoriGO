@@ -4,12 +4,15 @@
 
 import { nativeAlerts } from '#platform-native';
 import { ElectrumWalletDataProvider } from '../chain/electrumProvider';
+import { loadEvmModules } from '../chain/engine';
 import { electrumServersStorageKey } from '../chain/network';
 import { getStorage } from '../storage';
 import { evmChainKeyOf, loadEvmChainInfos } from '../../store/evmChains';
 import { activeEvmChain, hiddenKey, liveService, pinnedKey, useLiveStore, walletEvmTokens } from '../../store/liveStore';
+import { listKey as safeListKey, type Kept as SafeKept } from '../../store/safeList';
+import { keptKey as safePaymentsKey, sameAddress, type Kept as SafePaymentKept } from '../../store/safePayments';
 import type { Shown } from './rule';
-import { buildWatch, type Watch, type WatchSources } from './watch';
+import { buildWatch, type SafeSource, type Watch, type WatchSources } from './watch';
 
 type State = ReturnType<typeof useLiveStore.getState>;
 
@@ -21,6 +24,41 @@ const list = async (key: string): Promise<string[]> => {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 };
 
+const rows = async <T>(key: string): Promise<T[]> => {
+  const v = await getStorage().get<unknown>(key);
+  return Array.isArray(v) ? v.filter((x): x is T => !!x && typeof x === 'object') : [];
+};
+
+/** Per EVM wallet, the shared wallets (Safe) its address owns, of those the
+ *  person added and has not taken off the list: one that only Safe's service
+ *  named is never watched, as anyone can make one that names this address.
+ *  With each, the payments that wait for nothing more from it: those it signed
+ *  on this phone, and those sent from here, whose rows keep no signature of
+ *  the sender's. Safe's service may have neither. */
+async function safesOf(wallets: WatchSources['wallets'], chains: readonly string[]): Promise<Record<string, SafeSource[]>> {
+  const safes: Record<string, SafeSource[]> = {};
+  const owners = wallets.filter((w) => w.family === 'evm' && w.address);
+  const evm = owners.length ? await loadEvmModules() : null;
+  if (!evm) return safes;
+  for (const chain of chains.filter((key) => evm.SAFE_CHAINS[key])) {
+    for (const safe of await rows<SafeKept>(safeListKey(chain))) {
+      if (!safe.added || safe.hidden || typeof safe.address !== 'string' || !Array.isArray(safe.owners)) continue;
+      const theirs = owners.filter((w) => safe.owners.some((o) => sameAddress(o, w.address!)));
+      if (theirs.length === 0) continue;
+      const ref = { chainKey: chain, safe: safe.address };
+      const payments = (await rows<SafePaymentKept>(safePaymentsKey({ chainKey: chain, address: safe.address }))).flatMap((row) => {
+        const read = typeof row.share === 'string' ? evm.readSafeShare(row.share, ref) : null;
+        return read?.ok ? [{ hash: read.hash, signatures: read.signatures, sent: !!row.sending }] : [];
+      });
+      for (const w of theirs) {
+        const answered = payments.filter((p) => p.sent || evm.verifiedSignatures(p.hash, p.signatures, [w.address!]).length).map((p) => p.hash);
+        (safes[w.id] ??= []).push({ chain, address: safe.address, name: safe.name, answered });
+      }
+    }
+  }
+  return safes;
+}
+
 async function sources(s: State, kept: string | null): Promise<WatchSources> {
   // The list the app itself shows: the sealed record of the wallets is not opened.
   const wallets = s.wallets;
@@ -28,6 +66,7 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
   // The chains are asked of their own list: the store's copy of it lands by itself, at times after the wallets.
   const evmChains = (await loadEvmChainInfos()).map((c) => c.key).filter((key) => !hiddenChains.has(key));
   const src: WatchSources = { wallets, hideBalances: s.hideBalances, evmChains, servers: {}, pinned: {}, hidden: {}, evmTokens: {} };
+  src.safes = await safesOf(wallets, evmChains);
 
   // Every address of the open wallet. The store names a wallet and lists
   // addresses in two steps, so a list counts only when it begins with that
@@ -182,9 +221,10 @@ const WATCHED = ['wallets', 'activeWalletId', 'addresses', 'phase', 'hideBalance
 const SHOWN = ['phase', 'syncing', 'wallets', 'activeWalletId', 'txs', 'assets', 'network', 'lastSyncAt', 'offline', 'tao', 'hideBalances', 'evm', 'evmTokens'] as const;
 
 /** Joins the open app to the check for as long as LiveApp is there: the watch
- *  is written when what it is built from changes, and what the person is shown
- *  of the open wallet is noted, each account's only when it differs from the
- *  last one written. */
+ *  is written when what it is built from changes and when the app leaves the
+ *  front, which takes in the rows no store tells of (shared wallets), and what
+ *  the person is shown of the open wallet is noted, each account's only when it
+ *  differs from the last one written. */
 export function joinAlerts(): () => void {
   const alerts = nativeAlerts;
   if (!alerts) return () => {};
@@ -197,6 +237,10 @@ export function joinAlerts(): () => void {
     written.set(now.key, json);
     alerts.shown(now.key, json).catch(() => written.delete(now.key));
   };
+  const left = () => {
+    if (document.visibilityState === 'hidden') void writeWatch();
+  };
+  document.addEventListener('visibilitychange', left);
   void writeWatch();
   look();
   const leave = useLiveStore.subscribe((s, prev) => {
@@ -205,6 +249,7 @@ export function joinAlerts(): () => void {
     if (SHOWN.some((k) => s[k] !== prev[k])) look();
   });
   return () => {
+    document.removeEventListener('visibilitychange', left);
     leave();
     look = () => {};
   };

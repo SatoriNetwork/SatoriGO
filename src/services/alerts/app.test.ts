@@ -7,15 +7,20 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NativeAlerts } from '../../platform/types';
+import type { Kept as SafeKept } from '../../store/safeList';
+import type { Kept as SafePaymentKept } from '../../store/safePayments';
+import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, SAFE } from '../../test/fakeSafe';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import type { LiveTransaction } from '../chain/electrumProvider';
+import { SAFE_CHAINS, safePayment, safeTxHash, signSafeTx, type SafeTx } from '../chain/evm/safe';
+import { writeSafeShare } from '../chain/evm/safeShare';
 import { addressToElectrumScripthash, privateKeyToDerived } from '../chain/keys';
 import type { WalletEntry, WalletSummary } from '../chain/liveWallet';
 import { electrumServersStorageKey } from '../chain/network';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { mergeBalanceRows } from '../../store/balanceCache';
 import { loadEvmChainInfos } from '../../store/evmChains';
-import { runCheck, type CheckState, type Servers } from './run';
+import { liveServers, runCheck, type CheckState, type Servers } from './run';
 import { makeTx, Server } from './testing/electrum';
 import type { Watch } from './watch';
 import type { Alert } from './words';
@@ -86,6 +91,18 @@ function phone() {
   native.alerts = alerts;
   const watch = () => JSON.parse(kept.watch!) as Watch;
   return { kept, alerts, watch, account: (w: WalletSummary) => watch().accounts.filter((a) => a.walletId === w.id) };
+}
+
+/** Nothing of a vault or a key is in what the shell is given. */
+function noSecrets(watch: string) {
+  const stored = JSON.stringify(record);
+  expect(stored).toContain('ciphertext');
+  for (const word of ['vault', 'ciphertext', 'salt', '"iv"', 'kdf', 'mnemonic', 'password', PHRASE, PW, KEY_HEX, 'seedGroup']) {
+    expect(watch).not.toContain(word);
+  }
+  const strings = (v: unknown): string[] =>
+    typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [];
+  for (const w of record.wallets) for (const secret of strings(w.vault)) if (secret.length > 8) expect(watch).not.toContain(secret);
 }
 
 let visibility = 'visible';
@@ -184,14 +201,7 @@ describe('writeWatch: what the check is to look at', () => {
     expect(keys).not.toContain('liveWallets');
     expect(p.kept.keys).toEqual(p.watch().accounts.map((a) => a.key));
     expect(p.kept.keys).toEqual(expect.arrayContaining([keyOf(named('Savings')), keyOf(named('Key')), keyOf(named('Tao')), keyOf(named('Miner'))]));
-    const stored = JSON.stringify(record);
-    expect(stored).toContain('ciphertext');
-    for (const word of ['vault', 'ciphertext', 'salt', '"iv"', 'kdf', 'mnemonic', 'password', PHRASE, PW, KEY_HEX, 'seedGroup']) {
-      expect(p.kept.watch).not.toContain(word);
-    }
-    const strings = (v: unknown): string[] =>
-      typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [];
-    for (const w of record.wallets) for (const secret of strings(w.vault)) if (secret.length > 8) expect(p.kept.watch).not.toContain(secret);
+    noSecrets(p.kept.watch!);
   });
 
   it('is written only when it differs from what the shell keeps', async () => {
@@ -603,5 +613,221 @@ describe('the open app and the check together', () => {
     const told = await run();
     expect(told.map((a) => a.walletId)).toEqual([other.id]);
     expect(await run()).toEqual([]);
+  });
+});
+
+// Shared wallets on an EVM chain (Safe): what the screens keep of them, under the keys they keep it under.
+const LIST = 'safeList:base';
+const OTHER_SAFE = `0x${'5afe'.repeat(10)}`;
+const pay = (nonce: bigint) => safePayment(PAYEE, 1n, nonce);
+const hashOf = (tx: SafeTx, safe = SAFE) => safeTxHash(8453, safe, tx);
+const paymentsKey = (safe = SAFE) => `safePayments:base:${safe.toLowerCase()}`;
+/** A row of payments: the line that passes one on, and when it was sent from this phone what is followed. */
+function payment(tx: SafeTx, keys: Uint8Array[], extra: { safe?: string; sentBy?: string } = {}): SafePaymentKept {
+  const safe = extra.safe ?? SAFE;
+  const share = writeSafeShare('base', safe, tx, keys.map((key) => signSafeTx(8453, safe, tx, key)));
+  return extra.sentBy ? { share, sending: { txid: id(7), unsure: false, from: extra.sentBy, at: 1 } } : { share };
+}
+const listed = (extra: Partial<SafeKept> = {}): SafeKept => ({ address: SAFE, added: true, owners: [O1, O2, O3], threshold: 2, ...extra });
+/** An EVM wallet of an address the test holds the key of, beside the stored ones. */
+const owner = (walletId: string, address: string): WalletSummary => ({ ...named('Coins'), id: walletId, name: walletId, address });
+const safesOf = (p: ReturnType<typeof phone>) => p.watch().accounts.filter((a) => a.kind === 'safe');
+
+describe('writeWatch: the shared wallets (Safe) of the wallet', () => {
+  afterEach(async () => {
+    for (const key of Object.keys(SAFE_CHAINS)) await getStorage().remove(`safeList:${key}`);
+    await getStorage().remove(paymentsKey());
+    await getStorage().remove(paymentsKey(OTHER_SAFE));
+  });
+
+  it('one account for each EVM wallet and each shared wallet the person added that its address owns', async () => {
+    const p = phone();
+    const coins = named('Coins');
+    const other = `0x${'ab'.repeat(20)}`;
+    await getStorage().set(LIST, [
+      // The chain names its owners in mixed capitals: they are the same address however written.
+      listed({ name: 'Family', owners: [coins.address.toLowerCase(), O2] }),
+      // Only Safe's service named it: anyone can make one that names this address.
+      listed({ address: `0x${'1'.repeat(40)}`, added: false, owners: [coins.address] }),
+      listed({ address: `0x${'2'.repeat(40)}`, added: undefined, owners: [coins.address] }),
+      // Taken off the list.
+      listed({ address: `0x${'3'.repeat(40)}`, hidden: true, owners: [coins.address] }),
+      // Others own it: added to be looked at.
+      listed({ address: `0x${'4'.repeat(40)}`, owners: [O2, O3] }),
+      listed({ address: OTHER_SAFE, owners: [other] }),
+      // Rows that are no shared wallet, which a damaged store or backup can hold: the rest is still written.
+      { added: true, address: `0x${'5'.repeat(40)}` },
+      { added: true, owners: [coins.address] },
+      null,
+    ]);
+    // A wallet of another kind is no owner on this chain, whatever its address reads.
+    at(coins, { wallets: [...summaries, { ...owner('neb', other), family: 'neb' }] });
+    await app.writeWatch();
+    expect(safesOf(p)).toEqual([
+      {
+        key: `safe:${coins.id}:base:${SAFE.toLowerCase()}`,
+        walletId: coins.id,
+        walletName: 'Coins',
+        kind: 'safe',
+        chain: 'base',
+        addresses: [SAFE],
+        safe: { owner: coins.address, name: 'Family' },
+      },
+    ]);
+    expect(p.kept.keys).toContain(`safe:${coins.id}:base:${SAFE.toLowerCase()}`);
+  });
+
+  it('on every chain Safe is on that the person has not hidden', async () => {
+    const p = phone();
+    const coins = named('Coins');
+    const chains = Object.keys(SAFE_CHAINS);
+    for (const key of chains) await getStorage().set(`safeList:${key}`, [listed({ owners: [coins.address] })]);
+    at(coins);
+    await app.writeWatch();
+    expect(safesOf(p).map((a) => a.chain).sort()).toEqual([...chains].sort());
+    store.useLiveStore.setState({ hiddenChains: ['evm:bsc'] });
+    await app.writeWatch();
+    expect(safesOf(p).map((a) => a.chain).sort()).toEqual(chains.filter((key) => key !== 'bsc').sort());
+  });
+
+  it('answered holds what the owner signed on this phone and what was sent from here, and nothing else', async () => {
+    const p = phone();
+    await getStorage().set(LIST, [listed()]);
+    const [mine, theirs, sent, both, elsewhere] = [pay(0n), pay(1n), pay(2n), pay(3n), pay(4n)];
+    await getStorage().set(paymentsKey(), [
+      payment(mine, [K1]),
+      // Taken in as text, signed by another: it still waits for this one.
+      payment(theirs, [K2]),
+      // Sending is the sender's signature, and the row keeps none.
+      payment(sent, [], { sentBy: O2 }),
+      payment(both, [K2, K1]),
+      // A row that is no payment of this shared wallet, and ones that are no row.
+      payment(elsewhere, [K1], { safe: OTHER_SAFE }),
+      { share: 'satori-safe:1:cut' },
+      {},
+      null,
+    ]);
+    at(named('Coins'), { wallets: [owner('one', O1), owner('two', O2), owner('three', O3)] });
+    await app.writeWatch();
+    const answered = Object.fromEntries(safesOf(p).map((a) => [a.walletId, a.safe!.answered]));
+    expect(answered).toEqual({
+      one: [hashOf(mine), hashOf(sent), hashOf(both)],
+      two: [hashOf(theirs), hashOf(sent), hashOf(both)],
+      three: [hashOf(sent)],
+    });
+  });
+
+  it('two owners of one shared wallet are two accounts, and one address held twice is one', async () => {
+    const p = phone();
+    await getStorage().set(LIST, [listed()]);
+    at(named('Coins'), { wallets: [owner('one', O1), owner('two', O2), owner('again', O1)] });
+    await app.writeWatch();
+    expect(safesOf(p).map((a) => [a.walletId, a.safe!.owner])).toEqual([
+      ['one', O1],
+      ['two', O2],
+    ]);
+  });
+
+  it('written by a locked app all the same, with nothing secret in it', async () => {
+    const p = phone();
+    const coins = named('Coins');
+    const tx = pay(0n);
+    const row = payment(tx, [K1]);
+    await getStorage().set(LIST, [listed({ owners: [coins.address, O1] })]);
+    await getStorage().set(paymentsKey(), [row]);
+    at(coins, { phase: 'locked', addresses: [], wallets: [...summaries, owner('one', O1)] });
+    await app.writeWatch();
+    expect(safesOf(p).map((a) => [a.walletId, a.safe!.answered ?? []])).toEqual([
+      [coins.id, []],
+      ['one', [hashOf(tx)]],
+    ]);
+    noSecrets(p.kept.watch!);
+    // Neither a signature nor the text that passes a payment on: its id is enough.
+    expect(p.kept.watch).not.toContain(signSafeTx(8453, SAFE, tx, K1).slice(2, 66));
+    expect(p.kept.watch).not.toContain(row.share.slice(14));
+  });
+
+  it('a shared wallet taken off the list leaves the watch, and so does a removed wallet with its own', async () => {
+    const p = phone();
+    const coins = named('Coins');
+    await getStorage().set(LIST, [listed({ owners: [coins.address] })]);
+    at(coins);
+    await app.writeWatch();
+    expect(safesOf(p)).toHaveLength(1);
+    await getStorage().set(LIST, [listed({ owners: [coins.address], hidden: true })]);
+    await app.writeWatch();
+    expect(safesOf(p)).toHaveLength(0);
+    await getStorage().set(LIST, [listed({ owners: [coins.address] })]);
+    await app.writeWatch();
+    expect(safesOf(p)).toHaveLength(1);
+    store.useLiveStore.setState({ wallets: summaries.filter((w) => w.id !== coins.id) });
+    await app.writeWatch();
+    expect(safesOf(p)).toHaveLength(0);
+    expect(p.kept.keys.filter((key) => key.startsWith('safe:'))).toEqual([]);
+  });
+
+  it('written when the app leaves the front, for what changed in rows no store tells of', async () => {
+    const p = phone();
+    const coins = named('Coins');
+    const turn = (to: string) => {
+      visibility = to;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    at(coins);
+    join();
+    await app.writeWatch();
+    await getStorage().set(LIST, [listed({ owners: [coins.address] })]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(safesOf(p)).toHaveLength(0);
+    turn('hidden');
+    await vi.waitFor(() => expect(safesOf(p)).toHaveLength(1));
+    // LiveApp gone: nothing listens on.
+    leave();
+    leave = () => {};
+    await getStorage().remove(LIST);
+    turn('visible');
+    turn('hidden');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(safesOf(p)).toHaveLength(1);
+  });
+
+  it('the check, from what the app wrote, tells of neither a payment signed here nor one sent from here', async () => {
+    const p = phone();
+    const fake = fakeSafe();
+    vi.stubGlobal('fetch', fake.fetch);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Three must sign, so that what another signed still waits.
+      fake.threshold = 3;
+      await getStorage().set(LIST, [listed({ threshold: 3 })]);
+      at(named('Coins'), { wallets: [owner('one', O1)] });
+      await app.writeWatch();
+      const state: Record<string, string> = {};
+      const none = () => {
+        throw new Error('not in this test');
+      };
+      const servers: Servers = { ...liveServers, electrum: none, zcash: none, neb: none, tao: none, proposals: none };
+      const run = async () => {
+        const told: Alert[] = [];
+        const kept = Object.fromEntries(Object.entries(state).map(([k, v]) => [k, JSON.parse(v)])) as CheckState;
+        await runCheck({ ...p.watch(), accounts: safesOf(p) }, kept, async (key, alerts, next) => {
+          told.push(...alerts);
+          state[key] = JSON.stringify(next);
+        }, { servers });
+        return told.map((a) => a.id.split('|')[1]);
+      };
+      expect(await run()).toEqual([]);
+
+      const [signed, sent, waiting] = [pay(0n), pay(1n), pay(2n)];
+      for (const tx of [signed, sent, waiting]) fake.wait(tx, [K2]);
+      await getStorage().set(paymentsKey(), [payment(signed, [K1]), payment(sent, [], { sentBy: O1 })]);
+      await app.writeWatch();
+      vi.setSystemTime(Date.now() + 3 * 3_600_000);
+      expect(await run()).toEqual([hashOf(waiting)]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
+    }
   });
 });

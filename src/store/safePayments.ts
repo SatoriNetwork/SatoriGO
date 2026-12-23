@@ -243,7 +243,7 @@ function sendingOf(row: Kept): Sending | undefined {
 }
 
 // A backup carries these rows: their key has its line in services/chain/backupRecords.ts.
-const keptKey = (ref: SafeRef) => `safePayments:${ref.chainKey}:${ref.address.toLowerCase()}`;
+export const keptKey = (ref: SafeRef) => `safePayments:${ref.chainKey}:${ref.address.toLowerCase()}`;
 
 type Evm = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
 
