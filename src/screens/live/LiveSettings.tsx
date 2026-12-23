@@ -35,7 +35,7 @@ import {
   Wallet,
   Activity,
 } from 'lucide-react';
-import { nativeAlerts, nativePhoneData } from '#platform-native';
+import { isAndroid, nativeAlerts, nativePhoneData } from '#platform-native';
 import { LiveAlerts } from './LiveAlerts';
 import { isSetUp, LivePhoneData, STOPS_AND_DELETES } from './LivePhoneData';
 import { Button } from '../../components/Button';
@@ -44,6 +44,7 @@ import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { Toggle } from '../../components/Toggle';
 import { saveTextFile } from '../../services/saveFile';
 import { figureText } from '../../services/chain/coinFigures';
+import type { SavedFile } from '../../platform/types';
 import {
   availableBiometry,
   biometricUnlockEnabled,
@@ -292,13 +293,12 @@ export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: strin
 
 /** Trigger a browser download of the transactions as a CSV file. No-op outside a
  *  DOM (jsdom / non-browser) and best-effort if object URLs are unavailable. */
-function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nativeTicker: string): void {
-  if (typeof document === 'undefined') return; // guard for jsdom / non-DOM env
+async function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nativeTicker: string): Promise<SavedFile> {
+  if (typeof document === 'undefined') return false; // guard for jsdom / non-DOM env
   const csv = buildTransactionsCsv(txs, nativeTicker);
   // A download in the extension, the phone's own way of saving in the apps (saveFile.ts).
-  saveTextFile(csvFileNameFor(chainName), csv, 'text/csv;charset=utf-8').catch(() => {
-    // ignore: saving unavailable here (no object URLs), or the phone could not write it
-  });
+  // False where saving is unavailable here (no object URLs) or the phone could not write it.
+  return saveTextFile(csvFileNameFor(chainName), csv, 'text/csv;charset=utf-8').catch((): SavedFile => false);
 }
 
 /** Wrapped and Taproot addresses and further accounts add nothing to this
@@ -551,6 +551,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const disconnectAllSites = useLiveStore((s) => s.disconnectAllSites);
 
   const [section, setSection] = useState<SettingsSection | null>(null);
+  const [csvSaved, setCsvSaved] = useState<SavedFile>(false);
+  useEffect(() => setCsvSaved(false), [section]);
 
   // Dropping to basic while an expert-only sub-screen is open would strand the
   // user on a page they can no longer navigate back to from the list.
@@ -2800,11 +2802,17 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             size="sm"
             block
             icon={<Download size={14} />}
-            onClick={() => downloadTransactionsCsv(txs, chainDisplayName(), nativeTickerFor())}
+            onClick={() => void downloadTransactionsCsv(txs, chainDisplayName(), nativeTickerFor()).then(setCsvSaved)}
             data-testid="live-export-csv"
           >
             Export transactions (CSV)
           </Button>
+          {/* Android's save dialog closes without a word: said as the backup says it. */}
+          {isAndroid && csvSaved && (
+            <p className="text-dim" data-testid="live-export-saved" style={{ fontSize: 11.5, margin: '8px 2px 0', lineHeight: 1.55 }}>
+              Saved{csvSaved.name && <> as <strong>{csvSaved.name}</strong></>}.
+            </p>
+          )}
           <p className="text-faint" style={{ fontSize: 11, margin: '8px 2px 4px', lineHeight: 1.5 }}>
             {txs.length > 0
               ? `Download all ${txs.length} transaction${txs.length === 1 ? '' : 's'} as a CSV file.`
