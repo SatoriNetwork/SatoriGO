@@ -7,7 +7,8 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { privateKeyToEvmKey, toChecksumAddress } from '../services/chain/evm/keys';
 import { decodeSignedTx } from '../services/chain/evm/tx';
 import { selector } from '../services/chain/evm/erc20';
-import { SAFE_NEW, ZERO_ADDRESS, recoverSafeSigner, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
+import { SAFE_NEW, ZERO_ADDRESS, recoverSafeSigner, safeTxHash, safeTxTypedData, type SafeTx } from '../services/chain/evm/safe';
+import { signTypedData } from '../services/chain/evm/typedData';
 
 const key = (name: string) => sha256(utf8ToBytes(`shared wallet test ${name}`));
 export const K1 = key('owner 1');
@@ -20,6 +21,11 @@ export const O3 = privateKeyToEvmKey(K3).address;
 export const SAFE = '0xeA02c23C9633a477553005b80d8E5EAC37095308';
 export const PAYEE = '0x1234567890123456789012345678901234567890';
 export const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+
+/** One owner's signature with a bare key: r, s, v (27 or 28). The app signs through the wallet instead. */
+export function signSafeTx(chainId: number, safe: string, tx: SafeTx, privateKey: Uint8Array): string {
+  return signTypedData(safeTxTypedData(chainId, safe, tx), privateKey);
+}
 
 const CHAIN = 8453;
 const PROXY_CODE =

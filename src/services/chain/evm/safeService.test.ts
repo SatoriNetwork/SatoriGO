@@ -8,7 +8,8 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hexToBytes } from '@noble/hashes/utils';
 import { personalSignBytes, privateKeyToEvmKey } from './keys';
-import { safeTokenPayment, safeTxHash, signSafeTx, verifiedSignatures, ZERO_ADDRESS, type SafeTx } from './safe';
+import { safeTokenPayment, safeTxHash, verifiedSignatures, ZERO_ADDRESS, type SafeTx } from './safe';
+import { signSafeTx } from '../../../test/fakeSafe';
 import { addSafeSignature, proposeSafeTx, safesOwnedBy, waitingOnSafe, type SafeServiceOptions } from './safeService';
 
 const SAFE = '0x117b315296A93b5e8Fd9381964DFd2A18f777362';

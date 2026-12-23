@@ -21,9 +21,9 @@ import {
   safeRejection,
   safeTokenPayment,
   safeTxHash,
-  signSafeTx,
   type SafeTx,
 } from './safe';
+import { signSafeTx } from '../../../test/fakeSafe';
 import {
   newSafeCall,
   newSafeOutcome,

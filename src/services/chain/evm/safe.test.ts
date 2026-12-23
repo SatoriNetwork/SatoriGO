@@ -22,10 +22,10 @@ import {
   recoverSafeSigner,
   safeRejection,
   safeTxHash,
-  signSafeTx,
   verifiedSignatures,
   type SafeTx,
 } from './safe';
+import { signSafeTx } from '../../../test/fakeSafe';
 
 const CHAIN = 8453;
 const SAFE = '0x117b315296A93b5e8Fd9381964DFd2A18f777362';

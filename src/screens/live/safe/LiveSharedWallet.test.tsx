@@ -52,9 +52,9 @@ import { resetEvmProvidersForTests } from '../../../store/evmBalances';
 import { resetUnansweredEvmSendsForTests } from '../../../store/evmSend';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../../services/storage';
 import { privateKeyToEvmKey } from '../../../services/chain/evm';
-import { safePayment, safeRejection, safeTokenPayment, safeTxHash, signSafeTx, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
+import { safePayment, safeRejection, safeTokenPayment, safeTxHash, ZERO_ADDRESS, type SafeTx } from '../../../services/chain/evm/safe';
 import { writeSafeShare, readSafeShare } from '../../../services/chain/evm/safeShare';
-import { fakeSafe, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
+import { fakeSafe, signSafeTx, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, STRANGER_KEY, USDC, type FakeSafe } from '../../../test/fakeSafe';
 import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../../test/pressBack';
 
 /** The bottom tabs, and how often they were followed. */

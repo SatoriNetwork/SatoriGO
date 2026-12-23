@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import QRCode from 'qrcode';
 import { base64urlnopad } from '@scure/base';
-import { safePayment, safeTokenPayment, safeTxHash, signSafeTx, verifiedSignatures, type SafeTx } from './safe';
+import { safePayment, safeTokenPayment, safeTxHash, verifiedSignatures, type SafeTx } from './safe';
+import { signSafeTx } from '../../../test/fakeSafe';
 import { evmChainByKey } from './chains';
 import { privateKeyToEvmKey } from './keys';
 import { readSafeShare, writeSafeShare } from './safeShare';

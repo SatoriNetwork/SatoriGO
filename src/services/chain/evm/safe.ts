@@ -17,7 +17,7 @@ import { hmac } from '@noble/hashes/hmac';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { decodeErc20Calldata, encodeTransfer, selector } from './erc20';
 import { isSameEvmAddress, publicKeyToEvmAddress, toChecksumAddress } from './keys';
-import { signTypedData, typedDataDigest, parseTypedData, type TypedData } from './typedData';
+import { typedDataDigest, parseTypedData, type TypedData } from './typedData';
 
 secp256k1.etc.hmacSha256Sync = (key: Uint8Array, ...msgs: Uint8Array[]): Uint8Array =>
   hmac(sha256, key, concatBytes(...msgs));
@@ -169,11 +169,6 @@ export function safeTxTypedData(chainId: number, safe: string, tx: SafeTx): Type
 
 export function safeTxHash(chainId: number, safe: string, tx: SafeTx): string {
   return `0x${bytesToHex(typedDataDigest(safeTxTypedData(chainId, safe, tx)))}`;
-}
-
-/** One owner's signature: r, s, v (27 or 28). */
-export function signSafeTx(chainId: number, safe: string, tx: SafeTx, privateKey: Uint8Array): string {
-  return signTypedData(safeTxTypedData(chainId, safe, tx), privateKey);
 }
 
 /** The address that made a 65-byte signature of `hash`, or null. Both forms
