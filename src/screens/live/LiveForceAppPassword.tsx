@@ -34,7 +34,7 @@
 // which is kept, and the wallet then opens by the phone's lock. Everything above
 // stands for every other build, where the screen has no such button.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyRound, AlertTriangle, ShieldAlert, Eye } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { PasswordField } from '../../components/TextField';
@@ -43,7 +43,7 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { useLiveStore } from '../../store/liveStore';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
-import { appName, inApp } from '../../platform/shell';
+import { appName, inApp, isNativeShell } from '../../platform/shell';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
 
@@ -71,6 +71,21 @@ function backupNoun(wallets: { kind: string }[]): string {
   return pk ? 'private key' : 'recovery phrase';
 }
 
+/** On a phone the keys cover the lower half of the screen. While a field of `block` is typed in, the
+ *  whole block (the field and the line under it) is kept in view: at the focus, and again each time
+ *  the page's room changes as the keys come up. Returns how to stop. */
+function keepShownWhileTyping(block: HTMLElement): () => void {
+  // Optional call: jsdom (unit tests) has no scrollIntoView.
+  const show = () => block.scrollIntoView?.({ block: 'center' });
+  show();
+  window.addEventListener('resize', show);
+  window.visualViewport?.addEventListener('resize', show);
+  return () => {
+    window.removeEventListener('resize', show);
+    window.visualViewport?.removeEventListener('resize', show);
+  };
+}
+
 export function LiveForceAppPassword() {
   const wallets = useLiveStore((s) => s.wallets);
   const completeForcedAppPassword = useLiveStore((s) => s.completeForcedAppPassword);
@@ -94,6 +109,25 @@ export function LiveForceAppPassword() {
   // The wallets this screen exists for, and the ones it deliberately leaves
   // alone. In the state that shows this screen NO wallet is app-protected yet,
   // so every wallet is one or the other.
+  // THE PHONE'S KEYBOARD. The field in use stays in view with what is under it, and a refusal is
+  // brought into view: both would otherwise sit behind the keys.
+  const stopShowing = useRef<(() => void) | null>(null);
+  const whileTyping = {
+    onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
+      stopShowing.current?.();
+      stopShowing.current = isNativeShell() ? keepShownWhileTyping(e.currentTarget) : null;
+    },
+    onBlur: () => {
+      stopShowing.current?.();
+      stopShowing.current = null;
+    },
+  };
+  useEffect(() => () => stopShowing.current?.(), []);
+  const errorLine = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (error && isNativeShell()) errorLine.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error]);
+
   const unprotected = wallets.filter((w) => w.passwordless);
   const ownPassword = wallets.filter((w) => !w.passwordless);
   const revealTarget = unprotected.find((w) => w.id === revealId) ?? null;
@@ -305,31 +339,46 @@ export function LiveForceAppPassword() {
         </div>
 
         <form onSubmit={submit} style={{ width: '100%', marginTop: 12 }}>
-          <PasswordField
-            label="App password"
-            showLabel="Show password"
-            hideLabel="Hide password"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              setError('');
-            }}
-            placeholder="Choose an app password"
-            testId="live-force-app-pw-new"
-          />
-          <PasswordStrengthBar password={password} />
-          <PasswordField
-            label="Confirm app password"
-            showLabel="Show password"
-            hideLabel="Hide password"
-            value={confirm}
-            onChange={(e) => {
-              setConfirm(e.target.value);
-              setError('');
-            }}
-            placeholder="Enter it again"
-            testId="live-force-app-pw-confirm"
-          />
+          {/* The keyboard's own key says where it leads: on to the second field, then "go", which
+              sends the form. A field that says nothing gets "done" in the phone app, which only
+              closes the keys (services/phoneGestures.ts). */}
+          <div {...whileTyping}>
+            <PasswordField
+              label="App password"
+              showLabel="Show password"
+              hideLabel="Hide password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setError('');
+              }}
+              placeholder="Choose an app password"
+              enterKeyHint="next"
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                // Half a form is not sent. Android's "next" moves on by itself; a Return gets here.
+                e.preventDefault();
+                e.currentTarget.form?.querySelector<HTMLInputElement>('[data-testid="live-force-app-pw-confirm"]')?.focus();
+              }}
+              testId="live-force-app-pw-new"
+            />
+            <PasswordStrengthBar password={password} />
+          </div>
+          <div {...whileTyping}>
+            <PasswordField
+              label="Confirm app password"
+              showLabel="Show password"
+              hideLabel="Hide password"
+              value={confirm}
+              onChange={(e) => {
+                setConfirm(e.target.value);
+                setError('');
+              }}
+              placeholder="Enter it again"
+              enterKeyHint="go"
+              testId="live-force-app-pw-confirm"
+            />
+          </div>
 
           {/* The SAME sentences the Settings setup screen has always said, in the
               same order: what losing it costs, and that it cannot be removed.
@@ -343,6 +392,7 @@ export function LiveForceAppPassword() {
 
           {error && (
             <span
+              ref={errorLine}
               role="alert"
               data-testid="live-force-app-pw-error"
               style={{ fontSize: 11.5, color: 'var(--danger)', display: 'block', marginTop: 8 }}

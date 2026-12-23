@@ -65,6 +65,7 @@ import { LiveForceAppPassword } from './LiveForceAppPassword';
 import { useLiveStore } from '../../store/liveStore';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { installReturnClosesKeyboard } from '../../services/phoneGestures';
 
 const state = () => useLiveStore.getState();
 
@@ -408,6 +409,99 @@ describe('after the password is set', () => {
     expect(screen.getByTestId('live-force-app-password-kept').textContent).toMatch(
       /"Stuck" could not be moved and still opens with no password/,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Typing it on a phone
+// ---------------------------------------------------------------------------
+
+describe("with the phone's keyboard up", () => {
+  const scrolled = vi.fn();
+  const realScroll = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    // The phone app's own rule for Return (main.tsx): a field that says nothing gets "done", which
+    // only closes the keys.
+    installReturnClosesKeyboard(document);
+    document.documentElement.dataset.native = 'true';
+    Element.prototype.scrollIntoView = scrolled;
+    scrolled.mockClear();
+  });
+
+  afterEach(() => {
+    delete document.documentElement.dataset.native;
+    Element.prototype.scrollIntoView = realScroll;
+  });
+
+  it('the tick goes from the first field to the second, and from the second it sets the password', async () => {
+    single();
+    render(<LiveForceAppPassword />);
+    const first = screen.getByTestId('live-force-app-pw-new');
+    const second = screen.getByTestId('live-force-app-pw-confirm');
+    first.focus();
+    expect(first).toHaveAttribute('enterkeyhint', 'next');
+    // Taken by the screen: half a form is not sent, and the keys stay up.
+    expect(fireEvent.keyDown(first, { key: 'Enter' })).toBe(false);
+    expect(document.activeElement).toBe(second);
+
+    expect(second).toHaveAttribute('enterkeyhint', 'go');
+    // Left to the browser, which sends the form the field is in: not closed as a "done" is.
+    expect(fireEvent.keyDown(second, { key: 'Enter' })).toBe(true);
+    expect(second.closest('form')).toBe(first.closest('form'));
+    fireEvent.change(first, { target: { value: 'a long enough password' } });
+    fireEvent.change(second, { target: { value: 'a long enough password' } });
+    fireEvent.submit(second.closest('form')!);
+    await waitFor(() => expect(state().completeForcedAppPassword).toHaveBeenCalledWith('a long enough password'));
+  });
+
+  it('keeps the field being typed in, and the line under it, in view as the keys come up', () => {
+    single();
+    render(<LiveForceAppPassword />);
+    const first = screen.getByTestId('live-force-app-pw-new');
+    const second = screen.getByTestId('live-force-app-pw-confirm');
+
+    first.focus();
+    expect(scrolled.mock.calls).toEqual([[{ block: 'center' }]]);
+    const block = scrolled.mock.contexts[0] as HTMLElement;
+    expect(block.contains(first)).toBe(true);
+    expect(block.contains(second)).toBe(false);
+    // The strength line is part of what is kept in view.
+    fireEvent.change(first, { target: { value: 'abc' } });
+    expect(block.textContent).toMatch(/Password strength/);
+    // The keys take a moment to come up, and the page gets its room only then.
+    fireEvent(window, new Event('resize'));
+    expect(scrolled).toHaveBeenCalledTimes(2);
+    expect(scrolled.mock.contexts[1]).toBe(block);
+
+    second.focus();
+    const other = scrolled.mock.contexts[2] as HTMLElement;
+    expect(other.contains(second)).toBe(true);
+    expect(other.contains(first)).toBe(false);
+
+    // No field in use: the page is left where the person put it.
+    second.blur();
+    scrolled.mockClear();
+    fireEvent(window, new Event('resize'));
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('brings a refusal into view, where the keys would hide it', async () => {
+    single();
+    render(<LiveForceAppPassword />);
+    fireEvent.change(screen.getByTestId('live-force-app-pw-new'), { target: { value: 'abc' } });
+    fireEvent.submit(screen.getByTestId('live-force-app-pw-new').closest('form')!);
+    const error = await screen.findByTestId('live-force-app-pw-error');
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(error));
+  });
+
+  it('moves nothing by itself in the extension, where there are no keys to make room for', () => {
+    delete document.documentElement.dataset.native;
+    single();
+    render(<LiveForceAppPassword />);
+    screen.getByTestId('live-force-app-pw-new').focus();
+    fireEvent(window, new Event('resize'));
+    expect(scrolled).not.toHaveBeenCalled();
   });
 });
 
