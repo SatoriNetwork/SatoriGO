@@ -584,6 +584,11 @@ describe('the claim', () => {
     it.each([
       ['02c569af1c776bc6db668d850645b65fd12b425fa33e8a659b065d92fc5af1f0be', 20, false],
       ['03ec68c6add9138ebf0fef9153995380ab79e520f48cf47cc98f13825ef438db2b', 1, true],
+      // Their 20 stand behind the opcode of an asset, where a node reads no further.
+      ['03bea684c07cb1a7838d7bafd08e86f36a419f90cdd502b8318172c1de5e2dc280', 0, true],
+      ['03139ba1c0bda200ae7e8e0e15be082e7ae3238f70512e4ffaddda9271d54f8bc5', 0, true],
+      // Its 20 stand in what a push carries.
+      ['03a9bd28cb9b7977d07e4fa980d1cab8e0f80e0d63aff72c7e5f9e86cd535be42d', 0, true],
     ])('a node counts in the key %s %i signature checks', (key, count, passes) => {
       expect(sigChecks(hexToBytes(key))).toBe(count);
       expect(passesAfterAsset(hexToBytes(key))).toBe(passes);

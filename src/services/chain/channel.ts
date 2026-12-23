@@ -14,7 +14,7 @@
 
 import * as secp256k1 from '@noble/secp256k1';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
-import { buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
+import { OP_EVR_ASSET, buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
 import type { ChainNetwork } from './chainParams';
 import { hash160, p2pkhScript } from './keys';
 import {
@@ -695,12 +695,13 @@ export interface BuiltChannelTx {
 }
 
 /** The signature checks in `script`, counted as a node counts them in one (CScript::GetSigOpCount, accurate): up to
- *  a push that runs past the end. */
+ *  a push that runs past the end, or the opcode of an asset, behind which it reads all as data. */
 export function sigChecks(script: Uint8Array): number {
   let count = 0;
   let last = 0xff;
   for (let i = 0; i < script.length; ) {
     const op = script[i++];
+    if (op === OP_EVR_ASSET) break;
     if (op <= 0x4e) {
       // A push of so many bytes, or one whose length comes in the next 1, 2 or 4.
       const width = op < 0x4c ? 0 : 1 << (op - 0x4c);
