@@ -35,6 +35,8 @@ function stillThere(at: Where): boolean {
 /** A plan, and the wallet and chain it was built on. */
 export interface Reviewed extends Where {
   plan: IssuePlan;
+  /** The IPFS text the plan was built with: the form's field may hold another by now. */
+  ipfsText: string;
 }
 
 export async function buildForReview(request: IssueRequest): Promise<Reviewed> {
@@ -42,7 +44,7 @@ export async function buildForReview(request: IssueRequest): Promise<Reviewed> {
   if (at.chainId === null) throw new Error('assets-not-supported');
   const plan = await liveService().buildIssue(request);
   if (!stillThere(at)) throw new Error('wallet-changed');
-  return { ...at, plan };
+  return { ...at, plan, ipfsText: request.ipfsText.trim() };
 }
 
 export type IssueOutcome =

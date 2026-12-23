@@ -136,7 +136,6 @@ export function LiveChangeAsset({ name, now, onBack, onDone }: {
         />
       );
     }
-    const ipfsTyped = ipfsText.trim();
     return (
       <IssueReview
         reviewed={reviewed}
@@ -169,14 +168,14 @@ export function LiveChangeAsset({ name, now, onBack, onDone }: {
           <SumRow label="Can be changed later" testId="live-mint-review-change">
             {issue.reissuable ? 'Yes' : 'No (was yes)'}
           </SumRow>
-          {ipfsTyped !== '' && (
+          {reviewed.ipfsText !== '' && (
             <SumRow
               label="New IPFS"
               testId="live-mint-review-ipfs"
               valueClass="sum-val mono"
               valueStyle={{ fontSize: 11, wordBreak: 'break-all' }}
             >
-              {ipfsTyped}
+              {reviewed.ipfsText}
             </SumRow>
           )}
         </ReviewCard>

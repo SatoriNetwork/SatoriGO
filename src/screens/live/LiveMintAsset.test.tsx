@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor, configure } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, configure, act } from '@testing-library/react';
 
 vi.mock('../../services/prices', () => ({
   fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
@@ -569,6 +569,42 @@ describe('the way to it', () => {
     await wallet('mainnet');
     vi.spyOn(svc(), 'activeWalletFamily').mockReturnValue('evm');
     expect(offered()).toBe(false);
+  });
+});
+
+describe('a review that answers late', () => {
+  async function askForReview() {
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '1000');
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    await waitFor(() => expect(buildIssue).toHaveBeenCalled());
+  }
+
+  it('opens nothing once the form was left', async () => {
+    const built = unanswered<IssuePlan>();
+    buildIssue.mockReturnValue(built.answer);
+    await askForReview();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await act(async () => built.sent(planFor(buildIssue.mock.calls[0][0] as IssueRequest)));
+    expect(screen.queryByTestId('live-mint-review')).toBeNull();
+    expect(screen.getByTestId('live-mint-menu')).toBeTruthy();
+  });
+
+  it('shows the IPFS text it was built with, not what the field holds by then', async () => {
+    const built = unanswered<IssuePlan>();
+    buildIssue.mockReturnValue(built.answer);
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '1000');
+    type('live-mint-ipfs', IPFS);
+    await screen.findByText('This name is free');
+    fireEvent.click(reviewButton());
+    await waitFor(() => expect(buildIssue).toHaveBeenCalled());
+    type('live-mint-ipfs', 'QmT5NvUtoM5nWFfrQdVrFtvGfKFmG7AHE8P34isapyhCxX');
+    await act(async () => built.sent(planFor(buildIssue.mock.calls[0][0] as IssueRequest)));
+    expect((await screen.findByTestId('live-mint-review-ipfs')).textContent).toContain(IPFS);
   });
 });
 

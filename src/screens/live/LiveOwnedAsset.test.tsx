@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor, configure } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, configure, act } from '@testing-library/react';
 
 vi.mock('../../services/prices', () => ({
   fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
@@ -23,7 +23,7 @@ import {
 import { base58 } from '@scure/base';
 import type { BuiltTx } from '../../services/chain/txBuilder';
 import { NavProvider } from './LiveNav';
-import { pressEveryBack } from '../../test/pressBack';
+import { pressEveryBack, unanswered } from '../../test/pressBack';
 
 // The password check is slow by design: give it, and what follows it, time.
 configure({ asyncUtilTimeout: 8000 });
@@ -43,6 +43,7 @@ const TXID = 'ab'.repeat(32);
 const RAW = 'beef';
 const FEE = 412_000n;
 const IPFS = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG';
+const OTHER_IPFS = 'QmT5NvUtoM5nWFfrQdVrFtvGfKFmG7AHE8P34isapyhCxX';
 const refusal = (reason: string) =>
   new Error(`Electrum error: the transaction was rejected by network rules.\n\n${reason}\n[${RAW}] (code 1)`);
 const NAV = { tab: 'assets' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
@@ -221,6 +222,33 @@ describe('an asset the chain has not settled', () => {
     expect((await screen.findByTestId('live-mint-form-error')).textContent).toBe(
       'A change to ABC is not in a block yet. Nothing was changed. Wait about a minute, then press Review again.',
     );
+  });
+});
+
+describe('a review that answers late', () => {
+  it('opens nothing once the form was left', async () => {
+    const built = unanswered<IssuePlan>();
+    buildIssue.mockReturnValue(built.answer);
+    await openForm();
+    type('live-mint-amount', '5');
+    fireEvent.click(reviewButton());
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByTestId('live-owned-change');
+    await act(async () => built.sent(planFor({ type: 'reissue', name: 'ABC', amountSats: 500_000_000n, units: 2, reissuable: true, ipfsText: '' })));
+    expect(screen.queryByTestId('live-mint-review')).toBeNull();
+    expect(screen.getByTestId('live-owned-change')).toBeTruthy();
+  });
+
+  it('shows the IPFS text it was built with, not what the field holds by then', async () => {
+    const built = unanswered<IssuePlan>();
+    buildIssue.mockReturnValue(built.answer);
+    await openForm();
+    type('live-mint-ipfs', IPFS);
+    fireEvent.click(reviewButton());
+    await waitFor(() => expect(buildIssue).toHaveBeenCalled());
+    type('live-mint-ipfs', OTHER_IPFS);
+    await act(async () => built.sent(planFor(buildIssue.mock.calls[0][0] as IssueRequest)));
+    expect(said('live-mint-review-ipfs')).toContain(IPFS);
   });
 });
 
