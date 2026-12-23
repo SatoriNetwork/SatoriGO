@@ -1,18 +1,20 @@
-// The plan a review shows before an asset is made: what it pays, what it lacks,
-// and what it refuses to build.
+// The plan a review shows before an asset is made or changed: what it pays, what
+// it lacks, and what it refuses to build.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { LiveWalletService } from './liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../storage';
-import { ELECTRUM_METHODS } from './network';
-import { deriveAddress, mnemonicToSeed, addressToHash160, p2pkhScript } from './keys';
+import { ELECTRUM_METHODS, PUBLIC_ELECTRUM_SERVERS } from './network';
+import { deriveAddress, mnemonicToSeed, addressToHash160, addressToElectrumScripthash, p2pkhScript } from './keys';
 import { EVRMORE_MAINNET } from './chainParams';
-import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes } from './assetIssue';
-import { NotEnoughCoinError, type IssueRequest } from './assetIssuePlan';
-import { decodeAssetScript } from './assetScript';
-import { parseTxOutputs } from './verifyUtxo';
+import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes, issueOutputs, type Issue } from './assetIssue';
+import { AssetLockedError, NoOwnerTokenError, NotEnoughCoinError, type IssueRequest } from './assetIssuePlan';
+import { buildTransferAssetScript, decodeAssetScript } from './assetScript';
+import { WssElectrumClient } from './electrumClient';
+import { signOwnOutputs, txid as computeTxid, type SignableUtxo } from './txBuilder';
+import { parseTx, parseTxOutputs } from './verifyUtxo';
 import type { ElectrumClient } from './electrumTypes';
-import { coherentUtxos } from '../../test/prevout';
+import { coherentUtxos, makePrevoutRaw } from '../../test/prevout';
 
 const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const EVR = 100_000_000;
@@ -83,6 +85,23 @@ describe('the plan for a new asset', () => {
     expect(plan.feeSats).toBe(plan.built.feeSats);
     expect(plan.feeSats).toBeGreaterThanOrEqual(1000n * BigInt(plan.built.rawHex.length / 2));
     expect(plan.feeSats).toBeLessThan(ASSET_SATS);
+  });
+
+  it('is byte for byte what it was before a plan could also change an asset', async () => {
+    const { service } = await walletWith([400 * EVR, 300 * EVR]);
+    const plan = await service.buildIssue(NEW);
+    expect(plan.built.rawHex).toBe([
+      '0200000002f90df5d04d4912b0fb769ce12a12aca5586d9b61e1b1559cc8b5954d823ac337000000006b483045022100bebd',
+      '3557c99a20e339498d3daff4bd41b18733220fa64881bd761f77a0f3d23902200f81ce50f07e91509749d2824cbc79902f38',
+      'ec3d1d75f31bd2971b7ea801d2dd012103460d3d06ac110eb4880751b9406b869339ad845bfffcf3fdf167438f15f650fdff',
+      'ffffff5574e0ae7ede98057bbd42459c5ac9463f0b7bd06be5ee1a518b7769d3f79522000000006b483045022100d6d1e844',
+      'efe194702db87479ddf412fc2904c501223ae07b137c6ae5c7e191cc02205346c0c660bda1248c778faef3ab016c39c5633b',
+      'd6034afb8e5dc8c81f456107012103460d3d06ac110eb4880751b9406b869339ad845bfffcf3fdf167438f15f650fdffffff',
+      'ff04c05510a8040000001976a91430d45f1e2c0d24c8340bd0b634ce89c5b0e579b388ac00743ba40b0000001976a9149fce',
+      '23b5eab1ad3c1d6892ccb7f7c9247454df9888ac00000000000000002a76a91430d45f1e2c0d24c8340bd0b634ce89c5b0e5',
+      '79b388acc00e6576726f094e45575448494e47217500000000000000003476a91430d45f1e2c0d24c8340bd0b634ce89c5b0',
+      'e579b388acc01865767271084e45575448494e4700e87648170000000201007500000000',
+    ].join(''));
   });
 
   it('says how much coin is missing when the wallet cannot pay the burn and the fee', async () => {
@@ -158,7 +177,7 @@ describe('whether a name is free', () => {
 
   it('reads a taken name as taken', async () => {
     const { service } = await walletWith([], { meta: { sats_in_circulation: 5 * EVR, divisions: 3, reissuable: 1, has_ipfs: 0 } });
-    expect(await service.assetOnChain('TAKEN')).toEqual({ units: 3, reissuable: true, hasIpfs: false });
+    expect(await service.assetOnChain('TAKEN')).toEqual({ units: 3, reissuable: true, hasIpfs: false, supplySats: 5n * ASSET_SATS });
   });
 
   it('takes an answer it cannot read as no answer, not as a free name', async () => {
@@ -168,3 +187,291 @@ describe('whether a name is free', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Changing an asset and making one under it: each spends the owner token of the
+// asset above, and sends it back.
+// ---------------------------------------------------------------------------
+
+/** An owner token the server lists for one of the wallet's two addresses. */
+interface Held {
+  name: string;
+  at: 0 | 1;
+  /** It has moved since it was made, so it sits in a transfer's script. */
+  sent?: boolean;
+  /** What the chain really holds there, when that is not what the server says. */
+  onChain?: string;
+}
+
+const STRANGER = 'Ef4EiYqL2C8LN6Y8AcV1shGFv6MV8hHCgF';
+const scriptOf = (address: string) => bytesToHex(p2pkhScript(addressToHash160(address).hash));
+const tokenBack = (name: string, to: string) => bytesToHex(buildTransferAssetScript(to, name, ASSET_SATS));
+
+/** The script a token sits in until it moves: the owner output of what made it. */
+function madeTokenScript(token: string, to: string): string {
+  const made: Issue = { type: 'new', name: token.slice(0, -1), amountSats: ASSET_SATS, units: 0, reissuable: true };
+  const scripts = issueOutputs(EVRMORE_ISSUE, made, { to, changeAddress: to, changeSats: 0n }).map((o) => bytesToHex(o.scriptPubKey));
+  // Burn, (the parent's token back,) the new token, the new asset.
+  return scripts.at(-2)!;
+}
+
+/** What the server answers about ABC unless a test says otherwise. */
+const ABC = { sats_in_circulation: 1000 * EVR, divisions: 2, reissuable: true, has_ipfs: false };
+
+async function holderOf(
+  held: Held[],
+  opts: {
+    coins?: number[];
+    meta?: object;
+    /** Listed beside every token asked for, as the server does while something is unconfirmed. */
+    also?: object[];
+    via?: (server: ElectrumClient) => Promise<ElectrumClient>;
+  } = {},
+) {
+  const seed = await mnemonicToSeed(PHRASE);
+  const keys = [0, 1].map((i) => deriveAddress(seed, EVRMORE_MAINNET, 0, 0, i));
+  const [first, second] = keys.map((k) => k.address);
+  const raws = new Map<string, string>();
+  const spendable = new Map<string, SignableUtxo>();
+  const signable = (txid: string, vout: number, valueSats: bigint, scriptPubKeyHex: string, at: 0 | 1) =>
+    spendable.set(`${txid}:${vout}`, {
+      txid, vout, valueSats, scriptPubKeyHex, privateKey: keys[at].privateKey, publicKey: keys[at].publicKey,
+    });
+
+  const coins = coherentUtxos(
+    (opts.coins ?? [700 * EVR]).map((value, i) => ({ tx_hash: (i + 1).toString(16).padStart(64, '0'), tx_pos: 0, height: 1900000, value })),
+    raws,
+    scriptOf(first),
+  );
+  for (const c of coins) signable(c.tx_hash, c.tx_pos, BigInt(c.value), scriptOf(first), 0);
+
+  const tokens = held.map((t, i) => {
+    const address = keys[t.at].address;
+    const script = t.onChain ?? (t.sent ? tokenBack(t.name, address) : madeTokenScript(t.name, address));
+    const raw = makePrevoutRaw((i + 100).toString(16).padStart(64, '0'), 1, 0, 0n, script);
+    const txid = computeTxid(raw);
+    raws.set(txid, raw);
+    signable(txid, 0, ASSET_SATS, script, t.at);
+    return {
+      scripthash: addressToElectrumScripthash(address),
+      utxo: { tx_hash: txid, tx_pos: 0, height: 1900000, value: EVR, asset: t.name },
+    };
+  });
+
+  const asked: Array<{ method: string; params: unknown[] }> = [];
+  const server: ElectrumClient = {
+    connect: async () => {},
+    isConnected: () => true,
+    endpoint: () => 'wss://fake',
+    close: () => {},
+    request: async (method: string, params: unknown[] = []) => {
+      asked.push({ method, params });
+      if (method === ELECTRUM_METHODS.estimateFee) return 0.01 as never;
+      if (method === ELECTRUM_METHODS.assetGetMeta) return (opts.meta ?? ABC) as never;
+      if (method === ELECTRUM_METHODS.txGet) return raws.get(params[0] as string) as never;
+      if (method === ELECTRUM_METHODS.listUnspent) {
+        const [scripthash, asset] = params;
+        if (asset === undefined) return (scripthash === addressToElectrumScripthash(first) ? coins : []) as never;
+        const mine = tokens.filter((t) => t.scripthash === scripthash && t.utxo.asset === asset).map((t) => t.utxo);
+        return [...(opts.also ?? []), ...mine] as never;
+      }
+      throw new Error(`unexpected method ${method}`);
+    },
+  };
+  const service = new LiveWalletService(opts.via ? await opts.via(server) : server);
+  await service.import(PHRASE, 'pw');
+  await service.addReceiveAddress();
+
+  /** The same transaction signed over exactly what the chain holds for each input, each by its own key. */
+  const signedOverTheChain = (rawHex: string) => signOwnOutputs(
+    parseTx(rawHex).inputs.map((i) => spendable.get(`${i.txid}:${i.vout}`)!),
+    parseTxOutputs(rawHex).map((o) => ({ valueSats: o.nValue, scriptPubKey: hexToBytes(o.scriptHex) })),
+    0n,
+  ).rawHex;
+  return { service, first, second, asked, tokens, signedOverTheChain };
+}
+
+const spent = (rawHex: string) => parseTx(rawHex).inputs.map((i) => i.txid);
+const burnedAt = (rawHex: string, address: string) =>
+  parseTxOutputs(rawHex).filter((o) => o.scriptHex === scriptOf(address)).map((o) => o.nValue);
+/** Nothing was checked for signing, and so nothing was signed. */
+const fetched = (asked: Array<{ method: string }>) => asked.filter((a) => a.method === ELECTRUM_METHODS.txGet);
+
+const under = (name: string): IssueRequest => name.includes('#')
+  ? { type: 'new', name, amountSats: ASSET_SATS, units: 0, reissuable: false, ipfsText: '' }
+  : { ...NEW, name };
+const MORE: IssueRequest = { type: 'reissue', name: 'ABC', amountSats: 5n * ASSET_SATS, units: 2, reissuable: true, ipfsText: '' };
+
+describe('the owner token an issue spends', () => {
+  it.each([
+    ['ABC/SUB', 'ABC!', 100n, EVRMORE_ISSUE.burn.sub.address],
+    ['ABC#tag', 'ABC!', 5n, EVRMORE_ISSUE.burn.unique.address],
+    ['ABC/SUB#tag', 'ABC/SUB!', 5n, EVRMORE_ISSUE.burn.unique.address],
+  ])('making %s spends %s, burns what that kind costs and sends the token back', async (name, token, evr, burn) => {
+    const { service, first, tokens, signedOverTheChain } = await holderOf([{ name: token, at: 0 }]);
+    const { built, burnSats, to } = await service.buildIssue(under(name));
+    expect(spent(built.rawHex)[0]).toBe(tokens[0].utxo.tx_hash);
+    expect(burnSats).toBe(evr * ASSET_SATS);
+    expect(burnedAt(built.rawHex, burn)).toEqual([evr * ASSET_SATS]);
+    expect(parseTxOutputs(built.rawHex)[2]).toEqual({ nValue: 0n, scriptHex: tokenBack(token, first) });
+    expect(decodeAssetScript(parseTxOutputs(built.rawHex).at(-1)!.scriptHex)?.transfer.name).toBe(name);
+    expect(to).toBe(first);
+    expect(built.rawHex).toBe(signedOverTheChain(built.rawHex));
+  });
+
+  it('is found on the wallet\'s second address, signed with that key, and comes back to the first', async () => {
+    const { service, first, second, tokens, signedOverTheChain } = await holderOf([{ name: 'ABC!', at: 1 }]);
+    const { built } = await service.buildIssue(MORE);
+    expect(second).not.toBe(first);
+    expect(spent(built.rawHex)[0]).toBe(tokens[0].utxo.tx_hash);
+    expect(parseTxOutputs(built.rawHex)[2].scriptHex).toBe(tokenBack('ABC!', first));
+    expect(built.rawHex).toBe(signedOverTheChain(built.rawHex));
+  });
+
+  it.each([['just made', false], ['sent once', true]])('is signed over the script the chain has: one %s', async (_, sent) => {
+    const { service, tokens, signedOverTheChain } = await holderOf([{ name: 'ABC!', at: 0, sent }]);
+    const { built } = await service.buildIssue(MORE);
+    expect(spent(built.rawHex)[0]).toBe(tokens[0].utxo.tx_hash);
+    expect(built.rawHex).toBe(signedOverTheChain(built.rawHex));
+  });
+
+  it('is picked out of what the server lists with it, coin and other assets', async () => {
+    const { service, tokens } = await holderOf([{ name: 'ABC!', at: 0 }], {
+      also: [
+        { tx_hash: 'd'.repeat(64), tx_pos: 0, height: 0, value: 20_000 * EVR, asset: null },
+        { tx_hash: 'e'.repeat(64), tx_pos: 0, height: 0, value: EVR, asset: 'ABC' },
+      ],
+    });
+    const { built } = await service.buildIssue(MORE);
+    expect(spent(built.rawHex)[0]).toBe(tokens[0].utxo.tx_hash);
+  });
+
+  it.each([
+    ['none at all', [] as Held[]],
+    ['only that of another asset', [{ name: 'XYZ!', at: 0 }] as Held[]],
+  ])('is asked for by name when the wallet holds %s, and nothing is signed', async (_, held) => {
+    // Short of coin too: the missing token is what gets said.
+    const { service, asked } = await holderOf(held, { coins: [EVR] });
+    const refused = await service.buildIssue(under('ABC/SUB')).catch((e) => e);
+    expect(refused).toBeInstanceOf(NoOwnerTokenError);
+    expect(refused.token).toBe('ABC!');
+    expect(fetched(asked)).toEqual([]);
+  });
+
+  it.each([
+    ['another name', (own: string) => tokenBack('XYZ!', own)],
+    ['another key', () => tokenBack('ABC!', STRANGER)],
+  ])('is refused when what the chain holds there is a token of %s', async (_, script) => {
+    const own = await ownAddress();
+    const { service } = await holderOf([{ name: 'ABC!', at: 0, onChain: script(own) }]);
+    await expect(service.buildIssue(MORE)).rejects.toThrow('input-verify-failed');
+  });
+
+  it('has its input counted in the fee', async () => {
+    const { service } = await holderOf([{ name: 'ABC!', at: 0 }]);
+    const { built, feeSats } = await service.buildIssue(MORE);
+    expect(spent(built.rawHex)).toHaveLength(2);
+    // The relay floor of 1000 a byte, over the transaction as it is.
+    expect(feeSats).toBeGreaterThanOrEqual(1000n * BigInt(built.rawHex.length / 2));
+    expect(feeSats).toBe(built.feeSats);
+  });
+});
+
+describe('the plan for more of an asset', () => {
+  const tail = (rawHex: string) => parseTxOutputs(rawHex).at(-1)!.scriptHex;
+
+  it('is made on what the chain says when it is planned, and burns 100 EVR', async () => {
+    const { service, first, asked } = await holderOf([{ name: 'ABC!', at: 0 }]);
+    const { built, issue, burnSats } = await service.buildIssue(MORE);
+    expect(asked.filter((a) => a.method === ELECTRUM_METHODS.assetGetMeta).map((a) => a.params)).toEqual([['ABC']]);
+    expect(issue).toEqual({
+      type: 'reissue', name: 'ABC', addSats: 5n * ASSET_SATS, units: 2, oldUnits: 2, supplySats: 1000n * ASSET_SATS, reissuable: true,
+    });
+    expect(burnSats).toBe(100n * ASSET_SATS);
+    expect(burnedAt(built.rawHex, EVRMORE_ISSUE.burn.reissue.address)).toEqual([100n * ASSET_SATS]);
+    expect(tail(built.rawHex)).toBe(
+      bytesToHex(issueOutputs(EVRMORE_ISSUE, issue, { to: first, changeAddress: first, changeSats: 0n }).at(-1)!.scriptPubKey),
+    );
+    expect(decodeAssetScript(tail(built.rawHex))?.transfer).toEqual({ kind: 'reissue', name: 'ABC', amount: 5n * ASSET_SATS });
+    // 0xff, "decimals as they are", then: can still be changed.
+    expect(tail(built.rawHex).endsWith('ff0175')).toBe(true);
+  });
+
+  it('writes the decimal places only when they are added, and never takes any away', async () => {
+    const { service } = await holderOf([{ name: 'ABC!', at: 0 }]);
+    const plan = await service.buildIssue({ ...MORE, units: 4, reissuable: false });
+    expect(tail(plan.built.rawHex).endsWith('040075')).toBe(true);
+    await expect(service.buildIssue({ ...MORE, units: 1 })).rejects.toThrow('Decimal places can only be added');
+  });
+
+  it('can add nothing and only change the IPFS text, and keeps the present one when none is typed', async () => {
+    const { service } = await holderOf([{ name: 'ABC!', at: 0 }], { meta: { ...ABC, has_ipfs: true } });
+    const changed = await service.buildIssue({ ...MORE, amountSats: 0n, ipfsText: IPFS });
+    expect(tail(changed.built.rawHex).endsWith(`0000000000000000ff01${bytesToHex(ipfsBytes(IPFS)!)}75`)).toBe(true);
+    const kept = await service.buildIssue({ ...MORE, amountSats: 0n });
+    expect(tail(kept.built.rawHex).endsWith('0000000000000000ff0175')).toBe(true);
+    expect(kept.issue.ipfs).toBeUndefined();
+    await expect(service.buildIssue({ ...MORE, ipfsText: 'hello' })).rejects.toThrow('ipfs-unreadable');
+  });
+
+  it('is refused for a locked asset, and nothing is signed', async () => {
+    const { service, asked } = await holderOf([{ name: 'ABC!', at: 0 }], { meta: { ...ABC, reissuable: false } });
+    const refused = await service.buildIssue(MORE).catch((e) => e);
+    expect(refused).toBeInstanceOf(AssetLockedError);
+    expect(refused.asset).toBe('ABC');
+    expect(fetched(asked)).toEqual([]);
+  });
+
+  it('is refused for a name the chain does not know', async () => {
+    const { service, asked } = await holderOf([{ name: 'ABC!', at: 0 }], { meta: {} });
+    await expect(service.buildIssue(MORE)).rejects.toThrow('unknown-asset');
+    expect(fetched(asked)).toEqual([]);
+  });
+
+  it.each([
+    ['no decimal places', { ...ABC, divisions: undefined }],
+    ['no supply', { ...ABC, sats_in_circulation: undefined }],
+    ['a supply already rounded', { ...ABC, sats_in_circulation: 2 ** 60 }],
+  ])('is not made on an answer with %s', async (_, meta) => {
+    const { service } = await holderOf([{ name: 'ABC!', at: 0 }], { meta });
+    await expect(service.buildIssue(MORE)).rejects.toThrow('asset-lookup-failed');
+  });
+
+  it('counts a supply above 2^53 in its smallest unit exactly', async () => {
+    // One smallest unit short of all there can be. As a number it reads as all of it.
+    const meta = '{"sats_in_circulation": 2099999999999999999, "divisions": 8, "reissuable": true, "has_ipfs": false}';
+    const { service } = await holderOf([{ name: 'ABC!', at: 0 }], {
+      via: (server) => overTheWire(server, { [ELECTRUM_METHODS.assetGetMeta]: meta }),
+    });
+    const { issue } = await service.buildIssue({ ...MORE, amountSats: 1n, units: 8 });
+    expect(issue.type === 'reissue' && issue.supplySats).toBe(2_099_999_999_999_999_999n);
+    await expect(service.buildIssue({ ...MORE, amountSats: 2n, units: 8 })).rejects.toThrow('The most there can be');
+  });
+});
+
+/** The same server reached through the wallet's real client, where a reply's text
+ *  becomes numbers. What `raw` holds is sent word for word. */
+async function overTheWire(server: ElectrumClient, raw: Record<string, string>): Promise<ElectrumClient> {
+  class Wire {
+    static OPEN = 1;
+    readyState = 1;
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor() {
+      queueMicrotask(() => this.onopen?.());
+    }
+    send(line: string) {
+      const { id, method, params } = JSON.parse(line) as { id: number; method: string; params: unknown[] };
+      void (async () => {
+        const result = method === ELECTRUM_METHODS.version
+          ? '["ElectrumX","1.4"]'
+          : raw[method] ?? JSON.stringify(await server.request(method, params));
+        this.onmessage?.({ data: `{"jsonrpc": "2.0", "id": ${id}, "result": ${result}}` });
+      })();
+    }
+    close() {}
+  }
+  const client = new WssElectrumClient(PUBLIC_ELECTRUM_SERVERS, { WebSocketImpl: Wire as unknown as typeof WebSocket });
+  await client.connect();
+  return client;
+}
