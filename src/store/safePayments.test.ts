@@ -228,6 +228,24 @@ describe('opening a shared wallet', () => {
   });
 });
 
+describe('a balance that does not answer', () => {
+  it('leaves what the shared wallet holds said to be incomplete, when it is the coin\'s', async () => {
+    nodeSays((method, params) =>
+      method === 'eth_getBalance' && String(params[0]).toLowerCase() === SAFE.toLowerCase() ? { error: 'the node is busy' } : undefined,
+    );
+    await state().open(ref);
+    expect(state().holdings.map((h) => h.token?.address)).toEqual([USDC]);
+    expect(state().holdingsComplete).toBe(false);
+  });
+
+  it('leaves it said to be incomplete when it is a token\'s', async () => {
+    fake.balanceFails = true;
+    await state().open(ref);
+    expect(state().holdings).toEqual([{ token: null, amount: ETH }]);
+    expect(state().holdingsComplete).toBe(false);
+  });
+});
+
 describe('signing', () => {
   it('signs what was drawn, keeps it, and puts it on the service’s list', async () => {
     await state().open(ref);
@@ -272,6 +290,16 @@ describe('signing', () => {
     fake.nonce = 0n;
     await state().refresh();
     expect(state().payments).toEqual([]);
+  });
+
+  it('still has a payment as on the list, and its hash as wrong, once this phone has signed it', async () => {
+    fake.wait(pay(), [K2], { safeTxHash: `0x${'ab'.repeat(32)}` });
+    await state().open(ref);
+    // The service takes nothing now, so the list stays as it was read.
+    fake.down = 503;
+    await state().sign(draft(pay()));
+    expect(state().payments).toMatchObject([{ onService: true, hashDiffers: true }]);
+    expect(state().payments[0].signed.sort()).toEqual([O1, O2].sort());
   });
 
   it('signs nothing when the Safe changed since it was drawn', async () => {
@@ -330,6 +358,13 @@ describe('signing', () => {
     fake.wait(pay(40n), []);
     await state().open(ref);
     expect(nextSafeNonce(state().safe!, state().payments)).toBe(1n);
+  });
+
+  it('does not let a payment nobody has signed hold its number', async () => {
+    fake.wait(pay(0n), []);
+    await state().open(ref);
+    expect(state().payments).toHaveLength(1);
+    expect(nextSafeNonce(state().safe!, state().payments)).toBe(0n);
   });
 
   it('neither signs nor sends for a kind of shared wallet it does not know', async () => {
@@ -474,6 +509,22 @@ describe('taking a payment in as text', () => {
     await state().sign(draft(tx));
     expect(state().payments[0].signed.sort()).toEqual([O1, O2].sort());
     expect(state().payments[0].share).not.toBe(text);
+  });
+
+  it('counts its signatures together with those on the service\'s list', async () => {
+    fake.wait(pay(), [K2]);
+    await state().open(ref);
+    await state().take(writeSafeShare('base', SAFE, pay(), [signSafeTx(CHAIN, SAFE, pay(), K1)]));
+    expect(state().payments).toHaveLength(1);
+    expect(state().payments[0].signed.sort()).toEqual([O1, O2].sort());
+  });
+
+  it('counts a signature that it and the service\'s list both have once', async () => {
+    const stranger = signSafeTx(CHAIN, SAFE, pay(), STRANGER_KEY);
+    fake.wait(pay(), [K2], { extra: [stranger] });
+    await state().open(ref);
+    await state().take(writeSafeShare('base', SAFE, pay(), [signSafeTx(CHAIN, SAFE, pay(), K2), stranger]));
+    expect(state().payments[0]).toMatchObject({ signed: [O2], strangers: 1 });
   });
 
   it('refuses one for another wallet or with a used number', async () => {
@@ -810,6 +861,33 @@ describe('sending', () => {
     fake.receipt = receipt;
     await state().send(quoted.quote);
     await vi.waitFor(() => expect(state().sent).toMatchObject([{ kind }]));
+  });
+
+  it('does not show as waiting again a payment that failed inside the shared wallet, though the node still gives its number as free', async () => {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await state().send(quote);
+    await vi.advanceTimersByTimeAsync(100);
+    fake.mine('failure');
+    // A node that lags: it has the receipt, and the shared wallet's number as it was.
+    fake.nonce = 0n;
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(state().sent).toMatchObject([{ kind: 'payment-failed' }]);
+    expect(state().safe!.nonce).toBe(0n);
+    expect(state().payments).toEqual([]);
+  });
+
+  it('does not show as waiting a payment kept here once its number is used, though how it ended is not told yet', async () => {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await state().send(quote);
+    // Off the service's list, the number used, and no receipt yet: only this phone still has it.
+    fake.rows.length = 0;
+    fake.nonce = 1n;
+    await state().refresh();
+    expect(state().sent).toMatchObject([{ kind: 'pending' }]);
+    expect(await kept()).toHaveLength(1);
+    expect(state().payments).toEqual([]);
   });
 
   it('keeps a sent payment from being sent again while the chain has not answered, across a restart', async () => {
