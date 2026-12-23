@@ -24,9 +24,14 @@ export function walletKindTag(w: TaggableWallet, variant: 'short' | 'long' = 'sh
   return 'Seed';
 }
 
-/** What a set of wallets is restored from, as a sentence says it after "their". A single imported key has
- *  no recovery phrase, so where one is among them the key is named. */
-export function restoredFrom(wallets: ReadonlyArray<{ kind: 'seed' | 'pk' }>): string {
-  if (!wallets.some((w) => w.kind === 'pk')) return 'recovery phrases';
-  return wallets.every((w) => w.kind === 'pk') ? 'private keys' : 'recovery phrases or private keys';
+type Backed = ReadonlyArray<{ kind: 'seed' | 'pk' }>;
+
+/** What the backup of these wallets is called, `s` for the plural. A single imported key has no recovery
+ *  phrase (its private key IS its backup), so where one is among them the key is named. */
+export function backupNoun(wallets: Backed, s: '' | 's' = ''): string {
+  if (!wallets.some((w) => w.kind === 'pk')) return `recovery phrase${s}`;
+  return wallets.every((w) => w.kind === 'pk') ? `private key${s}` : `recovery phrase${s} or private key${s}`;
 }
+
+/** What they are restored from, as a sentence says it after "their". */
+export const restoredFrom = (wallets: Backed): string => backupNoun(wallets, 's');

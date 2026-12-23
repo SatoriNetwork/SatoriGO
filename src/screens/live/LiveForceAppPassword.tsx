@@ -48,7 +48,7 @@ import { MIN_PASSWORD_LENGTH } from '../../services/constants';
 import { appName, inApp, isNativeShell } from '../../platform/shell';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { RevealSecretModal } from './RevealSecretModal';
-import { restoredFrom } from './walletKindTag';
+import { backupNoun, restoredFrom } from './walletKindTag';
 
 /** "one" .. "ten", then the digits. Copy reads better in words at small counts,
  *  and a wallet list is small by nature. */
@@ -83,17 +83,6 @@ function bySecret(wallets: WalletSummary[]): WalletSummary[][] {
     else gathered.push([w]);
   }
   return gathered;
-}
-
-/** What the BACKUP of these wallets is called. A 'pk' wallet (a Satori-style
- *  imported key) has no recovery phrase at all: its private key IS its backup,
- *  and telling that user to write down a phrase they do not have would be the
- *  one promise this screen must never make. */
-function backupNoun(wallets: { kind: string }[]): string {
-  const seed = wallets.some((w) => w.kind !== 'pk');
-  const pk = wallets.some((w) => w.kind === 'pk');
-  if (seed && pk) return 'recovery phrase or private key';
-  return pk ? 'private key' : 'recovery phrase';
 }
 
 /** On a phone the keys cover the lower half of the screen. While a field of `block` is typed in, the
