@@ -8,7 +8,7 @@ import { scriptToElectrumScripthash } from '../services/chain/keys';
 import type { ProposalRecord } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shAssetScript, p2shOutputScript, txFromHex } from '../services/chain/p2sh';
-import type { RelayProposal } from '../services/chain/satoriRelay';
+import type { RelayProposal } from '../services/nostr/groupShapes';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters } from '../services/nostr/groupNotes';
 import { KIND, type Kind } from '../services/nostr/kinds';
 import { nameOnRelays } from '../services/nostr/note';

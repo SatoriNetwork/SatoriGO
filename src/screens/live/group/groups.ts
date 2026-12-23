@@ -2,7 +2,7 @@
 // for a new one, and the words for what one holds. The list is store/groupList.ts; the screens are LiveGroups.tsx
 // (the list), LiveGroup.tsx (one) and LiveNewGroup.tsx (making one).
 
-import { reachesRelay } from '#platform-native';
+import { isAndroid } from '#platform-native';
 import { formatAmount } from '../../../services/chain/amounts';
 import { networkFor, type ChainId } from '../../../services/chain/chainParams';
 import { isPubkey, MAX_GROUP_KEYS } from '../../../services/chain/multisig';
@@ -13,11 +13,11 @@ import { activeChainTarget, activeFamily } from '../../../store/liveStore';
 export const GROUP_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet'];
 
 /**
- * The chain on screen when its shared wallets are offered here, else null. Only on an Evrmore wallet, and only
- * where the relay that keeps them answers, which is the Android app (the tools page's own rule, chainTools.ts).
+ * The chain on screen when its shared wallets are offered here, else null. Only on an Evrmore wallet, and in the
+ * Android app alone, the one they are proved in (the tools page's own rule, chainTools.ts).
  */
 export function groupsChain(): ChainId | null {
-  if (!reachesRelay) return null;
+  if (!isAndroid) return null;
   if (activeFamily() !== 'utxo') return null;
   const { chainId } = networkFor(activeChainTarget() as ChainId);
   return GROUP_CHAINS.includes(chainId) ? chainId : null;

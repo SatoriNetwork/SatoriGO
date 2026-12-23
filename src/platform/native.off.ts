@@ -70,11 +70,11 @@ export const nativeSatoriPage: NativeSatoriPage | null = null;
 export const nativeSecureWindow: NativeSecureWindow | null = null;
 /** Outside the app every request is the page's own. */
 export function installGatewayFetch(): void {}
+/** Nor is it the Android app. */
+export const isAndroid = false;
 /** And a worker's are the worker's own. */
 export const nativeWorkerHttp: NativeWorkerHttp | null = null;
 /** Nothing is frozen outside the app: the page's own visibility is what it is. */
 export const pageFreezesInBackground = false;
 /** Only the Android app's early test builds did. */
 export const picturesWereReadAsText = false;
-/** The channels' and shared wallets' relay answers no browser. */
-export const reachesRelay = false;

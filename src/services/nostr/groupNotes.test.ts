@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import { makeGroup, proposalIdOf } from '../chain/multisig';
 import { p2shOutputScript } from '../chain/p2sh';
-import type { ProposalToPublish, RelayGroup } from '../chain/satoriRelay';
 import { serializeSignedTx, unsignedTx } from '../chain/txBuilder';
 import { fakeKey, recordOf, type FakeKey } from '../../test/fakeGroups';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetters, walletsFrom, type Opened } from './groupNotes';
+import type { ProposalToPublish, RelayGroup } from './groupShapes';
 import { KIND } from './kinds';
 import type { Draft } from './note';
 

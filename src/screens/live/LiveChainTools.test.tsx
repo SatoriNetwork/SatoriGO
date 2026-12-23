@@ -24,12 +24,12 @@ vi.mock('../../store/evmBalances', async (importOriginal) => ({
   refreshEvmWallet: async () => null,
 }));
 
-// Where the page runs: the relay answers the Android app alone (platform/native.ts).
-const app = vi.hoisted(() => ({ reachesRelay: false }));
+// Where the page runs: some rows are offered in the Android app alone (chainTools.ts).
+const app = vi.hoisted(() => ({ isAndroid: false }));
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
-  get reachesRelay() {
-    return app.reachesRelay;
+  get isAndroid() {
+    return app.isAndroid;
   },
 }));
 
@@ -85,7 +85,7 @@ const EVRMORE_ROW = {
   chains: ['evrmore-mainnet', 'evrmore-testnet'] as const,
 };
 
-const RELAY_ROW = { ...ROW, id: 'relay', title: 'Relay tool', needsRelay: true };
+const ANDROID_ROW = { ...ROW, id: 'android', title: 'Android tool', androidOnly: true };
 
 beforeAll(async () => {
   (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
@@ -100,7 +100,7 @@ beforeEach(async () => {
   await state().resetLiveWallet();
   await state().init();
   listed = tools.CHAIN_TOOLS.splice(0);
-  app.reachesRelay = false;
+  app.isAndroid = false;
 });
 
 afterEach(() => {
@@ -142,11 +142,11 @@ describe('the way from Home to the chain tools', () => {
     }
   });
 
-  it('is there for a row that needs the relay only in the Android app, which alone reaches it', async () => {
-    tools.CHAIN_TOOLS.push(RELAY_ROW);
+  it('is there for an Android-only row in the Android app alone', async () => {
+    tools.CHAIN_TOOLS.push(ANDROID_ROW);
     await state().importWallet(VECTOR_MNEMONIC, PW, 'My Evrmore', 'mainnet');
     for (const there of [false, true]) {
-      app.reachesRelay = there;
+      app.isAndroid = there;
       renderHome();
       expect(screen.queryByTestId('live-chain-tools-open') !== null, String(there)).toBe(there);
       cleanup();
@@ -179,18 +179,18 @@ describe('the tools page', () => {
     expect(screen.queryByTestId('live-chain-tool-evrmore-only')).toBeNull();
   });
 
-  it('leaves out a row that needs the relay anywhere but in the Android app', async () => {
-    tools.CHAIN_TOOLS.push(RELAY_ROW, ROW);
+  it('leaves out an Android-only row anywhere but in the Android app', async () => {
+    tools.CHAIN_TOOLS.push(ANDROID_ROW, ROW);
     await state().importWallet(VECTOR_MNEMONIC, PW, 'My Evrmore', 'mainnet');
     for (const there of [false, true]) {
-      app.reachesRelay = there;
+      app.isAndroid = there;
       render(
         <NavProvider value={NAV}>
           <LiveChainTools onBack={() => {}} />
         </NavProvider>,
       );
       expect(screen.getByTestId('live-chain-tool-probe')).toBeInTheDocument();
-      expect(screen.queryByTestId('live-chain-tool-relay') !== null, String(there)).toBe(there);
+      expect(screen.queryByTestId('live-chain-tool-android') !== null, String(there)).toBe(there);
       cleanup();
     }
   });

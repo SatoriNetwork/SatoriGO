@@ -1,5 +1,5 @@
 // What the notes of a shared wallet and of its payments say (kinds.ts), to and from the shapes the stores take
-// (chain/satoriRelay.ts). Nothing here signs, seals or asks a relay: a letter is a Draft (note.ts) for the layer to
+// (groupShapes.ts). Nothing here signs, seals or asks a relay: a letter is a Draft (note.ts) for the layer to
 // seal to its one member and sign, and an Opened note is what comes back, verified and unsealed.
 //
 // A note is for one member, so each thing is written once for every member, its writer too: that copy is how the
@@ -9,7 +9,7 @@
 import { EVRMORE_MAINNET, EVRMORE_TESTNET } from '../chain/chainParams';
 import { proposalIdOf, readGroupRecord } from '../chain/multisig';
 import { txFromHex } from '../chain/p2sh';
-import { readGroup, readProposal, type ProposalToPublish, type RelayGroup, type RelayProposal } from '../chain/satoriRelay';
+import { readGroup, readProposal, type ProposalToPublish, type RelayGroup, type RelayProposal } from './groupShapes';
 import { KIND } from './kinds';
 import type { Draft } from './note';
 

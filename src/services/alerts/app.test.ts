@@ -16,7 +16,7 @@ import { publish, readNotes, fakeRelays } from '../../test/fakeRelays';
 import { fakeSafe, K1, K2, O1, O2, O3, PAYEE, SAFE } from '../../test/fakeSafe';
 import { EVRMORE_MAINNET, networkFor, RAVENCOIN_MAINNET } from '../chain/chainParams';
 import type { LiveTransaction } from '../chain/electrumProvider';
-import type { ProposalToPublish } from '../chain/satoriRelay';
+import type { ProposalToPublish } from '../nostr/groupShapes';
 import { SAFE_CHAINS, safePayment, safeTxHash, signSafeTx, type SafeTx } from '../chain/evm/safe';
 import { writeSafeShare } from '../chain/evm/safeShare';
 import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed, privateKeyToDerived, pubkeyToAddress, type DerivedKey } from '../chain/keys';

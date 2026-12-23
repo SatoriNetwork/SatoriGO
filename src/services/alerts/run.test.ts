@@ -11,7 +11,7 @@ import { parseZcashTx } from '../chain/zcash/tx';
 import { signatureLetters } from '../nostr/groupNotes';
 import { KIND, type Kind } from '../nostr/kinds';
 import { sealNote, type Draft } from '../nostr/note';
-import type { ProposalToPublish } from '../chain/satoriRelay';
+import type { ProposalToPublish } from '../nostr/groupShapes';
 import { fakeKeys, type FakeKey } from '../../test/fakeGroups';
 import { fakeRelays, publish, readNotes } from '../../test/fakeRelays';
 import { spentBy } from './read/electrum';

@@ -2,20 +2,20 @@
  * @vitest-environment jsdom
  *
  * The screens of the shared wallets on Evrmore (the list, one, making one) over the real store and engine, with the
- * relay's server behind fetch, a stand-in for the Electrum server and for what Magic kept (test/fakeGroups.ts): what
- * a person sees and taps. The keys are made for this test.
+ * relays, the Electrum server and what Magic kept stood in for (test/fakeGroups.ts): what a person sees and taps.
+ * The keys are made for this test.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const magic = vi.hoisted(() => ({ values: {} as Record<string, string>, unreadable: [] as string[], fail: false }));
-// Where the screens run: the relay answers the Android app alone (platform/native.ts).
-const app = vi.hoisted(() => ({ reachesRelay: true }));
+// Where the screens run: shared wallets are offered in the Android app alone.
+const app = vi.hoisted(() => ({ isAndroid: true }));
 vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  get reachesRelay() {
-    return app.reachesRelay;
+  get isAndroid() {
+    return app.isAndroid;
   },
   nativeMagicRecords: {
     read: async () => {
@@ -100,7 +100,7 @@ beforeEach(() => {
   chain = fakeChain();
   vi.stubGlobal('fetch', relay.fetch);
   Object.assign(magic, { values: {}, unreadable: [], fail: false });
-  app.reachesRelay = true;
+  app.isAndroid = true;
   asked = vi.spyOn(liveService(), 'channelAccess').mockImplementation((async () => {
     if (wallet.family !== 'utxo') throw new Error('not a wallet of this kind');
     return { client: chain.client, net: wallet.net, keys: wallet.keys, coins: async () => [] };
@@ -338,7 +338,7 @@ describe('only on an Evrmore wallet in the Android app', () => {
   it.each([
     ['a Ravencoin wallet', () => as(ME, RAVENCOIN_MAINNET)],
     ['an Ethereum-type account', () => as(ME, EVRMORE_MAINNET, 'evm')],
-    ['the extension, or the iPhone app', () => (app.reachesRelay = false)],
+    ['the extension, or the iPhone app', () => (app.isAndroid = false)],
   ])('%s: nothing of them is shown and nobody is asked', async (_what, set) => {
     relay.register(recordOf(2, [ANN, ME[0].hex], ANN));
     set();

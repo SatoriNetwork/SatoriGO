@@ -36,7 +36,7 @@ import {
 } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shOutputScript, readP2shCoins, readP2shUtxos, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
-import type { RelayProposal } from '../services/chain/satoriRelay';
+import type { RelayProposal } from '../services/nostr/groupShapes';
 import { serializeSignedTx } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTransaction, UnansweredCoinSendError } from '../services/chain/unansweredSend';
 import { readMagicRecords } from '../services/magicRecords';

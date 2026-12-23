@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * The screen of a shared wallet's payments over the real store and engine, with the relay's proposals behind fetch
+ * The screen of a shared wallet's payments over the real store and engine, with the relays stood in for
  * and an Electrum server whose coins can be spent (test/fakeGroupPayments.ts). What the store reports is also put in
  * it directly, to see that the screen says it. The keys are made for this test.
  */

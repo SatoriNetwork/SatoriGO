@@ -64,14 +64,10 @@ interface SecureVaultPlugin {
 const SecureVault = registerPlugin<SecureVaultPlugin>('SecureVault');
 
 // A literal false in the iPhone build, so that what only Android has is left out of it (scripts/build.mjs checks).
-const isAndroid = !__IOS__ && Capacitor.getPlatform() === 'android';
+export const isAndroid = !__IOS__ && Capacitor.getPlatform() === 'android';
 
 /** iOS suspends the whole page in the background; Android keeps it running (liveStore.ts's poll). */
 export const pageFreezesInBackground = !isAndroid;
-
-/** The channels' and shared wallets' relay answers no browser at all, so only Android, which asks it
- *  by the phone's own HTTP (installGatewayFetch below), reaches it. */
-export const reachesRelay = isAndroid;
 
 /** The Keychain; on Android, sealed files. Holds the encrypted vault and nothing else. */
 export const nativeSecureStore: StringStore = {

@@ -171,7 +171,7 @@ describe("The app's task on Android", () => {
 });
 
 // Capacitor's cookie plugin makes itself the cookie jar of every request the app's own HTTP makes
-// (the gateway, the relay, Phone data's server), kept on disk: a server could then tell one phone's
+// (the gateway, Phone data's server), kept on disk: a server could then tell one phone's
 // requests apart for good. The extension sends no cookie, and PRIVACY.md says there are none.
 describe('Cookies on Android', () => {
   it('keeps none: the plugin that would is not loaded', async () => {

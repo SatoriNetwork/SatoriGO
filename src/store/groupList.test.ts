@@ -94,7 +94,7 @@ describe('1. only what the engine accepts is a group', () => {
   });
 
   it('the row is what the engine read: its keys in lowercase, the script of those keys, which of them are mine', async () => {
-    // The relay files a record under each key as it is written: mine as I ask for it, Ann's as her phone wrote it.
+    // A key may come in capitals, as Magic's records have some.
     relay.register({ ...good, participantPubkeys: good.participantPubkeys.map((key) => (key === ANN ? key.toUpperCase() : key)) });
     await open();
     const [row] = state().added;

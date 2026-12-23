@@ -41,7 +41,7 @@ export interface Group {
   address: string;
 }
 
-/** A group's record, as Magic puts it on the relay. */
+/** A group's record, as Magic keeps it. */
 export interface GroupRecord {
   blockchain: string;
   p2shAddress: string;
@@ -57,7 +57,7 @@ export type ReadGroup =
    *  has no script, so nothing here can pay into it or from it. */
   | { kind: 'unpayable'; threshold: number; pubkeys: string[]; address: string };
 
-/** The relay's name for the chain. Shared wallets are Evrmore's only. */
+/** A record's name for the chain, as Magic writes it. Shared wallets are Evrmore's only. */
 export function relayChain(net: ChainNetwork): string {
   if (net.chainId === 'evrmore-mainnet') return 'evrmore_mainnet';
   if (net.chainId === 'evrmore-testnet') return 'evrmore_testnet';
@@ -141,7 +141,7 @@ export function readGroupRecord(record: unknown, myKeys: readonly string[], net:
   return { kind: 'group', group: { ...checked, script, address } };
 }
 
-/** A proposed payment's record, as Magic puts it on the relay. */
+/** A proposed payment's record, as Magic keeps it. */
 export interface ProposalRecord {
   /** The double hash of partialTxHex, not reversed as a txid is. */
   id: string;

@@ -73,7 +73,7 @@ export interface GroupRow {
   unpayable: boolean;
   /** Where to receive; null unless it is mine and can be spent from. */
   receiveAt: string | null;
-  /** The relay does not have it yet, so the other members do not see it. */
+  /** The relays do not have it yet, so the other members do not see it. */
   unpublished: boolean;
   /** null: not known. Not read yet while `loading`, could not be read after. */
   balance: GroupBalance | null;

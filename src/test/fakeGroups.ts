@@ -12,7 +12,7 @@ import { hash160, scriptToElectrumScripthash } from '../services/chain/keys';
 import { groupRecord, makeGroup, relayChain, type GroupRecord } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shAssetScript, p2shOutputScript } from '../services/chain/p2sh';
-import type { RelayGroup } from '../services/chain/satoriRelay';
+import type { RelayGroup } from '../services/nostr/groupShapes';
 import { serializeSignedTx, unsignedTx, type TxOut } from '../services/chain/txBuilder';
 import { walletLetters, walletsFrom, type Opened } from '../services/nostr/groupNotes';
 import { KIND } from '../services/nostr/kinds';
@@ -42,7 +42,7 @@ export function fakeKey(name: string): FakeKey {
 /** A wallet's keys, the first one first. */
 export const fakeKeys = (name: string, count = 3) => Array.from({ length: count }, (_, i) => fakeKey(`${name} ${i}`));
 
-/** A group's record as a member's phone gives it to the relay. */
+/** A group's record as a member's phone gives it to the relays. */
 export function recordOf(threshold: number, keys: readonly string[], proposer = keys[0], net: ChainNetwork = EVRMORE_MAINNET): GroupRecord {
   return groupRecord(makeGroup(threshold, keys, net), proposer, new Date('2026-03-04T05:06:07Z'), net);
 }

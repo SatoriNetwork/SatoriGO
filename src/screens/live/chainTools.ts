@@ -1,8 +1,7 @@
 // The tools only some chains have (what an asset chain can do beyond sending
 // and receiving), as one list. Each row says which chains it is for, and Home
 // shows the way to the page only on a chain that has a row, so no other wallet
-// sees any of it. A row that needs the relay is there only where the relay
-// answers, which is the Android app.
+// sees any of it. A row marked androidOnly is there in the Android app alone.
 //
 // To add a tool: write its screen, then add its row to CHAIN_TOOLS.
 
@@ -11,7 +10,7 @@ import { Coins, Users, type LucideIcon } from 'lucide-react';
 import { activeChainTarget, activeFamily } from '../../store/liveStore';
 import { evmChainKeyOf } from '../../store/evmChains';
 import { networkFor, type ChainId } from '../../services/chain/chainParams';
-import { reachesRelay } from '#platform-native';
+import { isAndroid } from '#platform-native';
 import { LiveMintAsset } from './LiveMintAsset';
 import { LiveSharedWallets } from './safe/LiveSharedWallets';
 import { MINT_CHAINS } from './mintAsset';
@@ -31,8 +30,8 @@ export interface ChainTool {
   chains: readonly ChainId[];
   /** The EVM networks it is offered on too, by chain key. */
   evmChains?: readonly string[];
-  /** It works through the relay, so it is offered only where the relay answers. */
-  needsRelay?: boolean;
+  /** Offered in the Android app alone, the one it is proved in. */
+  androidOnly?: boolean;
   screen: ComponentType<ChainToolProps>;
 }
 
@@ -61,9 +60,9 @@ export const CHAIN_TOOLS: ChainTool[] = [
 export function activeChainTools(): readonly ChainTool[] {
   if (activeFamily() === 'evm') {
     const key = evmChainKeyOf(activeChainTarget());
-    return CHAIN_TOOLS.filter((tool) => key !== null && tool.evmChains?.includes(key) && (!tool.needsRelay || reachesRelay));
+    return CHAIN_TOOLS.filter((tool) => key !== null && tool.evmChains?.includes(key) && (!tool.androidOnly || isAndroid));
   }
   if (activeFamily() !== 'utxo') return [];
   const { chainId } = networkFor(activeChainTarget() as ChainId);
-  return CHAIN_TOOLS.filter((tool) => tool.chains.includes(chainId) && (!tool.needsRelay || reachesRelay));
+  return CHAIN_TOOLS.filter((tool) => tool.chains.includes(chainId) && (!tool.androidOnly || isAndroid));
 }

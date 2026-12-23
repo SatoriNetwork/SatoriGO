@@ -6,9 +6,9 @@
 import { bytesToHex } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
 import { txFromHex } from '../chain/p2sh';
-import { readGroup, readProposal, type ProposalToPublish, type RelayGroup, type RelayProposal } from '../chain/satoriRelay';
 import { NostrError } from './errors';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetters, walletsFrom, type Opened } from './groupNotes';
+import { readGroup, readProposal, type ProposalToPublish, type RelayGroup, type RelayProposal } from './groupShapes';
 import { KIND } from './kinds';
 import { nameOnRelays, openNote, sealNote, type Draft, type Note } from './note';
 import { publish, readNotes } from './relays';
