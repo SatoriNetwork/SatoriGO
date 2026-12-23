@@ -192,6 +192,7 @@ describe('the run', () => {
     for (let i = 0; i < 60 && t.sweep().done < 2; i++) await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
     expect(text('live-sweep-progress')).toBe('2 of 5 transactions are through');
     expect(text('live-sweep-running')).toMatch(/takes a while\. Keep the app open/);
+    expect(text('live-sweep-running')).toContain('open Rewards again and press Bring it here.');
     pressEveryBack();
     pressEveryTab();
     expect(onBack).not.toHaveBeenCalled();

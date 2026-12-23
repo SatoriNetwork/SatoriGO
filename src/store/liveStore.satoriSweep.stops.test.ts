@@ -323,6 +323,29 @@ describe('what the Rewards screen holds of the addresses', () => {
     await quickly(vi.waitFor(() => expect(places()).toHaveLength(6)));
     expect(places().map((p) => p.outcome)).toEqual(places().map(() => 'unanswered'));
   });
+
+  it('a read begun before the run ended, and answered after it, puts back nothing that has come', async () => {
+    await quickly(t.state().refreshSatoriRewards());
+    await quickly(vi.waitFor(() => expect(places().filter((p) => p.outcome === 'something')).toHaveLength(2)));
+    // The node answers it now, with everything still there. The answer arrives when the run is over.
+    const late = t.w.node.holdNext('eth_call');
+    const reading = t.state().refreshSatoriAllotments();
+    await late.asked;
+    // The read that follows a run asks other things first: it has not come to the addresses yet.
+    const { refreshSatoriRewards } = t.state();
+    let next = () => {};
+    const waits = new Promise<void>((resolve) => (next = resolve));
+    t.store.setState({ refreshSatoriRewards: () => waits.then(refreshSatoriRewards) });
+    await t.press();
+    late.release();
+    await quickly(reading);
+    // And then has no answer for them, which would keep what was last read.
+    chain.spoil = () => true;
+    next();
+    await quickly(vi.waitFor(() => expect(places()).toHaveLength(6)));
+    t.store.setState({ refreshSatoriRewards });
+    expect(places().map((p) => [p.claimableBase, p.heldBase])).toEqual(places().map(() => [null, null]));
+  });
 });
 
 // Last: these leave the wallet they were given.

@@ -38,6 +38,7 @@ vi.mock('../../services/chain/liveWallet', () => {
 
 import { LiveRewards } from './LiveRewards';
 import { useLiveStore } from '../../store/liveStore';
+import type { SatoriAllotment } from '../../store/satoriAllotments';
 import { pressEveryBack, pressEveryTab, unanswered } from '../../test/pressBack';
 import { NavProvider } from './LiveNav';
 import { EMPTY_SATORI_REWARDS } from '../../store/satoriRewards';
@@ -226,6 +227,55 @@ describe('SATORI on the Evrmore addresses', () => {
     expect(planSatoriSweep).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByLabelText('Back'));
     expect(screen.getByTestId('live-rewards')).toBeInTheDocument();
+  });
+
+  describe('with the old Evrmore key below', () => {
+    const IN_SUM = 'The airdrop and balance of the old Evrmore key below are in this sum.';
+    /** `held` is what the old key's section reads on its address, `onKey` what was read of it for the sum. */
+    const show = (held: bigint, onKey: Partial<SatoriAllotment>) => {
+      setUp(false);
+      const address = `0x${'33'.repeat(20)}`;
+      useLiveStore.setState({
+        satoriRewards: {
+          ...EMPTY_SATORI_REWARDS,
+          evrKey: {
+            address,
+            mainAddress: ADDRESS,
+            ethBase: 0n,
+            satoriBase: held,
+            snapshot: {
+              rewards: { claimableBase: 0n, lifetimeBase: 0n, claimedBase: 0n },
+              airdrop: { claimableBase: 0n, allocationBase: 0n, claimedBase: 0n },
+              prediction: { claimableBase: 0n, complete: true },
+            },
+          },
+          allotments: { mainAddress: ADDRESS, places: [place, { ...place, address, ...onKey }], unread: 0, readAt: 0 },
+        },
+      } as never);
+      renderRewards();
+    };
+    const card = () => screen.getByTestId('live-sweep-card');
+
+    it('says that its airdrop and balance are in the sum', () => {
+      show(2n, {});
+      expect(screen.getByTestId('live-rewards-evr-key')).toBeInTheDocument();
+      expect(card()).toHaveTextContent(IN_SUM);
+    });
+
+    it.each([
+      ['its address has nothing', { heldBase: 0n, outcome: 'nothing' }],
+      ['a part of it was not read, and so is not in the sum', { claimableBase: null }],
+    ] as const)('says nothing of it when %s', (_, onKey) => {
+      show(2n, onKey);
+      expect(screen.getByTestId('live-rewards-evr-key')).toBeInTheDocument();
+      expect(card()).not.toHaveTextContent('old Evrmore key');
+    });
+
+    it('says nothing of it when its section is not shown', () => {
+      show(0n, {});
+      expect(screen.queryByTestId('live-rewards-evr-key')).toBeNull();
+      expect(card()).not.toHaveTextContent('old Evrmore key');
+    });
   });
 
   it('is not shown for an account it was not read for, nor before it is read', () => {

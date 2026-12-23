@@ -417,7 +417,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
         )}
 
         {allotments && allotments.mainAddress === address && (
-          <SatoriOnEvrmore allotments={allotments} onBring={() => setBringing(true)} />
+          <SatoriOnEvrmore allotments={allotments} keyBelow={showEvrKey ? evrRead?.address : undefined} onBring={() => setBringing(true)} />
         )}
 
         {noEth ? (

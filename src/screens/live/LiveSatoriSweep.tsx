@@ -20,12 +20,15 @@ import { useSending } from './useSending';
 const SATORI_DECIMALS = 18;
 const someAddresses = (n: number) => `${n} of your Evrmore addresses`;
 
-/** On Rewards: how much is there, and the way to it. Nothing at all where every address was read and is empty. */
-export function SatoriOnEvrmore({ allotments, onBring }: { allotments: SatoriAllotments; onBring(): void }) {
+/** On Rewards: how much is there, and the way to it. Nothing at all where every address was read and is empty.
+ *  `keyBelow` is the address of the old Evrmore key where Rewards shows its section too: what of it is in
+ *  the sum is said, so that nobody takes it for more SATORI. */
+export function SatoriOnEvrmore({ allotments, keyBelow, onBring }: { allotments: SatoriAllotments; keyBelow?: string; onBring(): void }) {
   const { places, unread } = allotments;
   const found = places.filter((p) => p.outcome === 'something');
   const amountBase = found.reduce((sum, p) => sum + (p.claimableBase ?? 0n) + (p.heldBase ?? 0n), 0n);
   if (found.length === 0 && unread === 0) return null;
+  const keyInSum = found.some((p) => p.address === keyBelow && p.claimableBase !== null && p.heldBase !== null);
   return (
     <div data-testid="live-sweep-card" style={{ marginBottom: 16 }}>
       <div className="section-label" style={{ marginTop: 0 }}>On your Evrmore addresses</div>
@@ -36,6 +39,7 @@ export function SatoriOnEvrmore({ allotments, onBring }: { allotments: SatoriAll
           </div>
           <div className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '4px 0 12px' }}>
             It is yours, on {someAddresses(found.length)}. Bring it to this account to use it.
+            {keyInSum && ' The airdrop and balance of the old Evrmore key below are in this sum.'}
           </div>
           <Button block onClick={onBring} data-testid="live-sweep-open">
             Bring it here
@@ -180,7 +184,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
           <div style={{ width: `${all > 0 ? (100 * done) / all : 0}%`, height: '100%', background: 'var(--accent)', transition: 'width 300ms ease-out' }} />
         </div>
         <p>This takes a while. Keep the app open and the phone awake. This screen stays until it is done.</p>
-        <p>Should it be cut off, nothing is lost: open Rewards again, and it goes on from there.</p>
+        <p>Should it be cut off, nothing is lost: open Rewards again and press Bring it here.</p>
       </div>,
     );
   }
