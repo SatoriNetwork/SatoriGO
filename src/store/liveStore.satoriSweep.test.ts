@@ -114,6 +114,77 @@ describe('what the sweep brings', () => {
   });
 });
 
+describe('what the run says it brought: only what its own receipts show', () => {
+  async function reviewed() {
+    await quickly(t.state().planSatoriSweep());
+    t.state().arm(true);
+  }
+  const confirm = () => quickly(t.state().confirmSatoriSweep());
+
+  it('all of it, where each move went through', async () => {
+    chain.owe(t.key('0/0'), 5n * ONE);
+    chain.owe(t.key('0/2'), 7n * ONE);
+    chain.hold(t.key('0/2'), 2n * ONE);
+    await reviewed();
+    expect(await confirm()).toBe(14n * ONE);
+    expect(chain.held(me)).toBe(14n * ONE);
+  });
+
+  it.each([
+    ['one of two keys emptied after the review', ['0/2'], 5n * ONE],
+    ['both emptied after the review', ['0/0', '0/2'], 0n],
+  ])('%s: nothing for what was gone', async (_name, gone, sum) => {
+    chain.hold(t.key('0/0'), 5n * ONE);
+    chain.hold(t.key('0/2'), 7n * ONE);
+    await reviewed();
+    for (const key of gone) chain.hold(t.key(key), 0n);
+    expect(await confirm()).toBe(sum);
+    expect(chain.held(me)).toBe(sum);
+  });
+
+  it.each([
+    ['emptied', 0n],
+    ['left with less', 3n * ONE],
+  ])('a key %s between its permit and its move: the step ends, and adds nothing', async (_name, left) => {
+    const key = t.key('0/0');
+    chain.hold(key, 5n * ONE);
+    chain.onMined = (tx) => {
+      if (tx.kind === 'permit') chain.hold(key, left);
+    };
+    await reviewed();
+    expect(await confirm()).toBe(0n);
+    expect(chain.of('move')).toEqual([]);
+    expect(chain.held(me)).toBe(0n);
+  });
+
+  it('nothing for a move that was sent and reverted, the key emptied under it', async () => {
+    const key = t.key('0/0');
+    chain.hold(key, 5n * ONE);
+    let simulated: ReturnType<typeof t.w.node.holdNext> | null = null;
+    chain.onMined = (tx) => {
+      if (tx.kind === 'permit') simulated = t.w.node.holdNext('eth_estimateGas');
+    };
+    await reviewed();
+    const run = confirm();
+    await quickly(vi.waitFor(() => expect(simulated).not.toBeNull()));
+    await quickly(simulated!.asked);
+    chain.hold(key, 0n);
+    simulated!.release();
+    expect(await run).toBe(0n);
+    expect(chain.mined.map((tx) => tx.kind)).toEqual(['permit', 'other']);
+  });
+
+  it('nothing for a move that went through with no receipt to go by, though it is here', async () => {
+    chain.hold(t.key('0/0'), 5n * ONE);
+    chain.onMined = (tx) => {
+      if (tx.kind === 'move') chain.refuseAfterMining = 'nonce too low';
+    };
+    await reviewed();
+    expect(await confirm()).toBe(0n);
+    expect(chain.held(me)).toBe(5n * ONE);
+  });
+});
+
 describe('the plan, before anything is signed', () => {
   it('says how many transactions, what lands, where, and the fee in all, and the run keeps to it', async () => {
     chain.owe(t.key('0/0'), 5n * ONE);

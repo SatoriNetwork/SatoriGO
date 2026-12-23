@@ -83,7 +83,8 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
   const { sending, send } = useSending();
   /** What was confirmed: the plan itself is gone from the store when the run ends. */
   const [run, setRun] = useState<{ amountBase: bigint; transactions: number } | null>(null);
-  const [cameWhole, setCameWhole] = useState(false);
+  /** What a run that ended saw arrive. Null where none has ended. */
+  const [brought, setBrought] = useState<bigint | null>(null);
 
   const review = useCallback(() => {
     setArmed(false);
@@ -117,8 +118,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
       }
       setRun({ amountBase: plan.amountBase, transactions: plan.transactions });
       arm(true);
-      await confirmSatoriSweep();
-      setCameWhole(true);
+      setBrought(await confirmSatoriSweep());
     } catch (err) {
       setConfirmError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -143,27 +143,28 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
     </div>
   );
 
-  // Nothing left where a run had stopped: its last transaction was through after all.
-  const nothingLeft = error === NO_SATORI_LEFT;
-  if (cameWhole || nothingLeft) {
+  // Or nothing left to bring: none was there, or after a stopped run it has gone, here or elsewhere.
+  if (brought !== null || error === NO_SATORI_LEFT) {
+    const came = brought ?? 0n;
     return frame(
       'Bring your SATORI here',
       <div className="result-screen" data-testid="live-sweep-done">
         <div className="result-icon success">
           <CheckCircle size={32} />
         </div>
-        <h3>{run ? 'Your SATORI is here' : 'Nothing left to bring'}</h3>
-        {cameWhole && run ? (
-          <p>
-            <b style={{ color: 'var(--text)', overflowWrap: 'anywhere' }}>{satori(run.amountBase)}</b> came to this account.
-            Your balance shows it in a moment.
-          </p>
-        ) : (
-          <p>
-            {NO_SATORI_LEFT}
-            {run && ' All of it came to this account. Your balance shows it in a moment.'}
-          </p>
-        )}
+        <h3>{came > 0n ? 'Your SATORI is here' : 'Nothing left to bring'}</h3>
+        <p>
+          {came > 0n && (
+            <>
+              <b style={{ color: 'var(--text)', overflowWrap: 'anywhere' }}>{satori(came)}</b> came to this account.{' '}
+            </>
+          )}
+          {brought === null
+            ? `${NO_SATORI_LEFT}${run ? ' Look at your balance.' : ''}`
+            : run && brought < run.amountBase
+              ? 'This run did not see the whole sum arrive, and your Evrmore addresses no longer hold it. Look at your balance.'
+              : 'Your balance shows it in a moment.'}
+        </p>
         <Button block onClick={onBack} style={{ marginTop: 12 }}>
           Done
         </Button>

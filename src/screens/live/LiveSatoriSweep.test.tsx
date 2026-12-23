@@ -47,6 +47,9 @@ const press = (id: string) => fireEvent.click(screen.getByTestId(id));
 const text = (id: string) => screen.getByTestId(id).textContent!.replace(/\s+/g, ' ');
 const kinds = () => chain.mined.map((tx) => tx.kind);
 const ALL = ['claim', 'permit', 'move', 'permit', 'move'];
+const NOTHING_LEFT = 'Nothing left to bringThere is no SATORI left on your Evrmore addresses.Done';
+/** The same after a run that stopped. */
+const NOTHING_LEFT_AFTER_A_RUN = NOTHING_LEFT.replace('addresses.', 'addresses. Look at your balance.');
 
 beforeAll(async () => {
   t = await openSweepWallet();
@@ -202,7 +205,7 @@ describe('the run', () => {
 
     gate!.release();
     await seen('live-sweep-done');
-    expect(text('live-sweep-done')).toContain('14 SATORI came to this account. Your balance shows it in a moment.');
+    expect(text('live-sweep-done')).toBe('Your SATORI is here14 SATORI came to this account. Your balance shows it in a moment.Done');
     expect(chain.held(me)).toBe(14n * ONE);
     fireEvent.click(screen.getByText('Done'));
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -245,7 +248,7 @@ describe('the run', () => {
     expect(text('live-sweep-reason')).toMatch(/^For whoever helps you: .*execution reverted: not now/);
   });
 
-  it('the last answer lost, and through after all: Try again finds nothing left, and says that all of it came', async () => {
+  it('the last answer lost, and through after all: Try again finds nothing left, and claims nothing came', async () => {
     chain.onMined = (_tx, n) => {
       if (n === 5) t.w.node.lost = t.w.node.offline = true;
     };
@@ -255,8 +258,64 @@ describe('the run', () => {
     t.w.node.lost = t.w.node.offline = false;
     press('live-sweep-again');
     await seen('live-sweep-done');
-    expect(text('live-sweep-done')).toContain('All of it came to this account.');
+    expect(text('live-sweep-done')).toBe(NOTHING_LEFT_AFTER_A_RUN);
     expect(kinds()).toEqual(ALL);
+  });
+
+  it('stopped, and then emptied from elsewhere: Try again says nothing left, not that it came here', async () => {
+    chain.refuses = 'permit';
+    await stopped();
+    chain.refuses = null;
+    chain.hold(t.key('0/0'), 0n);
+    chain.hold(t.key('0/2'), 0n);
+    press('live-sweep-again');
+    await seen('live-sweep-done');
+    expect(text('live-sweep-done')).toBe(NOTHING_LEFT_AFTER_A_RUN);
+    expect(chain.held(me)).toBe(0n);
+  });
+
+  const NOT_ALL_SEEN =
+    'This run did not see the whole sum arrive, and your Evrmore addresses no longer hold it. Look at your balance.';
+
+  /** Reviewed, then `meanwhile`, then Confirm, to the end. */
+  async function confirmedAfter(meanwhile: () => void): Promise<string> {
+    open();
+    await seen('live-sweep-confirm');
+    meanwhile();
+    press('live-sweep-confirm');
+    await seen('live-sweep-done');
+    return text('live-sweep-done');
+  }
+
+  it('emptied after the review: nothing came, and it is not said to have', async () => {
+    const said = await confirmedAfter(() => {
+      chain.hold(t.key('0/0'), 0n);
+      chain.owe(t.key('0/0'), 0n);
+      chain.hold(t.key('0/2'), 0n);
+      chain.owe(t.key('0/2'), 0n);
+    });
+    expect(said).toBe(`Nothing left to bring${NOT_ALL_SEEN}Done`);
+    expect(chain.mined).toEqual([]);
+  });
+
+  it('taken between the permit and the move: nothing came, and it is not said to have', async () => {
+    t.newChain();
+    ({ chain } = t.w);
+    chain.hold(t.key('0/0'), 5n * ONE);
+    chain.onMined = (tx) => {
+      if (tx.kind === 'permit') chain.hold(t.key('0/0'), 0n);
+    };
+    expect(await confirmedAfter(() => {})).toBe(`Nothing left to bring${NOT_ALL_SEEN}Done`);
+    expect(chain.held(me)).toBe(0n);
+  });
+
+  it('one of two addresses brought, the other gone: that sum, never the reviewed one, and that the rest was not seen', async () => {
+    const said = await confirmedAfter(() => {
+      chain.hold(t.key('0/2'), 0n);
+      chain.owe(t.key('0/2'), 0n);
+    });
+    expect(said).toBe(`Your SATORI is here5 SATORI came to this account. ${NOT_ALL_SEEN}Done`);
+    expect(chain.held(me)).toBe(5n * ONE);
   });
 
   it('nothing there on opening is not called a success', async () => {
@@ -264,6 +323,6 @@ describe('the run', () => {
     ({ chain } = t.w);
     open();
     await seen('live-sweep-done');
-    expect(text('live-sweep-done')).toMatch(/^Nothing left to bringThere is no SATORI left on your Evrmore addresses\.Done$/);
+    expect(text('live-sweep-done')).toBe(NOTHING_LEFT);
   });
 });

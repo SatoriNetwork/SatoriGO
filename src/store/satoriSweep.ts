@@ -323,8 +323,10 @@ function costOf(evm: EvmMods, { gasUsed, effectiveGasPrice, l1Fee }: Receipt): b
 
 /**
  * Carry out a reviewed plan. Stops at the first thing that fails, by throwing: `through` has been
- * told of each transaction before it. `still` says whether the wallet, account and network that
- * were reviewed are the open ones, and is asked before each signature.
+ * told of each transaction before it. Gives back the SATORI its own moves brought: a move counts
+ * only when its own receipt says it went through, so it can be less than was reviewed. `still` says
+ * whether the wallet, account and network that were reviewed are the open ones, and is asked before
+ * each signature.
  */
 export async function runSatoriSweep(args: {
   provider: EvmWalletDataProvider;
@@ -336,7 +338,7 @@ export async function runSatoriSweep(args: {
   signPermit: (path: string, permit: SatoriPermit) => string;
   still: () => boolean;
   through: () => void;
-}): Promise<void> {
+}): Promise<bigint> {
   const evm = await loadEvmModules();
   if (!evm) throw new EvmSendError('no-engine', 'This build of Satori GO has no EVM engine.');
   const { provider, chain, plan, still, through } = args;
@@ -351,8 +353,11 @@ export async function runSatoriSweep(args: {
 
   /** What the steps so far have cost. One with no receipt to go by counts as the most it could. */
   let spent = 0n;
-  /** One transaction, seen through. `happened` asks the chain for what it is to bring about: before
-   *  a failure is told, and after a success, since a node can be behind its own receipt. */
+  /** A step that came about with no receipt of ours to show for it. */
+  const unseen = () => (through(), false);
+  /** One transaction, seen through: true where its own receipt says it went through. `happened` asks
+   *  the chain for what it is to bring about: before a failure is told, and after a success, since a
+   *  node can be behind its own receipt. */
   const send = async (call: { to: string; data: Uint8Array; description: string }, happened: () => Promise<boolean>) => {
     const didHappen = () => until(0, async () => (await happened()) || null);
     // Asked again for a little while: the node that simulates may be behind the one that was read.
@@ -364,7 +369,7 @@ export async function runSatoriSweep(args: {
       }),
     );
     if (!planned) {
-      if (await didHappen()) return through();
+      if (await didHappen()) return unseen();
       throw plainly(evm, chain, refusal);
     }
     const most = planned.quote.maxTotal;
@@ -384,7 +389,7 @@ export async function runSatoriSweep(args: {
       }));
     } catch (err) {
       if (!(err instanceof EvmUnansweredSendError)) {
-        if (await didHappen()) return through();
+        if (await didHappen()) return unseen();
         throw plainly(evm, chain, err);
       }
       txid = err.txid;
@@ -393,7 +398,7 @@ export async function runSatoriSweep(args: {
         return said === 'unknown' ? null : (said ?? 'sent');
       });
       if (fate !== 'sent') {
-        if (await didHappen()) return through();
+        if (await didHappen()) return unseen();
         throw fate === null ? err : new EvmSendError('broadcast-failed', `${chain.displayName} did not take the transaction.`);
       }
     }
@@ -403,7 +408,7 @@ export async function runSatoriSweep(args: {
     });
     if (receipt) spent += (costOf(evm, receipt) ?? most) - most;
     if (receipt?.status !== '0x1') {
-      if (await didHappen()) return through();
+      if (await didHappen()) return unseen();
       throw receipt === null
         ? new EvmSendError('maybe-sent', `${chain.displayName} has not confirmed the transaction yet.`)
         : new EvmSendError('broadcast-failed', `${chain.displayName} refused the transaction.`);
@@ -412,6 +417,7 @@ export async function runSatoriSweep(args: {
     if (!(await until(SHOWN_WITHIN_MS, async () => (await happened()) || null))) {
       throw new EvmSendError('quote-failed', `${chain.displayName} does not show the last transaction yet.`);
     }
+    return true;
   };
 
   const stillOwed = async (users: readonly string[]): Promise<string[] | null> => {
@@ -437,6 +443,7 @@ export async function runSatoriSweep(args: {
     );
   }
 
+  let brought = 0n;
   for (const { path, address } of plan.keys) {
     mustBeOpen();
     // One still owed is read by a node that has not seen the claim: what it says is held is too little.
@@ -459,7 +466,7 @@ export async function runSatoriSweep(args: {
         async () => ((await keyNow(evm, provider, address, to))?.allowed ?? 0n) >= value,
       );
     }
-    await send(
+    const moved = await send(
       {
         to: SATORI_BASE_TOKEN,
         data: evm.encodeTransferFrom(address, to, value),
@@ -470,5 +477,7 @@ export async function runSatoriSweep(args: {
         return read !== null && read.held < value;
       },
     );
+    if (moved) brought += value;
   }
+  return brought;
 }

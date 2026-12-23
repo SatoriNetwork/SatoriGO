@@ -2526,8 +2526,9 @@ interface LiveState {
   /** Read and price bringing all SATORI of the Evrmore addresses to this account. Sets
    *  `satoriRewards.sweep.plan`, or `.error`. */
   planSatoriSweep(): Promise<SatoriSweepPlan | null>;
-  /** Carry it out. Stops at the first failure; the next review goes on from what the chain shows. */
-  confirmSatoriSweep(): Promise<void>;
+  /** Carry it out. Stops at the first failure; the next review goes on from what the chain shows.
+   *  Gives back the SATORI seen to arrive (runSatoriSweep). */
+  confirmSatoriSweep(): Promise<bigint>;
   clearSatoriSweep(): void;
   /** Read a token contract's own symbol and decimals from the chain, for a
    *  swap side picked by search or pasted address. Nothing is tracked. */
@@ -7304,7 +7305,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const provider = await evmProviderFor(chain.key);
       const evm = await loadEvmModules();
       if (!provider || !evm) throw new EvmSendError('no-engine', 'This build of Satori GO has no EVM engine.');
-      await runSatoriSweep({
+      const brought = await runSatoriSweep({
         provider,
         chain,
         plan,
@@ -7316,6 +7317,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         through: () => tell({ done: ++done }),
       });
       tell({ plan: null, sending: false, error: null });
+      return brought;
     } catch (err) {
       const failure = sweepFailure(err, { chain, done, transactions: plan.transactions });
       tell({ plan: null, sending: false, ...failure });
