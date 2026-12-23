@@ -104,6 +104,8 @@ function refusal(err: unknown) {
 /** An Electrum client over the node. A refusal by the node comes in the real server's words for it. */
 export function nodeElectrum() {
   const watched = new Map<string, Watched>();
+  /** Each asked of the node once: the chain here only grows, and a lock's clock reads the last eleven at every look. */
+  const headers = new Map<unknown, string>();
   const of = (scripthash: unknown) => {
     const found = watched.get(scripthash as string);
     if (!found) throw new Error(`not watched here: ${String(scripthash)}`);
@@ -125,7 +127,8 @@ export function nodeElectrum() {
         return { hex: await nodeLater('getblockheader', hash, false), height: (await nodeLater<{ height: number }>('getblockheader', hash)).height };
       }
       case 'blockchain.block.header':
-        return nodeLater('getblockheader', await nodeLater('getblockhash', params[0]), false);
+        if (!headers.has(params[0])) headers.set(params[0], await nodeLater('getblockheader', await nodeLater('getblockhash', params[0]), false));
+        return headers.get(params[0]);
       case ELECTRUM_METHODS.assetGetMeta:
         return assetMeta(params[0]);
       default:

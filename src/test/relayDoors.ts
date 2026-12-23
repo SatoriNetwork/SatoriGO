@@ -10,6 +10,9 @@ export interface Door {
   down(): Promise<void>;
   /** Connections are taken and never answered: a relay that has hung, or whose machine is off the network. */
   hang(): Promise<void>;
+  /** Whether something is connected and waits: at one that hangs, for an answer that never comes. */
+  waits(): boolean;
+  /** Those open are cut. One that hung answers at once, with no moment in which it refuses. */
   up(): Promise<void>;
 }
 
@@ -41,15 +44,16 @@ export async function door(relay: string): Promise<Door> {
     await closed;
   }
   async function up() {
-    await down();
     hung = false;
-    await listen(at);
+    if (!server.listening) return listen(at);
+    open.forEach((socket) => socket.destroy());
   }
   return {
     url: `ws://127.0.0.1:${at}`,
     port: at,
     down,
     up,
+    waits: () => open.size > 0,
     async hang() {
       await up();
       hung = true;
