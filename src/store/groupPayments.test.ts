@@ -30,6 +30,8 @@ import { ipfsBytes, type Issue, type ReissueIssue } from '../services/chain/asse
 import type { IssueRequest } from '../services/chain/assetIssuePlan';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, type ChainNetwork } from '../services/chain/chainParams';
 import { pubkeyToP2pkhAddress, scriptToElectrumScripthash } from '../services/chain/keys';
+import * as addresses from '../services/chain/keys';
+import * as engine from '../services/chain/multisig';
 import {
   finalTransaction,
   makeGroup,
@@ -2064,5 +2066,126 @@ describe('an old read is never drawn over a newer truth (rule 11)', () => {
     expect(state().holds).toEqual({ coin: EVR, assets: {}, leftOut: [] });
     relaysAnswer();
     await opening;
+  });
+});
+
+describe('how a draw reads the chain (rule 12)', () => {
+  /** The shared wallet's coin that came in the transaction `txid`. */
+  const coinOf = async (txid: string) => (await readP2shUtxos(chain.client, group.script, NET)).filter((c) => c.txid === txid);
+
+  /** `n` payments on the relays, each of all of a coin of its own, sent by the other two and in blocks: what spent
+   *  each is in the shared wallet's history and nowhere else. */
+  async function sentOnes(n: number) {
+    const paid = Array.from({ length: n }, (_, i) => chain.pay(group.script, BigInt(i + 2) * EVR));
+    const made: { record: ProposalRecord; spentBy: string }[] = [];
+    for (const txid of paid) {
+      const p = await proposal([B[0], C[0]], { coins: await coinOf(txid), amount: 'all' });
+      relay.post(p.record);
+      made.push({ record: p.record, spentBy: chain.accept(finalTransaction(p).rawHex) });
+      chain.mine();
+    }
+    return made;
+  }
+  /** How often each of these transactions was asked of the server. */
+  const askedFor = (txids: string[]) =>
+    txids.map((id) => chain.calls.filter((c) => c.method === ELECTRUM_METHODS.txGet && c.params[0] === id).length);
+  const states = () => state().payments.map((p) => p.state);
+
+  it('asks for the history a few transactions at a time, and for each once while the page is open', async () => {
+    const made = await sentOnes(6);
+    let walking = false;
+    let [out, most] = [0, 0];
+    chain.before = async (method) => {
+      walking ||= method === ELECTRUM_METHODS.getHistory;
+      if (!walking || method !== ELECTRUM_METHODS.txGet) return;
+      most = Math.max(most, ++out);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      out--;
+    };
+    await state().open(ref);
+    await state().refresh();
+    expect(states()).toEqual(Array(6).fill('sent'));
+    for (const m of made) expect(row(m.record.id).txid).toBe(m.spentBy);
+    expect(most).toBe(4);
+    expect(askedFor(made.map((m) => m.spentBy))).toEqual(Array(6).fill(1));
+  });
+
+  it('reads the history no further back than the last payment it looks for', async () => {
+    // Its coin is older than all the others, so only its own spending says where to stop.
+    const first = chain.pay(group.script, 20n * EVR);
+    const old = await sentOnes(8);
+    relay.clear();
+    const p = await proposal([B[0], C[0]], { coins: await coinOf(first), amount: 'all' });
+    relay.post(p.record);
+    const last = chain.accept(finalTransaction(p).rawHex);
+    chain.calls.length = 0;
+    await state().open(ref);
+    expect(states()).toEqual(['sent']);
+    expect(askedFor([last])).toEqual([1]);
+    // Those asked beside it, at once, are all.
+    expect(askedFor(old.map((m) => m.spentBy)).filter(Boolean).length).toBeLessThan(4);
+  });
+
+  it('finds what spent an older coin in a block before a newer coin came', async () => {
+    const made = [...(await sentOnes(1)), ...(await sentOnes(1))];
+    await state().open(ref);
+    for (const m of made) expect(row(m.record.id)).toMatchObject({ state: 'sent', txid: m.spentBy });
+  });
+
+  it('finds what spent a coin in the very block it came in', async () => {
+    // The change of one payment is spent before any block: both go into the same one.
+    chain.accept(finalTransaction(await proposal([B[0], C[0]])).rawHex);
+    const p = await proposal([B[0], C[0]], { amount: 'all' });
+    relay.post(p.record);
+    const spentBy = chain.accept(finalTransaction(p).rawHex);
+    chain.mine();
+    await state().open(ref);
+    expect(only()).toMatchObject({ state: 'sent', txid: spentBy });
+  });
+
+  it('reads the coins and walks the history once for a draw, however many payments there are to judge', async () => {
+    await sentOnes(1);
+    // Each reading of the address's coins, and each walk of its history, asks what the address is called there.
+    const looks = vi.spyOn(addresses, 'scriptToElectrumScripthash');
+    await state().open(ref);
+    const forOne = looks.mock.calls.length;
+    await sentOnes(2);
+    looks.mockClear();
+    await state().open(ref);
+    expect(states()).toEqual(['sent', 'sent', 'sent']);
+    expect(looks.mock.calls.length).toBe(forOne);
+    looks.mockRestore();
+  });
+
+  /** Each payment judged, and each turn the screen got after one. `at`: done at the first. */
+  function watched(at: () => void = () => {}) {
+    const seen: string[] = [];
+    const real = engine.reviewFromChain;
+    const spy = vi.spyOn(engine, 'reviewFromChain').mockImplementation((...args) => {
+      seen.push('payment');
+      setTimeout(() => seen.push('turn'), 0);
+      if (seen.length === 1) at();
+      return real(...args);
+    });
+    return { seen, restore: () => spy.mockRestore() };
+  }
+  const threeWaiting = async () => {
+    for (let i = 1n; i <= 3n; i++) relay.post((await proposal([B[0]], { amount: i * EVR })).record);
+  };
+
+  it('gives the screen a turn between two payments', async () => {
+    await threeWaiting();
+    const { seen, restore } = watched();
+    await state().open(ref);
+    restore();
+    expect(seen.slice(0, 5)).toEqual(['payment', 'turn', 'payment', 'turn', 'payment']);
+  });
+
+  it('judges no more payments for a page that has been closed', async () => {
+    await threeWaiting();
+    const { seen, restore } = watched(() => state().close());
+    await state().open(ref);
+    restore();
+    expect(seen.filter((s) => s === 'payment')).toHaveLength(1);
   });
 });

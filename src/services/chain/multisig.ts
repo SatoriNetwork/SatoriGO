@@ -11,7 +11,6 @@ import * as secp256k1 from '@noble/secp256k1';
 import { issueChainFor, issueOutputs, ownerTokenSpent, issueBurnSats, type Issue } from './assetIssue';
 import { decodeAssetScript } from './assetScript';
 import { feePolicyFor, type ChainFeePolicy, type ChainNetwork } from './chainParams';
-import type { ElectrumClient } from './electrumTypes';
 import { assertFeeSane, clampFeeRate } from './feePolicy';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
 import { readIssue, type ReadIssue } from './multisigIssue';
@@ -22,7 +21,6 @@ import {
   p2shOutputScript,
   p2shScriptSig,
   readP2shOutput,
-  readP2shUtxos,
   scriptHashLock,
   SIGNATURE_PLACEHOLDER,
   signedBytes,
@@ -688,15 +686,4 @@ export function finalTransaction(reviewed: Review): { rawHex: string; txid: stri
   });
   const { rawHex, txid } = serializeSignedTx(tx);
   return { rawHex, txid };
-}
-
-/**
- * The coins of a reviewed payment that are no longer on the group's address:
- * with any, it can never be sent. Only a read of the chain says so. A read that
- * fails throws, which says nothing about the payment.
- */
-export async function spentCoins(client: ElectrumClient, reviewed: Review): Promise<P2shUtxo[]> {
-  const unspent = await readP2shUtxos(client, reviewed.group.script, reviewed.net);
-  const there = new Set(unspent.map((c) => `${c.txid}:${c.vout}`));
-  return reviewed.inputs.filter((c) => !there.has(`${c.txid}:${c.vout}`));
 }

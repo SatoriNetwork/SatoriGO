@@ -116,7 +116,7 @@ export function sumCoins(coins: readonly Pick<P2shUtxo, 'valueSats' | 'assetName
  *  txid: a transaction may pay several addresses, each its own coins, and an
  *  address says its chain too, by which an output is read. */
 const keptCoins = new Map<string, Promise<ReadonlyMap<number, Readonly<P2shUtxo>>>>();
-const TXS_AT_ONCE = 4;
+export const TXS_AT_ONCE = 4;
 
 /** The coins of the transaction `id` on `address`, the one of `redeemScript`,
  *  asked of the server unless they have been read. Readers at once share the

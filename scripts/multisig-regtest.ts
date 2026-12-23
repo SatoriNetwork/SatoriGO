@@ -30,7 +30,6 @@ import {
   proposeSpend,
   reviewProposal,
   signProposal,
-  spentCoins,
   type Group,
   type ProposalRecord,
   type Review,
@@ -294,9 +293,14 @@ const cases: [string, () => Promise<void>][] = [
       fund(wallet, 3n * EVR);
       const first = review(wallet, await propose(wallet, { to: outsider(), amount: 1n * EVR }));
       const second = sign(review(wallet, await propose(wallet, { to: outsider(), amount: 2n * EVR })), wallet.keys.slice(0, 2));
-      must((await spentCoins(client, second)).length === 0, 'dead before anything was sent');
+      // How many of the second's coins the node no longer lists: with any, it can never be sent.
+      const goneOfSecond = async () => {
+        const there = (await readP2shUtxos(client, second.group.script, second.net)).map((c) => `${c.txid}:${c.vout}`);
+        return second.inputs.filter((c) => !there.includes(`${c.txid}:${c.vout}`)).length;
+      };
+      must((await goneOfSecond()) === 0, 'dead before anything was sent');
       send(sign(first, wallet.keys.slice(0, 2)));
-      must((await spentCoins(client, second)).length === 1, 'not seen as dead');
+      must((await goneOfSecond()) === 1, 'not seen as dead');
       refused(finalTransaction(second).rawHex, 'the second payment of a spent coin');
     },
   ],

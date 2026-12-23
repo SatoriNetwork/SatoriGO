@@ -13,7 +13,6 @@ import {
   readGroupRecord,
   reviewProposal,
   signProposal,
-  spentCoins,
   type Group,
   type ProposalRecord,
   type SpendRequest,
@@ -653,40 +652,5 @@ describe('a payment known again on the chain', () => {
     expect(proposalIdOf(other.rawHex)).toBe(record.id);
     expect(proposalIdOf(record.partialTxHex)).toBe(record.id);
     expect(() => proposalIdOf('00')).toThrow('unreadable');
-  });
-});
-
-describe('when a payment is dead (rule 6)', () => {
-  const funded = fund(trio, [[6n * EVR], [6n * EVR]]);
-  const record = proposeSpend(request({ coins: funded.coins, amount: 8n * EVR }));
-  // What the relay or another member says about it changes nothing.
-  const said = { ...record, rejectorPubkeys: trio.pubkeys, status: 'dead', spent: true };
-  const review = reviewProposal(trio, said, funded.previous, EVRMORE_TESTNET);
-  /** A server that lists these coins, or fails at `failing`. */
-  const chain = (unspent: readonly P2shUtxo[], failing?: string) =>
-    ({
-      isConnected: () => true,
-      request: async (method: string, params: unknown[]) => {
-        if (failing && method.endsWith(failing)) throw new Error('timeout');
-        if (method === 'blockchain.scripthash.listunspent') {
-          return unspent.map((c) => ({ tx_hash: c.txid, tx_pos: c.vout, height: 1, value: 0 }));
-        }
-        return funded.previous.get(params[0] as string);
-      },
-    }) as unknown as ElectrumClient;
-
-  it('is dead only when the chain no longer lists a coin it spends', async () => {
-    expect(await spentCoins(chain(funded.coins), review)).toEqual([]);
-    expect(await spentCoins(chain([funded.coins[1]]), review)).toEqual([funded.coins[0]]);
-    expect(await spentCoins(chain([]), review)).toEqual(review.inputs);
-  });
-
-  it('is not said to be dead by a read that failed', async () => {
-    // Coins no test above has read: a transaction once read is not fetched again.
-    const unread = fund(trio, [[6n * EVR], [6n * EVR]]);
-    const its = reviewProposal(trio, proposeSpend(request({ coins: unread.coins, amount: 8n * EVR })), unread.previous, EVRMORE_TESTNET);
-    for (const method of ['listunspent', 'transaction.get']) {
-      await expect(spentCoins(chain(unread.coins, method), its)).rejects.toThrow('timeout');
-    }
   });
 });

@@ -44,7 +44,6 @@ import {
   relayChain,
   reviewFromChain,
   signProposal,
-  spentCoins,
   waitsForKey,
   type Group,
   type ProposalRecord,
@@ -53,9 +52,10 @@ import {
 } from '../services/chain/multisig';
 import type { ReadIssue } from '../services/chain/multisigIssue';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shOutputScript, readP2shCoins, readP2shUtxos, sumCoins, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
+import { p2shOutputScript, readP2shCoins, readP2shUtxos, sumCoins, txFromHex, TXS_AT_ONCE, type P2shUtxo } from '../services/chain/p2sh';
 import { serializeSignedTx } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTransaction, UnansweredCoinSendError } from '../services/chain/unansweredSend';
+import { eachAtOnce } from '../services/eachAtOnce';
 import { readMagicRecords } from '../services/magicRecords';
 import { NostrError } from '../services/nostr/errors';
 import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
@@ -354,6 +354,9 @@ async function rawOf(chain: ElectrumClient, txid: string): Promise<string | null
   }
 }
 
+/** A coin by its name: the transaction that made it, and which of its outputs. */
+const coinKey = ({ txid, vout }: { txid: string; vout: number }) => `${txid}:${vout}`;
+
 // ---------------------------------------------------------------------------
 // The store
 // ---------------------------------------------------------------------------
@@ -495,32 +498,53 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
   const read = (now: Now, group: Group, record: unknown) =>
     reviewFromChain(group, record, (txid) => rawOf(now.chain, txid), now.access.net);
 
-  /** The transaction that spent `coin`, looked for in the shared wallet's own history, and the payment it is. */
-  async function spenderOf(now: Now, group: Group, coin: P2shUtxo): Promise<{ txid: string; id: string | null } | null> {
+  /** The transaction that spent each of `coins`, and the payment it is, by the coin. The shared wallet's own history
+   *  is walked once for all of them, a few transactions at a time, until each has its spender. */
+  async function spendersOf(now: Now, group: Group, coins: readonly P2shUtxo[]) {
+    const found = new Map<string, { txid: string; id: string | null }>();
+    const sought = new Set(coins.map(coinKey));
+    if (!sought.size) return found;
     const at = scriptToElectrumScripthash(p2shOutputScript(group.script));
     const history = await now.chain.request<ElectrumHistoryItem[]>(ELECTRUM_METHODS.getHistory, [at]);
-    const made = history.find((h) => h.tx_hash === coin.txid)?.height;
+    const heights = new Map(history.map((h) => [h.tx_hash, h.height]));
     // Nothing spends a coin before the block it is in. The newest first: the mempool, then back.
-    const after = history
-      .filter((h) => h.tx_hash !== coin.txid && (made === undefined || h.height <= 0 || (made > 0 && h.height >= made)))
+    const from = Math.min(
+      ...coins.map((c) => {
+        const made = heights.get(c.txid);
+        return made === undefined ? 0 : made > 0 ? made : Infinity;
+      }),
+    );
+    const newest = history
+      .filter((h) => h.height <= 0 || h.height >= from)
       .sort((a, b) => (a.height <= 0 ? Infinity : a.height) - (b.height <= 0 ? Infinity : b.height))
       .reverse();
-    for (const { tx_hash } of after) {
+    await eachAtOnce(newest, TXS_AT_ONCE, async ({ tx_hash }) => {
+      if (!sought.size) return;
       const raw = await now.chain.request<string>(ELECTRUM_METHODS.txGet, [tx_hash]);
       const tx = txFromHex(raw);
       if (serializeSignedTx(tx).txid !== tx_hash) throw new ChainUnread();
-      if (!tx.inputs.some((input) => input.txid === coin.txid && input.vout === coin.vout)) continue;
+      const spent = tx.inputs.map(coinKey).filter((coin) => sought.delete(coin));
+      if (!spent.length) return;
+      let id: string | null = null;
       try {
-        return { txid: tx_hash, id: proposalIdOf(raw) };
+        id = proposalIdOf(raw);
       } catch {
-        return { txid: tx_hash, id: null };
+        // Not of a payment's shape: it spent the coin all the same.
       }
-    }
-    return null;
+      for (const coin of spent) found.set(coin, { txid: tx_hash, id });
+    });
+    return found;
   }
 
-  /** One payment from every copy of it: the phone's, Magic's, the relays'. */
-  async function rowOf(now: Now, group: Group, id: string, copy: { kept?: Kept; magic?: ProposalRecord; relay?: ProposalRecord }): Promise<GroupPayment> {
+  /** One payment's copies, the phone's, Magic's and the relays', as the engine reads them: every signature of it is
+   *  checked here. `gone` is a coin it spends that is not among `unspent`: with one, it can never be sent. */
+  async function readingOf(
+    now: Now,
+    group: Group,
+    id: string,
+    copy: { kept?: Kept; magic?: ProposalRecord; relay?: ProposalRecord },
+    unspent: ReadonlySet<string>,
+  ) {
     const copies: Partial<ProposalRecord>[] = [copy.kept?.record, copy.magic, copy.relay].filter((c) => !!c).map((c) => c!);
     let review: Review | null = null;
     let unreadable: string | null = null;
@@ -538,30 +562,36 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
 
     const myNo = copy.kept?.no ?? [];
     const relayNo = texts(copy.relay?.rejectorPubkeys);
-    const said = [...myNo, ...texts(copy.magic?.rejectorPubkeys), ...relayNo];
     // Another member's signature that the relays do not show is not this phone's to give.
     const mine = onPhone?.signers.filter((key) => now.myKeys.includes(key)) ?? [];
     const shared = !copy.relay
       ? false
       : !copy.kept || (!!onPhone && shows(onPhone, copy.relay, mine) && myNo.every((key) => relayNo.includes(key)));
+    const gone = review?.inputs.find((c) => !unspent.has(coinKey(c)));
+    return { id, copy, first: copies[0], review, unreadable, shared, gone };
+  }
 
+  /** The payment as it is drawn. `spender` is what spent its gone coin, when the history names it. */
+  async function rowOf(
+    now: Now,
+    group: Group,
+    { id, copy, first, review, unreadable, shared }: Awaited<ReturnType<typeof readingOf>>,
+    spender: { txid: string; id: string | null } | undefined,
+  ): Promise<GroupPayment> {
+    const said = [...(copy.kept?.no ?? []), ...texts(copy.magic?.rejectorPubkeys), ...texts(copy.relay?.rejectorPubkeys)];
     const sent = copy.kept?.sent;
     let state: GroupPaymentState = sent ? (sent.unsure ? 'maybe-sent' : 'sent') : 'waiting';
     let txid = sent?.txid ?? null;
-    if (review) {
-      const gone = await spentCoins(now.chain, review);
-      const spender = gone.length ? await spenderOf(now, group, gone[0]) : null;
-      if (spender) {
-        state = spender.id === id ? 'sent' : 'dead';
-        txid = spender.txid;
-      }
+    if (spender) {
+      state = spender.id === id ? 'sent' : 'dead';
+      txid = spender.txid;
     }
 
     // Asked only while it waits: once it is sent, its name is taken by the very asset it made.
     const asset = review?.issue && state === 'waiting' ? await assetNow(now, review.issue) : null;
     const open = state === 'waiting' && !asset?.whyNot;
 
-    const { proposerPubkey, description, createdAt } = copies[0];
+    const { proposerPubkey, description, createdAt } = first;
     const proposer = typeof proposerPubkey === 'string' ? proposerPubkey.toLowerCase() : '';
     const signers = review?.signers ?? [];
     return {
@@ -603,13 +633,23 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       const holds: GroupBalance = { ...sumCoins(coins), leftOut: unread };
       // A payment can still happen while every coin it spends is listed there, one this wallet cannot read too. Such
       // a one is never left out, nor is what the phone holds. `named` is oldest first: of the rest the newest are read.
-      const unspent = new Set([...coins, ...unread].map((c) => `${c.txid}:${c.vout}`));
-      const gone = (r: ProposalRecord) => txFromHex(r.partialTxHex).inputs.some((c) => !unspent.has(`${c.txid}:${c.vout}`));
+      const unspent = new Set([...coins, ...unread].map(coinKey));
+      const gone = (r: ProposalRecord) => txFromHex(r.partialTxHex).inputs.some((c) => !unspent.has(coinKey(c)));
       const theirs = named.filter((r) => !copies.has(r.id) && gone(r));
       const older = new Set(theirs.slice(0, -RELAY_PAYMENTS_READ).map((r) => r.id));
       for (const r of named) if (!older.has(r.id)) copies.set(r.id, { ...copies.get(r.id), relay: r });
+      const readings: Awaited<ReturnType<typeof readingOf>>[] = [];
+      for (const [id, copy] of copies) {
+        // A turn for the screen between two payments: without it nothing answers a tap while their signatures are
+        // checked.
+        if (readings.length) await new Promise((resolve) => setTimeout(resolve, 0));
+        // A screen that has gone reads no further. A read that a newer one overtook finishes: what it read is acted on.
+        if (turn !== mine) return null;
+        readings.push(await readingOf(now, group, id, copy, unspent));
+      }
+      const spenders = await spendersOf(now, group, readings.flatMap((r) => r.gone ?? []));
       const payments: GroupPayment[] = [];
-      for (const [id, copy] of copies) payments.push(await rowOf(now, group, id, copy));
+      for (const r of readings) payments.push(await rowOf(now, group, r, r.gone && spenders.get(coinKey(r.gone))));
       if (turn !== mine) return null;
       if (nth !== reads) return payments;
       drawnFor = { wallet: now.wallet, chainId: now.chainId };
