@@ -38,7 +38,7 @@ import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { useSending } from '../useSending';
-import { shortAccountAddress } from '../walletGroups';
+import { apartFromNamesake, shortAccountAddress } from '../walletGroups';
 import { Banner, Confirm, EVM_ADDRESS_RE, Frame, onlyOn, Row, useNameOf, ZERO_RE } from './parts';
 
 /** A longer text makes a QR code a phone cannot read. */
@@ -435,7 +435,7 @@ function Main({ go }: { go(view: View): void }) {
           : owner
             ? `Signing as ${nameOf(account) ?? 'this account'} (${shortAccountAddress(account)}), an owner.`
             : `${nameOf(account) ?? 'This account'} (${shortAccountAddress(account)}) is not one of the owners, so it can look but cannot sign.`}
-        {other ? ` Your account ${other.name} is an owner: switch to it on the wallet's home to sign.` : ''}
+        {other ? ` Your account ${other.name}${apartFromNamesake(other, wallets)} is an owner: switch to it on the wallet's home to sign.` : ''}
       </div>
 
       <div className="section-label">Owners</div>
@@ -789,7 +789,9 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
   const { plan } = quote;
   const { meaning } = quote;
   const said = describe(meaning, quote.tx.nonce, words);
-  const me = nameOf(quote.account) ?? shortAccountAddress(quote.account);
+  const wallets = useLiveStore((s) => s.wallets);
+  const paying = wallets.find((w) => w.address && sameAddress(w.address, quote.account));
+  const me = (nameOf(quote.account) ?? shortAccountAddress(quote.account)) + (paying ? apartFromNamesake(paying, wallets) : '');
   const problem = plan.shortfall ?? plan.capRefusal;
 
   const confirm = async () => {

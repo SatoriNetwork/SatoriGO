@@ -13,7 +13,7 @@ import { BrandLogo, TokenIcon } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { AccountAvatar } from '../../components/AccountAvatar';
 import { useLiveStore, chainDisplayName, nativeTickerFor } from '../../store/liveStore';
-import { groupWallets, flattenGroups, shortAccountAddress, memberLabel } from './walletGroups';
+import { groupWallets, flattenGroups, shortAccountAddress, memberLabel, apartFromNamesake } from './walletGroups';
 import { walletKindTag } from './walletKindTag';
 
 type LiveLockProps = Record<string, never>;
@@ -426,7 +426,7 @@ export function LiveLock(_props: LiveLockProps) {
                   <span className="lock-wallet-name">{node.title}</span>
                   <span className="mono lock-wallet-addr" data-testid={`live-lock-group-sub-${ni}`}>
                     {many
-                      ? `${tickerOf(target)} · ${node.members.length} accounts · unlocks ${memberLabel(target, node.title, node.members.length)}`
+                      ? `${tickerOf(target)}${apartFromNamesake({ ...target, name: node.title }, flatRows.filter((w) => !node.members.includes(w)))} · ${node.members.length} accounts · unlocks ${memberLabel(target, node.title, node.members.length)}`
                       : target.address
                         ? `EVM · ${shortAccountAddress(target.address)}`
                         : 'EVM · 1 account'}

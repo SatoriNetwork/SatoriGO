@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { BookUser, Check, Wallet } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
+import { apartFromNamesake } from './walletGroups';
 
 /** Past this many wallets the chip grid would eat the screen (an EVM seed can
  *  carry 20 accounts): a dropdown then, chips for the common 1 to 4. */
@@ -95,13 +96,15 @@ export function MyWalletsPicker({
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {wallets.map((w, i) => {
           const isPicked = !!w.address && same(current, w.address);
+          // A phone has no hover title: of two chips with one name, each says its address.
+          const apart = apartFromNamesake(w, wallets);
           return (
             <button
               key={w.id}
               type="button"
               className="chip"
               onClick={() => onPick(w.address)}
-              aria-label={`${verb} my wallet ${w.name}`}
+              aria-label={`${verb} my wallet ${w.name}${apart}`}
               aria-pressed={isPicked}
               title={`${w.name}: ${w.address}`}
               data-testid={`${testIdPrefix}-wallet-${i}`}
@@ -121,6 +124,8 @@ export function MyWalletsPicker({
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {w.name}
               </span>
+              {/* Outside the name's span: a long name is cut, the address never. */}
+              {apart && <span style={{ flexShrink: 0 }}>{apart}</span>}
             </button>
           );
         })}

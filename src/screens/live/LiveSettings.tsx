@@ -100,6 +100,7 @@ import {
   siblingAccounts,
   shortAccountAddress,
   memberLabel,
+  apartFromNamesake,
 } from './walletGroups';
 import { restoredFrom, walletKindTag, type TaggableWallet } from './walletKindTag';
 import { TokenIcon } from '../../components/BrandLogo';
@@ -873,7 +874,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             <span className="desc-whole">
               {w.id === activeWalletId && <span style={{ color: 'var(--success)', fontWeight: 600 }}>{'active · '}</span>}
               <span className={nested && w.address ? 'mono' : undefined}>
-                {nested && w.address ? shortAccountAddress(w.address) : chainDisplayName(w.network)}
+                {nested && w.address ? shortAccountAddress(w.address) : chainDisplayName(w.network) + apartFromNamesake(w, wallets)}
               </span>
               {!nested && ` · ${kindLabel(w)}`}
               {w.passwordless && <span style={{ color: 'var(--warning)' }}>{' · No password'}</span>}
@@ -901,8 +902,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             type="button"
             className="icon-btn row-remove"
             onClick={() => void askRemove(w.id)}
-            aria-label={`Remove ${w.name}`}
-            title={`Remove ${w.name}`}
+            aria-label={`Remove ${w.name}${apartFromNamesake(w, wallets)}`}
+            title={`Remove ${w.name}${apartFromNamesake(w, wallets)}`}
             data-testid={`live-wallet-remove-${w.id}`}
           >
             <Trash2 size={14} />
@@ -996,7 +997,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
 
       {removeTarget && (
         <ConfirmModal
-          title={`Remove "${removeTarget.name}"?`}
+          title={`Remove "${removeTarget.name}"${apartFromNamesake(removeTarget, wallets)}?`}
           description={
             /* Removing ONE account of a seed that has others is not removing the
                seed: the words stay on this device in its siblings and bring this
@@ -2748,7 +2749,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   // the wallet was deleted (should be pruned on read, but be safe).
                   const bound = wallets.find((w) => w.id === site.walletId);
                   const walletLabel =
-                    bound?.name ?? `wallet ${site.walletId.slice(0, 6)}…`;
+                    bound ? bound.name + apartFromNamesake(bound, wallets) : `wallet ${site.walletId.slice(0, 6)}…`;
                   return (
                     <div
                       key={`${site.family ?? 'evr'}|${site.origin}|${site.walletId}`}

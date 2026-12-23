@@ -88,12 +88,14 @@ describe('the backup file', () => {
     render(<RestorePanel onDone={() => {}} />);
     const picked = new File([file.text], 'backup.json', { type: 'application/json' });
     Object.defineProperty(picked, 'text', { value: async () => file.text });
+    const short = (network: string) => shortAccountAddress(s().wallets.find((w) => w.name === 'Savings' && w.network === network)!.address);
+    const shown = [short('mainnet'), short('evm')];
     fireEvent.change(screen.getByTestId('live-rec-restore-file'), { target: { files: [picked] } });
     fireEvent.change(await screen.findByTestId('live-rec-restore-pw'), { target: { value: 'file password' } });
     fireEvent.click(screen.getByTestId('live-rec-restore-read'));
     const losing = await screen.findByTestId('live-rec-restore-losing', undefined, { timeout: 60_000 });
     expect(losing.textContent).toContain('these wallets');
-    expect(losing.textContent).toContain('Savings, Savings');
+    expect(losing.querySelector('strong')!.textContent).toBe(`Savings (${shown[0]}), Savings (${shown[1]})`);
   }, 120_000);
 
   it('Replace names what goes as two wallets when two go', async () => {
@@ -120,6 +122,62 @@ describe('the backup file', () => {
     expect((await s().applyRestore('merge')).ok).toBe(true);
     await s().loadWallets();
     expect(s().wallets.map((w) => w.id).sort()).toEqual([a, aBtc, b].sort());
+  }, 120_000);
+});
+
+/** The restore preview of `file`, as the screen shows it: a line each wallet, and what a Replace removes. */
+async function previewOf(file: string) {
+  render(<RestorePanel onDone={() => {}} />);
+  const picked = new File([file], 'backup.json', { type: 'application/json' });
+  Object.defineProperty(picked, 'text', { value: async () => file });
+  fireEvent.change(screen.getByTestId('live-rec-restore-file'), { target: { files: [picked] } });
+  fireEvent.change(await screen.findByTestId('live-rec-restore-pw'), { target: { value: 'file password' } });
+  fireEvent.click(screen.getByTestId('live-rec-restore-read'));
+  await screen.findByTestId('live-rec-restore-preview', undefined, { timeout: 60_000 });
+  return {
+    held: screen.getAllByTestId('live-rec-restore-wallet').map((line) => line.firstChild!.textContent),
+    lost: screen.queryByTestId('live-rec-restore-losing')?.querySelector('strong')!.textContent,
+  };
+}
+
+async function fileOf(s: Awaited<ReturnType<typeof fresh>>) {
+  const file = await s().exportBackup('file password');
+  if (!file.ok) throw new Error(file.error);
+  return file.text;
+}
+
+const shortOf = (s: Awaited<ReturnType<typeof fresh>>, id: string) => shortAccountAddress(s().wallets.find((w) => w.id === id)!.address);
+
+describe('the restore preview and two wallets of one name', () => {
+  it('lists each with its address, and a name nobody shares as it is', async () => {
+    const s = await fresh();
+    await add(s, WORDS_C, 'Kept');
+    const b = await add(s, WORDS_B, 'Savings');
+    const a = await add(s, WORDS_A, 'Savings');
+    const { held } = await previewOf(await fileOf(s));
+    expect(held).toEqual(['Kept', `Savings (${shortOf(s, b)})`, `Savings (${shortOf(s, a)})`]);
+  }, 120_000);
+
+  it('gives the address of the entry whose name is shown', async () => {
+    const s = await fresh();
+    const a = await add(s, WORDS_A, 'Savings');
+    const aBtc = await enable(s, a, 'bitcoin-mainnet');
+    await s().renameWallet(aBtc, 'Holiday');
+    const b = await add(s, WORDS_B, 'Holiday');
+    const { held } = await previewOf(await fileOf(s));
+    expect(held).toEqual([`Savings, Holiday (${shortOf(s, aBtc)})`, `Holiday (${shortOf(s, b)})`]);
+  }, 120_000);
+
+  it('one the file holds and one a Replace removes, under one name, are not taken for one', async () => {
+    let s = await fresh();
+    const b = await add(s, WORDS_B, 'Savings');
+    const file = await fileOf(s);
+    const inFile = shortOf(s, b);
+    s = await fresh();
+    const a = await add(s, WORDS_A, 'Savings');
+    const { held, lost } = await previewOf(file);
+    expect(held).toEqual([`Savings (${inFile})`]);
+    expect(lost).toBe(`Savings (${shortOf(s, a)})`);
   }, 120_000);
 });
 

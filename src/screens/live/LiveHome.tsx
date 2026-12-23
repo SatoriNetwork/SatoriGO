@@ -38,6 +38,7 @@ import {
   siblingAccounts,
   shortAccountAddress,
   memberLabel,
+  apartFromNamesake,
   filterAccountsForChain,
 } from './walletGroups';
 import { orderAssetsForDisplay, applyManualOrder, moveInOrder, orderableNames } from './assetOrder';
@@ -3375,7 +3376,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
 
       {deleteTarget && (
         <ConfirmModal
-          title={`Remove "${deleteTarget.name}"?`}
+          title={`Remove "${deleteTarget.name}"${apartFromNamesake(deleteTarget, wallets)}?`}
           /* An account of a seed that has other accounts is NOT the seed: the
              words stay on this device in its siblings, and re-adding the index
              brings this address back. Saying "you will lose access" there would

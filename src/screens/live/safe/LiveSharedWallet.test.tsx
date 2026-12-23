@@ -65,6 +65,8 @@ const tabsFollowed = () => NAV.openTab.mock.calls.length + NAV.openSettings.mock
 
 const ETH = 10n ** 18n;
 let fake: FakeSafe;
+/** A key that is no owner and no stranger's: another wallet of this phone. */
+const PHONE_ONLY = new Uint8Array(32).fill(0x07);
 const verifyPassword = vi.fn(async (pw: string) => pw === 'right');
 
 function as(key: Uint8Array, name = 'Account 1') {
@@ -156,6 +158,36 @@ describe('the shared wallet', () => {
     expect(screen.getAllByTestId('live-safe-owner')[0]).toHaveTextContent('Account 1');
     expect(byId('live-safe-account')).toHaveTextContent(/Signing as Account 1.*an owner/);
     expect(byId('live-safe-new')).toBeEnabled();
+  });
+
+  /** The wallets of this phone: the signer's first, then others, each a name and a key. */
+  const onPhone = (...of: [string, Uint8Array][]) =>
+    useLiveStore.setState({
+      wallets: of.map(([name, key], i) => ({ id: `w${i + 1}`, name, address: privateKeyToEvmKey(key).address, network: 'evm:base', family: 'evm' })) as never,
+    });
+  const shortOf = (key: Uint8Array) => {
+    const { address } = privateKeyToEvmKey(key);
+    return `${address.slice(0, 6)}…${address.slice(-4)}`;
+  };
+
+  it('says which of two accounts of one name is the owner to switch to', async () => {
+    as(STRANGER_KEY, 'Other');
+    onPhone(['Other', STRANGER_KEY], ['Savings', K1], ['Savings', PHONE_ONLY]);
+    await open();
+    expect(byId('live-safe-account')).toHaveTextContent(`Your account Savings (${shortOf(K1)}) is an owner`);
+    cleanup();
+    onPhone(['Other', STRANGER_KEY], ['Savings', K1]);
+    await open();
+    expect(byId('live-safe-account')).toHaveTextContent('Your account Savings is an owner');
+  });
+
+  it('says which of two accounts of one name pays the fee', async () => {
+    onPhone(['Savings', K1], ['Savings', PHONE_ONLY]);
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    expect(byId('live-safe-review')).toHaveTextContent(`You pay the network fee from Savings (${shortOf(K1)}), not the shared wallet`);
   });
 
   it('lets an account that is not an owner see everything and sign nothing, and says why', async () => {

@@ -32,6 +32,7 @@ import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
 import { BACKUP_NOT_SAVED, backupAnswered, backupAsked } from '../../store/backupMark';
 import { backupNoun, restoredFrom } from './walletKindTag';
+import { apartFromNamesake } from './walletGroups';
 import { walletsBySecret } from './walletsBySecret';
 import { useTypedInView } from './useTypedInView';
 
@@ -61,11 +62,15 @@ export function backupNetworkLabel(network: string): string {
   }
 }
 
-/** What one wallet's entries are called: the first's name, and any other that is more than that name
- *  with its network's tag (an entry renamed since, a second account), so no name is ever left out. */
-function namesOf([first, ...others]: WalletSummary[]): string {
-  const more = others.filter((w) => headerWalletName(w) !== headerWalletName(first));
-  return [first, ...more].map((w) => w.name).join(', ');
+/** The entries one wallet is called by: the first, and any other that is more than its name with its
+ *  network's tag (an entry renamed since, a second account), so no name is ever left out. */
+function namedBy([first, ...others]: WalletSummary[]): WalletSummary[] {
+  return [first, ...others.filter((w) => headerWalletName(w) !== headerWalletName(first))];
+}
+
+/** What one wallet is called where `shown` are all the entries named on the screen. */
+function namesOf(entries: WalletSummary[], shown: WalletSummary[]): string {
+  return namedBy(entries).map((w) => w.name + apartFromNamesake(w, shown)).join(', ');
 }
 
 type Panel = 'none' | 'code' | 'backup' | 'restore';
@@ -635,6 +640,8 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: num
     // Counted and listed by wallet, not by entry: one phrase or key with its copy is one wallet.
     const held = walletsBySecret(preview.wallets);
     const lost = walletsBySecret(preview.losing);
+    // Both lists are on the screen at once: a wallet of the file and one that goes can share a name.
+    const shown = [...held, ...lost].flatMap(namedBy);
     // Missing: a wallet of the file with nothing of its words or key on this phone.
     const missing = held.filter((entries) => !entries.some((w) => preview.alreadyHere.includes(w.id))).length;
     // Which of several files this is: Replace takes its names over any given since. It may not say.
@@ -652,7 +659,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: num
         <div className="card" style={{ padding: '8px 10px' }}>
           {held.map((entries) => (
             <div key={entries[0].id} style={{ fontSize: 12, lineHeight: 1.7 }} data-testid="live-rec-restore-wallet">
-              {namesOf(entries)}
+              {namesOf(entries, shown)}
               <span className="text-faint" style={{ marginLeft: 6, fontSize: 11 }} data-testid={`live-rec-restore-net-${entries[0].id}`}>
                 {[...new Set(entries.map((w) => backupNetworkLabel(w.network)))].join(', ')}
               </span>
@@ -697,7 +704,7 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: num
             <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 2 }} />
             <span>
               Replacing removes {lost.length === 1 ? 'this wallet' : 'these wallets'} from
-              this device: <strong>{lost.map(namesOf).join(', ')}</strong>. Save a
+              this device: <strong>{lost.map((entries) => namesOf(entries, shown)).join(', ')}</strong>. Save a
               backup first if you cannot re-import {lost.length === 1 ? 'it' : 'them'}{' '}
               from {lost.length === 1 ? `its ${backupNoun(preview.losing)}` : `their ${restoredFrom(preview.losing)}`}.
             </span>
