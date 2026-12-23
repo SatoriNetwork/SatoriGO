@@ -892,8 +892,10 @@ function sameAppKeyLineage(a: AppKeyRecord | undefined, b: AppKeyRecord | undefi
 }
 
 /** A hostile or corrupt file must not be able to ask for an unbounded loop of
- *  wallet work. Far above any real install. */
-const MAX_RESTORED_WALLETS = 200;
+ *  wallet work. Far above any real install (a hundred keys moved from the old
+ *  app are two hundred wallets), and a save of more is refused: it would be a
+ *  file no restore takes. */
+const MAX_RESTORED_WALLETS = 2000;
 
 /** Generate a stable, persisted wallet id. Prefers crypto.randomUUID() when the
  *  runtime exposes it; otherwise falls back to a monotonic counter over the
@@ -2563,6 +2565,11 @@ export class LiveWalletService implements WalletEngine {
     // the records from under their own keys, never a restore's leftovers.
     await this.finishRestore();
     const store = await this.loadStore();
+    if (store.wallets.length > MAX_RESTORED_WALLETS) {
+      throw new Error(
+        `There are ${store.wallets.length} wallets here. A backup file holds ${MAX_RESTORED_WALLETS} at most, so no file was saved.`,
+      );
+    }
     const now = new Date();
     return {
       text: await createBackup(store, filePassword, now, await readRecords(getStorage())),
