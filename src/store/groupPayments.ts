@@ -503,8 +503,6 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     }
   }
 
-  /** Look for a sending the network never answered, by its txid, until it is seen or FOLLOW_FOR_MS after it was
-   *  sent. With no trace of it then, it ends as not sent and waits again. */
   /** After a payment left it holds less. A server reads its mempool only every few seconds, so a list of coins
    *  asked at once may still have the spent ones: they are read again later, as the wallet's own Send reads its
    *  balance again, while this shared wallet's page is still open. */
@@ -516,6 +514,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     }
   }
 
+  /** Look for a sending the network never answered, by its txid, until it is seen or FOLLOW_FOR_MS after it was
+   *  sent. With no trace of it then, it ends as not sent and waits again. */
   function follow(mine: number, now: Now, ref: GroupRef, id: string, sent: Sent) {
     const { txid, at } = sent;
     if (following.has(txid)) return;
