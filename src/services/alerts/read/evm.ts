@@ -4,9 +4,9 @@
 // a transaction the person sent themselves brings back (a swap, a claim) is not
 // money received.
 
-import { decodeUint256, encodeBalanceOf } from '../../chain/evm/erc20';
+import { loadEvmModules } from '../../chain/engine';
 import type { EtherscanIndexer } from '../../chain/evm/indexer/etherscan';
-import { fromQuantity, type EvmRpcClient } from '../../chain/evm/rpc';
+import type { EvmRpcClient } from '../../chain/evm/rpc';
 import { needsHistory, type AccountState, type Balance, type BalancesReading, type Incoming } from '../rule';
 import type { WatchAccount, WatchToken } from '../watch';
 import type { Read, ReadContext } from './types';
@@ -23,6 +23,9 @@ const PATIENCE = 3;
 const HISTORY_BACK = 2000;
 
 export async function readEvm(account: WatchAccount, state: AccountState | undefined, source: EvmSource, ctx: ReadContext): Promise<Read> {
+  const evm = await loadEvmModules();
+  if (!evm) throw new Error('this build has no such EVM chain');
+  const { decodeUint256, encodeBalanceOf, fromQuantity } = evm;
   const { chain, rpc, indexer } = source;
   const me = account.addresses[0].toLowerCase();
   const tokens = new Map<string, WatchToken>();

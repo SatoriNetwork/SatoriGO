@@ -29,6 +29,12 @@ import { runCheck, type CheckState, type Servers } from './run';
 import type { Watch, WatchAccount } from './watch';
 import type { Alert } from './words';
 
+// The test config leaves this engine out; an EVM account needs it.
+vi.mock('../chain/engine', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../chain/engine')>()),
+  loadEvmModules: async () => import('../chain/evm'),
+}));
+
 const addressOf = (n: number) => privateKeyToDerived(new Uint8Array(32).fill(n), EVRMORE_MAINNET).address;
 const MAIN = addressOf(1);
 const SECOND = addressOf(2);
