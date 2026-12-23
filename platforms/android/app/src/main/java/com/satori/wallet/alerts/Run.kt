@@ -61,12 +61,17 @@ class Run(
 
     /** The run is over by itself: its page is done, has taken too long or is gone. */
     fun end() {
-        if (close()) finished()
+        if (!close()) return
+        alerts.ran(answered)
+        finished()
     }
 
-    /** Android took the job back: nothing is told to it. */
+    /**
+     * Android took the job back: nothing is told to it. Cut off before any account was read, the run
+     * says nothing of the servers either: the last look stays as it was.
+     */
     fun stop() {
-        close()
+        if (close() && answered) alerts.ran(true)
     }
 
     private fun close(): Boolean {
@@ -74,7 +79,6 @@ class Run(
         ended = true
         page?.close()
         page = null
-        alerts.ran(answered)
         return true
     }
 

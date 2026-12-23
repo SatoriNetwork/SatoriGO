@@ -132,6 +132,7 @@ class RunTest {
         on()
         run.start()
         next()
+        run.report("w1:evrmore", "[]", "1")
         box.full = true
         run.stop()
         assertEquals(1, closed)
@@ -145,7 +146,30 @@ class RunTest {
         run.stop()
         assertEquals(1, closed)
         assertEquals(0, finished)
+    }
+
+    @Test
+    fun aRunAndroidStopsBeforeAnyAccountWasReadLeavesTheLastLookAsItWas() {
+        on()
+        alerts.ran(true)
+        time = 2_000
+        run.start()
+        next()
+        run.stop()
         assertEquals(1_000L, alerts.status().lastRun)
+        assertTrue("not said of a run that was cut off: no server answered", alerts.status().answered)
+    }
+
+    @Test
+    fun aRunAndroidStopsAfterAnAccountWasReadIsTheLastLook() {
+        on()
+        time = 2_000
+        run.start()
+        next()
+        run.report("w1:evrmore", "[]", "1")
+        run.stop()
+        assertEquals(2_000L, alerts.status().lastRun)
+        assertTrue(alerts.status().answered)
     }
 
     @Test
