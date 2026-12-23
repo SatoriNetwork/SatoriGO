@@ -20,6 +20,7 @@ import {
 } from '../../services/mnemonicQuiz';
 import { networkFor, type EvrmoreNetwork } from '../../services/chain/chainParams';
 import { classifyPrivateKeyOrigin, wifVersionByte } from '../../services/chain/keys';
+import { isStoreWriteFailed } from '../../services/chain/storeWrite';
 import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
 import { NEB_TARGET } from '../../store/nebChain';
@@ -45,13 +46,14 @@ const PASSWORDLESS_ACK_REQUIRED = 'Check the box to confirm you understand the r
  *  entropy). validateMnemonic accepts every one of them, so the form must too. */
 const BIP39_WORD_COUNTS = [12, 15, 18, 21, 24];
 
-/** Map raw key-parsing errors to a clear message for the private-key form. */
-function mapPkError(msg: string): string {
+/** What the private-key form says of a failed import. The messages that are true of what happened and
+ *  written for a person keep their words, each by name: a key this chain cannot use, a write that lost
+ *  to another, stored data that did not read. Anything else is the key library's or a developer's. */
+function mapPkError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : '';
   if (/empty/i.test(msg)) return 'Enter a private key (WIF or hex).';
-  if (/secp256k1|scalar|payload length|checksum|base58|invalid/i.test(msg)) {
-    return "That doesn't look like a valid private key. Paste a WIF or a 64-character hex key.";
-  }
-  return msg;
+  if (isStoreWriteFailed(err) || /uncompressed private key|^The stored wallet data /.test(msg)) return msg;
+  return "That doesn't look like a valid private key. Paste a WIF or a 64-character hex key.";
 }
 
 /** The chains a user can actually PICK, as network params, read from the picker's
@@ -1202,8 +1204,10 @@ function PkImportForm({ onBack }: { onBack(): void }) {
           ? msg === 'already-added'
             ? 'This NEB key is already in the wallet.'
             : 'That is not a valid NEB secret key. Paste the 64 hexadecimal characters.'
-          : mapPkError(msg),
+          : mapPkError(err),
       );
+      // The action keeps the raw message too, and the New wallet form draws whatever stands there.
+      useLiveStore.setState({ error: null });
     }
     setLoading(false);
   };

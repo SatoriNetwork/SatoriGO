@@ -59,7 +59,8 @@ import {
   RAVENCOIN_MAINNET,
   WOJAKCOIN_MAINNET,
 } from '../../services/chain/chainParams';
-import { encodeWif } from '../../services/chain/keys';
+import { encodeWif, parsePrivateKey } from '../../services/chain/keys';
+import { StoreWriteFailedError } from '../../services/chain/storeWrite';
 import { sha256 } from '@noble/hashes/sha256';
 import { concatBytes, bytesToHex } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
@@ -216,5 +217,51 @@ describe('private-key import: WIF version-byte notice', () => {
     fireEvent.click(byId('live-pk-submit'));
     const error = await screen.findByTestId('live-pk-error');
     expect(error.textContent).toMatch(/Enter a private key/i);
+  });
+});
+
+describe('private-key import: what a failed import says', () => {
+  const SENTENCE = "That doesn't look like a valid private key. Paste a WIF or a 64-character hex key.";
+
+  /** Submit `key` and give what the form says under it. */
+  async function saidOf(key: string): Promise<string> {
+    openPkForm();
+    submitWith(key);
+    return (await screen.findByTestId('live-pk-error')).textContent ?? '';
+  }
+
+  it("a mistyped key gets the form's own sentence, never the key library's line", async () => {
+    // The real decoder, so the message is the one the library really throws
+    // (an 'l' is not a base58 letter).
+    importSpy.mockImplementation(async (key: string) => {
+      parsePrivateKey(key);
+    });
+    expect(await saidOf('hello')).toBe(SENTENCE);
+    expect(document.body.textContent).not.toMatch(/Unknown letter/);
+  });
+
+  it('nor does the library line turn up on New wallet, opened after the failure', async () => {
+    // As the store's action does on a failure: it keeps the raw message as well.
+    importSpy.mockImplementation(async (key: string) => {
+      try {
+        parsePrivateKey(key);
+      } catch (err) {
+        useLiveStore.setState({ error: (err as Error).message });
+        throw err;
+      }
+    });
+    await saidOf('hello');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create new wallet' }));
+    expect(byId('live-create').textContent).not.toMatch(/Unknown letter/);
+  });
+
+  it.each([
+    new Error('This is an uncompressed private key. Bitcoin uses native segwit addresses, which require a compressed key.'),
+    new StoreWriteFailedError(),
+    new Error('The stored wallet data under "liveWallets" could not be read. Nothing was changed.'),
+  ])('keeps its own words, being true of what happened: $message', async (err) => {
+    importSpy.mockRejectedValue(err);
+    expect(await saidOf(bytesToHex(PRIV))).toBe(err.message);
   });
 });
