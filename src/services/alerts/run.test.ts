@@ -55,7 +55,7 @@ function phone(watch: Watch, from: Servers, shown: Record<string, string> = {}) 
       reported.push(key);
       kept[key] = JSON.stringify(next);
     }, { servers: from, shown: read(shown), ...opts });
-    return { told, reported, titles: told.map((a) => a.title) };
+    return { told, reported, titles: told.map((a) => a.title), kept: read(kept) as CheckState };
   };
 }
 
@@ -250,6 +250,15 @@ describe('runCheck: Electrum chains', () => {
     s.add(makeTx([{ txid: funds.id, vout: 0 }], [{ to: PAYER, value: 3_00000000n }, { to: MAIN, value: 6_99000000n }]));
     coin(s, MAIN, 4_00000000n, 0, 2);
     expect((await run()).titles).toEqual(['Received 4 EVR']);
+  });
+
+  it('an address refused as too large does not hold the height of the account back', async () => {
+    const s = new Server();
+    s.refuses.add(addressToElectrumScripthash(SECOND));
+    const run = phone(watchOf([account()]), servers(() => s.client()));
+    await run();
+    s.tip = 1100;
+    expect((await run()).kept['w1:mainnet']).toMatchObject({ tip: 1100 });
   });
 
   it('a script that block rewards are paid to, its list failing or refused, is left out as an address is: the rest of the account is reported', async () => {
