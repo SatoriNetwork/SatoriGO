@@ -35,8 +35,9 @@ import type { Watch, WatchAccount } from './watch';
 import { alertsFor, type Alert } from './words';
 
 /** An account's state as it is kept: with when it was last read, and for a
- *  shared wallet on an EVM chain when Safe's service was last asked. */
-export type Kept = AccountState & { at?: number; asked?: number };
+ *  shared wallet on an EVM chain when Safe's service was last asked. One asked
+ *  of that has had no first look holds that alone. */
+export type Kept = (AccountState | { kind?: never }) & { at?: number; asked?: number };
 
 /** What was already told or seen, one entry per account key. */
 export type CheckState = Record<string, Kept>;
@@ -163,7 +164,8 @@ export async function runCheck(
     // Left as it is until Safe may be asked, and holds no other account up.
     if (account.kind === 'safe' && askedLately(account)) return true;
     // What the open app showed of the account is seen before anything is worked out.
-    const before = markSeen(state[account.key], opts.shown?.[account.key]);
+    const kept = state[account.key];
+    const before = markSeen(kept?.kind ? kept : undefined, opts.shown?.[account.key]);
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let answered = false;
@@ -193,8 +195,8 @@ export async function runCheck(
       await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), { ...next.state, at: Date.now(), asked });
     } catch {
       // Not reported: its state stays, and the next run reads it again. That Safe
-      // was asked is kept all the same, once there was a first look to keep it in.
-      if (asked !== undefined && before) await report(account.key, [], { ...before, asked }).catch(() => {});
+      // was asked is kept all the same, with a first look or without one.
+      if (asked !== undefined) await report(account.key, [], { ...before, asked }).catch(() => {});
     } finally {
       clearTimeout(timer);
       stop.abort();

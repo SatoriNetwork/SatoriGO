@@ -261,6 +261,25 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     expect((await p.run()).ids).toEqual([hashOf(tx)]);
   });
 
+  it('3: a failed first ask counts as an ask, and the next good read is still the first look', async () => {
+    const p = phone([shared()]);
+    fake.wait(pay(0n), [K2]);
+    fake.down = 503;
+    await p.run();
+    expect(asks()).toBe(1);
+    fake.down = null;
+    later(HOUR);
+    await p.run();
+    expect(asks()).toBe(1);
+    later(2 * HOUR);
+    expect((await p.run()).told).toEqual([]);
+    expect(asks()).toBe(2);
+    later();
+    const tx = pay(1n);
+    fake.wait(tx, [K2]);
+    expect((await p.run()).ids).toEqual([hashOf(tx)]);
+  });
+
   it('3: a shared wallet left for later holds no other one of the chain up', async () => {
     const second = `0x${'5afe'.repeat(10)}`;
     fake.others[second] = {};
@@ -296,8 +315,10 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     const before = pay(0n);
     fake.wait(before, [K2]);
     fake.down = 503;
-    expect((await p.run()).reported).toEqual([money.key]);
+    expect((await p.run()).reported.sort()).toEqual([shared().key, money.key].sort());
+    expect(p.state()[shared().key]).toEqual({ asked: Date.now() });
     fake.down = null;
+    later();
     expect((await p.run()).told).toEqual([]);
     expect(asks()).toBe(2);
 
