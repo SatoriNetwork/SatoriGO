@@ -20,7 +20,7 @@ vi.mock('../services/chain/engine', async (importOriginal) => {
 
 import { broadcastEvmPlan, buildEvmSendPlan, resetUnansweredEvmSendsForTests, satoriLockText, withEvmFeeLevel, resolveEvmSendAsset } from './evmSend';
 import { lossyNode } from '../test/lossyNode';
-import { EvmWalletDataProvider, createEvmRpcClient, evmChainByKey, signTx, decodeSignedTx, EvmNonceTracker, encodeTransfer, toHexData } from '../services/chain/evm';
+import { EvmWalletDataProvider, createEvmRpcClient, evmChainByKey, signTx, decodeSignedTx, EvmNonceTracker, encodeTransfer, privateKeyToEvmKey, toHexData } from '../services/chain/evm';
 import type { EvmChainInfo } from './evmChains';
 import type { LiveAssetBalance } from '../services/chain/electrumProvider';
 
@@ -110,6 +110,8 @@ function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sen
 }
 
 const sign = (request: Parameters<typeof signTx>[0]) => signTx(request, FROM_KEY);
+/** A second account's key. */
+const OTHER_KEY = new Uint8Array(32).fill(7);
 
 beforeEach(() => {
   hoisted.evmEnabled = true;
@@ -490,7 +492,9 @@ describe('broadcastEvmPlan', () => {
       node.lost = true;
       await expect(broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true })).rejects.toThrow(NOT_KNOWN);
       node.lost = false;
-      const elsewhere = await broadcastEvmPlan({ provider, plan: { ...other(plan), from: TO }, nonces, sign, allowBroadcast: true });
+      const theirs = { ...other(plan), from: privateKeyToEvmKey(OTHER_KEY).address };
+      const byThem = (request: Parameters<typeof signTx>[0]) => signTx(request, OTHER_KEY);
+      const elsewhere = await broadcastEvmPlan({ provider, plan: theirs, nonces, sign: byThem, allowBroadcast: true });
       expect(elsewhere.txid).not.toBe(decodeSignedTx(node.taken[0]).hash);
       expect(node.taken).toHaveLength(2);
     });
@@ -686,6 +690,21 @@ describe('broadcastEvmPlan', () => {
     });
     expect(seen.some((r) => r.method === 'eth_sendRawTransaction')).toBe(false);
     expect(nonces.outstanding(8453, FROM)).toEqual([]);
+  });
+
+  it('13. a signature by another account than the plan\'s is not broadcast, and its nonce is free again', async () => {
+    const { provider, seen } = fakeBase();
+    const plan = await planFor(provider);
+    const nonces = new EvmNonceTracker();
+    const byAnother = (request: Parameters<typeof signTx>[0]) => signTx(request, OTHER_KEY);
+    await expect(broadcastEvmPlan({ provider, plan, nonces, sign: byAnother, allowBroadcast: true })).rejects.toMatchObject({
+      code: 'broadcast-failed',
+      message: 'The account changed since this was reviewed. Nothing was sent.',
+    });
+    expect(seen.some((r) => r.method === 'eth_sendRawTransaction')).toBe(false);
+    expect(nonces.outstanding(8453, FROM)).toEqual([]);
+    // The same nonce goes to the next send of the account that was asked for.
+    expect((await broadcastEvmPlan({ provider, plan, nonces, sign, allowBroadcast: true })).nonce).toBe(7n);
   });
 });
 

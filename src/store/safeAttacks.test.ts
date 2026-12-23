@@ -1,7 +1,8 @@
-// Shared wallet payments where things go wrong: an answer lost, another owner first, the wallet locked or the network
-// changed in the middle, the same thing asked twice. The real stores, wallet service and engine; the node and Safe's service
+// Shared wallet payments where things go wrong: an answer lost, another owner first, the wallet locked, the account or
+// the network changed in the middle, the same thing asked twice. The real stores, wallet service and engine; the node and Safe's service
 // are test/fakeSafe.ts. The keys are made for these tests.
 
+import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,9 +17,11 @@ import { resetEvmProvidersForTests } from './evmBalances';
 import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { useSafePayments } from './safePayments';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
-import { fakeSafe, K1, K2, K3, O1, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
+import { fakeSafe, K1, K2, K3, O1, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
 import { safePayment, safeTxHash, type SafeTx } from '../services/chain/evm/safe';
-import { decodeSignedTx } from '../services/chain/evm/tx';
+import { decodeSignedTx, recoverTxPublicKey } from '../services/chain/evm/tx';
+import { deriveEvmKey, toChecksumAddress } from '../services/chain/evm/keys';
+import { mnemonicToSeed } from '../services/chain/keys';
 
 const PW = 'password123';
 const ETH = 10n ** 18n;
@@ -60,8 +63,8 @@ afterEach(() => {
 });
 
 /** One payment that another owner signed, priced by this phone, ready to be sent. */
-async function quoted() {
-  fake.wait(safePayment(PAYEE, ETH / 10n, 0n), [K2]);
+async function quoted(signedBy = K2) {
+  fake.wait(safePayment(PAYEE, ETH / 10n, 0n), [signedBy]);
   await safe().open(ref);
   const got = await safe().quoteSend(safe().payments[0].hash);
   if (!got.ok) throw new Error(got.message);
@@ -153,7 +156,48 @@ function hold(method: string) {
   return { held, release };
 }
 
+const senderOf = (raw: string) =>
+  toChecksumAddress(`0x${bytesToHex(keccak_256(recoverTxPublicKey(raw).slice(1))).slice(-40)}`);
+
+/** Two accounts of one phrase, both owners, the first one open: switching between them asks for nothing. */
+async function twoAccounts() {
+  // BIP39's own test phrase.
+  const phrase = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+  const seed = await mnemonicToSeed(phrase, '');
+  const [one, two] = [0, 1].map((i) => deriveEvmKey(seed, i));
+  // Nothing on any address, so that the import does not go looking for further accounts.
+  fake.accountBalance = 0n;
+  await live().resetLiveWallet();
+  await live().init();
+  await live().importWallet(phrase, PW, 'Main', 'evm:base');
+  const added = await live().addEvmAccount('Second');
+  if (!added.ok) throw new Error(added.error);
+  await live().switchWallet(live().wallets.find((w) => w.name === 'Main')!.id);
+  live().stopAutoRefresh();
+  fake.accountBalance = ETH;
+  fake.owners = [one.address, two.address, O3];
+  expect(live().address).toBe(one.address);
+  return { one, two, second: added.id };
+}
+
 describe('what changes while send() or sign() waits on the node', () => {
+  it.each(['eth_getStorageAt', 'eth_getTransactionCount'])(
+    'pays from no other account than the one drawn when the account is switched (waiting on %s)',
+    async (method) => {
+      const { one, second } = await twoAccounts();
+      // Owner 3 signed; this account's sending is the second signature.
+      const quote = await quoted(K3);
+      expect(quote.account).toBe(one.address);
+      const node = hold(method);
+      const sending = safe().send(quote);
+      await node.held;
+      await live().switchWallet(second);
+      node.release();
+      await sending;
+      expect(fake.broadcast.map(senderOf).filter((from) => from !== one.address)).toEqual([]);
+    },
+  );
+
   it('sends nothing when the wallet is locked before the signature', async () => {
     const quote = await quoted();
     const node = hold('eth_getTransactionCount');

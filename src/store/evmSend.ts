@@ -469,6 +469,10 @@ export async function broadcastEvmPlan(args: {
     ) {
       throw new EvmSendError('broadcast-failed', 'Signed transaction does not match the confirmed plan; nothing was sent.');
     }
+    // And by the account reviewed, whichever account is open by now.
+    if (!evm.isSameEvmAddress(evm.publicKeyToEvmAddress(evm.recoverTxPublicKey(signed.raw)), plan.from)) {
+      throw new EvmSendError('broadcast-failed', 'The account changed since this was reviewed. Nothing was sent.');
+    }
     let txid: string;
     try {
       txid = (await provider.rpc.call<string>('eth_sendRawTransaction', [signed.rawHex])) ?? '';

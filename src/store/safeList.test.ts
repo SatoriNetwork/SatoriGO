@@ -470,6 +470,19 @@ describe('making one', () => {
     expect(fake.broadcast).toEqual([]);
   });
 
+  it('sends nothing, and leaves no making on the list, when the account changes while the node is asked for the nonce', async () => {
+    const quote = await quoted();
+    const real = fake.fetch;
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      if (String(init?.body).includes('"eth_getTransactionCount"')) signer.key = STRANGER_KEY;
+      return real(input, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    expect(await state().make(quote, 'Family')).toEqual({ ok: false, message: 'The account changed since this was reviewed. Nothing was sent.' });
+    expect(fake.broadcast).toEqual([]);
+    expect((await kept()) ?? []).toEqual([]);
+  });
+
   it('keeps what was asked and the transaction before the node answers, and finds it after the app was closed', async () => {
     fake.silent = 'hang';
     const quote = await quoted();

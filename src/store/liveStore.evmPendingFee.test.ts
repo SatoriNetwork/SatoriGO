@@ -254,3 +254,34 @@ describe('a send whose answer was lost, pressed again', () => {
     expect(rowFor(txid)?.staking).toMatchObject({ kind: 'stake' });
   });
 });
+
+describe('the account switched while the node is asked for the nonce', () => {
+  it('sends nothing, rather than send from the account switched to', async () => {
+    await importOn('evm:base');
+    const main = state().wallets.find((w) => w.address === ME)!;
+    const added = await state().addEvmAccount('Second');
+    if (!added.ok) throw new Error(added.error);
+    await state().switchWallet(main.id);
+    for (let i = 0; i < 100 && state().assets.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(await state().quoteEvmSend({ to: TO, amountText: '0.5', assetId: 'ETH' })).not.toBe(null);
+    state().arm(true);
+    let release = () => {};
+    let asked = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const waiting = new Promise<void>((resolve) => (asked = resolve));
+    vi.stubGlobal('fetch', (async (url: string, init?: RequestInit) => {
+      if (String(init?.body).includes('"eth_getTransactionCount"')) {
+        asked();
+        await gate;
+      }
+      return node.fetch(url, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    const sending = state().confirmEvmSend();
+    await waiting;
+    await state().switchWallet(added.id);
+    release();
+    await expect(sending).rejects.toThrow('The account changed since this was reviewed. Nothing was sent.');
+    expect(node.taken).toEqual([]);
+  });
+});
