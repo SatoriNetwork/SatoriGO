@@ -25,13 +25,9 @@ class AlertsPlugin : Plugin() {
 
     /** `{on}`. */
     @PluginMethod
-    fun set(call: PluginCall) {
-        try {
-            alerts.set(call.getBoolean("on") == true)
-            status(call)
-        } catch (e: Exception) {
-            call.reject(e.message)
-        }
+    fun set(call: PluginCall) = answer(call) {
+        alerts.set(call.getBoolean("on") == true)
+        status(call)
     }
 
     @PluginMethod
@@ -49,15 +45,11 @@ class AlertsPlugin : Plugin() {
 
     /** `{json, keys}`: the watch list and its accounts. */
     @PluginMethod
-    fun watch(call: PluginCall) {
-        try {
-            val json = requireNotNull(call.getString("json")) { "no watch list" }
-            val keys = requireNotNull(call.getArray("keys")) { "no keys" }
-            alerts.watch(json, List(keys.length()) { keys.getString(it) })
-            call.resolve()
-        } catch (e: Exception) {
-            call.reject(e.message)
-        }
+    fun watch(call: PluginCall) = answer(call) {
+        val json = requireNotNull(call.getString("json")) { "no watch list" }
+        val keys = requireNotNull(call.getArray("keys")) { "no keys" }
+        alerts.watch(json, List(keys.length()) { keys.getString(it) })
+        call.resolve()
     }
 
     /** `{json}`: the watch list as last kept, null when there is none. */
@@ -68,16 +60,12 @@ class AlertsPlugin : Plugin() {
 
     /** `{key, json}`: what the app has shown the person of one account. */
     @PluginMethod
-    fun shown(call: PluginCall) {
-        try {
-            alerts.shown(
-                requireNotNull(call.getString("key")) { "no account" },
-                requireNotNull(call.getString("json")) { "nothing shown" },
-            )
-            call.resolve()
-        } catch (e: Exception) {
-            call.reject(e.message)
-        }
+    fun shown(call: PluginCall) = answer(call) {
+        alerts.shown(
+            requireNotNull(call.getString("key")) { "no account" },
+            requireNotNull(call.getString("json")) { "nothing shown" },
+        )
+        call.resolve()
     }
 
     /** `{walletId}`: the wallet of a notice just tapped, told once. */
@@ -85,6 +73,13 @@ class AlertsPlugin : Plugin() {
     fun opened(call: PluginCall) {
         call.resolve(JSObject().put("walletId", tapped ?: JSONObject.NULL))
         tapped = null
+    }
+
+    /** What a call asks for is done, or the call is refused with what went wrong. */
+    private fun answer(call: PluginCall, what: () -> Unit) = try {
+        what()
+    } catch (e: Exception) {
+        call.reject(e.message)
     }
 
     private fun take(intent: Intent?) {
