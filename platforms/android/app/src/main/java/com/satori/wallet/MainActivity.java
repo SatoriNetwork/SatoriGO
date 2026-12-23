@@ -23,6 +23,7 @@ public class MainActivity extends BridgeActivity {
     // page has drawn what coming back changed.
     private View cover;
     private boolean inFront;
+    private final FrontReturn frontReturn = new FrontReturn(Build.VERSION.SDK_INT);
 
     // Set as a screen with no balance, address or phrase on it (Phone data's) asks Android for a
     // permission: what takes the front next is that prompt, and the cover stays off for it, so the
@@ -132,6 +133,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void leave() {
+        frontReturn.left();
         if (promptNext) {
             promptNext = false;
             return;
@@ -162,12 +164,24 @@ public class MainActivity extends BridgeActivity {
     // Android 10 and newer say which app is the one in front. Recents opened over the app (and the
     // other half of a split screen, and a system prompt, as on the iPhone) does not pause it, so
     // onPause and onResume are too late or never. Recents opened over a prompt says nothing at all.
-    // The fingerprint prompt is no other activity and leaves the wallet as it is.
+    // The fingerprint prompt is no other activity: in a stay Android told of, it leaves the wallet as
+    // it is.
     @Override
     public void onTopResumedActivityChanged(boolean isTop) {
         super.onTopResumedActivityChanged(isTop);
-        if (isTop) comeBack();
-        else leave();
+        boolean back = frontReturn.top(isTop);
+        if (!isTop) leave();
+        else if (back) comeBack();
+    }
+
+    // The window's focus is the other word of the front (FrontReturn). In a stay Android did not tell
+    // of, a loss of the focus is a loss of the front, to the fingerprint prompt or the notification
+    // shade too.
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (frontReturn.focusLeaves(hasFocus)) leave();
+        else if (frontReturn.focusReturns(hasFocus)) comeBack();
     }
 
     // Before Android 10, pausing and resuming are all there is to go by. Before Android 13 the only
