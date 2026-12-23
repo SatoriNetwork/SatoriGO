@@ -519,10 +519,32 @@ describe('making one', () => {
     await state().make(await quoted(), '');
     state().close();
     await vi.advanceTimersByTimeAsync(6 * 60_000);
+    // The node never answers: the provider made while it did is dropped, or it would still be answered.
     vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+    resetEvmProvidersForTests();
     void state().open('base');
     await vi.advanceTimersByTimeAsync(1_000);
     expect(state().making).toMatchObject([{ kind: 'pending', late: true }]);
+  });
+
+  it('asks the node nothing more about a new one once the list is closed', async () => {
+    vi.useFakeTimers();
+    // One that was sent and kept, so that only the list follows it.
+    await getStorage().set('safeNew', [{ chainKey: 'base', txid: `0x${'1'.repeat(64)}`, address: THIRD, owners: [O1, O2], threshold: 2, at: Date.now() }]);
+    await state().open('base');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().making).toMatchObject([{ kind: 'pending', late: false }]);
+    state().close();
+    // Every request from here on, by a provider made after the stub.
+    const real = fetch;
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      asked.push(String(input));
+      return real(input, init);
+    }) as typeof fetch);
+    resetEvmProvidersForTests();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).toEqual([]);
   });
 
   it('times the one transaction from its first sending when the same one is asked for again', async () => {
