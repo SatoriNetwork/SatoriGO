@@ -36,14 +36,6 @@ describe('recovery with no app password', () => {
     expect(screen.queryByTestId('live-rec-phrase-note')).toBeNull();
   });
 
-  it('keeps that card apart from the Backup file card, by the gap of the cards on Security', () => {
-    useLiveStore.setState({ appPasswordSet: false });
-    render(<RecoverySettings />);
-    const first = screen.getByTestId('live-rec-code-needs-password').parentElement!;
-    expect(first.nextElementSibling).toBe(screen.getByTestId('live-rec-backup-card'));
-    expect(first.style.marginBottom).toBe('10px');
-  });
-
   it('saves the file under its own password, and says what it opens', async () => {
     const exportBackup = vi.fn(async () => ({ ok: false as const, error: 'stopped here' }));
     useLiveStore.setState({ appPasswordSet: false, exportBackup });
@@ -64,6 +56,19 @@ describe('recovery with no app password', () => {
     expect(screen.getByTestId('live-rec-code-card')).toBeTruthy();
     expect(screen.getByTestId('live-rec-phrase-note')).toBeTruthy();
     expect(screen.queryByTestId('live-rec-code-needs-password')).toBeNull();
+  });
+  it.each([
+    ['no app password', false, 'live-rec-code-needs-password'],
+    ['an app password', true, 'live-rec-code-open'],
+  ])('keeps its cards apart by one rule for the screen, with %s', (_, appPasswordSet, inFirst) => {
+    useLiveStore.setState({ appPasswordSet });
+    render(<RecoverySettings />);
+    const first = screen.getByTestId(inFirst).closest<HTMLElement>('.card')!;
+    const backup = screen.getByTestId('live-rec-backup-card');
+    // jsdom lays nothing out: the gap is `.stack`'s (global.css), for every child of the one list.
+    expect(first.parentElement!.className).toBe('stack');
+    expect(first.nextElementSibling).toBe(backup);
+    expect([first.getAttribute('style'), backup.getAttribute('style')]).toEqual([null, null]);
   });
 });
 

@@ -75,7 +75,8 @@ export function RecoverySettings() {
   const open = (next: Panel) => setPanel((p) => (p === next ? 'none' : next));
 
   return (
-    <>
+    // `.stack`: the one gap between the screen's cards, in every state.
+    <div className="stack">
       {/* No heading of its own: this is the whole of the Recovery screen now,
           and the Shell above it already says so. */}
       {/* WITHOUT AN APP PASSWORD THERE IS NOTHING TO RECOVER *TO*. The code is a
@@ -93,7 +94,7 @@ export function RecoverySettings() {
       ) : (
         <>
           {opensByPhoneLock && !appPasswordSet ? (
-            <div className="card" style={{ marginBottom: 10 }}>
+            <div className="card">
               <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.55 }} data-testid="live-rec-code-needs-password">
                 A recovery code needs an app password. You can set one in Settings, Security.
               </p>
@@ -182,7 +183,7 @@ export function RecoverySettings() {
           is no reset we could send you.
         </p>
       )}
-    </>
+    </div>
   );
 }
 
