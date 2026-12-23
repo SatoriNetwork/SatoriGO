@@ -4,7 +4,7 @@
  * One shared wallet's screen, over its real store and engine, with a stand-in for the node and for Safe's service
  * (test/fakeSafe.ts): what a person sees and taps.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTyped: 0, signedTx: 0 }));
@@ -706,6 +706,8 @@ describe('sending', () => {
     fake.wait(pay(0n, O3), [K2]);
     let go = () => {};
     const gate = new Promise<void>((resolve) => (go = resolve));
+    // However the test ends: a request never let go holds the account's next nonce for the tests after it.
+    onTestFinished(() => go());
     let held = false;
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       if (String(init?.body).includes('"eth_getTransactionCount"')) {

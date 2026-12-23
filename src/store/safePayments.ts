@@ -360,7 +360,6 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         unread: theirs?.unread ?? 0,
         onService: !!theirs,
         hashDiffers: !!theirs?.hashDiffers,
-        sentTxid: k.sending?.txid,
       });
     }
     const payments: SafePayment[] = [];
@@ -373,8 +372,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     }
     const cancels = (p: SafePayment) => Number(p.meaning.kind === 'cancel');
     payments.sort((a, b) => (a.tx.nonce === b.tx.nonce ? cancels(a) - cancels(b) : a.tx.nonce < b.tx.nonce ? -1 : 1));
-    if (turn === mine) set({ payments });
-    return payments;
+    // What is drawn as being sent is what is kept now, not before the node was asked who signed.
+    const now = await readKept(evm, ref);
+    const sentTxid = (hash: string) => now.find((k) => k.hash === hash)?.sending?.txid;
+    if (turn === mine) set({ payments: payments.map((p) => ({ ...p, sentTxid: sentTxid(p.hash) })) });
   }
 
   /** What the Safe holds: its coin, the tokens this wallet lists, and those a waiting payment names. */
@@ -785,7 +786,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
             sign: (request) => {
               const tx = liveService().signEvmTransaction(request);
               signed = { txid: tx.hash, unsure: true, from: quote.account, at: Date.now() };
-              // Written before the node is given the bytes: closed or opened again from here on, the app finds it.
+              // Its writing starts here, before the node is given the bytes, and is not waited for.
               void keepSending(signed);
               return tx;
             },

@@ -4,7 +4,7 @@
 
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 // The build flag alone: a test build has no EVM engine unless it is named here.
 vi.mock('../services/chain/engine', async (importOriginal) => {
@@ -19,7 +19,8 @@ import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { useSafePayments } from './safePayments';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, K1, K2, K3, O1, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
-import { safePayment, safeTxHash, type SafeTx } from '../services/chain/evm/safe';
+import { safePayment, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
+import { writeSafeShare } from '../services/chain/evm/safeShare';
 import { decodeSignedTx, recoverTxPublicKey } from '../services/chain/evm/tx';
 import { selector } from '../services/chain/evm/erc20';
 import { deriveEvmKey, toChecksumAddress } from '../services/chain/evm/keys';
@@ -176,20 +177,24 @@ describe('two payments with one number', () => {
   });
 });
 
-/** Requests naming `method` wait until `release()`; `held` resolves once one does. */
+/** Requests naming `method`, or calling the selector given for it, wait until `release()`; `held` resolves once one
+ *  does. */
 function hold(method: string) {
   let release = () => {};
   let arrived = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
   const held = new Promise<void>((resolve) => (arrived = resolve));
+  const named = method.startsWith('0x') ? method : `"${method}"`;
   vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
-    if (String(init?.body).includes(`"${method}"`)) {
+    if (String(init?.body).includes(named)) {
       arrived();
       await gate;
     }
     return fake.fetch(input, init);
   }) as typeof fetch);
   resetEvmProvidersForTests();
+  // However the test ends: a request never let go holds the account's next nonce for the tests after it.
+  onTestFinished(release);
   return { held, release };
 }
 
@@ -409,6 +414,7 @@ describe('the number of a sending', () => {
     let refuse = () => {};
     const atNode = new Promise<void>((resolve) => (refuse = resolve));
     const balances = new Promise<void>((resolve) => (release = resolve));
+    onTestFinished(() => (refuse(), release()));
     let waiting = 0;
     vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
       const body = String(init?.body);
@@ -425,6 +431,8 @@ describe('the number of a sending', () => {
     const sending = safe().send(quote);
     await vi.waitFor(() => expect(waiting).toBe(1));
     safe().close();
+    // The looks of the screen opened here are on this clock.
+    vi.useFakeTimers();
     const opened = safe().open(ref);
     if (slow) await vi.waitFor(() => expect(waiting).toBe(2));
     else await opened;
@@ -433,9 +441,62 @@ describe('the number of a sending', () => {
     expect(await sending).toMatchObject({ ok: false });
     release();
     await opened;
+    // Past the next look of one that was following: it does not bring the sending back.
+    await vi.advanceTimersByTimeAsync(4_000);
     expect(safe().sent).toEqual([]);
     expect(safe().payments[0].sentTxid).toBeUndefined();
     expect(await safe().quoteSend(quote.hash)).toMatchObject({ ok: true });
+  });
+
+  it('is taken from the moment the page is drawn, before any following has begun', async () => {
+    const { a, b } = await twoOfOneNumber();
+    await safe().send(await quoteOf(a));
+    // Started again, with the balances not answering yet: the page is drawn and nothing is followed.
+    const node = hold('eth_getBalance');
+    const opened = restart();
+    await vi.waitFor(() => expect(safe().payments).toHaveLength(2));
+    expect(safe().sent).toEqual([]);
+    // Asked now, answered once the balances are.
+    const priced = safe().quoteSend(b);
+    node.release();
+    expect(await priced).toEqual(NUMBER_TAKEN);
+    await opened;
+  });
+
+  it('is not drawn as being sent when it is refused while a screen opened again asks who signed', async () => {
+    const quote = await quoted();
+    const node = hold('eth_sendRawTransaction');
+    const sending = safe().send(quote);
+    await node.held;
+    safe().close();
+    // Opened again: it has read what is kept, the sending with it, and waits on the node for who signed.
+    const signers = hold(selector('approvedHashes(address,bytes32)'));
+    const opened = safe().open(ref);
+    await signers.held;
+    fake.refuse = 'nonce too low';
+    node.release();
+    expect(await sending).toMatchObject({ ok: false });
+    signers.release();
+    await opened;
+    expect(safe().payments).toMatchObject([{ hash: quote.hash, sentTxid: undefined }]);
+    expect(await safe().quoteSend(quote.hash)).toMatchObject({ ok: true });
+  });
+
+  it('holds the number of its own shared wallet alone', async () => {
+    // A second shared wallet of the same owners, with a payment number 0 of its own.
+    const other = '0x1111111111111111111111111111111111111111';
+    fake.others[other] = {};
+    const tx = safePayment(PAYEE, ETH / 100n, 0n);
+    const share = writeSafeShare('base', other, tx, [signSafeTx(8453, other, tx, K2)]);
+    await getStorage().set(`safePayments:base:${other}`, [{ share }]);
+    const quote = await quoted();
+    const node = hold('eth_sendRawTransaction');
+    const sending = safe().send(quote);
+    await node.held;
+    await safe().open({ chainKey: 'base', address: other });
+    expect(await safe().quoteSend(safeTxHash(8453, other, tx))).toMatchObject({ ok: true });
+    node.release();
+    await sending;
   });
 
   it('is given back when send() ends in a failure before anything is signed', async () => {
