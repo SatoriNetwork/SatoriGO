@@ -218,6 +218,13 @@ describe('a shared wallet makes an asset', () => {
     expect(reviewed.outputs[0]).toEqual({ address: BURN.root.address, valueSats: 500n * EVR, change: false });
   });
 
+  it('takes a second coin for the fee where one is just the burn', () => {
+    const { coins, previous } = fund(trio, [[500n * EVR], [EVR]]);
+    const reviewed = review(proposeIssue(request(newAsset('NEW'), coins)), previous);
+    expect(reviewed.inputs.map((c) => c.valueSats)).toEqual([500n * EVR, EVR]);
+    expect(reviewed.outputs[0].valueSats + reviewed.feeSats).toBe(EVR);
+  });
+
   it("pays a fee by a payment's rules, whatever rate is asked", () => {
     const { coins, previous } = held();
     for (const satPerByte of [1n, 1_000_000_000n]) {
@@ -248,6 +255,8 @@ describe('a shared wallet makes an asset', () => {
     const { coins } = held();
     expect(() => proposeIssue(request(newAsset('new'), coins))).toThrow('capital letters');
     expect(() => proposeIssue(request(moreOf({ units: 1 }), coins))).toThrow('can only be added');
+    // Said before anything is looked for: this one needs ABC! and coin, and there is neither.
+    expect(() => proposeIssue(request(newAsset('ABC/sub'), []))).toThrow('capital letters');
   });
 });
 
