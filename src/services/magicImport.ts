@@ -348,8 +348,10 @@ async function moveAll(
     if (magicShowedOnRavencoin(item) && !left && isIn(results[item.key])) {
       const there = onRavencoin(item);
       const made = await moveOne(svc, there, shut, 'ravencoin-mainnet').catch(() => undefined);
-      // For home to tell of coins there (magicRavencoin.ts), kept now, while the words are at hand.
-      if (made?.result === 'moved') {
+      // For home to tell of coins there (magicRavencoin.ts), kept now, while the words are at hand. An id is
+      // handed out for 'already' too: an app closed between the wallet's write and this one finds it so at
+      // the next open.
+      if (made?.id) {
         try {
           await recordMagicRavencoin(made.id, there.address!, item.kind === 'words' ? squash(item.secret) : undefined);
         } catch {

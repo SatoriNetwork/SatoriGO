@@ -10,6 +10,7 @@ import { deriveAddress, mnemonicToSeed } from './chain/keys';
 import type { WalletSummary } from './chain/liveWallet';
 import { applyStoredElectrumServers } from './chain/network';
 import { getStorage } from './storage';
+import { liveService } from '../store/liveStore';
 
 const RECORD_KEY = 'magicRavencoin';
 
@@ -35,11 +36,17 @@ function change(edit: (entries: Entry[]) => Entry[]): Promise<void> {
   return written;
 }
 
-/** `address` is the wallet's first. Its `words` had Magic's coins at Bitcoin's coin type too. */
+/** `address` is the wallet's first. Of its `words`, Magic had coins at Bitcoin's coin type too, and at
+ *  both it could leave a send's change on a wallet that never received: the first change address. */
 export async function recordMagicRavencoin(id: string, address: string, words?: string): Promise<void> {
   const addresses = [address];
-  if (words) addresses.push(deriveAddress(await mnemonicToSeed(words), RAVENCOIN_MAINNET, 0, 0, 0, true).address);
-  await change((entries) => [...entries, { id, addresses }]);
+  if (words) {
+    const seed = await mnemonicToSeed(words);
+    const first = (chain: 0 | 1, legacy: boolean) => deriveAddress(seed, RAVENCOIN_MAINNET, 0, chain, 0, legacy).address;
+    addresses.push(first(0, true), first(1, false), first(1, true));
+  }
+  // A move run again comes to the same wallet: it is kept once, as it was.
+  await change((entries) => (entries.some((e) => e.id === id) ? entries : [...entries, { id, addresses }]));
 }
 
 /** Throws when the server does not say. An address it calls too large to serve has history. */
@@ -53,10 +60,16 @@ async function hasHistory(provider: ElectrumWalletDataProvider, address: string)
 }
 
 /** Asks about each wallet not yet known to hold something, by its addresses alone, of the servers the
- *  wallet asks when opened. Never throws: what was not answered or written is asked again by a later call. */
+ *  wallet asks when opened. One no longer in the wallet (removed, or all of it reset) goes off the record
+ *  unasked. Never throws: what was not answered or written is asked again by a later call. */
 export async function lookUpMagicRavencoin(): Promise<void> {
   try {
-    const open = (await read()).filter((e) => !e.found);
+    const kept = await read();
+    if (kept.length === 0) return;
+    // The service's own list: the screen's copy of it can be empty for a moment.
+    const there = new Set((await liveService().listWallets()).map((w) => w.id));
+    await change((entries) => entries.filter((e) => there.has(e.id)));
+    const open = kept.filter((e) => !e.found && there.has(e.id));
     if (open.length === 0) return;
     // The person's own list of servers, which the app loads only for the chain in use.
     await applyStoredElectrumServers(RAVENCOIN_MAINNET.chainId);
