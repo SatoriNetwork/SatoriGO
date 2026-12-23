@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 /** `read` null: no plugin, as in a browser or an extension. */
 const phone = vi.hoisted(() => ({ read: null as null | (() => Promise<{ status: string }>) }));
@@ -21,6 +21,7 @@ vi.mock('#platform-native', async (importOriginal) => ({
 import { LiveOnboarding } from './LiveOnboarding';
 import { useLiveStore } from '../../store/liveStore';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { pressPhoneBack } from '../../test/pressBack';
 
 const BUTTON = "Bring in the old version's wallets again";
 
@@ -62,5 +63,38 @@ describe.each([
   it('is not there in a browser or an extension', async () => {
     phone.read = null;
     expect(await choose(adding)).toBeNull();
+  });
+});
+
+// A form left mid-write lets the button be pressed, and the wallet then lands in the middle of the move.
+describe('a form is not left while its wallet is being written', () => {
+  const real = useLiveStore.getState();
+  afterEach(() => useLiveStore.setState(real, true));
+
+  const open = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const type = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
+
+  it.each([
+    ['createWallet', 'Create new wallet', 'live-create', () => {}],
+    ['importWallet', 'Import recovery phrase', 'live-import', () => type('live-import-input', 'abandon '.repeat(11) + 'about')],
+    ['importPrivateKeyWallet', 'Import private key (Satori)', 'live-pk-import', () => type('live-pk-input', '07'.repeat(32))],
+  ] as const)('%s: its Back is off and the phone\'s does nothing', async (action, row, form, fill) => {
+    phone.read = null;
+    let written = () => {};
+    const writing = new Promise<void>((done) => (written = done));
+    useLiveStore.setState({ [action]: vi.fn(() => writing) });
+    await choose(true);
+    open(row);
+    fill();
+    fireEvent.click(screen.getByTestId('live-no-password'));
+    fireEvent.click(screen.getByTestId('passwordless-ack'));
+    fireEvent.click(screen.getByTestId(`${form === 'live-pk-import' ? 'live-pk' : form}-submit`));
+    expect(useLiveStore.getState()[action]).toHaveBeenCalled();
+    const back = screen.getByRole('button', { name: 'Back' });
+    expect(back).toBeDisabled();
+    pressPhoneBack();
+    expect(screen.getByTestId(form)).toBeInTheDocument();
+    await act(async () => written());
+    expect(back).toBeEnabled();
   });
 });

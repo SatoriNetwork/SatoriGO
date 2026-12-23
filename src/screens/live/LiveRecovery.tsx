@@ -539,7 +539,12 @@ export function backupFileAccept(native: boolean): string | undefined {
 /** `cancel` false: the screen around it has its own way back, which drops the
  *  opened file too, so the panel shows none of its own. `onDone` is told how many
  *  wallets of the file a restore put here; a restore left tells it nothing. */
-export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: number) => void; cancel?: boolean }) {
+export function RestorePanel({ onDone, cancel = true, onWriting }: {
+  onDone: (wallets?: number) => void;
+  cancel?: boolean;
+  /** Told while the restore is being written: the screen around it must not be left then. */
+  onWriting?: (writing: boolean) => void;
+}) {
   const readBackupFile = useLiveStore((s) => s.readBackupFile);
   const applyRestore = useLiveStore((s) => s.applyRestore);
   const cancelRestore = useLiveStore((s) => s.cancelRestore);
@@ -624,7 +629,9 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: (wallets?: num
       key = { password: appPassword };
     }
     setBusy(true);
+    onWriting?.(true);
     const result = key ? await applyRestore(mode, key) : await applyRestore(mode);
+    onWriting?.(false);
     setBusy(false);
     setAppPassword('');
     setNewPassword('');

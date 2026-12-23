@@ -554,7 +554,7 @@ function CreateForm({ onBack }: { onBack(): void }) {
   const displayError = localError || error;
 
   return (
-    <form onSubmit={handleSubmit} data-testid="live-create" style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+    <form onSubmit={handleSubmit} data-testid="live-create" data-back-held={loading} style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
       <h3 style={{ marginBottom: 4 }}>{addingWallet ? 'Add a wallet' : 'Create live wallet'}</h3>
       <p className="text-dim" style={{ fontSize: 12, marginBottom: 18 }}>
         {`A new wallet will be created on the real ${chainDisplayName(network)} mainnet. Your recovery phrase will be shown once. Write it down.`}
@@ -621,7 +621,7 @@ function CreateForm({ onBack }: { onBack(): void }) {
       </div>
 
       <div style={{ display: 'flex', gap: 9, marginTop: 6 }}>
-        <Button type="button" variant="secondary" onClick={onBack}>Back</Button>
+        <Button type="button" variant="secondary" onClick={onBack} disabled={loading}>Back</Button>
         <Button type="submit" block loading={loading} data-testid="live-create-submit">
           Create wallet
         </Button>
@@ -1062,7 +1062,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} data-testid="live-import" style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+    <form onSubmit={handleSubmit} data-testid="live-import" data-back-held={loading} style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
       <h3 style={{ marginBottom: 4 }}>{addingWallet ? 'Add a wallet' : 'Import wallet'}</h3>
       <p className="text-dim" style={{ fontSize: 12, marginBottom: 16 }}>
         {`Enter your BIP39 recovery phrase (12, 15, 18, 21 or 24 words) to restore an existing ${chainDisplayName(network)} wallet.`}
@@ -1165,7 +1165,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
       )}
 
       <div style={{ display: 'flex', gap: 9, marginTop: 20 }}>
-        <Button type="button" variant="secondary" onClick={onBack}>Back</Button>
+        <Button type="button" variant="secondary" onClick={onBack} disabled={loading}>Back</Button>
         <Button type="submit" block loading={loading} data-testid="live-import-submit">
           Import wallet
         </Button>
@@ -1255,7 +1255,7 @@ function PkImportForm({ onBack }: { onBack(): void }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} data-testid="live-pk-import" style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+    <form onSubmit={handleSubmit} data-testid="live-pk-import" data-back-held={loading} style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
       <h3 style={{ marginBottom: 4 }}>Import private key</h3>
       <p className="text-dim" style={{ fontSize: 12, marginBottom: 12 }}>
         Paste a single private key (WIF or 64-char hex). This creates a{' '}
@@ -1354,7 +1354,7 @@ function PkImportForm({ onBack }: { onBack(): void }) {
       )}
 
       <div style={{ display: 'flex', gap: 9, marginTop: 20 }}>
-        <Button type="button" variant="secondary" onClick={onBack}>Back</Button>
+        <Button type="button" variant="secondary" onClick={onBack} disabled={loading}>Back</Button>
         <Button type="submit" block loading={loading} data-testid="live-pk-submit">
           Import private key
         </Button>
@@ -1421,6 +1421,7 @@ export function LiveOnboarding() {
   const openAddedMoneroWallet = useLiveStore((s) => s.openAddedMoneroWallet);
   const cancelRestore = useLiveStore((s) => s.cancelRestore);
   const [step, setStep] = useState<Step>('choose');
+  const [restoring, setRestoring] = useState(false);
   const oldVersionKept = useOldVersionKept();
 
   // If wallet was just created and mnemonic is pending, show it.
@@ -1513,7 +1514,7 @@ export function LiveOnboarding() {
                 <Button
                   block
                   variant="ghost"
-                  onClick={() => void askOldVersionAgain()}
+                  onClick={askOldVersionAgain}
                   data-testid="live-choose-old-version"
                   className="wow-in"
                   style={{ animationDelay: '490ms' }}
@@ -1560,17 +1561,18 @@ export function LiveOnboarding() {
         {step === 'pk-form' && <PkImportForm onBack={() => setStep('choose')} />}
         {step === 'restore-form' && (
           // The panel Settings and the lock screen restore with, under a heading.
-          <div data-testid="live-restore-file">
+          <div data-testid="live-restore-file" data-back-held={restoring}>
             <h3 style={{ marginBottom: 4 }}>Restore from a backup file</h3>
             <p className="text-dim" style={{ fontSize: 12, marginBottom: 5 }}>
               Choose the backup file you saved. You will need the password you gave it.
             </p>
-            <RestorePanel onDone={() => setStep('choose')} cancel={false} />
+            <RestorePanel onDone={() => setStep('choose')} cancel={false} onWriting={setRestoring} />
             <Button
               type="button"
               variant="secondary"
               block
               style={{ marginTop: 9 }}
+              disabled={restoring}
               onClick={() => {
                 // A file opened and then left is not kept.
                 cancelRestore();

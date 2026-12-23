@@ -2,18 +2,22 @@
 // in the wallet's place, as at the first open.
 
 import { create } from 'zustand';
-import { useLiveStore } from './liveStore';
+import { liveService, useLiveStore } from './liveStore';
 
 export const useOldVersionAgain = create<{ asked: boolean }>(() => ({ asked: false }));
 
-export async function askOldVersionAgain(): Promise<void> {
-  // The move makes other wallets the active one: a Monero wallet's worker is closed first, as at a switch.
-  await useLiveStore.getState().closeMoneroHost();
+export function askOldVersionAgain(): void {
+  // The move makes other wallets the active one, so the one on screen is left first, as at a switch: its
+  // Monero worker closed, the service locked, nothing of it in the store. All within the press, the close
+  // not waited for, as in lock(): a press that waited could be made again, and end in the middle of the move.
+  void useLiveStore.getState().closeMoneroHost();
+  liveService().lock();
+  useLiveStore.getState().leaveWallet();
   useOldVersionAgain.setState({ asked: true });
 }
 
-/** Back to the wallet, which starts as at a launch: what the store held was of the wallets before the move. */
+/** Back to the wallet, which starts as at a launch: its init() reads everything again, and the press left
+ *  nothing of a wallet in the store. */
 export function leaveOldVersionAgain(): void {
-  useLiveStore.setState(useLiveStore.getInitialState(), true);
   useOldVersionAgain.setState({ asked: false });
 }

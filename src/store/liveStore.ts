@@ -2639,6 +2639,9 @@ interface LiveState {
   // --- multi-wallet actions -------------------------------------------------
   loadWallets(): Promise<void>;
   switchWallet(id: string): Promise<void>;
+  /** Nothing of a wallet stays on screen, where no lock or switch drops it: a restore that replaces the
+   *  wallets, and the old version's wallets brought in again. The app password's key stays held. */
+  leaveWallet(): void;
 
   // --- chain switching (MetaMask-style network switcher) --------------------
   /** Make `chainId` the active chain by switching to the wallet that lives on
@@ -2897,6 +2900,7 @@ function emptyAddressScan(): AddressScanState {
 /** What the screens of one wallet had read and planned, emptied: the next one's start without it (a switch,
  *  and a restore that replaces the wallets here). Made at each call: emptyAddressScan disowns a scan. */
 function emptiedOfWallet() {
+  latestClaim = null; // and a scan an unlock still owes is not started
   return {
     assets: [],
     txs: [],
@@ -3747,7 +3751,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       }));
       // Before the refresh: a Zcash one reads its watch list from the wallets.
       if (res.accountsAdded > 0 || (found > 0 && activeFamily() === 'zcash')) await get().loadWallets();
-      if (found > 0) {
+      // Left while the servers were asked: what is on screen by now is not this scan's to read.
+      if (found > 0 && addressScanRun === run) {
         // Only when the address set actually GREW is there anything new to
         // fetch: a scan that found nothing leaves the wallet deriving exactly
         // the addresses it already had, so a refresh here would be pure load.
@@ -3917,6 +3922,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // Best-effort, but at the Android app's start: no screen is drawn from a list that was not read.
       if (isAndroid && get().phase === 'boot') throw err;
     }
+  },
+
+  leaveWallet() {
+    txSyncRun = null;
+    set({ address: '', addresses: [], ...emptiedOfWallet() });
   },
 
   // Switch the active wallet. The newly-active wallet starts LOCKED (the service
@@ -7967,8 +7977,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // right app password goes from the lock screen.
       if (mode === 'replace' && svc.appUnlocked()) {
         // No lock() on the way, so nothing of the wallet that was open is dropped unless here.
-        txSyncRun = null;
-        set({ address: '', addresses: [], ...emptiedOfWallet() });
+        get().leaveWallet();
         await get().openActiveWalletAfterAppUnlock();
       } else if (mode === 'replace') {
         get().lock();

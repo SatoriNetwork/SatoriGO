@@ -162,7 +162,7 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
   return (
     <div className="app-frame screen-enter">
       <div className="sub-header">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back">
+        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back" disabled={submitting} style={submitting ? { opacity: 0.35 } : undefined}>
           <ChevronLeft size={20} />
         </button>
         <h2>Import Monero wallet</h2>

@@ -3,7 +3,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 const VALID_25 =
   'wedge going quick racetrack auburn physics lectures light waist axes whipped habitat square awkward together injury niece nugget guarded hive obnoxious waxing faked folding square';
@@ -67,6 +67,19 @@ describe('LiveImportMonero', () => {
     renderScreen();
     fireEvent.change(screen.getByTestId('live-xmr-import-words'), { target: { value: VALID_25 } });
     expect(screen.getByTestId('live-xmr-import-words-hint').textContent).toBe('25 words, checksum verified.');
+  });
+
+  it('is not left while the wallet is being written: its Back is off', async () => {
+    let written = () => {};
+    hoisted.importMoneroWallet.mockImplementationOnce(() => new Promise((done) => (written = () => done({ id: 'new-wallet-id' }))));
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-xmr-import-words'), { target: { value: VALID_25 } });
+    fireEvent.change(screen.getByTestId('live-xmr-import-height'), { target: { value: '100' } });
+    fireEvent.click(screen.getByTestId('live-xmr-import-submit'));
+    await waitFor(() => expect(hoisted.importMoneroWallet).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await act(async () => written());
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
   });
 
   it('refuses to submit with an incomplete phrase, and never calls the service', async () => {
