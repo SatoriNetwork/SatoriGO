@@ -79,6 +79,13 @@ export async function recordMagicUsed(storage: KeyValueStorage, id: string, netw
   await change((entries) => (entries.some((e) => e.id === id) ? entries : [...entries, ...kept]), storage);
 }
 
+/** The lines a run on another store made (magicWayBack.ts), added to the app's own: those of the wallets
+ *  in `ids`, each under the id it has here. */
+export async function addMagicUsed(from: KeyValueStorage, ids: Map<string, string>): Promise<void> {
+  const made = (await read(from)).flatMap((e) => (ids.has(e.id) ? [{ ...e, id: ids.get(e.id)! }] : []));
+  if (made.length > 0) await change((entries) => [...entries, ...made]);
+}
+
 /** Asks one chain's servers, the ones the wallet asks when opened there, about its wallets of `open`. */
 async function ask(network: ChainNetwork, open: Entry[]): Promise<void> {
   const entries = open.filter((e) => e.chain === network.chainId);

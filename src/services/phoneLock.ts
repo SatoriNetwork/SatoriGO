@@ -83,6 +83,11 @@ export async function offerDeclined(): Promise<boolean> {
   return opensByPhoneLock && (await getStorage().get<boolean>(DECLINED)) === true;
 }
 
+/** The offer is to be made again, as to one never asked (magicWayBack.ts). */
+export async function forgetDeclinedOffer(): Promise<void> {
+  await getStorage().remove(DECLINED);
+}
+
 /** Keeps "Not now", so the next open does not offer again. Settings, Security still does. */
 export async function declineOffer(): Promise<void> {
   await getStorage().set(DECLINED, true);

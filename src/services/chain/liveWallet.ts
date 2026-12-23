@@ -596,8 +596,15 @@ const alreadyAdded = (walletId: string, seedId: string | undefined) =>
 const heldIn = (entry: Pick<WalletEntry, 'kind'>, secret: string): Held =>
   entry.kind === 'pk' ? { key: secret } : { words: decodeSeedSecret(secret) };
 
+/** What the app password locked when its person forgot it (magicWayBack.ts), with the record that locks
+ *  it. No screen reads it back and nothing but a reset takes it off the phone; a backup file carries it. */
+interface SetAside {
+  wallets: WalletEntry[];
+  appKey?: AppKeyRecord;
+}
+
 /** Persisted multi-wallet store (storage key `liveWallets`). */
-interface LiveWalletsStore {
+export interface LiveWalletsStore {
   version: 1;
   wallets: WalletEntry[];
   activeId: string;
@@ -651,6 +658,8 @@ interface LiveWalletsStore {
    * the next start finishes it (finishRestore). An older build passes it by.
    */
   restoring?: BackupRecords;
+  /** One element for each forgotten app password, oldest first. */
+  setAside?: SetAside[];
 }
 
 /** The revision a store is AT. A store that predates the field (or a key that is
@@ -933,7 +942,7 @@ const MAX_RESTORED_WALLETS = 2000;
 /** Generate a stable, persisted wallet id. Prefers crypto.randomUUID() when the
  *  runtime exposes it; otherwise falls back to a monotonic counter over the
  *  existing ids (no Date.now()/Math.random() dependency). */
-function genWalletId(existingIds: Set<string>): string {
+export function genWalletId(existingIds: Set<string>): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     let id: string = crypto.randomUUID();
     while (existingIds.has(id)) id = crypto.randomUUID();
@@ -1307,6 +1316,9 @@ export class LiveWalletService implements WalletEngine {
   /** How often lockApp() has run: what began before a lock can tell. */
   private locks = 0;
 
+  /** How often editRecord() has written: an unlock begun before can tell. */
+  private edits = 0;
+
   /** HARD SAFETY GATE. Must be set true by an explicit user action before any
    *  real broadcast. Defaults false; building/signing for review is always ok. */
   allowBroadcast = false;
@@ -1442,6 +1454,27 @@ export class LiveWalletService implements WalletEngine {
       }
       return result;
     }
+  }
+
+  /** One write of the record, for the way back past a forgotten app password (magicWayBack.ts) alone.
+   *  `edit` changes the record as it is then, and says whether to write it. Once written, this page is as
+   *  after a restore that replaced the wallets: no wallet open, no master key held. */
+  async editRecord(edit: (record: LiveWalletsStore) => boolean): Promise<boolean> {
+    const written = await this.updateStore((store) => (edit(store) ? (true as const) : NO_WRITE));
+    if (written === NO_WRITE) return false;
+    this.edits++;
+    this.activeId = null;
+    this.lockApp();
+    return true;
+  }
+
+  /** An unlock that read the record before editRecord() wrote it holds nothing of it: what it took into
+   *  memory since goes. True if there was such a write since `edits` was `since`. */
+  private dropIfEdited(since: number): boolean {
+    if (since === this.edits) return false;
+    this.activeId = null;
+    this.lockApp();
+    return true;
   }
 
   /**
@@ -2243,10 +2276,12 @@ export class LiveWalletService implements WalletEngine {
 
   /** Derive and hold the master key. False on a wrong password or no app record. */
   async unlockApp(password: string): Promise<boolean> {
+    const edits = this.edits;
     const store = await this.loadStore();
     if (!store.appKey) return false;
     try {
       this.setMasterKey(await deriveMasterKey(store.appKey, password), store.appKey.salt);
+      if (this.dropIfEdited(edits)) return false;
       this.fillSeedIds();
       return true;
     } catch {
@@ -3187,6 +3222,7 @@ export class LiveWalletService implements WalletEngine {
    * the wallet on v1, listed and unlockable, exactly as §4 rule 5 requires.
    */
   async unlock(password: string, opts?: { migrate?: boolean }): Promise<boolean> {
+    const edits = this.edits;
     const store = await this.loadStore();
     const entry = this.sessionEntry(store);
     if (!entry) return false;
@@ -3332,6 +3368,7 @@ export class LiveWalletService implements WalletEngine {
     // memory is its secret, and a chain/family taken from another page's switch
     // would derive and sign on the wrong chain.
     this.activateEntry(entry);
+    if (this.dropIfEdited(edits)) return false;
     if (marks.size > 0) this.onMarks?.();
     this.fillSeedIds();
     return true;

@@ -10,7 +10,7 @@ import { secretMark } from './siblings';
 const kindOf = (w: WalletEntry) => w.kind ?? 'seed';
 
 /** The entry's key on its own chain. null where it keeps no address: its id alone says which it is. */
-const onChain = (w: WalletEntry) =>
+export const onChain = (w: WalletEntry) =>
   w.address ? `${walletFamily(w)} ${w.network} ${kindOf(w)} ${w.address}` : null;
 
 /** The words or single key of the entry, the same on every chain whose address can tell. */
