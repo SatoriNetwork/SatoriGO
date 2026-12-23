@@ -1,7 +1,7 @@
 // The parts every shared wallet screen is drawn with: the frame, a banner, a row of a summary, what an address is
 // called here, and the confirm step with the tick and the password a send asks for.
 
-import { useState, type ReactNode } from 'react';
+import { Children, useState, type ReactNode } from 'react';
 import { AlertTriangle, ChevronLeft, Info } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { SendFinalNotice } from '../../../components/SendFinalNotice';
@@ -39,13 +39,21 @@ export function Banner({ tone, testId, children }: { tone: 'info' | 'warning' | 
 
 export function Row({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
   return (
-    <div className="sum-row">
+    <div className="sum-row" style={mono ? { gap: 8 } : undefined}>
       <span className="sum-key">{label}</span>
-      <span className={mono ? 'sum-val mono' : 'sum-val'} style={{ overflowWrap: 'anywhere', ...(mono ? { fontSize: 11 } : {}) }}>
-        {children}
+      <span className={mono ? 'sum-val mono' : 'sum-val'} style={{ overflowWrap: 'anywhere', ...(mono ? { fontSize: 11, letterSpacing: 0 } : {}) }}>
+        {mono ? Children.map(children, halved) : children}
       </span>
     </div>
   );
+}
+
+/** An address too wide for its row breaks in the middle, never leaving a character or two by themselves. */
+function halved(part: ReactNode) {
+  if (typeof part !== 'string' || part.length < 34 || part.includes(' ')) return part;
+  const at = Math.floor(part.length / 2) + 1;
+  // A block of its own, so that after a name it takes the next line whole before it is broken.
+  return <span style={{ display: 'inline-block', verticalAlign: 'top' }}>{part.slice(0, at)}<wbr />{part.slice(at)}</span>;
 }
 
 export function Frame({ title, onBack, held, right, children, rootRef, footer }: {
