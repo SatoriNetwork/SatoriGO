@@ -31,6 +31,7 @@ import {
   type SafeSent,
   type SafeToken,
 } from '../../../store/safePayments';
+import { ADDRESS_SHAPE, ADDRESS_TYPO } from '../../../store/safeList';
 import type { SafeTxMeaning } from '../../../services/chain/evm/safe';
 import { CameraRefused, cameraRefusal, useCameraRefusal } from '../CameraRefused';
 import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
@@ -857,7 +858,7 @@ function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
   const review = () => {
     setToError('');
     setAmountError('');
-    if (!EVM_ADDRESS_RE.test(trimmed)) return setToError('Enter an address: 0x followed by 40 letters and numbers.');
+    if (!EVM_ADDRESS_RE.test(trimmed)) return setToError(ADDRESS_SHAPE);
     if (ZERO_RE.test(trimmed)) return setToError('That is the zero address. Money sent there is lost.');
     if (sameAddress(trimmed, safe.address)) return setToError('That is this shared wallet itself.');
     let base: bigint;
@@ -869,7 +870,7 @@ function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
     if (base <= 0n) return setAmountError('Enter an amount.');
     if (base > picked.amount) return setAmountError('The shared wallet does not hold that much.');
     const tx = payment(picked.token?.address ?? null, trimmed, base);
-    if (!tx) return setToError('That address has a typo: its capital letters do not add up. Copy it again.');
+    if (!tx) return setToError(ADDRESS_TYPO);
     const made = draft(tx);
     if (made) go({ name: 'sign', draft: made, rejecting: false, back: { name: 'pay' } });
   };

@@ -8,7 +8,7 @@ import { Button } from '../../../components/Button';
 import { TextField } from '../../../components/TextField';
 import { formatAmount } from '../../../services/chain/amounts';
 import { useLiveStore, walletsOnChain } from '../../../store/liveStore';
-import { ADDRESS_TYPO, useSafeList, type NewSafeQuote } from '../../../store/safeList';
+import { ADDRESS_SHAPE, ADDRESS_TYPO, useSafeList, type NewSafeQuote } from '../../../store/safeList';
 import { safeSigner, sameAddress } from '../../../store/safePayments';
 import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
@@ -63,7 +63,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
   const addOwner = (text: string) => {
     const address = text.trim();
     setError('');
-    if (!EVM_ADDRESS_RE.test(address)) return setTypedError('Enter an address: 0x followed by 40 letters and numbers.');
+    if (!EVM_ADDRESS_RE.test(address)) return setTypedError(ADDRESS_SHAPE);
     if (ZERO_RE.test(address)) return setTypedError('That is the zero address. Nobody can sign for it.');
     if (isOwner(address)) return setTypedError('That address is already an owner.');
     if (!isAddress(address)) return setTypedError(ADDRESS_TYPO);

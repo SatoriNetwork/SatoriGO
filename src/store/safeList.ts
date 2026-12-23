@@ -236,6 +236,8 @@ const PROBLEMS = {
 
 /** Said of 0x and 40 letters and numbers whose capitals do not add up. */
 export const ADDRESS_TYPO = 'That address has a typo: its capital letters do not add up. Copy it again.';
+/** Under an address field, for what has not the shape of one. */
+export const ADDRESS_SHAPE = 'Enter an address: 0x followed by 40 letters and numbers.';
 
 export const useSafeList = create<SafeListState>((set, get) => {
   /** The rows, from what is kept and what the chain said this time. */
