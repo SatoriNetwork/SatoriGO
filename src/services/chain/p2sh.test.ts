@@ -319,19 +319,22 @@ describe('what is on the address', () => {
   });
 
   it('what cannot be fetched fails the read: the list, a transaction, or bytes that are not that transaction', async () => {
+    // Read by no test above: a transaction once read is not fetched again.
+    const unread = funding([{ valueSats: 998n, scriptPubKey: p2shOutputScript(group) }]);
     const failing = (method: string) =>
       ({
         isConnected: () => true,
         request: async (asked: string) => {
           if (asked === method) throw new Error('no answer');
-          return asked === 'blockchain.transaction.get' ? prev.rawHex : [{ tx_hash: prev.txid, tx_pos: 0, height: 1, value: 1 }];
+          return asked === 'blockchain.transaction.get' ? unread.rawHex : [{ tx_hash: unread.txid, tx_pos: 0, height: 1, value: 1 }];
         },
       }) as unknown as ElectrumClient;
     await expect(readP2shCoins(failing('blockchain.scripthash.listunspent'), group, EVRMORE_MAINNET)).rejects.toThrow('no answer');
     await expect(readP2shCoins(failing('blockchain.transaction.get'), group, EVRMORE_MAINNET)).rejects.toThrow('no answer');
     await expect(readP2shUtxos(failing('blockchain.transaction.get'), group, EVRMORE_MAINNET)).rejects.toThrow('no answer');
     const other = funding([{ valueSats: 999n, scriptPubKey: p2shOutputScript(group) }]);
-    await expect(readP2shCoins(server([0], other.rawHex).client, group, EVRMORE_MAINNET)).rejects.toThrow('input-verify-failed');
-    await expect(readP2shUtxos(server([0], other.rawHex).client, group, EVRMORE_MAINNET)).rejects.toThrow('input-verify-failed');
+    const lied = server([0], other.rawHex, 1, unread.txid);
+    await expect(readP2shCoins(lied.client, group, EVRMORE_MAINNET)).rejects.toThrow('input-verify-failed');
+    await expect(readP2shUtxos(lied.client, group, EVRMORE_MAINNET)).rejects.toThrow('input-verify-failed');
   });
 });

@@ -8,6 +8,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { concatBytes, hexToBytes, bytesToHex } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
+import { eachAtOnce } from '../eachAtOnce';
 import { buildTransferAssetScriptFromHash160, readAssetAfterLock } from './assetScript';
 import type { ChainNetwork } from './chainParams';
 import { electrumGetRawTx } from './electrumClient';
@@ -108,10 +109,40 @@ export function sumCoins(coins: readonly Pick<P2shUtxo, 'valueSats' | 'assetName
   return sums;
 }
 
+/** What each transaction read here pays one script address, its coins by vout,
+ *  and those being asked for, for as long as the app runs: a txid's bytes never
+ *  change. Nothing else of the transaction is kept: one that pays many is large,
+ *  and an address paid often would keep hundreds. The key is the address and the
+ *  txid: a transaction may pay several addresses, each its own coins, and an
+ *  address says its chain too, by which an output is read. */
+const keptCoins = new Map<string, Promise<ReadonlyMap<number, Readonly<P2shUtxo>>>>();
+const TXS_AT_ONCE = 4;
+
+/** The coins of the transaction `id` on `address`, the one of `redeemScript`,
+ *  asked of the server unless they have been read. Readers at once share the
+ *  question. One that could not be fetched, or whose bytes are not that
+ *  transaction, keeps nothing. */
+function coinsPaidBy(
+  client: ElectrumClient,
+  id: string,
+  redeemScript: Uint8Array,
+  net: ChainNetwork,
+  address: string,
+): Promise<ReadonlyMap<number, Readonly<P2shUtxo>>> {
+  const key = `${address}:${id}`;
+  let read = keptCoins.get(key);
+  if (!read) {
+    read = electrumGetRawTx(client, id).then((raw) => coinsOf(transactionOf(raw, id), id, redeemScript, net));
+    keptCoins.set(key, read);
+    read.catch(() => keptCoins.delete(key));
+  }
+  return read;
+}
+
 /**
- * The coins and assets on the address of `redeemScript`. The server only says
- * which outputs there are: each is read from its own transaction, whose bytes
- * must hash to its txid.
+ * The coins and assets on the address of `redeemScript`, as the server lists
+ * them. The server only says which outputs there are: each is read from its own
+ * transaction, whose bytes must hash to its txid.
  *
  * Anyone can send any output to an address. One this wallet does not read
  * (what says asset where the node reads none, a coin value beside an asset, a
@@ -132,17 +163,17 @@ export async function readP2shCoins(
     holdsAssets(net) ? [scripthash, true] : [scripthash],
   );
 
-  const prevs = new Map<string, ParsedTx>();
+  const address = p2shAddress(redeemScript, net);
+  const paid = new Map<string, ReadonlyMap<number, Readonly<P2shUtxo>>>();
+  await eachAtOnce(new Set(rows.map((row) => row.tx_hash)), TXS_AT_ONCE, async (id) =>
+    paid.set(id, await coinsPaidBy(client, id, redeemScript, net, address)),
+  );
   const read: P2shCoins = { coins: [], leftOut: [] };
   for (const { tx_hash, tx_pos, height } of rows) {
-    let prev = prevs.get(tx_hash);
-    if (!prev) {
-      prev = transactionOf(await electrumGetRawTx(client, tx_hash), tx_hash);
-      prevs.set(tx_hash, prev);
-    }
-    const coin = outputOf(prev, tx_hash, tx_pos, redeemScript, net);
+    const coin = paid.get(tx_hash)!.get(tx_pos);
     if (!coin) read.leftOut.push({ txid: tx_hash, vout: tx_pos });
-    else read.coins.push(Number.isSafeInteger(height) && height > 0 ? { ...coin, height } : coin);
+    // A copy either way: what is kept is no reader's to change.
+    else read.coins.push(Number.isSafeInteger(height) && height > 0 ? { ...coin, height } : { ...coin });
   }
   return read;
 }
@@ -178,6 +209,20 @@ function transactionOf(rawHex: string, id: string): ParsedTx {
   const prev = parseTx(rawHex);
   if (txid(prev.strippedHex) !== id) throw new Error('input-verify-failed');
   return prev;
+}
+
+/** The coins of `prev` on the address of `redeemScript`, by vout: what is not
+ *  read there is not among them. */
+function coinsOf(prev: ParsedTx, id: string, redeemScript: Uint8Array, net: ChainNetwork): Map<number, P2shUtxo> {
+  const lockHex = bytesToHex(p2shOutputScript(redeemScript));
+  const coins = new Map<number, P2shUtxo>();
+  prev.outputs.forEach(({ scriptHex }, vout) => {
+    // Only an output that starts so can be one. outputOf is asked of those
+    // alone: it makes the lock anew each time, and a payout has thousands.
+    const coin = scriptHex.startsWith(lockHex) ? outputOf(prev, id, vout, redeemScript, net) : null;
+    if (coin) coins.set(vout, coin);
+  });
+  return coins;
 }
 
 /** What output `vout` of `prev` holds on the address of `redeemScript`; null

@@ -21,6 +21,7 @@
 
 import { create } from 'zustand';
 import { bytesToHex } from '@noble/hashes/utils';
+import { eachAtOnce } from '../services/eachAtOnce';
 import { getStorage } from '../services/storage';
 import type { ChainId, ChainNetwork } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
@@ -292,11 +293,10 @@ export const useGroupList = create<GroupListState>((set, get) => {
 
   /** What the chain holds for each of `rows` that is mine and has a script. */
   async function readBalances(list: Open, mine: number, rows: readonly GroupRow[]) {
-    const queue = rows.flatMap((r) => (r.mine && r.group ? [r.group] : []));
-    if (!queue.length) return;
-    const next = async (): Promise<void> => {
-      const group = queue.shift();
-      if (!group || turn !== mine) return;
+    const groups = rows.flatMap((r) => (r.mine && r.group ? [r.group] : []));
+    if (!groups.length) return;
+    await eachAtOnce(groups, READ_AT_ONCE, async (group) => {
+      if (turn !== mine) return;
       try {
         const { coins, leftOut } = await readP2shCoins(list.client, group.script, list.net);
         if (turn === mine) balances.set(group.address, { ...sumCoins(coins), leftOut });
@@ -304,9 +304,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
         // Not known, which is not nothing.
         if (turn === mine) balances.delete(group.address);
       }
-      return next();
-    };
-    await Promise.all(Array.from({ length: READ_AT_ONCE }, next));
+    });
     await draw(mine);
   }
 

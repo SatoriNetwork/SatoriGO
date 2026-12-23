@@ -682,8 +682,11 @@ describe('when a payment is dead (rule 6)', () => {
   });
 
   it('is not said to be dead by a read that failed', async () => {
+    // Coins no test above has read: a transaction once read is not fetched again.
+    const unread = fund(trio, [[6n * EVR], [6n * EVR]]);
+    const its = reviewProposal(trio, proposeSpend(request({ coins: unread.coins, amount: 8n * EVR })), unread.previous, EVRMORE_TESTNET);
     for (const method of ['listunspent', 'transaction.get']) {
-      await expect(spentCoins(chain(funded.coins, method), review)).rejects.toThrow('timeout');
+      await expect(spentCoins(chain(unread.coins, method), its)).rejects.toThrow('timeout');
     }
   });
 });
