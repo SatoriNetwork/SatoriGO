@@ -59,6 +59,7 @@ const servers = (electrum: (a: WatchAccount) => ElectrumClient, extra: Partial<S
   neb: none,
   tao: none,
   evm: async () => none(),
+  node: async () => none(),
   proposals: none,
   ...extra,
 });

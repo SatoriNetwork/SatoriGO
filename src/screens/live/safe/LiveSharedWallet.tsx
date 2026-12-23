@@ -13,6 +13,7 @@ import { RecipientRiskBanners } from '../../../components/RecipientRiskBanners';
 import { TextField } from '../../../components/TextField';
 import { UntrustedTokenBadge } from '../../../components/UntrustedTokenBadge';
 import { formatAmount, parseAmount } from '../../../services/chain/amounts';
+import { paysZeroAddress, safeSignable } from '../../../services/chain/safeSignable';
 import { displaySymbol } from '../../../services/displaySymbol';
 import { assessRecipient } from '../../../services/recipientRisk';
 import { useLiveStore, walletsOnChain } from '../../../store/liveStore';
@@ -488,8 +489,8 @@ function Payment({ payment, go, setNotice }: {
   const account = safeSigner();
   const owner = isSafeOwner(safe, account);
   const signedByMe = !!account && payment.signed.some((o) => sameAddress(o, account));
-  const toZero = !!said.to && ZERO_RE.test(said.to) && meaning.kind !== 'unsupported';
-  const signable = !!safe.version && !said.why && !toZero;
+  const toZero = paysZeroAddress(meaning);
+  const signable = safeSignable(safe.version, meaning);
   const sending = !!payment.sentTxid || sent.some((s) => s.hash === payment.hash && s.kind === 'pending');
   const sameNumber = payments.filter((p) => p.tx.nonce === tx.nonce).length;
   const missing = safe.threshold - payment.signed.length - (owner && !signedByMe ? 1 : 0);

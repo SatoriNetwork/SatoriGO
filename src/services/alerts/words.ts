@@ -35,6 +35,12 @@ function symbolOf(account: WatchAccount, asset: string, words: ChainWords): stri
   return chosen ? asset : null;
 }
 
+/** A shared wallet on an EVM chain (Safe) says it in words of its own. */
+const safeWaits = (name: string, words: ChainWords) => ({
+  title: 'A payment is waiting for your signature',
+  text: `In ${displayTokenName(name)} on ${words.chainName}`,
+});
+
 export function alertsFor(account: WatchAccount, news: readonly Told[], words: ChainWords, hideBalances: boolean): Alert[] {
   const where = `In ${displayTokenName(account.group?.name || account.walletName)} on ${words.chainName}`;
   const alerts: Alert[] = [];
@@ -44,7 +50,10 @@ export function alertsFor(account: WatchAccount, news: readonly Told[], words: C
     const id = `${account.key}|${n.ref}`;
     // No amount: the payment is to be read in the wallet before it is signed.
     if ('waits' in n) {
-      alerts.push({ id, walletId: account.walletId, title: 'A payment is waiting for your signature', text: where });
+      const said = account.safe
+        ? safeWaits(account.safe.name || account.walletName, words)
+        : { title: 'A payment is waiting for your signature', text: where };
+      alerts.push({ id, walletId: account.walletId, ...said });
       continue;
     }
     const symbol = symbolOf(account, n.asset, words);

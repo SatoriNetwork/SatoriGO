@@ -6,11 +6,13 @@
 //
 // A shared wallet's payments that wait for a signature are one more kind of
 // account here, with its own reader and words; a channel payment that came in
-// would be another.
+// would be another. On an EVM chain they come from Safe's service, which is
+// asked of one shared wallet only every few hours.
 
 import { loadEvmModules } from '../chain/engine';
 import { createElectrumClient } from '../chain/electrumClient';
 import type { ElectrumClient } from '../chain/electrumTypes';
+import type { EvmRpcClient } from '../chain/evm/rpc';
 import { nebRpc, type NebRpc } from '../chain/neb/rpc';
 import { parseServerUrl, withGatewayBridge } from '../chain/network';
 import { proposalsFor, type RelayProposal } from '../chain/satoriRelay';
@@ -24,6 +26,7 @@ import { readElectrum } from './read/electrum';
 import { readEvm, type EvmSource } from './read/evm';
 import { readGroup } from './read/group';
 import { readNeb } from './read/neb';
+import { readSafeWallet, type SafeList } from './read/safe';
 import { readTao } from './read/tao';
 import type { Read, ReadContext } from './read/types';
 import { readZcash } from './read/zcash';
@@ -31,8 +34,9 @@ import { advance, markSeen, type AccountState, type Shown } from './rule';
 import type { Watch, WatchAccount } from './watch';
 import { alertsFor, type Alert } from './words';
 
-/** An account's state as it is kept: with when it was last read. */
-export type Kept = AccountState & { at?: number };
+/** An account's state as it is kept: with when it was last read, and for a
+ *  shared wallet on an EVM chain when Safe's service was last asked. */
+export type Kept = AccountState & { at?: number; asked?: number };
 
 /** What was already told or seen, one entry per account key. */
 export type CheckState = Record<string, Kept>;
@@ -46,8 +50,19 @@ export interface Servers {
   neb(): NebRpc;
   tao(): TaoRpc;
   evm(chainKey: string): Promise<EvmSource>;
+  /** An EVM chain's node, for a shared wallet there. Safe's service is asked as
+   *  the screen asks it. */
+  node(chainKey: string): Promise<EvmRpcClient>;
   /** The relay's shared wallet payments that name these public keys. */
   proposals(pubkeys: string[]): Promise<RelayProposal[]>;
+}
+
+/** The EVM engine and a chain's node, as the open app reaches it. */
+async function evmNode(chainKey: string) {
+  const evm = await loadEvmModules();
+  const chain = evm?.evmChainByKey(chainKey);
+  if (!evm || !chain) throw new Error('this build has no such EVM chain');
+  return { evm, chain, rpc: evm.createEvmRpcClient(chain, { endpoints: evm.evmRpcEndpoints(chain) }) };
 }
 
 export const liveServers: Servers = {
@@ -65,16 +80,12 @@ export const liveServers: Servers = {
   tao: () => taoRpc(gatewayUrl(), GATEWAY_CLIENT_TOKEN, TAO_CHAIN.defaultNodeSet),
   proposals: proposalsFor,
   async evm(chainKey) {
-    const evm = await loadEvmModules();
-    const chain = evm?.evmChainByKey(chainKey);
+    const { evm, chain, rpc } = await evmNode(chainKey);
     const info = (await loadEvmChainInfos()).find((c) => c.key === chainKey);
-    if (!evm || !chain || !info) throw new Error('this build has no such EVM chain');
-    return {
-      chain,
-      rpc: evm.createEvmRpcClient(chain, { endpoints: evm.evmRpcEndpoints(chain) }),
-      indexer: indexerFor(evm, info),
-    };
+    if (!info) throw new Error('this build has no such EVM chain');
+    return { chain, rpc, indexer: indexerFor(evm, info) };
   },
+  node: async (chainKey) => (await evmNode(chainKey)).rpc,
 };
 
 /** An Electrum account's read: its connection ends with it, or when it is given up on. */
@@ -88,7 +99,13 @@ async function withElectrum(account: WatchAccount, servers: Servers, ctx: ReadCo
   }
 }
 
-async function read(account: WatchAccount, state: AccountState | undefined, servers: Servers, ctx: ReadContext): Promise<Read> {
+async function read(
+  account: WatchAccount,
+  state: AccountState | undefined,
+  servers: Servers,
+  ctx: ReadContext,
+  ask: (send: () => Promise<SafeList>) => Promise<SafeList>,
+): Promise<Read> {
   switch (account.kind) {
     case 'utxo':
       return withElectrum(account, servers, ctx, (client) => readElectrum(account, state, client, ctx));
@@ -102,6 +119,8 @@ async function read(account: WatchAccount, state: AccountState | undefined, serv
       return readTao(account, servers.tao(), ctx);
     case 'evm':
       return readEvm(account, state, await servers.evm(account.chain), ctx);
+    case 'safe':
+      return readSafeWallet(account, state, await servers.node(account.chain), ask, ctx);
   }
 }
 
@@ -112,6 +131,12 @@ const WIND_UP_MS = 25_000;
 /** How long a whole run may take. The shell closes the page five minutes after
  *  it began, and the page has to open first. */
 const RUN_MS = 270_000;
+/** How often Safe's service is asked of one shared wallet. It takes 5,000 asks
+ *  in 30 days from one internet address, the app's screen's among them. */
+const SAFE_EVERY_MS = 3 * 60 * 60_000;
+
+/** The shared wallet of an account, however many wallets here own it. */
+const sharedBy = (a: WatchAccount) => `${a.chain}:${a.addresses[0].toLowerCase()}`;
 
 export async function runCheck(
   watch: Watch,
@@ -121,9 +146,22 @@ export async function runCheck(
 ): Promise<void> {
   const servers = opts.servers ?? liveServers;
   const end = Date.now() + (opts.runMs ?? RUN_MS);
+  // Safe's answers of this run, by shared wallet: its owners here share one ask.
+  const asks = new Map<string, { at: number; answer: Promise<SafeList> }>();
+
+  /** A shared wallet asked of too lately to ask again. */
+  const askedLately = (account: WatchAccount) =>
+    !asks.has(sharedBy(account)) &&
+    watch.accounts.some((a) => {
+      if (a.kind !== 'safe' || sharedBy(a) !== sharedBy(account)) return false;
+      const ago = Date.now() - (state[a.key]?.asked ?? 0);
+      return ago >= 0 && ago < SAFE_EVERY_MS;
+    });
 
   /** Reads one account and reports it. False when its server gave no first answer. */
   const check = async (account: WatchAccount, budget: number): Promise<boolean> => {
+    // Left as it is until Safe may be asked, and holds no other account up.
+    if (account.kind === 'safe' && askedLately(account)) return true;
     // What the open app showed of the account is seen before anything is worked out.
     const before = markSeen(state[account.key], opts.shown?.[account.key]);
     const stop = new AbortController();
@@ -134,17 +172,29 @@ export async function runCheck(
       answered = true;
       return answer;
     };
+    /** When Safe's service was asked for this account. */
+    let asked: number | undefined;
+    const ask = (send: () => Promise<SafeList>) => {
+      // Given up on: nothing would keep that it asked.
+      if (stop.signal.aborted) throw new Error('given up');
+      let one = asks.get(sharedBy(account));
+      if (!one) asks.set(sharedBy(account), (one = { at: Date.now(), answer: send() }));
+      asked = one.at;
+      return one.answer;
+    };
     try {
       const answer = await Promise.race([
-        read(account, before, servers, { deadline: Date.now() + budget - Math.min(WIND_UP_MS, budget / 3), signal: stop.signal, first }),
+        read(account, before, servers, { deadline: Date.now() + budget - Math.min(WIND_UP_MS, budget / 3), signal: stop.signal, first }, ask),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('too slow')), budget);
         }),
       ]);
       const next = advance(before, answer.reading);
-      await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), { ...next.state, at: Date.now() });
+      await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), { ...next.state, at: Date.now(), asked });
     } catch {
-      // Not reported: its state stays, and the next run reads it again.
+      // Not reported: its state stays, and the next run reads it again. That Safe
+      // was asked is kept all the same, once there was a first look to keep it in.
+      if (asked !== undefined && before) await report(account.key, [], { ...before, asked }).catch(() => {});
     } finally {
       clearTimeout(timer);
       stop.abort();
