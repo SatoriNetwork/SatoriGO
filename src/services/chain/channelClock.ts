@@ -2,6 +2,7 @@
 // store, for the check of the closed app (services/alerts), which must not load it.
 
 import { hexToBytes } from '@noble/hashes/utils';
+import { eachAtOnce } from '../eachAtOnce';
 import type { ElectrumClient } from './electrumTypes';
 import { ELECTRUM_METHODS } from './network';
 
@@ -9,6 +10,8 @@ import { ELECTRUM_METHODS } from './network';
  *  quarter of the lock before when that is longer. */
 const CLAIM_SOON_SECONDS = 3 * 86_400;
 const CLAIM_SOON_BLOCKS = 3 * 1440;
+/** Of the eleven headers of one median time, how many are asked for at once. */
+const HEADERS_AT_ONCE = 4;
 
 /** From when a claim is due soon, in what the lock counts, where the payer can first take money back at `takeBackFrom`. */
 export function claimSoonFrom(lock: { seconds: number } | { blocks: number }, takeBackFrom: number): number {
@@ -16,23 +19,29 @@ export function claimSoonFrom(lock: { seconds: number } | { blocks: number }, ta
 }
 
 /** The chain's own clock, by which a lock in time is counted: a block's median time is that of the
- *  eleven blocks ending with it. Each block is asked for once. */
+ *  eleven blocks ending with it. Each block is asked for once, by however many readers at once; one that
+ *  was not answered is asked for again by the next. */
 export function chainClock(client: ElectrumClient) {
-  const times = new Map<number, number>();
-  async function time(height: number): Promise<number> {
+  const times = new Map<number, Promise<number>>();
+  async function readTime(height: number): Promise<number> {
+    const header = await client.request<string>('blockchain.block.header', [height]);
+    // The time is the four bytes after the version and the two hashes.
+    if (typeof header !== 'string' || !/^[0-9a-f]{160,}$/i.test(header)) throw new Error('bad-header');
+    return hexToBytes(header.slice(136, 144)).reduce((n, byte, i) => n + byte * 256 ** i, 0);
+  }
+  function time(height: number): Promise<number> {
     let at = times.get(height);
-    if (at === undefined) {
-      const header = await client.request<string>('blockchain.block.header', [height]);
-      // The time is the four bytes after the version and the two hashes.
-      if (typeof header !== 'string' || !/^[0-9a-f]{160,}$/i.test(header)) throw new Error('bad-header');
-      at = hexToBytes(header.slice(136, 144)).reduce((n, byte, i) => n + byte * 256 ** i, 0);
+    if (!at) {
+      at = readTime(height);
       times.set(height, at);
+      at.catch(() => times.delete(height));
     }
     return at;
   }
   async function medianTime(height: number): Promise<number> {
+    const heights = Array.from({ length: Math.min(height, 10) + 1 }, (_, i) => height - i);
     const all: number[] = [];
-    for (let h = Math.max(0, height - 10); h <= height; h++) all.push(await time(h));
+    await eachAtOnce(heights, HEADERS_AT_ONCE, async (h) => all.push(await time(h)));
     return all.sort((a, b) => a - b)[Math.floor(all.length / 2)];
   }
   let tip: Promise<Tip> | null = null;

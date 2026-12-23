@@ -1836,6 +1836,145 @@ describe('a flood of notes from strangers', () => {
   });
 });
 
+describe('several channels are read from the chain at once', () => {
+  const LIST = ELECTRUM_METHODS.listUnspent;
+  const HEADER = 'blockchain.block.header';
+  const hashOf = (row: Record<string, unknown>) => scriptToElectrumScripthash(p2shOutputScript(hexToBytes(row.script as string)));
+  const give = (row: Record<string, unknown>, coin: bigint) => chain.give(bytesToHex(p2shOutputScript(hexToBytes(row.script as string))), coin);
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  /** Six channels of 1 to 6 coins, in this order on the phone, which has not looked at the chain since. */
+  async function six(): Promise<string[]> {
+    const addresses: string[] = [];
+    for (let i = 1; i <= 6; i++) addresses.push(await opened(i, money(BigInt(i) * COIN)));
+    return addresses;
+  }
+  /** Each request is answered once `first` has let it go; one it throws for is not answered. */
+  function answersAfter(first: (method: string, param: unknown) => unknown) {
+    const ask = chain.client.request;
+    chain.client.request = (async (method: string, params: unknown[] = []) => {
+      await first(method, params[0]);
+      return ask(method, params);
+    }) as typeof ask;
+  }
+  /** The channels asked for first are answered last. */
+  const lastFirst = () => {
+    let asked = 0;
+    answersAfter((method) => method === LIST && wait(30 - 5 * (asked++ % 6)));
+  };
+
+  it.each(['the list of its coins', "a coin's transaction", 'the header of a block'])('one that hangs at %s holds up no other, and keeps the row it had', async (what) => {
+    await six();
+    await channelsOf(payer);
+    const before = await kept(payer);
+    // New money in each, that of the second in a block far from the others' and from the tip.
+    const others = before.filter((_, i) => i !== 1);
+    others.forEach((row) => give(row, COIN));
+    chain.mine(20);
+    const coin = give(before[1], COIN);
+    chain.mine(20);
+    const height = chain.height - 20;
+    expect(coin.height).toBe(height);
+    const hangs = (method: string, param: unknown) =>
+      what === 'the list of its coins' ? method === LIST && param === hashOf(before[1])
+      : what === "a coin's transaction" ? param === coin.txid
+      : method === HEADER && param === height - 1;
+    let end = () => {};
+    const hung = new Promise((_, fail) => (end = () => fail(new Error('request timeout'))));
+    hung.catch(() => undefined);
+    const waits: string[] = [];
+    const listed = new Set<unknown>();
+    answersAfter((method, param) => {
+      if (method === LIST) listed.add(param);
+      if (!hangs(method, param)) return undefined;
+      waits.push(method);
+      return hung;
+    });
+    const loading = channelsOf(payer);
+    // All the others are looked up while it hangs: more of them than are read at once.
+    await vi.waitFor(() => expect([waits.length, listed.size]).toEqual([1, 6]));
+    await wait(20);
+    end();
+    const shown = await loading;
+    expect(shown.map((c) => [c.fresh, c.holds.coin / COIN])).toEqual([[true, 2n], [false, 2n], [true, 4n], [true, 5n], [true, 6n], [true, 7n]]);
+    const after = await kept(payer);
+    expect(after[1]).toEqual(before[1]);
+    expect(after.map((row) => (row.coins as unknown[]).length)).toEqual([2, 1, 2, 2, 2, 2]);
+  });
+
+  it('no more than four at a time, and no more than sixteen requests in all', async () => {
+    for (let i = 1; i <= 6; i++) {
+      await opened(i, money(BigInt(i) * COIN));
+      // Its next block far from this one: no header is of two channels.
+      chain.mine(15);
+    }
+    for (const row of await kept(payer)) {
+      for (let i = 0; i < 6; i++) give(row, COIN + BigInt(i));
+      chain.mine(15);
+    }
+    let out = 0;
+    let most = 0;
+    let lists = 0;
+    let mostLists = 0;
+    const ask = chain.client.request;
+    chain.client.request = (async (method: string, params?: unknown[]) => {
+      most = Math.max(most, ++out);
+      if (method === LIST) mostLists = Math.max(mostLists, ++lists);
+      await wait(2);
+      out--;
+      if (method === LIST) lists--;
+      return ask(method, params);
+    }) as typeof ask;
+    expect((await channelsOf(payer)).map((c) => c.fresh)).toEqual(Array(6).fill(true));
+    expect(mostLists).toBe(4);
+    expect(most).toBe(16);
+  });
+
+  it('the rows are written once, when the last of them has been read', async () => {
+    await six();
+    const steps: string[] = [];
+    lastFirst();
+    const ask = chain.client.request;
+    chain.client.request = (async (method: string, params?: unknown[]) => {
+      const answer = await ask(method, params);
+      steps.push('read');
+      return answer;
+    }) as typeof ask;
+    const set = vi.spyOn(storage, 'set').mockImplementation(async (key, value) => {
+      if (key === nameOf(payer)) steps.push('written');
+      return TestStorage.prototype.set.call(storage, key, value);
+    });
+    await channelsOf(payer);
+    set.mockRestore();
+    expect(steps.filter((step) => step === 'written')).toHaveLength(1);
+    expect(steps.at(-1)).toBe('written');
+    expect((await kept(payer)).map((row) => (row.coins as unknown[]).length)).toEqual(Array(6).fill(1));
+  });
+
+  it('the list, the rows and what the relays are told are the same whoever answers first', async () => {
+    phoneClock(chain.clock);
+    const addresses = await six();
+    for (const i of [0, 2, 5]) await paid(addresses[i], COIN / 2n);
+    const rows = await kept(payer);
+    // The phone lost the last two, which the relays have; of the other four the relays have nothing.
+    const notes = fakeRelays.notes().filter((note) => [rows[4], rows[5]].some((row) => row.script === says(note).script));
+    expect(notes).toHaveLength(2);
+    const look = async () => {
+      fakeRelays.reset();
+      fakeRelays.given(notes);
+      await storage.set(nameOf(payer), rows.slice(0, 4));
+      const shown = await channelsOf(payer);
+      return { shown, rows: await kept(payer), told: given().map((note) => ({ ...says(note), at: note.created_at })) };
+    };
+    const inTurn = await look();
+    lastFirst();
+    expect(await look()).toEqual(inTurn);
+    expect(inTurn.shown.slice(0, 4).map((c) => c.address)).toEqual(addresses.slice(0, 4));
+    expect(inTurn.shown.slice(4).map((c) => c.address).sort()).toEqual(addresses.slice(4).sort());
+    // Each of the four once, in the list's order: its payment, or with none its script.
+    expect(inTurn.told.map((said) => [said.script, !!said.partialTxHex])).toEqual(rows.slice(0, 4).map((row, i) => [row.script, i === 0 || i === 2]));
+  });
+});
+
 describe('a phone with nothing but the words', () => {
   it('finds the channel it pays into and what it paid, or the payment it can claim', async () => {
     const address = await opened();

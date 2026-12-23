@@ -47,6 +47,7 @@ import { holdsAssets, p2shAddress, readP2shCoins, sumCoins, txFromHex } from '..
 import { DUST_THRESHOLD_SATS, type SignableUtxo } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason } from '../services/chain/unansweredSend';
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
+import { eachAtOnce } from '../services/eachAtOnce';
 import { readMagicRecords, type MagicChannel } from '../services/magicRecords';
 import { fits, paymentsFor, publishPayment, type ChannelSaid } from '../services/nostr/channelRelay';
 import { NostrError } from '../services/nostr/errors';
@@ -59,6 +60,9 @@ import { writeQueue } from './writeAndFollow';
 export const CHANNEL_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'];
 /** Of the channels only strangers' notes name, how many are looked up on the chain in one look. */
 const STRANGERS_AT_ONCE = 50;
+/** How many channels are read from the chain at once, as of shared wallets (groupList.ts). Each has four requests out
+ *  at most, for its coins (p2sh.ts) and then for the headers of their blocks (channelClock.ts). */
+const READ_AT_ONCE = 4;
 /** Relays refuse a note dated further ahead of their clock than about this, in seconds. */
 const FAR_AHEAD = 15 * 60;
 /** How far back the note of a script alone is dated, in seconds: before any payment whose lock can still run (388
@@ -768,15 +772,15 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   let tip: Tip | null = null;
   if (ask) {
     tip = await clock.tip().catch(() => null);
-    for (const script of scripts) {
+    await eachAtOnce(scripts, READ_AT_ONCE, async (script) => {
       const k = known(me, { script });
-      if (!k) continue;
+      if (!k) return;
       try {
         read.set(script, await readCoins(me, k, before.find((row) => row.script === script)?.coins ?? [], clock));
       } catch {
         // Shown as last seen.
       }
-    }
+    });
     steps = await assetSteps(me, assetNames([...read.values()].flatMap((r) => r.coins)));
   }
   const untold: string[] = [];
