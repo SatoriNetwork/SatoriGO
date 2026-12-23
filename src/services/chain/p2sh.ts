@@ -34,10 +34,15 @@ export const SIGHASH_ALL = 0x01;
 /** This input and the output at its index, nothing else: what a channel's payer signs. */
 export const SIGHASH_SINGLE_ANYONECANPAY = 0x83;
 
-/** OP_HASH160 <hash of the script> OP_EQUAL, the 23 bytes that pay to it. */
+/** OP_HASH160 <hash of a script> OP_EQUAL, the 23 bytes that pay to the script of that hash. */
+export function scriptHashLock(hash: Uint8Array): Uint8Array {
+  return concatBytes(Uint8Array.of(0xa9, 0x14), hash, Uint8Array.of(0x87));
+}
+
+/** The 23 bytes that pay to `redeemScript`. */
 export function p2shOutputScript(redeemScript: Uint8Array): Uint8Array {
   if (redeemScript.length > MAX_REDEEM_SCRIPT_BYTES) throw new Error('script-too-large');
-  return concatBytes(Uint8Array.of(0xa9, 0x14), hash160(redeemScript), Uint8Array.of(0x87));
+  return scriptHashLock(hash160(redeemScript));
 }
 
 export function p2shAddress(redeemScript: Uint8Array, net: ChainNetwork): string {
@@ -51,6 +56,15 @@ export function holdsAssets(net: ChainNetwork): boolean {
   return net.assetMarkerPrefix === 'evr';
 }
 
+/** The script that sends an asset to what `lock` pays, an ordinary address's or a script's: what says "asset"
+ *  follows either the same way. */
+export function assetScriptFor(lock: Uint8Array, assetName: string, amountSats: bigint): Uint8Array {
+  // Cut from the form to an ordinary address, whose hash is no part of what follows it.
+  const anyHash = new Uint8Array(20);
+  const p2pkhForm = buildTransferAssetScriptFromHash160(anyHash, assetName, amountSats);
+  return concatBytes(lock, p2pkhForm.slice(p2pkhScript(anyHash).length));
+}
+
 /** The output script that sends an asset to the address of `redeemScript`. */
 export function p2shAssetScript(
   redeemScript: Uint8Array,
@@ -59,10 +73,7 @@ export function p2shAssetScript(
   net: ChainNetwork,
 ): Uint8Array {
   if (!holdsAssets(net)) throw new Error('assets-not-supported');
-  const lock = p2shOutputScript(redeemScript);
-  // What says "asset" follows any lock the same way: cut it from the P2PKH form.
-  const p2pkhForm = buildTransferAssetScriptFromHash160(lock.slice(2, 22), assetName, amountSats);
-  return concatBytes(lock, p2pkhForm.slice(p2pkhScript(lock.slice(2, 22)).length));
+  return assetScriptFor(p2shOutputScript(redeemScript), assetName, amountSats);
 }
 
 export interface P2shUtxo {

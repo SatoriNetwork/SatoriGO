@@ -9,19 +9,21 @@ import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
 import { issueChainFor, issueOutputs, ownerTokenSpent, issueBurnSats, type Issue } from './assetIssue';
-import { buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
+import { decodeAssetScript } from './assetScript';
 import { feePolicyFor, type ChainFeePolicy, type ChainNetwork } from './chainParams';
 import type { ElectrumClient } from './electrumTypes';
 import { assertFeeSane, clampFeeRate } from './feePolicy';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
 import { readIssue, type ReadIssue } from './multisigIssue';
 import {
+  assetScriptFor,
   p2shAddress,
   p2shAssetScript,
   p2shOutputScript,
   p2shScriptSig,
   readP2shOutput,
   readP2shUtxos,
+  scriptHashLock,
   SIGNATURE_PLACEHOLDER,
   signedBytes,
   signP2shInput,
@@ -184,16 +186,8 @@ function lockFor(address: string, net: ChainNetwork): Uint8Array {
     throw new Error('invalid-address');
   }
   if (version === net.pubKeyHash) return p2pkhScript(hash);
-  if (version === net.scriptHash) return concatBytes(Uint8Array.of(0xa9, 0x14), hash, Uint8Array.of(0x87));
+  if (version === net.scriptHash) return scriptHashLock(hash);
   throw new Error('invalid-address');
-}
-
-/** The script that sends `amount` of an asset to what `lock` pays: what says
- *  "asset" is the same behind either kind of lock. */
-function assetScriptFor(lock: Uint8Array, name: string, amount: bigint): Uint8Array {
-  const hash = lock.length === 25 ? lock.slice(3, 23) : lock.slice(2, 22);
-  const p2pkhForm = buildTransferAssetScriptFromHash160(hash, name, amount);
-  return concatBytes(lock, p2pkhForm.slice(p2pkhScript(hash).length));
 }
 
 /** The bytes `tx` will be once M members have signed every input. */
@@ -440,7 +434,7 @@ function readOutput(out: TxOut, group: Group, net: ChainNetwork): ProposalOutput
   const hash = lock.length >= 23 ? lock.slice(ordinary ? 3 : 2, ordinary ? 23 : 22) : EMPTY;
   const expected = ordinary
     ? hash.length === 20 && p2pkhScript(hash)
-    : hash.length === 20 && concatBytes(Uint8Array.of(0xa9, 0x14), hash, Uint8Array.of(0x87));
+    : hash.length === 20 && scriptHashLock(hash);
   if (!expected || bytesToHex(expected) !== bytesToHex(lock)) throw new Error('unreadable');
   const address = addressOf(ordinary ? net.pubKeyHash : net.scriptHash, hash);
   const change = address === group.address;

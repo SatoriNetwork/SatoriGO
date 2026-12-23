@@ -16,6 +16,7 @@ import { concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { base58 } from '@scure/base';
 import { ASSET_SATS, MAX_ASSET_SATS, decodeAssetScript, OP_DROP, OP_EVR_ASSET, type AssetMarkerPrefix } from './assetScript';
 import { addressToHash160, hash160, p2pkhScript } from './keys';
+import { scriptHashLock } from './p2sh';
 import { DUST_THRESHOLD_SATS, signOwnOutputs, type BuiltTx, type SignableUtxo, type TxOut } from './txBuilder';
 import { UNIQUE_TAG } from './assetName';
 
@@ -248,7 +249,7 @@ function addressScript(chain: IssueChain, address: string): { script: Uint8Array
   const { version, hash } = addressToHash160(address);
   if (version === chain.pubKeyHash) return { script: p2pkhScript(hash), isScriptAddress: false };
   if (version === chain.scriptHash) {
-    return { script: concatBytes(Uint8Array.of(0xa9, 0x14), hash, Uint8Array.of(0x87)), isScriptAddress: true };
+    return { script: scriptHashLock(hash), isScriptAddress: true };
   }
   throw new Error('That address is not one of this chain');
 }
