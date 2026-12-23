@@ -352,6 +352,35 @@ describe('adding by address', () => {
     expect(state().rows[0].name).toBe('a'.repeat(40));
   });
 
+  it('keeps one just added when a refresh writes the list at the same moment', async () => {
+    fake.others[SECOND.toLowerCase()] = { owners: [O1], threshold: 1 };
+    await add(SECOND);
+    const found = await state().check(SAFE);
+    if (!found.ok) throw new Error(found.message);
+    // The refresh's write of the list is held, so the add's starts while it is under way.
+    const storage = getStorage();
+    const write = storage.set.bind(storage);
+    let letGo!: () => void;
+    const held = new Promise<void>((done) => (letGo = done));
+    let writing = false;
+    vi.spyOn(storage, 'set').mockImplementation(async (key, value) => {
+      if (key === 'safeList:base' && !writing) {
+        writing = true;
+        await held;
+      }
+      await write(key, value);
+    });
+    const refreshing = state().refresh();
+    await vi.waitFor(() => expect(writing).toBe(true));
+    const adding = state().add(found.found, 'Family');
+    // As far as it can get with the other not done.
+    await new Promise((done) => setTimeout(done));
+    letGo();
+    await Promise.all([refreshing, adding]);
+    expect(await getStorage().get('safeList:base')).toMatchObject([{ address: SECOND }, { address: SAFE, name: 'Family' }]);
+    expect(addresses()).toEqual([SECOND, SAFE]);
+  });
+
   it('keeps the old name when one is added again with none', async () => {
     await add(SAFE, 'Family');
     await add(SAFE, '  ');
