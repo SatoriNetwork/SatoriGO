@@ -30,6 +30,10 @@ const WORDS =
 const { passwords, seen } = fixture;
 const written = fixture.store.wallets as unknown as { id: string; name: string }[];
 const stored = () => getStorage().get<{ wallets: { id: string; name: string }[]; appKey?: unknown }>('liveWallets');
+/** The fixture's wallets as a restore writes them: those of words on a chain with
+ *  a look for coins owe it again (restoreScan.ts); the EVM ones and the single key
+ *  are as they were. */
+const OWING = ['Main', 'Main (Zcash)', 'Main (Litecoin)', 'No password'];
 
 beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
@@ -62,7 +66,7 @@ describe('restoring a backup where there is no wallet: the service', () => {
 
     // The opened file is still held: the person types again, no second pick.
     expect(await svc.applyRestore('replace', { password: passwords.app })).toEqual({ ok: true, wallets: written.length });
-    expect((await stored())!.wallets).toEqual(written);
+    expect((await stored())!.wallets).toEqual(written.map((w) => (OWING.includes(w.name) ? { ...w, widerScanned: false } : w)));
     expect((await stored())!.appKey).toEqual(fixture.store.appKey);
     // Open: the wallets that had moved to the app password ask for nothing.
     expect(svc.appUnlocked()).toBe(true);
@@ -133,7 +137,8 @@ describe('restoring a backup where there is no wallet: the service', () => {
     expect(await stored()).toBeUndefined();
 
     expect(await svc.applyRestore('replace', { code: made.code, newPassword: 'new-app-password' })).toMatchObject({ ok: true });
-    expect((await stored())!.wallets).toEqual(savedWallets);
+    // Of words, so it owes its look for coins again.
+    expect((await stored())!.wallets).toEqual(savedWallets.map((w) => ({ ...w, widerScanned: false })));
     expect(svc.appUnlocked()).toBe(true);
     expect(await svc.unlock('')).toBe(true);
 

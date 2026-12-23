@@ -102,6 +102,7 @@ import {
 } from './backup';
 import { openRestoreKey, type RestoreKey } from './restoreKey';
 import { putBackRecords, readRecords, recordsOf, unprovenRecords, type BackupRecords } from './backupRecords';
+import { owingScan } from './restoreScan';
 import {
   createElectrumClient,
   electrumListUnspent,
@@ -297,7 +298,8 @@ export interface WalletEntry {
    *  cannot sign for them. */
   watched?: Partial<Record<WatchedPurpose, AddressCounts>>;
   /** true: the scan has had every answer, so no unlock runs it by itself again.
-   *  false: an unlock owes it one whatever the chain (words moved from Magic).
+   *  false: an unlock owes it one whatever the chain (words moved from Magic,
+   *  or out of a backup file, restoreScan.ts).
    *  Absent: the chain decides, as Zcash and a legacyBip44 one do (needsWiderScan). */
   widerScanned?: boolean;
   /** What a wider scan not yet finished has had answered, true for an address
@@ -2677,7 +2679,7 @@ export class LiveWalletService implements WalletEngine {
           const have = new Set(store.wallets.map((w) => w.id));
           const added = pending.store.wallets.filter((w) => !have.has(w.id));
           if (added.length === 0 && !records) return NO_WRITE;
-          store.wallets.push(...added);
+          store.wallets.push(...added.map(owingScan));
           if (records) store.restoring = records;
           return added.length;
         }
@@ -2694,7 +2696,7 @@ export class LiveWalletService implements WalletEngine {
           else if (family === 'substrate') droppedSubstrate.push(w.id);
           else if (family === 'neb') droppedNeb.push(w.id);
         }
-        store.wallets = pending.store.wallets;
+        store.wallets = pending.store.wallets.map(owingScan);
         store.activeId = pending.store.activeId || (pending.store.wallets[0]?.id ?? '');
         if (fileKey) store.appKey = opened?.record ?? fileKey;
         else delete store.appKey;

@@ -83,6 +83,11 @@ async function openEach(svc: LiveWalletService) {
   return out;
 }
 
+/** The fixture's wallets as a restore writes them: those of words on a chain with
+ *  a look for coins owe it again (restoreScan.ts); the EVM ones and the single key
+ *  are as they were. */
+const OWING = ['Main', 'Main (Zcash)', 'Main (Litecoin)', 'No password'];
+
 describe('a wallet release 1.9.0 wrote', () => {
   it('keeps every field 1.9.0 stored when written back', async () => {
     await openEach(new LiveWalletService());
@@ -104,7 +109,7 @@ describe('a wallet release 1.9.0 wrote', () => {
     expect((await svc.readBackupFile(fixture.backup, passwords.file)).ok).toBe(true);
     expect((await svc.applyRestore('replace')).ok).toBe(true);
 
-    expect(await stored()).toEqual(written);
+    expect(await stored()).toEqual(written.map((w) => (OWING.includes(w.name) ? { ...w, widerScanned: false } : w)));
     expect((await openEach(svc)).map((w) => w.address)).toEqual(seen.map((w) => w.address));
   }, 60_000);
   it('has in the store the same wallets, names, order and first addresses, and asks for a password where it did', async () => {
