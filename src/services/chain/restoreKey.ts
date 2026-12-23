@@ -31,7 +31,7 @@ export type RestoreKeyResult =
        *  sealed under the new password (the code keeps working). */
       record: AppKeyRecord;
     }
-  | { ok: false; reason: 'wrong-password' | 'wrong-code' };
+  | { ok: false; reason: 'wrong-password' | 'wrong-code' | 'write-failed' };
 
 export async function openRestoreKey(record: AppKeyRecord, key: RestoreKey): Promise<RestoreKeyResult> {
   if ('password' in key) {
@@ -52,7 +52,8 @@ export async function openRestoreKey(record: AppKeyRecord, key: RestoreKey): Pro
     // Only a v2 record can carry a code, so this one is v2.
     return { ok: true, master, record: await rewrapAppKeyRecord(record as AppKeyRecordV2, master, key.newPassword) };
   } catch {
+    // The code was right: what failed is the sealing, so nothing can be written.
     zeroKey(master);
-    return { ok: false, reason: 'wrong-code' };
+    return { ok: false, reason: 'write-failed' };
   }
 }

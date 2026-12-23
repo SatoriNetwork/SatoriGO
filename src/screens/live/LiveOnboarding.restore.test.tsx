@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/chain/liveWallet', () => {
   class BroadcastGatedError extends Error {}
@@ -43,6 +43,7 @@ import { useLiveStore } from '../../store/liveStore';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
 const realCancelRestore = useLiveStore.getState().cancelRestore;
+const realReadBackupFile = useLiveStore.getState().readBackupFile;
 
 beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
@@ -50,7 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  useLiveStore.setState({ addingWallet: false, cancelRestore: realCancelRestore });
+  useLiveStore.setState({ addingWallet: false, cancelRestore: realCancelRestore, readBackupFile: realReadBackupFile });
   cleanup();
   vi.restoreAllMocks();
 });
@@ -79,6 +80,42 @@ describe('first screen: restore from a backup file', () => {
     expect(screen.getByTestId('live-choose-restore')).toBeInTheDocument();
     expect(screen.queryByTestId('live-rec-restore-form')).toBeNull();
     // A file opened and then left is not kept.
+    expect(useLiveStore.getState().cancelRestore).toHaveBeenCalled();
+  });
+
+  it('asks for the file with no name for the app, which is called otherwise on a phone', () => {
+    render(<LiveOnboarding />);
+    fireEvent.click(screen.getByTestId('live-choose-restore'));
+    const words = screen.getByTestId('live-restore-file').textContent ?? '';
+    expect(words).toContain('Choose the backup file you saved. You will need the password you gave it.');
+    expect(words).not.toMatch(/Satori/);
+  });
+
+  it('has one way back with a file open, and it leaves nothing held', async () => {
+    const preview = {
+      createdAt: '2026-08-26T10:00:00.000Z',
+      wallets: [{ id: 'a', name: 'Savings', network: 'mainnet', address: 'EXaddr' }],
+      losing: [],
+      gaining: 1,
+      canMerge: false,
+      deviceEmpty: true,
+      hasAppPassword: false,
+      hasRecoveryCode: false,
+    };
+    useLiveStore.setState({ readBackupFile: vi.fn(async () => ({ ok: true as const, preview })) });
+    render(<LiveOnboarding />);
+    fireEvent.click(screen.getByTestId('live-choose-restore'));
+    const file = new File(['{}'], 'backup.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => '{}' });
+    fireEvent.change(screen.getByTestId('live-rec-restore-file'), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByTestId('live-rec-restore-pw')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('live-rec-restore-pw'), { target: { value: 'file-pw' } });
+    fireEvent.click(screen.getByTestId('live-rec-restore-read'));
+    await waitFor(() => expect(screen.getByTestId('live-rec-restore-preview')).toBeInTheDocument());
+
+    expect(screen.queryByTestId('live-rec-restore-cancel')).toBeNull();
+    fireEvent.click(screen.getByTestId('live-restore-file-back'));
+    expect(screen.getByTestId('live-choose-restore')).toBeInTheDocument();
     expect(useLiveStore.getState().cancelRestore).toHaveBeenCalled();
   });
 

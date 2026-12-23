@@ -65,7 +65,7 @@ vi.mock('../../services/prices', () => ({
   fetchPrices: async () => ({}),
 }));
 
-import { RecoverySettings, AppRecoverPanel } from './LiveRecovery';
+import { RecoverySettings, AppRecoverPanel, backupFileAccept } from './LiveRecovery';
 import { useLiveStore } from '../../store/liveStore';
 import type { BackupPreview } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
@@ -473,6 +473,16 @@ describe('recovery settings: restoring', () => {
     expect(state().cancelRestore).toHaveBeenCalled();
   });
 
+  it('offers every file in the phone app, where a backup that came by mail or a chat has another type', () => {
+    // Greyed out by the filter, a backup could not be chosen at all, with nothing said.
+    expect(backupFileAccept(true)).toBeUndefined();
+    expect(backupFileAccept(false)).toBe('application/json,.json');
+    seed();
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-restore-open'));
+    expect(screen.getByTestId('live-rec-restore-file').getAttribute('accept')).toBe('application/json,.json');
+  });
+
   it('reports a wrong file password without revealing anything', async () => {
     seed({
       readBackupFile: vi.fn(async () => ({
@@ -555,6 +565,26 @@ describe('forgot password: the panel behind the lock screen', () => {
 
     await waitFor(() => expect(screen.getByText(/not the one for this wallet/i)).toBeTruthy());
     expect((screen.getByTestId('live-recover-new-pw') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('forgot password: a backup file', () => {
+  it('has one way back with a file open, and it leaves nothing held', async () => {
+    seed({ readBackupFile: vi.fn(async () => ({ ok: true as const, preview: preview() })) });
+    render(<AppRecoverPanel onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId('live-recover-use-file'));
+    const file = new File(['{}'], 'backup.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => '{}' });
+    fireEvent.change(screen.getByTestId('live-rec-restore-file'), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByTestId('live-rec-restore-pw')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('live-rec-restore-pw'), { target: { value: 'file-pw' } });
+    fireEvent.click(screen.getByTestId('live-rec-restore-read'));
+    await waitFor(() => expect(screen.getByTestId('live-rec-restore-preview')).toBeTruthy());
+
+    expect(screen.queryByTestId('live-rec-restore-cancel')).toBeNull();
+    fireEvent.click(screen.getByTestId('live-recover-file-back'));
+    expect(screen.getByTestId('live-recover-menu')).toBeTruthy();
+    expect(state().cancelRestore).toHaveBeenCalled();
   });
 });
 

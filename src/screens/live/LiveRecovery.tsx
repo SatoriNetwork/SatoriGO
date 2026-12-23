@@ -433,7 +433,16 @@ function BackupPanel({ onDone }: { onDone: () => void }) {
 // Restoring one
 // ---------------------------------------------------------------------------
 
-export function RestorePanel({ onDone }: { onDone: () => void }) {
+/** The files the picker offers. The phone app offers every one: a backup that
+ *  came by mail, a chat or a cable has another type there and would be greyed
+ *  out with nothing said. A file that is no backup is told so once chosen. */
+export function backupFileAccept(native: boolean): string | undefined {
+  return native ? undefined : 'application/json,.json';
+}
+
+/** `cancel` false: the screen around it has its own way back, which drops the
+ *  opened file too, so the panel shows none of its own. */
+export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; cancel?: boolean }) {
   const readBackupFile = useLiveStore((s) => s.readBackupFile);
   const applyRestore = useLiveStore((s) => s.applyRestore);
   const cancelRestore = useLiveStore((s) => s.cancelRestore);
@@ -692,19 +701,21 @@ export function RestorePanel({ onDone }: { onDone: () => void }) {
             {error}
           </p>
         )}
-        <Button
-          block
-          size="sm"
-          variant="secondary"
-          style={{ marginTop: 9 }}
-          onClick={() => {
-            cancelRestore();
-            onDone();
-          }}
-          data-testid="live-rec-restore-cancel"
-        >
-          Cancel
-        </Button>
+        {cancel && (
+          <Button
+            block
+            size="sm"
+            variant="secondary"
+            style={{ marginTop: 9 }}
+            onClick={() => {
+              cancelRestore();
+              onDone();
+            }}
+            data-testid="live-rec-restore-cancel"
+          >
+            Cancel
+          </Button>
+        )}
       </div>
     );
   }
@@ -715,7 +726,7 @@ export function RestorePanel({ onDone }: { onDone: () => void }) {
       <input
         ref={fileRef}
         type="file"
-        accept="application/json,.json"
+        accept={backupFileAccept(__NATIVE__)}
         style={{ display: 'none' }}
         onChange={(e) => void pick(e.target.files?.[0])}
         data-testid="live-rec-restore-file"
@@ -782,6 +793,7 @@ export function RestorePanel({ onDone }: { onDone: () => void }) {
 export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   const recoveryCodeSet = useLiveStore((s) => s.recoveryCodeSet);
   const unlockWithRecoveryCode = useLiveStore((s) => s.unlockWithRecoveryCode);
+  const cancelRestore = useLiveStore((s) => s.cancelRestore);
 
   const [mode, setMode] = useState<'menu' | 'code' | 'file'>('menu');
   const [code, setCode] = useState('');
@@ -872,12 +884,16 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   if (mode === 'file') {
     return (
       <div data-testid="live-recover-file">
-        <RestorePanel onDone={() => setMode('menu')} />
+        <RestorePanel onDone={() => setMode('menu')} cancel={false} />
         <Button
           block
           variant="secondary"
           style={{ marginTop: 9 }}
-          onClick={() => setMode('menu')}
+          onClick={() => {
+            // A file opened and then left is not kept.
+            cancelRestore();
+            setMode('menu');
+          }}
           data-testid="live-recover-file-back"
         >
           Back

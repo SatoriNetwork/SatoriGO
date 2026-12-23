@@ -1488,10 +1488,9 @@ export function LiveOnboarding() {
           <div data-testid="live-restore-file">
             <h3 style={{ marginBottom: 4 }}>Restore from a backup file</h3>
             <p className="text-dim" style={{ fontSize: 12, marginBottom: 5 }}>
-              Choose the backup file you saved from Satori GO. You will need the password you gave
-              that file.
+              Choose the backup file you saved. You will need the password you gave it.
             </p>
-            <RestorePanel onDone={() => setStep('choose')} />
+            <RestorePanel onDone={() => setStep('choose')} cancel={false} />
             <Button
               type="button"
               variant="secondary"
