@@ -1,7 +1,9 @@
-// The channel on a real Evrmore node: every transaction here is built by this code and judged by a
-// regtest with mainnet's standardness rules. Skipped unless EVR_CLI says how to reach one, its wallet
+// The channel on a real Evrmore or Ravencoin node: every transaction here is built by this code and
+// judged by a regtest with mainnet's standardness rules. Skipped unless EVR_CLI says how to reach one, its wallet
 // holding coin, started with -regtest -txindex -addressindex -assetindex -acceptnonstdtxn=0:
 //   EVR_CLI="/path/to/evrmore-cli -regtest -datadir=... -rpcport=..." npx vitest run channel.regtest
+// For Ravencoin, EVR_CLI names raven-cli and CHANNEL_CHAIN=ravencoin goes beside it; the asset cases
+// skip there, an asset at a script address being read on Evrmore only.
 // It moves the node's clock forward (setmocktime), so give it a node of its own.
 import { describe, it, expect, beforeAll } from 'vitest';
 import * as secp256k1 from '@noble/secp256k1';
@@ -24,13 +26,15 @@ import {
   type Commitment,
 } from './channel';
 import { buildTransferAssetScriptFromHash160 } from './assetScript';
-import { EVRMORE_TESTNET as NET } from './chainParams';
+import { EVRMORE_TESTNET, RAVENCOIN_MAINNET } from './chainParams';
 import type { ElectrumClient } from './electrumTypes';
 import { hash160, p2pkhScript, pubkeyToAddress } from './keys';
-import { p2shAddress, p2shOutputScript, p2shScriptSig, readP2shUtxos, signP2shInput, txFromHex } from './p2sh';
+import { holdsAssets, p2shAddress, p2shOutputScript, p2shScriptSig, readP2shUtxos, signP2shInput, txFromHex } from './p2sh';
 import { serializeSignedTx, signP2pkhInput, unsignedTx, type SignableUtxo, type TxOut } from './txBuilder';
 import { CLI, judge, mine, node, rows, send, tip } from '../../test/regtestNode';
 
+// Ravencoin's test node gives the same address versions as Evrmore's (111, 196).
+const NET = process.env.CHANNEL_CHAIN === 'ravencoin' ? { ...RAVENCOIN_MAINNET, pubKeyHash: 111, scriptHash: 196 } : EVRMORE_TESTNET;
 const COIN = 100_000_000n;
 const money = (coin: bigint, assets: Record<string, bigint> = {}): Amounts => ({ coin, assets });
 
@@ -193,7 +197,7 @@ describe.skipIf(CLI.length === 0)('payment channel on a strict regtest', () => {
     expect(await p.coins()).toEqual([]);
   });
 
-  it('a coin and an asset: the receiver gets no more than offered of either; a lock in time', async () => {
+  it.skipIf(!holdsAssets(NET))('a coin and an asset: the receiver gets no more than offered of either; a lock in time', async () => {
     const p = parties(timeoutOfDays(1));
     give(p.sender, 20);
     const name = giveAsset(p.sender, 1000);
@@ -306,7 +310,7 @@ describe.skipIf(CLI.length === 0)('payment channel on a strict regtest', () => {
     expect(p.receiver.holds()).toBe(25n * COIN + 12n * COIN);
   });
 
-  it("an asset alone: the receiver's coin pays the claim, the payer's the take-back", async () => {
+  it.skipIf(!holdsAssets(NET))("an asset alone: the receiver's coin pays the claim, the payer's the take-back", async () => {
     const p = parties(5);
     give(p.sender, 20);
     const name = giveAsset(p.sender, 500);
@@ -325,7 +329,7 @@ describe.skipIf(CLI.length === 0)('payment channel on a strict regtest', () => {
     expect(p.sender.holds(name)).toBe(490n * COIN);
   });
 
-  it('one asset funded twice and a coin: paid across both, and the whole of it', async () => {
+  it.skipIf(!holdsAssets(NET))('one asset funded twice and a coin: paid across both, and the whole of it', async () => {
     const p = parties(timeoutOfDays(30));
     give(p.sender, 20);
     const name = giveAsset(p.sender, 300);
