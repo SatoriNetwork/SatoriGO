@@ -1,7 +1,8 @@
 // A shared wallet and its payments between members' phones (groupRelay.ts), with the layer's own sealing and the
 // relays in memory. The keys are made here.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import { makeGroup, proposalIdOf } from '../chain/multisig';
 import { p2shOutputScript } from '../chain/p2sh';
@@ -56,6 +57,21 @@ const writers = (kind: number) => fakeRelays.notes().filter((n) => n.kind === ki
 const three = (key: FakeKey) => Array.from({ length: 3 }, () => nameOnRelays(key.hex));
 
 beforeEach(() => fakeRelays.reset());
+
+describe('the keys that open the notes of a read', () => {
+  it('are one a writer, however many its notes, and are worked out again by the next read', async () => {
+    for (const inputs of [1, 2, 3]) {
+      await publishProposal(signed(payment(inputs), ANN), [ANN], []);
+      await publishProposal(signed(payment(inputs), ANN, BOB), [BOB], []);
+    }
+    const keys = vi.spyOn(secp256k1, 'getSharedSecret');
+    onTestFinished(() => keys.mockRestore());
+    expect(await read()).toHaveLength(3);
+    expect(keys).toHaveBeenCalledTimes(2);
+    await read();
+    expect(keys).toHaveBeenCalledTimes(4);
+  });
+});
 
 describe('1. a shared wallet is found by its members, with their own keys alone', () => {
   it('Bob and Cat find the one Ann made, and Eve finds nothing', async () => {

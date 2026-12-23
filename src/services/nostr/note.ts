@@ -112,19 +112,31 @@ export function sealNote(draft: Draft, secretKey: Uint8Array): Note {
   return signed({ created_at: at, kind, tags: [['d', d], ['p', to]], content: encrypt(content, key) }, secretKey);
 }
 
-/** What a note says, for the holder of `secretKey` as its writer or as the one it is to; null when it
- *  is neither's, or what it holds does not open. Takes a note that [readNote] has passed. */
-export function openNote(note: Note, secretKey: Uint8Array): string | null {
+/**
+ * What opens notes for the holder of `secretKey`, as their writer or as the one they are to. It gives what a note says,
+ * or null when it is neither's, or what it holds does not open. Takes notes that [readNote] has passed. Our name, and
+ * the key shared with each other one met, are worked out once: a key agreement costs more than all else in opening a
+ * note. The keys it holds are secrets: make one for one read of notes and keep it no longer.
+ */
+export function noteOpener(secretKey: Uint8Array): (note: Note) => string | null {
   const mine = writerOf(secretKey);
-  const to = tagsNamed(note, 'p');
-  if (to.length !== 1) return null;
-  const reader = to[0][1];
-  // The other of the two: the one it is to when the note is mine, its writer when it is to me.
-  const other = note.pubkey === mine ? reader : reader === mine ? note.pubkey : null;
-  if (!other) return null;
-  try {
-    return decrypt(note.content, conversationKey(secretKey, other));
-  } catch {
-    return null;
-  }
+  const shared = new Map<string, Uint8Array>();
+  return (note) => {
+    const to = tagsNamed(note, 'p');
+    if (to.length !== 1) return null;
+    const reader = to[0][1];
+    // The other of the two: the one it is to when the note is mine, its writer when it is to me.
+    const other = note.pubkey === mine ? reader : reader === mine ? note.pubkey : null;
+    if (!other) return null;
+    try {
+      let key = shared.get(other);
+      if (!key) shared.set(other, (key = conversationKey(secretKey, other)));
+      return decrypt(note.content, key);
+    } catch {
+      return null;
+    }
+  };
 }
+
+/** What one note says, for the holder of `secretKey`. For many, [noteOpener]. */
+export const openNote = (note: Note, secretKey: Uint8Array): string | null => noteOpener(secretKey)(note);

@@ -11,7 +11,7 @@ import { NostrError } from './errors';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetters, walletsFrom, type Opened } from './groupNotes';
 import { readGroup, readProposal, type ProposalToPublish } from './groupShapes';
 import { KIND } from './kinds';
-import { nameOnRelays, openNote, sealNote, type Draft, type Note } from './note';
+import { nameOnRelays, noteOpener, sealNote, type Draft, type Note } from './note';
 import { publish, readAllNotes, readNotes } from './relays';
 
 /** A key of the open wallet. */
@@ -40,10 +40,9 @@ async function publishOwnLast(notes: readonly Note[], mine: readonly Mine[]): Pr
 
 /** What each note says, opened with the key of `mine` it is to. */
 function opened(notes: readonly Note[], mine: readonly Mine[]): Opened[] {
-  const keys = new Map(mine.map((key) => [nameOnRelays(written(key)), key.privateKey]));
+  const openers = new Map(mine.map((key) => [nameOnRelays(written(key)), noteOpener(key.privateKey)]));
   return notes.flatMap((note) => {
-    const key = keys.get(addressee(note));
-    const content = key ? openNote(note, key) : null;
+    const content = openers.get(addressee(note))?.(note) ?? null;
     return content === null ? [] : [{ kind: note.kind, writer: note.pubkey, createdAt: note.created_at, content }];
   });
 }

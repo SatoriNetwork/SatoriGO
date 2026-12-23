@@ -5,7 +5,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { NostrError } from './errors';
 import { KIND } from './kinds';
-import { MAX_NOTE_BYTES, nameOnRelays, openNote, readNote, sealNote, type Draft, type Note } from './note';
+import { MAX_NOTE_BYTES, nameOnRelays, noteOpener, openNote, readNote, sealNote, type Draft, type Note } from './note';
 import { conversationKey } from './seal';
 import { DELETION, deletionNote } from '../../test/deletionNote';
 
@@ -309,6 +309,54 @@ describe('opening a note', () => {
   it('gives nothing, and throws nothing, for content that does not open', () => {
     expect(openNote(forged({ content: 'junk' }), BOB)).toBeNull();
     expect(openNote(forged({ tags: [['p', 'junk']] }), ALICE)).toBeNull();
+  });
+});
+
+describe('opening many notes with one key', () => {
+  /** The keys two of them share, as they are worked out from here on. */
+  function shared() {
+    const spy = vi.spyOn(secp256k1, 'getSharedSecret');
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  }
+  const from = (writer: Uint8Array, to: Uint8Array, content: string) => sealNote({ ...draft, to: publicKey(to), content }, writer);
+
+  it('works out one key for each other it meets, and its own name once', () => {
+    const notes = Array.from({ length: 100 }, (_, i) => from(i % 2 ? CAROL : ALICE, BOB, `note ${i}`));
+    const keys = shared();
+    const names = vi.spyOn(schnorr, 'getPublicKey');
+    onTestFinished(() => names.mockRestore());
+    const open = noteOpener(BOB);
+    expect(notes.map(open)).toEqual(notes.map((_, i) => `note ${i}`));
+    expect([keys.mock.calls.length, names.mock.calls.length]).toEqual([2, 1]);
+  });
+
+  it('opens what I wrote and what is written to me in the same go', () => {
+    const open = noteOpener(BOB);
+    expect([from(ALICE, BOB, 'to me'), from(BOB, CAROL, 'by me'), from(BOB, ALICE, 'back')].map(open)).toEqual(['to me', 'by me', 'back']);
+  });
+
+  it('keeps two of our keys apart: each opens its own and not the other’s', () => {
+    const notes = [from(BOB, ALICE, 'for alice'), from(BOB, CAROL, 'for carol')];
+    expect([notes.map(noteOpener(ALICE)), notes.map(noteOpener(CAROL))]).toEqual([
+      ['for alice', null],
+      [null, 'for carol'],
+    ]);
+  });
+
+  it('gives null for a text that does not open, and opens the next of the same writer', () => {
+    const good = from(ALICE, BOB, 'the next one');
+    const bad = forged({ tags: good.tags, content: 'junk' });
+    const noName = forged({ tags: [['p', 'junk']] });
+    expect([bad, good].map(noteOpener(BOB))).toEqual([null, 'the next one']);
+    expect([noName, from(ALICE, BOB, 'after it')].map(noteOpener(ALICE))).toEqual([null, 'after it']);
+  });
+
+  it('keeps nothing for the next: another one works the key out again', () => {
+    const note = from(ALICE, BOB, 'once more');
+    const keys = shared();
+    expect([noteOpener(BOB)(note), noteOpener(BOB)(note)]).toEqual(['once more', 'once more']);
+    expect(keys).toHaveBeenCalledTimes(2);
   });
 });
 

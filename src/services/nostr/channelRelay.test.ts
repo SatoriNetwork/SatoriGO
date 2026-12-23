@@ -1,7 +1,8 @@
 // What a channel's payment is on the relays (channelRelay.ts), over the real notes and relays in memory
 // (test/fakeRelays.ts). What the store makes of it is channels.test.ts. The keys are made here.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 vi.mock('./relays', () => import('../../test/fakeRelays'));
 
@@ -145,6 +146,18 @@ describe('a note that does not count is dropped alone', () => {
   it('and none is taken on another chain than its own', async () => {
     await publishPayment(PAYMENT, AT, NET, PAYER);
     for (const net of [EVRMORE_TESTNET, RAVENCOIN_MAINNET]) expect(await read(RECEIVER, [], net)).toEqual([]);
+  });
+});
+
+describe('the keys that open the notes of a read', () => {
+  it('are one a writer, however many its channels, and are worked out again by the next read', async () => {
+    for (const days of [10, 20, 30]) await publishPayment(payment(PAYER, RECEIVER, 1, days), AT, NET, PAYER);
+    const keys = vi.spyOn(secp256k1, 'getSharedSecret');
+    onTestFinished(() => keys.mockRestore());
+    expect(await read(RECEIVER)).toHaveLength(3);
+    expect(keys).toHaveBeenCalledTimes(1);
+    await read(RECEIVER);
+    expect(keys).toHaveBeenCalledTimes(2);
   });
 });
 

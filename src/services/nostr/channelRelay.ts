@@ -16,7 +16,7 @@ import { readChannelScript, type Commitment } from '../chain/channel';
 import { p2shAddress, txFromHex } from '../chain/p2sh';
 import { NostrError } from './errors';
 import { KIND } from './kinds';
-import { nameOnRelays, openNote, sealNote, type Note } from './note';
+import { nameOnRelays, noteOpener, sealNote, type Note } from './note';
 import { publish, readNotes } from './relays';
 
 /** The channel key of the open wallet, handed in for the one call and kept nowhere. */
@@ -78,8 +78,8 @@ export function fits(script: string, partialTxHex: string, net: ChainNetwork): b
 }
 
 /** What a note says to `mine` of a channel it pays from or is paid from; null for anything else. */
-function saidIn(note: Note, net: ChainNetwork, mine: Mine): SaidRead | null {
-  const text = openNote(note, mine.privateKey);
+function saidIn(note: Note, open: ReturnType<typeof noteOpener>, net: ChainNetwork, mine: Mine): SaidRead | null {
+  const text = open(note);
   if (text === null) return null;
   try {
     const { v, blockchain, script, partialTxHex, senderSigs, noMore } = JSON.parse(text) as Record<string, unknown>;
@@ -125,8 +125,9 @@ export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonl
   // What anyone may write to this key a stranger can fill past what one answer holds: `whole` goes by the questions
   // that name a writer.
   const anyone = payers.length ? 1 : 0;
+  const open = noteOpener(mine.privateKey);
   return {
-    payments: [...notes.values()].flatMap((note) => saidIn(note, net, mine) ?? []),
+    payments: [...notes.values()].flatMap((note) => saidIn(note, open, net, mine) ?? []),
     answered: reads.every((read) => read.status === 'fulfilled'),
     whole: reads.every((read, i) => read.status === 'fulfilled' && (i === anyone || read.value.whole)),
   };
