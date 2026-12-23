@@ -24,12 +24,13 @@ class AlertsJob : JobService() {
     private fun run(params: JobParameters): Run? {
         val handler = Handler(Looper.getMainLooper())
         // What the run costs, for the log: its time, and the app's bytes in it.
+        val uid = Process.myUid()
         val from = SystemClock.elapsedRealtime()
-        val received = TrafficStats.getUidRxBytes(Process.myUid())
-        val sent = TrafficStats.getUidTxBytes(Process.myUid())
+        val received = TrafficStats.getUidRxBytes(uid)
+        val sent = TrafficStats.getUidTxBytes(uid)
         fun cost() = "${SystemClock.elapsedRealtime() - from} ms, " +
-            "${TrafficStats.getUidRxBytes(Process.myUid()) - received} B in, " +
-            "${TrafficStats.getUidTxBytes(Process.myUid()) - sent} B out"
+            "${TrafficStats.getUidRxBytes(uid) - received} B in, " +
+            "${TrafficStats.getUidTxBytes(uid) - sent} B out"
         val run = Run(
             AlertsPhone.alerts(this),
             { after, what -> handler.postDelayed(what, after) },
