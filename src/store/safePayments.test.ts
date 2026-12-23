@@ -44,11 +44,12 @@ import { resetUnansweredEvmSendsForTests } from './evmSend';
 import { nextSafeNonce, useSafePayments, type SafeDraft } from './safePayments';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, O1, O2, O3, K1, K2, K3, SAFE, STRANGER_KEY, USDC, PAYEE, type FakeSafe } from '../test/fakeSafe';
-import { SAFE_NEW, safePayment, safeRejection, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
-import { writeSafeShare } from '../services/chain/evm/safeShare';
+import { SAFE_NEW, safePayment, safeRejection, safeTokenPayment, safeTxHash, signSafeTx, type SafeTx } from '../services/chain/evm/safe';
+import { readSafeShare, writeSafeShare } from '../services/chain/evm/safeShare';
 import { privateKeyToEvmKey } from '../services/chain/evm';
 import { decodeSignedTx } from '../services/chain/evm/tx';
-import { selector } from '../services/chain/evm/erc20';
+import { encodeApprove, selector } from '../services/chain/evm/erc20';
+import { bytesToHex } from '@noble/hashes/utils';
 
 const CHAIN = 8453;
 const ETH = 10n ** 18n;
@@ -168,6 +169,9 @@ const OTHER = '0x1111111111111111111111111111111111111111';
 const CHANGED = 'Something changed since this was drawn. Check it again.';
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
 
+/** A contract owner's signature, as Safe's service lists it: none this phone can read. */
+const byContract = (owner: string) => `0x${'00'.repeat(12)}${owner.slice(2).toLowerCase()}${'00'.repeat(31)}4100`;
+
 describe('opening a shared wallet', () => {
   it('reads it from the chain and lists what waits, asking the service once', async () => {
     fake.wait(pay(), [K2]);
@@ -243,6 +247,110 @@ describe('a balance that does not answer', () => {
     await state().open(ref);
     expect(state().holdings).toEqual([{ token: null, amount: ETH }]);
     expect(state().holdingsComplete).toBe(false);
+  });
+});
+
+describe('what waits', () => {
+  it('passes on only the signatures owners made of a payment', async () => {
+    const by = (key: Uint8Array) => signSafeTx(CHAIN, SAFE, pay(), key);
+    fake.wait(pay(), [K2], { extra: [by(STRANGER_KEY)] });
+    await state().open(ref);
+    expect(readSafeShare(state().payments[0].share)).toMatchObject({ ok: true, signatures: [by(K2)] });
+  });
+
+  it('still says how many signatures it cannot read once this phone has signed that payment too', async () => {
+    fake.wait(pay(), [K2], { extra: [byContract(O3)] });
+    await state().open(ref);
+    await state().sign(draft(pay()));
+    expect(state().payments).toMatchObject([{ unread: 1, onService: true }]);
+    expect(state().payments[0].signed.sort()).toEqual([O1, O2].sort());
+  });
+
+  it('stands by number, a rejection after the payment of its number, however they are listed', async () => {
+    fake.wait(pay(1n), [K2]);
+    fake.wait(safeRejection(SAFE, 0n), [K2]);
+    fake.wait(pay(0n), [K2]);
+    await state().open(ref);
+    expect(state().payments.map((p) => [p.tx.nonce, p.meaning.kind])).toEqual([
+      [0n, 'coin'],
+      [0n, 'cancel'],
+      [1n, 'coin'],
+    ]);
+  });
+});
+
+describe('what it holds', () => {
+  it('does not list a token it holds nothing of', async () => {
+    await state().open(ref);
+    // The network's own list has two tokens, and the wallet holds one of them.
+    expect(Object.keys(state().tokens)).toHaveLength(2);
+    expect(state().holdings.map((h) => h.token?.symbol ?? null)).toEqual([null, 'USDC']);
+  });
+
+  it.each<[string, SafeTx]>([
+    ['payment', safeTokenPayment(OTHER, PAYEE, 1n, 0n)],
+    ['approval', { ...pay(), to: OTHER, value: 0n, data: `0x${bytesToHex(encodeApprove(PAYEE, 5n))}` }],
+  ])('reads the decimals of the token a waiting %s names, though the wallet does not list it, and gives it no name', async (_, tx) => {
+    fake.wait(tx, [K2]);
+    await state().open(ref);
+    expect(state().tokens[OTHER]).toEqual({ address: OTHER, symbol: null, decimals: 6 });
+  });
+
+  it('lists the wallet\'s own tokens too, and keeps what the network\'s list says of one named again', async () => {
+    const mine = '0x3333333333333333333333333333333333333333';
+    await getStorage().set('evmTokens:w1:base', [
+      { address: USDC.toLowerCase(), symbol: 'NOTUSDC', decimals: 18 },
+      { address: mine, symbol: 'MINE', decimals: 2 },
+    ]);
+    fake.wait(safeTokenPayment(USDC, PAYEE, 1n, 0n), [K2]);
+    await state().open(ref);
+    expect(state().tokens[USDC.toLowerCase()]).toEqual({ address: USDC, symbol: 'USDC', decimals: 6 });
+    expect(state().tokens[mine]).toEqual({ address: mine, symbol: 'MINE', decimals: 2 });
+    // Each once: the two of the network's list and the wallet's own.
+    expect(Object.keys(state().tokens)).toHaveLength(3);
+  });
+
+  it('asks the node for no more than ten at a time, and gives each token its own balance and decimals', async () => {
+    const unknown = Array.from({ length: 12 }, (_, i) => `0x${String(10 + i).repeat(20)}`);
+    unknown.forEach((token, i) => fake.wait(safeTokenPayment(token, PAYEE, 1n, BigInt(i)), [K2]));
+    const word = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
+    nodeSays((method, params) => {
+      if (method !== 'eth_call') return undefined;
+      const { to, data } = params[0] as { to: string; data: string };
+      const i = unknown.indexOf(to);
+      if (i < 0) return undefined;
+      if (data.startsWith(selector('balanceOf(address)'))) return { result: word(100 + i) };
+      return data.startsWith(selector('decimals()')) ? { result: word(1 + i) } : undefined;
+    });
+    const made = watch();
+    await state().open(ref);
+    const sizes = made.filter((r) => !r.url.includes('api.safe.global')).map((r) => [JSON.parse(r.body)].flat().length);
+    expect(sizes.filter((size) => size > 10)).toEqual([]);
+    expect(unknown.map((token) => state().tokens[token].decimals)).toEqual(unknown.map((_, i) => 1 + i));
+    expect(state().holdings.flatMap((h) => (unknown.includes(h.token?.address ?? '') ? [h.amount] : []))).toEqual(
+      unknown.map((_, i) => BigInt(100 + i)),
+    );
+  });
+});
+
+describe('drawing a new payment', () => {
+  it('draws nothing before the shared wallet is read', async () => {
+    // Opened once before, so that the engine is there: only the unread shared wallet holds these back.
+    await state().open(ref);
+    fake.nodeDown = true;
+    await state().open(ref);
+    expect(state().safe).toBeNull();
+    expect(state().payment(null, PAYEE, 1n)).toBeNull();
+    expect(state().rejection(0n)).toBeNull();
+    expect(state().draft(pay())).toBeNull();
+  });
+
+  it('draws no payment to what is not an address, and a token\'s as a call to the token', async () => {
+    await state().open(ref);
+    expect(state().payment(null, 'hello', 1n)).toBeNull();
+    // One capital wrong: a typo, not to be written over.
+    expect(state().payment(null, USDC.replace('fCD', 'FCD'), 1n)).toBeNull();
+    expect(state().payment(USDC, PAYEE, 5n)).toEqual(safeTokenPayment(USDC, PAYEE, 5n, 0n));
   });
 });
 
@@ -347,7 +455,6 @@ describe('signing', () => {
   });
 
   it('counts a signature the service lists that cannot be read here, a contract owner\'s, apart from one that is no owner\'s', async () => {
-    const byContract = (owner: string) => `0x${'00'.repeat(12)}${owner.slice(2).toLowerCase()}${'00'.repeat(31)}4100`;
     fake.wait(pay(), [K2], { extra: [byContract(O3), byContract(O1), signSafeTx(CHAIN, SAFE, pay(), STRANGER_KEY)] });
     await state().open(ref);
     expect(state().payments[0]).toMatchObject({ signed: [O2], unread: 2, strangers: 1 });
