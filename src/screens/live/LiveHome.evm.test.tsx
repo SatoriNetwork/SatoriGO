@@ -380,6 +380,10 @@ describe('LiveHome wallet switcher: accounts of one seed (the EVM accounts desig
 
     expect(screen.queryByTestId('live-wallet-group-0')).toBeNull();
     expect(screen.queryByTestId('live-discover-accounts')).toBeNull();
+    // The rule is said before the press, and nothing is asked about to say it.
+    const rule = 'You can add an account once the last one has received something.';
+    expect(screen.getByTestId('live-add-account-rule').textContent).toBe(rule);
+    expect(used).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('live-add-account'));
 
     await waitFor(() => expect(state().wallets.map((w) => w.account ?? 0)).toEqual([0, 1]), { timeout: 20_000 });
@@ -392,6 +396,7 @@ describe('LiveHome wallet switcher: accounts of one seed (the EVM accounts desig
     expect(screen.getByTestId('live-wallet-name-0').textContent).toBe('Account 1');
     expect(screen.getByTestId('live-wallet-name-1').textContent).toBe('Account 2');
     expect(screen.queryByTestId('live-add-account')).not.toBeNull();
+    expect(screen.getByTestId('live-add-account-rule').textContent).toBe(rule);
     expect(screen.queryByTestId('live-discover-accounts')).toBeNull();
   }, 60_000);
 
@@ -403,6 +408,8 @@ describe('LiveHome wallet switcher: accounts of one seed (the EVM accounts desig
 
     renderHome();
     fireEvent.click(screen.getByTestId('live-wallet-switcher'));
+    // An EVM seed has no such rule, so none is said.
+    expect(screen.queryByTestId('live-add-account-rule')).toBeNull();
     fireEvent.click(screen.getByTestId('live-add-account'));
 
     await waitFor(() => expect(addEvmAccount).toHaveBeenCalledTimes(1));

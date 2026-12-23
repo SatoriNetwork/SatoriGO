@@ -959,6 +959,17 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
         )}
         Add account
       </button>
+      {/* addUtxoAccount's rule, said before the press. Whether the last account
+          is used is only known by asking the server, so it is always said. */}
+      {!evm && (
+        <p
+          data-testid="live-add-account-rule"
+          className="text-faint"
+          style={{ fontSize: 10, margin: '2px 8px 4px', lineHeight: 1.4 }}
+        >
+          You can add an account once the last one has received something.
+        </p>
+      )}
       {evm && (
         <button
           type="button"
