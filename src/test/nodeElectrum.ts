@@ -139,6 +139,9 @@ export function nodeElectrum() {
       endpoint: () => 'node',
       close: () => {},
       request: async (method: string, params: unknown[] = []) => {
+        // Answered in a later turn, as a server's answer is. The node is asked without letting go of the thread:
+        // a caller that reads on and on would keep every timer and every other answer waiting until it is done.
+        await new Promise((resolve) => setImmediate(resolve));
         try {
           return answer(method, params) as never;
         } catch (err) {
