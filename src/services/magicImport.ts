@@ -20,10 +20,10 @@ import { ripemd160 } from '@noble/hashes/ripemd160';
 import { sha256 } from '@noble/hashes/sha256';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
-import { RAVENCOIN_MAINNET } from './chain/chainParams';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type ChainNetwork } from './chain/chainParams';
 import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
 import { siblingName } from './chain/siblings';
-import { recordMagicRavencoin } from './magicRavencoin';
+import { recordMagicUsed } from './magicUsed';
 import { getStorage, type KeyValueStorage } from './storage';
 
 /** What Magic's keys are, by where Magic kept them. */
@@ -320,6 +320,11 @@ async function moveAll(
   const shut = new Set<string>();
   /** The wallet that passed the check for the first of Magic's keys this run found in. */
   let first: string | undefined;
+  /** For home to tell of a wallet that was used (magicUsed.ts), kept now, while the words are at hand. An
+   *  id is handed out for 'already' too: an app closed between the wallet's write and this one finds it so
+   *  at the next open. A record that cannot be written loses that line alone: the wallets are there. */
+  const keep = (id: string, network: ChainNetwork, there: MagicItem) =>
+    recordMagicUsed(id, network, there.address!, there.kind === 'words' ? squash(there.secret) : undefined).catch(() => undefined);
   for (const item of items) {
     const left = note?.in.includes(item.key);
     // A read that fails is this key's "not moved" alone: the next open tries it again.
@@ -327,22 +332,14 @@ async function moveAll(
     results[item.key] = end ? end.result : 'already';
     first ??= end?.id;
     onResult(item.key, results[item.key]);
+    if (end?.id && !isEvm(item.kind)) await keep(end.id, EVRMORE_MAINNET, item);
     // Its Ravencoin wallet, made here so that the coins Magic showed there are a wallet to open and not a
     // chain to know of. No server is asked: that wallet's own scan finds them when it is opened. Whatever
     // comes of it, the key is in: one that cannot be made is taken away and the list of chains still offers it.
     if (magicShowedOnRavencoin(item) && !left && isIn(results[item.key])) {
       const there = onRavencoin(item);
       const made = await moveOne(svc, there, shut, 'ravencoin-mainnet').catch(() => undefined);
-      // For home to tell of coins there (magicRavencoin.ts), kept now, while the words are at hand. An id is
-      // handed out for 'already' too: an app closed between the wallet's write and this one finds it so at
-      // the next open.
-      if (made?.id) {
-        try {
-          await recordMagicRavencoin(made.id, there.address!, item.kind === 'words' ? squash(item.secret) : undefined);
-        } catch {
-          // Only that is lost: the wallets are there all the same.
-        }
-      }
+      if (made?.id) await keep(made.id, RAVENCOIN_MAINNET, there);
     }
   }
   // A later look hands back the wallet the person was on, unless this run found it not to open. Otherwise the

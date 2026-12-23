@@ -101,6 +101,18 @@ export class AddressHistoryRefusedError extends Error {
   }
 }
 
+/** Has the address whose history `read` gets any? "History too large" is the server saying it has, just
+ *  more than it will serve: taken for none, it would hide the most used address of all. Throws when the
+ *  server does not say. */
+export async function hasHistory(read: () => Promise<unknown[]>): Promise<boolean> {
+  try {
+    return (await read()).length > 0;
+  } catch (err) {
+    if (err instanceof AddressHistoryRefusedError && err.tooLarge) return true;
+    throw err;
+  }
+}
+
 /** Prefix electrumClient.dispatch() puts on a JSON-RPC ERROR REPLY, i.e. on the
  *  server answering rather than the transport failing. Matching the message is
  *  the same technique liveWallet's isCleanBroadcastRejection() already uses to

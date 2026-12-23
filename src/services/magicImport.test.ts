@@ -548,7 +548,8 @@ describe('moving them into the real wallet service', () => {
       const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]) });
       await runMagicImport(svc, items, undefined, note);
       const good = (await svc.listWallets()).find((w) => w.name === 'Wallet 1 (Ravencoin)')!;
-      expect((await getStorage().get<{ id: string }[]>('magicRavencoin'))!.map((e) => e.id)).toEqual([good.id]);
+      const kept = (await getStorage().get<{ id: string; chain: string }[]>('magicUsed'))!;
+      expect(kept.filter((e) => e.chain === 'ravencoin-mainnet').map((e) => e.id)).toEqual([good.id]);
       expect((await inUse(new LiveWalletService(offline()))).name).toBe('Wallet 1');
     }, 120_000);
 

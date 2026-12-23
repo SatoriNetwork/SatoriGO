@@ -1,19 +1,20 @@
-// What is kept of the Ravencoin wallets the move from Magic makes, and the
-// look-up of whether Magic left anything on them: by address alone, with no
-// words, password or unlock. The real move, wallet service and storage; only the
+// What is kept of the Evrmore and Ravencoin wallets the move from Magic makes,
+// and the look-up of whether any was used: by address alone, with no words,
+// password or unlock. The real move, wallet service and storage; only the
 // server is scripted.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Below, "at" is a chain and a script hash: one key's address is one hash on both chains.
 const hoisted = vi.hoisted(() => ({
-  /** Script hashes with history. */
+  /** Those with history. */
   used: new Set<string>(),
-  /** Script hashes the server answers with a refusal, in its words. */
+  /** Those the server answers with a refusal, in its words. */
   refused: new Map<string, string>(),
-  /** Script hashes whose read gets no answer. */
+  /** Those whose read gets no answer. */
   silent: new Set<string>(),
-  /** No server can be reached. */
-  down: { value: false },
+  /** The chains whose servers cannot be reached. */
+  down: new Set<string>(),
   /** Held answers, until a test lets them go. */
   held: { value: null as Promise<void> | null },
   /** Every request: what was asked about, and of which servers. */
@@ -29,7 +30,7 @@ vi.mock('./chain/electrumClient', async (original) => {
       let chain = opts?.chainId;
       return {
         connect: async () => {
-          if (hoisted.down.value) throw new Error('All Electrum servers failed.');
+          if (hoisted.down.has(chain!)) throw new Error('All Electrum servers failed.');
         },
         isConnected: () => false,
         setPoolChain: (next: string) => {
@@ -37,7 +38,7 @@ vi.mock('./chain/electrumClient', async (original) => {
         },
         close: () => {},
         request: async (method: string, params: unknown[] = []) => {
-          const at = params[0] as string;
+          const at = `${chain} ${params[0] as string}`;
           hoisted.asked.push({ at, servers: getElectrumServerPool(chain).map(electrumWssUrl) });
           await hoisted.held.value;
           if (method !== 'blockchain.scripthash.get_history') throw new Error(`unexpected ${method}`);
@@ -58,12 +59,18 @@ import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import { bytesToHex } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
+// The app's Base engine, which Daily's key moves into.
+vi.mock('./chain/engine', async (original) => ({
+  ...(await original<typeof import('./chain/engine')>()),
+  loadEvmModules: async () => await import('./chain/evm'),
+}));
+
 import { liveService, useLiveStore } from '../store/liveStore';
-import { RAVENCOIN_MAINNET } from './chain/chainParams';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed } from './chain/keys';
 import { electrumServersStorageKey, setElectrumServers, withGatewayBridgeUrls } from './chain/network';
 import { planMagicImport, runMagicImport, type MagicNote } from './magicImport';
-import { forgetMagicRavencoin, lookUpMagicRavencoin, magicRavencoinFound } from './magicRavencoin';
+import { forgetMagicUsed, lookUpMagicUsed, magicUsedFound } from './magicUsed';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
 
 const b58c = base58check(sha256);
@@ -78,28 +85,38 @@ const MAGIC_RECEIVE = 'RV7NLxDC7un7Yp9wRd4xNC9gdnn9HQttus';
 /** Another of BIP39's own test vectors: a second wallet of Magic's. */
 const OTHER_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 
-/** The four addresses a wallet of words is asked about, by their paths and not by the wallet's own code:
- *  the first receive address at each coin type, then the first change address at each. */
-const addressesOf = (words: string) =>
-  ["175'/0'/0", "0'/0'/0", "175'/0'/1", "0'/0'/1"].map((path) => {
-    const { publicKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(words)).derive(`m/44'/${path}/0`);
-    return b58c.encode(Uint8Array.from([0x3c, ...ripemd160(sha256(publicKey!))]));
-  });
+const addressAt = (version: number, publicKey: Uint8Array) =>
+  b58c.encode(Uint8Array.from([version, ...ripemd160(sha256(publicKey))]));
+const ofPaths = (version: number, words: string, paths: string[]) =>
+  paths.map((path) => addressAt(version, HDKey.fromMasterSeed(mnemonicToSeedSync(words)).derive(`m/44'/${path}/0`).publicKey!));
+/** The addresses a wallet of words is asked about, by their paths and not by the wallet's own code. On
+ *  Ravencoin: the first receive address at each coin type, then the first change address at each. On
+ *  Evrmore: its first receive and first change address. */
+const addressesOf = (words: string) => ofPaths(0x3c, words, ["175'/0'/0", "0'/0'/0", "175'/0'/1", "0'/0'/1"]);
+const evrmoreOf = (words: string) => ofPaths(0x21, words, ["175'/0'/0", "175'/0'/1"]);
+const [EVR_RECEIVE, EVR_CHANGE] = evrmoreOf(WORDS);
 
 /** A single key made up for this test, never to be funded, as Magic keeps it. */
 const KEY = Uint8Array.from({ length: 32 }, (_, i) => 0x51 + 3 * i);
 const WIF = b58c.encode(Uint8Array.from([0x80, ...KEY, 1]));
-/** Its address on Ravencoin, worked out here from the curve. */
-const KEY_RAVENCOIN = b58c.encode(Uint8Array.from([0x3c, ...ripemd160(sha256(secp256k1.getPublicKey(KEY, true)))]));
+/** Its addresses on the two chains, worked out here from the curve. */
+const KEY_RAVENCOIN = addressAt(0x3c, secp256k1.getPublicKey(KEY, true));
+const KEY_EVRMORE = addressAt(0x21, secp256k1.getPublicKey(KEY, true));
 
 /** The name it is stored under. */
-const RECORD = 'magicRavencoin';
-const RAVENCOIN = 'ravencoin-mainnet';
+const RECORD = 'magicUsed';
+const EVRMORE = EVRMORE_MAINNET.chainId;
+const RAVENCOIN = RAVENCOIN_MAINNET.chainId;
 
-const record = async () => (await getStorage().get<unknown[]>(RECORD)) ?? [];
-const use = (address: string) => hoisted.used.add(addressToElectrumScripthash(address));
+const record = async () => (await getStorage().get<{ chain: string }[]>(RECORD)) ?? [];
+/** An address's chain is told by its first letter. */
+const chainOf = (address: string) => (address.startsWith('R') ? RAVENCOIN : EVRMORE);
+const at = (address: string) => `${chainOf(address)} ${addressToElectrumScripthash(address)}`;
+const use = (address: string) => hoisted.used.add(at(address));
 const asked = () => hoisted.asked.map((a) => a.at).sort();
-const hashes = (...addresses: string[]) => addresses.map(addressToElectrumScripthash).sort();
+const hashes = (...addresses: string[]) => addresses.map(at).sort();
+/** All that is asked about for WORDS. */
+const ALL = [...evrmoreOf(WORDS), ...addressesOf(WORDS)];
 
 /** `note`: what an earlier open kept of the move, when it got that far. */
 async function move(held: Record<string, string> = { mnemonics: JSON.stringify([WORDS]) }, note: MagicNote | null = null) {
@@ -109,8 +126,12 @@ const moveKey = () => move({ wifs: JSON.stringify([WIF]) });
 
 const listed = () => liveService().listWallets();
 const onRavencoin = async () => (await listed()).filter((w) => w.network === RAVENCOIN);
+const onEvrmore = async () => (await listed()).filter((w) => w.network === 'mainnet');
+const remove = async (...wallets: { id: string }[]) => {
+  for (const { id } of wallets) await liveService().removeWallet(id);
+};
 /** What the home screen would be given. */
-const found = async () => (await magicRavencoinFound(await listed())).map((w) => w.id);
+const found = async () => (await magicUsedFound(await listed())).map((w) => w.id);
 
 /** The disk, which can be made to refuse the record's write, or the read of one key. */
 class Disk extends MemoryStorageAdapter {
@@ -133,56 +154,69 @@ beforeEach(async () => {
   hoisted.used.clear();
   hoisted.refused.clear();
   hoisted.silent.clear();
-  hoisted.down.value = false;
+  hoisted.down.clear();
   hoisted.held.value = null;
+  setElectrumServers(null, EVRMORE);
   setElectrumServers(null, RAVENCOIN);
   await useLiveStore.getState().resetLiveWallet();
   hoisted.asked.length = 0;
 });
 
-describe("what the move keeps of the Ravencoin wallets it makes", () => {
-  it('for words: the wallet, its first receive and change address at each coin type, and no word', async () => {
+describe('what the move keeps of the wallets it makes', () => {
+  it('for words: each of its two wallets with its chain and first addresses, and no word', async () => {
     // Magic's text as it may be: spaces the wallet does not keep.
     const untidy = `  ${WORDS.replace(/ /g, '  ')} `;
     expect(await move({ mnemonics: JSON.stringify([untidy]) })).toEqual({ 'words-0': 'moved' });
 
-    const [wallet] = await onRavencoin();
+    const [[evrmore], [ravencoin]] = [await onEvrmore(), await onRavencoin()];
     expect(addressesOf(WORDS).slice(0, 2)).toEqual([OWN, MAGIC_RECEIVE]);
-    expect(await record()).toEqual([{ id: wallet.id, addresses: addressesOf(WORDS) }]);
+    expect(await record()).toEqual([
+      { id: evrmore.id, chain: EVRMORE, addresses: evrmoreOf(WORDS) },
+      { id: ravencoin.id, chain: RAVENCOIN, addresses: addressesOf(WORDS) },
+    ]);
     for (const word of WORDS.split(' ')) expect(JSON.stringify(await record())).not.toContain(word);
     // No server is asked in the move.
     expect(hoisted.asked).toEqual([]);
   }, 180_000);
 
-  it('for a single key: the wallet and its one address, and no key', async () => {
+  it('for a single key: each wallet with its one address, and no key', async () => {
     expect(await moveKey()).toEqual({ 'wif-0': 'moved' });
 
-    const [wallet] = await onRavencoin();
-    expect(await record()).toEqual([{ id: wallet.id, addresses: [KEY_RAVENCOIN] }]);
+    const [[evrmore], [ravencoin]] = [await onEvrmore(), await onRavencoin()];
+    expect(await record()).toEqual([
+      { id: evrmore.id, chain: EVRMORE, addresses: [KEY_EVRMORE] },
+      { id: ravencoin.id, chain: RAVENCOIN, addresses: [KEY_RAVENCOIN] },
+    ]);
     const stored = JSON.stringify(await record());
     expect(stored).not.toContain(WIF);
     expect(stored.toLowerCase()).not.toContain(bytesToHex(KEY));
   }, 180_000);
 
+  it("nothing for Daily's key, which was on Base alone", async () => {
+    expect(await move({ 'daily.evmPrivateKey': `0x${bytesToHex(KEY)}` })).toEqual({ 'daily-key': 'moved' });
+    expect(await record()).toEqual([]);
+  }, 180_000);
+
   it('nothing for a key the note has as in: a wallet taken off stays off', async () => {
     await move();
-    expect(await record()).toHaveLength(1);
-    await forgetMagicRavencoin((await onRavencoin())[0].id);
+    expect(await record()).toHaveLength(2);
+    for (const { id } of await listed()) await forgetMagicUsed(id);
 
     expect(await move(undefined, { in: ['words-0'], told: '' })).toEqual({ 'words-0': 'already' });
 
     expect(await record()).toEqual([]);
   }, 180_000);
 
-  it('at the next open, when the app was closed between the making of the wallet and the record', async () => {
+  it('at the next open, when the app was closed between the making of the wallets and the record', async () => {
     await move();
+    const before = await record();
     await getStorage().remove(RECORD);
 
     // No note was kept: the move looks at everything again.
     expect(await move()).toEqual({ 'words-0': 'already' });
 
-    const [wallet] = await onRavencoin();
-    expect(await record()).toEqual([{ id: wallet.id, addresses: addressesOf(WORDS) }]);
+    expect(before).toHaveLength(2);
+    expect(await record()).toEqual(before);
   }, 180_000);
 
   it('once, when the app was closed after the record and the move runs again', async () => {
@@ -191,99 +225,96 @@ describe("what the move keeps of the Ravencoin wallets it makes", () => {
 
     await move();
 
-    expect(before).toHaveLength(1);
+    expect(before).toHaveLength(2);
     expect(await record()).toEqual(before);
   }, 180_000);
 
   it('when it cannot be written, the move is as it was: moved, with both wallets there', async () => {
     disk.full = true;
     expect(await move()).toEqual({ 'words-0': 'moved' });
-    expect((await listed()).map((w) => w.network)).toEqual(['mainnet', RAVENCOIN]);
+    expect((await listed()).map((w) => w.network)).toEqual(['mainnet', 'ravencoin-mainnet']);
     expect(await record()).toEqual([]);
   }, 180_000);
 });
 
-describe('the look-up of what Magic left on Ravencoin', () => {
+describe('the look-up of which of them was used', () => {
   it.each([
-    ["at Bitcoin's coin type alone", MAGIC_RECEIVE],
-    ["at Ravencoin's own alone", OWN],
-    ["at the change address of Bitcoin's coin type alone", addressesOf(WORDS)[3]],
-    ["at the change address of Ravencoin's own alone", addressesOf(WORDS)[2]],
-  ])('gives the wallet with history %s, and does not ask about it again', async (_where, address) => {
+    ["Ravencoin at Bitcoin's coin type alone", MAGIC_RECEIVE],
+    ["Ravencoin's own coin type alone", OWN],
+    ["Ravencoin's change address at Bitcoin's coin type alone", addressesOf(WORDS)[3]],
+    ["Ravencoin's own change address alone", addressesOf(WORDS)[2]],
+    ["Evrmore's first receive address alone", EVR_RECEIVE],
+    ["Evrmore's first change address alone", EVR_CHANGE],
+  ])('gives the wallet with history on %s, and does not ask about it again', async (_where, address) => {
     await move();
     use(address);
     expect(await found()).toEqual([]);
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
-    expect(await found()).toEqual([(await onRavencoin())[0].id]);
-    expect(asked()).toEqual(hashes(...addressesOf(WORDS)));
-    await lookUpMagicRavencoin();
-    expect(hoisted.asked).toHaveLength(4);
+    const [wallet] = chainOf(address) === EVRMORE ? await onEvrmore() : await onRavencoin();
+    expect(await found()).toEqual([wallet.id]);
+    expect(asked()).toEqual(hashes(...ALL));
+    await lookUpMagicUsed();
+    expect(hoisted.asked).toHaveLength(6);
   }, 180_000);
 
   it('gives a single key with history at its address', async () => {
     await moveKey();
-    use(KEY_RAVENCOIN);
+    use(KEY_EVRMORE);
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
-    expect(await found()).toEqual([(await onRavencoin())[0].id]);
-    expect(asked()).toEqual(hashes(KEY_RAVENCOIN));
+    expect(await found()).toEqual([(await onEvrmore())[0].id]);
+    expect(asked()).toEqual(hashes(KEY_EVRMORE, KEY_RAVENCOIN));
   }, 180_000);
 
   it('drops a wallet with nothing at any of its addresses for good: no later call asks a server', async () => {
     await move();
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
     expect(await record()).toEqual([]);
     expect(await found()).toEqual([]);
     use(MAGIC_RECEIVE);
-    await lookUpMagicRavencoin();
-    expect(hoisted.asked).toHaveLength(4);
+    await lookUpMagicUsed();
+    expect(hoisted.asked).toHaveLength(6);
   }, 180_000);
 
-  it('leaves the record as it was while the server fails, throws nothing, and asks again later', async () => {
+  it('leaves the record as it was while the servers fail, throws nothing, and asks again later', async () => {
     await move();
     use(MAGIC_RECEIVE);
     const before = await record();
-    hoisted.down.value = true;
+    hoisted.down.add(EVRMORE).add(RAVENCOIN);
 
-    await expect(lookUpMagicRavencoin()).resolves.toBeUndefined();
+    await expect(lookUpMagicUsed()).resolves.toBeUndefined();
 
     expect(await record()).toEqual(before);
     expect(await found()).toEqual([]);
-    hoisted.down.value = false;
-    await lookUpMagicRavencoin();
+    hoisted.down.clear();
+    await lookUpMagicUsed();
     expect(await found()).toEqual([(await onRavencoin())[0].id]);
   }, 180_000);
 
-  it.each([
-    ["the one at coin type 0", MAGIC_RECEIVE],
-    ["the wallet's own", OWN],
-    ['the change address at coin type 0', addressesOf(WORDS)[3]],
-    ["the wallet's own change address", addressesOf(WORDS)[2]],
-  ])('does not take silence about %s, and nothing at the others, for nothing there', async (_which, address) => {
+  it.each(ALL)('does not take silence about %s, and nothing at the others, for nothing there', async (address) => {
     await move();
     const before = await record();
-    expect(before).toHaveLength(1);
-    hoisted.silent.add(addressToElectrumScripthash(address));
+    hoisted.silent.add(at(address));
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
-    expect(await record()).toEqual(before);
+    expect(await record()).toEqual(before.filter((e) => e.chain === chainOf(address)));
     hoisted.silent.clear();
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
     expect(await record()).toEqual([]);
   }, 180_000);
 
   it('takes history at one address for something there, whatever another answers', async () => {
     await move();
     use(MAGIC_RECEIVE);
-    hoisted.silent.add(addressToElectrumScripthash(OWN));
+    hoisted.silent.add(at(OWN));
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
     expect(await found()).toEqual([(await onRavencoin())[0].id]);
   }, 180_000);
@@ -291,36 +322,40 @@ describe('the look-up of what Magic left on Ravencoin', () => {
   it('takes "history too large" for something there, and any other refusal for no answer', async () => {
     await move();
     const before = await record();
-    hoisted.refused.set(addressToElectrumScripthash(MAGIC_RECEIVE), 'excessive resource usage');
+    hoisted.refused.set(at(MAGIC_RECEIVE), 'excessive resource usage');
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
-    expect(await record()).toEqual(before);
-    hoisted.refused.set(addressToElectrumScripthash(MAGIC_RECEIVE), 'history too large');
-    await lookUpMagicRavencoin();
+    expect(await record()).toEqual([before[1]]);
+    hoisted.refused.set(at(MAGIC_RECEIVE), 'history too large');
+    await lookUpMagicUsed();
     expect(await found()).toEqual([(await onRavencoin())[0].id]);
   }, 180_000);
 
-  it("asks the person's own Ravencoin servers, as the wallet does when opened, not yet opened in this run", async () => {
+  it("asks each chain's servers as the person has them set, though neither is loaded yet in this run", async () => {
     await move();
-    const mine = ['wss://ravencoin.example:50004'];
-    await getStorage().set(electrumServersStorageKey(RAVENCOIN), mine);
+    const mine = { [EVRMORE]: ['wss://evrmore.example:50004'], [RAVENCOIN]: ['wss://ravencoin.example:50004'] };
+    for (const [chain, list] of Object.entries(mine)) await getStorage().set(electrumServersStorageKey(chain), list);
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
-    expect(hoisted.asked.map((a) => a.servers)).toEqual(Array(4).fill(withGatewayBridgeUrls(mine, RAVENCOIN)));
+    expect(hoisted.asked).toHaveLength(6);
+    for (const { at: asked, servers } of hoisted.asked) {
+      const chain = asked.split(' ')[0];
+      expect(servers).toEqual(withGatewayBridgeUrls(mine[chain as typeof EVRMORE], chain));
+    }
   }, 180_000);
 
-  it('keeps each answer of two wallets', async () => {
+  it('keeps each answer of two wallets, and gives those on Evrmore first', async () => {
     await move({ mnemonics: JSON.stringify([WORDS, OTHER_WORDS]) });
     const other = deriveAddress(await mnemonicToSeed(OTHER_WORDS), RAVENCOIN_MAINNET, 0, 0, 0, true).address;
     use(MAGIC_RECEIVE);
     use(other);
+    use(evrmoreOf(OTHER_WORDS)[0]);
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
-    expect(await found()).toEqual((await onRavencoin()).map((w) => w.id));
-    expect(await found()).toHaveLength(2);
+    expect(await found()).toEqual([(await onEvrmore())[1].id, ...(await onRavencoin()).map((w) => w.id)]);
   }, 180_000);
 
   it('asks again when the answer could not be written', async () => {
@@ -328,25 +363,25 @@ describe('the look-up of what Magic left on Ravencoin', () => {
     use(MAGIC_RECEIVE);
     disk.full = true;
 
-    await expect(lookUpMagicRavencoin()).resolves.toBeUndefined();
+    await expect(lookUpMagicUsed()).resolves.toBeUndefined();
 
     disk.full = false;
     expect(await found()).toEqual([]);
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
     expect(await found()).toEqual([(await onRavencoin())[0].id]);
   }, 180_000);
 });
 
-describe('a wallet that is in the wallet no more', () => {
+describe('a wallet that is in the app no more', () => {
   it.each([
-    ['the person removes it', async () => liveService().removeWallet((await onRavencoin())[0].id)],
+    ['the person removes its wallets', async () => remove(...(await listed()))],
     ['the app is reset', () => useLiveStore.getState().resetLiveWallet()],
   ])('is not asked about, and nothing of it is kept, once %s', async (_how, go) => {
     await move();
-    expect(await record()).toHaveLength(1);
+    expect(await record()).toHaveLength(2);
     await go();
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
     expect(hoisted.asked).toEqual([]);
     expect(await record()).toEqual([]);
@@ -355,25 +390,25 @@ describe('a wallet that is in the wallet no more', () => {
   it('goes off the record when it had been found to hold something too', async () => {
     await move();
     use(MAGIC_RECEIVE);
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
     expect(await record()).toHaveLength(1);
-    await liveService().removeWallet((await onRavencoin())[0].id);
+    await remove(...(await onRavencoin()));
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
     expect(await record()).toEqual([]);
   }, 180_000);
 
   it('goes alone: the other one is asked about and kept', async () => {
     await move({ mnemonics: JSON.stringify([WORDS, OTHER_WORDS]) });
-    const [first, second] = await onRavencoin();
-    await liveService().removeWallet(first.id);
+    const [, second] = await onRavencoin();
+    await remove((await onEvrmore())[0], (await onRavencoin())[0]);
     use(addressesOf(OTHER_WORDS)[0]);
 
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
 
-    expect(asked()).toEqual(hashes(...addressesOf(OTHER_WORDS)));
-    expect(await record()).toEqual([{ id: second.id, addresses: addressesOf(OTHER_WORDS), found: true }]);
+    expect(asked()).toEqual(hashes(...evrmoreOf(OTHER_WORDS), ...addressesOf(OTHER_WORDS)));
+    expect(await record()).toEqual([{ id: second.id, chain: RAVENCOIN, addresses: addressesOf(OTHER_WORDS), found: true }]);
   }, 180_000);
 
   it.each([
@@ -384,7 +419,7 @@ describe('a wallet that is in the wallet no more', () => {
     const before = await record();
     disk.unreadable = key;
 
-    await expect(lookUpMagicRavencoin()).resolves.toBeUndefined();
+    await expect(lookUpMagicUsed()).resolves.toBeUndefined();
 
     disk.unreadable = null;
     expect(hoisted.asked).toEqual([]);
@@ -396,24 +431,29 @@ describe('taking a wallet off the record', () => {
   it('gives it no more, and asks nothing about it', async () => {
     await move();
     use(MAGIC_RECEIVE);
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
     expect(await found()).toHaveLength(1);
 
-    await forgetMagicRavencoin((await onRavencoin())[0].id);
+    await forgetMagicUsed((await onRavencoin())[0].id);
 
     expect(await found()).toEqual([]);
     expect(await record()).toEqual([]);
   }, 180_000);
+
+  it('writes nothing for a person with nothing kept', async () => {
+    await forgetMagicUsed('some-wallet');
+    expect(await getStorage().get(RECORD)).toBeUndefined();
+  });
 
   it('holds when the server answers after it: the answer does not bring the wallet back', async () => {
     await move();
     use(MAGIC_RECEIVE);
     let answer!: () => void;
     hoisted.held.value = new Promise<void>((resolve) => (answer = resolve));
-    const looking = lookUpMagicRavencoin();
-    await vi.waitFor(() => expect(hoisted.asked).toHaveLength(4));
+    const looking = lookUpMagicUsed();
+    await vi.waitFor(() => expect(hoisted.asked).toHaveLength(6));
 
-    await forgetMagicRavencoin((await onRavencoin())[0].id);
+    for (const { id } of await listed()) await forgetMagicUsed(id);
     answer();
     await looking;
 
@@ -423,7 +463,7 @@ describe('taking a wallet off the record', () => {
   it('never gives a wallet that is no longer in the list', async () => {
     await move();
     use(MAGIC_RECEIVE);
-    await lookUpMagicRavencoin();
+    await lookUpMagicUsed();
     const [wallet] = await onRavencoin();
     expect(await found()).toEqual([wallet.id]);
 

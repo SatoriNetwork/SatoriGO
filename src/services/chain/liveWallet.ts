@@ -106,7 +106,7 @@ import {
   createElectrumClient,
   electrumListUnspent,
 } from './electrumClient';
-import { AddressHistoryRefusedError, ElectrumWalletDataProvider } from './electrumProvider';
+import { ElectrumWalletDataProvider, hasHistory } from './electrumProvider';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import {
   selectCoins,
@@ -5123,15 +5123,7 @@ export class LiveWalletService implements WalletEngine {
       const { address } = this.deriveKey(index, change, type === 'legacy', account);
       read = () => this.provider.getAddressHistory(address);
     }
-    try {
-      return (await read()).length > 0;
-    } catch (err) {
-      // "history too large" is the server telling us this address HAS history,
-      // just more than it will serve. Treating that as empty would hide the most
-      // heavily used address of all.
-      if (err instanceof AddressHistoryRefusedError && err.tooLarge) return true;
-      throw err;
-    }
+    return hasHistory(read);
   }
 
   /** Whether a later scan would call `account` used, and so look past it:
