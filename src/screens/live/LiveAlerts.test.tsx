@@ -22,7 +22,7 @@ const NOT_ALLOWED =
   'Satori is not allowed to show notifications on this phone, so this is off. In settings, tap Notifications, then turn them on, and "Money and shared wallets" with them.';
 const NO_ANSWER = ', but no server answered. It looks again by itself.';
 const HOW_OFTEN =
-  'Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when Satori has not been opened for days.';
+  'Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when Satori has not been opened for days. Shared wallets on Base, Ethereum and similar networks are checked only every few hours.';
 const MONERO = 'Monero is not watched: it cannot be read without its view key, which stays locked.';
 const NOTHING_WATCHED = 'Nothing is watched.';
 const FIRST_ADDRESS =

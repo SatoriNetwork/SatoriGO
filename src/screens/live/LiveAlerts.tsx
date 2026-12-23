@@ -153,7 +153,8 @@ export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
       </p>
       <p className="text-faint" style={NOTE}>
         Android lets a closed app look about every 15 minutes at best. It looks less often while the phone sleeps, or when
-        Satori has not been opened for days.
+        Satori has not been opened for days. Shared wallets on Base, Ethereum and similar networks are checked only every
+        few hours.
       </p>
       {monero && (
         <p className="text-faint" style={NOTE}>
