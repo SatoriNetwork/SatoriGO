@@ -32,18 +32,17 @@ import { cpSync, copyFileSync, existsSync, readdirSync, readFileSync, rmSync, st
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { allEvmHostPatterns, evmGatewayUrl, evmHostPermissions } from './evm-hosts.mjs';
+import { unusedPublicFiles } from './public-files.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['chrome', 'edge', 'firefox'];
 // The native app targets (the iOS and Android apps). The same popup UI, built
 // for a Capacitor shell (capacitor.config.ts, platforms/ios, platforms/android) instead of a
-// browser: no manifest, no background worker, no content or inpage scripts.
+// browser: no manifest, no background worker, no content script; which of the
+// scripts put into pages each build keeps is public-files.mjs.
 // `all` still means the three browsers, so every `npm run build*` that existed
 // before the app builds exactly what it did.
 const NATIVE = ['ios', 'android'];
-// Files under public/ that only an extension uses. vite copies public/ into
-// every output, so a native build removes them again.
-const EXTENSION_ONLY_FILES = ['content.js', 'inpage.js', 'inpage-evm.js'];
 const pkgVersion = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
 const arg = process.argv.find((a) => a.startsWith('--target='));
@@ -487,9 +486,8 @@ for (const target of targets) {
   // native project (platforms/ios is the Xcode project, platforms/android the
   // Gradle one), not overrides.
   let manifestOut = null;
-  if (native) {
-    for (const f of EXTENSION_ONLY_FILES) rmSync(path.join(dist, f), { force: true });
-  } else {
+  for (const f of unusedPublicFiles(target)) rmSync(path.join(dist, f), { force: true });
+  if (!native) {
     copyFileSync(path.join(root, 'platforms', target, 'manifest.json'), path.join(dist, 'manifest.json'));
     const overrides = path.join(root, 'platforms', target, 'overrides');
     if (existsSync(overrides) && readdirSync(overrides).some((f) => f !== '.gitkeep')) {
