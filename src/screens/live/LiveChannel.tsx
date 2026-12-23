@@ -1,5 +1,5 @@
 // Payment channels: one channel's own page. What its card shows, then what can be done with it: pay
-// and add money, claim, take back, hide. Each is offered only when the store says it can be.
+// and add money, send a payment again, claim, take back, hide. Each is offered only when the store says it can be.
 
 import { useState } from 'react';
 import { Button } from '../../components/Button';

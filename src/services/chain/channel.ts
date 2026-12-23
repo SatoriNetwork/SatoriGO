@@ -3,7 +3,7 @@
 // signing half of a spend of it (a commitment) and handing that over off the chain; the receiver
 // completes the newest, best one and broadcasts it. Everything money can be lost by is here: the
 // script, the commitment's layout and signatures, what a commitment really pays, the claim and the
-// take-back. No screen, no storage, no network: coins come in as read from the chain (readP2shUtxos).
+// take-back. No screen, no storage, no network: coins come in as read from the chain (readP2shCoins).
 // The receiver keeps the commitments that keepCommitments returns. The payer keeps its last one on each
 // set of coins: that one gives no less on any of them than those before it on the same.
 //

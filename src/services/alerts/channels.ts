@@ -8,7 +8,7 @@ import { claimSoonFrom } from '../chain/channelClock';
 import type { ChainNetwork } from '../chain/chainParams';
 import { isPubkey } from '../chain/multisig';
 import { p2shAddress } from '../chain/p2sh';
-import { keptChannelLists, unclaimed, type Row } from '../../store/channels';
+import { keptChannelLists, lockStarts, unclaimed, type Row } from '../../store/channels';
 import { walletKeys } from './groups';
 import type { ClaimSource, WatchChannel, WatchSources } from './watch';
 
@@ -44,7 +44,7 @@ export function watchChannel(rows: readonly Row[], myKey: string, ownKeys: reado
 function watchClaim(row: Row, net: ChainNetwork, myKey: string, payer: string): ClaimSource {
   const script = hexToBytes(row.script);
   const { since, spends } = unclaimed(net, row);
-  const seen = row.coins.flatMap((c) => (c.since === undefined ? [] : [c.since]));
+  const seen = lockStarts(row.coins);
   const takeBackFrom = claimDeadline({ script, net }, since.length || !seen.length ? since : [Math.max(...seen)]);
   const from = takeBackFrom === null ? {} : { from: claimSoonFrom(timeoutLength(readChannelScript(script)!.timeout), takeBackFrom) };
   return { address: p2shAddress(script, net), myKey, payer, script: row.script, spends, ...from };

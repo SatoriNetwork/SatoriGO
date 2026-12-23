@@ -3,10 +3,10 @@
 //
 // The phone keeps one row a channel, under the wallet and the chain it belongs to, and nothing between
 // two calls but those rows: a restart goes on from them. What a channel holds is the chain's word and
-// what a payment pays is the engine's. The relays, Magic's records and a backup only bring scripts and
-// payments, each checked by the engine before it counts. Nothing here deletes a row.
+// what a payment pays is the engine's. The relays, Magic's records and a backup bring scripts, payments,
+// each checked by the engine before it counts, and that no more can be paid on one. Nothing here deletes a row.
 //
-// Every act is reviewed first: a quote gives a draft, and the act takes that draft, on the wallet and
+// What moves or promises money is reviewed first: a quote gives a draft, and the act takes that draft, on the wallet and
 // chain it was drawn on, armed as a send is (the screen asks the password and arms, as LiveSend does).
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
@@ -679,6 +679,13 @@ export type ChannelsLoaded =
     }
   | Failed;
 
+/** Amounts for who gets them, nothing where there are none: a coin below zero is a fee they bring themselves, and is
+ *  said as that. */
+const neverBelowZero = ({ coin, assets }: Amounts = { coin: 0n, assets: {} }): Amounts => ({ coin: coin > 0n ? coin : 0n, assets });
+
+/** Where the lock of each of these coins counts from, of those in a block. */
+export const lockStarts = (coins: readonly Pick<Coin, 'since'>[]): number[] => coins.flatMap((c) => (c.since === undefined ? [] : [c.since]));
+
 const best = (k: Known, row: Row, coins: readonly ChannelCoin[]) =>
   bestCommitment(k.channel, row.commitments, { address: k.address, receiverPubkey: k.terms.receiverPubkey, coins });
 
@@ -694,7 +701,7 @@ export function unclaimed(net: ChainNetwork, row: Row): { since: number[]; spend
     coins,
   });
   return {
-    since: coins.flatMap((c) => (c.since === undefined ? [] : [c.since])),
+    since: lockStarts(coins),
     spends: payment ? txFromHex(payment.commitment.partialTxHex).inputs.map(outpoint) : [],
   };
 }
@@ -703,10 +710,8 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   const coins = unspent(row);
   const lock = timeoutLength(k.terms.timeout);
   const payment = best(k, row, coins);
-  const paid = payment?.read.paid ?? { coin: 0n, assets: {} };
-  // Below zero is a fee the receiver brings.
-  const paidCoin = paid.coin > 0n ? paid.coin : 0n;
-  const canClaim = k.role === 'receiver' && (paidCoin > 0n || Object.values(paid.assets).some((amount) => amount > 0n));
+  const paid = neverBelowZero(payment?.read.paid);
+  const canClaim = k.role === 'receiver' && (paid.coin > 0n || Object.values(paid.assets).some((amount) => amount > 0n));
   const held = sumCoins(coins);
   const now = tip && nowFor(k, tip);
   const ready = now === null ? [] : maturedCoins(k.channel, coins, now);
@@ -715,7 +720,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   // rest does. To the one who is paid the oldest coin of all does, as early is the safe side for a claim.
   const rest = coins.filter((c) => !ready.includes(c));
   const byRest = k.role === 'payer' && !canTakeBack && rest.length > 0;
-  const takeBackFrom = claimDeadline(k.channel, (byRest ? rest : coins).flatMap((c) => (c.since === undefined ? [] : [c.since])));
+  const takeBackFrom = claimDeadline(k.channel, lockStarts(byRest ? rest : coins));
   return {
     address: k.address,
     role: k.role,
@@ -724,9 +729,9 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     lock,
     holds: held,
     leftOut: row.leftOut ?? 0,
-    paid: { coin: paidCoin, assets: paid.assets },
+    paid,
     left: payment ? combined(held, payment.read.gives, -1n) : held,
-    heldBack: payment ? payment.read.gives.coin - paidCoin : 0n,
+    heldBack: payment ? payment.read.gives.coin - paid.coin : 0n,
     paidConfirmed: payment?.read.confirmed ?? false,
     takeBackFrom,
     lockEnded: ready.length > 0 && !byRest,
@@ -1072,8 +1077,7 @@ const combined = (a: Amounts, b: Amounts, sign: 1n | -1n): Amounts => ({
 function nextPayment(k: Known, row: Row, coins: readonly Coin[], add: Amounts) {
   const amounts = [add.coin, ...Object.values(add.assets)];
   if (amounts.some((amount) => amount < 0n) || amounts.every((amount) => amount === 0n)) throw new Error('nothing-to-pay');
-  const paid = best(k, row, coins)?.read.paid ?? { coin: 0n, assets: {} };
-  const soFar: Amounts = { coin: paid.coin > 0n ? paid.coin : 0n, assets: paid.assets };
+  const soFar = neverBelowZero(best(k, row, coins)?.read.paid);
   const total = combined(soFar, add, 1n);
   const offer = { coins, known: row.commitments, pay: total };
   const { paid: gives, fee, partialTxHex } = quoteCommitment(k.channel, offer);
@@ -1328,7 +1332,7 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
       receiverKey: now.known.mine.privateKey,
       own,
     });
-    const paid = { coin: read.paid.coin > 0n ? read.paid.coin : 0n, assets: read.paid.assets };
+    const paid = neverBelowZero(read.paid);
     const note = whole ? null : NOT_ALL_ANSWERED;
     return { ok: true, draft: { ...reviewed(me), address, paid, paidConfirmed: read.confirmed, needsCoin: read.needsCoin, fee, note, rawHex, txid } };
   } catch (e) {
@@ -1385,7 +1389,7 @@ export async function quoteTakeBack(address: string): Promise<Quoted<TakeBackDra
     const { rawHex, txid, fee } = built;
     const back = sumCoins(next.coins);
     const net = back.coin - fee;
-    const arrives = { coin: net > 0n ? net : 0n, assets: back.assets };
+    const arrives = neverBelowZero({ coin: net, assets: back.assets });
     return { ok: true, draft: { ...reviewed(me), address, back, arrives, needsCoin: net < 0n ? -net : 0n, more: next.more, fee, rawHex, txid } };
   } catch (e) {
     return say(e, CHAIN_UNREAD);
