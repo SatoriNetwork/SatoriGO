@@ -32,6 +32,17 @@ vi.mock('./evmStaking', async (original) => ({
     return { chainKey: a.chain.key, from: a.from };
   },
 }));
+vi.mock('./nebSend', async (original) => ({
+  ...(await original<typeof import('./nebSend')>()),
+  buildNebSendPlan: async (_: unknown, input: { to: string }) => {
+    await slowNode();
+    return { to: input.to };
+  },
+}));
+vi.mock('./nebBalances', async (original) => ({
+  ...(await original<typeof import('./nebBalances')>()),
+  nebRpcClient: () => ({}),
+}));
 
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { resetEvmProvidersForTests } from './evmBalances';
@@ -201,5 +212,80 @@ describe.each([
 
     expect(await slow).toBeNull();
     expect(state().error).toBe(before);
+  });
+});
+
+describe.each([
+  {
+    what: 'a send',
+    network: 'evm:base',
+    first: () => add(PHRASE_A, 'Alpha', 'evm:base'),
+    ask: () => state().quoteEvmSend({ to: '0x1111111111111111111111111111111111111111' } as never),
+    shown: () => state().evmSend,
+    busy: () => state().loadingEvmSend,
+  },
+  {
+    what: 'a staking action',
+    network: 'evm:epix',
+    first: () => add(PHRASE_A, 'Alpha', 'evm:epix'),
+    ask: () => state().planEvmStake({} as never),
+    shown: () => state().evmStaking.plan,
+    busy: () => state().evmStaking.planning,
+  },
+  {
+    what: 'a Nebulai send',
+    network: 'evm:base',
+    first: async () => {
+      await state().importNebKeyWallet('07'.repeat(32), PW, 'Alpha');
+      await state().loadWallets();
+      return state().activeWalletId!;
+    },
+    ask: () => state().buildNebSend({ to: 'neb1' } as never),
+    shown: () => state().nebSend,
+    busy: () => state().loadingNebSend,
+  },
+])('$what asked for twice', ({ network, first, ask, shown, busy }) => {
+  async function asked() {
+    let answer!: () => void;
+    node.hold = new Promise<void>((resolve) => (answer = resolve));
+    const slow = ask();
+    await vi.waitFor(() => expect(node.hold).toBeNull());
+    return { slow, answer };
+  }
+  /** Over, whichever way an overtaken ask ends. */
+  const over = (slow: Promise<unknown>) => slow.then(() => undefined, () => undefined);
+
+  it('keeps the newer review when the older answer comes after it', async () => {
+    const a = await first();
+    const b = await add(PHRASE_B, 'Beta', network);
+    await open(a);
+    const old = await asked();
+    await open(b);
+    await open(a);
+    const newer = await ask();
+    expect(newer).not.toBeNull();
+    expect(shown()).toBe(newer);
+
+    old.answer();
+    await over(old.slow);
+
+    expect(shown()).toBe(newer);
+  });
+
+  it('shows nothing for the older answer, and still waits for the newer', async () => {
+    await first();
+    const old = await asked();
+    const newer = await asked();
+
+    old.answer();
+    await over(old.slow);
+    expect(shown()).toBeNull();
+    expect(busy()).toBe(true);
+
+    newer.answer();
+    const plan = await newer.slow;
+    expect(plan).not.toBeNull();
+    expect(shown()).toBe(plan);
+    expect(busy()).toBe(false);
   });
 });

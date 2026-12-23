@@ -490,3 +490,33 @@ describe('in-wallet swap on Base', () => {
     expect(swap().quote).toBe(null);
   });
 });
+
+describe('another account opened while the node takes a swap', () => {
+  it.each([
+    ['the approval', 0n, 'approve'],
+    ['the swap', 10n ** 30n, 'swap'],
+  ])('%s leaves the swap under review there, and lists nothing there', async (_, allowance, kind) => {
+    const main = state().wallets.find((w) => w.address === ME)!;
+    const added = await state().addEvmAccount('Second');
+    if (!added.ok) throw new Error(added.error);
+    await state().switchWallet(main.id);
+    world.allowance = allowance;
+    await state().quoteSwap(USDC, SATORI, 2_000_000n);
+    expect((await state().planSwap(50))?.kind).toBe(kind);
+    state().arm(true);
+    const { asked, release } = node.holdNext('eth_sendRawTransaction');
+    const sending = state().confirmSwap();
+    await asked;
+    await state().switchWallet(added.id);
+    await state().quoteSwap(USDC, SATORI, 3_000_000n);
+    const theirs = await state().planSwap(50);
+    expect(theirs?.from).toBe(state().address);
+
+    release();
+    const { txid } = await sending;
+
+    expect(swap().plan).toBe(theirs);
+    expect(swap().quote?.amountIn).toBe(3_000_000n);
+    expect(state().txs.find((t) => t.txid === txid)).toBeUndefined();
+  });
+});

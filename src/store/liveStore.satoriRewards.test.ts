@@ -492,6 +492,33 @@ describe('sending once, and leaving means leaving', () => {
   });
 });
 
+describe('another account opened while the node takes a claim', () => {
+  it.each([
+    ['the account itself', false],
+    ['its Evrmore key', true],
+  ])('sent by %s: the claim under review there stays, and lists nothing there', async (_, fromEvrKey) => {
+    const main = state().wallets.find((w) => w.address === state().address)!;
+    const added = await state().addEvmAccount('Second');
+    if (!added.ok) throw new Error(added.error);
+    await state().switchWallet(main.id);
+    evr.airdrop = 3n * ONE;
+    expect(await state().planSatoriClaim('airdrop', fromEvrKey)).not.toBe(null);
+    state().arm(true);
+    const { asked, release } = node.holdNext('eth_sendRawTransaction');
+    const sending = state().confirmSatoriClaim();
+    await asked;
+    await state().switchWallet(added.id);
+    const theirs = await state().planSatoriClaim('airdrop');
+    expect(theirs?.from).toBe(state().address);
+
+    release();
+    const { txid } = await sending;
+
+    expect(rewards().plan).toBe(theirs);
+    expect(state().txs.find((t) => t.txid === txid)).toBeUndefined();
+  });
+});
+
 describe('satoriClaimRowTitle', () => {
   it('names each channel, and leaves a transfer to read as one', async () => {
     const { satoriClaimRowTitle } = await import('./satoriRewards');

@@ -309,6 +309,43 @@ describe('the account switched while the node takes the transaction', () => {
     await state().refresh();
     await vi.waitFor(() => expect(rowFor(txid)?.status).toBe('pending'));
   });
+
+  it.each([
+    {
+      what: 'a send',
+      target: 'evm:base' as const,
+      review: () => state().quoteEvmSend({ to: TO, amountText: '0.5', assetId: 'ETH' }),
+      confirm: () => state().confirmEvmSend(),
+      shown: () => state().evmSend,
+    },
+    {
+      what: 'a stake',
+      target: 'evm:epix' as const,
+      review: () => state().planEvmStake({ action: 'delegate', valoper: VALOPER, amountText: '10' }),
+      confirm: () => state().confirmEvmStake(),
+      shown: () => state().evmStaking.plan,
+    },
+  ])('$what leaves the review made meanwhile on the other account', async ({ target, review, confirm, shown }) => {
+    await importOn(target);
+    const main = state().wallets.find((w) => w.address === ME)!;
+    const added = await state().addEvmAccount('Second');
+    if (!added.ok) throw new Error(added.error);
+    await state().switchWallet(main.id);
+    for (let i = 0; i < 100 && state().assets.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(await review()).not.toBe(null);
+    state().arm(true);
+    const { asked, release } = holdAnswer('eth_sendRawTransaction');
+    const sending = confirm();
+    await asked;
+    await state().switchWallet(added.id);
+    const theirs = await review();
+    expect(theirs?.from).toBe(state().address);
+
+    release();
+    await sending;
+
+    expect(shown()).toBe(theirs);
+  });
 });
 
 describe('the network a payment was sent on', () => {

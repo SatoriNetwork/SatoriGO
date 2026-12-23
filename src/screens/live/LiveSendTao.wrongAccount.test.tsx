@@ -13,6 +13,8 @@ const node = vi.hoisted(() => ({
   priced: 0,
   /** The next payment_queryInfo waits on this: a node that is slow for one review. */
   hold: null as Promise<void> | null,
+  /** The answer to a transaction handed over waits on this. */
+  taking: null as Promise<void> | null,
 }));
 
 // A build with no gateway has no Bittensor at all; the address is never reached (fetch refuses).
@@ -53,6 +55,7 @@ vi.mock('../../store/taoBalances', async (original) => {
           return '0x00' + '00'.repeat(40);
         case 'author_submitExtrinsic':
           node.submitted.push(String(params[0]));
+          await node.taking;
           return hash(1);
         default:
           throw new Error(`unexpected ${method}`);
@@ -165,6 +168,7 @@ const sent = () => {
   const x = decodeSignedExtrinsic(node.submitted[0], TAO_PROFILE);
   return { signer: ss58Encode(x.signer, 42), to: x.call.dest ? ss58Encode(x.call.dest, 42) : '' };
 };
+const sentRao = () => decodeSignedExtrinsic(node.submitted[0], TAO_PROFILE).call.rao;
 
 beforeEach(async () => {
   (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
@@ -174,6 +178,7 @@ beforeEach(async () => {
   node.submitted = [];
   node.priced = 0;
   node.hold = null;
+  node.taking = null;
   setStorageForTests(new MemoryStorageAdapter());
   await state().resetLiveWallet();
 });
@@ -236,5 +241,83 @@ describe('another wallet’s review in the store all the same', () => {
     expect(await screen.findByText('The wallet changed. Start the payment again.', {}, { timeout: 5000 })).toBeTruthy();
     expect(node.priced).toBe(0);
     expect(node.submitted).toEqual([]);
+  });
+});
+
+describe('two reviews asked for on one wallet, with another opened between', () => {
+  it('Confirm pays the newer one, though the older is answered last', async () => {
+    const a = await taoWallet(PHRASE_A, 'Alpha');
+    const b = await taoWallet(PHRASE_B, 'Beta');
+    await open(a.id);
+    let answer!: () => void;
+    node.hold = new Promise<void>((resolve) => (answer = resolve));
+    openSend();
+    await review(TO_A, '1');
+    await waitFor(() => expect(node.hold).toBeNull());
+    cleanup();
+    await act(() => open(b.id));
+    await act(() => open(a.id));
+    openSend();
+    await review(TO_A, '2');
+    await screen.findByTestId('live-tao-send-review');
+    await act(async () => {
+      answer();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    await confirm();
+
+    expect(sentRao()).toBe(2_000_000_000n);
+  });
+
+  it('the older answer shows nothing, and the newer is still waited for', async () => {
+    const a = await taoWallet(PHRASE_A, 'Alpha');
+    await open(a.id);
+    const ask = async (amount: string) => {
+      let answer!: () => void;
+      node.hold = new Promise<void>((resolve) => (answer = resolve));
+      const slow = state().buildTaoSend({ to: TO_A, amount, sweep: false }).catch(() => null);
+      await waitFor(() => expect(node.hold).toBeNull());
+      return { slow, answer };
+    };
+    const old = await ask('1');
+    const newer = await ask('2');
+
+    old.answer();
+    await old.slow;
+    expect(state().taoSend).toBeNull();
+    expect(state().loadingTaoSend).toBe(true);
+
+    newer.answer();
+    await newer.slow;
+    expect(state().taoSend?.amountTao).toBe('2');
+    expect(state().loadingTaoSend).toBe(false);
+  });
+});
+
+describe('a review made while another wallet’s payment is with the node', () => {
+  it('stays on the screen once that payment is through', async () => {
+    const a = await taoWallet(PHRASE_A, 'Alpha');
+    const b = await taoWallet(PHRASE_B, 'Beta');
+    await open(a.id);
+    openSend();
+    await review(TO_A, '1');
+    await screen.findByTestId('live-tao-send-review');
+    let taken!: () => void;
+    node.taking = new Promise<void>((resolve) => (taken = resolve));
+    await confirm();
+    cleanup();
+    await act(() => open(b.id));
+    openSend();
+    await review(TO_B, '0.5');
+    await screen.findByTestId('live-tao-send-review');
+
+    await act(async () => {
+      taken();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    expect(state().taoSend?.to).toBe(TO_B);
+    expect(screen.getByTestId('live-tao-send-review')).toBeTruthy();
   });
 });

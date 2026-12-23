@@ -1371,6 +1371,12 @@ export interface ServerStatus {
 let satoriClaimSending = false;
 /** Bumped by each new review and by leaving one: a slower one must not land. */
 let satoriPlanRun = 0;
+/** Bumped by each ask for that review: only the latest ask's answer lands. A Confirm empties the review
+ *  only while its number stands: past that, a newer one is there. */
+let evmSendRun = 0;
+let evmStakeRun = 0;
+let taoSendRun = 0;
+let nebSendRun = 0;
 /** The same two guards for a swap: one broadcast at a time, and a quote or plan
  *  that was overtaken by a newer one never lands. */
 let swapSending = false;
@@ -6438,6 +6444,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // Built and broadcast by src/store/evmSend.ts through the flag-guarded EVM
   // modules; this store only holds the plan under review and the arming gate.
   async quoteEvmSend(input: EvmSendInput) {
+    const run = ++evmSendRun;
     const stillOpen = evmStillOpen(get);
     set({ loadingEvmSend: true, error: null, evmSend: null });
     svc.allowBroadcast = false;
@@ -6457,10 +6464,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         input,
         extraTokens: [...tracked, ...discovered],
       });
-      if (!stillOpen()) throw new EvmSendError('gated', WALLET_CHANGED);
+      if (run !== evmSendRun || !stillOpen()) throw new EvmSendError('gated', WALLET_CHANGED);
       set({ loadingEvmSend: false, evmSend: plan });
       return plan;
     } catch (err) {
+      if (run !== evmSendRun) return null;
       set({ loadingEvmSend: false });
       if (stillOpen()) set({ error: err instanceof Error ? err.message : String(err) });
       return null;
@@ -6541,6 +6549,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async confirmEvmSend() {
+    const run = evmSendRun;
     const plan = get().evmSend;
     const chain = activeEvmChain(get());
     if (!plan || !chain) throw new EvmSendError('gated', 'Nothing to send.');
@@ -6579,7 +6588,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     });
     listLocalPending(plan.from, evmChainTarget(chain.key), pending);
     // One send at a time: the plan is consumed, the gate closes, balances refresh.
-    set({ evmSend: null });
+    if (run === evmSendRun) set({ evmSend: null });
     svc.allowBroadcast = false;
     void get().refresh({ silent: true });
     if (typeof setTimeout !== 'undefined') {
@@ -6627,6 +6636,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // only the store holds the service. The account copy carries the mini
   // secret and is zeroed the moment the call returns, success or failure.
   async buildTaoSend(input: TaoSendInput) {
+    const run = ++taoSendRun;
     set({ loadingTaoSend: true, error: null, taoSend: null });
     svc.allowBroadcast = false;
     const walletId = svc.activeWalletId();
@@ -6638,11 +6648,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     try {
       const plan = await buildTaoSendPlan({ rpc: taoRpcClient(), account, walletId }, input);
       // As buildNebSend: a plan signed for another wallet must never land on this page.
-      if (svc.activeWalletId() !== walletId) throw new TaoSendError('rejected', WALLET_CHANGED);
+      if (run !== taoSendRun || svc.activeWalletId() !== walletId) throw new TaoSendError('rejected', WALLET_CHANGED);
       set({ loadingTaoSend: false, taoSend: plan });
       return plan;
     } catch (err) {
-      set({ loadingTaoSend: false });
+      if (run === taoSendRun) set({ loadingTaoSend: false });
       throw err;
     } finally {
       zeroSubstrateAccount(account);
@@ -6650,6 +6660,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async confirmTaoSend() {
+    const run = taoSendRun;
     const plan = get().taoSend;
     const walletId = svc.activeWalletId();
     if (!plan || activeFamily() !== 'substrate' || !walletId) throw new TaoSendError('rejected', 'Nothing to send.');
@@ -6670,7 +6681,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     }
     // One send at a time: the plan is consumed, the gate closes, the local
     // send row shows at once and the balance refreshes.
-    set((s) => ({ taoSend: null, tao: { ...s.tao, pending: { state: 'pending' } } }));
+    set((s) => ({ taoSend: run === taoSendRun ? null : s.taoSend, tao: { ...s.tao, pending: { state: 'pending' } } }));
     svc.allowBroadcast = false;
     void get().refresh({ silent: true });
     if (typeof setTimeout !== 'undefined') {
@@ -6689,6 +6700,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // account, because only the store holds the service. `account` hands out a
   // COPY per call and nebSend.ts zeroes each one the moment it has signed.
   async buildNebSend(input: NebSendInput) {
+    const run = ++nebSendRun;
     set({ loadingNebSend: true, error: null, nebSend: null });
     svc.allowBroadcast = false;
     const walletId = svc.activeWalletId();
@@ -6700,11 +6712,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const plan = await buildNebSendPlan({ rpc: nebRpcClient(), walletId, account: () => svc.nebAccountOfActive() }, input);
       // The user may have switched wallets while the node was being read: a
       // plan signed for another wallet must never land on this page.
-      if (svc.activeWalletId() !== walletId) throw new NebSendError('locked', WALLET_CHANGED);
+      if (run !== nebSendRun || svc.activeWalletId() !== walletId) throw new NebSendError('locked', WALLET_CHANGED);
       set({ loadingNebSend: false, nebSend: plan });
       return plan;
     } catch (err) {
-      set({ loadingNebSend: false });
+      if (run === nebSendRun) set({ loadingNebSend: false });
       throw err;
     }
   },
@@ -6773,6 +6785,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async planEvmStake(input: EvmStakeInput) {
+    const run = ++evmStakeRun;
     const stillOpen = evmStillOpen(get);
     set((s) => ({ evmStaking: { ...s.evmStaking, planning: true, plan: null }, error: null }));
     svc.allowBroadcast = false;
@@ -6793,10 +6806,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         input,
         nativeBalanceBase: native?.amountBase,
       });
-      if (!stillOpen()) throw new EvmSendError('gated', WALLET_CHANGED);
+      if (run !== evmStakeRun || !stillOpen()) throw new EvmSendError('gated', WALLET_CHANGED);
       set((s) => ({ evmStaking: { ...s.evmStaking, plan, planning: false } }));
       return plan;
     } catch (err) {
+      if (run !== evmStakeRun) return null;
       set((s) => ({ evmStaking: { ...s.evmStaking, planning: false } }));
       if (stillOpen()) set({ error: err instanceof Error ? err.message : String(err) });
       return null;
@@ -6874,6 +6888,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async confirmEvmStake() {
+    const run = evmStakeRun;
     const plan = get().evmStaking.plan;
     const chain = activeEvmChain(get());
     if (!plan || !chain) throw new EvmSendError('gated', 'Nothing to confirm.');
@@ -6916,7 +6931,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // One action at a time: the plan is consumed and the gate closes. The
     // staking figures and the balance both moved, so both are re-read (the
     // Cosmos LCD lags a block or two, hence the later ticks).
-    set((s) => ({ evmStaking: { ...s.evmStaking, plan: null } }));
+    if (run === evmStakeRun) set((s) => ({ evmStaking: { ...s.evmStaking, plan: null } }));
     svc.allowBroadcast = false;
     void get().refresh({ silent: true });
     void get().refreshEvmStaking();
@@ -7062,6 +7077,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (!fromMain && plan.from !== svc.satoriEvrKeyAddress()) {
       throw new EvmSendError('gated', 'The account changed since this claim was reviewed.');
     }
+    const planRun = satoriPlanRun;
     // Before the first await: both calls of a double click get this far otherwise.
     satoriClaimSending = true;
     let evm: NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
@@ -7084,7 +7100,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     }
     if (!fromMain) {
       // Not this account's history: the wallet lists no activity for that address.
-      set((s) => ({ satoriRewards: { ...s.satoriRewards, plan: null } }));
+      if (planRun === satoriPlanRun) set((s) => ({ satoriRewards: { ...s.satoriRewards, plan: null } }));
       svc.allowBroadcast = false;
       void get().refreshSatoriRewards();
       if (typeof setTimeout !== 'undefined') {
@@ -7112,7 +7128,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       satoriSource: plan.kind === 'move' ? ('transfer' as const) : plan.kind,
     };
     listLocalPending(plan.from, evmChainTarget(chain.key), pending);
-    set((s) => ({ satoriRewards: { ...s.satoriRewards, plan: null } }));
+    if (planRun === satoriPlanRun) set((s) => ({ satoriRewards: { ...s.satoriRewards, plan: null } }));
     svc.allowBroadcast = false;
     void get().refresh({ silent: true });
     void get().refreshSatoriRewards();
@@ -7270,6 +7286,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (plan.kind === 'swap' && swapNeedsImpactAck(plan.impactBps) && !ackImpact) {
       throw new EvmSendError('gated', 'Confirm that you have seen the price impact of this swap first.');
     }
+    const run = swapRun;
     // Before the first await: both calls of a double click get this far otherwise.
     swapSending = true;
     let evm: NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
@@ -7317,7 +7334,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       listLocalPending(plan.from, evmChainTarget(chain.key), approving);
       // The quote stays: the screen asks for it again until the allowance is
       // mined, and the swap step opens then.
-      set((s) => ({ swap: { ...s.swap, plan: null } }));
+      if (run === swapRun) set((s) => ({ swap: { ...s.swap, plan: null } }));
       followEvmBroadcast(chain.key, result.txid);
       return done;
     }
@@ -7336,7 +7353,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     });
     listLocalPending(plan.from, evmChainTarget(chain.key), pending);
     set((s) => ({
-      swap: EMPTY_SWAP,
+      swap: run === swapRun ? EMPTY_SWAP : s.swap,
       swapStatus: {
         txid: result.txid,
         from: plan.from,
