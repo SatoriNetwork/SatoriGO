@@ -28,6 +28,7 @@ import type {
   ElectrumHistoryItem,
   ElectrumUtxo,
 } from './electrumTypes';
+import { addCoins } from './coinFigures';
 import { addressToElectrumScripthash, p2pkScript, scriptToElectrumScripthash } from './keys';
 // TYPE ONLY, and it must stay that way: the EVM engine sits behind the build
 // flag, so a VALUE import here would pull it into a package built without --evm
@@ -1120,12 +1121,12 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       // A chain with no asset protocol has no asset outputs, so any `asset`
       // field is noise — ignoring it keeps every tx classified as native.
       const asset = this.hasAssets ? vout.scriptPubKey.asset : undefined;
-      if (!asset) totalEvrOut += vout.value;
+      if (!asset) totalEvrOut = addCoins(totalEvrOut, vout.value);
       if (!voutPaysTo(vout.scriptPubKey, address)) continue;
       if (asset) {
-        receivedByAsset.set(asset.name, (receivedByAsset.get(asset.name) ?? 0) + asset.amount);
+        receivedByAsset.set(asset.name, addCoins(receivedByAsset.get(asset.name) ?? 0, asset.amount));
       } else {
-        receivedEvr += vout.value;
+        receivedEvr = addCoins(receivedEvr, vout.value);
       }
     }
 
@@ -1144,9 +1145,9 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       if (!voutPaysTo(prevVout.scriptPubKey, address)) continue;
       const asset = this.hasAssets ? prevVout.scriptPubKey.asset : undefined;
       if (asset) {
-        spentByAsset.set(asset.name, (spentByAsset.get(asset.name) ?? 0) + asset.amount);
+        spentByAsset.set(asset.name, addCoins(spentByAsset.get(asset.name) ?? 0, asset.amount));
       } else {
-        spentEvr += prevVout.value;
+        spentEvr = addCoins(spentEvr, prevVout.value);
       }
     }
 
@@ -1156,14 +1157,14 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
     let dominantNet = 0;
     const names = new Set<string>([...receivedByAsset.keys(), ...spentByAsset.keys()]);
     for (const name of names) {
-      const net = (receivedByAsset.get(name) ?? 0) - (spentByAsset.get(name) ?? 0);
+      const net = addCoins(receivedByAsset.get(name) ?? 0, -(spentByAsset.get(name) ?? 0));
       if (Math.abs(net) > EPS && Math.abs(net) > Math.abs(dominantNet)) {
         dominantAsset = name;
         dominantNet = net;
       }
     }
 
-    const netEvr = receivedEvr - spentEvr;
+    const netEvr = addCoins(receivedEvr, -spentEvr);
 
     let asset: string;
     let amount: number;
@@ -1185,7 +1186,7 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
     // Fee: only computable when we are the sender (we had EVR inputs).
     let feeEvr = 0;
     if (spentEvr > 0) {
-      feeEvr = Math.max(0, spentEvr - totalEvrOut);
+      feeEvr = Math.max(0, addCoins(spentEvr, -totalEvrOut));
     }
 
     const status = height > 0 ? 'confirmed' : 'pending';

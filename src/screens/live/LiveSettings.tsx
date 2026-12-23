@@ -43,6 +43,7 @@ import { TextField, PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { Toggle } from '../../components/Toggle';
 import { saveTextFile } from '../../services/saveFile';
+import { figureText } from '../../services/chain/coinFigures';
 import {
   availableBiometry,
   biometricUnlockEnabled,
@@ -73,6 +74,7 @@ import {
   activeFamily,
   chainDisplayName,
   chainHideBlockedReason,
+  nativeDecimalsFor,
   nativeTickerFor,
   walletsOnChain,
 } from '../../store/liveStore';
@@ -273,13 +275,13 @@ function csvEscape(field: string): string {
 }
 
 /** Build a CSV document (header + one row per tx) from the live transactions. */
-export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: string): string {
+export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: string, places = nativeDecimalsFor()): string {
   const rows = txs.map((t) => [
     new Date(t.timestamp).toISOString(),
     t.direction,
     t.asset,
-    String(t.amount),
-    String(t.feeEvr),
+    figureText(t.amount, places),
+    figureText(t.feeEvr, places),
     t.status,
     t.blockHeight != null ? String(t.blockHeight) : '',
     t.txid,

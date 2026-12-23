@@ -7,7 +7,7 @@
 // These fixtures are that failure and its neighbours.
 
 import { describe, expect, it } from 'vitest';
-import { mergeTransactions } from './liveStore';
+import { localPendingFromPlan, mergeTransactions } from './liveStore';
 import type { LiveTransaction } from '../services/chain/electrumProvider';
 
 /** One address's view of a transaction. */
@@ -147,5 +147,27 @@ describe('mergeTransactions', () => {
 
     const merged = mergeTransactions([[low, high], [pending, dupeOfHigh]]);
     expect(merged.map((t) => t.txid)).toEqual(['p', 'b', 'a']);
+  });
+});
+
+describe('the figures of a wallet row are the chain\'s own, not what floats make of them', () => {
+  it('adds the addresses up and takes the fee from them', () => {
+    const [merged] = mergeTransactions([
+      [view({ direction: 'out', amount: 10, spentNative: 10, totalOutNative: 14.55 })],
+      [view({ direction: 'out', amount: 5, spentNative: 5, totalOutNative: 14.55 })],
+    ]);
+    expect([merged.amount, merged.feeEvr]).toEqual([15, 0.45]);
+
+    const [small] = mergeTransactions([
+      [view({ direction: 'out', amount: 0.1 })],
+      [view({ direction: 'out', amount: 0.2 })],
+    ]);
+    expect(small.amount).toBe(0.3);
+  });
+
+  it('shows a payment just sent with its fee added exactly', () => {
+    const plan = { built: { txid: 'p1' }, amountSats: 10_000_000n, feeSats: 20_000_000n, toAddress: 'D1' };
+    const row = localPendingFromPlan(plan as unknown as Parameters<typeof localPendingFromPlan>[0], 'dogecoin');
+    expect([row.amount, row.feeEvr]).toEqual([0.3, 0.2]);
   });
 });

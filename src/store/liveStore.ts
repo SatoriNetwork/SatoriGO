@@ -4,6 +4,7 @@
 
 import { create, type StoreApi } from 'zustand';
 import { parseAmount, formatAmount, formatListAmount, amountToNumber } from '../services/chain/amounts';
+import { addCoins } from '../services/chain/coinFigures';
 import {
   LiveWalletService,
   BroadcastGatedError,
@@ -1965,7 +1966,7 @@ export function mergeTransactions(lists: LiveTransaction[][]): LiveTransaction[]
     const netByAsset = new Map<string, number>();
     for (const e of entries) {
       const signed = e.direction === 'in' ? e.amount : -e.amount;
-      netByAsset.set(e.asset, (netByAsset.get(e.asset) ?? 0) + signed);
+      netByAsset.set(e.asset, addCoins(netByAsset.get(e.asset) ?? 0, signed));
     }
     // Same dominance rule the classifier uses: the largest absolute movement is
     // the asset this transaction is "about".
@@ -1985,7 +1986,10 @@ export function mergeTransactions(lists: LiveTransaction[][]): LiveTransaction[]
     const feeEvr = haveRaw
       ? Math.max(
           0,
-          entries.reduce((sum, e) => sum + (e.spentNative ?? 0), 0) - (entries[0].totalOutNative ?? 0),
+          addCoins(
+            entries.reduce((sum, e) => addCoins(sum, e.spentNative ?? 0), 0),
+            -(entries[0].totalOutNative ?? 0),
+          ),
         )
       : Math.max(...entries.map((e) => e.feeEvr));
 
@@ -2119,7 +2123,7 @@ export function localPendingFromPlan(plan: LiveSendPlan, chainId: string): LiveT
     txid: plan.built.txid,
     asset: plan.assetName ?? nativeTickerFor(chainId),
     direction: 'out',
-    amount: isAsset ? sent : sent + feeNative,
+    amount: isAsset ? sent : amountToNumber(plan.amountSats + plan.feeSats, chainDecimals),
     feeEvr: feeNative,
     status: 'pending',
     timestamp: Date.now(),
