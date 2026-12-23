@@ -218,6 +218,15 @@ export function LiveForceAppPassword() {
       ? `One of your ${count(total)} wallets opens with no password at all.`
       : `${count(n).replace(/^./, (c) => c.toUpperCase())} of your ${count(total)} wallets open with no password at all.`;
   const them = n === 1 ? 'it' : 'them';
+  // A single key has no recovery phrase: where one is listed, the sentences about the backup name
+  // the key too.
+  const keyListed = unprotected.some((w) => w.kind === 'pk');
+  const backup = keyListed ? backupNoun(unprotected) : `recovery ${n === 1 ? 'phrase' : 'phrases'}`;
+  // "addresses or private key"; with both nouns, "addresses, recovery phrase or private key".
+  const unchanged = `addresses${backup.includes(' or ') ? ',' : ' or'} ${backup}`;
+  const restoredFrom = [unprotected.some((w) => w.kind !== 'pk') && 'recovery phrases', keyListed && 'private keys']
+    .filter(Boolean)
+    .join(' or ');
 
   // ---- the summary after the password is set --------------------------------
   if (done) {
@@ -333,8 +342,7 @@ export function LiveForceAppPassword() {
 
         <p className="text-dim force-pw-text">
           An app password fixes that. It encrypts {them} on this device, and {appName()} asks for it
-          when it opens. Nothing about your coins, addresses or recovery{' '}
-          {n === 1 ? 'phrase' : 'phrases'} changes.
+          when it opens. Nothing about your coins, {unchanged} changes.
         </p>
 
         <p className="text-faint force-pw-text" data-testid="live-force-app-password-wallets">
@@ -426,9 +434,8 @@ export function LiveForceAppPassword() {
               One quiet note under the fields they are about, not a second
               amber box. */}
           <p className="text-dim force-pw-text force-pw-note" data-testid="live-force-app-password-warning">
-            If you lose this password, the wallets it protects can only be restored from their
-            recovery phrases. You can change it later in Settings, but you cannot take it off
-            again.
+            If you lose this password, the wallets it protects can only be restored from their{' '}
+            {restoredFrom}. You can change it later in Settings, but you cannot take it off again.
           </p>
 
           {error && (

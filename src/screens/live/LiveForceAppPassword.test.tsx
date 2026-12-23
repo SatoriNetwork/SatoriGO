@@ -354,6 +354,27 @@ describe('show my recovery phrase first', () => {
     expect(text()).toMatch(/see the private key of this wallet without typing anything/i);
     expect(text()).not.toMatch(/see the recovery phrase of this wallet/i);
   });
+
+  // A single key has no recovery phrase: the two sentences that say what the backup is name the
+  // key too where one is listed, and nowhere else.
+  const unchanged = () => /Nothing about your coins, addresses[^.]*\./.exec(text())?.[0];
+  const restoredFrom = () => /can only be restored from their [^.]*\./.exec(text())?.[0];
+  const phrase = (n: number) => wallet({ id: `w-${n}`, name: `Wallet ${n}`, passwordless: true });
+  const key = (n: number) => wallet({ id: `w-${n}`, name: `Key ${n}`, kind: 'pk', passwordless: true });
+
+  it.each([
+    ['one phrase', [phrase(1)], 'addresses or recovery phrase', 'recovery phrases'],
+    ['two phrases', [phrase(1), phrase(2)], 'addresses or recovery phrases', 'recovery phrases'],
+    ['a phrase and a single key', [phrase(1), key(2)], 'addresses, recovery phrase or private key', 'recovery phrases or private keys'],
+    ['a single key alone', [key(1)], 'addresses or private key', 'private keys'],
+    // The key has a password of its own, so it is not listed and not spoken of.
+    ['a phrase beside a key that is not listed', [phrase(1), { ...key(2), passwordless: false }], 'addresses or recovery phrase', 'recovery phrases'],
+  ])('names what is listed, with %s', (_case, wallets, what, from) => {
+    seed(wallets);
+    render(<LiveForceAppPassword />);
+    expect(unchanged()).toBe(`Nothing about your coins, ${what} changes.`);
+    expect(restoredFrom()).toBe(`can only be restored from their ${from}.`);
+  });
 });
 
 // ---------------------------------------------------------------------------
