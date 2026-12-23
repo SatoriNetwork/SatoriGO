@@ -85,21 +85,6 @@ function bySecret(wallets: WalletSummary[]): WalletSummary[][] {
   return gathered;
 }
 
-/** On a phone the keys cover the lower half of the screen. While a field of `block` is typed in, the
- *  whole block (the field and the line under it) is kept in view: at the focus, and again each time
- *  the page's room changes as the keys come up. Returns how to stop. */
-function keepShownWhileTyping(block: HTMLElement): () => void {
-  // Optional call: jsdom (unit tests) has no scrollIntoView.
-  const show = () => block.scrollIntoView?.({ block: 'center' });
-  show();
-  window.addEventListener('resize', show);
-  window.visualViewport?.addEventListener('resize', show);
-  return () => {
-    window.removeEventListener('resize', show);
-    window.visualViewport?.removeEventListener('resize', show);
-  };
-}
-
 export function LiveForceAppPassword() {
   const wallets = useLiveStore((s) => s.wallets);
   const completeForcedAppPassword = useLiveStore((s) => s.completeForcedAppPassword);
@@ -120,23 +105,27 @@ export function LiveForceAppPassword() {
     null,
   );
 
-  // The wallets this screen exists for, and the ones it deliberately leaves
-  // alone. In the state that shows this screen NO wallet is app-protected yet,
-  // so every wallet is one or the other.
-  // THE PHONE'S KEYBOARD. The field in use stays in view with what is under it, and a refusal is
-  // brought into view: both would otherwise sit behind the keys.
-  const stopShowing = useRef<(() => void) | null>(null);
+  // THE PHONE'S KEYBOARD covers the lower half of the screen. The block typed in (a field and the
+  // line under it) is kept in view, at the focus and again each time the page's room changes as the
+  // keys come up, and a refusal is brought into view.
+  const typedIn = useRef<HTMLElement | null>(null);
+  // Optional call: jsdom (unit tests) has no scrollIntoView.
+  const showTypedIn = () => typedIn.current?.scrollIntoView?.({ block: 'center' });
   const whileTyping = {
     onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
-      stopShowing.current?.();
-      stopShowing.current = isNativeShell() ? keepShownWhileTyping(e.currentTarget) : null;
+      typedIn.current = isNativeShell() ? e.currentTarget : null;
+      showTypedIn();
     },
     onBlur: () => {
-      stopShowing.current?.();
-      stopShowing.current = null;
+      typedIn.current = null;
     },
   };
-  useEffect(() => () => stopShowing.current?.(), []);
+  useEffect(() => {
+    // It reads a ref alone, so the first render's function serves for as long as the screen is up.
+    const rooms = [window, window.visualViewport];
+    rooms.forEach((room) => room?.addEventListener('resize', showTypedIn));
+    return () => rooms.forEach((room) => room?.removeEventListener('resize', showTypedIn));
+  }, []);
   const errorLine = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (error && isNativeShell()) errorLine.current?.scrollIntoView?.({ block: 'nearest' });
@@ -144,7 +133,8 @@ export function LiveForceAppPassword() {
 
   // WHAT IS SAID IS BY WALLET, NOT BY ENTRY (bySecret): counted once, under its first entry's
   // name, with one backup to show, the one of an entry that opens with nothing typed (`id`).
-  // Setting the password still moves every entry.
+  // Setting the password still moves every entry. No wallet is app-protected while this screen is up,
+  // so each is one this screen exists for (`unprotected`) or one it leaves alone (`ownPassword`).
   const counted = bySecret(wallets).map((entries) => {
     const open = entries.filter((w) => w.passwordless);
     return { id: (open[0] ?? entries[0]).id, name: entries[0].name, kind: entries[0].kind, open };
