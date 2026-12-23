@@ -120,6 +120,17 @@ describe('buildMoneroSendPlan', () => {
     expect(plan.warnings).toEqual([]);
   });
 
+  it("keeps the host's network verdict, from the build and from the broadcast", async () => {
+    const gone = async (): Promise<never> => {
+      throw Object.assign(new Error('Failed to commit tx'), { code: 'network' });
+    };
+    hoisted.host = fakeHost();
+    const plan = await buildMoneroSendPlan({ to: ADDR, amount: '1', priority: 'normal', sweep: false });
+    hoisted.host = fakeHost({ buildTx: vi.fn(gone), relay: vi.fn(gone) });
+    await expect(buildMoneroSendPlan({ to: ADDR, amount: '1', priority: 'normal', sweep: false })).rejects.toMatchObject({ code: 'network' });
+    await expect(broadcastMoneroPlan(plan)).rejects.toMatchObject({ code: 'network' });
+  });
+
   it('wraps a build failure (e.g. "not enough money") as build-failed', async () => {
     hoisted.host = fakeHost({ buildTx: vi.fn(async () => { throw new Error('not enough money'); }) });
     await expect(

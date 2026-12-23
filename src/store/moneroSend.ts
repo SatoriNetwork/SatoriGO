@@ -46,7 +46,8 @@ export class MoneroSendError extends Error {
     | 'invalid-amount'
     | 'build-failed'
     | 'fee-unsafe'
-    | 'broadcast-failed';
+    | 'broadcast-failed'
+    | 'network';
   constructor(code: MoneroSendError['code'], message: string) {
     super(message);
     this.name = 'MoneroSendError';
@@ -59,6 +60,12 @@ export class MoneroSendError extends Error {
  *  no host open means no wallet is unlocked, which the caller (Send's submit
  *  handler) should never reach in the first place — this is the last-resort
  *  guard, not the primary gate. */
+/** The host's 'network' verdict (scanner.ts) is kept, so the screen says its network line for it. */
+function sendFailure(code: 'build-failed' | 'broadcast-failed', err: unknown): MoneroSendError {
+  const network = (err as { code?: unknown } | null)?.code === 'network';
+  return new MoneroSendError(network ? 'network' : code, err instanceof Error ? err.message : String(err));
+}
+
 function openHost(): MoneroWalletHost {
   const host = useLiveStore.getState().monero.host;
   if (!host) throw new MoneroSendError('no-wallet', 'No Monero wallet is open. Unlock your Monero wallet and try again.');
@@ -98,7 +105,7 @@ export async function buildMoneroSendPlan(input: MoneroSendInput): Promise<Moner
   try {
     draft = await host.buildTx({ to, amountPico, priority: input.priority, sweep: input.sweep });
   } catch (err) {
-    throw new MoneroSendError('build-failed', err instanceof Error ? err.message : String(err));
+    throw sendFailure('build-failed', err);
   }
 
   try {
@@ -146,6 +153,6 @@ export async function broadcastMoneroPlan(plan: MoneroSendPlan): Promise<{ txid:
     const txid = await host.relay(plan.draft);
     return { txid };
   } catch (err) {
-    throw new MoneroSendError('broadcast-failed', err instanceof Error ? err.message : String(err));
+    throw sendFailure('broadcast-failed', err);
   }
 }

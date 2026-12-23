@@ -220,10 +220,11 @@ export function classifyMoneroError(err: unknown): MoneroWalletError {
   return new MoneroWalletError('unknown', msg || 'Monero wallet error.');
 }
 
-/** A failed scan or open, as it is thrown. wallet2 words a dead line as it would a fault of its own
- *  ("Exception in thread pool"), so where the words do not say which it was, the node is asked: one
- *  that does not answer makes it the network's, one that does leaves it the engine's. */
-async function scanFailure(e: unknown, nodeAnswers: () => Promise<boolean>): Promise<MoneroWalletError> {
+/** A failed scan, open or send, as it is thrown. wallet2 words a dead line as it would a fault of
+ *  its own ("Exception in thread pool", "Failed to commit tx"), so where the words do not say which
+ *  it was, the node is asked: one that does not answer makes it the network's, one that does leaves
+ *  it the engine's. */
+async function nodeFailure(e: unknown, nodeAnswers: () => Promise<boolean>): Promise<MoneroWalletError> {
   const failed = classifyMoneroError(e);
   if (failed.code !== 'unknown' || (await nodeAnswers())) return failed;
   return new MoneroWalletError('network', failed.message);
@@ -529,6 +530,16 @@ class MoneroHostImpl implements MoneroWalletHost {
     }
   }
 
+  /** `call` for a send, which needs the node: a failure is judged by nodeFailure. */
+  private async sendCall<T>(fn: () => Promise<T>): Promise<T> {
+    this.assertOpen();
+    try {
+      return await fn();
+    } catch (e) {
+      throw await nodeFailure(e, this.ctx.nodeAnswers);
+    }
+  }
+
   primaryAddress(): Promise<string> {
     return this.call(() => this.wallet.getPrimaryAddress());
   }
@@ -669,7 +680,7 @@ class MoneroHostImpl implements MoneroWalletHost {
       }
       return bal;
     } catch (e) {
-      throw await scanFailure(e, this.ctx.nodeAnswers);
+      throw await nodeFailure(e, this.ctx.nodeAnswers);
     } finally {
       this.checkpointStop = false;
       this.haltRequested = false;
@@ -696,7 +707,7 @@ class MoneroHostImpl implements MoneroWalletHost {
     if (!sweep && (typeof args.amountPico !== 'bigint' || args.amountPico <= 0n)) {
       throw new MoneroWalletError('invalid-amount', 'Enter an amount greater than zero.');
     }
-    return this.call(async () => {
+    return this.sendCall(async () => {
       let tx: TxLike;
       if (sweep) {
         const txs = await this.wallet.sweepUnlocked({ accountIndex, address: to, priority: code, relay: false });
@@ -750,7 +761,7 @@ class MoneroHostImpl implements MoneroWalletHost {
     } catch (e) {
       throw classifyMoneroError(e);
     }
-    const txid = await this.call(() => this.wallet.relayTx(known.metadata));
+    const txid = await this.sendCall(() => this.wallet.relayTx(known.metadata));
     this.drafts.delete(known.hash);
     // The outgoing transfer is wallet state now (spent outputs, change).
     void this.saveQuietly();
@@ -1021,7 +1032,7 @@ export async function openMoneroWallet(args: MoneroOpenArgs): Promise<MoneroWall
     if (lib) await lib.LibraryUtils.terminateWorker().catch(() => {});
     cacheKey.fill(0);
     releaseLock();
-    throw await scanFailure(e, ctx.nodeAnswers);
+    throw await nodeFailure(e, ctx.nodeAnswers);
   }
 }
 

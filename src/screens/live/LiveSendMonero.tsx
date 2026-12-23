@@ -104,7 +104,8 @@ export function friendlyMoneroSendError(err: unknown): string {
   if (low.includes('zero destination') || low.includes('no destinations')) {
     return 'Enter an amount greater than 0.';
   }
-  if (low.includes('daemon is busy') || low.includes('unreachable') || low.includes('timeout') || low.includes('network')) {
+  const network = (err as { code?: unknown } | null)?.code === 'network';
+  if (network || low.includes('daemon is busy') || low.includes('unreachable') || low.includes('timeout') || low.includes('network')) {
     return 'The Monero network could not be reached through the gateway. Try again in a moment.';
   }
   return raw;

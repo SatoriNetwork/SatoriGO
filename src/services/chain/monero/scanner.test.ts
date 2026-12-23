@@ -537,7 +537,7 @@ describe('sync, cache and reopen', () => {
   });
 });
 
-describe("a failed scan or open: the network's or the engine's own", () => {
+describe("a failed scan, open or send: the network's or the engine's own", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const NODE_INFO = { result: { height: 3_772_398, status: 'OK', nettype: 'mainnet' } };
@@ -574,6 +574,33 @@ describe("a failed scan or open: the network's or the engine's own", () => {
     ctl.lib.createWalletFull = failing;
     dead();
     await expect(openMoneroWallet(args())).rejects.toMatchObject({ code: 'network' });
+  });
+
+  const PAY = { to: OTHER_ADDRESS, amountPico: 1_000_000_000n, priority: 'normal' as const };
+  const saying = (words: string) => async (): Promise<never> => {
+    throw new Error(words);
+  };
+
+  it("is the network's when a send fails with the node gone: the build, Max and the relay", async () => {
+    const host = await openMoneroWallet(args());
+    ctl.unlocked = 10n ** 13n;
+    const draft = await host.buildTx(PAY);
+    const wallet = ctl.wallets[0];
+    wallet.createTx = wallet.sweepUnlocked = saying('Failed to get earliest fork height');
+    wallet.relayTx = saying('Failed to commit tx');
+    dead();
+    await expect(host.buildTx(PAY)).rejects.toMatchObject({ code: 'network' });
+    await expect(host.buildTx({ ...PAY, amountPico: 0n, sweep: true })).rejects.toMatchObject({ code: 'network' });
+    await expect(host.relay(draft)).rejects.toMatchObject({ code: 'network' });
+  });
+
+  it("is the engine's when a send fails and the node answers", async () => {
+    const host = await openMoneroWallet(args());
+    ctl.unlocked = 10n ** 13n;
+    const draft = await host.buildTx(PAY);
+    ctl.wallets[0].relayTx = saying('Failed to commit tx');
+    answering();
+    await expect(host.relay(draft)).rejects.toMatchObject({ code: 'unknown', message: 'Failed to commit tx' });
   });
 });
 describe('send path', () => {

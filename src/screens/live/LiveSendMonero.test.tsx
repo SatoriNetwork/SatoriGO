@@ -312,6 +312,13 @@ describe('LiveSendMonero', () => {
     expect(screen.queryByTestId('live-xmr-send-save-contact')).toBeNull();
   });
 
+  it('a send the network stopped says one plain line, not the engine words', () => {
+    // The host's own error (Max calls it directly) and the send plan's (Review, Confirm).
+    const fromHost = Object.assign(new Error('Failed to get earliest fork height'), { code: 'network' });
+    expect(friendlyMoneroSendError(fromHost)).toMatch(/could not be reached/);
+    expect(friendlyMoneroSendError(new MoneroSendError('network', 'Failed to commit tx'))).toMatch(/could not be reached/);
+  });
+
   it('friendlyMoneroSendError words the raw wallet2 texts for the user', () => {
     expect(friendlyMoneroSendError(new Error('No unlocked balance in the specified account'))).toMatch(/Insufficient unlocked XMR/);
     expect(friendlyMoneroSendError(new Error('not enough unlocked money'))).toMatch(/Insufficient unlocked XMR/);
