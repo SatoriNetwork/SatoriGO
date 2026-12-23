@@ -35,7 +35,7 @@ import {
   type Review,
 } from '../services/chain/multisig';
 import { ELECTRUM_METHODS } from '../services/chain/network';
-import { p2shOutputScript, readP2shCoins, readP2shUtxos, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
+import { p2shOutputScript, readP2shCoins, readP2shUtxos, sumCoins, txFromHex, type P2shUtxo } from '../services/chain/p2sh';
 import type { RelayProposal } from '../services/nostr/groupShapes';
 import { serializeSignedTx } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason, saysNoSuchTransaction, UnansweredCoinSendError } from '../services/chain/unansweredSend';
@@ -491,11 +491,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       for (const r of listed) if (!older.has(r.id)) copies.set(r.id, { ...copies.get(r.id), relay: r });
 
       const { coins, leftOut: unread } = await readP2shCoins(now.chain, group.script, now.access.net);
-      const holds: GroupBalance = { coin: 0n, assets: {}, leftOut: unread };
-      for (const c of coins) {
-        if (c.assetName) holds.assets[c.assetName] = (holds.assets[c.assetName] ?? 0n) + c.valueSats;
-        else holds.coin += c.valueSats;
-      }
+      const holds: GroupBalance = { ...sumCoins(coins), leftOut: unread };
       const payments: GroupPayment[] = [];
       for (const [id, copy] of copies) payments.push(await rowOf(now, group, id, copy));
       if (turn !== mine) return false;

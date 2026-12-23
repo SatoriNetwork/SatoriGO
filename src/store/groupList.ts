@@ -35,7 +35,7 @@ import {
   type ReadGroup,
 } from '../services/chain/multisig';
 import { pubkeyToAddress } from '../services/chain/keys';
-import { readP2shCoins, type P2shCoins } from '../services/chain/p2sh';
+import { readP2shCoins, sumCoins, type CoinSums, type P2shCoins } from '../services/chain/p2sh';
 import { groupsFor, publishGroup, type Mine } from '../services/nostr/groupRelay';
 import { readMagicRecords, type MagicUnread } from '../services/magicRecords';
 import { liveService, useLiveStore } from './liveStore';
@@ -52,10 +52,7 @@ export interface GroupAccess {
   keys: readonly Mine[];
 }
 
-export interface GroupBalance {
-  coin: bigint;
-  /** Each asset's amount by its name. */
-  assets: Record<string, bigint>;
+export interface GroupBalance extends CoinSums {
   /** Outputs on the address that this wallet cannot read: not counted above, and not to be spent from here. */
   leftOut: P2shCoins['leftOut'];
 }
@@ -307,12 +304,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
       if (!group || turn !== mine) return;
       try {
         const { coins, leftOut } = await readP2shCoins(list.client, group.script, list.net);
-        const balance: GroupBalance = { coin: 0n, assets: {}, leftOut };
-        for (const c of coins) {
-          if (c.assetName === undefined) balance.coin += c.valueSats;
-          else balance.assets[c.assetName] = (balance.assets[c.assetName] ?? 0n) + c.valueSats;
-        }
-        if (turn === mine) balances.set(group.address, balance);
+        if (turn === mine) balances.set(group.address, { ...sumCoins(coins), leftOut });
       } catch {
         // Not known, which is not nothing.
         if (turn === mine) balances.delete(group.address);

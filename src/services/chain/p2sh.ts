@@ -82,6 +82,21 @@ export interface P2shCoins {
   leftOut: { txid: string; vout: number }[];
 }
 
+/** What a list of coins adds up to: the coin, and each asset's amount by its name. */
+export interface CoinSums {
+  coin: bigint;
+  assets: Record<string, bigint>;
+}
+
+export function sumCoins(coins: readonly Pick<P2shUtxo, 'valueSats' | 'assetName'>[]): CoinSums {
+  const sums: CoinSums = { coin: 0n, assets: {} };
+  for (const { valueSats, assetName } of coins) {
+    if (assetName === undefined) sums.coin += valueSats;
+    else sums.assets[assetName] = (sums.assets[assetName] ?? 0n) + valueSats;
+  }
+  return sums;
+}
+
 /**
  * The coins and assets on the address of `redeemScript`. The server only says
  * which outputs there are: each is read from its own transaction, whose bytes
