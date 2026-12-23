@@ -1,18 +1,19 @@
-// A shared wallet's payments, on its page: those that wait, those not known yet, and what was sent or can no longer
-// happen. store/groupPayments.ts does all of it; this draws it. Every amount and every count of signatures here is
-// the store's, the engine's own reading of a payment's bytes.
+// A shared wallet's payments, on its page: the way to a new one (LiveGroupPay.tsx), those that wait, those not known
+// yet, and what was sent or can no longer happen. store/groupPayments.ts does all of it; this draws it. Every amount
+// and every count of signatures here is the store's, the engine's own reading of a payment's bytes.
 
 import { useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
-import { formatAmount } from '../../../services/chain/amounts';
-import { displaySymbol } from '../../../services/displaySymbol';
 import { RELAY_PAYMENTS_READ, unreadableWords, useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { Banner } from '../safe/parts';
 import { addressEnds } from './groups';
 import type { PaymentsOf } from './LiveGroup';
+import { LiveGroupPay } from './LiveGroupPay';
+import { amountWords } from './paymentWords';
 
 const RELAY_FAILED = {
   unreachable: 'The Satori server could not be reached',
@@ -21,8 +22,6 @@ const RELAY_FAILED = {
   /** Never asked: the wallet could not be read first. */
   unasked: 'The Satori server has not been asked',
 } as const;
-
-const amountWords = (sats: bigint, asset?: string) => `${formatAmount(sats, 8, { grouping: true })} ${asset ? displaySymbol(asset) : 'EVR'}`;
 
 /** The seam's node (LiveGroups.tsx `payments`). Another wallet, network or shared wallet starts it over, so that
  *  nothing of the old one stays. */
@@ -35,8 +34,10 @@ export function LiveGroupPayments({ group, neverPayInto }: PaymentsOf) {
 }
 
 function Payments({ group, neverPayInto }: PaymentsOf) {
-  const { loading, problem, payments, relay, relayLeftOut, magicUnread, magicFailed, refresh } = useGroupPayments();
+  const { loading, problem, holds, payments, relay, relayLeftOut, magicUnread, magicFailed, refresh } = useGroupPayments();
   const [showDone, setShowDone] = useState(false);
+  // Where the page's own frame hangs, while a new payment is open over it.
+  const [over, setOver] = useState<Element | null>(null);
 
   // Before paint, so that no row of an earlier one is ever seen.
   useLayoutEffect(() => {
@@ -51,6 +52,7 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
   const done = payments.filter((p) => p.state === 'sent' || p.state === 'dead');
   const notFromRelay = relay === 'ok' ? null : relay === null ? (loading ? null : 'unasked') : relay;
   const whole = relay === 'ok' && !relayLeftOut && !magicUnread && !magicFailed;
+  const holdsSomething = !!holds && (holds.coin > 0n || Object.values(holds.assets).some((sats) => sats > 0n));
 
   return (
     <div data-testid="live-grouppay" style={{ marginBottom: 12 }}>
@@ -95,6 +97,17 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
         </Banner>
       )}
 
+      {holdsSomething && (
+        <Button
+          block
+          onClick={(e) => setOver(e.currentTarget.closest('.app-frame')?.parentElement ?? document.body)}
+          data-testid="live-grouppay-new"
+          style={{ marginBottom: 10 }}
+        >
+          Pay from this shared wallet
+        </Button>
+      )}
+
       {waiting.length > 0 && (
         <div data-testid="live-grouppay-waiting">
           <div className="section-label">Waiting ({waiting.length})</div>
@@ -133,6 +146,15 @@ function Payments({ group, neverPayInto }: PaymentsOf) {
           {showDone && done.map((p) => <PaymentRow key={p.id} payment={p} />)}
         </div>
       )}
+
+      {over &&
+        // A whole screen over the page. Modal, so that the phone's Back presses its arrow and not the page's.
+        createPortal(
+          <div role="dialog" aria-modal="true" aria-label="New payment" style={{ position: 'absolute', inset: 0 }}>
+            <LiveGroupPay onBack={() => setOver(null)} />
+          </div>,
+          over,
+        )}
     </div>
   );
 }
