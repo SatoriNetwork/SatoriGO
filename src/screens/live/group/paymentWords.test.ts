@@ -287,8 +287,8 @@ describe('an ordinary payment, to the letter', () => {
     });
     const two = { ...one, outputs: [...one.outputs, ...one.outputs] };
     expect(tickWords(two, SEND_FINAL)).toEqual({
-      agree: 'This makes 2 payments. I have checked each one and its amount. A payment that is sent cannot be taken back.',
-      notice: 'This makes 2 payments. A payment that is sent cannot be taken back.',
+      agree: 'This makes 2 payments. I have checked each one and its amount. What is sent cannot be taken back.',
+      notice: 'This makes 2 payments. What is sent cannot be taken back.',
     });
   });
 });

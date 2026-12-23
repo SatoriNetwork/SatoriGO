@@ -12,7 +12,7 @@ import type { GroupAsset, GroupPayment } from '../../../store/groupPayments';
 import type { ReviewRow } from '../channelParts';
 
 export const SIGN_FINAL = 'Once you sign, your signature cannot be taken back.';
-export const SEND_FINAL = 'A payment that is sent cannot be taken back.';
+export const SEND_FINAL = 'What is sent cannot be taken back.';
 export const SIGNING = 'Signing, and telling the other members. Keep this open.';
 
 const count = (sats: bigint) => formatAmount(sats, 8, { grouping: true });
@@ -32,7 +32,7 @@ export function titleWords({ issue }: Review): string | null {
 export function standsWords({ state, review, waits, asset }: GroupPayment): string | null {
   if (state === 'maybe-sent') return 'The network has not answered yet. It may have gone through.';
   if (state === 'sent') return 'Sent';
-  if (state === 'dead') return 'Can no longer happen: another payment used its coins';
+  if (state === 'dead') return 'Can no longer happen: another one used its coins';
   if (!review) return null;
   // Why it cannot is said on its page (GroupAsset `whyNot`).
   const next = asset?.whyNot ? ' · cannot be done now' : review.enough ? ' · can be sent' : waits ? ' · waits for you' : '';
@@ -144,12 +144,10 @@ export const lockWords = ({ issue }: Review) =>
 function issueTick(review: Review, issue: ReadIssue, final: string): { agree: string; notice: string } {
   const burn = amountWords(review.burn!.sats);
   const lock = lockWords(review);
-  // SEND_FINAL calls it a payment.
-  const last = final === SEND_FINAL ? 'What is sent cannot be taken back.' : final;
   const said = (...words: (string | null)[]) => words.filter(Boolean).join(' ');
   return {
-    agree: said(`I understand that ${burn} is destroyed for good and cannot be returned.`, lock, last),
-    notice: said(`${issue.type === 'new' ? 'Making this asset' : 'This change'} destroys ${burn} for good. It cannot be undone.`, lock, last),
+    agree: said(`I understand that ${burn} is destroyed for good and cannot be returned.`, lock, final),
+    notice: said(`${issue.type === 'new' ? 'Making this asset' : 'This change'} destroys ${burn} for good. It cannot be undone.`, lock, final),
   };
 }
 

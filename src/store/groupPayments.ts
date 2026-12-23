@@ -207,8 +207,8 @@ const NOT_SHARED: Record<'unreachable' | 'refused' | 'other', string> = {
 };
 
 const NOT_WAITING: Record<Exclude<GroupPaymentState, 'waiting'>, string> = {
-  dead: 'Another payment used its coins, so this one can no longer happen.',
-  sent: 'This payment was already sent.',
+  dead: 'Another one used its coins, so this one can no longer happen.',
+  sent: 'This was already sent.',
   'maybe-sent': MAYBE_SENT,
 };
 

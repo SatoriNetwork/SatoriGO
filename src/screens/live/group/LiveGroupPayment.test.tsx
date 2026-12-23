@@ -596,7 +596,7 @@ describe('the press', () => {
     await here('live-grouppay-one-message');
     expect(t('live-grouppay-one-message').textContent).toMatch(/^The network did not take it, so nothing was sent\./);
     expect(q('live-channel-review')).toBeNull();
-    expect(t('live-grouppay-one-stands').textContent).toBe('Can no longer happen: another payment used its coins');
+    expect(t('live-grouppay-one-stands').textContent).toBe('Can no longer happen: another one used its coins');
     expect(buttons()).toEqual([]);
   });
 
@@ -609,7 +609,7 @@ describe('the press', () => {
     await refresh();
     await act(async () => checked(true));
     await here('live-grouppay-one-message');
-    expect(t('live-grouppay-one-message').textContent).toBe('This payment was already sent.');
+    expect(t('live-grouppay-one-message').textContent).toBe('This was already sent.');
     expect(t('live-grouppay-one-stands').textContent).toBe('Sent');
     expect(q('live-channel-review')).toBeNull();
   });
@@ -717,7 +717,7 @@ describe('what came of it', () => {
     await open([B[0]]);
     fireEvent.click(t('live-grouppay-no'));
     expect(t('live-grouppay-no-ask').textContent).toContain(
-      'Say no to this payment? The other members see that you did. It does not stop it: if enough of them sign, it can still be sent.',
+      'Say no to this? The other members see that you did. It does not stop it: if enough of them sign, it can still be sent.',
     );
     expect(q('live-channel-password')).toBeNull();
     fireEvent.click(t('live-grouppay-no-back'));
@@ -725,7 +725,7 @@ describe('what came of it', () => {
     expect(no).not.toHaveBeenCalled();
     sayNo();
     await here('live-grouppay-one-said-no');
-    expect(t('live-grouppay-one-said-no').textContent).toBe('Said no: you. A no does not stop a payment.');
+    expect(t('live-grouppay-one-said-no').textContent).toBe('Said no: you. A no does not stop it.');
     expect(q('live-grouppay-one-message')).toBeNull();
     expect(buttons()).toEqual(['sign']);
   });
@@ -778,9 +778,9 @@ describe('what came of it', () => {
     relay.post({ ...p.record, description: 'the words with it', rejectorPubkeys: [C[0].hex] });
     await refresh();
     expect(t('live-grouppay-one-words').textContent).toBe(
-      'Words sent with itthe words with itAny member can write these. What the payment does is above.',
+      'Words sent with itthe words with itAny member can write these. What it does is above.',
     );
-    expect(t('live-grouppay-one-said-no').textContent).toBe(`Said no: another member (${short(C[0].hex)}). A no does not stop a payment.`);
+    expect(t('live-grouppay-one-said-no').textContent).toBe(`Said no: another member (${short(C[0].hex)}). A no does not stop it.`);
     expect(rows().join()).not.toMatch(/words|Said no/);
     fireEvent.click(t('live-grouppay-sign'));
     expect(t('live-channel-review').textContent).not.toMatch(/words with it|Said no/);
@@ -803,7 +803,7 @@ describe('what came of it', () => {
     openRow();
     fireEvent.click(t('live-grouppay-send'));
     expect(t('live-channel-tick').textContent).toBe(
-      'This makes 3 payments. I have checked each one and its amount. A payment that is sent cannot be taken back.',
+      'This makes 3 payments. I have checked each one and its amount. What is sent cannot be taken back.',
     );
   });
 
@@ -811,7 +811,7 @@ describe('what came of it', () => {
     await open([B[0], C[0]]);
     fireEvent.click(t('live-grouppay-send'));
     expect(t('live-channel-tick').textContent).toBe(
-      'I have checked what is paid and to whom. A payment that is sent cannot be taken back.',
+      'I have checked what is paid and to whom. What is sent cannot be taken back.',
     );
   });
 });

@@ -172,7 +172,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
         {problem && <Banner tone="danger" testId="live-grouppay-one-problem">{problem}</Banner>}
         {!payment ? (
           <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5 }} data-testid="live-grouppay-one-gone">
-            {loading ? 'Looking for it…' : 'It cannot be shown just now. Go back and look for payments again.'}
+            {loading ? 'Looking for it…' : 'It cannot be shown just now. Go back and look again.'}
           </p>
         ) : (
           <>
@@ -223,14 +223,14 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
                     <div className="section-label" style={{ marginTop: 0 }}>Words sent with it</div>
                     <div style={{ fontSize: 12.5, lineHeight: 1.5, overflowWrap: 'anywhere' }}>{payment.description}</div>
                     <div className="text-faint" style={{ fontSize: 11, marginTop: 6 }}>
-                      Any member can write these. What the payment does is above.
+                      Any member can write these. What it does is above.
                     </div>
                   </div>
                 )}
                 {saidNo.length > 0 && (
                   <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '0 2px 12px' }} data-testid="live-grouppay-one-said-no">
                     Said no: {saidNo.map((key) => (myKeys.includes(key) ? 'you' : `another member (${shortAccountAddress(key)})`)).join(', ')}. A no
-                    does not stop a payment.
+                    does not stop it.
                   </p>
                 )}
               </>
@@ -238,7 +238,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
             {noAnswer && <Banner tone="warning" testId="live-grouppay-no-answer">{noAnswer}</Banner>}
             {waiting && review && step?.name === 'no' && (
               <div className="card" style={{ fontSize: 12.5, lineHeight: 1.5 }} data-testid="live-grouppay-no-ask">
-                Say no to this payment? The other members see that you did. It does not stop it: if enough of them sign, it can
+                Say no to this? The other members see that you did. It does not stop it: if enough of them sign, it can
                 still be sent.
                 {noError && (
                   <div style={{ marginTop: 10 }}>

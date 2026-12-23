@@ -725,7 +725,7 @@ describe('sent or dead (rules 5 and 8)', () => {
     expect(row(one.record.id)).toMatchObject({ state: 'dead', txid: sentTxid, signer: null });
     expect(row(one.record.id).review!.outputs[0].valueSats).toBe(EVR);
     arm();
-    expect(await state().send(one.record.id)).toMatchObject({ ok: false, message: expect.stringMatching(/Another payment used its coins/) });
+    expect(await state().send(one.record.id)).toMatchObject({ ok: false, message: expect.stringMatching(/Another one used its coins/) });
     expect((await kept()).map((k) => k.record.id)).toEqual([one.record.id, two.record.id]);
     chain.mine();
     await restart();
