@@ -1,14 +1,17 @@
 // A chain for payment channels, in memory: an Electrum server that keeps coins by their lock and takes
 // what is broadcast. It judges no script and no signature: the strict node does that
-// (channel.regtest.test.ts).
+// (channel.regtest.test.ts). And what the tests of the channel store have beside it: wallets on that
+// chain, their locks, and a phone's storage that can fail.
 
-import { hexToBytes } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { decodeAssetScript } from '../services/chain/assetScript';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
-import { p2pkhScript, scriptToElectrumScripthash } from '../services/chain/keys';
+import { addressToHash160, p2pkhScript, scriptToElectrumScripthash, type DerivedKey } from '../services/chain/keys';
+import { LiveWalletService } from '../services/chain/liveWallet';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { txid as computeTxid } from '../services/chain/txBuilder';
 import { parseTx } from '../services/chain/verifyUtxo';
+import { MemoryStorageAdapter } from '../services/storage';
 import { makePrevoutRaw } from './prevout';
 
 interface Held {
@@ -168,3 +171,34 @@ export function fakeChain() {
 }
 
 export type FakeChain = ReturnType<typeof fakeChain>;
+
+// BIP39's own test vectors.
+export const ONE_PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+export const OTHER_PHRASE = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+
+/** Makes wallets, by their words, on the chain that is `chain()` when they ask: a test may put a new one in its place. */
+export const walletsOn = (chain: () => FakeChain) => async (phrase: string): Promise<LiveWalletService> => {
+  const client = { ...fakeChain().client, request: (method: string, params?: unknown[]) => chain().client.request(method, params) };
+  const svc = new LiveWalletService(client as ElectrumClient, { broadcastPollDelaysMs: [] });
+  await svc.import(phrase, 'pw');
+  return svc;
+};
+
+/** The lock of a key's own address, in hex. */
+export const lockOfKey = (key: DerivedKey) => bytesToHex(p2pkhScript(addressToHash160(key.address).hash));
+/** The name `who`'s channels are kept under. */
+export const nameOf = (who: LiveWalletService) => `channels:evrmore-mainnet:${bytesToHex(who.deriveKey(0).publicKey)}`;
+
+/** Storage that can be made to fail a write. */
+export class TestStorage extends MemoryStorageAdapter {
+  failOn: string | null = null;
+  /** Writes that still go through before it fails. */
+  letThrough = 0;
+  /** Nearly full: the longest value it still takes, in letters. */
+  room = Infinity;
+  async set(key: string, value: unknown): Promise<void> {
+    if (JSON.stringify(value).length > this.room) throw new Error('disk full');
+    if (this.failOn && key.startsWith(this.failOn) && this.letThrough-- <= 0) throw new Error('disk full');
+    return super.set(key, value);
+  }
+}

@@ -23,23 +23,19 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import { bytesToHex } from '@noble/hashes/utils';
 import { channelScript, readChannelScript, signCommitment, timeoutOfDays, type Commitment } from '../services/chain/channel';
 import { EVRMORE_MAINNET } from '../services/chain/chainParams';
-import type { ElectrumClient } from '../services/chain/electrumTypes';
-import { addressToHash160, p2pkhScript, type DerivedKey } from '../services/chain/keys';
-import { LiveWalletService } from '../services/chain/liveWallet';
+import type { DerivedKey } from '../services/chain/keys';
+import type { LiveWalletService } from '../services/chain/liveWallet';
 import { p2shAddress, p2shOutputScript } from '../services/chain/p2sh';
 import { resetUnansweredCoinSendsForTests } from '../services/chain/unansweredSend';
 import { BROUGHT_COPIES } from '../services/magicRecords';
 import { KIND } from '../services/nostr/kinds';
 import { sealNote } from '../services/nostr/note';
-import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
-import { fakeChain, type FakeChain } from '../test/fakeChannelWorld';
+import { setStorageForTests } from '../services/storage';
+import { fakeChain, lockOfKey as lockOf, nameOf, ONE_PHRASE as MY_PHRASE, OTHER_PHRASE, TestStorage, walletsOn, type FakeChain } from '../test/fakeChannelWorld';
 import { fakeRelays } from '../test/fakeRelays';
 import { oldChannelRecord } from '../test/oldChannelRecord';
 import { claim, fund, hideChannel, loadChannels, pay, quoteClaim, quoteFund, quoteOpen, quotePay, quoteTakeBack, takeBack, type ChannelsLoaded, type PayDraft } from './channels';
 
-// BIP39's own test vectors.
-const MY_PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-const OTHER_PHRASE = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const COIN = 100_000_000n;
 const DAY = 86_400;
 const DAYS = 30;
@@ -48,16 +44,10 @@ const LIST = 'channels:evrmore_mainnet';
 const NO_MORE = /^No more can be paid on this channel\./;
 const money = (coin: bigint) => ({ coin, assets: {} });
 
-class TestStorage extends MemoryStorageAdapter {
-  failOn: string | null = null;
-  async set(key: string, value: unknown): Promise<void> {
-    if (this.failOn && key.startsWith(this.failOn)) throw new Error('disk full');
-    return super.set(key, value);
-  }
-}
 const storage = new TestStorage();
 let chain: FakeChain;
 let me: LiveWalletService;
+const walletOf = walletsOn(() => chain);
 /** Someone else, with a key of their own. */
 const THEM = (() => {
   const privateKey = sha256(new TextEncoder().encode('the other side of an old channel'));
@@ -66,9 +56,7 @@ const THEM = (() => {
 type Key = Pick<DerivedKey, 'privateKey' | 'publicKey'>;
 
 const hexOf = (key: Pick<Key, 'publicKey'>) => bytesToHex(key.publicKey);
-const nameOf = (who: LiveWalletService) => `channels:evrmore-mainnet:${hexOf(who.deriveKey(0))}`;
 const kept = async (who = me) => (await storage.get<Record<string, unknown>[]>(nameOf(who))) ?? [];
-const lockOf = (key: DerivedKey) => bytesToHex(p2pkhScript(addressToHash160(key.address).hash));
 const sumOf = (coins: { value: bigint }[]) => coins.reduce((sum, coin) => sum + coin.value, 0n);
 const countOf = async (who = me) => (await who.channelAccess()).keys.length;
 
@@ -129,13 +117,6 @@ const lockEnds = () => {
   chain.mine(1, (DAYS + 1) * DAY);
   chain.mine(12);
 };
-
-async function walletOf(phrase: string): Promise<LiveWalletService> {
-  const client = { ...fakeChain().client, request: (method: string, params?: unknown[]) => chain.client.request(method, params) };
-  const svc = new LiveWalletService(client as ElectrumClient, { broadcastPollDelaysMs: [] });
-  await svc.import(phrase, 'pw');
-  return svc;
-}
 
 beforeAll(async () => {
   setStorageForTests(storage);

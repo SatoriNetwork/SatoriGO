@@ -14,20 +14,19 @@ import { EVRMORE_ISSUE, issueOutputs } from '../services/chain/assetIssue';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
 import { channelScript, offered, passesAfterAsset, timeoutOfDays, type Commitment } from '../services/chain/channel';
 import { EVRMORE_MAINNET } from '../services/chain/chainParams';
-import type { ElectrumClient } from '../services/chain/electrumTypes';
-import { addressToHash160, p2pkhScript, scriptToElectrumScripthash } from '../services/chain/keys';
+import { addressToHash160, scriptToElectrumScripthash } from '../services/chain/keys';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { LiveWalletService } from '../services/chain/liveWallet';
 import { resetUnansweredCoinSendsForTests } from '../services/chain/unansweredSend';
 import { SIGHASH_SINGLE_ANYONECANPAY, p2shAddress, p2shAssetScript, p2shOutputScript, signP2shInput } from '../services/chain/p2sh';
 import { serializeSignedTx, unsignedTx } from '../services/chain/txBuilder';
 import { parseTx } from '../services/chain/verifyUtxo';
-import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
+import { setStorageForTests } from '../services/storage';
 import { NostrError } from '../services/nostr/errors';
 import { KIND } from '../services/nostr/kinds';
 import { openNote, sealNote, type Note } from '../services/nostr/note';
 import { putBackRecords } from '../services/chain/backupRecords';
-import { fakeChain, type FakeChain } from '../test/fakeChannelWorld';
+import { fakeChain, lockOfKey, nameOf, ONE_PHRASE as PAYER_PHRASE, OTHER_PHRASE as RECEIVER_PHRASE, TestStorage, walletsOn, type FakeChain } from '../test/fakeChannelWorld';
 import { fakeRelays } from '../test/fakeRelays';
 import { backDay, backWords, noMoreWords } from '../screens/live/channelWords';
 import {
@@ -51,37 +50,19 @@ import {
   type PayDraft,
 } from './channels';
 
-// BIP39's own test vectors.
-const PAYER_PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-const RECEIVER_PHRASE = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const COIN = 100_000_000n;
 const DAY = 86_400;
 const money = (coin: bigint, assets: Record<string, bigint> = {}) => ({ coin, assets });
-
-/** Storage that can be made to fail a write. */
-class TestStorage extends MemoryStorageAdapter {
-  failOn: string | null = null;
-  /** Writes that still go through before it fails. */
-  letThrough = 0;
-  /** Nearly full: the longest value it still takes, in letters. */
-  room = Infinity;
-  async set(key: string, value: unknown): Promise<void> {
-    if (JSON.stringify(value).length > this.room) throw new Error('disk full');
-    if (this.failOn && key.startsWith(this.failOn) && this.letThrough-- <= 0) throw new Error('disk full');
-    return super.set(key, value);
-  }
-}
 
 const storage = new TestStorage();
 let chain: FakeChain;
 let payer: LiveWalletService;
 let receiver: LiveWalletService;
 
+const walletOf = walletsOn(() => chain);
 const keyOf = (who: LiveWalletService) => bytesToHex(who.deriveKey(0).publicKey);
-const lockOf = (who: LiveWalletService, index = 0) => bytesToHex(p2pkhScript(addressToHash160(who.deriveKey(index).address).hash));
+const lockOf = (who: LiveWalletService, index = 0) => lockOfKey(who.deriveKey(index));
 const as = (who: LiveWalletService) => (world.current = who);
-/** The name `who`'s channels are kept under. */
-const nameOf = (who: LiveWalletService) => `channels:evrmore-mainnet:${keyOf(who)}`;
 /** What the phone keeps for `who`, as it lies in storage. */
 async function kept(who: LiveWalletService): Promise<Array<Record<string, unknown>>> {
   return (await storage.get(nameOf(who))) ?? [];
@@ -155,13 +136,6 @@ async function restarted(): Promise<typeof import('./channels')> {
 }
 const wipe = async (who: LiveWalletService) => storage.remove(nameOf(who));
 const signedHere = async () => ((await kept(payer))[0].commitments as { partialTxHex: string }[]).map((c) => c.partialTxHex);
-
-async function walletOf(phrase: string): Promise<LiveWalletService> {
-  const client = { ...fakeChain().client, request: (method: string, params?: unknown[]) => chain.client.request(method, params) };
-  const svc = new LiveWalletService(client as ElectrumClient, { broadcastPollDelaysMs: [] });
-  await svc.import(phrase, 'pw');
-  return svc;
-}
 
 beforeAll(async () => {
   setStorageForTests(storage);
