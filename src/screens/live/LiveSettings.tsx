@@ -4,7 +4,7 @@
 // Explorer, Transactions (CSV export), Address Book, About (version, disclaimer,
 // reset). All pre-existing testids keep working inside their sub-screens.
 
-import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -63,6 +63,7 @@ import { AccountAvatar } from '../../components/AccountAvatar';
 import { EmptyState } from '../../components/EmptyState';
 import { AccentSwatches } from '../settings/AppearanceSettings';
 import { RecoverySettings } from './LiveRecovery';
+import { walletsBySecret } from './walletsBySecret';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSettingsStore } from '../../store/settingsStore';
 import {
@@ -528,6 +529,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const setNoSendPassword = useLiveStore((s) => s.setNoSendPassword);
   const network = useLiveStore((s) => s.network);
   const wallets = useLiveStore((s) => s.wallets);
+  // As the person counts them: a wallet used on two chains is two entries and one wallet.
+  const walletTotal = useMemo(() => walletsBySecret(wallets).length, [wallets]);
   const activeWalletId = useLiveStore((s) => s.activeWalletId);
   const loadWallets = useLiveStore((s) => s.loadWallets);
   const renameWallet = useLiveStore((s) => s.renameWallet);
@@ -1097,7 +1100,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         testId: 'live-settings-row-wallets',
         icon: <Wallet size={17} />,
         title: 'Wallets',
-        desc: `${wallets.length} wallet${wallets.length === 1 ? '' : 's'} · rename or remove`,
+        desc: `${walletTotal} wallet${walletTotal === 1 ? '' : 's'} · rename or remove`,
         onClick: () => setSection('wallets'),
       },
       monero: {
@@ -3183,7 +3186,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               <span className="row-desc">Across all chains</span>
             </span>
             <span className="text-dim" style={{ fontSize: 11 }}>
-              {wallets.length}
+              {walletTotal}
             </span>
           </div>
           <div className="list-row">
