@@ -111,8 +111,10 @@ export type SafeDone =
   | {
       ok: true;
       hash: string;
-      /** Why Safe's service does not have it, when it does not. */
+      /** What to say beside it: why Safe's service does not have it, or that the page could not be read again. */
       note: string | null;
+      /** The page could not be read again: it still shows things as they were before. */
+      stale?: boolean;
     }
   | { ok: false; message: string; changed?: boolean };
 
@@ -355,6 +357,7 @@ const NOT_SAFE = {
 const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
 const CHANGED = 'Something changed since this was drawn. Check it again.';
+const NOT_REREAD = 'This page could not be read again: refresh the shared wallet to see it.';
 const NOT_SIGNED =
   'No owner of this shared wallet has signed this payment, so it was not added. It may have been changed on the way: ask for it again.';
 
@@ -642,6 +645,17 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     set({ serviceNote: null, leftOut: answer.leftOut, more: answer.more });
   }
 
+  /** The answer for what was signed, added or put on the list. It is done by now: a page that cannot be read again
+   *  after it is told beside that, and is never its failure. */
+  async function done(hash: string, note: string | null, readAgain: () => Promise<void>): Promise<SafeDone> {
+    try {
+      await readAgain();
+      return { ok: true, hash, note };
+    } catch {
+      return { ok: true, hash, note: note ? `${note} ${NOT_REREAD}` : NOT_REREAD, stale: true };
+    }
+  }
+
   return {
     ...EMPTY,
     underWay: {},
@@ -706,9 +720,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         // no room for the signatures still to come.
         const owners = theirs.map((s) => s.signature);
         await changeKept(evm, ref, (rows) => withSignatures(rows, read.tx, read.hash, owners));
-        await gather(evm, ref, safe, mine);
-        await holdings(ref, safe, chain, mine);
-        return { ok: true, hash: read.hash, note: null };
+        return done(read.hash, null, async () => {
+          await gather(evm, ref, safe, mine);
+          await holdings(ref, safe, chain, mine);
+        });
       } catch (err) {
         return failed(err);
       }
@@ -736,9 +751,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const known = [signed.signature, ...(onService ? [] : kept.find((p) => p.hash === draft.hash)!.signatures)];
         const signatures = evm.verifiedSignatures(draft.hash, known, safe.owners).map((s) => s.signature);
         const note = await post(evm, ref, draft.tx, signatures, onService);
-        if (note === null) await relist(evm, ref, mine);
-        await gather(evm, ref, safe, mine);
-        return { ok: true, hash: draft.hash, note };
+        return done(draft.hash, note, async () => {
+          if (note === null) await relist(evm, ref, mine);
+          await gather(evm, ref, safe, mine);
+        });
       } catch (err) {
         return failed(err);
       }
@@ -755,9 +771,10 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         if (!signatures.length) return { ok: false, message: 'No owner has signed it yet.' };
         const note = await post(evm, ref, payment.tx, signatures, payment.onService);
         if (note !== null) return { ok: false, message: note };
-        await relist(evm, ref, mine);
-        await gather(evm, ref, safe, mine);
-        return { ok: true, hash, note: null };
+        return done(hash, null, async () => {
+          await relist(evm, ref, mine);
+          await gather(evm, ref, safe, mine);
+        });
       } catch (err) {
         return failed(err);
       }

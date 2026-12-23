@@ -273,7 +273,7 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
     return <PayForm banner={banner} go={go} />;
   }
   if (view.name === 'take') {
-    return <Take go={go} />;
+    return <Take go={go} setNotice={setNotice} />;
   }
   if (view.name === 'payment') {
     const shown = payment ?? gone;
@@ -547,8 +547,10 @@ function Payment({ payment, go, setNotice }: {
     setBusy('post');
     const done = await putOnList(payment.hash);
     setBusy('');
-    if (done.ok) setNotice({ tone: 'info', text: "It is on Safe's list now, where the other owners can see it." });
-    else setError(done.message);
+    if (done.ok) {
+      const text = "It is on Safe's list now, where the other owners can see it.";
+      setNotice(done.note ? { tone: 'warning', text: `${text} ${done.note}` } : { tone: 'info', text });
+    } else setError(done.message);
   };
 
   return (
@@ -696,7 +698,8 @@ function SignStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
     setError('');
     const done = await sign(draft);
     if (done.ok) {
-      setView({ name: 'payment', hash: done.hash });
+      // A page not read again shows the payment as before, or not at all: the wallet's own page has Refresh.
+      setView(done.stale ? { name: 'main' } : { name: 'payment', hash: done.hash });
       setNotice(
         done.note
           ? { tone: 'warning', text: `Signed, and kept on this phone. ${done.note}` }
@@ -916,7 +919,7 @@ function PayForm({ banner, go }: { banner: ReactNode; go(view: View): void }) {
   );
 }
 
-function Take({ go }: { go(view: View): void }) {
+function Take({ go, setNotice }: Pick<StepProps<View>, 'go' | 'setNotice'>) {
   const take = useSafePayments((s) => s.take);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
@@ -924,8 +927,9 @@ function Take({ go }: { go(view: View): void }) {
   const add = async (value: string) => {
     setError('');
     const done = await take(value);
-    if (done.ok) go({ name: 'payment', hash: done.hash });
-    else setError(done.message);
+    if (!done.ok) return setError(done.message);
+    go(done.stale ? { name: 'main' } : { name: 'payment', hash: done.hash });
+    if (done.note) setNotice({ tone: 'warning', text: `Added. ${done.note}` });
   };
   const scan = async () => {
     setRefused(null);

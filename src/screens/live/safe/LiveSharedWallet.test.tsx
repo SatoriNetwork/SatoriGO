@@ -894,3 +894,90 @@ describe('a password that is being checked', () => {
     expect(byId('live-safe-payment')).toBeInTheDocument();
   });
 });
+
+/** Once it is signed, added or on Safe's list, it is done: a page that cannot be read again after is no failure of it. */
+describe('the node going quiet once it is done', () => {
+  const NOT_REREAD = 'This page could not be read again: refresh the shared wallet to see it.';
+  const takeIn = (text: string) => {
+    tap('live-safe-take');
+    type('live-safe-take-text', text);
+    tap('live-safe-take-add');
+  };
+  const signedByK2 = () => writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]);
+
+  /** Do what posts to Safe's list, and have the node stop while the posting is out. */
+  async function quietAtThePosting(press: () => void) {
+    const posting = fake.hold('"signatures"');
+    onTestFinished(posting.letGo);
+    press();
+    await waitFor(() => expect(posting.asked()).toBe(true));
+    fake.nodeDown = true;
+    posting.letGo();
+  }
+
+  /** The node back, and the wallet's page asked again. */
+  async function refresh() {
+    fake.nodeDown = false;
+    tap('live-safe-refresh');
+    await waitFor(() => expect(useSafePayments.getState().loading).toBe(false));
+  }
+
+  it.each([
+    ['one that waits', async () => { fake.wait(pay(), [K2]); await openPayment(); tap('live-safe-sign'); }],
+    ['one just made in the form', async () => { await open(); tap('live-safe-new'); type('live-safe-to', PAYEE); type('live-safe-amount', '0.1'); tap('live-safe-review-button'); }],
+  ])('says %s was signed, on the page that has Refresh, and that shows it', async (_which, toTheStep) => {
+    await toTheStep();
+    await quietAtThePosting(() => confirm());
+    await waitFor(() => expect(byId('live-safe-notice').textContent).toBe(`Signed, and kept on this phone. ${NOT_REREAD}`));
+    gone('live-safe-error');
+    gone('live-safe-payment');
+    await refresh();
+    fireEvent.click(byId('live-safe-waiting'));
+    expect(screen.getAllByTestId('live-safe-signer')[0]).toHaveTextContent('Signed');
+  });
+
+  it('says a text was added, and a refresh shows its payment', async () => {
+    await open();
+    const storage = getStorage();
+    const set = storage.set.bind(storage);
+    // The node goes quiet once the text is kept.
+    const keeping = vi.spyOn(storage, 'set').mockImplementation(async (key, value) => {
+      await set(key, value);
+      if (key.startsWith('safePayments:')) fake.nodeDown = true;
+    });
+    takeIn(signedByK2());
+    await waitFor(() => expect(byId('live-safe-notice').textContent).toBe(`Added. ${NOT_REREAD}`));
+    gone('live-safe-take-error');
+    keeping.mockRestore();
+    await refresh();
+    expect(byId('live-safe-waiting')).toHaveTextContent('1 of 2 signed');
+  });
+
+  it('says it is on Safe’s list, and a refresh shows it there', async () => {
+    fake.down = 503;
+    await open();
+    takeIn(signedByK2());
+    await waitFor(() => expect(byId('live-safe-post')).toBeInTheDocument());
+    fake.down = null;
+    await quietAtThePosting(() => tap('live-safe-post'));
+    await waitFor(() => expect(byId('live-safe-notice').textContent).toBe(`It is on Safe's list now, where the other owners can see it. ${NOT_REREAD}`));
+    gone('live-safe-error');
+    tap('live-safe-back');
+    await refresh();
+    fireEvent.click(byId('live-safe-waiting'));
+    gone('live-safe-post');
+  });
+
+  it('still tells a failure before it as one, with nothing kept', async () => {
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-sign');
+    vi.spyOn(getStorage(), 'set').mockRejectedValue(new Error('the storage is full'));
+    confirm();
+    await waitFor(() => expect(byId('live-safe-error')).toHaveTextContent('the storage is full'));
+    expect(byId('live-safe-review')).toBeInTheDocument();
+    gone('live-safe-notice');
+    expect(fake.posted).toEqual([]);
+    expect(await getStorage().get(`safePayments:base:${SAFE.toLowerCase()}`)).toBeFalsy();
+  });
+});
