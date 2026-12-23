@@ -14,6 +14,16 @@ vi.mock('../../services/prices', () => ({
   parseCoinexTicker: () => undefined,
 }));
 
+// The EVM engine is there, so an EVM account has its chain; Home reads no balance.
+vi.mock('../../services/chain/engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/chain/engine')>();
+  return { ...actual, loadEvmModules: async () => await import('../../services/chain/evm') };
+});
+vi.mock('../../store/evmBalances', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../store/evmBalances')>()),
+  refreshEvmWallet: async () => null,
+}));
+
 // Where the page runs: the relay answers the Android app alone (platform/native.ts).
 const app = vi.hoisted(() => ({ reachesRelay: false }));
 vi.mock('#platform-native', async (importOriginal) => ({
@@ -24,6 +34,7 @@ vi.mock('#platform-native', async (importOriginal) => ({
 }));
 
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { SAFE_CHAINS } from '../../services/chain/evm/safe';
 import { NavProvider } from './LiveNav';
 
 class NoNetWebSocket {
@@ -197,6 +208,91 @@ describe('the tools page', () => {
     fireEvent.click(screen.getByTestId('live-chain-tool-probe'));
     fireEvent.click(screen.getByTestId('probe-screen'));
     expect(screen.getByTestId('live-chain-tool-probe')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Shared wallets, on the networks Safe is on', () => {
+  const SAFE_KEYS = Object.keys(SAFE_CHAINS);
+  const safes = () => tools.CHAIN_TOOLS.find((t) => t.id === 'safes');
+
+  beforeEach(() => {
+    tools.CHAIN_TOOLS.push(...listed);
+    // No network: Safe's service and the nodes do not answer.
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('no network in unit tests');
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** An account of the vector phrase on this EVM chain, once the store knows the chains. */
+  async function onEvm(key: string) {
+    await state().resetLiveWallet();
+    await state().init();
+    for (let i = 0; i < 50 && state().evm.chains.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', `evm:${key}`);
+    await state().loadWallets();
+  }
+
+  const renderTools = (onBack = () => {}) =>
+    render(
+      <NavProvider value={NAV}>
+        <LiveChainTools onBack={onBack} />
+      </NavProvider>,
+    );
+
+  it('names the networks of SAFE_CHAINS, which the row may not import, and no others', () => {
+    expect([...safes()!.evmChains!].sort()).toEqual(Object.keys(SAFE_CHAINS).sort());
+  });
+
+  it.each(Object.keys(SAFE_CHAINS))('leads from Home to the tools on %s', async (key) => {
+    await onEvm(key);
+    const onTools = vi.fn();
+    renderHome(onTools);
+    fireEvent.click(screen.getByTestId('live-chain-tools-open'));
+    expect(onTools).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not on Epix, nor on any other EVM network this build knows, nor on Bitcoin', async () => {
+    await onEvm('base');
+    const others = state().evm.chains.map((c) => c.key).filter((key) => !SAFE_KEYS.includes(key));
+    expect(others).toContain('epix');
+    for (const key of others) {
+      await onEvm(key);
+      renderHome();
+      expect(screen.queryByTestId('live-chain-tools-open'), key).toBeNull();
+      cleanup();
+    }
+    await state().resetLiveWallet();
+    await state().init();
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'Mine', 'bitcoin-mainnet');
+    renderHome();
+    expect(screen.queryByTestId('live-chain-tools-open')).toBeNull();
+  }, 60_000);
+
+  it('is not shown on Evrmore, whose tools page keeps its own', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'My Evrmore', 'mainnet');
+    renderTools();
+    expect(screen.getByTestId('live-chain-tool-mint')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-chain-tool-safes')).toBeNull();
+  });
+
+  it('opens the list, and Back goes to the tools and then to Home', async () => {
+    await onEvm('base');
+    const onBack = vi.fn();
+    renderTools(onBack);
+    expect(screen.getByRole('heading', { name: 'Base tools' })).toBeInTheDocument();
+    const row = screen.getByTestId('live-chain-tool-safes');
+    expect(row).toHaveTextContent('Shared wallets');
+    fireEvent.click(row);
+    expect(await screen.findByTestId('live-safes-about')).toHaveTextContent(/several people must sign/);
+    fireEvent.click(screen.getByTestId('live-safe-back'));
+    expect(screen.getByTestId('live-chain-tools')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-safes-about')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
