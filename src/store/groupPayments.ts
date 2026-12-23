@@ -916,11 +916,13 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
             if (err instanceof CoinSendHeldError) return refused(err.message);
             // The network said no. Another member may have sent it first: then it left, and is not told as failed.
             const again = await nowFor(ref);
-            if (turn === mine && (await gather(mine, again, ref)) && get().payments.some((p) => p.id === id && p.state === 'sent')) {
-              return { ok: true, id, note: null };
-            }
-            // The node's reason alone: the server's own words for a refusal carry the whole transaction.
-            const reason = isCleanBroadcastRejection(err) ? nodeReason(err) : null;
+            const read = turn === mine && (await gather(mine, again, ref));
+            const after = read ? get().payments.find((p) => p.id === id) : undefined;
+            if (after?.state === 'sent') return { ok: true, id, note: null };
+            // The node's reason alone: the server's own words for a refusal carry the whole transaction. None of it
+            // where the chain says why the asset cannot be done: that stands on the page in plain words.
+            const whyShown = !!after?.asset?.onChain && !!after.asset.whyNot;
+            const reason = !whyShown && isCleanBroadcastRejection(err) ? nodeReason(err) : null;
             return refused(`The network did not take it, so nothing was sent.${reason ? ` The reason it gave: ${reason}` : ''}`);
           }
           // It left and nothing came back: kept as maybe sent and looked for, not offered again meanwhile.

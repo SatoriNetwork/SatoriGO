@@ -1323,6 +1323,20 @@ describe('an asset made or changed by the shared wallet', () => {
     expect(row(change.record.id).asset!.whyNot).toBeNull();
   });
 
+  it('leaves the network\'s own words out of a refused sending where the chain says why the asset cannot be done', async () => {
+    chain.pay(group.script, 600n * EVR);
+    const p = await told(NEW, [B[0], C[0]]);
+    await state().open(ref);
+    chain.before = (method) => {
+      if (method !== ELECTRUM_METHODS.txBroadcast) return;
+      chain.assets.NEW = said();
+      throw new Error("Electrum error: the transaction was rejected by network rules.\n\n16: Invalid parameter: asset_name 'NEW' has already been used\n[00] (code 16)");
+    };
+    arm();
+    expect(await state().send(p.record.id)).toEqual({ ok: false, message: 'The network did not take it, so nothing was sent.' });
+    expect(only().asset!.whyNot).toBe('The name NEW is already taken.');
+  });
+
   it('asks the chain of no asset for one already sent, whose name is taken by what it made', async () => {
     chain.pay(group.script, 600n * EVR);
     const p = await told(NEW, [B[0], C[0]]);

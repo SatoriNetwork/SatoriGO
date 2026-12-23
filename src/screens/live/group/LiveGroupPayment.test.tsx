@@ -982,7 +982,8 @@ describe('one that makes or changes an asset', () => {
     };
     press('send');
     await here('live-grouppay-one-message');
-    expect(t('live-grouppay-one-message').textContent).toMatch(/^The network did not take it, so nothing was sent\./);
+    // Why stands below in plain words: the network's own are left out.
+    expect(t('live-grouppay-one-message').textContent).toBe('The network did not take it, so nothing was sent.');
     expect(t('live-grouppay-one-why').textContent).toContain(TAKEN);
     expect(q('live-channel-review')).toBeNull();
     expect(buttons()).toEqual([]);
