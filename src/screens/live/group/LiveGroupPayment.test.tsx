@@ -1002,3 +1002,76 @@ describe('one that makes or changes an asset', () => {
     expect(buttons()).toEqual([]);
   });
 });
+
+describe('two that wait and spend a same coin', () => {
+  const ONE_OF_TWO = 'Another one that is waiting uses the same coins: only one of the two can happen.';
+  const NEW: Issue = { type: 'new', name: 'NEWCOIN', amountSats: 1000n * EVR, units: 0, reissuable: true };
+  const MORE: Issue = { type: 'reissue', name: 'ABC', addSats: 5n * EVR, units: 0, oldUnits: 0, supplySats: 1000n * EVR, reissuable: true };
+  const coinsOfGroup = () => readP2shUtxos(chain.client, group.script, NET);
+
+  /** Told to the relays: what another member's phone makes of an asset, on `coins`. */
+  async function asks(issue: Issue, coins: Awaited<ReturnType<typeof coinsOfGroup>>) {
+    const record = proposeIssue({ group, coins, issue, satPerByte: 1100n, proposerPubkey: B[0].hex, createdAt: new Date('2026-05-06T07:08:09Z'), net: NET });
+    relay.post(reviewProposal(group, record, new Map(coins.map((c) => [c.txid, chain.raws.get(c.txid)!])), NET).record);
+  }
+  /** What the page of each row says of another, row by row. */
+  async function onEachPage() {
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < screen.getAllByTestId('live-grouppay-open').length; i++) {
+      fireEvent.click(screen.getAllByTestId('live-grouppay-open')[i]);
+      t('live-grouppay-one');
+      seen.push(q('live-grouppay-one-rival')?.textContent ?? null);
+      fireEvent.click(t('live-safe-back'));
+      await waitFor(() => expect(q('live-grouppay-one')).toBeNull());
+    }
+    return seen;
+  }
+
+  it('MONEY: the page of each says only one of them can happen', async () => {
+    await onRelay([B[0]]);
+    await onRelay([B[0]], { to: another });
+    await show();
+    expect(await onEachPage()).toEqual([ONE_OF_TWO, ONE_OF_TWO]);
+  });
+
+  it('says nothing where no coin is shared', async () => {
+    chain.pay(group.script, 5n * EVR);
+    const [first, next] = await coinsOfGroup();
+    await onRelay([B[0]], { coins: [first] });
+    await onRelay([B[0]], { coins: [next], to: another });
+    await show();
+    expect(await onEachPage()).toEqual([null, null]);
+  });
+
+  it('goes by the coins their bytes spend, not by names: two that make an asset of one name on coins of their own say nothing', async () => {
+    chain.pay(group.script, 600n * EVR);
+    chain.pay(group.script, 600n * EVR);
+    const [, one, two] = await coinsOfGroup();
+    await asks(NEW, [one]);
+    await asks({ ...NEW, amountSats: 2000n * EVR }, [two]);
+    await show();
+    expect(await onEachPage()).toEqual([null, null]);
+  });
+
+  it('says it where the owner token alone is shared', async () => {
+    chain.pay(group.script, 600n * EVR, { 'ABC!': EVR });
+    chain.pay(group.script, 600n * EVR);
+    chain.assets.ABC = { divisions: 0, sats_in_circulation: 1000e8, reissuable: 1, has_ipfs: 0 };
+    const coins = await coinsOfGroup();
+    const token = coins.find((c) => c.assetName === 'ABC!')!;
+    const [, one, two] = coins.filter((c) => !c.assetName);
+    await asks(MORE, [token, one]);
+    await asks({ type: 'new', name: 'ABC/SUB', amountSats: 10n * EVR, units: 0, reissuable: true }, [token, two]);
+    await show();
+    expect(await onEachPage()).toEqual([ONE_OF_TWO, ONE_OF_TWO]);
+  });
+
+  it('counts only what still waits: once one is sent, neither it nor the one it ended says it', async () => {
+    const paid = await onRelay([B[0], C[0]]);
+    await onRelay([B[0], C[0]], { to: another });
+    chain.accept(finalTransaction(paid).rawHex);
+    await show();
+    fireEvent.click(t('live-grouppay-done-toggle'));
+    expect(await onEachPage()).toEqual([null, null]);
+  });
+});

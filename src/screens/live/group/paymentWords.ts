@@ -39,6 +39,17 @@ export function standsWords({ state, review, waits, asset }: GroupPayment): stri
   return `${review.signers.length} of ${review.group.threshold} signed${next}`;
 }
 
+const coinIds = (review: Review) => review.inputs.map((c) => `${c.txid}:${c.vout}`);
+
+/** For one that waits and spends a coin another that waits spends too: the chain takes only one of the two. Told from
+ *  the coins their own bytes spend; null where it shares none. */
+export function rivalWords({ id, state, review }: GroupPayment, payments: readonly GroupPayment[]): string | null {
+  if (state !== 'waiting' || !review) return null;
+  const mine = new Set(coinIds(review));
+  const rival = payments.some((p) => p.id !== id && p.state === 'waiting' && p.review && coinIds(p.review).some((coin) => mine.has(coin)));
+  return rival ? 'Another one that is waiting uses the same coins: only one of the two can happen.' : null;
+}
+
 /** What leaves the shared wallet. */
 const paidBy = (review: Review) => review.outputs.filter((o) => !o.change);
 

@@ -15,7 +15,7 @@ import { useSending } from '../useSending';
 import { useSuccessHaptic } from '../useSuccessHaptic';
 import { shortAccountAddress } from '../walletGroups';
 import { LiveGroupSigned } from './LiveGroupSigned';
-import { lockWords, reviewRows, SEND_FINAL, SIGN_FINAL, SIGNING, standsWords, tickWords, titleWords } from './paymentWords';
+import { lockWords, reviewRows, rivalWords, SEND_FINAL, SIGN_FINAL, SIGNING, standsWords, tickWords, titleWords } from './paymentWords';
 
 const TITLE = 'Payment';
 const NONE: readonly string[] = [];
@@ -41,6 +41,10 @@ function Txid({ label, txid }: { label: string; txid: string }) {
 
 export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void }) {
   const payment = useGroupPayments((s) => s.payments.find((p) => p.id === id));
+  const rival = useGroupPayments((s) => {
+    const one = s.payments.find((p) => p.id === id);
+    return one ? rivalWords(one, s.payments) : null;
+  });
   const loading = useGroupPayments((s) => s.loading);
   const problem = useGroupPayments((s) => s.problem);
   const address = useGroupPayments((s) => s.ref?.group.address);
@@ -198,6 +202,7 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
                     </span>
                   </Banner>
                 )}
+                {rival && <Banner tone="info" testId="live-grouppay-one-rival">{rival}</Banner>}
                 <div className="card solid" style={{ marginBottom: 12 }}>
                   <div className="summary-table" data-testid="live-grouppay-one-rows">
                     {reviewRows(review, myKeys, payment.asset).map((row) => (
