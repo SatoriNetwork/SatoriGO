@@ -37,6 +37,8 @@ type Store = typeof import('../../store/channels');
 const store = vi.hoisted(() => ({
   loaded: null as null | ((answer: Awaited<ReturnType<Store['loadChannels']>>) => Awaited<ReturnType<Store['loadChannels']>>),
   quoted: null as null | ((draft: never) => object),
+  /** What the store says beside an act that went through. */
+  note: null as string | null,
   opens: [] as unknown[][],
   funds: [] as unknown[][],
   pays: [] as unknown[][],
@@ -49,6 +51,10 @@ vi.mock('../../store/channels', async (importOriginal) => {
   const drawn = async (asked: Promise<{ ok: boolean; draft?: unknown }>) => {
     const answer = await asked;
     return answer.ok && store.quoted ? { ok: true, draft: store.quoted(answer.draft as never) } : answer;
+  };
+  const withNote = async (done: Promise<import('../../store/channels').Done>) => {
+    const answer = await done;
+    return answer.ok && store.note ? { ...answer, note: store.note } : answer;
   };
   const noted = <A extends unknown[], R>(name: string, act: (...args: A) => R) => (...args: A) => {
     store.acts.push(name);
@@ -70,7 +76,7 @@ vi.mock('../../store/channels', async (importOriginal) => {
     },
     fund: (draft: import('../../store/channels').FundDraft) => {
       store.sent.push(draft);
-      return real.fund(draft);
+      return withNote(real.fund(draft));
     },
     quotePay: (...args: Parameters<Store['quotePay']>) => {
       store.pays.push(args);
@@ -79,8 +85,8 @@ vi.mock('../../store/channels', async (importOriginal) => {
     quoteClaim: (address: string) => drawn(real.quoteClaim(address)),
     quoteTakeBack: (address: string) => drawn(real.quoteTakeBack(address)),
     pay: noted('pay', real.pay),
-    claim: noted('claim', real.claim),
-    takeBack: noted('takeBack', real.takeBack),
+    claim: noted('claim', (draft: import('../../store/channels').ClaimDraft) => withNote(real.claim(draft))),
+    takeBack: noted('takeBack', (draft: import('../../store/channels').TakeBackDraft) => withNote(real.takeBack(draft))),
   };
 });
 
@@ -266,7 +272,7 @@ beforeEach(async () => {
   fakeRelays.reset();
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], sent: [], acts: [] });
+  Object.assign(store, { loaded: null, quoted: null, note: null, opens: [], funds: [], pays: [], sent: [], acts: [] });
   await open(mine);
   state().setRequirePasswordToSend(true);
   state().arm(false);
@@ -389,6 +395,21 @@ describe('the list of channels', () => {
     expect(row(draft.address, 'live-channels-left')).toBe('Left to pay10 EVR');
   });
 
+  it('that could not be read says so, in the store own words when it has some, and offers nothing', async () => {
+    const answers: [string, () => never | { ok: false; message: string }][] = [
+      ['Your channels could not be read. Try again.', () => { throw new Error('disk'); }],
+      ['The words of the store.', () => ({ ok: false, message: 'The words of the store.' })],
+    ];
+    for (const [words, loaded] of answers) {
+      store.loaded = loaded;
+      renderList();
+      expect(await screen.findByTestId('live-channels-unavailable')).toHaveTextContent(words);
+      expect(screen.queryByTestId('live-channels-open')).toBeNull();
+      expect(screen.queryByTestId('live-channels-empty')).toBeNull();
+      cleanup();
+    }
+  });
+
   it('keeps a hidden channel out of the list, with a way back', async () => {
     const draft = await opened();
     await channels.hideChannel(draft.address, true);
@@ -467,13 +488,15 @@ describe('opening a channel', () => {
     renderList();
     await settled();
     // The store answers with other figures than were typed: the review can only be showing its own.
-    store.quoted = (draft: object) => ({ ...draft, pay: { coin: 499_999_999n, assets: { SATORI: 200_000_000n } }, fee: 123_456n, lock: { seconds: 7 * 86_400 } });
+    const drawn = { receiverKey: '02' + 'ab'.repeat(32), address: 'the address of the draft' };
+    store.quoted = (draft: object) => ({ ...draft, ...drawn, pay: { coin: 499_999_999n, assets: { SATORI: 200_000_000n } }, fee: 123_456n, lock: { seconds: 7 * 86_400 } });
     await reviewNew('5');
     await screen.findByTestId('live-channel-review');
     expect(screen.getByTestId('live-channel-review-amount')).toHaveTextContent('4.99999999 EVR and 2 SATORI');
     expect(screen.getByTestId('live-channel-review-fee')).toHaveTextContent('0.00123456 EVR');
     expect(screen.getByTestId('live-channel-review-lock')).toHaveTextContent('7 days');
-    expect(screen.getByTestId('live-channel-review-receiver')).toHaveTextContent(THEIR_KEY);
+    expect(screen.getByTestId('live-channel-review-receiver').textContent).toBe(`Can be paid to${drawn.receiverKey}`);
+    expect(screen.getByTestId('live-channel-review-address').textContent).toBe(`Channel address${drawn.address}`);
     expect(screen.getByTestId('live-channel-tick').textContent).toBe(
       'I understand that 4.99999999 EVR and 2 SATORI is locked in the channel for 7 days, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me.',
     );
@@ -519,6 +542,22 @@ describe('opening a channel', () => {
     await settled();
     expect(row(draft.address, 'live-channels-left')).toBe('Left to pay5 EVR');
     expect(row(draft.address, 'live-channels-back')).toBe(`Can come back to you${lockWords(draft.lock)} after the money is in a block`);
+  });
+
+  it('says at the end what was drawn and sent, not what was typed, and what the store has to say of it', async () => {
+    renderList();
+    await settled();
+    store.quoted = (draft: object) => ({ ...draft, pay: { coin: 499_999_999n, assets: {} } });
+    for (const note of [null, 'The words of the store.']) {
+      store.note = note;
+      await reviewNew('5');
+      await screen.findByTestId('live-channel-review');
+      await confirm();
+      expect(await screen.findByTestId('live-channel-sent-amount')).toHaveTextContent('4.99999999 EVR is going into the channel');
+      expect(screen.queryByTestId('live-channel-sent-note')?.textContent ?? null).toBe(note);
+      tap('live-channel-done');
+      await settled();
+    }
   });
 
   it('with "require password to send" off: no tick and no password, the review is what is confirmed', async () => {
@@ -797,6 +836,7 @@ describe('paying on a channel', () => {
     expect(given()).toBe(1);
     await confirm();
     expect(await screen.findByTestId('live-channel-paid')).toHaveTextContent('You paid 1.5 EVR');
+    expect(screen.getByTestId('live-channel-paid')).toHaveTextContent('They can claim 3.5 EVR in all from this channel.');
     expect(given()).toBe(2);
     expect(svc().allowBroadcast).toBe(false);
     tap('live-channel-done');
@@ -815,6 +855,22 @@ describe('paying on a channel', () => {
     expect(store.acts).toEqual(['pay']);
     expect(await signed(address)).toBe(1);
     expect((await viewOf(address)).paid.coin).toBe(COIN);
+  });
+
+  it('drawn before another payment was made goes back to the form, with the store own words, and cannot be sent as it was', async () => {
+    const { address } = await opened();
+    await reviewPay(address);
+    await payment(address, 2n * COIN);
+    await confirm();
+    expect(await screen.findByTestId('live-channel-form-error')).toHaveTextContent('The channel has changed since this was drawn. Look at it again.');
+    expect(screen.queryByTestId('live-channel-review')).toBeNull();
+    expect(screen.queryByTestId('live-channel-send')).toBeNull();
+    expect(screen.queryByTestId('live-channel-paid')).toBeNull();
+    expect(await signed(address)).toBe(1);
+    // Drawn again, it is on top of the other.
+    tap('live-channel-review-open');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-total')).toHaveTextContent('3 EVR');
   });
 
   it('that the relays did not take, or did not answer, is never shown as sent, and can be sent again', async () => {
@@ -933,6 +989,54 @@ describe('claiming and taking back', () => {
     tap('live-channel-take-back');
     await screen.findByTestId('live-channel-review');
     expect(screen.getByTestId('live-channel-review-warning')).toHaveTextContent('They have not claimed all you paid them.');
+  });
+
+  it('a claim warns while the money behind the payment is in no block, and no longer', async () => {
+    const address = await paidByOther();
+    for (const paidConfirmed of [false, true]) {
+      altered({ paidConfirmed });
+      await openPage(address);
+      tap('live-channel-claim');
+      await screen.findByTestId('live-channel-review');
+      expect(screen.queryByTestId('live-channel-review-warning')?.textContent ?? null).toBe(
+        paidConfirmed ? null : 'The money behind this payment is in no block yet. Until it is, they could still take it away.',
+      );
+      cleanup();
+    }
+  });
+
+  /** A channel that can be claimed, then one whose lock has ended, each with its button. */
+  const acts: ['claim' | 'take-back', () => Promise<string>][] = [
+    ['claim', () => paidByOther()],
+    ['take-back', async () => {
+      const { address } = await opened();
+      clockTo((await viewOf(address)).takeBackFrom!);
+      return address;
+    }],
+  ];
+
+  it.each(acts)('a %s the store says no to when it is asked for is told on the page', async (act, make) => {
+    await openPage(await make());
+    world.chain.down = true;
+    tap(`live-channel-${act}`);
+    expect(await screen.findByTestId('live-channel-problem')).toHaveTextContent('The network did not answer. Try again.');
+    expect(screen.queryByTestId('live-channel-review')).toBeNull();
+    // Asked again, the words of the last time are gone.
+    world.chain.down = false;
+    tap(`live-channel-${act}`);
+    await screen.findByTestId('live-channel-review');
+    goBack();
+    expect(screen.queryByTestId('live-channel-problem')).toBeNull();
+  });
+
+  it.each(acts)('a %s that went through says what the store has to say of it', async (act, make) => {
+    await openPage(await make());
+    store.note = 'The words of the store.';
+    tap(`live-channel-${act}`);
+    await screen.findByTestId('live-channel-review');
+    await confirm();
+    await screen.findByTestId(`live-channel-${act}-sent`);
+    expect(screen.getByTestId('live-channel-sent-note')).toHaveTextContent('The words of the store.');
   });
 
   it('a refusal by the network is told with its reason and none of the bytes, back on the page', async () => {
