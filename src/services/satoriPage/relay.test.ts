@@ -2,8 +2,9 @@
 //
 // The two scripts the app puts in the Satori page, run together as the page
 // runs them: the wallet's own provider (public/inpage-evm.js, the extension's,
-// unchanged) and the relay that stands where the extension's content script
-// stands (public/satori-page-relay.js). The web view's port is played here.
+// which names itself by the port) and the relay that stands where the
+// extension's content script stands (public/satori-page-relay.js). The web
+// view's port is played here.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -50,10 +51,11 @@ beforeAll(async () => {
 });
 
 describe('the Satori page finds the wallet', () => {
-  it('as window.ethereum and by its name among wallets', () => {
+  it('as window.ethereum and among wallets as this phone’s, never by the extension’s name', () => {
     expect(provider).toBeTruthy();
     expect(announced).toHaveLength(1);
-    expect(announced[0].info).toMatchObject({ rdns: 'io.satorinet.go', name: 'Satori GO' });
+    // The rdns is the extension's: the site asks the alias and Nostr keys by it.
+    expect(announced[0].info).toMatchObject({ rdns: 'io.satorinet.go', name: "this phone's wallet" });
     expect(announced[0].provider).toBe(provider);
   });
 

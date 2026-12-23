@@ -2,7 +2,7 @@
 // extension, for the one page the app shows in a web view of its own.
 //
 // The web view puts this script and inpage-evm.js (the wallet's provider, the
-// extension's own, unchanged) into that page, and beside them `satoriGoPort`:
+// extension's own, which names itself by the port) into that page, and beside them `satoriGoPort`:
 // an object with postMessage(text) and onmessage, which only the app's native
 // side hears and answers. Requests of the provider go out through it; answers
 // and events come back through it. Where a message comes from is the web

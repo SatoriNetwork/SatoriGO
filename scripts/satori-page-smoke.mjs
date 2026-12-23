@@ -215,7 +215,7 @@ try {
   await siteLoaded('setup');
   await site.locator('[data-test=connect-wallet]').click();
   await connectButton.waitFor({ timeout: 30_000 });
-  check((await connectButton.innerText()).trim() === 'Connect Satori GO', 'the site finds the wallet by its name');
+  check((await connectButton.innerText()).trim() === "Connect this phone's wallet", 'the site lists the wallet as this phone\'s');
 
   // 1. Locked.
   await lock();
