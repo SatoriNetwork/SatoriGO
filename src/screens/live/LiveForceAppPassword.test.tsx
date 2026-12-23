@@ -686,6 +686,20 @@ describe("with the phone's keyboard up", () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
+  it("scrolls at a field's focus and never at its eye's, which would move the eye from under the finger", () => {
+    single();
+    render(<LiveForceAppPassword />);
+    for (const field of ['live-force-app-pw-new', 'live-force-app-pw-confirm']) {
+      screen.getByTestId(field).focus();
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      scrolled.mockClear();
+      screen.getByTestId(`${field}-toggle`).focus();
+      // Nor as the keys go down under it.
+      fireEvent(window, new Event('resize'));
+      expect(scrolled).not.toHaveBeenCalled();
+    }
+  });
+
   it('brings a refusal into view, where the keys would hide it', async () => {
     single();
     render(<LiveForceAppPassword />);

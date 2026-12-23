@@ -90,6 +90,8 @@ export function LiveForceAppPassword() {
   const showTypedIn = () => typedIn.current?.scrollIntoView?.({ block: 'center' });
   const whileTyping = {
     onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
+      // The field's focus, never its eye's: scrolled then, the eye moves from under the finger and the press is lost.
+      if (!(e.target instanceof HTMLInputElement)) return;
       typedIn.current = isNativeShell() ? e.currentTarget : null;
       showTypedIn();
     },
