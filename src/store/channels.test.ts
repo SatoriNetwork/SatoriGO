@@ -917,4 +917,27 @@ describe('an output on the channel address that the wallet cannot read', () => {
     expect((await takenBack(address)).back).toEqual(left);
     expect(await view(payer, address)).toMatchObject({ leftOut: 1, holds: money(0n) });
   });
+
+  it("does not stop the check of the wallet's own coins: more money in, a claim and a take back that bring their own fee", async () => {
+    chain.divisions.WHOLE = 0;
+    chain.give(whole(payer, 10n * COIN), 0n);
+    const address = await opened(30, money(0n, { WHOLE: 6n * COIN }));
+    await strange();
+    as(payer);
+    const more = await quoteFund(address, money(0n, { WHOLE: COIN }));
+    if (!more.ok) throw new Error(more.message);
+    payer.allowBroadcast = true;
+    expect(await fund(more.draft)).toMatchObject({ ok: true });
+    chain.mine();
+    await paid(address, 0n, { WHOLE: 2n * COIN });
+    chain.give(lockOf(receiver), COIN);
+    await channelsOf(receiver);
+    const draft = await claimDrawn(address);
+    expect(draft.needsCoin).toBeGreaterThan(0n);
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: true });
+    chain.mine();
+    expect((await takenBack(address)).back).toEqual(money(0n, { WHOLE: 5n * COIN }));
+    expect((await view(payer, address)).leftOut).toBe(1);
+  });
 });
