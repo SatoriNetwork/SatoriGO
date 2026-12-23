@@ -53,6 +53,13 @@ const ref = { chainKey: 'base', address: SAFE };
 const state = () => useSafePayments.getState();
 let fake: FakeSafe;
 
+// A store that goes round and round (a sending followed, ended, read and followed again) fails its test here, where
+// it would otherwise never end.
+let changes = 0;
+useSafePayments.subscribe(() => {
+  if (++changes > 1_000) throw new Error('the shared wallet changed without end');
+});
+
 function as(key: Uint8Array) {
   signer.key = key;
   signer.family = 'evm';
@@ -63,6 +70,7 @@ beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
   fake = fakeSafe();
   vi.stubGlobal('fetch', fake.fetch);
+  changes = 0;
   resetEvmProvidersForTests();
   resetUnansweredEvmSendsForTests();
   signer.signedTyped = 0;
@@ -82,6 +90,30 @@ function draft(tx: SafeTx): SafeDraft {
 }
 
 const pay = (nonce = 0n, amount = ETH / 10n) => safePayment(PAYEE, amount, nonce);
+
+/** Requests that `held` picks out wait until the returned function is called. */
+function hold(held: (url: string, init?: RequestInit) => boolean) {
+  const real = fake.fetch;
+  let go = () => {};
+  const gate = new Promise<void>((resolve) => (go = resolve));
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    if (held(String(input), init)) await gate;
+    return real(input, init);
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+  return go;
+}
+const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+/** The node gives no answer to the requests whose body `lost` picks out, and answers the rest. */
+function deafTo(lost: (body: string) => boolean) {
+  const real = fake.fetch;
+  vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+    if (!String(input).includes('api.safe.global') && lost(String(init?.body))) throw new TypeError('fetch failed');
+    return real(input, init);
+  }) as typeof fetch);
+  resetEvmProvidersForTests();
+}
 
 describe('opening a shared wallet', () => {
   it('reads it from the chain and lists what waits, asking the service once', async () => {
@@ -250,20 +282,6 @@ describe('signing', () => {
 
 describe('leaving for another shared wallet while one is at work', () => {
   const OTHER = '0x1111111111111111111111111111111111111111';
-
-  /** Requests that `held` picks out wait until the returned function is called. */
-  function hold(held: (url: string, init?: RequestInit) => boolean) {
-    const real = fake.fetch;
-    let go = () => {};
-    const gate = new Promise<void>((resolve) => (go = resolve));
-    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
-      if (held(String(input), init)) await gate;
-      return real(input, init);
-    }) as typeof fetch);
-    resetEvmProvidersForTests();
-    return go;
-  }
-  const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
 
   it('puts nothing of the first on the second one\'s screen when Safe\'s service answers late', async () => {
     fake.down = 500;
@@ -468,6 +486,85 @@ describe('sending', () => {
     expect(state().payments).toMatchObject([{ hash: quote.hash, sentTxid: undefined }]);
     expect(await state().quoteSend(quote.hash)).toMatchObject({ ok: true });
     expect(fake.broadcast).toEqual([]);
+  });
+
+  it('goes on waiting, and never calls it lost, while the wallet cannot learn what became of a sending it got no answer for', async () => {
+    fake.diesOnceSent = true;
+    const quote = await quoted();
+    fake.silent = 'never';
+    vi.useFakeTimers();
+    await state().send(quote);
+    // The node is back and reads as before, but gives no answer when handed the transaction again.
+    fake.nodeDown = false;
+    fake.silent = null;
+    deafTo((body) => body.startsWith('[') && body.includes('eth_sendRawTransaction'));
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true, late: true }]);
+    expect(state().payments).toMatchObject([{ hash: quote.hash, sentTxid: state().sent[0].txid }]);
+    await state().refresh();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true, late: true }]);
+    expect(await kept()).toMatchObject([{ sending: { txid: state().sent[0].txid, unsure: true } }]);
+    expect(fake.broadcast).toEqual([]);
+  });
+
+  it('tells a sending that is already late as late from the first, before the node has said anything', async () => {
+    const quote = await quoted();
+    vi.useFakeTimers();
+    await state().send(quote);
+    state().close();
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    const go = hold((_url, init) => String(init?.body).includes('eth_getTransactionReceipt'));
+    await state().open(ref);
+    expect(state().sent).toMatchObject([{ hash: quote.hash, kind: 'pending', late: true }]);
+    go();
+  });
+
+  it('tells one end for a payment sent a second time, the second sending\'s', async () => {
+    const hash = await ready();
+    const first = await state().quoteSend(hash);
+    if (!first.ok) throw new Error(first.message);
+    fake.receipt = 'reverted';
+    await state().send(first.quote);
+    await vi.waitFor(() => expect(state().sent).toMatchObject([{ kind: 'reverted' }]));
+    // The sending is over and the number still free: it may be sent again.
+    await vi.waitFor(() => expect(state().payments).toMatchObject([{ hash, sentTxid: undefined }]));
+    const before = state().sent[0].txid;
+
+    fake.receipt = 'success';
+    const again = await state().quoteSend(hash);
+    if (!again.ok) throw new Error(again.message);
+    await state().send(again.quote);
+    await vi.waitFor(() => expect(state().sent.at(-1)).toMatchObject({ kind: 'done' }));
+    expect(state().sent).toHaveLength(1);
+    expect(state().sent[0].txid).not.toBe(before);
+  });
+
+  it('asks what became of an unanswered sending for the account that sent it, whichever is open now', async () => {
+    fake.diesOnceSent = true;
+    const quote = await quoted();
+    fake.silent = 'lost';
+    vi.useFakeTimers();
+    await state().send(quote);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: true }]);
+    as(K2);
+    fake.nodeDown = false;
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(state().sent).toMatchObject([{ kind: 'pending', unsure: false }]);
+  });
+
+  it.each(['txid', 'unsure', 'from', 'at'] as const)('takes a kept sending with no %s for none: the payment waits as before', async (gone) => {
+    const hash = await ready();
+    const { share } = state().payments[0];
+    const sending: Record<string, unknown> = { txid: `0x${'cd'.repeat(32)}`, unsure: false, from: O1, at: Date.now() };
+    delete sending[gone];
+    state().close();
+    await getStorage().set(`safePayments:base:${SAFE.toLowerCase()}`, [{ share, sending }]);
+    vi.useFakeTimers();
+    await state().open(ref);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(state().payments).toMatchObject([{ hash, sentTxid: undefined }]);
+    expect(state().sent).toEqual([]);
   });
 
   it('follows a sending to its end across restarts though its number was used meanwhile, then keeps it no longer', async () => {

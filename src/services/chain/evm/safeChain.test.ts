@@ -31,6 +31,7 @@ import {
   predictNewSafe,
   prepareSafeExec,
   readSafe,
+  safeExecLost,
   safeExecOutcome,
   safeSignatures,
   trySafeExec,
@@ -91,8 +92,12 @@ interface Fake {
   exec?: boolean | Error;
   created?: string;
   receipt?: { status: string; logs: Log[] } | null;
+  /** What the node holds under a transaction's hash; nothing when left out. */
+  known?: { hash: string };
   /** Calls the node refuses, by signature. */
   refuses?: string[];
+  /** Requests the node answers with an error, by method. */
+  fails?: string[];
 }
 
 /** A node that knows one Safe. */
@@ -115,6 +120,7 @@ function node(fake: Fake = {}, chainKey = 'base') {
   };
   const answer = (method: string, params: unknown[]): unknown => {
     calls.push({ method, params });
+    if (fake.fails?.includes(method)) throw new EvmRpcError(method, -32000, 'internal error');
     if (method === 'eth_getCode') return fake.code ?? PROXY_CODE;
     if (method === 'eth_getStorageAt') {
       const slot = params[1] as string;
@@ -125,6 +131,7 @@ function node(fake: Fake = {}, chainKey = 'base') {
     }
     if (method === 'eth_getBalance') return toQuantity(fake.balance ?? 10n ** 18n);
     if (method === 'eth_getTransactionReceipt') return fake.receipt ?? null;
+    if (method === 'eth_getTransactionByHash') return fake.known ?? null;
     if (method === 'eth_call') {
       const { data } = params[0] as { data: string };
       const name = Object.keys(answers).find((n) => data.startsWith(selector(n)));
@@ -464,5 +471,38 @@ describe('how a sent payment ended', () => {
     const receipt = { status: '0x0', logs: [] };
     expect(await ended({ receipt, nonce: 0n })).toEqual({ kind: 'reverted', numberUsed: false });
     expect(await ended({ receipt, nonce: 1n })).toEqual({ kind: 'reverted', numberUsed: true });
+  });
+});
+
+describe('a sent payment the node has no receipt for', () => {
+  const lost = (fake: Fake) => safeExecLost(node(fake).rpc, '0xabc', SAFE, PAY);
+
+  it('has left no trace when its number is free and the node does not know its hash', async () => {
+    expect(await lost({})).toBe('no-trace');
+  });
+
+  it('has lost its number when the Safe is past it', async () => {
+    expect(await lost({ nonce: 1n })).toBe('number-used');
+    expect(await lost({ nonce: 1n, known: { hash: '0xabc' } })).toBe('number-used');
+  });
+
+  it('is not lost while the node holds it', async () => {
+    expect(await lost({ known: { hash: '0xabc' } })).toBeNull();
+  });
+
+  it('says nothing once there is a receipt: how it ended is read from that', async () => {
+    // Mined between the two looks: the number it used is its own, not another's.
+    expect(await lost({ receipt: { status: '0x1', logs: [] }, nonce: 1n })).toBeNull();
+    expect(await lost({ receipt: { status: '0x0', logs: [] } })).toBeNull();
+  });
+
+  it.each([
+    ['the receipt', { fails: ['eth_getTransactionReceipt'] }],
+    ['the hash', { fails: ['eth_getTransactionByHash'] }],
+    ["the Safe's number", { refuses: ['nonce()'] }],
+  ] as Array<[string, Fake]>)('says nothing when the node failed to look up %s: no answer is not no trace', async (_what, fake) => {
+    expect(await lost(fake)).toBeNull();
+    // Nor with the number used: without all three answers nothing is said.
+    if (!fake.refuses) expect(await lost({ ...fake, nonce: 1n })).toBeNull();
   });
 });
