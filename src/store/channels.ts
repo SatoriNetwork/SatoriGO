@@ -141,13 +141,22 @@ export async function keptChannelLists(): Promise<{ chainId: string; firstKey: s
 // One write after another, each over what the one before wrote. `change` alters the rows it is given
 // and they are written when it returns; when it throws, nothing is.
 const inTurn = writeQueue();
+/** Which read the coins of each row are of (Read.asked), by the list's name and the script. In memory alone: no read
+ *  outlives the app. */
+let lastRead = new Map<string, number>();
 
 function changeRows<T>(key: string, change: (rows: Row[]) => T): Promise<T> {
   return inTurn(async () => {
     const rows = await readRows(key);
-    const result = change(rows);
-    await getStorage().set(key, rows);
-    return result;
+    const had = new Map(lastRead);
+    try {
+      const result = change(rows);
+      await getStorage().set(key, rows);
+      return result;
+    } catch (e) {
+      lastRead = had;
+      throw e;
+    }
   });
 }
 
@@ -382,12 +391,17 @@ const nowFor = (k: Known, tip: Tip) => (inTime(k) ? tip.time : tip.height);
 interface Read {
   coins: Coin[];
   leftOut: number;
+  /** Its place among all reads, in the order they were asked for. */
+  asked: number;
 }
+
+let reads = 0;
 
 /** The coins on a channel's address as the chain has them, each confirmed one with where its lock
  *  counts from. An output there that the wallet does not read is counted and stops nothing: anyone
  *  can send one. `before` saves asking again for a coin still in the same block. */
 async function readCoins(me: Me, k: Known, before: readonly KeptCoin[], clock: Clock): Promise<Read> {
+  const asked = ++reads;
   const was = new Map(before.map((b) => [outpoint(b), b]));
   const coins: Coin[] = [];
   const read = await readP2shCoins(me.client, k.channel.script, me.net);
@@ -400,7 +414,17 @@ async function readCoins(me: Me, k: Known, before: readonly KeptCoin[], clock: C
     const same = old?.height === coin.height && old.since !== undefined;
     coins.push({ ...coin, since: !inTime(k) ? coin.height : same ? old.since : await clock.medianTime(coin.height - 1) });
   }
-  return { coins, leftOut: read.leftOut.length };
+  return { coins, leftOut: read.leftOut.length, asked };
+}
+
+/** What was read of a channel, for the write that takes it in: undefined when one asked for later is written already.
+ *  A look that was left and begun again can end last, and its coins would mark one that came in between as spent, and
+ *  bring back one claimed in between. */
+function unlessOvertaken(me: Me, script: string, read: Read | undefined): Read | undefined {
+  const name = `${me.rows}:${script}`;
+  if (!read || read.asked < (lastRead.get(name) ?? 0)) return undefined;
+  lastRead.set(name, read.asked);
+  return read;
 }
 
 /** Puts what the chain has now into the row: a coin it no longer lists is marked spent, never
@@ -453,11 +477,12 @@ async function refreshed(me: Me, address: string, { clock = chainClock(me.client
   return changeRows(me.rows, (rows) => {
     const now = rowAt(me, rows, address);
     if (!now) return null;
-    if (takeCoins(now.row, read).length > 0) now.row.hidden = false;
+    const last = unlessOvertaken(me, now.row.script, read);
+    if (last && takeCoins(now.row, last).length > 0) now.row.hidden = false;
     takeSteps(now.row, steps);
     const k = known(me, now.row)!;
     for (const b of brought) if (b.script === now.row.script && takeCommitment(k, now.row, b)) now.row.hidden = false;
-    return { row: now.row, known: k, coins: read.coins };
+    return { row: now.row, known: k, coins: unspent(now.row) };
   });
 }
 
@@ -786,7 +811,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   const untold: string[] = [];
   let rows = await changeRows(me.rows, (kept) => {
     for (const script of scripts) {
-      const chain = read.get(script);
+      const chain = unlessOvertaken(me, script, read.get(script));
       const brought = all.filter((b) => b.script === script);
       const told = brought.filter((b) => b.from === 'relay');
       let row = kept.find((r) => r.script === script);
@@ -806,15 +831,16 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
       if (k.key !== me.key) row.key = k.key;
       // A record is no news: what the person hid stays hidden.
       for (const b of brought) if (takeCommitment(k, row, b) && b.from === 'relay') row.hidden = false;
-      if (k.role !== 'payer' || !chain) continue;
-      const payment = best(k, row, chain.coins)?.commitment;
+      if (k.role !== 'payer' || !read.has(script)) continue;
+      const coins = unspent(row);
+      const payment = best(k, row, coins)?.commitment;
       const hasIt = (b: Brought) => !payment || b.commitment?.partialTxHex === payment.partialTxHex;
       const isTold = told.some(hasIt);
       if (isTold || !payment) delete row.unpublished;
       // Each relay gives its own note: with another beside the best, one of them is behind, and who reads that
       // one alone would claim less than was paid. So with one that lacks the mark, where what is told can replace it.
       const isWhole = (b: Brought) => hasIt(b) && (!row.noMore || b.noMore || (!payment && !!b.commitment));
-      if ((isTold && told.every(isWhole)) || !found.answered || chain.coins.length === 0) continue;
+      if ((isTold && told.every(isWhole)) || !found.answered || coins.length === 0) continue;
       if (!isTold && payment) row.unpublished = true;
       untold.push(k.address);
     }

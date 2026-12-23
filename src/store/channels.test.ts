@@ -43,11 +43,13 @@ import {
   quotePay,
   quoteTakeBack,
   takeBack,
+  unclaimed,
   type ChannelView,
   type ClaimDraft,
   type FundDraft,
   type Paid,
   type PayDraft,
+  type Row,
 } from './channels';
 
 const COIN = 100_000_000n;
@@ -1972,6 +1974,190 @@ describe('several channels are read from the chain at once', () => {
     expect(inTurn.shown.slice(4).map((c) => c.address).sort()).toEqual(addresses.slice(4).sort());
     // Each of the four once, in the list's order: its payment, or with none its script.
     expect(inTurn.told.map((said) => [said.script, !!said.partialTxHex])).toEqual(rows.slice(0, 4).map((row, i) => [row.script, i === 0 || i === 2]));
+  });
+});
+
+describe('MONEY: coins read earlier are never written over coins read later', () => {
+  const LIST = ELECTRUM_METHODS.listUnspent;
+  const lockIn = (row: Record<string, unknown>) => bytesToHex(p2shOutputScript(hexToBytes(row.script as string)));
+  const give = (row: Record<string, unknown>, coin: bigint) => chain.give(lockIn(row), coin);
+  const rowOf = async (who: LiveWalletService, address: string) =>
+    (await kept(who)).find((row) => p2shAddress(hexToBytes(row.script as string), EVRMORE_MAINNET) === address)!;
+  type Kept = { txid: string; value: string; spent?: true };
+  /** What the phone holds for unspent on a channel, in whole coins. */
+  const unspentOf = (row: Record<string, unknown>) => (row.coins as Kept[]).filter((c) => !c.spent).map((c) => Number(c.value) / 1e8);
+  /** Begins `work` and is back once the chain has given it a list of coins, `of` this row's or any: as they are now,
+   *  and still on its way. `end` lets it arrive. */
+  async function slow<T>(work: () => Promise<T>, of?: Record<string, unknown>): Promise<{ end: () => Promise<T> }> {
+    const ask = chain.client.request;
+    const hash = of && scriptToElectrumScripthash(hexToBytes(lockIn(of)));
+    let arrive = () => {};
+    const onItsWay = new Promise<void>((done) => (arrive = done));
+    let listed = false;
+    chain.client.request = (async (method: string, params: unknown[] = []) => {
+      const answer = ask(method, params);
+      if (listed || method !== LIST || (hash && params[0] !== hash)) return answer;
+      listed = true;
+      await onItsWay;
+      return answer;
+    }) as typeof ask;
+    const working = work();
+    working.catch(() => undefined);
+    await vi.waitFor(() => expect(listed).toBe(true));
+    return { end: () => (arrive(), working) };
+  }
+  /** A channel of 10 with 1 paid, which the one who is paid has looked at. */
+  async function seen(): Promise<string> {
+    const address = await opened();
+    await paid(address, COIN);
+    await channelsOf(receiver);
+    return address;
+  }
+
+  it('a look that ends after a later one: the coin that came in between is there, and the payment made from it can be claimed', async () => {
+    const address = await seen();
+    const first = await slow(() => channelsOf(receiver));
+    give(await rowOf(receiver, address), 5n * COIN);
+    chain.mine();
+    await paid(address, 12n * COIN);
+    expect((await channelsOf(receiver))[0]).toMatchObject({ holds: money(15n * COIN), paid: money(13n * COIN) });
+    const later = await kept(receiver);
+    // What it gives is right too, for whoever still draws it.
+    expect((await first.end())[0]).toMatchObject({ holds: money(15n * COIN), paid: money(13n * COIN) });
+    expect(await kept(receiver)).toEqual(later);
+    // What the check of the closed app goes by.
+    expect(unclaimed(EVRMORE_MAINNET, later[0] as unknown as Row)).toMatchObject({ since: [expect.any(Number), expect.any(Number)], spends: [expect.any(String), expect.any(String)] });
+  });
+
+  it.each(['payer', 'receiver'])('a claim sent in between: the coins it spent do not come back for the %s', async (which) => {
+    const address = await seen();
+    const who = which === 'payer' ? payer : receiver;
+    const first = await slow(() => channelsOf(who));
+    const draft = await claimDrawn(address);
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toMatchObject({ ok: true });
+    chain.mine();
+    const [after] = await channelsOf(who);
+    expect(after).toMatchObject({ holds: money(9n * COIN - draft.fee), paid: money(0n), canClaim: false });
+    await first.end();
+    expect((await channelsOf(who, false))[0]).toMatchObject({ holds: after.holds, paid: money(0n), canClaim: false });
+  });
+
+  it('a claim drawn in between, and not sent: what it read stays, though no look has ended since', async () => {
+    const address = await seen();
+    const first = await slow(() => channelsOf(receiver));
+    give(await rowOf(receiver, address), 5n * COIN);
+    chain.mine();
+    await paid(address, 12n * COIN);
+    expect((await claimDrawn(address)).paid).toEqual(money(13n * COIN));
+    await first.end();
+    expect((await channelsOf(receiver, false))[0]).toMatchObject({ holds: money(15n * COIN), paid: money(13n * COIN), canClaim: true });
+  });
+
+  it('an act that reads the coins and ends after a later look: it writes nothing over that, and goes by what is there', async () => {
+    const address = await opened();
+    as(payer);
+    const quoting = await slow(() => quotePay(address, money(12n * COIN)));
+    give(await rowOf(payer, address), 5n * COIN);
+    chain.mine();
+    await channelsOf(payer);
+    // More than the coins it read itself.
+    expect(await quoting.end()).toMatchObject({ ok: true, draft: { total: money(12n * COIN) } });
+    expect(unspentOf(await rowOf(payer, address))).toEqual([10, 5]);
+  });
+
+  it('is said of each channel by itself: what nobody read since is written', async () => {
+    const [one, two] = [await opened(1), await opened(2, money(20n * COIN))];
+    give(await rowOf(payer, two), 3n * COIN);
+    const first = await slow(() => channelsOf(payer), await rowOf(payer, one));
+    give(await rowOf(payer, one), 5n * COIN);
+    chain.mine();
+    // Reads the first of the two alone.
+    await payment(one, COIN);
+    await first.end();
+    expect(unspentOf(await rowOf(payer, one))).toEqual([10, 5]);
+    expect(unspentOf(await rowOf(payer, two))).toEqual([20, 3]);
+  });
+
+  it('nor does the one side of a channel stand for the other, both on this phone', async () => {
+    const address = await seen();
+    give(await rowOf(payer, address), 5n * COIN);
+    const first = await slow(() => channelsOf(payer));
+    await channelsOf(receiver);
+    await first.end();
+    expect(unspentOf(await rowOf(payer, address))).toEqual([10, 5]);
+  });
+
+  it('a payment only the earlier look heard of is taken in, beside the coins of the later', async () => {
+    const address = await opened();
+    await channelsOf(receiver);
+    await paid(address, COIN);
+    const first = await slow(() => channelsOf(receiver));
+    give(await rowOf(receiver, address), 5n * COIN);
+    fakeRelays.down = true;
+    expect((await channelsOf(receiver))[0]).toMatchObject({ holds: money(15n * COIN), paid: money(0n) });
+    expect((await first.end())[0]).toMatchObject({ holds: money(15n * COIN), paid: money(COIN), canClaim: true });
+    expect((await channelsOf(receiver, false))[0]).toMatchObject({ holds: money(15n * COIN), paid: money(COIN), canClaim: true });
+  });
+
+  it('and one only a claim heard of, as it is drawn, is claimed with the coins of the later look', async () => {
+    const address = await opened();
+    await channelsOf(receiver);
+    await paid(address, COIN);
+    as(receiver);
+    const quoting = await slow(() => quoteClaim(address));
+    give(await rowOf(receiver, address), 5n * COIN);
+    fakeRelays.down = true;
+    await channelsOf(receiver);
+    expect(await quoting.end()).toMatchObject({ ok: true, draft: { paid: money(COIN) } });
+    expect((await channelsOf(receiver, false))[0]).toMatchObject({ holds: money(15n * COIN), paid: money(COIN), canClaim: true });
+  });
+
+  it('and so is, for the payer, that no more can be paid', async () => {
+    const address = await opened();
+    const { script } = await rowOf(payer, address);
+    fakeRelays.given([written(address, { v: 1, blockchain: 'evrmore_mainnet', script, noMore: true }, Math.floor(Date.now() / 1000) + 5)]);
+    const first = await slow(() => channelsOf(payer));
+    give(await rowOf(payer, address), 5n * COIN);
+    fakeRelays.down = true;
+    expect((await channelsOf(payer))[0].noMore).toBeNull();
+    await first.end();
+    expect((await channelsOf(payer, false))[0]).toMatchObject({ holds: money(15n * COIN), noMore: expect.any(String) });
+  });
+
+  it('a channel nobody kept, its coin gone by the later look, is not taken up for the coin of the earlier', async () => {
+    const address = await opened();
+    await paid(address, COIN);
+    const first = await slow(() => channelsOf(receiver));
+    chain.unspent(lockIn(await rowOf(payer, address)))[0].spent = true;
+    expect(await channelsOf(receiver)).toEqual([]);
+    expect(await first.end()).toEqual([]);
+    expect(await kept(receiver)).toEqual([]);
+  });
+
+  it('a later look the phone could not write counts for nothing: the coins of the earlier are written', async () => {
+    const address = await seen();
+    give(await rowOf(receiver, address), 5n * COIN);
+    const first = await slow(() => channelsOf(receiver));
+    storage.failOn = nameOf(receiver);
+    await expect(channelsOf(receiver)).rejects.toThrow('disk full');
+    storage.failOn = null;
+    await first.end();
+    expect(unspentOf(await rowOf(receiver, address))).toEqual([10, 5]);
+  });
+
+  it('the relays are told what they lack all the same, by the coins of the later', async () => {
+    const address = await opened();
+    chain.unspent(lockIn(await rowOf(payer, address)))[0].spent = true;
+    await channelsOf(payer);
+    fakeRelays.reset();
+    // With no money in it there is nothing to tell.
+    const first = await slow(() => channelsOf(payer));
+    give(await rowOf(payer, address), 5n * COIN);
+    await payment(address, COIN);
+    expect(given()).toEqual([]);
+    await first.end();
+    expect(given().map(says)).toEqual([expect.objectContaining({ script: (await rowOf(payer, address)).script })]);
   });
 });
 
