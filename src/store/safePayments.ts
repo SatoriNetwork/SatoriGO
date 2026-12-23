@@ -828,7 +828,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     async putOnList(hash) {
       const { ref, safe, payments } = get();
       const payment = payments.find((p) => p.hash === hash);
-      if (!ref || !safe || !payment?.unlisted) return { ok: false, message: CHANGED };
+      if (!ref || !safe || !payment) return { ok: false, message: CHANGED };
       const mine = turn;
       try {
         const { evm } = await engine(ref);
