@@ -774,6 +774,124 @@ describe('taking a payment in as text', () => {
   });
 });
 
+describe('what the phone keeps of them', () => {
+  const key = `safePayments:base:${SAFE.toLowerCase()}`;
+  const textOf = (tx: SafeTx) => writeSafeShare('base', SAFE, tx, [signSafeTx(CHAIN, SAFE, tx, K2)]);
+
+  /** The shared wallet open with Safe's service down: what is listed is what the phone keeps. */
+  async function openAlone(address = SAFE) {
+    fake.down = 500;
+    await state().open({ chainKey: 'base', address });
+  }
+
+  it.each<[string, unknown]>([
+    ['text', 'rows'],
+    ['one row and no list', { share: textOf(pay()) }],
+  ])('reads nothing where it finds %s, and keeps what is taken in next', async (_, stored) => {
+    await getStorage().set(key, stored);
+    await openAlone();
+    expect(state().problem).toBeNull();
+    expect(state().payments).toEqual([]);
+    expect(await state().take(textOf(pay()))).toMatchObject({ ok: true });
+    expect(await kept()).toHaveLength(1);
+  });
+
+  it('passes over a row that is no share of this shared wallet, and lists the one that is', async () => {
+    const good = textOf(pay());
+    await getStorage().set(key, [
+      null,
+      {},
+      { share: 7 },
+      { share: 'cut off' },
+      // Another shared wallet's, and this address on another network.
+      { share: writeSafeShare('base', OTHER, pay(1n), []) },
+      { share: writeSafeShare('ethereum', SAFE, pay(2n), []) },
+      { share: good },
+    ]);
+    await openAlone();
+    expect(state().problem).toBeNull();
+    expect(state().payments).toMatchObject([{ hash: safeTxHash(CHAIN, SAFE, pay()), signed: [O2] }]);
+    expect(await kept()).toMatchObject([{ share: good }]);
+  });
+
+  it('keeps them under the address in small letters, however the shared wallet was opened', async () => {
+    await openAlone();
+    await state().take(textOf(pay()));
+    expect(await getStorage().get(key)).toHaveLength(1);
+    expect(await getStorage().get(`safePayments:base:${SAFE}`)).toBeUndefined();
+    state().close();
+    await openAlone(SAFE.toLowerCase());
+    expect(state().payments).toMatchObject([{ signed: [O2] }]);
+  });
+
+  it('keeps both of two taken in at once', async () => {
+    await openAlone();
+    // A phone's storage answers in its own time: a write must still start from what the one before it wrote.
+    const storage = getStorage();
+    const read = storage.get.bind(storage);
+    vi.spyOn(storage, 'get').mockImplementation((async (name: string) => {
+      const got = await read(name);
+      await soon();
+      return got;
+    }) as typeof storage.get);
+    const done = await Promise.all([state().take(textOf(pay())), state().take(textOf(pay(1n)))]);
+    expect(done).toMatchObject([{ ok: true }, { ok: true }]);
+    expect(await kept()).toHaveLength(2);
+  });
+
+  it('keeps the next one after a write that failed', async () => {
+    await openAlone();
+    vi.spyOn(getStorage(), 'set').mockRejectedValueOnce(new Error('The phone is full.'));
+    expect(await state().take(textOf(pay()))).toEqual({ ok: false, message: 'The phone is full.' });
+    expect(await state().take(textOf(pay(1n)))).toMatchObject({ ok: true });
+    expect(await kept()).toHaveLength(1);
+    expect(state().payments).toMatchObject([{ tx: { nonce: 1n } }]);
+  });
+
+  it('holds no row and no key once nothing is left to keep', async () => {
+    await openAlone();
+    await state().take(textOf(pay()));
+    expect(await kept()).toHaveLength(1);
+    fake.nonce = 1n;
+    await state().refresh();
+    expect(await kept()).toBeUndefined();
+  });
+
+  it('takes nothing in before the shared wallet is read', async () => {
+    const wait = { ok: false, message: 'Wait for the shared wallet to be read first.' };
+    expect(await state().take(textOf(pay()))).toEqual(wait);
+    const go = hold((url) => !url.includes('api.safe.global'));
+    const opening = state().open(ref);
+    await soon();
+    expect(await state().take(textOf(pay()))).toEqual(wait);
+    go();
+    await opening;
+    expect(await kept()).toBeUndefined();
+  });
+
+  it('takes in nothing of a used number, signed as it may be', async () => {
+    fake.nonce = 1n;
+    await openAlone();
+    expect(await state().take(textOf(pay()))).toEqual({
+      ok: false,
+      message: 'Payment number 0 is already used, so this one can no longer happen.',
+    });
+    expect(await kept()).toBeUndefined();
+  });
+
+  it('shows what was taken in, and the token it pays among what is held', async () => {
+    const token = '0x2222222222222222222222222222222222222222';
+    fake.bareToken = token;
+    await openAlone();
+    const held = () => state().holdings.map((h) => h.token?.address);
+    expect(held()).not.toContain(token);
+    const tx = safeTokenPayment(token, PAYEE, 1n, 0n);
+    expect(await state().take(textOf(tx))).toEqual({ ok: true, hash: safeTxHash(CHAIN, SAFE, tx), note: null });
+    expect(state().payments).toMatchObject([{ signed: [O2], meaning: { kind: 'token', token } }]);
+    expect(held()).toContain(token);
+  });
+});
+
 describe('sending', () => {
   async function ready() {
     fake.wait(pay(), [K2]);
