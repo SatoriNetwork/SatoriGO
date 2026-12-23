@@ -197,6 +197,11 @@ describe('who owns it and how many must sign', () => {
     expect(byId('live-newsafe-advice')).toHaveTextContent(/Account 1.*not one of the owners.*will not be able to sign/);
   });
 
+  it('leaves a gap between the words at the top and the first field', () => {
+    open();
+    expect(screen.getByText(/^Choose who owns it/)).toHaveStyle({ marginBottom: '14px' });
+  });
+
   it('goes back to the list from the form', () => {
     open();
     tap('live-safe-back');

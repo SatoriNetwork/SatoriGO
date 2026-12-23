@@ -135,7 +135,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
 
   return (
     <Frame title="New shared wallet" onBack={onBack}>
-      <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 0 }}>
+      <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 0, marginBottom: 14 }}>
         Choose who owns it and how many of them must sign every payment. It is made on {chain.displayName}.
       </p>
       <TextField

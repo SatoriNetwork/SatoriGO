@@ -461,7 +461,7 @@ function Add({ onBack, onOpen }: { onBack(): void; onOpen(address: string): void
 
   return (
     <Frame title="Add a shared wallet" onBack={onBack}>
-      <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 0 }}>
+      <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 0, marginBottom: 14 }}>
         Paste the address of a shared wallet on {chain.displayName}, as another owner or Safe's own app gives it. You see what is there before it is
         added.
       </p>

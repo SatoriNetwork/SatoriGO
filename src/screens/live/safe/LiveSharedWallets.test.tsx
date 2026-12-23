@@ -408,6 +408,12 @@ describe('adding one by its address', () => {
     await waitFor(() => expect(byId('live-safe-card')).toHaveTextContent(SAFE));
   });
 
+  it('leaves a gap between the words at the top and the first field', async () => {
+    await open();
+    tap('live-safes-add');
+    expect(screen.getByText(/^Paste the address of a shared wallet/)).toHaveStyle({ marginBottom: '14px' });
+  });
+
   it('goes back to the list without adding', async () => {
     await open();
     await lookUp(SAFE);
