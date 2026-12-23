@@ -280,6 +280,8 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
             {view.kind === 'password' && (
               <form
                 className="lock-form"
+                // The heading's own gap is enough: with the form's on top, a small phone lost the last lines below.
+                style={{ marginTop: 0 }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   setBusy(true);
