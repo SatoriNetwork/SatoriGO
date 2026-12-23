@@ -65,7 +65,7 @@ export function withKnown(mainAddress: string, read: readonly SatoriAllotment[],
 }
 
 /** One ask about `keys`, fifty to a request. A node out of reach ends it there. */
-async function ask(provider: EvmWalletDataProvider, keys: readonly SatoriEvrKey[]): Promise<Map<string, SatoriAllotment>> {
+export async function askSatoriAllotments(provider: EvmWalletDataProvider, keys: readonly SatoriEvrKey[]): Promise<Map<string, SatoriAllotment>> {
   const answered = new Map<string, SatoriAllotment>();
   const evm = await loadEvmModules();
   if (!evm) return answered;
@@ -107,7 +107,7 @@ export async function readSatoriAllotments(
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
     if (left()) return;
-    const answered = await ask(provider, places.filter(notRead));
+    const answered = await askSatoriAllotments(provider, places.filter(notRead));
     if (left()) return;
     places = places.map((place) => answered.get(place.path) ?? place);
     tell(places);

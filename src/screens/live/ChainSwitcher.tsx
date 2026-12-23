@@ -21,7 +21,7 @@
 // Escape handling) so mounting it is a single `<ChainSwitcher />` line — see
 // LiveHome.tsx, which only adds that one line next to the wallet switcher.
 
-import { useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronUp, Info, Star } from 'lucide-react';
 import { TokenIcon } from '../../components/BrandLogo';
 import { PasswordField, TextField } from '../../components/TextField';
@@ -91,6 +91,14 @@ interface ChainRow {
   hasWallet: boolean;
 }
 
+const ADD_CHAIN_EVENT = 'satori-add-chain';
+
+/** Open the step that adds `chainId` from outside the list, for a chain the words have no wallet on:
+ *  `then` runs once it is added, and not when the step is left. */
+export function openAddChain(chainId: SwitcherChainId, then: () => void): void {
+  window.dispatchEvent(new CustomEvent(ADD_CHAIN_EVENT, { detail: { chainId, then } }));
+}
+
 export function ChainSwitcher() {
   const wallets = useLiveStore((s) => s.wallets);
   const switchChain = useLiveStore((s) => s.switchChain);
@@ -113,6 +121,7 @@ export function ChainSwitcher() {
   const moneroChain = useLiveStore((s) => s.monero?.chain ?? null);
 
   const [open, setOpen] = useState(false);
+  const afterAdd = useRef<(() => void) | null>(null);
   // Which chain the "enable" confirm step is showing for; null = plain list.
   const [enableTarget, setEnableTarget] = useState<SwitcherChainId | null>(null);
   const [password, setPassword] = useState('');
@@ -195,6 +204,7 @@ export function ChainSwitcher() {
     !activePasswordless && activeIsAppProtected && canEnableWithoutPassword && passwordRequired === null;
 
   function closeAll() {
+    afterAdd.current = null;
     setOpen(false);
     setEnableTarget(null);
     setPassword('');
@@ -206,6 +216,17 @@ export function ChainSwitcher() {
     setMoneroFirstUsed('');
     setMoneroDateError(null);
   }
+
+  useEffect(() => {
+    const ask = (e: Event) => {
+      const { chainId, then } = (e as CustomEvent<{ chainId: SwitcherChainId; then: () => void }>).detail;
+      setOpen(true);
+      handleRowClick(chainId);
+      afterAdd.current = then;
+    };
+    window.addEventListener(ADD_CHAIN_EVENT, ask);
+    return () => window.removeEventListener(ADD_CHAIN_EVENT, ask);
+  });
 
   // Escape closes the whole switcher, list or confirm step alike. On the list
   // with something typed in the search, the first Escape only clears it (the
@@ -226,6 +247,7 @@ export function ChainSwitcher() {
   }, [open, enableTarget, query]);
 
   function backToList() {
+    afterAdd.current = null;
     setEnableTarget(null);
     setPassword('');
     setError(null);
@@ -303,7 +325,9 @@ export function ChainSwitcher() {
         ? await enableChain(enableTarget, pw, moneroOpts)
         : await enableChain(enableTarget, pw);
       if (result.ok) {
+        const then = afterAdd.current;
         closeAll();
+        then?.();
       } else if (result.needsPassword) {
         // Not an error: the field comes back with one plain line, and the next
         // submit carries the password the way it always did.

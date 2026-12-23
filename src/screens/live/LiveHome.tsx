@@ -13,6 +13,7 @@ import { ScrollMoreCue, useMoreBelow } from '../../components/ScrollMoreCue';
 import { useFitText } from '../../components/useFitText';
 import { ImmatureRewardsNote } from './ImmatureRewardsNote';
 import { WatchedCoinsNote } from './WatchedCoinsNote';
+import { MagicSatoriLine } from './MagicSatoriLine';
 import { MagicUsedLine } from './MagicUsedLine';
 import { UntrustedTokenBadge } from '../../components/UntrustedTokenBadge';
 import { displaySymbol } from '../../services/displaySymbol';
@@ -2401,6 +2402,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
             {formatSyncBannerText(syncProgress)}
           </div>
         )}
+        <MagicSatoriLine onRewards={onRewards} />
         <MagicUsedLine />
 
         {/* Offline banner */}

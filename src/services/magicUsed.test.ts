@@ -69,7 +69,7 @@ import { liveService, useLiveStore } from '../store/liveStore';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed } from './chain/keys';
 import { electrumServersStorageKey, setElectrumServers, withGatewayBridgeUrls } from './chain/network';
-import { planMagicImport, runMagicImport, type MagicNote } from './magicImport';
+import { evmAddressOfWords, planMagicImport, runMagicImport, type MagicNote } from './magicImport';
 import { forgetMagicUsed, lookUpMagicUsed, magicUsedFound } from './magicUsed';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
 
@@ -108,7 +108,9 @@ const RECORD = 'magicUsed';
 const EVRMORE = EVRMORE_MAINNET.chainId;
 const RAVENCOIN = RAVENCOIN_MAINNET.chainId;
 
-const record = async () => (await getStorage().get<{ chain: string }[]>(RECORD)) ?? [];
+const whole = async () => (await getStorage().get<{ chain: string }[]>(RECORD)) ?? [];
+/** The entries of the look-up here. One of chain 'base' is for home's line about SATORI (MagicSatoriLine). */
+const record = async () => (await whole()).filter((e) => e.chain !== 'base');
 /** An address's chain is told by its first letter. */
 const chainOf = (address: string) => (address.startsWith('R') ? RAVENCOIN : EVRMORE);
 const at = (address: string) => `${chainOf(address)} ${addressToElectrumScripthash(address)}`;
@@ -177,7 +179,11 @@ describe('what the move keeps of the wallets it makes', () => {
       { id: evrmore.id, chain: EVRMORE, addresses: evrmoreOf(WORDS) },
       { id: ravencoin.id, chain: RAVENCOIN, addresses: addressesOf(WORDS) },
     ]);
-    for (const word of WORDS.split(' ')) expect(JSON.stringify(await record())).not.toContain(word);
+    // And for the Evrmore one, the words' public address on Base.
+    expect((await whole()).filter((e) => e.chain === 'base')).toEqual([
+      { id: evrmore.id, chain: 'base', addresses: [evmAddressOfWords(WORDS)] },
+    ]);
+    for (const word of WORDS.split(' ')) expect(JSON.stringify(await whole())).not.toContain(word);
     // No server is asked in the move.
     expect(hoisted.asked).toEqual([]);
   }, 180_000);
@@ -190,7 +196,9 @@ describe('what the move keeps of the wallets it makes', () => {
       { id: evrmore.id, chain: EVRMORE, addresses: [KEY_EVRMORE] },
       { id: ravencoin.id, chain: RAVENCOIN, addresses: [KEY_RAVENCOIN] },
     ]);
-    const stored = JSON.stringify(await record());
+    // A key has no other addresses that SATORI could lie on.
+    expect(await whole()).toHaveLength(2);
+    const stored = JSON.stringify(await whole());
     expect(stored).not.toContain(WIF);
     expect(stored.toLowerCase()).not.toContain(bytesToHex(KEY));
   }, 180_000);
@@ -402,7 +410,7 @@ describe('a wallet that is in the app no more', () => {
     await lookUpMagicUsed();
 
     expect(hoisted.asked).toEqual([]);
-    expect(await record()).toEqual([]);
+    expect(await whole()).toEqual([]);
   }, 180_000);
 
   it('goes off the record when it had been found to hold something too', async () => {

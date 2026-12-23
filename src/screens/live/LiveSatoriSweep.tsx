@@ -13,6 +13,7 @@ import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
 import { activeEvmChain, useLiveStore } from '../../store/liveStore';
 import type { SatoriAllotments } from '../../store/satoriAllotments';
+import { magicSatoriRead } from '../../services/magicUsed';
 import { NO_SATORI_LEFT, formatFeeUp } from '../../store/satoriSweep';
 import { LiveNav } from './LiveNav';
 import { useSending } from './useSending';
@@ -27,8 +28,15 @@ export function SatoriOnEvrmore({ allotments, keyBelow, onBring }: { allotments:
   const { places, unread } = allotments;
   const found = places.filter((p) => p.outcome === 'something');
   const amountBase = found.reduce((sum, p) => sum + (p.claimableBase ?? 0n) + (p.heldBase ?? 0n), 0n);
-  if (found.length === 0 && unread === 0) return null;
   const keyInSum = found.some((p) => p.address === keyBelow && p.claimableBase !== null && p.heldBase !== null);
+  // Home's line about it (MagicSatoriLine) ends here.
+  const what = found.length > 0 ? 'shown' : unread === 0 ? 'empty' : null;
+  useEffect(() => {
+    if (!what) return;
+    const account = useLiveStore.getState().wallets.find((w) => w.address === allotments.mainAddress);
+    void magicSatoriRead(account?.seedGroup ?? allotments.mainAddress, what);
+  }, [what, allotments.mainAddress]);
+  if (found.length === 0 && unread === 0) return null;
   return (
     <div data-testid="live-sweep-card" style={{ marginBottom: 16 }}>
       <div className="section-label" style={{ marginTop: 0 }}>On your Evrmore addresses</div>

@@ -4962,11 +4962,14 @@ export class LiveWalletService implements WalletEngine {
   }
 
   /** The same for every Evrmore address of these words that a wallet here covers,
-   *  receive and change, that key always among them (satoriEvrKeys.ts). None for
-   *  an imported key. Throws when the wallet is locked or left meanwhile. */
-  async satoriEvrKeyAddresses(): Promise<SatoriEvrKey[]> {
-    if (this.activeFamily !== 'evm' || this.activeKind === 'pk') return [];
-    const evm = this.evmModules();
+   *  receive and change, that key always among them (satoriEvrKeys.ts). Asked of
+   *  a Base account; with `onCoins`, of a wallet of the words on a chain of coins
+   *  too. None for an imported key. Throws when the wallet is locked or left
+   *  meanwhile. */
+  async satoriEvrKeyAddresses({ onCoins = false } = {}): Promise<SatoriEvrKey[]> {
+    const ofWords = this.activeFamily === 'evm' || (onCoins && this.activeFamily === 'utxo');
+    if (!ofWords || this.activeKind === 'pk') return [];
+    const evm = await this.requireEvm();
     const seed = this.requireSeed();
     const hdIndex = this.activeHdIndex;
     const known = this.evrAsEvm.get(seed) ?? new Map();

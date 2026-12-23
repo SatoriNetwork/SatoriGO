@@ -2,15 +2,21 @@
 // Ravencoin wallet, opens the first and shows no other's amounts, so a person is not told of coins in
 // another. Kept for each such wallet: its id, its chain, the addresses Magic's coins may be at, never a
 // word or a key, and whether the servers have told of history at one of them.
+//
+// Each Evrmore wallet of words has a second entry besides, of chain 'base': its words' Base address, for
+// the SATORI that lies on Base for their Evrmore addresses (home's other line, MagicSatoriLine.tsx).
 
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type ChainId, type ChainNetwork } from './chain/chainParams';
 import { createElectrumClient } from './chain/electrumClient';
+import { loadEvmModules } from './chain/engine';
 import { ElectrumWalletDataProvider, hasHistory } from './chain/electrumProvider';
 import { deriveAddress, mnemonicToSeed } from './chain/keys';
 import type { WalletSummary } from './chain/liveWallet';
 import { applyStoredElectrumServers } from './chain/network';
 import { getStorage } from './storage';
+import { evmProviderFor } from '../store/evmBalances';
 import { liveService } from '../store/liveStore';
+import { askSatoriAllotments } from '../store/satoriAllotments';
 import { writeQueue } from '../store/writeAndFollow';
 
 const RECORD_KEY = 'magicUsed';
@@ -19,7 +25,7 @@ const CHAINS = [EVRMORE_MAINNET, RAVENCOIN_MAINNET];
 
 interface Entry {
   id: string;
-  chain: ChainId;
+  chain: ChainId | 'base';
   addresses: string[];
   /** Something is there: not asked again. */
   found?: true;
@@ -43,18 +49,33 @@ function change(edit: (entries: Entry[]) => Entry[]): Promise<void> {
   });
 }
 
+/** The words' first account on Base; null in a build without that engine. */
+async function baseAddressOf(seed: Uint8Array): Promise<string | null> {
+  const evm = await loadEvmModules();
+  if (!evm) return null;
+  const { address, privateKey } = evm.deriveEvmKey(seed, 0);
+  privateKey.fill(0);
+  return address;
+}
+
 /** `address` is the wallet's first. Of its `words`, Magic could leave a send's change on a wallet that
- *  never received: the first change address. On Ravencoin it had coins at Bitcoin's coin type too. */
+ *  never received: the first change address. On Ravencoin it had coins at Bitcoin's coin type too. An
+ *  Evrmore wallet of words has a second entry, of the words' Base address. */
 export async function recordMagicUsed(id: string, network: ChainNetwork, address: string, words?: string): Promise<void> {
   const addresses = [address];
+  const kept: Entry[] = [{ id, chain: network.chainId, addresses }];
   if (words) {
     const seed = await mnemonicToSeed(words);
     const first = (chain: 0 | 1, legacy: boolean) => deriveAddress(seed, network, 0, chain, 0, legacy).address;
     if (network === RAVENCOIN_MAINNET) addresses.push(first(0, true), first(1, false), first(1, true));
-    else addresses.push(first(1, false));
+    else {
+      addresses.push(first(1, false));
+      const base = await baseAddressOf(seed);
+      if (base) kept.push({ id, chain: 'base', addresses: [base] });
+    }
   }
   // A move run again comes to the same wallet: it is kept once, as it was.
-  await change((entries) => (entries.some((e) => e.id === id) ? entries : [...entries, { id, chain: network.chainId, addresses }]));
+  await change((entries) => (entries.some((e) => e.id === id) ? entries : [...entries, ...kept]));
 }
 
 /** Asks one chain's servers, the ones the wallet asks when opened there, about its wallets of `open`. */
@@ -69,9 +90,9 @@ async function ask(network: ChainNetwork, open: Entry[]): Promise<void> {
     entries.map(async ({ id, addresses }) => {
       const answers = await Promise.allSettled(addresses.map((address) => hasHistory(() => provider.getAddressHistory(address))));
       if (answers.some((a) => a.status === 'fulfilled' && a.value)) {
-        await change((all) => all.map((e) => (e.id === id ? { ...e, found: true } : e)));
+        await change((all) => all.map((e) => (e.id === id && e.chain === network.chainId ? { ...e, found: true } : e)));
       } else if (answers.every((a) => a.status === 'fulfilled')) {
-        await change((all) => all.filter((e) => e.id !== id));
+        await change((all) => all.filter((e) => e.id !== id || e.chain !== network.chainId));
       }
     }),
   );
@@ -97,7 +118,7 @@ export async function lookUpMagicUsed(): Promise<void> {
 
 /** The person has opened it. */
 export async function forgetMagicUsed(id: string): Promise<void> {
-  await change((entries) => entries.filter((e) => e.id !== id)).catch(() => undefined);
+  await change((entries) => entries.filter((e) => e.id !== id || e.chain === 'base')).catch(() => undefined);
 }
 
 /** Those of `wallets` where something is there, Evrmore's first. */
@@ -106,4 +127,60 @@ export async function magicUsedFound(wallets: WalletSummary[]): Promise<WalletSu
   return CHAINS.flatMap(({ chainId }) =>
     wallets.filter((w) => entries.some((e) => e.found && e.id === w.id && e.chain === chainId)),
   );
+}
+
+// --- SATORI on Base for the words' Evrmore addresses -------------------------
+
+/** Words are one and the same wherever their Base account 0 is, which names its seed group. */
+const sameWords = (e: Entry, group: string) => e.addresses[0].toLowerCase() === group.toLowerCase();
+
+export interface MagicSatori {
+  /** The words' Base address. */
+  base: string;
+  /** SATORI was seen on one of their Evrmore addresses. */
+  found: boolean;
+}
+
+/** What is kept for `wallet`: an Evrmore wallet of words that the move made, or a Base account of the
+ *  same words. Null for anybody else. Read after whatever is being written. */
+export async function magicSatoriOf(wallet: { id: string; seedGroup?: string }): Promise<MagicSatori | null> {
+  const entry = (await inTurn(read).catch(() => [])).find(
+    (e) => e.chain === 'base' && (e.id === wallet.id || (!!wallet.seedGroup && sameWords(e, wallet.seedGroup))),
+  );
+  return entry ? { base: entry.addresses[0], found: !!entry.found } : null;
+}
+
+/** Is SATORI there for the words of the open Evrmore wallet `id`? The addresses Rewards asks, one request
+ *  for fifty of them, asked once. Found, it is kept and not asked again. Every address read and empty,
+ *  the entry goes, unless the wallet still owes its scan: then not every address is known. Anything else
+ *  is asked by a later call. Never throws, and a lock or another wallet in the middle ends it. */
+export async function lookUpMagicSatori(id: string): Promise<void> {
+  try {
+    if (!(await read()).some((e) => e.id === id && e.chain === 'base' && !e.found)) return;
+    const svc = liveService();
+    const left = () => !svc.isUnlocked() || svc.activeWalletId() !== id;
+    if (left()) return;
+    const whole = !(await svc.needsWiderScan());
+    const keys = await svc.satoriEvrKeyAddresses({ onCoins: true });
+    const provider = await evmProviderFor('base');
+    if (!provider || keys.length === 0 || left()) return;
+    const answered = [...(await askSatoriAllotments(provider, keys)).values()];
+    if (left()) return;
+    if (answered.some((a) => a.outcome === 'something')) {
+      await change((all) => all.map((e) => (e.id === id && e.chain === 'base' ? { ...e, found: true } : e)));
+    } else if (whole && answered.length === keys.length && answered.every((a) => a.outcome === 'nothing')) {
+      await change((all) => all.filter((e) => e.id !== id || e.chain !== 'base'));
+    }
+  } catch {
+    // Nothing is told of it.
+  }
+}
+
+/** What Rewards read on an account of the words of seed group `group`. 'shown': the person has seen how
+ *  much is there, and home says nothing more of it. 'empty' (every address read): what was found before
+ *  is gone. One not found yet stays, as that read may come before the scan. */
+export async function magicSatoriRead(group: string, what: 'shown' | 'empty'): Promise<void> {
+  await change((all) =>
+    all.filter((e) => e.chain !== 'base' || !sameWords(e, group) || (what === 'empty' && !e.found)),
+  ).catch(() => undefined);
 }
