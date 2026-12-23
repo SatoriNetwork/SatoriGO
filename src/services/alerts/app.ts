@@ -6,7 +6,7 @@ import { nativeAlerts } from '#platform-native';
 import { ElectrumWalletDataProvider } from '../chain/electrumProvider';
 import { electrumServersStorageKey } from '../chain/network';
 import { getStorage } from '../storage';
-import { evmChainKeyOf } from '../../store/evmChains';
+import { evmChainKeyOf, loadEvmChainInfos } from '../../store/evmChains';
 import { activeEvmChain, hiddenKey, liveService, pinnedKey, useLiveStore, walletEvmTokens } from '../../store/liveStore';
 import type { Shown } from './rule';
 import { buildWatch, type Watch, type WatchSources } from './watch';
@@ -25,7 +25,8 @@ async function sources(s: State, kept: string | null): Promise<WatchSources> {
   // The list the app itself shows: the sealed record of the wallets is not opened.
   const wallets = s.wallets;
   const hiddenChains = new Set(s.hiddenChains.map(evmChainKeyOf));
-  const evmChains = s.evm.chains.map((c) => c.key).filter((key) => !hiddenChains.has(key));
+  // The chains are asked of their own list: the store's copy of it lands by itself, at times after the wallets.
+  const evmChains = (await loadEvmChainInfos()).map((c) => c.key).filter((key) => !hiddenChains.has(key));
   const src: WatchSources = { wallets, hideBalances: s.hideBalances, evmChains, servers: {}, pinned: {}, hidden: {}, evmTokens: {} };
 
   // Every address of the open wallet. The store names a wallet and lists
@@ -70,9 +71,12 @@ async function write(): Promise<void> {
   try {
     const kept = await alerts.watching();
     const s = useLiveStore.getState();
-    // An empty list is believed only where the app says there is no wallet.
-    // Before the list is loaded, or when it could not be, the watch stays.
-    if (s.wallets.length === 0 && (s.phase !== 'onboarding' || s.error)) return;
+    // Nothing is written before all it is built from has been loaded: an
+    // account that leaves the watch for a moment loses what the shell kept of
+    // it. The start loads the settings and the wallets before it ends, and an
+    // empty list of wallets is believed only where the app says there is none
+    // (it may not have been read). The rest is read where it is kept (sources).
+    if (s.phase === 'boot' || (s.wallets.length === 0 && (s.phase !== 'onboarding' || s.error))) return;
     const watch = buildWatch(await sources(s, kept));
     const json = JSON.stringify(watch);
     if (json !== kept) await alerts.watch(json, watch.accounts.map((a) => a.key));
@@ -174,7 +178,7 @@ export function inFront(screen: InFront): void {
   look();
 }
 
-const WATCHED = ['wallets', 'activeWalletId', 'addresses', 'phase', 'hideBalances', 'hiddenChains', 'evm', 'electrumServers', 'pinnedAssets', 'hiddenAssets', 'evmTokens'] as const;
+const WATCHED = ['wallets', 'activeWalletId', 'addresses', 'phase', 'hideBalances', 'hiddenChains', 'electrumServers', 'pinnedAssets', 'hiddenAssets', 'evmTokens'] as const;
 const SHOWN = ['phase', 'syncing', 'wallets', 'activeWalletId', 'txs', 'assets', 'network', 'lastSyncAt', 'offline', 'tao', 'hideBalances', 'evm', 'evmTokens'] as const;
 
 /** Joins the open app to the check for as long as LiveApp is there: the watch

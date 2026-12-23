@@ -14,6 +14,7 @@ import type { WalletEntry, WalletSummary } from '../chain/liveWallet';
 import { electrumServersStorageKey } from '../chain/network';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { mergeBalanceRows } from '../../store/balanceCache';
+import { loadEvmChainInfos } from '../../store/evmChains';
 import { runCheck, type CheckState, type Servers } from './run';
 import { makeTx, Server } from './testing/electrum';
 import type { Watch } from './watch';
@@ -298,13 +299,38 @@ describe('writeWatch: what the check is to look at', () => {
 
   it('watches an EVM account on every chain the person has not hidden', async () => {
     const p = phone();
-    const chains = [{ key: 'base' }, { key: 'bsc' }] as State['evm']['chains'];
-    at(named('Coins'), { evm: { chains, activeChainKey: 'base' } });
+    const every = (await loadEvmChainInfos()).map((c) => c.key);
+    expect(every).toEqual(expect.arrayContaining(['base', 'bsc']));
+    at(named('Coins'));
     await app.writeWatch();
-    expect(p.account(named('Coins')).map((a) => a.chain)).toEqual(['base', 'bsc']);
+    expect(p.account(named('Coins')).map((a) => a.chain)).toEqual(every);
     store.useLiveStore.setState({ hiddenChains: ['evm:bsc'] });
     await app.writeWatch();
-    expect(p.account(named('Coins')).map((a) => a.chain)).toEqual(['base']);
+    expect(p.account(named('Coins')).map((a) => a.chain)).toEqual(every.filter((key) => key !== 'bsc'));
+  });
+
+  it('writes nothing while the app starts, whatever of it lands first: no account leaves the watch for a moment', async () => {
+    const p = phone();
+    const coins = named('Coins');
+    const chains = await loadEvmChainInfos();
+    at(coins, { hideBalances: true, evm: { chains, activeChainKey: 'base' } });
+    await app.writeWatch();
+    const before = p.kept.keys;
+    expect(before).toEqual(expect.arrayContaining([keyOf(coins, 'base'), keyOf(coins, 'bsc'), keyOf(named('Savings'))]));
+    // The app starts again: nothing of it is loaded yet.
+    store.useLiveStore.setState({ phase: 'boot', wallets: [], activeWalletId: null, addresses: [], hideBalances: false, evm: { chains: [], activeChainKey: null } });
+    join();
+    // The wallets land before the settings, and the start ends before the chains are there.
+    store.useLiveStore.setState({ wallets: summaries, activeWalletId: coins.id });
+    await app.writeWatch();
+    store.useLiveStore.setState({ hideBalances: true });
+    await app.writeWatch();
+    store.useLiveStore.setState({ phase: 'locked' });
+    await app.writeWatch();
+    store.useLiveStore.setState({ evm: { chains, activeChainKey: 'base' } });
+    await app.writeWatch();
+    for (const [, keys] of p.alerts.watch.mock.calls) expect(keys).toEqual(expect.arrayContaining(before));
+    expect(p.alerts.watch).toHaveBeenCalledTimes(1);
   });
 
   it('adds the addresses of the open wallet, and only to their own wallet', async () => {
@@ -343,7 +369,7 @@ describe('writeWatch: what the check is to look at', () => {
     expect(p.account(named('Key'))[0].servers).toEqual(['wss://own.example:50004']);
     expect(p.account(named('Key'))[0].named).toBeUndefined();
     expect(p.account(named('Miner'))[0].servers).toBeUndefined();
-    expect(p.account(coins)[0].tokens!.map((t) => t.symbol)).toEqual(['ADDED', 'GOOD']);
+    expect(p.account(coins).find((a) => a.chain === 'base')!.tokens!.map((t) => t.symbol)).toEqual(['ADDED', 'GOOD']);
     await getStorage().remove(electrumServersStorageKey('mainnet'));
   });
 
