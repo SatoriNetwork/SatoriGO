@@ -107,7 +107,7 @@ const sameSymbol = (a: string | undefined, b: string) => a?.toUpperCase() === b.
 const readAt = new WeakMap<object, number>();
 
 function noteRead(s: State, prev: State): void {
-  if (!s.network || s.network === prev.network || s.assets === prev.assets) return;
+  if (!s.network || s.network === prev.network) return;
   const before = new Set<object>(prev.assets);
   for (const row of s.assets) if (!before.has(row)) readAt.set(row, s.network.blockHeight);
 }

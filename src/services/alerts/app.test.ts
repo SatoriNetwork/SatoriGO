@@ -513,6 +513,9 @@ describe('what the app has shown the person', () => {
     // Nothing answered but the block: no balance is noted at it.
     store.useLiveStore.setState(connected(102));
     expect(shownOf(p, keyOf(coins, 'base')).block).toBe(101);
+    // Rows that come with no block of their own are not noted under the one before.
+    store.useLiveStore.setState({ assets: [balance('ETH', 50n, true)] });
+    expect(shownOf(p, keyOf(coins, 'base')).block).toBe(101);
   });
 
   it('notes a Bittensor balance as the check counts it: free and reserved, at the finalized block', async () => {
