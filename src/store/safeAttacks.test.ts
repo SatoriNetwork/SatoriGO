@@ -17,7 +17,7 @@ import * as liveModule from './liveStore';
 import { useLiveStore } from './liveStore';
 import { resetEvmProvidersForTests } from './evmBalances';
 import { resetUnansweredEvmSendsForTests } from './evmSend';
-import { resetSafeFloorsForTests, useSafePayments } from './safePayments';
+import { resetSafeFloorsForTests, useSafePayments, type SafeDraft } from './safePayments';
 import { useSafeList } from './safeList';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../services/storage';
 import { fakeSafe, signSafeTx, K1, K2, K3, O1, O2, O3, PAYEE, SAFE, type FakeSafe } from '../test/fakeSafe';
@@ -1276,5 +1276,144 @@ describe('the number of the next payment, when the page lacks one this phone or 
     await refreshing;
     expect(safe().payments.map((p) => p.tx.nonce)).toEqual([0n, 1n]);
     expect(next()).toBe(2n);
+  });
+});
+
+describe('a new payment, when another owner has made one with its number since the page was read', () => {
+  const mine = safePayment(PAYEE, ETH / 10n, 0n);
+  const theirs = safePayment(PAYEE, ETH / 5n, 0n);
+  const another = safePayment(PAYEE, ETH / 4n, 1n);
+  const onPage = () => safe().payments.map((p) => [p.tx.nonce, p.tx.value]);
+  /** What Safe's service was asked and told, since its `from`th request. */
+  const toTheService = (from: number) => fake.service.slice(from).map((r) => r.method);
+  const words = (was: number, now: number) =>
+    `Another owner made payment number ${was} in the meantime. This one is number ${now} now: check it and sign.`;
+
+  /** The wallet opened and a payment reviewed: what the other owners do next, this page has not read. */
+  async function reviewed() {
+    await safe().open(ref);
+    return safe().draft(mine)!;
+  }
+
+  async function renumbered(draft: SafeDraft, now: number) {
+    const got = await safe().sign(draft);
+    expect(got).toMatchObject({ ok: false, message: words(Number(draft.tx.nonce), now), again: { account: O1 } });
+    const again = (got as { again: SafeDraft }).again;
+    expect(again.tx).toEqual({ ...mine, nonce: BigInt(now) });
+    expect(again.hash).toBe(safeTxHash(8453, SAFE, again.tx));
+    return again;
+  }
+
+  async function nothingSigned(signing: { mock: { calls: unknown[] } }) {
+    expect(signing.mock.calls).toEqual([]);
+    expect(await getStorage().get(KEPT)).toBeFalsy();
+    expect(fake.posted).toEqual([]);
+  }
+
+  it('signs nothing and gives it back with the next number: signed again, both are on the page with their own', async () => {
+    const draft = await reviewed();
+    fake.wait(theirs, [K2]);
+    const signing = vi.spyOn(liveModule.liveService(), 'signTypedDataEvm');
+    const again = await renumbered(draft, 1);
+    await nothingSigned(signing);
+    // The page shows the other's now.
+    expect(onPage()).toEqual([[0n, ETH / 5n]]);
+    const from = fake.service.length;
+    expect(await safe().sign(again)).toEqual({ ok: true, hash: again.hash, note: null });
+    expect(onPage()).toEqual([[0n, ETH / 5n], [1n, ETH / 10n]]);
+    // Asked once more before this one too, being new: then posted, and the list read back.
+    expect(toTheService(from)).toEqual(['GET', 'POST', 'GET']);
+  });
+
+  it('gives it the number after two of them, and another again if a third was made before the next press', async () => {
+    const draft = await reviewed();
+    fake.wait(theirs, [K2]);
+    fake.wait(another, [K3]);
+    const again = await renumbered(draft, 2);
+    fake.wait(safePayment(PAYEE, ETH / 3n, 2n), [K2]);
+    expect(await safe().sign(again)).toMatchObject({ ok: false, message: words(2, 3), again: { tx: { nonce: 3n } } });
+    expect(fake.posted).toEqual([]);
+  });
+
+  it('signs nothing when the list answers and the node then does not', async () => {
+    const draft = await reviewed();
+    fake.wait(theirs, [K2]);
+    const signing = vi.spyOn(liveModule.liveService(), 'signTypedDataEvm');
+    const listing = fake.hold(`safes=${SAFE}`);
+    onTestFinished(listing.letGo);
+    const out = safe().sign(draft);
+    await vi.waitFor(() => expect(listing.asked()).toBe(true));
+    fake.nodeDown = true;
+    listing.letGo();
+    expect(await out).toEqual({ ok: false, message: 'Not all waiting payments are read. Refresh before making a new one.' });
+    await nothingSigned(signing);
+  });
+
+  it('signs nothing when another shared wallet was opened while the list was asked: its number could not be looked at', async () => {
+    const other = '0x2222222222222222222222222222222222222222';
+    fake.others[other] = {};
+    const draft = await reviewed();
+    fake.wait(theirs, [K2]);
+    const signing = vi.spyOn(liveModule.liveService(), 'signTypedDataEvm');
+    const listing = fake.hold(`safes=${SAFE}`);
+    onTestFinished(listing.letGo);
+    const out = safe().sign(draft);
+    await vi.waitFor(() => expect(listing.asked()).toBe(true));
+    // The page now read through is the other's: it says nothing of this one's numbers.
+    await safe().open({ chainKey: 'base', address: other });
+    listing.letGo();
+    expect(await out).toMatchObject({ ok: false });
+    await nothingSigned(signing);
+  });
+
+  it('signs with the number it has when Safe\'s service does not answer', async () => {
+    const draft = await reviewed();
+    fake.wait(theirs, [K2]);
+    fake.down = 503;
+    expect(await safe().sign(draft)).toMatchObject({ ok: true, hash: draft.hash });
+  });
+
+  it('keeps its number beside one on the list that nobody has signed', async () => {
+    const draft = await reviewed();
+    fake.wait(theirs, []);
+    expect(await safe().sign(draft)).toEqual({ ok: true, hash: draft.hash, note: null });
+  });
+
+  it('keeps its number when this very payment was made by another owner too: signed again as a new one, it could be paid twice', async () => {
+    const draft = await reviewed();
+    fake.wait(theirs, [K3]);
+    fake.wait(mine, [K2]);
+    expect(await safe().sign(draft)).toEqual({ ok: true, hash: draft.hash, note: null });
+    expect(onPage()).toEqual([[0n, ETH / 5n], [0n, ETH / 10n]]);
+    expect(safe().payments[1].signed.sort()).toEqual([O1, O2].sort());
+  });
+
+  it('gets the next number all the same when the copy of it on the list was signed by nobody', async () => {
+    const draft = await reviewed();
+    fake.wait(theirs, [K3]);
+    fake.wait(mine, []);
+    await renumbered(draft, 1);
+  });
+
+  it('is not what a rejection is: that keeps the number it rejects, with nothing asked first', async () => {
+    fake.wait(theirs, [K2]);
+    await safe().open(ref);
+    const draft = safe().draft(safe().rejection(0n)!)!;
+    const from = fake.service.length;
+    expect(await safe().sign(draft)).toEqual({ ok: true, hash: draft.hash, note: null });
+    expect(toTheService(from)).toEqual(['POST', 'GET']);
+  });
+
+  it('is not what a signature on one that waits is, nor a second press on one that is on the list: nothing asked first', async () => {
+    fake.wait(theirs, [K2]);
+    await safe().open(ref);
+    let from = fake.service.length;
+    expect(await safe().sign(safe().draft(theirs)!)).toMatchObject({ ok: true });
+    expect(toTheService(from)).toEqual(['POST', 'GET']);
+    const draft = safe().draft(safePayment(PAYEE, ETH / 10n, 1n))!;
+    expect(await safe().sign(draft)).toMatchObject({ ok: true });
+    from = fake.service.length;
+    expect(await safe().sign(draft)).toMatchObject({ ok: true });
+    expect(toTheService(from)[0]).toBe('POST');
   });
 });

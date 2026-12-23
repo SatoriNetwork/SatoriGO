@@ -2,8 +2,9 @@
 // in as text. The chain says what the wallet is (evm/safeChain.ts); Safe's service and a pasted text only bring
 // payments and signatures (evm/safeService.ts, evm/safeShare.ts).
 //
-// Safe's service is asked when the screen opens and when the person asks again, never on a timer. What this phone
-// signed or took in is kept here until its number is used, so a service that is down loses nothing.
+// Safe's service is asked when the screen opens, when the person asks again and before a new payment is signed, never on
+// a timer. What this phone signed or took in is kept here until its number is used, so a service that is down loses
+// nothing.
 //
 // Everything EVM is reached through loadEvmModules() (the build flag). The type-only imports are erased at compile time.
 
@@ -115,7 +116,8 @@ export type SafeDone =
       /** The page could not be read again: it still shows things as they were before. */
       stale?: boolean;
     }
-  | { ok: false; message: string; changed?: boolean };
+  /** `again`: nothing was signed, as the number was taken. This is the payment with the next one, to be shown. */
+  | { ok: false; message: string; changed?: boolean; again?: SafeDraft };
 
 export type SafeQuoted = { ok: true; quote: SafeSendQuote } | { ok: false; message: string };
 
@@ -338,6 +340,11 @@ function floorOf(ref: SafeRef, nonce = 0n): bigint {
 
 export const resetSafeFloorsForTests = () => floors.clear();
 
+/** The number a new payment gets after `payments`. From the floor: the read after a payment was told as used may have
+ *  failed. */
+const newNumber = (ref: SafeRef, safe: SafeState, payments: readonly SafePayment[]) =>
+  nextSafeNonce({ ...safe, nonce: floorOf(ref) }, payments);
+
 /** The shared wallet as the chain has it, its number no lower than the floor. */
 async function readSafe(evm: Evm, rpc: EvmRpcClient, ref: SafeRef) {
   const read = await evm.readSafe(rpc, ref.address);
@@ -359,6 +366,7 @@ const NOT_SAFE = {
 const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
 const CHANGED = 'Something changed since this was drawn. Check it again.';
+export const NOT_ALL_READ = 'Not all waiting payments are read. Refresh before making a new one.';
 const NOT_REREAD = 'This page could not be read again: refresh the shared wallet to see it.';
 const NOT_SIGNED =
   'No owner of this shared wallet has signed this payment, so it was not added. It may have been changed on the way: ask for it again.';
@@ -370,8 +378,9 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     set({ waitingRead: false });
   };
 
-  /** The waiting payments: the service's and this phone's, each once, without those whose number is used. */
-  async function gather(evm: Evm, ref: SafeRef, safe: SafeState, mine: number) {
+  /** The waiting payments: the service's and this phone's, each once, without those whose number is used. Drawn, and
+   *  given back whether drawn or not. */
+  async function gather(evm: Evm, ref: SafeRef, safe: SafeState, mine: number): Promise<SafePayment[]> {
     // One for a screen that has gone draws nothing, and does not count against the open screen's.
     const nth = turn === mine ? ++reads : 0;
     const { rpc } = await engine(ref);
@@ -415,6 +424,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     const now = await readKept(evm, ref);
     const sentTxid = (hash: string) => now.find((k) => k.hash === hash)?.sending?.txid;
     if (turn === mine && nth === reads) set({ payments: payments.map((p) => ({ ...p, sentTxid: sentTxid(p.hash) })), waitingRead: true });
+    return payments;
   }
 
   /** What the Safe holds: its coin, the tokens this wallet lists, and those a waiting payment names. */
@@ -654,13 +664,43 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     return problem?.message ?? null;
   }
 
-  /** After posting: the service's list once more, so the payment shows as on it. */
-  async function relist(evm: Evm, ref: SafeRef, mine: number) {
+  /** The service's list once more, for the open screen: before a new payment is signed, and after posting, so that the
+   *  payment shows as on it. False when the service did not answer. */
+  async function relist(evm: Evm, ref: SafeRef, mine: number): Promise<boolean> {
     const answer = await evm.waitingOnSafe(ref.chainKey, ref.address);
-    if (turn !== mine || !answer.ok) return;
+    if (turn !== mine || !answer.ok) return answer.ok;
     listed = answer.waiting;
     unread();
     set({ serviceNote: null, leftOut: answer.leftOut, more: answer.more });
+    return true;
+  }
+
+  /** Before a new payment is signed. Its number is from the page as last read, another owner may have made a payment
+   *  since, and of two with one number only one can ever be paid. So the list is asked once more, and where it has one
+   *  an owner signed on that number nothing is signed: the payment is given back with the next free number, to be looked
+   *  at and signed as that. Null when it may be signed as it is. */
+  async function takenSince(
+    evm: Evm,
+    ref: SafeRef,
+    safe: SafeState,
+    draft: SafeDraft,
+    mine: number,
+  ): Promise<(SafeDone & { ok: false }) | null> {
+    // Safe's service not answering holds nothing back.
+    if (!(await relist(evm, ref, mine))) return null;
+    // What this read found, not what the page shows: another read under way may keep this one from being drawn.
+    const waiting = await gather(evm, ref, safe, mine).catch(() => null);
+    // Not all read, or a screen that has gone: the number is not known to be free.
+    if (!waiting || turn !== mine) return { ok: false, message: NOT_ALL_READ };
+    const { nonce } = draft.tx;
+    const holders = waiting.filter((p) => p.tx.nonce === nonce && p.signed.length);
+    // One of them with this one's hash is this very payment, made by another owner too: the signature is one more on it.
+    if (!holders.length || holders.some((p) => p.hash === draft.hash)) return null;
+    const next = newNumber(ref, safe, waiting);
+    const again = get().draft({ ...draft.tx, nonce: next });
+    if (!again) return { ok: false, message: CHANGED, changed: true };
+    const message = `Another owner made payment number ${nonce} in the meantime. This one is number ${next} now: check it and sign.`;
+    return { ok: false, again, message };
   }
 
   /** The answer for what was signed, added or put on the list. It is done by now: a page that cannot be read again
@@ -683,8 +723,7 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     payment(token, to, amount) {
       const { ref, safe, payments, waitingRead } = get();
       if (!ref || !safe || !waitingRead || !loaded || !loaded.isEvmAddress(to)) return null;
-      // From the floor: the read after a payment was told as used may have failed.
-      const nonce = nextSafeNonce({ ...safe, nonce: floorOf(ref) }, payments);
+      const nonce = newNumber(ref, safe, payments);
       return token ? loaded.safeTokenPayment(token, to, amount, nonce) : loaded.safePayment(to, amount, nonce);
     },
 
@@ -760,7 +799,13 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
         const { evm, rpc } = await engine(ref);
         if (!safe.version) return { ok: false, message: 'This app does not sign for this kind of shared wallet.' };
         if (!isSafeOwner(safe, draft.account)) return { ok: false, message: 'This account is not an owner.' };
-        if (evm.describeSafeTx(safe.address, draft.tx).kind === 'unsupported') return { ok: false, message: 'This cannot be signed here.' };
+        const { kind } = evm.describeSafeTx(safe.address, draft.tx);
+        if (kind === 'unsupported') return { ok: false, message: 'This cannot be signed here.' };
+        // A new one alone: a signature on one that waits keeps its number, and a rejection shares one on purpose.
+        if (kind !== 'cancel' && !get().payments.some((p) => p.hash === draft.hash)) {
+          const taken = await takenSince(evm, ref, safe, draft, mine);
+          if (taken) return taken;
+        }
         const signed = liveService().signTypedDataEvm(evm.safeTxTypedData(rpc.chain.chainId, safe.address, draft.tx));
         const by = evm.recoverSafeSigner(draft.hash, signed.signature);
         if (!by || !sameAddress(by, draft.account)) return { ok: false, message: CHANGED, changed: true };

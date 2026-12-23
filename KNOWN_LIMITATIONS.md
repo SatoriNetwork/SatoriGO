@@ -625,6 +625,11 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       too.
     - Safe's own list may be short of a payment or a signature made here when its
       server does not answer: this phone keeps it, and the text or QR carries it.
+    - Of two payments with the same number only one can ever be paid. Before a new
+      one is signed Safe's list is asked again, but two owners who sign within the
+      same seconds, or pass payments by text alone, can still give two payments one
+      number. The page shows both until one is paid; then the other leaves the
+      list, and no history of it is kept here.
 
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,

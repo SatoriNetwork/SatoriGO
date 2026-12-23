@@ -1244,3 +1244,55 @@ describe('a page whose waiting payments were not all read', () => {
     await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
   });
 });
+
+describe('a payment whose number another owner has taken since the page was read', () => {
+  const THEIRS = () => pay(0n, PAYEE, ETH / 5n);
+  const numberShown = () => within(byId('live-safe-review')).getByText('Number', { selector: '.sum-key' }).parentElement;
+
+  /** The wallet opened, a payment typed and reviewed: what the other owners do next, this page has not read. */
+  async function toReview() {
+    await open();
+    tap('live-safe-new');
+    type('live-safe-to', PAYEE);
+    type('live-safe-amount', '0.1');
+    tap('live-safe-review-button');
+  }
+
+  it('is shown again with the next number, and signed at the next press with nothing typed again', async () => {
+    await toReview();
+    fake.wait(THEIRS(), [K2]);
+    confirm();
+    await waitFor(() =>
+      expect(byId('live-safe-notice')).toHaveTextContent(
+        'Another owner made payment number 0 in the meantime. This one is number 1 now: check it and sign.',
+      ),
+    );
+    expect(numberShown()).toHaveTextContent('Number1');
+    expect(signer.signedTyped).toBe(0);
+    expect(await getStorage().get(`safePayments:base:${SAFE.toLowerCase()}`)).toBeFalsy();
+    expect(fake.posted).toEqual([]);
+    // The tick and the password stand: one press more.
+    tap('live-safe-confirm');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Payment number 1' })).toBeInTheDocument());
+    expect(signer.signedTyped).toBe(1);
+    tap('live-safe-back');
+    const waiting = screen.getAllByTestId('live-safe-waiting');
+    expect(waiting).toHaveLength(2);
+    expect(waiting[0]).toHaveTextContent(/0\.2 ETH.*Number 0\. 1 of 2 signed/);
+    expect(waiting[1]).toHaveTextContent(/0\.1 ETH.*Number 1\. 1 of 2 signed/);
+  });
+
+  it('says on the review that not all is read, and signs nothing, when the list answers and the node then does not', async () => {
+    await toReview();
+    fake.wait(THEIRS(), [K2]);
+    const listing = fake.hold(`safes=${SAFE}`);
+    onTestFinished(listing.letGo);
+    confirm();
+    await waitFor(() => expect(listing.asked()).toBe(true));
+    fake.nodeDown = true;
+    listing.letGo();
+    await waitFor(() => expect(byId('live-safe-error')).toHaveTextContent(NOT_ALL_READ));
+    expect(byId('live-safe-review')).toBeInTheDocument();
+    expect(signer.signedTyped).toBe(0);
+  });
+});

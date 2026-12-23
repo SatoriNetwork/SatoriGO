@@ -20,6 +20,7 @@ import { useLiveStore, walletsOnChain } from '../../../store/liveStore';
 import {
   isSafeOwner,
   nextSafeNonce,
+  NOT_ALL_READ,
   sameAddress,
   safeSigner,
   safeNumberTaken,
@@ -199,7 +200,7 @@ function NotAllRead() {
   if (!stuck) return null;
   return (
     <p className="text-dim" data-testid="live-safe-unread" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 0 6px' }}>
-      Not all waiting payments are read. Refresh before making a new one.
+      {NOT_ALL_READ}
     </p>
   );
 }
@@ -274,7 +275,7 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
   }
 
   if (view.name === 'sign') {
-    return <SignStep view={view} go={go} setNotice={setNotice} setView={setView} />;
+    return <SignStep banner={banner} view={view} go={go} setNotice={setNotice} setView={setView} />;
   }
   if (view.name === 'send') {
     return <SendStep view={view} go={go} setNotice={setNotice} setView={setView} />;
@@ -696,7 +697,7 @@ interface StepProps<V> {
   setView(view: View): void;
 }
 
-function SignStep({ view, go, setNotice, setView }: StepProps<Extract<View, { name: 'sign' }>>) {
+function SignStep({ banner, view, go, setNotice, setView }: StepProps<Extract<View, { name: 'sign' }>> & { banner: ReactNode }) {
   const words = useWords();
   const { nameOf, chain } = words;
   const safe = useSafePayments((s) => s.safe)!;
@@ -720,6 +721,10 @@ function SignStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
           ? { tone: 'warning', text: `Signed, and kept on this phone. ${done.note}` }
           : { tone: 'info', text: "Signed. The other owners can see it on Safe's list." },
       );
+    } else if (done.again) {
+      // Nothing was signed: the same step, with the number it has now.
+      setView({ ...view, draft: done.again });
+      setNotice({ tone: 'warning', text: done.message });
     } else if (done.changed) {
       setView(view.back);
       setNotice({ tone: 'warning', text: done.message });
@@ -755,6 +760,7 @@ function SignStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
         </div>
         {said.to && <Recipient to={said.to} />}
         {draft.tx.nonce > safe.nonce && <Banner tone="info">It can be sent after the payments before it.</Banner>}
+        {banner}
         {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
         <Confirm act={act} label={rejecting ? 'Sign rejection' : 'Sign'} rejecting={rejecting} onBack={() => go(view.back)} onConfirm={confirm} />
       </div>
