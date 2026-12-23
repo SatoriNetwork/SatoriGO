@@ -5,7 +5,7 @@
 Satori GO is a non-custodial multi-chain wallet distributed as a browser extension.
 This policy describes exactly what data the extension handles, what leaves your
 device, and who can see it. It also covers what only the Satori app for Android
-does, which holds the same wallet: [shared wallets on Evrmore](#5-message-relays-only-for-shared-wallets-on-evrmore-and-for-payment-channels-in-the-android-app),
+does, which holds the same wallet: [shared wallets on Evrmore and payment channels](#5-message-relays-only-for-shared-wallets-on-evrmore-and-for-payment-channels-in-the-android-app),
 [the Satori tab](#the-satori-tab-the-satori-app-for-android-only),
 [Notifications](#notifications-the-satori-app-for-android-only) and
 [Phone data](#phone-data-the-satori-app-for-android-only).
@@ -20,8 +20,8 @@ Every statement below was checked against the source code, which is public at
   We keep no database of its users and nothing you do in the wallet is tied to an
   identity. Phone data, in the Android app, is apart from the wallet: it sends your
   phone's location to your own neuron. It is off until you turn it on, and what our
-  servers keep for it is listed in its section. Shared wallets on Evrmore, in the
-  Android app, leave sealed notes on [message relays](#5-message-relays-only-for-shared-wallets-on-evrmore-and-for-payment-channels-in-the-android-app),
+  servers keep for it is listed in its section. Shared wallets on Evrmore and
+  payment channels, in the Android app, leave sealed notes on [message relays](#5-message-relays-only-for-shared-wallets-on-evrmore-and-for-payment-channels-in-the-android-app),
   two of them ours. The Satori tab, in the Android app, is the Satori website:
   connected to your wallet it registers with our Satori Service and publishes
   what it predicts, as [its section](#the-satori-tab-the-satori-app-for-android-only) says.
@@ -46,6 +46,7 @@ and IndexedDB for the Monero scan) and never synced to a cloud by us:
 | Recovery phrase / private key | **Encrypted only**: AES-256-GCM, key derived with scrypt (N=2¹⁷) from your password. The plaintext exists in memory only while the wallet is unlocked, and is wiped on lock. |
 | Your password | **Never stored**, in any form. It is used to derive the decryption key and then discarded. |
 | Wallet names, addresses, address book, shared wallets and their payments, settings, cached balances and transaction history | In plain form (this is not secret data), locally only. |
+| Payment channels, in the Android app: of each its script (both sides' public keys and the lock), the coins last seen in it and the payments signed on it | In plain form, locally only. Whoever reads them sees who pays whom, how much, and when the lock ends. They cannot move the money with them: a claim also takes the private key of the one who is paid, and a take-back the payer's. |
 | Monero scan data (the payments found for your wallet) | **Encrypted**: AES-256-GCM, with a key derived from that wallet's own private key. Deleted with the wallet. |
 | Sites you have approved for dApp connect | Locally, as an `{origin, wallet}` pair. |
 
@@ -71,11 +72,13 @@ It adds this, in the app's private storage:
 
 When you open Shared wallets, those of the old version that a key of the open
 wallet is in are also written into the app's own list, in plain form, with the
-names they had.
+names they had. When you open Payment channels, the same is done with the old
+version's payment channels, with the payments signed on them.
 
 A backup file you save carries that copy too, whether or not you opened Shared
-wallets, sealed under the file's password like the rest of the file. Restoring
-the file puts what it carries into the app's private storage, in plain form.
+wallets or Payment channels, sealed under the file's password like the rest of
+the file. Restoring the file puts what it carries into the app's private storage,
+in plain form.
 
 Removing a wallet in the app does not touch the old version's files or that copy:
 its phrase or key stays on the phone. Removing an Evrmore wallet does not remove
@@ -221,18 +224,22 @@ shared wallets on those networks.
 
 The members of a shared wallet on Evrmore find that wallet, its payments and each
 other's signatures through **message relays**: public servers that keep short notes
-and give them to whoever asks. They are not the gateway of section 1, which this
-policy also calls a relay, and they are not part of Phone data.
+and give them to whoever asks. On a payment channel, on Evrmore or Ravencoin, the
+payer hands each payment to the one who is paid the same way. These relays are not
+the gateway of section 1, which this policy also calls a relay, and they are not
+part of Phone data.
 
 **Which ones.** `relay.satorinet.io` and `nostr.satorinet.io`, which are ours, and,
 up to eight in all, relays on the Satori network's public list. The app asks
 `network.satorinet.io` for that list, in a request that says nothing about you.
 **Some of those relays may be run by other people.**
 
-**When.** Nothing is sent to a relay before you open Shared wallets (Home,
-Tools), with one exception: on a phone where you restored a backup that holds
-shared wallets from your list or payment channels that pay you, Notifications,
-while on, ask about those.
+**When.** Nothing is sent to a relay before you open Shared wallets or Payment
+channels (Home, Tools), with one exception: on a phone where you restored a backup
+that holds shared wallets from your list or payment channels that pay you,
+Notifications, while on, ask about those.
+
+For shared wallets:
 
 - **Opening your list** sends the public keys of the open wallet, those of all its
   addresses together, to ask which shared wallets name them. Each shared wallet of
@@ -243,33 +250,63 @@ while on, ask about those.
   waits on your phone and that the relays do not show is written to them again.
 - **Making one, proposing a payment, signing it or saying no to it** writes notes,
   one for every member, yourself included.
-- **[Notifications](#notifications-the-satori-app-for-android-only)**, while on,
-  ask the relays for new signatures in your shared wallets, naming your keys and
-  the other members', also while the app is closed. They ask about every 15
-  minutes, for each shared wallet of yours that you have not hidden, in any of
-  your wallets and not only the open one. They also ask for notes on the payment
-  channels that pay you, naming your keys they pay and the payers'.
+
+For payment channels:
+
+- **Opening your list** sends the public key of the open wallet's first address, to
+  ask for the payments made to it and by it. Each later key of the wallet that one
+  of your channels is on is asked about too, and no other key is. The questions go
+  out together, so a relay can tell that those keys belong together. For channels
+  that pay you the payers' public keys are named as well. Then, of each channel you
+  pay into that has money in it, hidden or not, the relays are told what they lack:
+  the largest payment on it, or the channel alone while there is none. Channels the
+  old version kept on the phone are among them.
+- **Opening one, and adding money to it**, asks the relays, once the money is sent,
+  whether they have the channel, and writes a note to the one you pay if they do
+  not.
+- **Paying, each time, and sending a payment again** asks first whether more was
+  paid from another phone with the same words, then writes a note to the one you
+  pay.
+- **Claiming** asks first for payments made since, on all your channels. Neither a
+  claim nor taking the money back writes a note. After each of these acts your list
+  is read again, which asks as opening it does.
+
+**[Notifications](#notifications-the-satori-app-for-android-only)**, while on, ask
+the relays for new signatures in your shared wallets, naming your keys and the
+other members', also while the app is closed. They ask about every 15 minutes, for
+each shared wallet of yours that you have not hidden, in any of your wallets and
+not only the open one. They also ask for notes on the payment channels that pay
+you, naming your keys they pay and the payers'.
 
 **What a relay sees.** In the clear: which public key wrote to which, what kind
 of note it is (a shared wallet, a payment, a signature, a no or a channel's
-payment), its size, when it was written, and your IP address. So a relay sees
-which keys share a wallet, and who has signed or said no. The rest is encrypted
-so that only the member it is for can read it: the shared wallet's address, how
-many must sign, the payment with its amounts and who is paid, the description
-you give it, and the signatures.
+payment), its size, when it was written (a channel's note can carry an earlier
+date), and your IP address. So a relay sees which keys share a wallet, and who has
+signed or said no. Of a channel it sees which key pays which and when, not how
+much. The rest is encrypted. Of a shared wallet only the member a note is for can
+read it: the shared wallet's address, how many must sign, the payment with its
+amounts and who is paid, the description you give it, and the signatures. Of a
+channel only its two sides can: its script, which has the lock and gives its
+address, and the payment with its amount and the payer's signatures.
 **Anyone can ask a relay for the same notes and see the same.**
 
 **What can be worked out.** A public key gives away its address, and the members'
-keys together give away the shared wallet's address. Whoever puts them together can
-look up on the public chain what each holds and has paid.
+keys together give away the shared wallet's address. The two keys of a channel give
+away its address to whoever tries every length its lock can have, which are few
+enough to try. Whoever puts them together can look up on the public chain what each
+holds and has paid. A claim or a take-back, once sent, shows a channel's keys, its
+lock and what was moved to everyone there.
 
 **The name you give a shared wallet stays on your phone.** No note carries it.
 
 **How long.** A note stays until the relay drops it. The app takes nothing back,
-and the notes of a payment that has been sent stay there.
+and the notes of a payment that has been sent stay there. On a channel each
+payment's note takes the place of the one before it, and the last one stays there
+after the money was claimed or taken back.
 
-What a shared wallet holds is read from the blockchain servers of sections 1 and 2,
-as your own balance is.
+What a shared wallet or a channel holds is read from the blockchain servers of
+sections 1 and 2, as your own balance is. That is so too of a channel somebody
+only says they opened for you, up to 50 of those each time your list is read.
 
 ### That is the whole list
 

@@ -597,11 +597,16 @@ confirmed on mainnet (item 7). Nothing below is marketing.
 48. **Updating from the old version (the Satori app for Android) does not bring
     everything with it.**
     - Its address book is not brought over.
-    - Payment channels made in it cannot be opened in this app yet, so coins in
-      them cannot be spent from here. The old version's files are not changed.
     - A member of a shared wallet who is still on the old version does not see what
       is made or signed in this app, and this app does not see what they make or
       sign there. Every member has to update.
+    - The same goes for the two sides of a payment channel. Who is still on the old
+      version sees no channel opened in this app and no payment made in it. This
+      app sees of theirs only what the old version had on this phone when it was
+      updated. Pay through a channel only once the other side has updated.
+    - A payment channel of the old version that is on an address more than 20 after
+      the last one the wallet has here is said to be of another wallet. Tap New
+      address on Receive, then open Payment channels again, until it is listed.
     - Coins on a Receive address that comes after 20 or more unused ones in a row
       are not found by the scan (item 15). Each tap of New address on Receive
       reads one more address: tap until the one with the coins is reached.
@@ -654,6 +659,14 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - Money paid into a shared wallet is not told, only that a payment of it is
       to be signed or was signed. Safe's service is asked about a shared wallet on
       an EVM network at most once every 3 hours, so that notice can be hours late.
+
+51. **Payment channels, in the Android app, need looking after.**
+    - What was paid to you waits in the channel until you claim it. Claim it before
+      the lock ends: from then on the payer can take back all that is still in the
+      channel, what they paid you included. No notice comes when the end is near.
+      Only the list in Payment channels says so.
+    - On Ravencoin a channel holds RVN only. An asset sent to a channel's address
+      there is lost.
 
 Real P2SH output support, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
