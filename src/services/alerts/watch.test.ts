@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { LiveWalletService, type WalletEntry } from '../chain/liveWallet';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import type { ElectrumClient } from '../chain/electrumTypes';
-import { buildWatch, type WatchGroup, type WatchSources } from './watch';
+import { buildWatch, type WatchChannel, type WatchGroup, type WatchSources } from './watch';
 
 // The test config leaves these engines out; a wallet of every kind needs them.
 vi.mock('../chain/engine', async (importOriginal) => ({
@@ -146,6 +146,28 @@ describe('buildWatch on the stored wallet record', () => {
     expect(groups(less, { ...less })).toEqual([seed.id]);
     expect(groups(less, more)).toEqual(['twin']);
     expect(groups(more, less)).toEqual([seed.id]);
+  });
+
+  it('payment channels held twice are watched once for one channel key, by the one that asks for every payer', () => {
+    const seed = of('utxo');
+    const twin: WalletEntry = { ...seed, id: 'twin' };
+    const channels = (mine: WatchChannel, theirs: WatchChannel) =>
+      buildWatch(src({ wallets: [seed, twin], channels: { [seed.id]: mine, twin: theirs } }))
+        .accounts.filter((a) => a.kind === 'channel')
+        .map((a) => a.walletId);
+    const less = { myKey: '02aa', payers: ['02bb'] };
+    const more = { myKey: '02aa', payers: ['02bb', '02dd'] };
+    expect(channels(less, { ...less })).toEqual([seed.id]);
+    expect(channels(less, more)).toEqual(['twin']);
+    expect(channels(more, less)).toEqual([seed.id]);
+  });
+
+  it('two channel keys paid by the same payer are both watched', () => {
+    const seed = of('utxo');
+    const twin: WalletEntry = { ...seed, id: 'twin' };
+    const mine = { myKey: '02aa', payers: ['02bb'] };
+    const watch = buildWatch(src({ wallets: [seed, twin], channels: { [seed.id]: mine, twin: { ...mine, myKey: '02cc' } } }));
+    expect(watch.accounts.filter((a) => a.kind === 'channel').map((a) => a.walletId)).toEqual([seed.id, 'twin']);
   });
 
   it('takes the tokens the wallet shows, with what names them alone', () => {
