@@ -1018,7 +1018,7 @@ describe('claiming and taking back', () => {
   it('a claim warns while the money behind the payment is in no block, and no longer', async () => {
     const address = await paidByOther();
     for (const paidConfirmed of [false, true]) {
-      altered({ paidConfirmed });
+      store.quoted = (draft: object) => ({ ...draft, paidConfirmed });
       await openPage(address);
       tap('live-channel-claim');
       await screen.findByTestId('live-channel-review');
@@ -1027,6 +1027,27 @@ describe('claiming and taking back', () => {
       );
       cleanup();
     }
+  });
+
+  it('a claim says when not every relay answered, beside any other warning, and can still be sent', async () => {
+    const address = await paidByOther();
+    await openPage(address);
+    fakeRelays.down = true;
+    const words =
+      'Not every relay answered, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
+    const warning = () => screen.getByTestId('live-channel-review-warning').textContent;
+    store.quoted = (draft: object) => ({ ...draft, paidConfirmed: false });
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    expect(warning()).toBe(`The money behind this payment is in no block yet. Until it is, they could still take it away. ${words}`);
+    goBack();
+    store.quoted = null;
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    expect(warning()).toBe(words);
+    await confirm();
+    expect(await screen.findByTestId('live-channel-claim-sent')).toHaveTextContent('3 EVR is going to this wallet.');
+    expect(store.acts).toEqual(['claim']);
   });
 
   /** A channel that can be claimed, then one whose lock has ended, each with its button. */

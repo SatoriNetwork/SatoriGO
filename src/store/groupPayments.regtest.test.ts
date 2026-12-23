@@ -148,7 +148,7 @@ const signedBy = (held: ProposalRecord, who: Person) =>
 
 /** What one relay by itself holds of a payment for the third member: each note's kind and writer. */
 async function heldBy(relay: string, id: string): Promise<string[]> {
-  const notes = await readNotes(
+  const { notes } = await readNotes(
     { kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE], to: [c.hex], from: group.pubkeys },
     { relays: [relay] },
   );

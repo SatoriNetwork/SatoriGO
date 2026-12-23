@@ -5,6 +5,7 @@ import { NostrError } from '../services/nostr/errors';
 import { filtersOf, type Query } from '../services/nostr/filters';
 import { DELETION, KINDS } from '../services/nostr/kinds';
 import { readNote, type Note } from '../services/nostr/note';
+import type { NotesRead } from '../services/nostr/relays';
 import { waitingFrom, type Waiting } from '../services/nostr/waiting';
 import { relayStore } from './relayRules';
 
@@ -38,7 +39,7 @@ export const fakeRelays = {
     far.held = notes;
   },
   /** The relay that holds the notes answers no read, and still hears what is written. The other one, which
-   *  holds [behind], answers, and takes what is written too. */
+   *  holds [behind], answers, and takes what is written too. A read is not whole then. */
   silent: false,
   notes: (): Note[] => near.held.filter((note) => note.kind !== DELETION),
   /** What another phone wrote: held as its newest, with no call of this one's. */
@@ -85,19 +86,20 @@ export async function publish(notes: readonly Note[]): Promise<void> {
   if (refused) throw new NostrError('refused');
 }
 
-export async function readNotes(query: Query): Promise<Note[]> {
+export async function readNotes(query: Query): Promise<NotesRead> {
   const filters = filtersOf(query);
   // No list of keys has any in it: nobody is asked.
   if (!filters.length) {
     fakeRelays.calls.push({ read: query });
-    return [];
+    return { notes: [], whole: true };
   }
   await arrives({ read: query });
   if (fakeRelays.down) throw new NostrError('unreachable');
   const all = new Map([...(fakeRelays.silent ? [] : near.answer(filters)), ...far.answer(filters)].map((note) => [note.id, note]));
-  return [...all.values()].filter((note) => !!readNote(note)).sort((a, b) => b.created_at - a.created_at);
+  const notes = [...all.values()].filter((note) => !!readNote(note)).sort((a, b) => b.created_at - a.created_at);
+  return { notes, whole: !fakeRelays.silent };
 }
 
 export async function waitingFor(keys: readonly string[]): Promise<Waiting[]> {
-  return waitingFrom(await readNotes({ kinds: KINDS, to: keys }), keys);
+  return waitingFrom((await readNotes({ kinds: KINDS, to: keys })).notes, keys);
 }

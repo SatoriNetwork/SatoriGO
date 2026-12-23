@@ -95,13 +95,21 @@ function saidIn(note: Note, net: ChainNetwork, mine: Mine): SaidRead | null {
   }
 }
 
+export interface PaymentsRead {
+  payments: SaidRead[];
+  /** Some relay answered each thing that was asked. */
+  answered: boolean;
+  /** Every relay did. False: one that did not may hold a later payment. */
+  whole: boolean;
+}
+
 /**
  * What the relays hold for this key: the payments made to it, and its own as a payer, for a phone that no longer has
  * them; of a channel nothing was paid on, the script. A relay that is behind gives an older one of a channel beside
  * the newer. The payers it knows (`payers`, their channel keys) are asked about by themselves too, so that no
- * stranger's notes can crowd theirs out. `whole` is false when the relays did not answer for all of it.
+ * stranger's notes can crowd theirs out. What came is given whether or not the rest was answered.
  */
-export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonly string[]): Promise<{ payments: SaidRead[]; whole: boolean }> {
+export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonly string[]): Promise<PaymentsRead> {
   const kinds = [KIND.CHANNEL_PAYMENT];
   const me = bytesToHex(mine.publicKey);
   const reads = await Promise.allSettled([
@@ -109,9 +117,10 @@ export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonl
     readNotes({ kinds, to: [me] }),
     readNotes({ kinds, from: [me] }),
   ]);
-  const notes = new Map(reads.flatMap((read) => (read.status === 'fulfilled' ? read.value : [])).map((note) => [note.id, note]));
+  const notes = new Map(reads.flatMap((read) => (read.status === 'fulfilled' ? read.value.notes : [])).map((note) => [note.id, note]));
   return {
     payments: [...notes.values()].flatMap((note) => saidIn(note, net, mine) ?? []),
-    whole: reads.every((read) => read.status === 'fulfilled'),
+    answered: reads.every((read) => read.status === 'fulfilled'),
+    whole: reads.every((read) => read.status === 'fulfilled' && read.value.whole),
   };
 }

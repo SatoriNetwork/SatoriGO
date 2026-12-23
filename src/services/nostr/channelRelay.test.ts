@@ -12,6 +12,7 @@ import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET } from '../chain/ch
 import { channelScript, signCommitment, timeoutOfDays, type ChannelCoin } from '../chain/channel';
 import { p2shAddress } from '../chain/p2sh';
 import { fits, paymentsFor, publishPayment, type ChannelPayment, type Mine } from './channelRelay';
+import { NostrError } from './errors';
 import { KIND } from './kinds';
 import { sealNote } from './note';
 
@@ -137,10 +138,25 @@ describe('what the relays are asked', () => {
     ]);
   });
 
-  it('and whether they answered for all of it is said', async () => {
-    expect((await paymentsFor(NET, RECEIVER, [])).whole).toBe(true);
+  it('and it is said whether a relay answered each read, and whether every relay did', async () => {
+    await publishPayment(PAYMENT, AT, NET, PAYER);
+    const payments = [{ ...PAYMENT, at: AT }];
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments, answered: true, whole: true });
+    fakeRelays.behind = fakeRelays.notes();
+    fakeRelays.silent = true;
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments, answered: true, whole: false });
     fakeRelays.down = true;
-    expect(await paymentsFor(NET, RECEIVER, [])).toEqual({ payments: [], whole: false });
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [], answered: false, whole: false });
+  });
+
+  it.each([1, 2, 3])('read %i of the three unanswered: what the others bring is there, and it is not said to be answered', async (unanswered) => {
+    await publishPayment(PAYMENT, AT, NET, PAYER);
+    fakeRelays.calls = [];
+    fakeRelays.onCall = () => {
+      if (fakeRelays.calls.length === unanswered) throw new NostrError('unreachable');
+    };
+    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: false, whole: false });
+    expect(fakeRelays.calls).toHaveLength(3);
   });
 });
 

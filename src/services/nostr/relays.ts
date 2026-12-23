@@ -89,20 +89,30 @@ export async function publish(notes: readonly Note[], options?: RelayOptions): P
   });
 }
 
-/** Every note that verifies, from every relay that answered in its time, one per id, newest first.
+export interface NotesRead {
+  /** Every note that verifies, one per id, newest first. */
+  notes: Note[];
+  /** Every relay asked answered every part of the question. False: one that did not may hold more. */
+  whole: boolean;
+}
+
+/** The notes of every relay that answered in its time, and whether all of them did.
  *  Not only the newest of one writer under one `d`: a relay that is behind gives an older one beside
  *  it, and which counts is for its reader to judge. Throws `unreachable` when no relay answered at
  *  all: an empty list means a relay answered, not that the note never was (a relay loses notes, or
  *  never had them). */
-export async function readNotes(query: Query, options?: RelayOptions): Promise<Note[]> {
+export async function readNotes(query: Query, options?: RelayOptions): Promise<NotesRead> {
   const filters = filtersOf(query);
-  if (!filters.length) return [];
+  if (!filters.length) return { notes: [], whole: true };
   const { urls, timeoutMs } = await used(options);
   const answers = await Promise.all(urls.flatMap((url) => filters.map((filter) => ask(url, [filter], { timeoutMs }))));
   const notes = new Map(answers.flatMap((answer) => answer.notes).map((note) => [note.id, note]));
   // Notes that came from a relay that never said that was all are given too.
   if (!notes.size && !answers.some((answer) => answer.answered)) throw new NostrError('unreachable');
-  return [...notes.values()].sort((a, b) => b.created_at - a.created_at);
+  return {
+    notes: [...notes.values()].sort((a, b) => b.created_at - a.created_at),
+    whole: answers.every((answer) => answer.answered),
+  };
 }
 
 export type { Query, Waiting };
@@ -110,5 +120,5 @@ export type { Query, Waiting };
 /** What waits for these keys (66 or 64 hex), read by public key alone, with no secret: for the page
  *  that only says that something waits. Told as [waitingFrom] tells it. Throws as [readNotes]. */
 export async function waitingFor(keys: readonly string[], options?: RelayOptions): Promise<Waiting[]> {
-  return waitingFrom(await readNotes({ kinds: KINDS, to: keys }, options), keys);
+  return waitingFrom((await readNotes({ kinds: KINDS, to: keys }, options)).notes, keys);
 }

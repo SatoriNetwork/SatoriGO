@@ -24,7 +24,7 @@ export async function readGroup(
   const net = networkFor(account.chain as ChainId);
   const { myKeys, members } = account.group!;
   // The members are named as writers, so that strangers' notes cannot crowd theirs out.
-  const signed = waitingFrom(await ctx.first(notes({ kinds: [KIND.SHARED_SIGNATURE], to: myKeys, from: members })), myKeys);
+  const signed = waitingFrom((await ctx.first(notes({ kinds: [KIND.SHARED_SIGNATURE], to: myKeys, from: members }))).notes, myKeys);
 
   // One signing is one notice. A writer signs to each key of a shared wallet, so this wallet may get it twice: of a
   // writer's new notes one is told, and the others are only marked seen.

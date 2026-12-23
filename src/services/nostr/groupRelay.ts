@@ -48,7 +48,7 @@ export async function publishGroup(group: RelayGroup, mine: readonly Mine[]): Pr
 }
 
 export async function groupsFor(mine: readonly Mine[]): Promise<RelayGroup[]> {
-  const notes = await readNotes({ kinds: [KIND.SHARED_WALLET], to: mine.map(written) });
+  const { notes } = await readNotes({ kinds: [KIND.SHARED_WALLET], to: mine.map(written) });
   return walletsFrom(opened(notes, mine));
 }
 
@@ -75,7 +75,7 @@ export async function proposalsFor(
 ): Promise<RelayProposal[]> {
   const members = among(group.participantPubkeys, mine);
   if (!members.length) return [];
-  const notes = await readNotes({
+  const { notes } = await readNotes({
     kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE, KIND.SHARED_NO],
     to: members.map(written),
     from: group.participantPubkeys,

@@ -175,6 +175,8 @@ const RELAY_SILENT = 'The payment is signed and kept on this phone, but the rela
 const NOT_GIVEN = 'The payment is signed and kept on this phone, but it could not be sent. Send it again so the other side sees it.';
 const NOT_CLAIMABLE = 'That payment cannot be claimed any more: the money it was made from has left the channel. Look at the channel again.';
 const RELAY_UNREAD = 'The relays did not answer, so a payment made to you since the last look may not show yet.';
+const NOT_ALL_ANSWERED =
+  'Not every relay answered, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
 const strangersLeft = (count: number) =>
   `Many people say they opened a channel for you. The ${STRANGERS_AT_ONCE} newest were looked up, ${count} more ${count === 1 ? 'was' : 'were'} not.`;
 
@@ -425,9 +427,9 @@ function takeSteps(row: Row, steps: Record<string, string>): void {
   }
 }
 
-/** One channel as the chain has it now, written into its row. Null when the phone has no such
- *  channel; throws when the chain does not answer. */
-async function refreshed(me: Me, address: string, clock = chainClock(me.client)) {
+/** One channel as the chain has it now, and what was `brought` of it, written into its row. Null when
+ *  the phone has no such channel; throws when the chain does not answer. */
+async function refreshed(me: Me, address: string, { clock = chainClock(me.client), brought = [] }: { clock?: Clock; brought?: readonly Brought[] } = {}) {
   const at = rowAt(me, await readRows(me.rows), address);
   if (!at) return null;
   const read = await readCoins(me, at.known, at.row.coins, clock);
@@ -437,7 +439,9 @@ async function refreshed(me: Me, address: string, clock = chainClock(me.client))
     if (!now) return null;
     if (takeCoins(now.row, read)) now.row.hidden = false;
     takeSteps(now.row, steps);
-    return { row: now.row, known: known(me, now.row)!, coins: read.coins };
+    const k = known(me, now.row)!;
+    for (const b of brought) if (b.script === now.row.script && takeCommitment(k, now.row, b)) now.row.hidden = false;
+    return { row: now.row, known: k, coins: read.coins };
   });
 }
 
@@ -459,15 +463,16 @@ interface Brought {
 }
 
 /** What the relays hold for this wallet's channel key, paid to it or by it. Whatever they say is only
- *  brought here: the engine checks it. When some of it is not answered (`whole` is false), what came
- *  still counts. Anyone can write that they opened a channel for me, and each one is looked up on the
- *  chain: of those neither the phone nor a note of my own names, only the newest are brought, last. */
-async function fromRelays(me: Me, rows: readonly Row[]): Promise<{ brought: Brought[]; whole: boolean; note: string | null }> {
+ *  brought here: the engine checks it. What came counts, whether or not each thing asked was `answered`
+ *  by some relay, or the `whole` of it by every one. Anyone can write that they opened a channel for me,
+ *  and each one is looked up on the chain: of those neither the phone nor a note of my own names, only the
+ *  newest are brought, last. */
+async function fromRelays(me: Me, rows: readonly Row[]): Promise<{ brought: Brought[]; answered: boolean; whole: boolean; note: string | null }> {
   const payers = rows.flatMap((row) => {
     const k = known(me, row);
     return k?.role === 'receiver' ? [bytesToHex(k.terms.senderPubkey)] : [];
   });
-  const { payments, whole } = await paymentsFor(me.net, me.mine, [...new Set(payers)]);
+  const { payments, answered, whole } = await paymentsFor(me.net, me.mine, [...new Set(payers)]);
   const kept = new Set(rows.map((row) => row.script));
   const strange = payments.filter(({ script }) => !kept.has(script) && known(me, { script })?.role !== 'payer');
   const named = [...new Set(strange.sort((a, b) => b.at - a.at).map(({ script }) => script))];
@@ -480,8 +485,8 @@ async function fromRelays(me: Me, rows: readonly Row[]): Promise<{ brought: Brou
     at,
   }));
   const left = named.length - newest.size;
-  const notes = [...(whole ? [] : [RELAY_UNREAD]), ...(left > 0 ? [strangersLeft(left)] : [])];
-  return { brought, whole, note: notes.join(' ') || null };
+  const notes = [...(answered ? [] : [RELAY_UNREAD]), ...(left > 0 ? [strangersLeft(left)] : [])];
+  return { brought, answered, whole, note: notes.join(' ') || null };
 }
 
 /** Takes in a payment that was brought. True when the receiver has one it did not have. */
@@ -617,14 +622,14 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
  *
  * What the relays turn out not to have of a channel this wallet pays into, and has money in, they are
  * told: its best payment, when none has it or one still holds another, or with none the script, when no
- * note names it.
+ * note names it. One relay's answer is enough for that: one that is gone for good would else stop it for ever.
  */
 export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
   const clock = chainClock(me.client);
   const before = await readRows(me.rows);
-  const found = ask ? await fromRelays(me, before) : { brought: [], whole: false, note: null };
+  const found = ask ? await fromRelays(me, before) : { brought: [], answered: false, note: null };
   const scripts = [...new Set([...before.map((row) => row.script), ...found.brought.map((b) => b.script)])];
   const read = new Map<string, Read>();
   let steps: Record<string, string> = {};
@@ -668,7 +673,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
       if (told || !payment) delete row.unpublished;
       // Each relay gives its own note: with another beside the best, one of them is behind, and who reads that
       // one alone would claim less than was paid.
-      if ((told && brought.every(hasIt)) || !found.whole || chain.coins.length === 0) continue;
+      if ((told && brought.every(hasIt)) || !found.answered || chain.coins.length === 0) continue;
       if (!told && payment) row.unpublished = true;
       untold.push(k.address);
     }
@@ -871,8 +876,8 @@ export async function fund(draft: FundDraft): Promise<Done> {
 async function tellFunded(draft: FundDraft): Promise<void> {
   const me = await who();
   if (!me || !drawnHere(me, draft)) return;
-  const { brought, whole } = await fromRelays(me, []);
-  if (whole && !brought.some((b) => b.script === draft.script)) await tell(me, draft.address, { orScript: true });
+  const { brought, answered } = await fromRelays(me, []);
+  if (answered && !brought.some((b) => b.script === draft.script)) await tell(me, draft.address, { orScript: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -1113,25 +1118,38 @@ export interface ClaimDraft extends Reviewed {
   address: string;
   /** What the claim brings this wallet, the fee taken off. */
   paid: Amounts;
+  /** False while a coin it spends is in no block, as in ChannelView. */
+  paidConfirmed: boolean;
   /** Coin of this wallet's own that the claim costs, where the payment left none for the fee. */
   needsCoin: bigint;
   fee: bigint;
+  /** Why there may be a larger payment than this one, for the person to judge, or null. */
+  note: string | null;
   /** The signed claim: what is reviewed is what is sent. */
   rawHex: string;
   txid: string;
 }
 
-/** The claim of the best payment kept on a channel this wallet is paid from. */
+/**
+ * The claim of the best payment there is on a channel this wallet is paid from. A claim spends the coins every
+ * other payment was made from, so the relays are asked first for one made since the last look. When not all of
+ * them answer it is drawn all the same, and says so: once the lock has ended the payer can take everything back.
+ */
 export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
   try {
-    const now = await refreshed(me, address);
+    const { brought, whole } = await fromRelays(me, await readRows(me.rows));
+    const now = await refreshed(me, address, { brought });
     if (!now) return no(NO_CHANNEL);
     if (now.known.role !== 'receiver') return no(NOT_RECEIVER);
     const payment = best(now.known, now.row, now.coins);
     if (!payment) return no(NOTHING_TO_CLAIM);
     const own = payment.read.needsCoin > 0n ? await ownPlain(me, payment.read.needsCoin) : [];
+    // All of that can take long enough for another wallet to be opened.
+    const still = await who();
+    if (!still) return no(NOT_OPEN);
+    if (!drawnHere(still, me)) return no(OTHER_WALLET, true);
     const { rawHex, txid, fee, read } = buildClaim(now.known.channel, {
       commitment: payment.commitment,
       coins: now.coins,
@@ -1140,7 +1158,8 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
       own,
     });
     const paid = { coin: read.paid.coin > 0n ? read.paid.coin : 0n, assets: read.paid.assets };
-    return { ok: true, draft: { ...reviewed(me), address, paid, needsCoin: read.needsCoin, fee, rawHex, txid } };
+    const note = whole ? null : NOT_ALL_ANSWERED;
+    return { ok: true, draft: { ...reviewed(me), address, paid, paidConfirmed: read.confirmed, needsCoin: read.needsCoin, fee, note, rawHex, txid } };
   } catch (e) {
     return say(e, CHAIN_UNREAD);
   }
@@ -1179,7 +1198,7 @@ export async function quoteTakeBack(address: string): Promise<TakeBackQuoted> {
   if (!me) return no(NOT_OPEN);
   try {
     const clock = chainClock(me.client);
-    const now = await refreshed(me, address, clock);
+    const now = await refreshed(me, address, { clock });
     if (!now) return no(NO_CHANNEL);
     if (now.known.role !== 'payer') return no(NOT_PAYER);
     const ready = maturedCoins(now.known.channel, now.coins, nowFor(now.known, await clock.tip()));

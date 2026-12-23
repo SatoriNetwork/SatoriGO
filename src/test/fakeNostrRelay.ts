@@ -31,6 +31,8 @@ export interface Manners {
   closesAtOnce?: boolean;
   /** Hears everything and says nothing. */
   silent?: boolean;
+  /** Says nothing to a message with this in it. */
+  deafTo?: string;
   /** Says everything this much later. */
   delayMs?: number;
   /** Messages sent as they are before every answer. */
@@ -90,8 +92,9 @@ export async function fakeNostrRelay() {
     }
 
     peer.on('message', (data) => {
-      if (manners.silent) return;
-      const message = JSON.parse(data.toString()) as unknown[];
+      const text = data.toString();
+      if (manners.silent || (manners.deafTo !== undefined && text.includes(manners.deafTo))) return;
+      const message = JSON.parse(text) as unknown[];
       if (manners.delayMs) setTimeout(reply, manners.delayMs, message);
       else reply(message);
     });

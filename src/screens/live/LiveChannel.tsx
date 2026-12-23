@@ -90,12 +90,13 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
     ];
     // Where the channel holds no coin for it, the fee is the wallet's own to pay.
     if (drawn.draft.needsCoin > 0n) rows.push({ id: 'own', name: 'Of the fee, from this wallet', value: coinWords(drawn.draft.needsCoin, ticker) });
-    const warning = claims
-      ? view.paidConfirmed ? null : 'The money behind this payment is in no block yet. Until it is, they could still take it away.'
-      : isNothing(view.paid) ? null : 'They have not claimed all you paid them. Taking the money back can take that back too.';
+    // Of the payment that was drawn: it may have come after the page was.
+    const warnings = drawn.act === 'claim'
+      ? [drawn.draft.paidConfirmed ? null : 'The money behind this payment is in no block yet. Until it is, they could still take it away.', drawn.draft.note]
+      : [isNothing(view.paid) ? null : 'They have not claimed all you paid them. Taking the money back can take that back too.'];
     return (
       <Review
-        warning={warning}
+        warning={warnings.filter(Boolean).join(' ') || null}
         rows={rows}
         agree={`I understand that ${arrives} comes to this wallet, and that the fee of ${fee} is not returned.`}
         notice={`${arrives} comes to this wallet. The fee of ${fee} is not returned.`}

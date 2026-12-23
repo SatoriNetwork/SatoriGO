@@ -26,7 +26,7 @@ const BOTH = through([A, B]);
 /** publish resolves as soon as one relay has a note: told to each by itself, each has it when this returns. */
 const toEach = (notes: readonly Note[]) => Promise.all([A, B].map((url) => publish(notes, through([url]))));
 /** What each relay gives by itself. */
-const each = (query: Query) => Promise.all([A, B].map((url) => readNotes(query, through([url]))));
+const each = (query: Query) => Promise.all([A, B].map(async (url) => (await readNotes(query, through([url]))).notes));
 
 async function failure(call: Promise<unknown>): Promise<string> {
   const error = await call.then(
@@ -63,9 +63,9 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
     const byWriter = { kinds: [KIND.SHARED_PAYMENT], from: [publicKey(alice)] };
     for (const query of [to(bob), byWriter, { ...byWriter, to: [publicKey(bob)] }]) {
       expect(await each(query)).toStrictEqual([[note], [note]]);
-      expect(await readNotes(query, BOTH)).toStrictEqual([note]);
+      expect(await readNotes(query, BOTH)).toStrictEqual({ notes: [note], whole: true });
     }
-    const [read] = await readNotes(to(bob), BOTH);
+    const [read] = (await readNotes(to(bob), BOTH)).notes;
     expect([openNote(read, bob), openNote(read, alice)]).toEqual(['what alice says', 'what alice says']);
   });
 
@@ -193,7 +193,7 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
     expect(await each(to(...readers))).toStrictEqual([notes, notes]);
     // Both lists long: the largest request there is, 500 keys of each.
     const writers = [alice, ...Array.from({ length: 599 }, key)].map(publicKey);
-    expect(await readNotes({ ...to(...readers), from: writers }, BOTH)).toStrictEqual(notes);
+    expect(await readNotes({ ...to(...readers), from: writers }, BOTH)).toStrictEqual({ notes, whole: true });
   });
 
   it('g. of 501 notes to one key the newest 500 come, and the oldest only when its writer is named', async () => {
@@ -218,7 +218,7 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
     expect(Math.max(first, second)).toBeLessThan(SOON);
 
     const [read, took] = await timed(() => readNotes(to(bob), through([dead, A, B], 5000)));
-    expect(read).toStrictEqual([fresh, old]);
+    expect(read).toStrictEqual({ notes: [fresh, old], whole: false });
     expect(took).toBeLessThan(SOON);
     expect(await waitingFor([publicKey(bob)], through([dead, A, B], 5000))).toStrictEqual([
       { kind: KIND.SHARED_PAYMENT, writer: nameOf(alice), at: fresh.created_at, d: dOf(fresh) },

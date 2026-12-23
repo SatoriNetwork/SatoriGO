@@ -85,11 +85,11 @@ describe('1. one relay alive of three, one down and one that never answers', () 
     expect(b.open()).toBe(1);
   });
 
-  it('a read is whole, and ends at the time limit', async () => {
+  it('a read gives what that one holds, is not whole, and ends at the time limit', async () => {
     const notes = [letter('one', { at: NOW - 50 }), letter('two', { at: NOW - 60 })];
     c.put(...notes);
     const [got, took] = await timed(() => readNotes(TO_BOB, through(WAITS, down, b, c)));
-    expect(got).toStrictEqual(notes);
+    expect(got).toStrictEqual({ notes, whole: false });
     expect(took).toBeLessThan(SOON);
   });
 
@@ -106,7 +106,7 @@ describe('1. one relay alive of three, one down and one that never answers', () 
     const note = letter('one');
     a.manners.ending = 'nothing';
     a.put(note);
-    expect(await readNotes(TO_BOB, through(WAITS, a, down))).toStrictEqual([note]);
+    expect(await readNotes(TO_BOB, through(WAITS, a, down))).toStrictEqual({ notes: [note], whole: false });
   });
 });
 
@@ -129,7 +129,7 @@ describe('2. no relay', () => {
 
   it('but one alive with nothing: an empty list', async () => {
     b.manners.silent = true;
-    expect(await readNotes(TO_BOB, through(WAITS, down, b, c))).toStrictEqual([]);
+    expect(await readNotes(TO_BOB, through(WAITS, down, b, c))).toStrictEqual({ notes: [], whole: false });
   });
 });
 
@@ -175,8 +175,18 @@ describe('4. relays that do not hold the same', () => {
     c.put(fresh);
   });
 
-  it('a read gives both, each once, the newer first', async () => {
-    expect(await readNotes(TO_BOB, through(LONG, a, b, c))).toStrictEqual([fresh, old]);
+  it('a read gives both, each once, the newer first, and is whole', async () => {
+    expect(await readNotes(TO_BOB, through(LONG, a, b, c))).toStrictEqual({ notes: [fresh, old], whole: true });
+  });
+
+  it('nor is it whole without the one that has the newer, and what the other holds is given', async () => {
+    b.manners.silent = true;
+    expect(await readNotes(TO_BOB, through(WAITS, a, b))).toStrictEqual({ notes: [old], whole: false });
+  });
+
+  it('nor when one of them sends notes and never says that was all, and the other does', async () => {
+    a.manners.ending = 'nothing';
+    expect(await readNotes(TO_BOB, through(WAITS, a, b))).toStrictEqual({ notes: [fresh, old], whole: false });
   });
 
   it('what waits is named once, by the newer time', async () => {
@@ -230,11 +240,20 @@ describe('6. what is asked', () => {
     a.put(first, last);
     const filters = asked();
     const got = await readNotes({ kinds: [KIND.SHARED_PAYMENT], to: [publicKey(BOB), ...others, publicKey(CAROL)] }, through(LONG, a));
-    expect(got).toStrictEqual([first, last]);
+    expect(got).toStrictEqual({ notes: [first, last], whole: true });
     expect(filters().map((filter) => [filter['#p']?.length, filter.limit, filter.authors])).toEqual([
       [500, 500, undefined],
       [100, 500, undefined],
     ]);
+  });
+
+  it('and is not whole when one relay leaves one of the parts unanswered, whichever others are answered', async () => {
+    const first = letter('first');
+    a.put(first);
+    b.put(first, letter('last', { to: CAROL }));
+    b.manners.deafTo = nameOf(CAROL);
+    const got = await readNotes({ kinds: [KIND.SHARED_PAYMENT], to: [publicKey(BOB), ...others, publicKey(CAROL)] }, through(WAITS, a, b));
+    expect(got).toStrictEqual({ notes: [first], whole: false });
   });
 
   it('600 writers: in parts, each still asking who it is to', async () => {
@@ -243,7 +262,7 @@ describe('6. what is asked', () => {
     a.put(first, last, letter('to carol', { to: CAROL }));
     const filters = asked();
     const got = await readNotes({ ...TO_BOB, from: [publicKey(ALICE), ...others, publicKey(CAROL)] }, through(LONG, a));
-    expect(got).toStrictEqual([first, last]);
+    expect(got).toStrictEqual({ notes: [first, last], whole: true });
     expect(filters().map((filter) => [filter['#p']?.length, filter.authors?.length])).toEqual([
       [1, 500],
       [1, 100],
@@ -253,7 +272,7 @@ describe('6. what is asked', () => {
   it('only notes of the kinds named', async () => {
     const payment = letter('one', { kind: KIND.CHANNEL_PAYMENT });
     a.put(payment, letter('two'));
-    expect(await readNotes({ kinds: [KIND.CHANNEL_PAYMENT], from: [publicKey(ALICE)] }, through(LONG, a))).toStrictEqual([payment]);
+    expect(await readNotes({ kinds: [KIND.CHANNEL_PAYMENT], from: [publicKey(ALICE)] }, through(LONG, a))).toStrictEqual({ notes: [payment], whole: true });
   });
 
   it('with neither who it is to nor who wrote it, nothing: it throws', async () => {
@@ -263,8 +282,8 @@ describe('6. what is asked', () => {
 
   it('a list of no keys asks no relay and gives nothing', async () => {
     a.put(letter('one'));
-    expect(await readNotes({ ...TO_BOB, to: [] }, through(LONG, a))).toStrictEqual([]);
-    expect(await readNotes({ ...TO_BOB, from: [] }, through(LONG, a))).toStrictEqual([]);
+    expect(await readNotes({ ...TO_BOB, to: [] }, through(LONG, a))).toStrictEqual({ notes: [], whole: true });
+    expect(await readNotes({ ...TO_BOB, from: [] }, through(LONG, a))).toStrictEqual({ notes: [], whole: true });
     expect(await waitingFor([], through(LONG, a))).toStrictEqual([]);
     expect(a.visits()).toBe(0);
   });
@@ -276,7 +295,7 @@ describe('7. a relay that floods, beside a good one', () => {
     a.manners.flood = letter('not asked for', { to: CAROL });
     b.put(...notes);
     const [got, took] = await timed(() => readNotes(TO_BOB, through(WAITS, a, b)));
-    expect(ids(got)).toEqual(ids(notes));
+    expect(ids(got.notes)).toEqual(ids(notes));
     expect(took).toBeLessThan(SOON);
   });
 });
@@ -415,6 +434,14 @@ describe('10. the relays in memory, which other tests put in place of these', ()
     expect(got).toStrictEqual([]);
   });
 
+  it('give a read that is whole, and one that is not while the relay that holds the notes is silent', async () => {
+    const note = letter('one');
+    await memory.publish([note]);
+    expect(await memory.readNotes(TO_BOB)).toStrictEqual({ notes: [note], whole: true });
+    memory.fakeRelays.silent = true;
+    expect(await memory.readNotes(TO_BOB)).toStrictEqual({ notes: [], whole: false });
+  });
+
   it('throw on a read that names neither who it is to nor who wrote it', async () => {
     await expect(memory.readNotes({ kinds: [KIND.SHARED_PAYMENT] })).rejects.toThrow('a read names');
   });
@@ -425,9 +452,9 @@ describe.each([
   {
     fake: 'the relay of its own, through the layer',
     write: (notes: readonly Note[]) => publish(notes, through(LONG, a)),
-    read: (query: Query) => readNotes(query, through(LONG, a)),
+    read: async (query: Query) => (await readNotes(query, through(LONG, a))).notes,
   },
-  { fake: 'the relays in memory', write: memory.publish, read: memory.readNotes },
+  { fake: 'the relays in memory', write: memory.publish, read: async (query: Query) => (await memory.readNotes(query)).notes },
 ])('11. $fake does as a real one', ({ write, read }) => {
   beforeEach(() => memory.fakeRelays.reset());
   const signed = (from: Uint8Array, tags: string[][]): Note => {
@@ -512,8 +539,8 @@ describe('12. the relays in memory', () => {
     await memory.publish([]);
     await publish([], through(WAITS, down));
     for (const query of [{ ...TO_BOB, to: [] }, { ...TO_BOB, from: [] }]) {
-      expect(await memory.readNotes(query)).toStrictEqual([]);
-      expect(await readNotes(query, through(WAITS, down))).toStrictEqual([]);
+      expect(await memory.readNotes(query)).toStrictEqual({ notes: [], whole: true });
+      expect(await readNotes(query, through(WAITS, down))).toStrictEqual({ notes: [], whole: true });
     }
     expect(await memory.waitingFor([])).toStrictEqual([]);
   });
@@ -523,12 +550,12 @@ describe('12. the relays in memory', () => {
     await memory.publish([fresh]);
     memory.fakeRelays.behind = [older];
     await memory.publish([old]);
-    expect(await memory.readNotes(TO_BOB)).toStrictEqual([fresh, old]);
+    expect(await memory.readNotes(TO_BOB)).toStrictEqual({ notes: [fresh, old], whole: true });
     // Neither takes what is older than it holds.
     expect(await failure(memory.publish([older]))).toBe('refused');
     // A deletion reaches both.
     await memory.publish([deletionNote([fresh, old], ALICE)]);
-    expect(await memory.readNotes(TO_BOB)).toStrictEqual([]);
+    expect(await memory.readNotes(TO_BOB)).toStrictEqual({ notes: [], whole: true });
   });
 });
 
