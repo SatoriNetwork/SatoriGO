@@ -334,6 +334,7 @@ describe('the recovery code', () => {
           gaining: [],
           alreadyHere: [],
           canMerge: false,
+          bringsMore: false,
           deviceEmpty: true,
           hasAppPassword: true,
           hasRecoveryCode: true,

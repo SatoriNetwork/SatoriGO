@@ -29,17 +29,27 @@ export const entriesNotIn = (from: WalletEntry[], list: WalletEntry[]) => withou
 /** The entries of `from` whose words or single key `list` has on no chain. */
 export const secretsNotIn = (from: WalletEntry[], list: WalletEntry[]) => without(from, list, [onChain, onAnyChain]);
 
-/** `list` after an Add: where `from` has a copy of an entry under another id, which is then not added,
- *  the entry takes as many addresses as the copy had and owes the look for its coins again. Without
- *  it, coins past the first address would not show on a chain that is never looked over by itself. */
+const receive = (w: WalletEntry) => w.addressCount ?? 1;
+const change = (w: WalletEntry) => w.changeCount ?? 0;
+
+/** `list` after an Add. Where `from` has an entry of the list, or a copy of it under another id, which
+ *  is then not added, the entry takes as many addresses as the most of them had. From a copy it owes
+ *  the look for its coins again too: without it, coins past the first address would not show on a
+ *  chain that is never looked over by itself. */
 export function withAddressesOf(list: WalletEntry[], from: WalletEntry[]): WalletEntry[] {
   return list.map((w) => {
     const at = onChain(w);
     const copies = at === null ? [] : from.filter((f) => f.id !== w.id && onChain(f) === at);
-    if (copies.length === 0) return w;
-    const most = (count: (e: WalletEntry) => number) => Math.max(...[w, ...copies].map(count));
-    const addressCount = most((e) => e.addressCount ?? 1);
-    const changeCount = most((e) => e.changeCount ?? 0);
-    return owingScan({ ...w, ...(addressCount > 1 ? { addressCount } : {}), ...(changeCount > 0 ? { changeCount } : {}) });
+    const all = [w, ...copies, ...from.filter((f) => f.id === w.id)];
+    const addressCount = Math.max(...all.map(receive));
+    const changeCount = Math.max(...all.map(change));
+    const more = addressCount > receive(w) || changeCount > change(w);
+    if (!more && copies.length === 0) return w;
+    const taken = { ...w, ...(addressCount > 1 ? { addressCount } : {}), ...(changeCount > 0 ? { changeCount } : {}) };
+    return copies.length ? owingScan(taken) : taken;
   });
 }
+
+/** Whether an Add of `from` gives an entry of `list` more addresses. */
+export const hasMoreAddresses = (list: WalletEntry[], from: WalletEntry[]) =>
+  withAddressesOf(list, from).some((w, i) => receive(w) > receive(list[i]) || change(w) > change(list[i]));

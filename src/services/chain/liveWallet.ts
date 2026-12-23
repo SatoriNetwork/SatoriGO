@@ -102,10 +102,10 @@ import {
   WrongBackupPasswordError,
 } from './backup';
 import { openRestoreKey, type RestoreKey } from './restoreKey';
-import { putBackRecords, readRecords, recordsOf, unprovenRecords, type BackupRecords } from './backupRecords';
+import { putBackRecords, readRecords, recordsAddTo, recordsOf, unprovenRecords, type BackupRecords } from './backupRecords';
 import { owingScan } from './restoreScan';
 import { addOwnCopies, BROUGHT_COPIES } from '../magicRecords';
-import { entriesNotIn, secretsNotIn, withAddressesOf } from './sameWallet';
+import { entriesNotIn, hasMoreAddresses, secretsNotIn, withAddressesOf } from './sameWallet';
 import {
   createElectrumClient,
   electrumListUnspent,
@@ -820,6 +820,9 @@ export interface BackupPreview {
    * SAFE rather than merely plausible (§13.8).
    */
   canMerge: boolean;
+  /** Read with canMerge. Adding brings more than the wallets in `gaining`: more addresses for a wallet
+   *  that is here, or a record of a shared wallet or channel that is not, whole or in part. */
+  bringsMore: boolean;
   /** True when this device has no wallets at all, so nothing can be lost. */
   deviceEmpty: boolean;
   /** The file's wallets come with the app password they were saved under. */
@@ -2623,6 +2626,10 @@ export class LiveWalletService implements WalletEngine {
     const current = await this.loadStore();
     const notHere = new Set(secretsNotIn(restored.wallets, current.wallets));
     const records = recordsOf(opened.records);
+    // What is here as a backup of this phone would hold it, against what an Add would put back (applyRestore).
+    const mine = await readRecords(getStorage());
+    await addOwnCopies(mine);
+    const added = restored.appKey ? records : unprovenRecords(records);
     const preview: BackupPreview = {
       createdAt: opened.createdAt,
       wallets: restored.wallets.map((w) => this.summaryOf(w, null)),
@@ -2631,6 +2638,7 @@ export class LiveWalletService implements WalletEngine {
       gaining: entriesNotIn(restored.wallets, current.wallets).map((w) => this.summaryOf(w, null)),
       alreadyHere: restored.wallets.filter((w) => !notHere.has(w)).map((w) => w.id),
       canMerge: sameAppKeyLineage(current.appKey, restored.appKey),
+      bringsMore: hasMoreAddresses(current.wallets, restored.wallets) || (await recordsAddTo(mine, added)),
       deviceEmpty: current.wallets.length === 0,
       hasAppPassword: !!restored.appKey,
       hasRecoveryCode: recordHasRecovery(restored.appKey),
@@ -2702,7 +2710,7 @@ export class LiveWalletService implements WalletEngine {
       written = await this.updateStore((store) => {
         if (mode === 'merge') {
           const added = entriesNotIn(pending.store.wallets, store.wallets);
-          if (added.length === 0 && !records) return NO_WRITE;
+          if (added.length === 0 && !records && !hasMoreAddresses(store.wallets, pending.store.wallets)) return NO_WRITE;
           store.wallets = [...withAddressesOf(store.wallets, pending.store.wallets), ...added.map(owingScan)];
           if (records) store.restoring = records;
           return added.length;

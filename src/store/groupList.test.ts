@@ -972,7 +972,7 @@ describe('11. a key the old version gave out, of an address nothing was ever pai
   });
 
   for (const how of ['made', 'kept'] as const) {
-    it(`one ${how} here under a later key, added by a backup to the same wallet with fewer addresses, is on the list; one only found raises nothing`, async () => {
+    it(`one ${how} here under a later key, added by a backup whose wallet has not come to that key, is on the list; one only found raises nothing`, async () => {
       expect(await service.setAppPassword('the app password')).toBe(true);
       const fewer = await getStorage().get('liveWallets');
       for (let i = 0; i < 4; i++) await service.addReceiveAddress();
@@ -985,6 +985,8 @@ describe('11. a key the old version gave out, of an address nothing was ever pai
       // Written on the phone, and still somebody else's.
       await state().rename(found.p2shAddress, 'Who is this');
       expect(await onPhoneOf(await keyAt(0))).toEqual([how === 'kept' ? 'relay' : 'here', 'relay']);
+      // The file has the rows and not the addresses: its wallet is as it was before them.
+      await getStorage().set('liveWallets', fewer);
       const { text } = await service.exportBackup('the file password');
       state().close();
 

@@ -214,6 +214,21 @@ async function together(l: RecordLine<unknown>, here: readonly unknown[], file: 
   return rows;
 }
 
+/** A value as text with every object's keys in one order: a line's `met` can give a row its own back in another. */
+const inOrder = (value: unknown) =>
+  JSON.stringify(value, (_, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
+  );
+
+/** Whether putting `file`'s records back among `here`'s adds a row or grows one. */
+export async function recordsAddTo(here: BackupRecords, file: BackupRecords): Promise<boolean> {
+  for (const [key, rows] of Object.entries(file)) {
+    const mine = here[key] ?? [];
+    if (inOrder(await together(lineOf(key)!, mine, rows)) !== inOrder(mine)) return true;
+  }
+  return false;
+}
+
 /** How often the lists are gone through before giving up on a phone whose
  *  stores keep writing. One pass writes, the next finds nothing to write. */
 const PASSES = 5;

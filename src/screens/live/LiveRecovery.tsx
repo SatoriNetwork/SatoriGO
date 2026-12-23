@@ -502,8 +502,8 @@ export function RestorePanel({ onDone, cancel = true }: { onDone: () => void; ca
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const asksKey = !!preview && preview.hasAppPassword;
-  // Whether the wallets the file has and this phone lacks can be added to those here.
-  const adds = !!preview && preview.canMerge && preview.gaining.length > 0 && !preview.deviceEmpty;
+  // Whether what the file has and this phone lacks, a wallet or more of one here, can be added to those here.
+  const adds = !!preview && preview.canMerge && (preview.gaining.length > 0 || preview.bringsMore) && !preview.deviceEmpty;
   // With no app password on the file nothing shows whose it is, and Add takes less of it (backupRecords.ts).
   const addsLess = adds && !preview.hasAppPassword;
   useSecureWindow(asksKey && useCode); // the recovery code is typed here

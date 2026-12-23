@@ -333,6 +333,63 @@ describe('backup records: onto a device that has wallets', () => {
   });
 });
 
+// With every wallet of the file already here, Add was not offered, and Replace,
+// which removes what else is on the phone, was the only way to the rest.
+describe('backup records: whether adding brings more than wallets', () => {
+  const channels = `channels:evrmore-mainnet:${FIRST_KEY}`;
+  const groups = `groupList:evrmore-mainnet:${FIRST_KEY}`;
+  /** The records, the channel on a later key of the wallet. */
+  function withKey() {
+    const records = recordsFor();
+    records[channels] = [{ ...(records[channels][0] as object), key: `02${'ab'.repeat(32)}` }];
+    return records;
+  }
+
+  /** What reading `text` says of it, its wallets all here already. */
+  async function brings(svc: LiveWalletService, text: string) {
+    const read = await svc.readBackupFile(text, FILE_PW);
+    if (!read.ok) throw new Error('expected the file to open');
+    expect(read.preview.canMerge).toBe(true);
+    expect(read.preview.gaining).toEqual([]);
+    return read.preview.bringsMore;
+  }
+
+  it('says so where a record of the file, or a payment on one, is not here, and adding brings it', async () => {
+    const { text, svc } = await backedUp(withKey, APP_PW);
+    await getStorage().set(channels, [{ ...(withKey()[channels][0] as object), commitments: [] }]);
+    expect(await brings(svc, text)).toBe(true);
+    await write(withKey());
+    await getStorage().remove('safeList:base');
+    expect(await brings(svc, text)).toBe(true);
+
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 0 });
+    expect(await onPhone()).toEqual(withKey());
+    expect((await readStore()).wallets.map((w) => w.name)).toEqual(['Wallet A']);
+    expect(await brings(svc, text)).toBe(false);
+  });
+
+  it('does not where the phone has all of it and has moved on since, however a row orders its keys', async () => {
+    const { text, svc } = await backedUp(withKey, APP_PW);
+    expect(await brings(svc, text)).toBe(false);
+    const now = withKey();
+    now[channels] = [{ ...(now[channels][0] as object), commitments: [commitment(2), commitment(1)] }];
+    now[groups] = [{ ...(now[groups][0] as object), name: 'Renamed since' }, { record: { p2shAddress: 'eLater' }, from: 'here' }];
+    await write(now);
+    expect(await brings(svc, text)).toBe(false);
+  });
+
+  it('counts only what adding would take from a file nothing shows to be their own', async () => {
+    const { text, svc } = await backedUp();
+    // Such a file gives no payment under way and no shared wallet being made.
+    for (const key of [`groupPayments:evrmore-mainnet:${FIRST_KEY}:${GROUP}`, 'safeNew', `safePayments:base:${SAFE}`]) {
+      await getStorage().remove(key);
+    }
+    expect(await brings(svc, text)).toBe(false);
+    await getStorage().remove(groups);
+    expect(await brings(svc, text)).toBe(true);
+  });
+});
+
 // With no app password on either side any file may be added to the wallets
 // here, a stranger's too: nothing shows whose it is.
 describe('backup records: added from a file nothing shows to be their own', () => {

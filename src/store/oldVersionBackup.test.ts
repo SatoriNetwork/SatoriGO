@@ -205,6 +205,23 @@ describe("the old version's shared wallets in a backup", () => {
     expect((await inFile(await save(was.svc)))[BROUGHT]).toEqual([was.copies]);
   });
 
+  it('are nothing more to add on the phone they are of, though no list there keeps them', async () => {
+    const { svc } = await updatedPhone();
+    // Under an app password the file is the person's own, and Add takes them.
+    expect(await svc.setAppPassword('one password for the whole wallet')).toBe(true);
+    const text = await save(svc);
+    const brings = async () => {
+      const read = await svc.readBackupFile(text, FILE_PW);
+      if (!read.ok) throw new Error('expected the file to open');
+      expect(read.preview.canMerge).toBe(true);
+      return read.preview.bringsMore;
+    };
+    expect(await brings()).toBe(false);
+    // The phone's copies gone, the file has what it has not.
+    old.values = {};
+    expect(await brings()).toBe(true);
+  });
+
   it('come beside a list that was opened and renamed before the backup, and that name stands', async () => {
     const was = await updatedPhone();
     await openWallet(was.svc, 'Wallet A');

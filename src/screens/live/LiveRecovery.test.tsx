@@ -121,6 +121,7 @@ function preview(over: Partial<BackupPreview> = {}): BackupPreview {
     hasAppPassword: false,
     hasRecoveryCode: false,
     records: 'some',
+    bringsMore: false,
     ...over,
   };
 }
@@ -458,6 +459,20 @@ describe('recovery settings: restoring', () => {
     await openPreview(preview({ canMerge: true, gaining: [], deviceEmpty: false }));
     expect(screen.queryByTestId('live-rec-restore-merge')).toBeNull();
     expect(screen.getByTestId('live-rec-restore-replace').textContent).toBe('Replace everything');
+  });
+
+  it('offers Add with no wallet missing where the file brings more addresses or records', async () => {
+    await openPreview(preview({ canMerge: true, gaining: [], alreadyHere: ['w-1'], deviceEmpty: false, bringsMore: true }));
+    expect(screen.getByTestId('live-rec-restore-merge').textContent).toBe('Add what is missing');
+    fireEvent.click(screen.getByTestId('live-rec-restore-merge'));
+    await waitFor(() => expect(state().applyRestore).toHaveBeenCalledWith('merge'));
+    cleanup();
+    // Not where adding is refused, nor where there is no wallet to add to.
+    for (const no of [{ canMerge: false, deviceEmpty: false }, { canMerge: true, deviceEmpty: true }]) {
+      await openPreview(preview({ ...no, gaining: [], bringsMore: true }));
+      expect(screen.queryByTestId('live-rec-restore-merge')).toBeNull();
+      cleanup();
+    }
   });
 
   it('applies the mode that was clicked', async () => {

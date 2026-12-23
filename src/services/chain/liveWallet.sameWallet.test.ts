@@ -131,6 +131,70 @@ describe('a wallet of the file that is already here under another id', () => {
   });
 });
 
+describe('a backup with more addresses of a wallet that is here, and no wallet the phone lacks', () => {
+  type Stored = { wallets: Record<string, unknown>[] };
+  const stored = async () => (await getStorage().get<Stored>('liveWallets'))!;
+
+  /** The file saved while the phone's first wallet had `counts`, the phone then left as it was before. */
+  async function fileWith(svc: LiveWalletService, counts: object): Promise<string> {
+    const before = await stored();
+    const [first, ...rest] = before.wallets;
+    await getStorage().set('liveWallets', { ...before, wallets: [{ ...first, ...counts }, ...rest] });
+    const { text } = await svc.exportBackup(FILE_PW);
+    await getStorage().set('liveWallets', before);
+    return text;
+  }
+
+  async function preview(svc: LiveWalletService, file: string) {
+    const read = await svc.readBackupFile(file, FILE_PW);
+    if (!read.ok) throw new Error(read.reason);
+    return read.preview;
+  }
+
+  it.each([
+    ['receive addresses', { addressCount: 3 }],
+    ['change addresses', { changeCount: 2 }],
+  ])('offers its %s, and adding takes them with no wallet twice', async (_what, counts) => {
+    const svc = newPhone();
+    await svc.import(ONE, PW, 'ravencoin-mainnet', 'Wallet A');
+    const [was] = (await stored()).wallets;
+    const file = await fileWith(svc, counts);
+
+    expect(await preview(svc, file)).toMatchObject({ canMerge: true, gaining: [], bringsMore: true });
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 0 });
+    expect((await stored()).wallets).toEqual([{ ...was, ...counts }]);
+    expect((await preview(svc, file)).bringsMore).toBe(false);
+  });
+
+  it('offers them from a copy under another id too, and adding looks for its coins again', async () => {
+    const file = await backupOf(async (svc) => {
+      await svc.import(ONE, PW, 'ravencoin-mainnet', 'Wallet A');
+      const store = await stored();
+      Object.assign(store.wallets[0], { addressCount: 3 });
+      await getStorage().set('liveWallets', store);
+    });
+    const svc = newPhone();
+    await svc.import(ONE, PW, 'ravencoin-mainnet', 'Typed');
+
+    expect(await preview(svc, file)).toMatchObject({ gaining: [], bringsMore: true });
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 0 });
+    expect((await stored()).wallets).toMatchObject([{ name: 'Typed', addressCount: 3, widerScanned: false }]);
+  });
+
+  it('offers nothing, and writes nothing, where the phone has the most already', async () => {
+    const svc = newPhone();
+    await svc.import(ONE, PW, 'ravencoin-mainnet', 'Wallet A');
+    const file = (await svc.exportBackup(FILE_PW)).text;
+    const store = await stored();
+    Object.assign(store.wallets[0], { addressCount: 2 });
+    await getStorage().set('liveWallets', store);
+
+    expect(await preview(svc, file)).toMatchObject({ gaining: [], bringsMore: false });
+    expect(await svc.applyRestore('merge')).toEqual({ ok: true, wallets: 0 });
+    expect(await stored()).toEqual(store);
+  });
+});
+
 describe('a backup saved before a wallet was renamed', () => {
   it('adds what is gone from the phone, and the wallet that is here keeps its new name', async () => {
     const svc = newPhone();

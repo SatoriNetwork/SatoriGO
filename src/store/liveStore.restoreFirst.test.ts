@@ -322,3 +322,34 @@ describe('replacing the wallets that are here', () => {
     nothingLeft();
   }, 120_000);
 });
+
+describe('adding to the wallets that are here', () => {
+  it('shows the open wallet its new addresses at once, and reads what they hold', async () => {
+    const state = () => useLiveStore.getState();
+    state().lock();
+    const svc = new LiveWalletService();
+    await svc.import(HERE, 'wallet-password-one', 'mainnet', 'Here');
+    const before = (await stored())!;
+    // The file of the same wallet with three addresses, as another phone that restored it could save.
+    await getStorage().set('liveWallets', { ...before, wallets: [{ ...before.wallets[0], addressCount: 3 }] });
+    const { text } = await svc.exportBackup('file-password-1');
+    await getStorage().set('liveWallets', before);
+    await state().init();
+    expect(await state().unlock('wallet-password-one')).toBe(true);
+    expect(state().addresses).toHaveLength(1);
+
+    const { refresh } = state();
+    const read = vi.fn(async () => {});
+    useLiveStore.setState({ refresh: read });
+    try {
+      expect((await state().readBackupFile(text, 'file-password-1')).ok).toBe(true);
+      expect(await state().applyRestore('merge')).toEqual({ ok: true });
+
+      expect(state().phase).toBe('ready');
+      expect(state().addresses).toHaveLength(3);
+      expect(read).toHaveBeenCalled();
+    } finally {
+      useLiveStore.setState({ refresh });
+    }
+  }, 120_000);
+});

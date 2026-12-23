@@ -7988,6 +7988,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         get().lock();
         // On Android a file with no app password leaves nothing to type: land as a launch does.
         if (opensByPhoneLock && !appPasswordSet) await landWithNoAppPassword();
+      } else if (get().phase === 'ready') {
+        // An Add can give the open wallet more addresses: shown now, as a new one is (addReceiveAddress).
+        await get().loadAddresses();
+        void get().refresh();
       }
       return { ok: true };
     } catch (err) {

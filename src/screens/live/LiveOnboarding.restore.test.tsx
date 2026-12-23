@@ -101,6 +101,7 @@ describe('first screen: restore from a backup file', () => {
       gaining: [],
       alreadyHere: [],
       canMerge: false,
+      bringsMore: false,
       deviceEmpty: true,
       hasAppPassword: false,
       hasRecoveryCode: false,
