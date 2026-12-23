@@ -62,7 +62,7 @@ export interface SafePayment {
   /** Signatures that read as no owner's. */
   strangers: number;
   onService: boolean;
-  /** On the service's list, which lacks an owner's signature that this phone has. */
+  /** This phone has an owner's signature that the service's list lacks, the payment being on it or not. */
   unlisted: boolean;
   hashDiffers: boolean;
   sentTxid?: string;
@@ -414,8 +414,8 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
       const share = evm.writeSafeShare(ref.chainKey, safe.address, p.tx, theirs.signed.map((s) => s.signature));
       // By owner and not by the bytes, as one owner can have two good signatures: the list's come first in
       // `candidates` and one an owner is kept, so only an owner it has none of is left with another's bytes.
-      const listedOnes = onList.get(p.hash);
-      const unlisted = !!listedOnes && theirs.signed.some((s) => !listedOnes.includes(s.signature));
+      const listedOnes = onList.get(p.hash) ?? [];
+      const unlisted = theirs.signed.some((s) => !listedOnes.includes(s.signature));
       payments.push({ ...p, signed, strangers: theirs.strangers, unlisted, share, meaning: evm.describeSafeTx(safe.address, p.tx) });
     }
     const cancels = (p: SafePayment) => Number(p.meaning.kind === 'cancel');
@@ -828,12 +828,12 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
     async putOnList(hash) {
       const { ref, safe, payments } = get();
       const payment = payments.find((p) => p.hash === hash);
-      if (!ref || !safe || !payment) return { ok: false, message: CHANGED };
+      if (!ref || !safe || !payment?.unlisted) return { ok: false, message: CHANGED };
       const mine = turn;
       try {
         const { evm } = await engine(ref);
         const signatures = evm.verifiedSignatures(hash, payment.candidates, safe.owners).map((s) => s.signature);
-        if (!signatures.length) return { ok: false, message: 'No owner has signed it yet.' };
+        if (!signatures.length) return { ok: false, message: CHANGED };
         const note = await post(evm, ref, payment.tx, signatures, payment.onService);
         if (note !== null) return { ok: false, message: note };
         return done(mine, hash, null, async () => {

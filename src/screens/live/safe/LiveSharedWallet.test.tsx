@@ -1296,3 +1296,16 @@ describe('a payment whose number another owner has taken since the page was read
     expect(signer.signedTyped).toBe(0);
   });
 });
+
+describe('what a payment only approved on the chain offers', () => {
+  it('does not offer to put it on Safe’s list', async () => {
+    fake.down = 503;
+    fake.approved.push(O2);
+    await open();
+    tap('live-safe-take');
+    type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), []));
+    tap('live-safe-take-add');
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    gone('live-safe-post');
+  });
+});

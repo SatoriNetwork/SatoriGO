@@ -615,10 +615,10 @@ describe('putting on Safe\'s list', () => {
     expect(fake.posted).toEqual([]);
   });
 
-  it('puts nothing on the list that no owner has signed, and says so', async () => {
+  it('puts nothing on the list that no owner has signed', async () => {
     fake.wait(tx, [STRANGER_KEY]);
     await state().open(ref);
-    expect(await state().putOnList(safeTxHash(CHAIN, SAFE, tx))).toEqual({ ok: false, message: 'No owner has signed it yet.' });
+    expect(await state().putOnList(safeTxHash(CHAIN, SAFE, tx))).toEqual({ ok: false, message: CHANGED });
     expect(fake.posted).toEqual([]);
   });
 

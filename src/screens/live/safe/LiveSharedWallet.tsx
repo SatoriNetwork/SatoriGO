@@ -648,7 +648,7 @@ function Payment({ payment, go, setNotice }: {
             {canSend ? 'Sign only' : 'Sign'}
           </Button>
         )}
-        {(!payment.onService || payment.unlisted) && payment.signed.length > 0 && !sending && (
+        {payment.unlisted && !sending && (
           <Button block variant="secondary" loading={busy === 'post'} onClick={() => void post()} data-testid="live-safe-post">
             {payment.onService ? "Add signatures to Safe's list" : "Put it on Safe's list"}
           </Button>
