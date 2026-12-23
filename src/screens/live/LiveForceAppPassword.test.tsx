@@ -420,6 +420,24 @@ describe('after the password is set', () => {
     await waitFor(() => expect(state().finishForcedAppPassword).toHaveBeenCalled());
   });
 
+  it('says "once" of one wallet with a password of its own, and "once each" of two', async () => {
+    seed([
+      wallet({ id: 'w-1', name: 'Open One', passwordless: true, active: true }),
+      wallet({ id: 'w-2', name: 'Guarded One' }),
+    ]);
+    render(<LiveForceAppPassword />);
+    await setIt();
+    await waitFor(() => expect(screen.getByTestId('live-force-app-password-both')).toBeTruthy());
+    expect(screen.getByTestId('live-force-app-password-both').textContent).toMatch(/and that password once\. /);
+    cleanup();
+
+    mixed();
+    render(<LiveForceAppPassword />);
+    await setIt();
+    await waitFor(() => expect(screen.getByTestId('live-force-app-password-both')).toBeTruthy());
+    expect(screen.getByTestId('live-force-app-password-both').textContent).toMatch(/and those passwords once each\. /);
+  });
+
   it('names a wallet that could not be moved rather than pretending it was', async () => {
     seed(
       [

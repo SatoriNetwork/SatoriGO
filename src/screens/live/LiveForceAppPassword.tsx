@@ -225,7 +225,7 @@ export function LiveForceAppPassword() {
             >
               <span>
                 Until then you need both: your app password to open {appName()}, and{' '}
-                {done.own.length === 1 ? 'that password' : 'those passwords'} once each. Forgetting
+                {done.own.length === 1 ? 'that password once' : 'those passwords once each'}. Forgetting
                 the app password does not lock you out of{' '}
                 {done.own.length === 1 ? 'that wallet' : 'those wallets'}.
               </span>
