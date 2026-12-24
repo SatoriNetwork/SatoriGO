@@ -30,6 +30,7 @@ import { putBackRecords } from '../services/chain/backupRecords';
 import { fakeChain, lockOfKey, nameOf, ONE_PHRASE as PAYER_PHRASE, OTHER_PHRASE as RECEIVER_PHRASE, TestStorage, walletsOn, type FakeChain } from '../test/fakeChannelWorld';
 import { flood as manyNotes, junkNote } from '../test/fakeGroups';
 import { fakeRelays } from '../test/fakeRelays';
+import { listingTwice } from '../test/listingTwice';
 import { openNote } from '../test/openNote';
 import { backDay, backWords, noMoreWords } from '../screens/live/channelWords';
 import {
@@ -4149,7 +4150,28 @@ describe('an asset in a channel', () => {
       expect(spent.filter((txid) => [...made, five, three, one].includes(txid))).toEqual([made[0]]);
       expect(read).toBe(plain + 1);
       expect((await funding(39n * COIN)).quoted).toMatchObject({ ok: true });
-      expect((await funding(39n * COIN + 1n)).quoted).toMatchObject({ ok: false, message: 'There is not enough for that.' });
+      expect((await funding(39n * COIN + 1n)).quoted).toEqual({
+        ok: false,
+        message: 'There is not enough for that.',
+        short: { asset: 'FRESH', needs: 39n * COIN + 1n, have: 39n * COIN },
+      });
+    });
+
+    it('MONEY: of coins the server lists twice, all there is takes each once', async () => {
+      const coins = has(7n * COIN, 3n * COIN);
+      chain.client.request = listingTwice({ ...chain.client }).request;
+      const { spent } = await funding(10n * COIN);
+      expect(spent.filter((txid) => coins.includes(txid))).toEqual(coins);
+    });
+
+    it('MONEY: coins the server lists twice count once: one more than there is is not enough', async () => {
+      has(7n * COIN, 3n * COIN);
+      chain.client.request = listingTwice({ ...chain.client }).request;
+      expect((await funding(10n * COIN + 1n)).quoted).toEqual({
+        ok: false,
+        message: 'There is not enough for that.',
+        short: { asset: 'FRESH', needs: 10n * COIN + 1n, have: 10n * COIN },
+      });
     });
 
     it.each([
