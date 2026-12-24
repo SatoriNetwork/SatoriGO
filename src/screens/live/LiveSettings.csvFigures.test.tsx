@@ -28,6 +28,10 @@ describe('the figures in an exported history', () => {
     expect(figures(1e-18, 0.000000512345, 18)).toEqual(['0.000000000000000001', '0.000000512345']);
   });
 
+  it('never writes an amount as 0 that is not, for a token of more places than the coin', () => {
+    expect(figures(1e-24, 0, 18)).toEqual(['<0.00000001', '0']);
+  });
+
   it('never cuts the exponent off a figure too large to write out', () => {
     expect(figures(1e30, 0, 18)).toEqual(['1e+30', '0']);
   });

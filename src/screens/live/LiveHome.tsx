@@ -76,7 +76,7 @@ import { formatFiatValue, quoteInCurrency, sumFiat, type FiatValue } from '../..
 import { useFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
 import { isFirstLoad, isUnread } from './firstLoad';
-import { rowFigure } from './rowFigure';
+import { rowFigure, rowName } from './rowFigure';
 import { isOldPrice } from '../../services/priceAge';
 import { networkFor, isYoungChain } from '../../services/chain/chainParams';
 import { copyText } from '../../services/clipboard';
@@ -224,7 +224,7 @@ function fmtAmount(amount: number, maxDecimals = 8): string {
 /** The precision an activity row shows a NATIVE amount at: the chain's own
  *  (12 on Monero, 18 on an EVM chain, 8 on a UTXO chain), never a fixed 8
  *  that would round a 12-decimal XMR amount away. An issued asset keeps 8. */
-function txAmountDecimals(asset: string): number {
+export function txAmountDecimals(asset: string): number {
   return isNativeAssetId(asset) ? nativeDecimalsFor() : 8;
 }
 
@@ -442,11 +442,7 @@ export function TxRow({
               : masked
                 ? MASKED
                 : staking.amountText
-            : `${isIn ? '+' : '-'}${masked ? MASKED : rowFigure(tx.amount, fmtAmount(tx.amount, txAmountDecimals(tx.asset)))}${
-                // A long symbol (nearly always an airdropped name) is already in
-                // the title beside it; repeating it here only cut both short.
-                shownAsset.length > 10 ? '' : ` ${shownAsset}`
-              }`}
+            : `${isIn ? '+' : '-'}${masked ? MASKED : rowFigure(tx.amount, fmtAmount(tx.amount, txAmountDecimals(tx.asset)))}${rowName(shownAsset)}`}
         </div>
         <div className="text-dim" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
           {fmtTxTime(tx.timestamp)}

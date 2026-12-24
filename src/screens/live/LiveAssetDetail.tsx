@@ -9,6 +9,8 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { UntrustedTokenBanner } from '../../components/UntrustedTokenBadge';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
+import { rowFigure, rowName } from './rowFigure';
+import { txAmountDecimals } from './LiveHome';
 import { EmptyState } from '../../components/EmptyState';
 import { useLiveStore, activeFamily, isRemovableAsset, nativeTickerFor, nativeDecimalsFor, chainDisplayName } from '../../store/liveStore';
 import { allPendingSatoriRewards, satoriClaimRowTitle, SATORI_CLAIM_TITLE } from '../../store/satoriRewards';
@@ -56,12 +58,12 @@ function assetSubLabel(asset: LiveAssetBalance, nativeTicker: string, chainName:
 /** Format a whole-unit amount using the asset's declared decimal precision. */
 function fmtWithDecimals(amount: number, decimals: number): string {
   if (amount === 0) return '0';
-  const maxFractionDigits = Math.max(0, Math.min(decimals, 8));
+  const maxFractionDigits = Math.max(0, Math.min(decimals, 20));
   return amount.toLocaleString('en-US', { maximumFractionDigits: maxFractionDigits });
 }
 
 /** Compact activity row for one of this asset's transactions. */
-function AssetTxRow({
+export function AssetTxRow({
   tx,
   decimals,
   onOpen,
@@ -152,13 +154,16 @@ function AssetTxRow({
         style={{
           fontSize: 12.5,
           fontWeight: 600,
+          textAlign: 'right',
           flexShrink: 0,
+          minWidth: 'min-content',
+          maxWidth: '50%',
           color: positiveTone ? 'var(--success)' : 'var(--text)',
         }}
       >
         {staking
           ? staking.amountText
-          : `${isIn ? '+' : '-'}${fmtWithDecimals(tx.amount, decimals)} ${shownAsset}`}
+          : `${isIn ? '+' : '-'}${rowFigure(tx.amount, fmtWithDecimals(tx.amount, txAmountDecimals(tx.asset)))}${rowName(shownAsset)}`}
       </div>
     </div>
   );

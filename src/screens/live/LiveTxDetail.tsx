@@ -17,6 +17,7 @@ import { stakingRowLabel, validatorName } from './stakingRowLabel';
 import { satoriClaimRowTitle } from '../../store/satoriRewards';
 import { displaySymbol } from '../../services/displaySymbol';
 import { notAPayment, useFoldRule } from './foldedActivity';
+import { notNothing } from './rowFigure';
 
 interface LiveTxDetailProps {
   txid: string;
@@ -28,7 +29,7 @@ interface LiveTxDetailProps {
 function fmtAmount(amount: number, maxDecimals: number): string {
   if (amount === 0) return '0';
   if (amount >= 1000) return amount.toLocaleString('en-US', { maximumFractionDigits: 2 });
-  return amount.toLocaleString('en-US', { maximumFractionDigits: Math.min(20, Math.max(0, maxDecimals)) });
+  return notNothing(amount, amount.toLocaleString('en-US', { maximumFractionDigits: Math.min(20, Math.max(0, maxDecimals)) }));
 }
 
 /** What the detail screen says in place of a counterparty a chain does not
@@ -160,7 +161,7 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
           <span className={`row-icon ${heroTone}`} style={{ width: 54, height: 54, borderRadius: 18 }}>
             {icon}
           </span>
-          <div className="hero-value tnum" style={{ fontSize: 24, marginTop: 10 }} data-testid="live-tx-amount">
+          <div className="hero-value tnum" style={{ fontSize: 24, marginTop: 10, textAlign: 'center', overflowWrap: 'anywhere', maxWidth: '100%' }} data-testid="live-tx-amount">
             {staking
               ? staking.amountText === ''
                 ? staking.title

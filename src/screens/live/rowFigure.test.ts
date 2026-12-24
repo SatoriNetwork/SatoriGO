@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rowFigure } from './rowFigure';
+import { notNothing, rowFigure } from './rowFigure';
 
 /** The figure as Activity writes it in full, to `places`. */
 const row = (amount: number, places = 18) => rowFigure(amount, amount.toLocaleString('en-US', { maximumFractionDigits: places }));
@@ -35,5 +35,13 @@ describe('rowFigure', () => {
     expect(row(1e-12, 8)).toBe('<0.00000001');
     expect(row(1_000_000_000_000)).toBe('999,999,999,999+');
     expect(row(2.5e15)).toBe('999,999,999,999+');
+  });
+});
+
+describe('notNothing', () => {
+  it('says a bound only where an amount that is not zero reads as zero', () => {
+    expect(notNothing(1e-18, '0')).toBe('<0.00000001');
+    expect(notNothing(0, '0')).toBe('0');
+    expect(notNothing(1e-18, '0.000000000000000001')).toBe('0.000000000000000001');
   });
 });

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronLeft, Info } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { formatListAmount } from '../../services/chain/amounts';
+import { rowFigure } from './rowFigure';
 import { useLiveStore } from '../../store/liveStore';
 import {
   loadSatoriDays,
@@ -217,7 +218,7 @@ export function LiveRewardsHistory({ onBack }: LiveRewardsHistoryProps) {
                   <div key={tx.txid} className="card" data-testid="live-history-claim" style={{ padding: '8px 12px', fontSize: 12.5 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontWeight: 600 }}>
                       <span>{satoriClaimRowTitle(tx)}</span>
-                      <span>{tx.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })} SATORI</span>
+                      <span>{rowFigure(tx.amount, tx.amount.toLocaleString('en-US', { maximumFractionDigits: 8 }))} SATORI</span>
                     </div>
                     <div className="text-dim" style={{ fontSize: 11, marginTop: 2 }}>
                       {tx.status === 'pending' ? 'Pending' : new Date(tx.timestamp).toLocaleDateString()}

@@ -44,6 +44,7 @@ import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { Toggle } from '../../components/Toggle';
 import { saveTextFile } from '../../services/saveFile';
 import { figureText } from '../../services/chain/coinFigures';
+import { notNothing } from './rowFigure';
 import type { SavedFile } from '../../platform/types';
 import {
   availableBiometry,
@@ -286,7 +287,7 @@ export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: strin
     new Date(t.timestamp).toISOString(),
     t.direction,
     t.asset,
-    figureText(t.amount, places),
+    notNothing(t.amount, figureText(t.amount, places)),
     figureText(t.feeEvr, places),
     t.status,
     t.blockHeight != null ? String(t.blockHeight) : '',
