@@ -333,6 +333,8 @@ function assertSwap(dist, wanted) {
   console.log(`  swap ${wanted ? 'present in' : 'absent from'} dist (checked ${markers.length} markers, the router and quoter addresses among them)`);
 }
 
+const CANNOT_OPEN = 'cannot-open.html';
+
 /** What only the Android app has (Settings > Phone data, the move of Magic's keys, home's two lines
  *  after it, their plugins, "Not now" on the app password and the phone's own lock that then opens the
  *  wallet, the secure window, the theme told to the shell),
@@ -491,6 +493,12 @@ for (const target of targets) {
   // Gradle one), not overrides.
   let manifestOut = null;
   for (const f of unusedPublicFiles(target)) rmSync(path.join(dist, f), { force: true });
+  // The page a phone shows in the app's place where its web view is too old (capacitor.config.ts), copied here
+  // and not through vite, which would rewrite its CSS for a newer browser.
+  if (target === 'android') {
+    const page = readFileSync(path.join(root, 'platforms', 'android', CANNOT_OPEN), 'utf8');
+    writeFileSync(path.join(dist, CANNOT_OPEN), page.replaceAll('%VERSION%', pkgVersion));
+  }
   if (!native) {
     copyFileSync(path.join(root, 'platforms', target, 'manifest.json'), path.join(dist, 'manifest.json'));
     const overrides = path.join(root, 'platforms', target, 'overrides');

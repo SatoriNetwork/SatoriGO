@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { evmGatewayUrl } from './scripts/evm-hosts.mjs';
+import chromium from './platforms/chromium-floor.json';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 
@@ -389,9 +390,10 @@ export default defineConfig({
     outDir: process.env.OUT_DIR || `dist/${target}`,
     emptyOutDir: true,
     // iOS 16's Safari, or Android's system web view: the page uses :has(),
-    // structuredClone and crypto.randomUUID, so Chrome 110 is the floor there
-    // (a phone whose web view is older than that is not supported).
-    target: target === 'ios' ? 'safari16' : 'chrome110',
+    // structuredClone and crypto.randomUUID, so the Chromium in platforms/chromium-floor.json
+    // is the floor there (an Android phone whose web view is older shows a page saying so:
+    // capacitor.config.ts).
+    target: target === 'ios' ? 'safari16' : `chrome${chromium.version}`,
     assetsInlineLimit: 0,
     // The Monero page chunk (monero-ts's index plus its polyfills) is over the
     // default 500 kB advisory. It is a known, measured size (§6.1), not a

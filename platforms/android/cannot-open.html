@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!--
+  Shown by Capacitor in the app's place where the phone's web view is older than the app is built for
+  (capacitor.config.ts), or where the app's own page fails to load. Without it the screen stays dark, and a
+  person may uninstall the app, which deletes their keys. No script, nothing fetched, and CSS a browser of
+  2017 draws: scripts/build.mjs copies it into the build as written here, the version put in.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Satori</title>
+<style>
+  html { background: #0d0d0d; }
+  body { margin: 0; padding: 56px 28px 28px; color: #ffffff; font: 16px/1.5 sans-serif; }
+  div { max-width: 360px; margin: 0 auto; }
+  h1 { font-size: 21px; line-height: 1.3; margin: 0 0 18px; }
+  p { margin: 0 0 14px; }
+  ol { margin: 0 0 24px; padding-left: 22px; }
+  li { margin-bottom: 8px; }
+  .dim { color: #a0a0a0; }
+  .faint { color: #888888; font-size: 12px; }
+</style>
+</head>
+<body>
+<div>
+  <h1>Satori cannot open yet</h1>
+  <p>Nothing was deleted.</p>
+  <p class="dim">Do not uninstall the app or clear its data: that would delete your wallets.</p>
+  <p>To open it, update the part of your phone that Satori runs on:</p>
+  <ol>
+    <li>Open the Play Store.</li>
+    <li>Update <b>Android System WebView</b> and <b>Chrome</b>.</li>
+    <li>Open Satori again.</li>
+  </ol>
+  <p class="faint">Satori v%VERSION%</p>
+</div>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 import { KeyboardResize } from '@capacitor/keyboard';
+import chromium from './platforms/chromium-floor.json';
 
 // The native app shell for Satori (the iOS and Android apps): the app of the
 // whole Satori ecosystem, with the Satori GO wallet inside it. The app is
@@ -30,11 +31,17 @@ const config: CapacitorConfig = {
     path: 'platforms/android',
     // The wallet's dark canvas, so no white flash shows before first paint.
     backgroundColor: '#0d0d0d',
+    // The Chromium the app is built for (vite.config.ts). A phone with an older web view cannot run its
+    // code, and shows `server.errorPath` below instead. Huawei's own web view counts by its own numbers
+    // and is left at Capacitor's floor.
+    minWebViewVersion: chromium.version,
     // A debug build would otherwise write every plugin call whole into the phone's log, and the
     // page's console with it: the password kept for the fingerprint, a request with its token and
     // body, the answer. chrome://inspect still shows the console.
     loggingBehavior: 'none',
   },
+  // platforms/android/cannot-open.html, which scripts/build.mjs puts in the build. Android's alone.
+  ...(target === 'android' ? { server: { errorPath: 'cannot-open.html' } } : {}),
   ios: {
     // The Xcode project sits with the other per-target files.
     path: 'platforms/ios',
