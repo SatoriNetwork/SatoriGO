@@ -25,6 +25,7 @@ import { TextField } from '../../components/TextField';
 import { LiveAddAsset } from './LiveAddAsset';
 import { LiveNetwork } from './LiveNetwork';
 import { SatoriSite, satoriSiteTab } from '../satoriPage/SatoriSite';
+import { useTabKeeps } from '../satoriPage/useTabKeeps';
 import { LiveNav, useNav } from './LiveNav';
 import { ChainSwitcher } from './ChainSwitcher';
 import { activeChainTools } from './chainTools';
@@ -1399,6 +1400,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // the seed survives this deletion in its other accounts, which changes what
   // the confirmation is allowed to claim (see the ConfirmModal below).
   const deleteSiblings = siblingAccounts(wallets, deleteTarget);
+  const deleteKeeps = useTabKeeps(deleteTarget?.id);
 
   // The switcher's rows, grouped: the accounts of one seed sit under one seed
   // heading, everything else is a row of its own. `rowIndexById` is the FLATTENED index
@@ -3380,11 +3382,11 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
              be false. The last account of a seed IS the seed, so that case keeps
              the backup warning. */
           description={
-            deleteSiblings.length > 0
+            (deleteSiblings.length > 0
               ? `Removes ${deleteTarget.name} only. The seed stays in its other ${
                   deleteSiblings.length === 1 ? 'account' : 'accounts'
                 } and the same recovery phrase restores this account again.`
-              : 'This deletes the wallet from this device. Without its recovery phrase/private key you will lose access.'
+              : 'This deletes the wallet from this device. Without its recovery phrase/private key you will lose access.') + deleteKeeps
           }
           confirmLabel="Remove"
           cancelLabel="Cancel"

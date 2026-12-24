@@ -29,6 +29,7 @@ import {
 } from '../../background/evmDapp';
 import type { DappHostSession } from '../../screens/dapp/DappApproval';
 import type { PendingEvmRequest } from '../../screens/dapp/DappApprovalEvm';
+import { SATORI_ORIGIN } from '../satoriOrigin';
 
 /** What goes back to the page: the answer to a request of its, or an event. */
 export type PageBridgeMessage =
@@ -54,9 +55,6 @@ export interface PageBridge {
   /** The person's answer to the waiting request `id`. Taken once. */
   settle(id: string, outcome: PageBridgeOutcome): Promise<void>;
 }
-
-/** The one site whose keys are given: SatoriPageRules.ORIGIN. */
-const SATORI_ORIGIN = 'https://app.satorinet.io';
 
 /** The wallet as it is open in the app. */
 export interface PageWallet {

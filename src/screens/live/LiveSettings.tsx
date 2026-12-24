@@ -110,6 +110,7 @@ import { LiveNav } from './LiveNav';
 import { RevealSecretModal, type RevealKind } from './RevealSecretModal';
 import { liveService } from '../../store/liveStore';
 import { inApp } from '../../platform/shell';
+import { useTabKeeps } from '../satoriPage/useTabKeeps';
 
 // The Monero settings section imports a VALUE from src/services/chain/monero/
 // (the restore-height estimator), so it is lazy and only behind the flag, the
@@ -787,6 +788,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   // Other accounts of the same seed as the removal target: while they exist the
   // seed does not leave this device, so the confirmation must not claim it does.
   const removeSiblings = siblingAccounts(wallets, removeTarget);
+  const removeKeeps = useTabKeeps(removeTarget?.id);
   // The wallets list uses the SAME grouping as the Home switcher, so a seed and
   // its accounts read identically wherever they are listed.
   const walletNodes = groupWallets(wallets);
@@ -999,7 +1001,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             /* Removing ONE account of a seed that has others is not removing the
                seed: the words stay on this device in its siblings and bring this
                address back, so the backup warning would be a false alarm here. */
-            removeSiblings.length > 0
+            (removeSiblings.length > 0
               ? `Removes ${removeTarget.name} only. The seed stays in its other ${
                   removeSiblings.length === 1 ? 'account' : 'accounts'
                 } and the same recovery phrase restores this account again.`
@@ -1007,7 +1009,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               ? `This is your LAST wallet. Removing it deletes its encrypted vault and returns you to onboarding. You will need its recovery phrase to restore access. ${
                   nativePhoneData && phoneSetUp ? `${STOPS_AND_DELETES} and any points still waiting. ` : ''
                 }This cannot be undone.`
-              : 'This removes the wallet and its encrypted vault from this device. You will need its recovery phrase to restore access. This cannot be undone.'
+              : 'This removes the wallet and its encrypted vault from this device. You will need its recovery phrase to restore access. This cannot be undone.') + removeKeeps
           }
           confirmLabel="Remove"
           cancelLabel="Cancel"
