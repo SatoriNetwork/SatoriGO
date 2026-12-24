@@ -286,6 +286,7 @@ describe('the review', () => {
     type('live-mint-amount', '1000.5');
     fireEvent.click(screen.getByTestId('live-mint-units-more'));
     fireEvent.click(screen.getByTestId('live-mint-units-more'));
+    expect(screen.getByText('One can be split down to 0.01')).toBeTruthy();
     await screen.findByText('This name is free.');
     fireEvent.click(reviewButton());
     await screen.findByTestId('live-mint-review');
