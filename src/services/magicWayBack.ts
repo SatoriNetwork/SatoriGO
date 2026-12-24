@@ -18,10 +18,10 @@ import { forgetDeclinedOffer } from './phoneLock';
 import { MemoryStorageAdapter, type KeyValueStorage } from './storage';
 
 /** 'done': the new wallets are in and open. 'short': a key with an address did not get in, or none has
- *  one. 'failed': something went wrong before the write, or a locked wallet that was to come back has none
+ *  one. 'failed': something went wrong before or at the write, or a locked wallet that was to come back has none
  *  to take its place. 'undone': a new wallet did not open, and all is as it was. 'stuck': one did not open
- *  and putting all back failed; what was locked is still set aside. After 'short' and 'failed' nothing was
- *  written. */
+ *  and putting all back failed; what was locked is still set aside. After 'short' and 'failed' no wallet was
+ *  written; after 'failed', "Not now", said to the offer of an app password, may already be forgotten. */
 export type WayBackEnd = 'done' | 'short' | 'failed' | 'undone' | 'stuck';
 
 /** What makes one wallet like another, and whether the app password locks it. */
@@ -124,6 +124,7 @@ async function bringBack(
     if (keys.length === 0 || !keys.every((item) => isIn(results[item.key]))) return { end: 'short', results };
     const moved = (await memory.get<LiveWalletsStore>('liveWallets'))!.wallets.filter((w) => !seen.includes(w.id));
 
+    // Before the write: killed just after it, the app would have wallets with no password and never offer one.
     await forgetDeclinedOffer();
     const written = await phone.editRecord((record) => {
       // A wallet the run counted on has been taken off or locked since.
