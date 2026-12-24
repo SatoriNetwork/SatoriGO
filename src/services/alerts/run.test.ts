@@ -1270,6 +1270,18 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     expect((await c.look()).titles).toEqual([CHECK]);
   });
 
+  it.each([
+    ['in time', timeoutOfDays(1)],
+    ['in blocks', 1440],
+  ])('a lock %s of 3 days or less, its coin in no block yet: due by now, and still nothing to claim', async (_name, timeout) => {
+    const c = channel({ timeout, height: 0 });
+    c.account.claim!.spends = c.spends;
+    await c.pays(START);
+    const { told, reported } = await c.look();
+    expect(told).toEqual([]);
+    expect(reported).toEqual([c.account.key]);
+  });
+
   it('with no payment kept and none written of, there is nothing to tell', async () => {
     const c = channel();
     c.at(c.soon() + HOUR);
