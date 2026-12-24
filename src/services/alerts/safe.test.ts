@@ -311,6 +311,7 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     }) as typeof fetch);
     const p = phone([shared()]);
     expect((await p.run({ accountMs: 50 })).reported).toEqual([]);
+    expect(p.state()[shared().key]).not.toHaveProperty('asked');
     held();
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(asks()).toBe(0);
@@ -361,13 +362,14 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     const held = fake.hold('api.safe.global');
     const going = p.run({ accountMs: 1000 });
     await vi.advanceTimersByTimeAsync(1000);
-    const { reported } = await going;
-    expect(reported).toHaveLength(1);
+    await going;
+    const counted = [one.key, two.key].filter((key) => p.state()[key]?.asked);
+    expect(counted).toHaveLength(1);
     held.letGo();
     await vi.runAllTimersAsync();
     expect(asks()).toBe(1);
     // Never asked, so the next run asks for it, while the other waits its 3 hours.
-    expect((await through(p)).reported).toEqual([one.key, two.key].filter((key) => key !== reported[0]));
+    expect((await through(p)).reported).toEqual([one.key, two.key].filter((key) => key !== counted[0]));
     expect(asks()).toBe(2);
   });
 
