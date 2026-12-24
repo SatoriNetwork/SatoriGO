@@ -14,6 +14,7 @@
 // those pairs, never from amounts sent beside it.
 
 import * as secp256k1 from '@noble/secp256k1';
+import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { OP_EVR_ASSET, buildTransferAssetScriptFromHash160, decodeAssetScript } from './assetScript';
 import type { ChainNetwork } from './chainParams';
@@ -256,10 +257,41 @@ function payerSigned(channel: Pick<Channel, 'script'>, terms: ChannelTerms, tx: 
   return verifyP2shSignature(tx, index, channel.script, signature, terms.senderPubkey, SIGHASH_SINGLE_ANYONECANPAY);
 }
 
-/** A commitment whose every input the payer signed over its own output, in the form a claim of it
- *  is relayed and mined at once. Throws otherwise. Says nothing of the coins it spends. */
-function verifiedTx(channel: Pick<Channel, 'script'>, commitment: Commitment): Tx {
-  const terms = termsOf(channel);
+/** What was found of the payer's signatures on each commitment asked of, for as long as the app runs: one can spend more
+ *  than a hundred coins, whose signatures take a phone a second and more, and every draw asks. That is of the script, the
+ *  transaction and the signatures and of nothing else, so it is kept by all of them, whole: with one byte another it is
+ *  another commitment. */
+const found = new Map<string, boolean>();
+const foundUnder = ({ script }: Pick<Channel, 'script'>, { partialTxHex, senderSigs }: Commitment) =>
+  bytesToHex(sha256(JSON.stringify([bytesToHex(script), partialTxHex, senderSigs])));
+
+/** Checks the payer's signatures on a commitment ahead of what asks of them (keepCommitments, bestCommitment), so that it
+ *  has none to check: `pause` is awaited before each. Where that throws, nothing is found of the commitment. */
+export async function checkSignatures(channel: Pick<Channel, 'script'>, commitment: Commitment, pause: () => Promise<void>): Promise<void> {
+  let terms: ChannelTerms;
+  let tx: Tx;
+  let under: string;
+  const senderSigs = [...(commitment.senderSigs ?? [])];
+  try {
+    terms = termsOf(channel);
+    tx = unverifiedTx({ ...commitment, senderSigs });
+    under = foundUnder(channel, { ...commitment, senderSigs });
+  } catch {
+    // No signature is looked at of one like this.
+    return;
+  }
+  if (found.has(under)) return;
+  let isSigned = true;
+  for (let i = 0; isSigned && i < tx.inputs.length; i++) {
+    await pause();
+    isSigned = payerSigned(channel, terms, tx, i, senderSigs[i]);
+  }
+  found.set(under, isSigned);
+}
+
+/** The transaction of a commitment, in the form a claim of it is relayed and mined at once, with a signature given for
+ *  each input. Throws otherwise. Whether they are the payer's it does not say. */
+function unverifiedTx(commitment: Commitment): Tx {
   let tx: Tx;
   try {
     tx = txFromHex(commitment.partialTxHex);
@@ -272,9 +304,17 @@ function verifiedTx(channel: Pick<Channel, 'script'>, commitment: Commitment): T
   if (new Set(tx.inputs.map(outpoint)).size !== tx.inputs.length) throw new Error('unreadable');
   if (tx.outputs.length < tx.inputs.length) throw new Error('no-output-for-input');
   if (commitment.senderSigs.length !== tx.inputs.length) throw new Error('bad-signature');
-  tx.inputs.forEach((_, i) => {
-    if (!payerSigned(channel, terms, tx, i, commitment.senderSigs[i])) throw new Error('bad-signature');
-  });
+  return tx;
+}
+
+/** A commitment whose every input the payer signed over its own output (unverifiedTx). Throws otherwise. Says nothing of the
+ *  coins it spends. */
+function verifiedTx(channel: Pick<Channel, 'script'>, commitment: Commitment): Tx {
+  const terms = termsOf(channel);
+  const tx = unverifiedTx(commitment);
+  const under = foundUnder(channel, commitment);
+  if (!found.has(under)) found.set(under, tx.inputs.every((_, i) => payerSigned(channel, terms, tx, i, commitment.senderSigs[i])));
+  if (!found.get(under)) throw new Error('bad-signature');
   return tx;
 }
 
@@ -436,32 +476,44 @@ export function paysNoLess(next: CommitmentRead, current: CommitmentRead): boole
   return next.gives.coin >= current.gives.coin && names.some((name) => of(next.paid, name) > of(current.paid, name));
 }
 
+/** What a commitment is weighed by against others: the coins it spends, and what it pays where that can be read. */
+export interface Weighed {
+  inputs: ReadonlySet<string>;
+  read?: CommitmentRead;
+}
+
+/** `coins` is every coin of the channel ever read, spent or not. One the payer did not sign spends nothing here. */
+export function weigh(channel: Channel, commitment: Commitment, coins: readonly ChannelCoin[]): Weighed {
+  let inputs: ReadonlySet<string> = new Set();
+  try {
+    const tx = verifiedTx(channel, commitment);
+    inputs = new Set(tx.inputs.map(outpoint));
+    return { inputs, read: planClaim(channel, tx, coins).read };
+  } catch {
+    return { inputs };
+  }
+}
+
 /**
  * The commitments to keep once `incoming` arrives, newest first. One is let go only for another
  * that spends no coin it does not and pays no less, so whatever a server says of a coin today, the
  * best claim is still here. `coins` is every coin of the channel ever read, spent or not; a
- * commitment spending one that is not among them is kept.
+ * commitment spending one that is not among them is kept. Who has weighed them with those coins
+ * already says so by `weighs`.
  */
 export function keepCommitments(
   channel: Channel,
   kept: readonly Commitment[],
   incoming: Commitment,
   coins: readonly ChannelCoin[],
+  weighs: (commitment: Commitment) => Weighed = (commitment) => weigh(channel, commitment, coins),
 ): Commitment[] {
   verifiedTx(channel, incoming);
-  const worth = (commitment: Commitment) => {
-    try {
-      // One that does not verify covers nothing.
-      const tx = verifiedTx(channel, commitment);
-      const { read } = planClaim(channel, tx, coins);
-      return { commitment, inputs: tx.inputs.map(outpoint), read };
-    } catch {
-      return { commitment, inputs: [], read: undefined };
-    }
-  };
+  const worth = (commitment: Commitment) => ({ commitment, ...weighs(commitment) });
   type Worth = ReturnType<typeof worth>;
+  // One that cannot be read covers nothing.
   const covers = (a: Worth, b: Worth) =>
-    !!a.read && !!b.read && a.inputs.every((input) => b.inputs.includes(input)) && paysNoLess(a.read, b.read);
+    !!a.read && !!b.read && [...a.inputs].every((input) => b.inputs.has(input)) && paysNoLess(a.read, b.read);
 
   let result: Worth[] = [];
   for (const next of [incoming, ...kept].map(worth)) {
@@ -471,24 +523,28 @@ export function keepCommitments(
   return result.map((r) => r.commitment);
 }
 
-/** Of the commitments kept (newest first), the one to claim now; null when none pays. A newer one
+export interface Best {
+  commitment: Commitment;
+  read: CommitmentRead;
+}
+
+/** Of the commitments that can be claimed (newest first), the one to claim now; null for none. A newer one
  *  takes an older one's place only by paying no less. */
-export function bestCommitment(
-  channel: Channel,
-  kept: readonly Commitment[],
-  incoming: Omit<Incoming, 'commitment'>,
-): { commitment: Commitment; read: CommitmentRead } | null {
-  let best: { commitment: Commitment; read: CommitmentRead } | null = null;
-  for (const commitment of [...kept].reverse()) {
-    let read: CommitmentRead;
-    try {
-      read = readCommitment(channel, { ...incoming, commitment });
-    } catch {
-      continue;
-    }
-    if (!best || paysNoLess(read, best.read)) best = { commitment, read };
-  }
-  return best;
+export function bestOf(readable: readonly Best[]): Best | null {
+  return readable.reduceRight<Best | null>((best, each) => (!best || paysNoLess(each.read, best.read) ? each : best), null);
+}
+
+/** Of the commitments kept (newest first), the one to claim now; null when none pays. */
+export function bestCommitment(channel: Channel, kept: readonly Commitment[], incoming: Omit<Incoming, 'commitment'>): Best | null {
+  return bestOf(
+    kept.flatMap((commitment) => {
+      try {
+        return [{ commitment, read: readCommitment(channel, { ...incoming, commitment }) }];
+      } catch {
+        return [];
+      }
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------

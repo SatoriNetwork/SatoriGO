@@ -2293,6 +2293,158 @@ describe('a channel only a relay spoke of', () => {
       expect(await channelsOf(receiver)).toMatchObject([{ address, canClaim: true, paid: money(COIN / 2n) }]);
       expect(await stored()).toContain(real.partialTxHex);
     }, 60_000);
+
+    describe('takes a phone long to check, so the page gets a turn in between', () => {
+      /** The app closed and opened again, so that it remembers nothing. `seen` has each signature checked, each payment
+       *  weighed or read, and each turn the page got after one; each takes longer here than the page may stand still.
+       *  `at` is done at each. */
+      async function opensAgain(at: (checked: number) => void = () => {}) {
+        const again = await restarted();
+        const [p2sh, engine] = [await import('../services/chain/p2sh'), await import('../services/chain/channel')];
+        const { verifyP2shSignature } = p2sh;
+        const { weigh, readCommitment } = engine;
+        const seen: ('signature' | 'payment' | 'turn')[] = [];
+        let took = 0;
+        const now = performance.now.bind(performance);
+        const works = <A extends unknown[], R>(what: 'signature' | 'payment', real: (...args: A) => R) => (...args: A): R => {
+          took += 40;
+          seen.push(what);
+          setTimeout(() => seen.push('turn'), 0);
+          at(count('signature'));
+          return real(...args);
+        };
+        const count = (what: string) => seen.filter((each) => each === what).length;
+        const spies = [
+          vi.spyOn(performance, 'now').mockImplementation(() => now() + took),
+          vi.spyOn(p2sh, 'verifyP2shSignature').mockImplementation(works('signature', verifyP2shSignature)),
+          vi.spyOn(engine, 'weigh').mockImplementation(works('payment', weigh)),
+          vi.spyOn(engine, 'readCommitment').mockImplementation(works('payment', readCommitment)),
+        ];
+        restore = () => spies.forEach((spy) => spy.mockRestore());
+        /** The most of them one after the other, with no turn between; and it begins anew. */
+        const longest = () => Math.max(...seen.splice(0).join(' ').split('turn').map((part) => part.trim().split(/ +/).filter(Boolean).length));
+        const tip = async () => {
+          const own = await again.loadChannels();
+          if (!own.ok) throw new Error(own.message);
+          return own.tip;
+        };
+        return { again, seen, count, longest, tip };
+      }
+      let restore = () => {};
+      afterEach(() => restore());
+
+      /** Seven payments, each on two coins all of them spend and one of its own, so that none stands for another. */
+      function seven(name: string) {
+        const who = signer(name);
+        const [a, b, ...rest] = Array.from({ length: 9 }, () => who.gives(COIN));
+        const all = rest.map((coin, i) => who.signs([a, b, coin], money(COIN + BigInt(i) * 1000n)));
+        const notes = all.map(who.writes);
+        return { ...who, all, notes };
+      }
+
+      it.each([
+        ['one that is not kept', false],
+        ['one that is', true],
+      ])('of %s: of those on the phone, of those that come, and at a claim; and none is checked a second time', async (_, isKept) => {
+        const { address, notes } = seven(`slowly, ${isKept}`);
+        fakeRelays.given(notes.slice(0, 3));
+        await channelsOf(receiver);
+        if (isKept) await keepChannel(address);
+        as(receiver);
+        const { again, count, longest, tip } = await opensAgain();
+        const reads = (ask: boolean) => (isKept ? again.loadChannels(ask) : again.loadStrangers(ask, { tip: null }));
+
+        await reads(false);
+        expect(count('signature')).toBe(9);
+        expect(longest()).toBe(1);
+        await reads(false);
+        expect(count('signature')).toBe(0);
+        longest();
+
+        fakeRelays.given(notes.slice(3, 6));
+        // Of a kept channel only the note under its name is asked for with the own ones, the others by its payer.
+        if (isKept) await again.loadStrangers(true, { tip: await tip() });
+        else await reads(true);
+        expect(count('signature')).toBe(9);
+        expect(longest()).toBe(1);
+        expect(await stored()).toHaveLength(6);
+
+        fakeRelays.given(notes.slice(6));
+        expect(await again.quoteClaim(address)).toMatchObject({ ok: true, draft: { paid: money(COIN + 6000n) } });
+        // Once each: what was paid just now, and it alone.
+        expect(count('signature')).toBe(3);
+        const [first] = (await reads(false) as { channels: ChannelView[] }).channels;
+        expect(first).toMatchObject({ address, paid: money(COIN + 6000n) });
+        expect(count('signature')).toBe(3);
+      }, 60_000);
+
+      it('MONEY: one on the phone that its payer did not sign pays nothing, at the first read and at each after', async () => {
+        const { script, gives, signs } = signer('not signed');
+        const [one, two] = [gives(COIN), gives(5n * COIN)];
+        const good = signs([one], money(COIN / 2n));
+        const bad = signs([two], money(4n * COIN));
+        // Both have the same script; the larger has one byte of its signature another.
+        const byte = bad.senderSigs[0].slice(20, 22) === '00' ? '01' : '00';
+        const changed = { ...bad, senderSigs: [`${bad.senderSigs[0].slice(0, 20)}${byte}${bad.senderSigs[0].slice(22)}`] };
+        const { row } = rowFor('not signed', []);
+        await storage.set(nameOf(receiver), [{ ...row, script: bytesToHex(script), commitments: [changed, good] }]);
+        as(receiver);
+        const { again, count, tip } = await opensAgain();
+        const at = await tip();
+        for (const ask of [true, false, false]) expect(await again.loadStrangers(ask, { tip: at })).toMatchObject({ channels: [{ paid: money(COIN / 2n) }] });
+        expect(count('signature')).toBe(2);
+        // The payment as it was signed is another one, and is not refused for it.
+        fakeRelays.given([signer('not signed').writes(bad, 0)]);
+        expect(await again.loadStrangers(true, { tip: at })).toMatchObject({ channels: [{ paid: money(4n * COIN) }] });
+      }, 60_000);
+
+      it('a page that was left has no more of them checked, and what was not is checked by the next', async () => {
+        const { address, notes } = seven('left');
+        fakeRelays.given(notes);
+        as(receiver);
+        let isLeft = false;
+        let leavesAfter = 4;
+        const { again, count, tip } = await opensAgain((checked) => (isLeft ||= checked === leavesAfter));
+        const at = await tip();
+        await expect(again.loadStrangers(true, { tip: at, isLeft: () => isLeft })).rejects.toThrow('left');
+        expect(count('signature')).toBe(4);
+        expect(await kept(receiver)).toEqual([]);
+        [isLeft, leavesAfter] = [false, Infinity];
+        expect(await again.loadStrangers(true, { tip: at })).toMatchObject({ channels: [{ address, paid: money(COIN + 6000n) }] });
+        // The first payment is known, the second begins again.
+        expect(count('signature')).toBe(4 + 18);
+      }, 60_000);
+
+      it('none is checked of a payment on coins the chain has not shown', async () => {
+        const { signs, writes, gives } = signer('on no coin');
+        gives(COIN);
+        const none = { txid: 'ab'.repeat(32), vout: 0, valueSats: COIN, height: 5 };
+        fakeRelays.given([writes(signs([none], money(COIN / 2n)), 0)]);
+        as(receiver);
+        const { again, count, tip } = await opensAgain();
+        expect(await again.loadStrangers(true, { tip: await tip() })).toMatchObject({ channels: [{ paid: money(0n) }] });
+        expect(count('signature')).toBe(0);
+      });
+
+      it('MONEY: what was worked out ahead does not count where the row is another by the time it is written', async () => {
+        const { script, gives, signs, writes } = signer('meanwhile');
+        const satori = gives(5_000n, 'SATORI');
+        const [less, more] = [1_000n, 4_000n].map((amount) => signs([satori], money(0n, { SATORI: amount })));
+        const { row } = rowFor('meanwhile', []);
+        const rows = (steps?: Row['steps']): Row[] => [{ ...row, script: bytesToHex(script), commitments: [less], ...(steps ? { steps } : {}) }];
+        await storage.set(nameOf(receiver), rows());
+        fakeRelays.given([writes(more, 0)]);
+        const ask = chain.client.request;
+        chain.client.request = ((method: string, params?: unknown[]) => (method === ELECTRUM_METHODS.assetGetMeta ? Promise.reject(new Error('timeout')) : ask(method, params))) as typeof ask;
+        as(receiver);
+        let learnt: Promise<void> | null = null;
+        // While the first is checked another look learns how the asset divides: only so can both be read.
+        const { again, tip } = await opensAgain(() => void (learnt ??= storage.set(nameOf(receiver), rows({ SATORI: '1' }))));
+        await again.loadStrangers(true, { tip: await tip() });
+        expect(learnt).not.toBeNull();
+        expect(await stored()).toEqual([more.partialTxHex]);
+      }, 60_000);
+    });
   });
 
   describe('one the chain does not answer for', () => {

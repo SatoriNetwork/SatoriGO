@@ -59,25 +59,26 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
 
   useEffect(() => {
     let stale = false;
+    const isLeft = () => stale;
     setAsking(true);
     void (async () => {
       // What the phone keeps shows at once; then the chain and the relays are asked.
       let own: ChannelsLoaded = UNREAD;
       for (const ask of [false, true]) {
-        own = await loadChannels(ask, last.current).catch(() => UNREAD);
+        own = await loadChannels(ask, last.current, isLeft).catch(() => UNREAD);
         if (stale) return;
         if (ask) last.current = own;
         setLoaded(own);
       }
       // Only then the others', as there can be any number of them.
       for (const ask of own.ok ? [false, true] : []) {
-        const answer = await loadStrangers(ask, { tip: own.ok ? own.tip : null, last: lastStrangers.current }).catch(() => null);
+        const answer = await loadStrangers(ask, { tip: own.ok ? own.tip : null, last: lastStrangers.current, isLeft }).catch(() => null);
         if (stale) return;
         if (!answer) continue;
         if (ask) lastStrangers.current = answer;
         setStrangers(answer);
         if (!answer.ok || !answer.ownNews) continue;
-        const again = await loadChannels(false, last.current).catch(() => own);
+        const again = await loadChannels(false, last.current, isLeft).catch(() => own);
         if (stale) return;
         setLoaded(again);
       }

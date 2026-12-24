@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import * as secp256k1 from '@noble/secp256k1';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import {
@@ -12,6 +12,7 @@ import {
   passesAfterAsset,
   sigChecks,
   channelScript,
+  checkSignatures,
   claimDeadline,
   keepCommitments,
   maturedCoins,
@@ -21,6 +22,7 @@ import {
   readChannelScript,
   readCommitment,
   signCommitment,
+  signedByPayer,
   timeoutLength,
   timeoutOfDays,
   timeoutOfMinutes,
@@ -41,6 +43,7 @@ import {
   txFromHex,
   verifyP2shSignature,
 } from './p2sh';
+import * as p2sh from './p2sh';
 import { serializeSignedTx, unsignedTx, type SignableUtxo, type Tx, type TxOut } from './txBuilder';
 // What Magic's own Dart code gives for the same inputs, with keys made for this.
 import magic from './testdata/channel.magic.json';
@@ -347,6 +350,96 @@ describe('rule 3: nothing is paid before its signatures are checked', () => {
     const forged = handmade(coins, [back(1000n), back(1000n)], () => {}, stranger.key);
     expect(offered(channel, [forged], coins).coin).toBe(0n);
     expect(pay(money(COIN), coins, [forged]).paid.coin).toBe(COIN);
+  });
+});
+
+describe('MONEY: the signatures of a payment are checked once, and what was found holds for that payment alone', () => {
+  const checks = vi.spyOn(p2sh, 'verifyP2shSignature');
+  const checked = () => {
+    const count = checks.mock.calls.length;
+    checks.mockClear();
+    return count;
+  };
+  afterEach(() => void checked());
+  const three = () => [coin(COIN), coin(2n * COIN), coin(3n * COIN)];
+  /** The same with one byte another, `at` so many from the front. */
+  const withByte = (hex: string, at: number) => `${hex.slice(0, 2 * at)}${(parseInt(hex.slice(2 * at, 2 * at + 2), 16) ^ 1).toString(16).padStart(2, '0')}${hex.slice(2 * at + 2)}`;
+
+  it('whoever asks: each reading of it, and of what it stands for', () => {
+    const coins = three();
+    const { commitment } = pay(money(COIN), coins);
+    checked();
+    expect(read(commitment, coins).paid).toEqual(money(COIN));
+    expect(checked()).toBe(3);
+    read({ ...commitment, senderSigs: [...commitment.senderSigs] }, coins);
+    expect(keepCommitments(channel, [], commitment, coins)).toEqual([commitment]);
+    best([commitment], coins);
+    expect(checked()).toBe(0);
+  });
+
+  it('one byte another in a signature or in the transaction, two signatures the other way round, or under another script: checked, and refused', () => {
+    const coins = three();
+    const { commitment } = pay(money(COIN), coins);
+    read(commitment, coins);
+    const { partialTxHex, senderSigs } = commitment;
+    const [a, b, c] = senderSigs;
+    checked();
+    for (const at of [5, 20, 40, 60]) {
+      expect(() => read({ partialTxHex, senderSigs: [a, b, withByte(c, at)] }, coins)).toThrow('bad-signature');
+      expect(checked()).toBe(3);
+    }
+    expect(() => read({ partialTxHex, senderSigs: [b, a, c] }, coins)).toThrow('bad-signature');
+    expect(checked()).toBe(1);
+    // The first output's amount, after the version, the inputs and the count of outputs.
+    expect(() => read({ partialTxHex: withByte(partialTxHex, 4 + 1 + 3 * 41 + 1), senderSigs }, coins)).toThrow('bad-signature');
+    expect(checked()).toBe(1);
+    const other = channelScript({ senderPubkey: sender.pub, receiverPubkey: receiver.pub, timeout: timeoutOfDays(60) });
+    expect(signedByPayer(other, commitment)).toBe(false);
+    expect(checked()).toBe(1);
+    // What was refused is no other payment's either.
+    expect(signedByPayer(channel.script, commitment)).toBe(true);
+    expect(signedByPayer(other, commitment)).toBe(false);
+    expect(checked()).toBe(0);
+  });
+
+  it('ahead of who asks: a turn before each, and none is left then; one that is not signed is still refused', async () => {
+    const coins = three();
+    const { commitment } = pay(money(COIN), coins);
+    const bad = { ...commitment, senderSigs: [...commitment.senderSigs.slice(0, 2), withByte(commitment.senderSigs[2], 20)] };
+    checked();
+    for (const each of [commitment, bad]) {
+      let turns = 0;
+      const before: number[] = [];
+      await checkSignatures(channel, each, async () => {
+        turns++;
+        before.push(checks.mock.calls.length);
+      });
+      expect([turns, ...before]).toEqual([3, 0, 1, 2]);
+      expect(checked()).toBe(3);
+      await checkSignatures(channel, each, async () => void turns++);
+      expect(turns).toBe(3);
+    }
+    expect(read(commitment, coins).paid).toEqual(money(COIN));
+    expect(() => keepCommitments(channel, [], bad, coins)).toThrow('bad-signature');
+    expect(checked()).toBe(0);
+  });
+
+  it('nothing is found of one that was left halfway, nor of one in no form a claim takes', async () => {
+    const coins = three();
+    const { commitment } = pay(money(COIN), coins);
+    const bad = { ...commitment, senderSigs: [...commitment.senderSigs.slice(0, 2), withByte(commitment.senderSigs[2], 20)] };
+    checked();
+    let turns = 0;
+    const leaves = async () => {
+      if (++turns === 3) throw new Error('left');
+    };
+    await expect(checkSignatures(channel, bad, leaves)).rejects.toThrow('left');
+    expect(checked()).toBe(2);
+    expect(() => read(bad, coins)).toThrow('bad-signature');
+    expect(checked()).toBe(3);
+    for (const partialTxHex of ['', 'zz', commitment.partialTxHex.slice(0, -2)]) await checkSignatures(channel, { ...commitment, partialTxHex }, async () => {});
+    await checkSignatures(channel, { ...commitment, senderSigs: commitment.senderSigs.slice(1) }, async () => {});
+    expect(checked()).toBe(0);
   });
 });
 

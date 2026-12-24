@@ -42,6 +42,8 @@ const store = vi.hoisted(() => ({
   pays: [] as unknown[][],
   /** Each time the list was asked for: whether of the network too. */
   reads: [] as (boolean | undefined)[],
+  /** What each look, the own ones' and the others', was given to know by that the page was left. */
+  left: [] as (undefined | (() => boolean))[],
   sent: [] as import('../../store/channels').FundDraft[],
   /** Each act the screen asked for, by its name. */
   acts: [] as string[],
@@ -62,8 +64,13 @@ vi.mock('../../store/channels', async (importOriginal) => {
     ...real,
     loadChannels: async (...asked: Parameters<Store['loadChannels']>) => {
       store.reads.push(asked[0]);
+      store.left.push(asked[2]);
       const answer = await real.loadChannels(...asked);
       return store.loaded ? store.loaded(answer) : answer;
+    },
+    loadStrangers: (...asked: Parameters<Store['loadStrangers']>) => {
+      store.left.push(asked[1].isLeft);
+      return real.loadStrangers(...asked);
     },
     quoteOpen: (...args: Parameters<Store['quoteOpen']>) => {
       store.opens.push(args);
@@ -344,7 +351,7 @@ beforeEach(async () => {
   fakeRelays.reset();
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], sent: [], acts: [], hiding: null });
+  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], left: [], sent: [], acts: [], hiding: null });
   await open(mine);
   state().setRequirePasswordToSend(true);
   storeMod.useLiveStore.setState({ verifyPassword: checkPassword });
@@ -388,6 +395,15 @@ describe('the words for a lock', () => {
 });
 
 describe('the list of channels', () => {
+  it('a page that was left is known for that by every look it began', async () => {
+    renderList();
+    await settled();
+    // The phone and the network, of the own ones and of the others.
+    expect(store.left.map((isLeft) => isLeft?.())).toEqual([false, false, false, false]);
+    cleanup();
+    expect(store.left.map((isLeft) => isLeft?.())).toEqual([true, true, true, true]);
+  });
+
   it('with none: says so, and shows the key to give a payer, which can be copied', async () => {
     renderList();
     await settled();
