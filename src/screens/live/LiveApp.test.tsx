@@ -69,10 +69,13 @@ vi.mock('../../services/prices', () => ({
 }));
 
 // Stub the heavy screens actually rendered in our phases (locked, ready/home).
-vi.mock('./LiveHome', () => ({ LiveHome: () => null }));
+// What the stubbed Home draws: nothing, but where a test says otherwise.
+const home = vi.hoisted(() => ({ draws: null as null | (() => React.ReactNode) }));
+vi.mock('./LiveHome', () => ({ LiveHome: () => home.draws?.() ?? null }));
 vi.mock('./LiveLock', () => ({ LiveLock: () => null }));
 
 import { LiveApp } from './LiveApp';
+import { SatoriSite } from '../satoriPage/SatoriSite';
 import { useLiveStore } from '../../store/liveStore';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
@@ -83,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  home.draws = null;
   useLiveStore.getState().stopAutoRefresh();
   vi.useRealTimers();
   cleanup();
@@ -250,5 +254,31 @@ describe('LiveApp auto-lock: the app is unlocked behind a wallet lock screen', (
     });
     // Nothing to lock, nothing held: the screen simply stays where it is.
     expect(useLiveStore.getState().phase).toBe('locked');
+  });
+});
+
+// The Android app's Satori tab is the site in a view of its own, over the app's page: a lock screen, or the
+// first screen once no wallet is left, would be under it, and the window would stay secure for a secret
+// no longer seen. So the tab's screen goes with Home, and takes the view off as it goes.
+describe('LiveApp with the Satori tab open', () => {
+  it.each(['locked', 'app-locked', 'onboarding'] as const)('takes the site’s view off the screen at %s', async (phase) => {
+    const page = {
+      onMessage: vi.fn(),
+      send: vi.fn(),
+      show: vi.fn(),
+      hide: vi.fn(),
+      cover: vi.fn(),
+      reload: vi.fn(),
+      onLoad: vi.fn(() => () => undefined),
+    };
+    home.draws = () => <SatoriSite page={page} />;
+    render(<LiveApp />);
+    await waitFor(() => expect(useLiveStore.getState().phase).toBe('locked'));
+    act(() => useLiveStore.setState({ phase: 'ready', syncing: 'idle', wallets: [], activeWalletId: null, address: '' }));
+    expect(page.show).toHaveBeenCalled();
+    expect(page.hide).not.toHaveBeenCalled();
+
+    act(() => useLiveStore.setState({ phase }));
+    expect(page.hide).toHaveBeenCalledTimes(1);
   });
 });
