@@ -51,14 +51,18 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
 
   const words = (no: Failed) => (no.short ? shortWords(no.short, ticker, 'wallet') : no.message);
 
-  /** One question to the store at a time; what it says no to is shown on the page. */
+  /** One question to the store at a time; what it says no to is shown on the page. Where the answer is that the channel
+   *  is no longer as its card has it, the list is read again. */
   const ask = async (what: NonNullable<typeof asking>, run: () => Promise<Failed | null>) => {
     if (asking) return;
     setAsking(what);
     setProblem('');
     try {
       const stopped = await run();
-      if (stopped) setProblem(words(stopped));
+      if (stopped) {
+        setProblem(words(stopped));
+        if (stopped.changed) onChanged();
+      }
     } finally {
       setAsking(null);
     }
@@ -153,7 +157,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
               onClick={() =>
                 ask('publish', async () => {
                   const answer = await publishAgain(view.address);
-                  if (answer.ok || answer.changed) onChanged();
+                  if (answer.ok) onChanged();
                   return answer.ok ? null : answer;
                 })
               }

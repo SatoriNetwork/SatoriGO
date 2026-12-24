@@ -386,7 +386,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     const from = found.takeBackFrom!;
     for (const wait of [() => {}, () => clockTo(from - 1)]) {
       wait();
-      expect(await late.store.quoteTakeBack(address)).toEqual(locked);
+      expect(await late.store.quoteTakeBack(address)).toEqual({ ...locked, changed: true });
       expect(send(early.rawHex)).toMatch(/non-BIP68-final/);
       expect(await late.armed(() => late.store.takeBack(byHand))).toEqual(locked);
     }
@@ -633,7 +633,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     const before = await signedOn(phone, again);
     expect(await again.armed(() => again.store.pay(byHand))).toEqual({ ok: false, message: view.noMore });
     expect(await signedOn(phone, again)).toEqual(before);
-    expect(await again.store.quoteTakeBack(address)).toEqual({ ok: false, message: 'The lock has not ended yet.' });
+    expect(await again.store.quoteTakeBack(address)).toEqual({ ok: false, changed: true, message: 'The lock has not ended yet.' });
 
     // Each coin's lock runs from its own block: past the later one's.
     clockTo(view.takeBackFrom! + 3600);

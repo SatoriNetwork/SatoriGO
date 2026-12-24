@@ -1492,10 +1492,10 @@ export async function quoteTakeBack(address: string): Promise<Quoted<TakeBackDra
     if (!now) return no(NO_CHANNEL);
     if (now.known.role !== 'payer') return no(NOT_PAYER);
     const ready = maturedCoins(now.known.channel, now.coins, nowFor(now.known, await clock.tip()));
-    if (ready.length === 0) return no(now.coins.length === 0 ? EMPTY : NOT_YET);
+    if (ready.length === 0) return no(now.coins.length === 0 ? EMPTY : NOT_YET, true);
     const { channel, mine } = now.known;
     let next = nextReclaim(channel, ready);
-    if (next.coins.length === 0) return no(NOT_WORTH_IT);
+    if (next.coins.length === 0) return no(NOT_WORTH_IT, true);
     let built;
     try {
       built = buildReclaim(channel, { coins: next.coins, senderKey: mine.privateKey });

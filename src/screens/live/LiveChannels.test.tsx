@@ -2191,6 +2191,16 @@ describe('claiming and taking back', () => {
     expect(screen.queryByTestId('live-channel-problem')).toBeNull();
   });
 
+  it.each(acts)('a %s the network did not answer says nothing of the channel, and the list is not read again', async (what, make) => {
+    await openPage(await make());
+    world.chain.down = true;
+    store.reads.length = 0;
+    tap(`live-channel-${what}`);
+    await screen.findByTestId('live-channel-problem');
+    await act(async () => {});
+    expect(store.reads).toEqual([]);
+  });
+
   it('a refusal by the network is told with its reason and none of the bytes, back on the page', async () => {
     const address = await paidByOther();
     await openPage(address);
@@ -2202,6 +2212,48 @@ describe('claiming and taking back', () => {
     expect(told).toHaveTextContent('min relay fee not met');
     expect(told.textContent).not.toMatch(/[0-9a-f]{20}/);
     expect(screen.queryByTestId('live-channel-claim-sent')).toBeNull();
+  });
+
+  const spend = (coins: { spent: boolean }[]) => coins.forEach((coin) => (coin.spent = true));
+
+  it('the payer took the money back while the page stood open: Claim says there is nothing to claim, and the card says so too', async () => {
+    const address = await paidByOther(5n * COIN);
+    clockTo((await viewOf(address)).takeBackFrom!);
+    await openPage(address);
+    expect(screen.getByTestId('live-channels-claim-soon')).toHaveTextContent('Claim it now');
+    const [{ script }] = (await storage.get<{ script: string }[]>(`channels:evrmore-mainnet:${myKey()}`))!;
+    spend(world.chain.unspent(bytesToHex(p2shOutputScript(hexToBytes(script)))));
+    tap('live-channel-claim');
+    const words = 'There is no payment to claim on this channel.';
+    expect((await screen.findByTestId('live-channel-problem')).textContent).toBe(words);
+    await waitFor(() => expect(screen.getByTestId('live-channels-nothing-in')).toHaveTextContent('Nothing is in it now.'));
+    expect(screen.queryByTestId('live-channels-claim-soon')).toBeNull();
+    expect(screen.queryByTestId('live-channel-claim')).toBeNull();
+    expect(screen.getByTestId('live-channel-problem').textContent).toBe(words);
+  });
+
+  it.each<[string, (lock: string) => void, string, string, string]>([
+    ['another phone of theirs took the money back', (lock) => spend(world.chain.unspent(lock)),
+      'There is no money in this channel.', 'live-channels-nothing-in', 'Nothing is in it now.'],
+    ['the money was taken back and more put in, so that the lock started again', (lock) => {
+      spend(world.chain.unspent(lock));
+      world.chain.give(lock, 4n * COIN);
+    }, 'The lock has not ended yet.', 'live-channels-back', 'From '],
+    ['all but what is not worth its fee was taken', (lock) => {
+      world.chain.give(lock, 1000n);
+      clockTo(world.chain.clock + 31 * 86_400);
+      spend(world.chain.unspent(lock).filter((coin) => coin.value > 1000n));
+    }, 'What can be taken back now is worth less than the fee of taking it back.', 'live-channels-back', 'Nothing now: less than the fee'],
+  ])('while the page stood open %s: Take the money back says why not, and the card no longer offers it', async (_, happens, words, line, says) => {
+    const { address, script } = await opened();
+    clockTo((await viewOf(address)).takeBackFrom!);
+    await openPage(address);
+    happens(bytesToHex(p2shOutputScript(hexToBytes(script))));
+    tap('live-channel-take-back');
+    expect((await screen.findByTestId('live-channel-problem')).textContent).toBe(words);
+    await waitFor(() => expect(screen.queryByTestId('live-channel-take-back')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId(line)).toHaveTextContent(says));
+    expect(screen.getByTestId('live-channel-problem').textContent).toBe(words);
   });
 });
 

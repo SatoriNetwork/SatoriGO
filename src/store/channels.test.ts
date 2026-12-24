@@ -2507,7 +2507,7 @@ describe('MONEY: coins read earlier are never written over coins read later', ()
       expect((await look(payer)).channels[0]).toMatchObject({ holds: money(0n), canTakeBack: false });
       await first.end();
       expect((await channelsOf(payer, false))[0]).toMatchObject({ holds: money(0n), canTakeBack: false });
-      expect(await quoteTakeBack(address)).toMatchObject({ ok: false });
+      expect(await quoteTakeBack(address)).toEqual({ ok: false, changed: true, message: 'There is no money in this channel.' });
     });
 
     it('the relays cut an answer short in a look that is overtaken: no payment is lost, and it is still said', async () => {
@@ -3895,7 +3895,7 @@ describe('rule 7: the day the payer can take the money back', () => {
     clockTo(from - 60);
     const phone = vi.spyOn(Date, 'now').mockReturnValue((from + 365 * DAY) * 1000);
     expect((await view(payer, address)).canTakeBack).toBe(false);
-    expect(await quoteTakeBack(address)).toMatchObject({ ok: false, message: expect.stringMatching(/lock has not ended/) });
+    expect(await quoteTakeBack(address)).toEqual({ ok: false, changed: true, message: 'The lock has not ended yet.' });
     phone.mockRestore();
 
     clockTo(from);
@@ -4046,7 +4046,7 @@ describe('MONEY: what a stranger sends to the address does not hold back what th
     await takenBack(draft);
     expect(sumOf(chain.unspent(lock))).toBe(3000n);
     expect(await view(payer, address)).toMatchObject({ holds: money(3000n), lockEnded: true, canTakeBack: false });
-    expect(await quoteTakeBack(address)).toEqual({ ok: false, message: expect.stringMatching(/worth less than the fee/) });
+    expect(await quoteTakeBack(address)).toEqual({ ok: false, changed: true, message: expect.stringMatching(/worth less than the fee/) });
   });
 
   it('an asset among them is taken, however little', async () => {
