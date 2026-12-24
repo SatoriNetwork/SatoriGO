@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { channelScript, timeoutOfDays, timeoutLength } from '../chain/channel';
-import { claimLastFrom, claimSoonFrom } from '../chain/channelClock';
+import { claimSoonFrom } from '../chain/channelClock';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import type { ElectrumClient } from '../chain/electrumTypes';
 import { addressToElectrumScripthash, addressToScript, privateKeyToDerived } from '../chain/keys';
@@ -1195,8 +1195,8 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     };
     /** From when the list calls for a claim of a coin mined in `mined`: the lock counts from the median time of the block before it. */
     const soon = (mined = height, days = 30) => claimSoonFrom({ seconds: lockOf(days) }, s.timeOf(mined - 1 - 5) + lockOf(days));
-    /** From when the last stretch of that coin's lock runs. */
-    const last = (mined = height, days = 30) => claimLastFrom({ seconds: lockOf(days) }, s.timeOf(mined - 1 - 5) + lockOf(days));
+    /** 3 days before the payer can take that coin back: from then its lock's last stretch runs. */
+    const last = (mined = height, days = 30) => s.timeOf(mined - 1 - 5) + lockOf(days) - 3 * DAY;
     const pays = (at: number) => publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, to: A.hex, name: address, content: '{}', at }, B.privateKey)]);
     return { s, lock, coin, fund, account, look, at, soon, last, pays, spends: [`${coin.id}:0`] };
   }
