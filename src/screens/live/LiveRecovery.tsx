@@ -278,7 +278,7 @@ function RecoveryCodePanel({ onDone }: { onDone: () => void }) {
             fontSize: 13,
             letterSpacing: 0.6,
             lineHeight: 1.8,
-            wordBreak: 'break-all',
+            overflowWrap: 'anywhere',
             textAlign: 'center',
           }}
           data-testid="live-rec-code-value"

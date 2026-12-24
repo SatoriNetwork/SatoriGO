@@ -239,6 +239,22 @@ describe('recovery settings: the code', () => {
     expect(state().createRecoveryCode).toHaveBeenCalledWith('app-pw');
   });
 
+  it('never splits a group of the code across two lines: it may wrap only between groups', async () => {
+    seed();
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-code-open'));
+    fireEvent.change(screen.getByTestId('live-rec-code-pw'), { target: { value: 'app-pw' } });
+    fireEvent.click(screen.getByTestId('live-rec-code-create'));
+
+    await waitFor(() => expect(screen.getByTestId('live-rec-code-value')).toBeTruthy());
+    const code = screen.getByTestId('live-rec-code-value');
+    // break-all cuts anywhere. Without it a line ends at a hyphen, and `anywhere` cuts
+    // inside a group only where one group alone is wider than the card.
+    expect(code.style.wordBreak).toBe('');
+    expect(code.style.overflowWrap).toBe('anywhere');
+    expect(code.textContent).toBe(CODE);
+  });
+
   it('says the code is a second key to the wallet, on the screen that hands it over', async () => {
     seed();
     render(<RecoverySettings />);
