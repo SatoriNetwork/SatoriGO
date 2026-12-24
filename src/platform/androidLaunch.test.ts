@@ -40,3 +40,21 @@ describe('the launch animation on Android', () => {
     expect(() => launchDrawing(swift.replace('let k = m / 1098', 'let k = m / side'))).toThrow(/LaunchView\.swift/);
   });
 });
+
+const kotlin = (name: string) => read(`platforms/android/app/src/main/java/com/satori/wallet/${name}`);
+
+describe('the launch view', () => {
+  const view = () => kotlin('launch/LaunchView.kt');
+  it("is placed by the window's size, not by the padded content it sits in", () => {
+    expect(view()).toContain('val window = rootView');
+    expect(view()).toContain('scene.draw(canvas, window.width, window.height');
+    expect(view()).toContain('getLocationInWindow(corner)');
+    expect(view()).toContain('clipChildren = false');
+  });
+  it('asks for no further frame once it is over', () => {
+    expect(view()).toMatch(/val t = run\.frame\(\) \?: return[\s\S]*postInvalidateOnAnimation\(\)/);
+    expect(view().match(/postInvalidateOnAnimation\(\)/g)).toHaveLength(1);
+  });
+  it('takes every touch on it', () => expect(view()).toContain('setOnClickListener { run.tap() }'));
+  it('stands still with animations removed', () => expect(view()).toContain('!ValueAnimator.areAnimatorsEnabled()'));
+});
