@@ -22,6 +22,7 @@
     "icons": "node scripts/generate-icons.mjs",
     "icons:ios": "node scripts/generate-ios-icons.mjs",
     "icons:android": "node scripts/generate-android-icons.mjs",
+    "launch:android": "node scripts/generate-android-launch.mjs",
     "package": "node scripts/package.mjs",
     "package:chrome": "node scripts/package.mjs --target=chrome",
     "package:edge": "node scripts/package.mjs --target=edge",
