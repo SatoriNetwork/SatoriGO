@@ -25,6 +25,11 @@ class PhoneDataPlugin : Plugin() {
     /** With the app on screen the service may always be started: after a stop by Android, this is where. */
     override fun handleOnResume() = LocationService.start(context)
 
+    /** `{code}` to `{host}`: where the code would send to. Nothing is kept. */
+    @PluginMethod
+    fun hostOf(call: PluginCall) = answers.hostOf(call.getString("code") ?: "")
+        .fold({ call.resolve(JSObject().put("host", it)) }, { call.reject(it.message) })
+
     /** `{code}`, the text of the neuron's QR. */
     @PluginMethod
     fun pair(call: PluginCall) = tell(call, answers.pair(call.getString("code") ?: ""))

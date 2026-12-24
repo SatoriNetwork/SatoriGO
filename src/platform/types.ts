@@ -152,6 +152,9 @@ export interface PhoneDataPermissions {
 
 /** The person's location, sent to their own neuron (platforms/android/.../phonedata): the Android app only. */
 export interface NativePhoneData {
+  /** Where the text of a neuron's QR code would send to, the host whole, to ask the person before `pair`.
+   *  Keeps nothing; rejects for any other text. */
+  hostOf(code: string): Promise<string>;
   /** Takes the text of the neuron's QR code; rejects for any other text. */
   pair(code: string): Promise<PhoneDataStatus>;
   /** Turns the switch on. */

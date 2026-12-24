@@ -1,7 +1,8 @@
 // SETTINGS > PHONE DATA (the Android app): the phone's location, sent to the person's neuron. The
 // sending is the native service's (platforms/android/.../phonedata); this screen says what is
 // collected, pairs with the neuron's code, asks for the permissions, switches it on and off and
-// says how it goes.
+// says how it goes. A scanned code is whoever made it's, so the address it sends to is shown, and the
+// person says yes to it, before the code is kept.
 //
 // Location or notifications said no to: `denied` means Android will not ask again (the app's
 // Refusals.kt), and only then is the person sent to Android's Settings for it, with the taps named;
@@ -62,7 +63,7 @@ export const STOPS_AND_DELETES = "This phone stops sending your location and del
 /** A code is kept on this phone, one that still works or not: there is something to forget. */
 export const isSetUp = (s: PhoneDataStatus): boolean => s.paired || s.problem === 'scan-again';
 
-type Step = 'home' | 'consent' | 'code' | 'why';
+type Step = 'home' | 'consent' | 'code' | 'where' | 'why';
 
 interface LivePhoneDataProps {
   phone: NativePhoneData;
@@ -73,6 +74,8 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
   const [status, setStatus] = useState<PhoneDataStatus | null>(null);
   const [perms, setPerms] = useState<PhoneDataPermissions | null>(null);
   const [step, setStep] = useState<Step>('home');
+  /** The code just scanned, and where it sends to, while the person is asked about it. */
+  const [scanned, setScanned] = useState<{ code: string; host: string } | null>(null);
   /** Turning it on stopped at the location, and goes on once it is given. */
   const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +133,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
     await start();
   };
 
+  /** A scan, up to the question about where its code sends to. */
   const pair = async () => {
     setBlocked(false);
     setCamera(null);
@@ -146,6 +150,17 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
       return;
     }
     if (code === null) return setStep('code');
+    try {
+      setScanned({ code, host: await phone.hostOf(code) });
+    } catch (err) {
+      setStep('code');
+      throw err;
+    }
+    setStep('where');
+  };
+
+  /** Yes to that address: the code is kept. */
+  const keep = async (code: string) => {
     setStep('home');
     try {
       setStatus(await phone.pair(code));
@@ -278,6 +293,25 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
           action('Scan the code', () => void run(pair), 'primary')
         )}
         {action('Not now', leaveStep)}
+      </div>
+    );
+  }
+
+  if (step === 'where' && scanned) {
+    return (
+      <div data-testid="live-phone-data">
+        <h3 style={{ margin: '4px 0 10px' }}>Send your location to this address?</h3>
+        <p>The code you scanned sends it to:</p>
+        <p data-testid="live-phone-data-host" style={{ fontWeight: 600, margin: '8px 0', wordBreak: 'break-all' }}>
+          {scanned.host}
+        </p>
+        <p style={{ marginBottom: 6 }}>
+          A neuron&apos;s code normally shows ingest.satorinet.io. If you see another address and did not set your neuron to
+          use it, tap No.
+        </p>
+        {action('Yes, send it there', () => void run(() => keep(scanned.code)), 'primary')}
+        {action('No', leaveStep)}
+        {alert}
       </div>
     );
   }

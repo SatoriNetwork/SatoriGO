@@ -1,7 +1,9 @@
 package com.satori.wallet.phonedata
 
+import com.satori.wallet.BlobFiles
 import com.satori.wallet.VaultCrypto
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -56,6 +58,27 @@ class PhoneDataAnswersTest {
     @Test
     fun aWrongCodeIsSaidInTheScannersWords() {
         assertEquals("This is not the code your neuron shows", words(answers.pair("hello")))
+    }
+
+    @Test
+    fun aCodeSaysWhereItSendsAndNothingIsKept() {
+        val host = "ingest.satorinet.io." + "a".repeat(60) + ".example:8443"
+        assertEquals(host, answers.hostOf(pairingText(url = "https://$host/owntracks")).getOrThrow())
+        assertNull(data.neuron())
+        assertEquals(emptyList<String>(), BlobFiles(folder).keys())
+        assertEquals(0, runs)
+        assertEquals("This is not the code your neuron shows", answers.hostOf("hello").exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun askingWhereACodeSendsLeavesAnEarlierPairingAsItWas() {
+        paired()
+        val code = BlobFiles(folder).read("code")
+        answers.hostOf(pairingText(url = "https://other.example/owntracks", username = KEY_B)).getOrThrow()
+        assertEquals(KEY_A, data.neuron()!!.username)
+        assertEquals("ingest.example.org", data.neuron()!!.host)
+        assertArrayEquals(code, BlobFiles(folder).read("code"))
+        assertEquals(1, answers.status().getOrThrow().waiting)
     }
 
     @Test

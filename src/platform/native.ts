@@ -285,6 +285,7 @@ export const nativeAlerts: NativeAlerts | null = isAndroid
 
 /** platforms/android/.../phonedata/PhoneDataPlugin.kt: the location, sent to the person's neuron. Android only. */
 const PhoneData = /* @__PURE__ */ registerPlugin<{
+  hostOf(options: { code: string }): Promise<{ host: string }>;
   pair(options: { code: string }): Promise<PhoneDataStatus>;
   start(): Promise<PhoneDataStatus>;
   stop(): Promise<PhoneDataStatus>;
@@ -293,6 +294,7 @@ const PhoneData = /* @__PURE__ */ registerPlugin<{
 }>('PhoneData');
 export const nativePhoneData: NativePhoneData | null = isAndroid
   ? {
+      hostOf: async (code) => (await PhoneData.hostOf({ code })).host,
       pair: (code) => PhoneData.pair({ code }),
       start: () => PhoneData.start(),
       stop: () => PhoneData.stop(),

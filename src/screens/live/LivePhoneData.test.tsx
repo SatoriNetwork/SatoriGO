@@ -17,6 +17,8 @@ import type {
 } from '../../platform/types';
 
 const CODE = 'owntracks:///config?inline=abc';
+/** A code that is a neuron's too, of another address. */
+const OTHER = 'owntracks:///config?inline=xyz';
 
 vi.mock('#platform-native', () => ({
   nativeHaptic: vi.fn(),
@@ -34,9 +36,17 @@ interface Phone {
   answers?: Partial<PhoneDataPermissions>;
   /** What the camera gives, one a scan. */
   scans?: (string | null | Error)[];
+  /** The codes that are a neuron's, each with the host it sends to. */
+  hosts?: Record<string, string>;
 }
 
-function fakePhone({ status = {}, perms = {}, answers = {}, scans = [CODE] }: Phone = {}) {
+function fakePhone({
+  status = {},
+  perms = {},
+  answers = {},
+  scans = [CODE],
+  hosts = { [CODE]: 'ingest.satorinet.io' },
+}: Phone = {}) {
   const state: PhoneDataStatus = {
     paired: false,
     host: null,
@@ -55,10 +65,15 @@ function fakePhone({ status = {}, perms = {}, answers = {}, scans = [CODE] }: Ph
   };
   const asked: (keyof PhoneDataPermissions)[] = [];
   const now = async () => ({ ...state });
+  const hostOf = async (code: string) => {
+    const host = hosts[code];
+    if (host === undefined) throw new Error('This is not the code your neuron shows');
+    return host;
+  };
   const phone = {
+    hostOf: vi.fn(hostOf),
     pair: vi.fn(async (code: string) => {
-      if (code !== CODE) throw new Error('This is not the code your neuron shows');
-      Object.assign(state, { paired: true, host: 'ingest.satorinet.io', problem: null });
+      Object.assign(state, { paired: true, host: await hostOf(code), problem: null });
       return now();
     }),
     start: vi.fn(async () => {
@@ -111,6 +126,11 @@ const tap = async (name: RegExp | string) => {
     fireEvent.click(screen.getByRole('button', { name }));
   });
 };
+/** To the question after a scan. */
+const yes = () => tap('Yes, send it there');
+const question = () => screen.queryByRole('heading', { name: 'Send your location to this address?' });
+/** The address the question shows. */
+const asked = () => screen.getByTestId('live-phone-data-host');
 const flip = async () => {
   await act(async () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Send my location to my neuron' }));
@@ -156,6 +176,7 @@ describe('turning it on', () => {
     const [location, notifications] = fake.phone.request.mock.invocationCallOrder;
     expect(notifications).toBeLessThan(fake.scan.mock.invocationCallOrder[0]!);
     expect(location).toBeLessThan(notifications!);
+    await yes();
     expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
     expect(fake.asked).toEqual(['location', 'notifications']);
     // Our words are read behind the camera's prompt: nothing of the wallet is on this screen.
@@ -189,16 +210,20 @@ describe('turning it on', () => {
     expect(text()).toContain('On your neuron, open Pub/Sub and tap Show my code.');
     expect(screen.queryByRole('alert')).toBeNull();
     await tap('Scan the code');
+    await yes();
     expect(text()).toMatch(/Allow all the time/);
     expect(fake.asked).toEqual(['location', 'notifications']);
   });
 
-  it('says a wrong code is wrong and lets them scan again', async () => {
+  it('says a wrong code is wrong, asks nothing about it, and lets them scan again', async () => {
     const fake = await show({ scans: ['bitcoin:abc', CODE] });
     await flip();
     await tap('Yes, send my location');
     expect(screen.getByRole('alert')).toHaveTextContent('This is not the code your neuron shows');
+    expect(question()).toBeNull();
+    expect(fake.phone.pair).not.toHaveBeenCalled();
     await tap('Scan the code');
+    await yes();
     expect(fake.phone.pair).toHaveBeenLastCalledWith(CODE);
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -208,6 +233,84 @@ describe('turning it on', () => {
     await flip();
     await tap('Yes, send my location');
     expect(screen.getByRole('alert')).toHaveTextContent('The camera could not read a code. Try again.');
+  });
+});
+
+// A code is whoever made it's: the person's look at its address is the only check there is.
+describe('after a scan', () => {
+  const noes = [
+    ['"No"', () => tap('No')],
+    ["Android's Back", () => act(async () => void fireEvent.keyDown(document.body, { key: 'Escape' }))],
+  ] as const;
+
+  it('says where the code sends and asks, before the code is kept or anything is sent', async () => {
+    const fake = await show({ perms: ALL });
+    await flip();
+    await tap('Yes, send my location');
+    expect(question()).toBeInTheDocument();
+    expect(asked().textContent).toBe('ingest.satorinet.io');
+    expect(fake.phone.hostOf).toHaveBeenCalledWith(CODE);
+    expect(fake.phone.pair).not.toHaveBeenCalled();
+    expect(fake.phone.start).not.toHaveBeenCalled();
+
+    await yes();
+    expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
+    expect(fake.phone.start).toHaveBeenCalled();
+    expect(isOn()).toBe(true);
+  });
+
+  it.each(noes)('%s at the first pairing keeps nothing', async (_name, no) => {
+    const fake = await show({ perms: ALL });
+    await flip();
+    await tap('Yes, send my location');
+    await no();
+    expect(question()).toBeNull();
+    expect(fake.phone.pair).not.toHaveBeenCalled();
+    expect(fake.phone.start).not.toHaveBeenCalled();
+    expect(isOn()).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Forget this neuron' })).toBeNull();
+  });
+
+  it.each(noes)('%s at "Scan again" leaves the earlier pairing as it was', async (_name, no) => {
+    const fake = await show({
+      status: { ...RUNNING, problem: 'scan-again', waiting: 3 },
+      perms: ALL,
+      scans: [OTHER],
+      hosts: { [OTHER]: 'other.example' },
+    });
+    await tap('Scan again');
+    expect(asked().textContent).toBe('other.example');
+    await no();
+    expect(question()).toBeNull();
+    expect(fake.phone.pair).not.toHaveBeenCalled();
+    expect(fake.phone.forget).not.toHaveBeenCalled();
+    expect(fake.phone.stop).not.toHaveBeenCalled();
+    expect(fake.phone.start).not.toHaveBeenCalled();
+    expect(text()).toContain('Sends through ingest.satorinet.io');
+    expect(text()).toContain('3 waiting');
+    expect(screen.getByTestId('live-phone-data-problem').textContent).toContain('no longer works');
+    expect(isOn()).toBe(true);
+  });
+
+  // Cut off at the screen's edge, a long address that only begins like Satori's own would read as it.
+  it("shows the code's own address whole, however long", async () => {
+    const host = `ingest.satorinet.io.${'a'.repeat(60)}.example:8443`;
+    await show({ perms: ALL, hosts: { [CODE]: host } });
+    await flip();
+    await tap('Yes, send my location');
+    expect(asked().textContent).toBe(host);
+    expect(asked().style.wordBreak).toBe('break-all');
+  });
+
+  it('says so when the code cannot be kept after the yes, and lets them scan again', async () => {
+    const fake = await show({ perms: ALL });
+    fake.phone.pair.mockRejectedValueOnce(new Error('Could not keep the code on this phone'));
+    await flip();
+    await tap('Yes, send my location');
+    await yes();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not keep the code on this phone');
+    expect(screen.getByRole('button', { name: 'Scan the code' })).toBeInTheDocument();
+    expect(fake.phone.start).not.toHaveBeenCalled();
   });
 });
 
@@ -229,7 +332,9 @@ describe('refusals', () => {
 
     Object.assign(fake.granted, { location: 'granted' });
     await comeBack();
-    await waitFor(() => expect(text()).toMatch(/Allow all the time/));
+    await waitFor(() => expect(question()).toBeInTheDocument());
+    await yes();
+    expect(text()).toMatch(/Allow all the time/);
     expect(fake.scan).toHaveBeenCalled();
     expect(fake.asked).toEqual(['location', 'notifications']);
   });
@@ -278,6 +383,7 @@ describe('refusals', () => {
     expect(text()).not.toMatch(/settings/i);
     expect(screen.queryByRole('alert')).toBeNull();
     await tap('Scan the code');
+    await yes();
     expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
     expect(text()).not.toContain('needs your camera');
   });
@@ -295,7 +401,7 @@ describe('refusals', () => {
     expect(fake.scan).toHaveBeenCalledTimes(1);
     vi.mocked(nativeCamera.allowed).mockResolvedValueOnce(true);
     await comeBack();
-    await waitFor(() => expect(text()).toMatch(/Allow all the time/));
+    await waitFor(() => expect(question()).toBeInTheDocument());
     expect(fake.scan).toHaveBeenCalledTimes(2);
   });
 
@@ -441,6 +547,7 @@ describe('while on', () => {
   it('scans again from the refused code, without asking for anything', async () => {
     const fake = await show({ status: { ...RUNNING, problem: 'scan-again' }, perms: ALL });
     await tap('Scan again');
+    await yes();
     expect(fake.phone.pair).toHaveBeenCalledWith(CODE);
     expect(screen.queryByTestId('live-phone-data-problem')).toBeNull();
     expect(fake.asked).toEqual([]);
@@ -454,6 +561,7 @@ describe('while on', () => {
     fake.state.problem = 'scan-again';
     await comeBack();
     await tap('Scan again');
+    await yes();
     expect(fake.phone.pair).toHaveBeenCalled();
     expect(fake.phone.start).toHaveBeenCalledTimes(1);
     expect(isOn()).toBe(false);

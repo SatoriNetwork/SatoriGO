@@ -14,6 +14,9 @@ class PhoneDataAnswers(
     private val run: () -> Unit,
     private val end: () -> Unit,
 ) {
+    /** Where a code sends to, for the screen to ask about before [pair]: nothing is kept. */
+    fun hostOf(code: String): Result<String> = runCatching { readPairing(code).host }
+
     fun pair(code: String) = ask("Could not keep the code on this phone") {
         data.pair(code)
         run()

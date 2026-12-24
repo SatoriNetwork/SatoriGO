@@ -93,10 +93,14 @@ function fakePhone(scene: Scene): { phone: NativePhoneData; scan: NativeScanQr; 
   let cameraAnswer = scene.cameraAnswer ?? 'granted';
   let scans = scene.scans ?? [CODE];
   const now = async () => ({ ...status });
+  const hostOf = async (code: string) => {
+    if (code !== CODE) throw new Error('This is not the code your neuron shows');
+    return 'ingest.satorinet.io';
+  };
   const phone: NativePhoneData = {
+    hostOf,
     pair: async (code) => {
-      if (code !== CODE) throw new Error('This is not the code your neuron shows');
-      Object.assign(status, { paired: true, host: 'ingest.satorinet.io', problem: null });
+      Object.assign(status, { paired: true, host: await hostOf(code), problem: null });
       return now();
     },
     start: async () => {
