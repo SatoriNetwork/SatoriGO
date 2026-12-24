@@ -31,7 +31,7 @@ import { readP2shUtxos } from '../services/chain/p2sh';
 import { readMagicRecords } from '../services/magicRecords';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { fakeKey, recordOf } from '../test/fakeGroups';
-import { fakeProposalRelay, fakeSpendingChain, type FakeSpendingChain } from '../test/fakeGroupPayments';
+import { fakeProposalRelay, fakeSpendingChain, type FakeProposalRelay, type FakeSpendingChain } from '../test/fakeGroupPayments';
 
 // Real scrypt, several times a test: see recovery.test.ts.
 vi.setConfig({ testTimeout: 180_000 });
@@ -64,6 +64,7 @@ const offlineClient = {
 const list = () => useGroupList.getState();
 const payments = () => useGroupPayments.getState();
 let chain: FakeSpendingChain;
+let relay: FakeProposalRelay;
 
 /** A phone with nothing on it, and no copy of the old version's. */
 function emptyPhone(): LiveWalletService {
@@ -159,7 +160,8 @@ async function bothFound(svc: LiveWalletService, was: Awaited<ReturnType<typeof 
 
 beforeEach(() => {
   chain = fakeSpendingChain();
-  vi.stubGlobal('fetch', fakeProposalRelay().fetch);
+  relay = fakeProposalRelay();
+  vi.stubGlobal('fetch', relay.fetch);
 });
 
 afterEach(() => {
@@ -179,7 +181,13 @@ describe("the old version's shared wallets in a backup", () => {
     expect(await restore(phone, text)).toMatchObject({ records: 'some', oldVersion: true });
     await openWallet(phone, 'Wallet A');
     expect((await openList(phone)).rows).toMatchObject([{ address: was.family.p2shAddress, name: 'Family', mine: true }]);
-    expect((await openPayments(phone, [was.a, ANN.hex])).payments).toMatchObject([{ id: was.payment.id, state: 'waiting', onPhone: false, shared: false }]);
+    const { payments: shown } = await openPayments(phone, [was.a, ANN.hex]);
+    expect(shown).toMatchObject([{ id: was.payment.id, state: 'waiting', shared: false }]);
+    expect(shown[0].review!.signers).toEqual([ANN.hex]);
+    // Ann proposed it: Ann's phone alone tells it.
+    expect(relay.posts()).toEqual([]);
+    // Of the old version's copy alone: the new phone has made no row of its own for it.
+    expect((await getStorage().keys()).filter((key) => key.startsWith('groupPayments:'))).toEqual([]);
     await bothFound(phone, was);
   });
 

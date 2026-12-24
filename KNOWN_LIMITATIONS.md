@@ -604,8 +604,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       with their latest payments, and Evrmore shared wallets, without their
       names, with their payments under way. Not an Evrmore shared wallet of the
       old version before a member has opened Shared wallets with it in this app,
-      and not a payment channel of the old version on another of the wallet's
-      keys than its first. No end is set for how long: the app
+      not a payment that waited on one there before the member who proposed it
+      has opened that shared wallet in this app (or a member has signed it or
+      said no to it here), and not a payment channel of the old version on another
+      of the wallet's keys than its first. No end is set for how long: the app
       puts no expiry on what it tells the relays, and the relay setup that
       Satori publishes (SatoriNetwork/satori-relay, strfry.conf) drops none of
       it for its age. Nothing promises that a relay runs that setup or keeps

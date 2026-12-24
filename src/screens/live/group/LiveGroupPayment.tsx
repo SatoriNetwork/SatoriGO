@@ -186,9 +186,11 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
                 txid={payment.txid}
               />
             )}
-            {waiting && review && payment.onPhone && !payment.shared && !loading && (
+            {waiting && review && !payment.shared && !loading && (
               <Banner tone="warning" testId="live-grouppay-one-unshared">
-                The other members may not see all of it yet. It is kept on this phone and given again when you open this.
+                {payment.proposerTells
+                  ? 'The other members may not see it yet. It is passed on when the member who proposed it opens this shared wallet in this app, unless they took it back.'
+                  : 'The other members may not see all of it yet. It is kept on this phone and given again when you open this.'}
               </Banner>
             )}
             {review && (

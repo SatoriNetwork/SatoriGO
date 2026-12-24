@@ -12,10 +12,12 @@ const wallet = vi.hoisted(() => ({
   client: null as null | { request(method: string, params: unknown[]): Promise<unknown> },
   held: null as string | null,
 }));
+/** What the old version kept, as the phone gives it. */
+const old = vi.hoisted(() => ({ values: {} as Record<string, string> }));
 
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  nativeMagicRecords: { read: async () => ({ values: {}, unreadable: [] }) },
+  nativeMagicRecords: { read: async () => ({ values: old.values, unreadable: [] }) },
 }));
 vi.mock('../../../services/chain/liveWallet', async () => (await import('../../../test/fakeGroupPayments')).fakeLiveWallet(wallet));
 vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
@@ -175,6 +177,7 @@ function watch<K extends 'sign' | 'send' | 'sayNo' | 'draft'>(name: K) {
 
 beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
+  old.values = {};
   chain = fakeSpendingChain();
   relay = fakeProposalRelay();
   net = NET;
@@ -242,6 +245,40 @@ describe('the page', () => {
     relay.fault = null;
     await refresh();
     expect(q('live-grouppay-one-unshared')).toBeNull();
+  });
+
+  /** A payment `by` proposed, B's signature on it, and what the old version kept of it on this phone: A's on it too. */
+  async function oldKept(by: FakeKey) {
+    const p = await proposal([B[0]], { proposerPubkey: by.hex });
+    const signed = signProposal(p, p.record, A[0].privateKey).record;
+    old.values = { 'multisigTransactions:evrmore_mainnet': JSON.stringify({ [signed.id]: signed }) };
+    return p;
+  }
+
+  it.each([
+    ['one of mine that the relays lack and only the old version kept', A[0], 'down' as const, false],
+    ['one the relays have, without the signature only the old version holds', B[0], 'refusing' as const, true],
+  ])('says so of %s, until they have it', async (_, by, fault, theyHaveIt) => {
+    const p = await oldKept(by);
+    if (theyHaveIt) relay.post(p.record);
+    relay.fault = fault;
+    await show();
+    openRow();
+    expect(t('live-grouppay-one-unshared').textContent).toContain('given again when you open this.');
+    relay.fault = null;
+    await refresh();
+    expect(q('live-grouppay-one-unshared')).toBeNull();
+  });
+
+  it('of one another member proposed, which only the old version kept here, says that they pass it on', async () => {
+    await oldKept(B[0]);
+    await show();
+    openRow();
+    const line = 'The other members may not see it yet. It is passed on when the member who proposed it opens this shared wallet in this app, unless they took it back.';
+    expect(t('live-grouppay-one-unshared').textContent).toBe(line);
+    await refresh();
+    expect(t('live-grouppay-one-unshared').textContent).toBe(line);
+    expect(relay.posts()).toEqual([]);
   });
 });
 

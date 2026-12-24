@@ -94,10 +94,12 @@ export interface GroupPayment {
   unreadable: string | null;
   /** Null for an ordinary payment, and once one no longer waits. */
   asset: GroupAsset | null;
-  onPhone: boolean;
-  /** The relays showed it, and each signature and no of this wallet's own keys that is held here. False while
-   *  they could not be asked. */
+  /** The relays showed it, and each signature and no of this wallet's own keys that the phone holds, in its own rows
+   *  or the old version's. False while they could not be asked. */
   shared: boolean;
+  /** Only the old version kept it on this phone, the relays did not show it, and another member proposed it: theirs
+   *  alone to tell. */
+  proposerTells: boolean;
   /** Unproved, anyone can write these: its note, and the members who said no. */
   description: string | null;
   saidNo: string[];
@@ -437,6 +439,8 @@ let drawnFor: { wallet: string; chainId: ChainId } | null = null;
 let listed: ProposalRecord[] = [];
 /** Magic's waiting payments of this shared wallet, as records. */
 let magicHeld: ProposalRecord[] = [];
+/** Who Magic's records say said no to each of its payments, the ended ones too. */
+let magicNo = new Map<string, string[]>();
 const raws = new Map<string, Promise<unknown>>();
 const following = new Set<string>();
 
@@ -444,6 +448,7 @@ function forget() {
   drawnFor = null;
   listed = [];
   magicHeld = [];
+  magicNo.clear();
   raws.clear();
   spendings.clear();
   following.clear();
@@ -568,37 +573,39 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     const copies: Partial<ProposalRecord>[] = [copy.kept?.record, copy.magic, copy.relay].filter((c) => !!c).map((c) => c!);
     let review: Review | null = null;
     let unreadable: string | null = null;
-    let onPhone: Review | null = null;
+    /** As the phone's own copies read: what is kept here and what the old version kept. */
+    let held: Review | null = null;
     for (const record of copies) {
       try {
         // Another copy counts for its signatures only, and only when it is the same bytes.
         review = review ? joinSignatures(review, record) : await read(now, group, record);
-        if (record === copy.kept?.record) onPhone = review;
+        if (record !== copy.relay) held = review;
       } catch (err) {
         if (err instanceof ChainUnread) throw err;
         unreadable ??= messageOf(err);
       }
     }
 
-    const myNo = copy.kept?.no ?? [];
     const relayNo = texts(copy.relay?.rejectorPubkeys);
-    // Another member's signature that the relays do not show is not this phone's to give.
-    const mine = onPhone?.signers.filter((key) => now.myKeys.includes(key)) ?? [];
-    const shared = !copy.relay
-      ? false
-      : !copy.kept || (!!onPhone && shows(onPhone, copy.relay, mine) && myNo.every((key) => relayNo.includes(key)));
+    // Another member's signature or no that the relays do not show is not this phone's to give.
+    const own = (key: string) => now.myKeys.includes(key);
+    const myNo = [...(copy.kept?.no ?? []), ...(magicNo.get(id) ?? [])].filter(own);
+    const mine = held?.signers.filter(own) ?? [];
+    const shared = !!copy.relay && myNo.every((key) => relayNo.includes(key)) && (!held || shows(held, copy.relay, mine));
+    // One only the old version kept may have been taken back by whoever proposed it, which their phone alone knows.
+    const proposerTells = !copy.kept && !copy.relay && !own(copy.magic!.proposerPubkey.toLowerCase());
     const gone = review?.inputs.find((c) => !unspent.has(coinKey(c)));
-    return { id, copy, first: copies[0], review, unreadable, shared, gone };
+    return { id, copy, first: copies[0], review, unreadable, shared, myNo, proposerTells, gone };
   }
 
   /** The payment as it is drawn. `spender` is what spent its gone coin, when the history names it. */
   async function rowOf(
     now: Now,
     group: Group,
-    { id, copy, first, review, unreadable, shared }: Awaited<ReturnType<typeof readingOf>>,
+    { id, copy, first, review, unreadable, shared, myNo, proposerTells }: Awaited<ReturnType<typeof readingOf>>,
     spender: { txid: string; id: string | null } | undefined,
   ): Promise<GroupPayment> {
-    const said = [...(copy.kept?.no ?? []), ...texts(copy.magic?.rejectorPubkeys), ...texts(copy.relay?.rejectorPubkeys)];
+    const said = [...myNo, ...texts(copy.magic?.rejectorPubkeys), ...texts(copy.relay?.rejectorPubkeys)];
     const sent = copy.kept?.sent;
     let state: GroupPaymentState = sent ? (sent.unsure ? 'maybe-sent' : 'sent') : 'waiting';
     let txid = sent?.txid ?? null;
@@ -618,8 +625,8 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       review,
       unreadable: review ? null : (unreadable ?? 'unreadable'),
       asset,
-      onPhone: !!copy.kept,
       shared,
+      proposerTells,
       description: typeof description === 'string' ? description : null,
       saidNo: group.pubkeys.filter((key) => said.includes(key)),
       signer: review && open ? (group.pubkeys.find((key) => now.myKeys.includes(key) && !signers.includes(key)) ?? null) : null,
@@ -744,27 +751,31 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
     return null;
   }
 
-  /** What the phone holds and the relays did not show, told again: `read` is the read that found it, drawn or not. */
+  /** What the phone holds and the relays did not show, told again: `read` is the read that found it, drawn or not. Of
+   *  those who said no, only this wallet's own are written for (publishProposal). */
   async function shareAgain(mine: number, now: Now, ref: GroupRef, read: readonly GroupPayment[]) {
-    const kept = await readKept(now.key);
     let posted = false;
     for (const p of read) {
       if (turn !== mine) return;
-      if (!p.onPhone || p.shared || !p.review || p.state !== 'waiting') continue;
-      await post(now, p.review, kept.find((k) => k.record.id === p.id)?.no ?? []);
+      if (p.shared || p.proposerTells || !p.review || p.state !== 'waiting') continue;
+      await post(now, p.review, p.saidNo);
       posted = true;
     }
     if (posted && turn === mine) await gather(mine, now, ref);
   }
 
-  /** Magic's waiting payments of this shared wallet, as it listed them: not dismissed, not ended. */
+  /** Magic's waiting payments of this shared wallet, as it listed them: not dismissed, not ended, and not taken back.
+   *  A proposer takes one back by saying no to it, and on their other phone, or a new install, that no is all that
+   *  says so. Of one that no longer waits, this wallet's no is all that is used. */
   async function fromMagic(mine: number, now: Now, ref: GroupRef) {
     try {
       const records = await readMagicRecords();
       if (turn !== mine) return;
       const blockchain = relayChain(now.access.net);
-      magicHeld = records.transactions
-        .filter((t) => t.chainId === now.chainId && t.p2shAddress === ref.group.address && !t.dismissed && t.terminalAt === null)
+      const its = records.transactions.filter((t) => t.chainId === now.chainId && t.p2shAddress === ref.group.address);
+      magicNo = new Map(its.map((t) => [t.id, texts(t.rejectorPubkeys)]));
+      magicHeld = its
+        .filter((t) => !t.dismissed && t.terminalAt === null && !texts(t.rejectorPubkeys).includes(t.proposerPubkey.toLowerCase()))
         .map(({ id, p2shAddress, partialTxHex, proposerPubkey, description, signatures, threshold, createdAt, rejectorPubkeys }) => ({
           id,
           p2shAddress,

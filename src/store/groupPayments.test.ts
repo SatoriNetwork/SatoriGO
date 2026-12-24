@@ -86,6 +86,8 @@ const arm = () => {
 const keptKey = (keys: FakeKey[], of: Group = group) => `groupPayments:evrmore-mainnet:${keys[0].hex}:${of.address}`;
 const kept = async (keys: FakeKey[] = A, of: Group = group) =>
   (await getStorage().get<{ record: ProposalRecord; no?: string[]; sent?: { txid: string; unsure: boolean; at: number } }[]>(keptKey(keys, of))) ?? [];
+/** The payments the phone has rows of its own for. */
+const keptIds = async (keys: FakeKey[] = A, of: Group = group) => (await kept(keys, of)).map((k) => k.record.id);
 
 /** What a member's phone makes: a payment from `of`, signed by `signers`. What it asked of the chain is forgotten. */
 async function proposal(signers: FakeKey[] = [], over: Partial<SpendRequest> = {}, of: Group = group): Promise<Review> {
@@ -141,7 +143,8 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(shown.review!.feeSats).toBe(5n * EVR - EVR - shown.review!.outputs[1].valueSats);
     expect(shown.review!.feeSats).toBe(p.feeSats);
     expect(shown.review!.signers).toEqual([B[0].hex]);
-    expect(shown).toMatchObject({ onPhone: false, shared: true, state: 'waiting', unreadable: null });
+    expect(shown).toMatchObject({ shared: true, state: 'waiting', unreadable: null });
+    expect(await keptIds()).toEqual([]);
     expect(chain.calls.some((c) => c.method === ELECTRUM_METHODS.txGet && c.params[0] === p.inputs[0].txid)).toBe(true);
     expect(state().holds).toEqual({ coin: 5n * EVR, assets: {}, leftOut: [] });
   });
@@ -225,7 +228,8 @@ describe('what is shown is what the engine read (rule 1)', () => {
     await state().open(ref);
     expect(state().payments).toEqual([]);
     await restart(A, { group: other, neverPayInto: [] });
-    expect(only()).toMatchObject({ id: theirs.record.id, onPhone: false, unreadable: null });
+    expect(only()).toMatchObject({ id: theirs.record.id, unreadable: null });
+    expect(await keptIds(A, other)).toEqual([]);
   });
 
   it('reads what Magic kept as waiting, and what the phone keeps, the same way', async () => {
@@ -245,11 +249,12 @@ describe('what is shown is what the engine read (rule 1)', () => {
     await storage.set(keptKey(A), [{ record: { ...p.record, signatures: [{}] } }, { record: { ...ended.record, partialTxHex: p.record.partialTxHex } }]);
     relay.fault = 'down';
     await state().open(ref);
-    expect(state().payments.map((x) => [x.id, x.unreadable, x.onPhone])).toEqual([
-      [p.record.id, null, true],
+    expect(state().payments.map((x) => [x.id, x.unreadable])).toEqual([
+      [p.record.id, null],
       // Ended in Magic: nothing of its copy there is taken, or the payment would be read by it.
-      [ended.record.id, 'id-mismatch', true],
+      [ended.record.id, 'id-mismatch'],
     ]);
+    expect(await keptIds()).toEqual([p.record.id, ended.record.id]);
     // Only Magic's copy has it.
     expect(row(p.record.id).review!.signers).toEqual([B[0].hex]);
     expect(state().magicUnread).toBe(1);
@@ -296,7 +301,8 @@ describe('what is signed is what was shown (rule 2)', () => {
     expect(mine.record.partialTxHex).toBe(p.record.partialTxHex);
     expect(good(mine.record, A[0])).toBe(true);
     expect(good(relay.held().get(p.record.id)! as ProposalRecord, A[0])).toBe(true);
-    expect(only()).toMatchObject({ signer: null, shared: true, onPhone: true });
+    expect(only()).toMatchObject({ signer: null, shared: true });
+    expect(await keptIds()).toEqual([p.record.id]);
     expect(only().review).toMatchObject({ signers: [A[0].hex, B[0].hex].sort((a, b) => group.pubkeys.indexOf(a) - group.pubkeys.indexOf(b)), enough: true });
   });
 
@@ -466,7 +472,8 @@ describe('a signature and the relays (rule 3)', () => {
     relay.fault = fault;
     arm();
     expect(await state().sign(draft)).toMatchObject({ ok: true, note: expect.stringMatching(words) });
-    expect(only()).toMatchObject({ shared: false, onPhone: true });
+    expect(only()).toMatchObject({ shared: false });
+    expect(await keptIds()).toEqual([p.record.id]);
     expect(only().review!.signers).toContain(A[0].hex);
     await restart();
     expect(state().relay).toBe(kind);
@@ -759,8 +766,9 @@ describe('sent or dead (rules 5 and 8)', () => {
     relay.clear();
     relay.calls.length = 0;
     await restart();
-    expect(row(one.record.id)).toMatchObject({ state: 'dead', onPhone: true, shared: false });
-    expect(row(two.record.id)).toMatchObject({ state: 'sent', onPhone: true, shared: false });
+    expect(row(one.record.id)).toMatchObject({ state: 'dead', shared: false });
+    expect(row(two.record.id)).toMatchObject({ state: 'sent', shared: false });
+    expect(await keptIds()).toEqual([one.record.id, two.record.id]);
     expect(relay.posts()).toEqual([]);
   });
 
@@ -877,7 +885,8 @@ describe('a new payment (rule 7)', () => {
     arm();
     expect(await state().sign(made.draft)).toMatchObject({ ok: true, note: null });
     expect(onPhoneThen).toEqual([true]);
-    expect(only()).toMatchObject({ onPhone: true, shared: true, signer: null });
+    expect(only()).toMatchObject({ shared: true, signer: null });
+    expect(await keptIds()).toEqual([made.draft.review.record.id]);
     expect((await kept())[0].record.proposerPubkey).toBe(A[0].hex);
     expect(relay.held().get(made.draft.review.record.id)!.proposerPubkey).toBe(A[0].hex);
     expect(only().review!.signers).toEqual([A[0].hex]);
@@ -964,7 +973,8 @@ describe('the relay down, or lying (rule 9)', () => {
     relay.fault = fault;
     await restart();
     expect(state().relay).toBe(kind);
-    expect(only()).toMatchObject({ id: p.record.id, onPhone: true, shared: false, state: 'waiting' });
+    expect(only()).toMatchObject({ id: p.record.id, shared: false, state: 'waiting' });
+    expect(await keptIds()).toEqual([p.record.id]);
     expect(only().review!.outputs[0].valueSats).toBe(EVR);
     expect(only().review!.signers).toHaveLength(2);
   });
@@ -1625,7 +1635,8 @@ describe('an asset made or changed by the shared wallet', () => {
     setStorageForTests(new MemoryStorageAdapter());
     await restart(B);
     const id = review.record.id;
-    expect(only()).toMatchObject({ id, onPhone: false, shared: true, state: 'waiting', signer: B[0].hex, asset: { onChain: null, whyNot: null } });
+    expect(only()).toMatchObject({ id, shared: true, state: 'waiting', signer: B[0].hex, asset: { onChain: null, whyNot: null } });
+    expect(await keptIds(B)).toEqual([]);
     expect(only().review).toMatchObject({ issue: review.issue, burn: review.burn, feeSats: review.feeSats, signers: [A[0].hex] });
     arm();
     expect(await state().sign(state().draft(id)!)).toMatchObject({ ok: true });
@@ -2250,5 +2261,194 @@ describe('how a draw reads the chain (rule 12)', () => {
     await state().refresh();
     expect(state().problem).toBeNull();
     expect(states()).toEqual(['sent']);
+  });
+});
+
+describe("what waited in the old version is passed on (rule 13)", () => {
+  /** The old version's copy of its waiting payments, as this phone holds it. */
+  const oldHeld = (...records: object[]) => {
+    magic.values = { 'multisigTransactions:evrmore_mainnet': JSON.stringify(Object.fromEntries(records.map((r) => [(r as ProposalRecord).id, r]))) };
+  };
+  const told = (id: string) => relay.held().get(id);
+  const signersTold = (id: string) => Object.keys(told(id)!.signatures[0]).sort();
+  /** A payment `A` proposed and signed. */
+  const mine = (over: Partial<SpendRequest> = {}, signers = [A[0]]) => proposal(signers, { proposerPubkey: A[0].hex, ...over });
+  /** As the old version leaves its record of a payment once `by` has said no to it there. */
+  const ended = (record: ProposalRecord, by: string) => ({ ...record, rejectorPubkeys: [by], dismissed: true, terminalAt: '2026-05-07T00:00:00.000' });
+  /** As it leaves it on that member's other phone, or on one installed anew: their no, and nothing that marks it
+   *  ended. Its server goes on giving one that was taken back to its proposer alone, like this. */
+  const noAlone = (record: ProposalRecord, by: string) => ({ ...record, rejectorPubkeys: [by], dismissed: false, terminalAt: null });
+
+  it('one the relays lack is told when its shared wallet is opened, with no row made for it, and once', async () => {
+    const p = await mine();
+    oldHeld(p.record);
+    await state().open(ref);
+    expect(signersTold(p.record.id)).toEqual([A[0].hex]);
+    expect(only()).toMatchObject({ id: p.record.id, shared: true, state: 'waiting' });
+    expect(await keptIds()).toEqual([]);
+    expect(relay.posts()).toHaveLength(1);
+    await restart();
+    expect(relay.posts()).toHaveLength(1);
+
+    // Another member's phone, which holds nothing of the old version's: it is there to sign.
+    magic.values = {};
+    setStorageForTests(new MemoryStorageAdapter());
+    await restart(B);
+    expect(only()).toMatchObject({ id: p.record.id, signer: B[0].hex });
+  });
+
+  it('while the relays cannot take it, it shows as not shared, and the next opening tells it', async () => {
+    const p = await mine();
+    oldHeld(p.record);
+    relay.fault = 'down';
+    await state().open(ref);
+    expect(only()).toMatchObject({ shared: false, state: 'waiting' });
+    relay.fault = null;
+    await restart();
+    expect(signersTold(p.record.id)).toEqual([A[0].hex]);
+    expect(only()).toMatchObject({ shared: true });
+  });
+
+  it('a signature of mine that the relays lack is given where they have the payment', async () => {
+    const p = await proposal([B[0]]);
+    relay.post(p.record);
+    oldHeld(signProposal(p, p.record, A[0].privateKey).record);
+    await state().open(ref);
+    expect(signersTold(p.record.id)).toEqual([A[0].hex, B[0].hex].sort());
+    expect(only()).toMatchObject({ shared: true });
+    await restart();
+    expect(relay.posts()).toHaveLength(1);
+  });
+
+  it('so is it where this app has a row of its own for the payment, with a no and no signature', async () => {
+    const p = await proposal([B[0]]);
+    relay.post(p.record);
+    await state().open(ref);
+    await state().sayNo(p.record.id);
+    oldHeld(signProposal(p, p.record, A[0].privateKey).record);
+    await restart();
+    expect(signersTold(p.record.id)).toEqual([A[0].hex, B[0].hex].sort());
+  });
+
+  it.each([
+    ['that ended it there, on what another proposed', B[0], ended],
+    ['that ended it there, on what I proposed', A[0], ended],
+    ['on what I proposed, which nothing else there marks', A[0], noAlone],
+  ])('a no of mine %s, is given where the relays have it waiting, and nothing else of that record', async (_, proposer, left) => {
+    const p = await proposal([B[0]], { proposerPubkey: proposer.hex });
+    relay.post(p.record);
+    oldHeld(left(signProposal(p, p.record, A[0].privateKey).record, A[0].hex.toUpperCase()));
+    await state().open(ref);
+    expect(only()).toMatchObject({ state: 'waiting', shared: true, saidNo: [A[0].hex] });
+    expect(only().review!.signers).toEqual([B[0].hex]);
+    expect(told(p.record.id)!.rejectorPubkeys).toEqual([A[0].hex]);
+    expect(signersTold(p.record.id)).toEqual([B[0].hex]);
+    await restart();
+    expect(relay.posts()).toHaveLength(1);
+  });
+
+  it('one another member proposed is theirs to tell: their phone alone knows whether they took it back', async () => {
+    const p = await mine({}, [A[0], B[0]]);
+    oldHeld(p.record);
+    await restart(B);
+    expect(only()).toMatchObject({ id: p.record.id, state: 'waiting', shared: false, proposerTells: true });
+    await state().refresh();
+    expect(relay.posts()).toEqual([]);
+
+    await restart(A);
+    expect(only()).toMatchObject({ shared: true, proposerTells: false });
+    await restart(A);
+    expect(relay.posts()).toHaveLength(1);
+  });
+
+  it('one its proposer took back there is told by nobody, though it still waits on another phone', async () => {
+    const p = await mine({}, [A[0], B[0]]);
+    oldHeld(ended(p.record, A[0].hex));
+    await state().open(ref);
+    expect(state().payments).toEqual([]);
+    oldHeld(p.record);
+    await restart(B);
+    expect(only()).toMatchObject({ proposerTells: true });
+    expect(relay.posts()).toEqual([]);
+  });
+
+  it('one its proposer said no to there is taken back, though nothing marks it ended: no row, and nothing told', async () => {
+    const p = await mine({}, [A[0], B[0]]);
+    oldHeld(noAlone(p.record, A[0].hex.toUpperCase()));
+    await state().open(ref);
+    expect(state().relay).toBe('ok');
+    expect(relay.posts()).toEqual([]);
+    expect(state().payments).toEqual([]);
+    // Nor on another member's phone that holds it so, the proposer's key written there in capitals.
+    oldHeld({ ...noAlone(p.record, A[0].hex), proposerPubkey: A[0].hex.toUpperCase() });
+    await restart(B);
+    expect(state().payments).toEqual([]);
+    // A co-signer's own copy from before knows of no no: it waits there, with nothing at the relays to add to.
+    oldHeld(p.record);
+    await restart(B);
+    expect(only()).toMatchObject({ shared: false, proposerTells: true });
+    expect(relay.posts()).toEqual([]);
+  });
+
+  it('one that another member alone said no to there still waits, and its proposer tells it, that no not given', async () => {
+    const p = await mine();
+    oldHeld(noAlone(p.record, B[0].hex));
+    await state().open(ref);
+    expect(signersTold(p.record.id)).toEqual([A[0].hex]);
+    expect(told(p.record.id)!.rejectorPubkeys).toEqual([]);
+    expect(only()).toMatchObject({ state: 'waiting', shared: true, saidNo: [B[0].hex] });
+  });
+
+  it("another member's signature and no are not this phone's to give: nothing is written where the relays have the payment", async () => {
+    const p = await mine({}, []);
+    relay.post(p.record);
+    const theirs = signProposal(p, p.record, B[0].privateKey).record;
+    oldHeld({ ...theirs, rejectorPubkeys: [C[0].hex] });
+    await state().open(ref);
+    expect(relay.posts()).toEqual([]);
+    expect(only()).toMatchObject({ shared: true, saidNo: [C[0].hex] });
+    expect(only().review!.signers).toEqual([B[0].hex]);
+
+    // Nor where they lack it and it is told: each member's own phone gives theirs.
+    relay.clear();
+    await restart();
+    expect(signersTold(p.record.id)).toEqual([]);
+    expect(told(p.record.id)!.rejectorPubkeys).toEqual([]);
+  });
+
+  it('one that is sent, dead, dismissed, ended or cannot be read is not told', async () => {
+    const sent = await mine({}, [A[0], B[0]]);
+    // Over the same coin: it can no longer happen once that one is sent.
+    const dead = await mine({ amount: 2n * EVR });
+    await chain.client.request(ELECTRUM_METHODS.txBroadcast, [finalTransaction(sent).rawHex]);
+    chain.pay(group.script, 9n * EVR);
+    const waiting = (amount: bigint) => mine({ amount });
+    // These three would be told but for what the old version, or their own bytes, say of them.
+    const [put, over, unread] = [await waiting(3n * EVR), await waiting(EVR / 2n), await waiting(EVR / 4n)];
+    oldHeld(
+      sent.record,
+      dead.record,
+      { ...put.record, dismissed: true },
+      { ...over.record, terminalAt: '2026-05-07T00:00:00.000' },
+      { ...unread.record, partialTxHex: sent.record.partialTxHex },
+    );
+    await state().open(ref);
+    expect(state().relay).toBe('ok');
+    expect(state().payments.map((p) => [p.state, !!p.review])).toEqual([
+      ['sent', true],
+      ['dead', true],
+      ['waiting', false],
+    ]);
+    expect(relay.posts()).toEqual([]);
+  });
+
+  it('one that cannot be read beside a good copy of the relays writes nothing', async () => {
+    const p = await proposal([B[0]]);
+    const another = await proposal([B[0]], { amount: 2n * EVR });
+    relay.post(p.record);
+    oldHeld({ ...p.record, partialTxHex: another.record.partialTxHex });
+    await state().open(ref);
+    expect(only()).toMatchObject({ shared: true, state: 'waiting' });
+    expect(relay.posts()).toEqual([]);
   });
 });

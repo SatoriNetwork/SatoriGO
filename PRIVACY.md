@@ -264,7 +264,12 @@ For shared wallets:
 - **Opening one**, refreshing it, and opening a payment of it that waits to make
   or change an asset, asks for the notes about its payments. The
   question itself names every member's public key, not only yours. A payment that
-  waits on your phone and that the relays do not show is written to them again.
+  waits on your phone and that the relays do not show is written to them, and so
+  is your signature or your no on one they show, a no you said in the old version
+  too. One exception: a payment that another member proposed and that only the
+  old version kept on your phone is left for their phone to write, since they may
+  have taken it back. One whose proposer said no to it there is taken back, and no
+  longer waits.
 - **Making one, proposing a payment, signing it or saying no to it** writes notes,
   one for every member, yourself included.
 

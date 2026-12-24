@@ -29,8 +29,9 @@ vi.mock('#platform-native', async (original) => ({
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
 import { EVRMORE_TESTNET as NET } from '../services/chain/chainParams';
-import { makeGroup, type ProposalRecord } from '../services/chain/multisig';
-import { p2shOutputScript, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
+import { makeGroup, proposeSpend, reviewFromChain, signProposal, type ProposalRecord } from '../services/chain/multisig';
+import { ELECTRUM_METHODS } from '../services/chain/network';
+import { p2shOutputScript, readP2shUtxos, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
 import { signatureLetters } from '../services/nostr/groupNotes';
 import { proposalsFor } from '../services/nostr/groupRelay';
 import { KIND } from '../services/nostr/kinds';
@@ -43,7 +44,7 @@ import { RELAYS } from '../test/realRelays';
 import { CLI, mine, node } from '../test/regtestNode';
 import type { Door } from '../test/relayDoors';
 import { timed } from '../test/timed';
-import type { GroupDraft, GroupPayment, GroupRef } from './groupPayments';
+import type { GroupDraft, GroupPayment, GroupRef, Kept } from './groupPayments';
 
 const EVR = 100_000_000n;
 
@@ -220,11 +221,16 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
 
     await Promise.all([one.down(), two.down()]);
     expect(await B.sign(draft)).toMatchObject({ ok: true, id, note: expect.stringMatching(/could not be reached/) });
-    expect(B.row(id)).toMatchObject({ shared: false, onPhone: true });
+    expect(B.row(id)).toMatchObject({ shared: false });
+    const onBsPhone = `groupPayments:${NET.chainId}:${b.hex}:${group.address}`;
+    // The phone keeps the payments of the tests before too. Of this one it keeps one row, with B's signature on it.
+    const bsOfThis = async () => (await b.storage.get<Kept[]>(onBsPhone))!.filter((r) => r.record.id === id).map((r) => signedBy(r.record, b));
+    expect(await bsOfThis()).toEqual([true]);
 
     B = await start(b);
     expect(B.state().relay).toBe('unreachable');
-    expect(B.row(id)).toMatchObject({ shared: false, onPhone: true, state: 'waiting' });
+    expect(B.row(id)).toMatchObject({ shared: false, state: 'waiting' });
+    expect(await bsOfThis()).toEqual([true]);
     expect(B.row(id).review).toMatchObject({ signers: group.pubkeys.filter((k) => k === a.hex || k === b.hex), enough: true });
     await A.refresh();
     expect(A.state().relay).toBe('unreachable');
@@ -431,6 +437,31 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
     await H.openList();
     expect(H.list()).toMatchObject({ relay: 'ok', rows: [], addedCount: 1 });
     expect(H.list().added).toMatchObject([{ address: old.address, name: null, mine: false, receiveAt: null, pubkeys: old.pubkeys }]);
+  });
+
+  it("passes on a payment the old version held: proposed and signed there, opened here, then signed and sent by another member", async () => {
+    fund(1);
+    const payee = node('getnewaddress');
+    // As the old version left it on A's phone: over the shared wallet's coins, signed with A's key, told to nobody.
+    const coins = await readP2shUtxos(server.client, group.script, NET);
+    const record = proposeSpend({ group, coins, to: payee, amount: EVR / 2n, satPerByte: 1100n, proposerPubkey: a.hex, createdAt: new Date(), net: NET });
+    const review = await reviewFromChain(group, record, (txid) => server.client.request<string>(ELECTRUM_METHODS.txGet, [txid]), NET);
+    const signed = signProposal(review, review.record, a.keys[0].privateKey).record;
+    magic.values = { 'multisigTransactions:evrmore_testnet': JSON.stringify({ [signed.id]: signed }) };
+    // Both phones hold it. B's, opened first, tells nobody: only A's knows whether A took it back there.
+    expect((await start(b)).row(signed.id)).toMatchObject({ shared: false, proposerTells: true, state: 'waiting' });
+    expect((await proposalsFor({ p2shAddress: group.address, participantPubkeys: group.pubkeys }, c.keys)).payments.map((p) => p.id)).not.toContain(signed.id);
+    const A = await start(a);
+    expect(A.row(signed.id)).toMatchObject({ shared: true, state: 'waiting' });
+    magic.values = {};
+
+    const B = await start(b);
+    expect(B.row(signed.id).review).toMatchObject({ signers: [a.hex], enough: false });
+    expect(await B.sign(B.state().draft(signed.id)!)).toEqual({ ok: true, id: signed.id, note: null });
+    expect(await B.send(signed.id)).toEqual({ ok: true, id: signed.id, note: null });
+    mine();
+    expect(received(payee)).toBe(0.5);
+    expect(node<string>('getrawtransaction', B.row(signed.id).txid!)).toMatch(/^[0-9a-f]+$/);
   });
 
   it('connected to nothing but the two relays it was given: no live relay, and nothing else', () => {
