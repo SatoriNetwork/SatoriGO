@@ -9,7 +9,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { UntrustedTokenBanner } from '../../components/UntrustedTokenBadge';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
-import { rowFigure, rowName } from './rowFigure';
+import { notNothing, rowFigure, rowName } from './rowFigure';
 import { txAmountDecimals } from './LiveHome';
 import { EmptyState } from '../../components/EmptyState';
 import { useLiveStore, activeFamily, isRemovableAsset, nativeTickerFor, nativeDecimalsFor, chainDisplayName } from '../../store/liveStore';
@@ -348,7 +348,10 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
             const full = formatAmount(asset.amountBase, asset.scale, { grouping: true, maxFractionDigits: ownDigits });
             // An 18 decimal token would fill two lines of hero type, so the
             // figure stops at 8 places (truncated) and the rest is in the tooltip.
-            const shown = formatAmount(asset.amountBase, asset.scale, { grouping: true, maxFractionDigits: Math.min(ownDigits, 8) });
+            const shown = notNothing(
+              amountToNumber(asset.amountBase, asset.scale),
+              formatAmount(asset.amountBase, asset.scale, { grouping: true, maxFractionDigits: Math.min(ownDigits, 8) }),
+            );
             if (unread === 'Loading…') return <Skeleton width={160} height={36} style={{ margin: '4px auto' }} />;
             return (
               <div

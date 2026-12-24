@@ -264,3 +264,33 @@ describe("a coin's page: an asset this wallet made", () => {
     expect(row).not.toHaveTextContent('Received');
   });
 });
+
+describe("a coin's page: a balance under the last place its figure writes", () => {
+  const show = (amountBase: bigint) =>
+    render(
+      <NavProvider value={NAV_VALUE}>
+        <LiveAssetDetail asset={{ ...USDT, amountBase }} onBack={() => {}} onReceive={() => {}} onSend={() => {}} onSelectTx={() => {}} />
+      </NavProvider>,
+    );
+  const hero = () => screen.getByTestId('live-asset-detail-balance-USDT');
+
+  it.each([
+    [1n, '0.000000000000000001'],
+    [9_999_999_999n, '0.000000009999999999'],
+  ])('is never written "0": %s base units read as a bound, the whole figure in the tooltip', (amountBase, whole) => {
+    show(amountBase);
+    expect(hero().textContent).toBe('<0.00000001USDT');
+    expect(hero()).toHaveAttribute('title', `${whole} USDT`);
+  });
+
+  it('is written out once it reaches that place', () => {
+    show(10_000_000_000n);
+    expect(hero().textContent).toBe('0.00000001USDT');
+  });
+
+  it('leaves a balance of nothing as "0"', () => {
+    show(0n);
+    expect(hero().textContent).toBe('0USDT');
+    expect(hero()).not.toHaveAttribute('title');
+  });
+});
