@@ -16,6 +16,8 @@ const hoisted = vi.hoisted(() => ({
   silent: new Set<string>(),
   /** The Android app as it is after "Not now": it opens by the phone's own lock. */
   phone: false,
+  /** Not the Android app: there are no keys of the old app's to read (platform/native.off.ts). */
+  elsewhere: false,
   usedOnRavencoin: new Set<string>(),
 }));
 
@@ -56,6 +58,10 @@ vi.mock('#platform-native', async (original) => ({
   // The read of the Evrmore addresses, which Rewards shows, is the Android app's alone (liveStore.ts).
   isAndroid: true,
   nativePhoneLock: async () => 'passed' as const,
+  // Home draws its two lines about the move where the old app's keys can be read (LiveHome.tsx).
+  get nativeMagicKeys() {
+    return hoisted.elsewhere ? null : { read: async () => ({ status: 'none' as const }), finish: async () => {} };
+  },
 }));
 vi.mock('../../services/phoneLock', async (original) => ({
   ...(await original<typeof import('../../services/phoneLock')>()),
@@ -200,6 +206,7 @@ beforeEach(async () => {
   hoisted.silent.clear();
   hoisted.usedOnRavencoin.clear();
   hoisted.phone = false;
+  hoisted.elsewhere = false;
   base = new SatoriChain();
   asks = 0;
   down = false;
@@ -693,4 +700,17 @@ describe('with the Ravencoin line', () => {
     const other = await vi.waitFor(() => screen.getByTestId('live-used-too'), { timeout: 30_000 });
     expect(line()!.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }, 120_000);
+
+  it('is drawn by the Android app alone, and so is that one', async () => {
+    base.owe(evrmore(0, 0).base, 5n * ONE);
+    usedOnRavencoinToo();
+    await install();
+    await says();
+    await vi.waitFor(() => screen.getByTestId('live-used-too'), { timeout: 30_000 });
+    // The same wallets and the same record, in a build that is not the Android app.
+    hoisted.elsewhere = true;
+    await nextStart();
+    await noLine();
+    expect(screen.queryByTestId('live-used-too')).toBeNull();
+  }, 150_000);
 });
