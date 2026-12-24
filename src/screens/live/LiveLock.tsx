@@ -101,6 +101,9 @@ export function LiveLock(_props: LiveLockProps) {
   }, [view, backToPassword]);
 
   const activeWallet = wallets.find((w) => w.id === activeWalletId) ?? null;
+  // A restore brought this wallet with a password of its own, which is not the file's, typed a moment before.
+  const restored = useLiveStore((s) => s.restoredWallets);
+  const fromFile = !!activeWallet && !activeWallet.passwordless && !activeWallet.appProtected && restored.includes(activeWallet.id);
   // Same grouped shape as the Home switcher (the EVM accounts design notes):
   // accounts of one seed sit under one heading. DISPLAY ONLY here — adding or
   // scanning accounts needs the seed unlocked, which is exactly what this screen
@@ -356,7 +359,7 @@ export function LiveLock(_props: LiveLockProps) {
       <p className="lock-migrate-text">
         {isActivePasswordless
           ? 'This wallet has no password of its own. Open it once and your app password will protect it from then on.'
-          : "This wallet still has its own password. Enter it once and this wallet moves to your app password. After that, your app password opens it."}
+          : `This wallet still has its own password${fromFile ? ', the one it had when you saved the backup, not the file password' : ''}. Enter it once and this wallet moves to your app password. After that, your app password opens it.`}
       </p>
       {/* §6 says the behaviour change must be EXPLICIT. Protecting the vault is
           only half of what happens to a passwordless wallet: the other half is
@@ -603,6 +606,14 @@ export function LiveLock(_props: LiveLockProps) {
         ) : (
           <form onSubmit={handleSubmit} className={`lock-form${shake ? ' shake' : ''}`}>
             {migrationNote}
+            {fromFile && !isTransitional && (
+              <div className="lock-migrate" data-testid="live-lock-restored">
+                <p className="lock-migrate-text">
+                  From your backup file: type this wallet&apos;s own password, the one it had when you saved the backup. It is not
+                  the file password.
+                </p>
+              </div>
+            )}
             <PasswordField
               label="Password"
               showLabel="Show password"

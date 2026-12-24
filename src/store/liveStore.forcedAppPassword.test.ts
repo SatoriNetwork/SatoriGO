@@ -121,6 +121,9 @@ vi.mock('../services/chain/liveWallet', () => {
       hoisted.masterKeyHeld = true;
       return true;
     }
+    pendingRestorePreview() {
+      return null;
+    }
     async applyRestore() {
       this.lockApp();
       return { ok: true as const, wallets: 1 };

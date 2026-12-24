@@ -139,6 +139,9 @@ vi.mock('../services/chain/liveWallet', () => {
       this.unlocked = true;
       return true;
     }
+    pendingRestorePreview() {
+      return null;
+    }
     async applyRestore() {
       hoisted.wallets = hoisted.file.wallets.map((w) => ({ ...w }));
       hoisted.activeId = hoisted.wallets[0].id;

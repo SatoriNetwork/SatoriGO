@@ -287,3 +287,43 @@ describe('LiveLock wordmark', () => {
     }
   });
 });
+
+// AFTER A RESTORE the lock asks for a wallet's own password, which is not the file's typed a moment before.
+describe('the lock after a restore from a backup file', () => {
+  const restoredWords = () => screen.queryByTestId('live-lock-restored')?.textContent;
+  const RESTORED =
+    "From your backup file: type this wallet's own password, the one it had when you saved the backup. It is not the file password.";
+
+  it("says it wants this wallet's own password, not the file's, and only for a wallet the file brought", () => {
+    seed(THREE_WALLETS, 'w-utxo');
+    useLiveStore.setState({ restoredWallets: ['w-utxo'], appPasswordSet: false, appUnlocked: false });
+    render(<LiveLock />);
+    expect(restoredWords()).toBe(RESTORED);
+    cleanup();
+
+    seed(THREE_WALLETS, 'w-utxo');
+    useLiveStore.setState({ restoredWallets: ['a1'] });
+    render(<LiveLock />);
+    expect(restoredWords()).toBeUndefined();
+  });
+
+  it('says it in the note of a wallet that has not moved to the app password, and says it once', () => {
+    seed(THREE_WALLETS, 'w-utxo');
+    useLiveStore.setState({ restoredWallets: ['w-utxo'], appPasswordSet: true, appUnlocked: true });
+    render(<LiveLock />);
+    expect(screen.getByTestId('live-lock-migrate-note').textContent).toContain(
+      'This wallet still has its own password, the one it had when you saved the backup, not the file password. Enter it once',
+    );
+    expect(restoredWords()).toBeUndefined();
+  });
+
+  it('says nothing for a wallet with no password, or under the app password', () => {
+    for (const over of [{ passwordless: true }, { appProtected: true }]) {
+      seed([{ ...UTXO_WALLET, ...over }], 'w-utxo');
+      useLiveStore.setState({ restoredWallets: ['w-utxo'], appPasswordSet: false, appUnlocked: false });
+      render(<LiveLock />);
+      expect(restoredWords()).toBeUndefined();
+      cleanup();
+    }
+  });
+});

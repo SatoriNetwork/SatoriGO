@@ -207,3 +207,34 @@ describe('removing', () => {
     expect(walletsBySecret(s().wallets)).toHaveLength(2);
   }, 120_000);
 });
+
+// Which wallets the lock screen says it of: those a restore brought, until each is opened.
+describe('the wallets a restore brought', () => {
+  it('are those of the file after a Replace, each dropped once it is opened', async () => {
+    const s = await fresh();
+    const { useLiveStore } = await import('../../store/liveStore');
+    await s().importWallet(WORDS_C, 'own password of c', 'Kept', 'mainnet');
+    await s().loadWallets();
+    const kept = s().activeWalletId!;
+    const file = await fileOf(s);
+    await add(s, WORDS_B, 'Since');
+    expect((await s().readBackupFile(file, 'file password')).ok).toBe(true);
+    expect((await s().applyRestore('replace')).ok).toBe(true);
+    expect(useLiveStore.getState().restoredWallets).toEqual([kept]);
+    expect(await useLiveStore.getState().unlock('own password of c')).toBe(true);
+    expect(useLiveStore.getState().restoredWallets).toEqual([]);
+  }, 120_000);
+
+  it('are only the added ones after an Add', async () => {
+    const s = await fresh();
+    const { useLiveStore } = await import('../../store/liveStore');
+    await add(s, WORDS_C, 'Kept');
+    const b = await add(s, WORDS_B, 'Extra');
+    const file = await fileOf(s);
+    await s().removeWallet(b);
+    await s().loadWallets();
+    expect((await s().readBackupFile(file, 'file password')).ok).toBe(true);
+    expect((await s().applyRestore('merge')).ok).toBe(true);
+    expect(useLiveStore.getState().restoredWallets).toEqual([b]);
+  }, 120_000);
+});

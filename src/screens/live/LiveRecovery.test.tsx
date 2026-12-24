@@ -625,7 +625,8 @@ describe('recovery settings: restoring', () => {
       second('dogecoin-mainnet'),
     ];
     await openPreview(preview({ wallets: wallet, deviceEmpty: false }));
-    expect(rows()).toEqual([['Vector, Account 2, Spending', 'Evrmore, Bitcoin, Litecoin, Dogecoin']]);
+    // Two accounts are counted on the preview's line; what a Replace removes is still named.
+    expect(rows()).toEqual([['Vector, 2 accounts', 'Evrmore, Bitcoin, Litecoin, Dogecoin']]);
     cleanup();
 
     await openPreview(preview({ losing: wallet, deviceEmpty: false }));
@@ -637,15 +638,20 @@ describe('recovery settings: restoring', () => {
     const other = [entry('o-1', { name: 'Second', seedId: 'two' }), second('mainnet', { seedId: 'two' })];
     await openPreview(preview({ wallets: [...several, ...other], deviceEmpty: false }));
     expect(rows()).toEqual([
-      ['Vector, Account 2 (bc1qku…\u2060jmfz)', 'Evrmore, Bitcoin, Litecoin'],
-      ['Second, Account 2 (EQhtko…\u2060LMvd)', 'Evrmore'],
+      ['Vector, 2 accounts', 'Evrmore, Bitcoin, Litecoin'],
+      ['Second, 2 accounts', 'Evrmore'],
     ]);
+    cleanup();
+
+    await openPreview(preview({ losing: [...several, ...other], deviceEmpty: false }));
+    expect(losingLine()).toContain('this device: Vector, Account 2 (bc1qku…\u2060jmfz), Second, Account 2 (EQhtko…\u2060LMvd). ');
     cleanup();
 
     // The same where one of the two is in the file and the other goes.
     await openPreview(preview({ wallets: several, losing: other, deviceEmpty: false }));
-    expect(rows()).toEqual([['Vector, Account 2 (bc1qku…\u2060jmfz)', 'Evrmore, Bitcoin, Litecoin']]);
-    expect(losingLine()).toContain('this device: Second, Account 2 (EQhtko…\u2060LMvd). ');
+    // A name the file's line does not write out needs no address to tell it from it.
+    expect(rows()).toEqual([['Vector, 2 accounts', 'Evrmore, Bitcoin, Litecoin']]);
+    expect(losingLine()).toContain('this device: Second, Account 2. ');
   });
 
   // Before the first unlock an older version's entry has no mark to say whose it is.
@@ -662,6 +668,78 @@ describe('recovery settings: restoring', () => {
       ['Account 2 (bc1qku…\u2060jmfz)', 'Bitcoin'],
       ['Account 2 (ltc1q6…\u20605htt)', 'Litecoin'],
     ]);
+  });
+
+  // WHICH PASSWORD EACH WALLET WILL ASK, said before the button, from what the file itself holds.
+  const opens = () => screen.queryAllByTestId('live-rec-restore-opens').map((e) => e.textContent);
+  const ownWords = () => screen.queryByTestId('live-rec-restore-own-pw')?.textContent;
+  const keyWords = () => screen.getByTestId('live-rec-restore-key').querySelector('p')!.textContent;
+  const OWN = 'A wallet with its own password keeps it. It is the password the wallet had when you saved this backup, not the file password.';
+  const own = { passwordless: false };
+  const underApp = { passwordless: false, appProtected: true };
+
+  it('says which password each wallet of the file will ask, and that its own is not the file password', async () => {
+    await openPreview(preview({ wallets: [entry('w-1', own), entry('w-2', own), entry('w-3')] }), { appPasswordSet: false });
+    expect(opens()).toEqual(['Opens with its own password', 'Opens with its own password', 'Opens with no password']);
+    expect(ownWords()).toBe(OWN);
+    const said = screen.getByTestId('live-rec-restore-preview').textContent ?? '';
+    expect(said.indexOf(OWN)).toBeLessThan(said.lastIndexOf('Restore'));
+  });
+
+  it('says nothing of an own password where no wallet of the file has one', async () => {
+    await openPreview(preview({ wallets: [entry('w-1'), entry('w-2', underApp)], hasAppPassword: true }), { appPasswordSet: false });
+    expect(opens()).toEqual(['Opens with no password', 'Opens with the app password']);
+    expect(ownWords()).toBeUndefined();
+  });
+
+  it('says these wallets open with the app password only where all of them do', async () => {
+    await openPreview(preview({ wallets: [entry('w-1', underApp), entry('w-2', underApp)], hasAppPassword: true }), { appPasswordSet: false });
+    expect(keyWords()).toBe('These wallets open with the app password you had when you saved this backup. It is not the file password.');
+    cleanup();
+
+    await openPreview(preview({ wallets: [entry('w-1', underApp), entry('w-2', own)], hasAppPassword: true }), { appPasswordSet: false });
+    expect(keyWords()).toBe('Type the app password you had when you saved this backup. It is not the file password.');
+    expect(opens()).toEqual(['Opens with the app password', 'Opens with its own password']);
+    expect(ownWords()).toBe(OWN);
+  });
+
+  it('says so where one wallet is kept partly under the app password and partly under its own', async () => {
+    const wallets = [entry('w-1', { ...underApp, seedId: 'one' }), entry('w-1-rvn', { ...own, seedId: 'one', network: 'ravencoin-mainnet' })];
+    await openPreview(preview({ wallets, hasAppPassword: true }), { appPasswordSet: false });
+    expect(opens()).toEqual(['Part opens with the app password, part with its own password']);
+    expect(ownWords()).toBe(OWN);
+  });
+
+  it('counts the accounts of a wallet on its line rather than naming each, so two wallets read as two', async () => {
+    const accounts = Array.from({ length: 21 }, (_, i) =>
+      entry(`a-${i}`, { name: i ? `Account ${i + 1}` : 'Wallet 1', network: 'evm', family: 'evm', seedId: 'one', hdIndex: i }),
+    );
+    await openPreview(preview({ wallets: [...accounts, entry('k-1', { name: 'Key wallet', kind: 'pk' })] }), { appPasswordSet: false });
+    const lines = screen.getAllByTestId('live-rec-restore-wallet').map((r) => [...r.childNodes].map((n) => n.textContent));
+    expect(lines).toEqual([
+      ['Wallet 1, 21 accounts', 'EVM'],
+      ['Key wallet', 'Evrmore'],
+    ]);
+  });
+
+  // WHAT "REPLACE EVERYTHING" REPLACES, said before it, where there are wallets here.
+  const replaces = () => screen.queryByTestId('live-rec-restore-replaces')?.textContent;
+  const REPLACES =
+    "Replace everything puts the file's wallets and their passwords in place of the ones on this device. Shared wallets and payment channels of wallets that stay are kept, and any in the file are added. Contacts and settings stay as they are.";
+
+  it('says before "Replace everything" what is replaced and what stays, and that nothing is lost where the file has every wallet here', async () => {
+    await openPreview(preview({ deviceEmpty: false }));
+    expect(replaces()).toBe(`${REPLACES} Every wallet on this device is in the file, so none is lost.`);
+    const said = screen.getByTestId('live-rec-restore-preview').textContent ?? '';
+    expect(said.indexOf(REPLACES)).toBeLessThan(said.lastIndexOf('Replace everything'));
+    cleanup();
+
+    await openPreview(preview({ deviceEmpty: false, losing: [entry('w-9', { name: 'Only here' })] }));
+    expect(replaces()).toBe(REPLACES);
+    cleanup();
+
+    await openPreview(preview(), { appPasswordSet: false });
+    expect(replaces()).toBeUndefined();
   });
 
   it('counts what it would add by wallet too', async () => {

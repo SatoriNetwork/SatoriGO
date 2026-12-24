@@ -41,7 +41,7 @@ describe('recovery with no app password', () => {
     useLiveStore.setState({ appPasswordSet: false });
     render(<RecoverySettings />);
     expect(screen.getByTestId('live-rec-code-needs-password').textContent).toBe(
-      'A recovery code needs an app password. You can set one in Settings, Security.',
+      'A recovery code needs an app password: one password for all the wallets on this phone, not the password of one wallet. You can set one in Settings, Security.',
     );
     expect(screen.queryByTestId('live-rec-code-card')).toBeNull();
     expect(screen.getByTestId('live-rec-backup-card')).toBeTruthy();

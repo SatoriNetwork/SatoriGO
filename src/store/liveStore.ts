@@ -2565,6 +2565,9 @@ interface LiveState {
   /** Apply the backup that readBackupFile() decoded. With `key`, what its
    *  wallets open with, a replace is proved first and ends in the open wallet. */
   applyRestore(mode: 'replace' | 'merge', key?: RestoreKey): Promise<{ ok: boolean; error?: string }>;
+  /** The wallets a restore brought from its file and that were not opened since: a password of their own
+   *  is the one they had when it was saved, and the lock screen says so. */
+  restoredWallets: string[];
   /** Forget a decoded backup that was never confirmed. */
   cancelRestore(): void;
 
@@ -3213,6 +3216,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   appUnlocked: false,
   canEnableChainWithoutPassword: false,
   recoveryCodeSet: false,
+  restoredWallets: [],
   address: '',
   addresses: [],
   assets: [],
@@ -3802,6 +3806,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           // Unlocking a v1 wallet with an app password set may have just derived
           // the master key from it (a fresh session), so re-read both flags.
           appUnlocked: svc.appUnlocked(),
+          restoredWallets: get().restoredWallets.filter((id) => id !== svc.activeWalletId()),
           phase: 'ready',
           address,
           addresses: [{ index: 0, address }],
@@ -7961,6 +7966,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // save after that delete would write the history back under an id
       // nothing could ever delete again).
       if (mode === 'replace') await get().closeMoneroHost();
+      // Read before the write, which forgets the file.
+      const preview = svc.pendingRestorePreview();
       const result = await svc.applyRestore(mode, key);
       if (!result.ok) {
         // Nothing was written: the wallet that is open gets its worker back.
@@ -7986,6 +7993,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         appPasswordSet,
         recoveryCodeSet: appPasswordSet && (await svc.hasRecoveryCode()),
         appUnlocked: svc.appUnlocked(),
+        restoredWallets: ((mode === 'replace' ? preview?.wallets : preview?.gaining) ?? []).map((w) => w.id),
       });
       await get().loadWallets();
       // The service locked (a replace ends the session it was made from), so

@@ -32,7 +32,7 @@ import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
 import { BACKUP_NOT_SAVED, backupAnswered, backupAsked } from '../../store/backupMark';
 import { backupNoun, restoredFrom } from './walletKindTag';
-import { apartFromNamesake } from './walletGroups';
+import { apartFromNamesake, accountNumberOf } from './walletGroups';
 import { walletsBySecret } from './walletsBySecret';
 import { useTypedInView } from './useTypedInView';
 import { useOldVersionKept } from './useOldVersionKept';
@@ -77,6 +77,24 @@ function namesOf(entries: WalletSummary[], shown: WalletSummary[]): string {
   return namedBy(entries).map((w) => w.name + apartFromNamesake(w, shown).replace('…', '…\u2060')).join(', ');
 }
 
+/** An entry that opens with a password of its own: not the app password, and not with none. */
+const hasOwnPassword = (w: WalletSummary) => !w.appProtected && !w.passwordless;
+
+/** Which password the entries of one wallet in a backup file will ask for, from what the file holds. */
+function opensWith(entries: WalletSummary[]): string {
+  const kinds = [...new Set(entries.map((w) => (w.appProtected ? 'the app password' : hasOwnPassword(w) ? 'its own password' : 'no password')))];
+  return kinds.length > 1 ? `Part opens with ${kinds.join(', part with ')}` : `Opens with ${kinds[0]}`;
+}
+
+const accountsIn = (entries: WalletSummary[]) => new Set(entries.map(accountNumberOf)).size;
+
+/** The entries named on a wallet's line: each name (namedBy), or its first account alone where it has
+ *  several, which are then counted. A name each made one wallet read as many. */
+function onItsLine(entries: WalletSummary[]): WalletSummary[] {
+  if (accountsIn(entries) < 2) return namedBy(entries);
+  return [entries.reduce((first, w) => (accountNumberOf(w) < accountNumberOf(first) ? w : first))];
+}
+
 type Panel = 'none' | 'code' | 'backup' | 'restore';
 
 export function RecoverySettings() {
@@ -114,7 +132,8 @@ export function RecoverySettings() {
           {opensByPhoneLock && !appPasswordSet ? (
             <div className="card">
               <p className="text-dim" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.55 }} data-testid="live-rec-code-needs-password">
-                A recovery code needs an app password. You can set one in Settings, Security.
+                A recovery code needs an app password: one password for all the wallets on this phone, not the
+                password of one wallet. You can set one in Settings, Security.
               </p>
             </div>
           ) : (
@@ -655,7 +674,9 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
     const held = walletsBySecret(preview.wallets);
     const lost = walletsBySecret(preview.losing);
     // Both lists are on the screen at once: a wallet of the file and one that goes can share a name.
-    const shown = [...held, ...lost].flatMap(namedBy);
+    const shown = [...held.flatMap(onItsLine), ...lost.flatMap(namedBy)];
+    const ownKept = preview.wallets.some(hasOwnPassword);
+    const allUnderApp = preview.wallets.every((w) => w.appProtected);
     // Missing: a wallet of the file with nothing of its words or key on this phone.
     const missing = held.filter((entries) => !entries.some((w) => preview.alreadyHere.includes(w.id))).length;
     // Which of several files this is: Replace takes its names over any given since. It may not say.
@@ -671,15 +692,27 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
           {held.length === 1 ? 'This backup holds 1 wallet:' : `This backup holds ${held.length} wallets:`}
         </p>
         <div className="card" style={{ padding: '8px 10px' }}>
-          {held.map((entries) => (
-            <div key={entries[0].id} style={{ fontSize: 12, lineHeight: 1.7, overflowWrap: 'anywhere' }} data-testid="live-rec-restore-wallet">
-              {namesOf(entries, shown)}
-              <span className="text-faint" style={{ marginLeft: 6, fontSize: 11 }} data-testid={`live-rec-restore-net-${entries[0].id}`}>
-                {[...new Set(entries.map((w) => backupNetworkLabel(w.network)))].join(', ')}
-              </span>
+          {held.map((entries, i) => (
+            <div key={entries[0].id} style={{ marginTop: i ? 6 : 0 }}>
+              <div style={{ fontSize: 12, lineHeight: 1.7, overflowWrap: 'anywhere' }} data-testid="live-rec-restore-wallet">
+                {namesOf(onItsLine(entries), shown) + (accountsIn(entries) > 1 ? `, ${accountsIn(entries)} accounts` : '')}
+                <span className="text-faint" style={{ marginLeft: 6, fontSize: 11 }} data-testid={`live-rec-restore-net-${entries[0].id}`}>
+                  {[...new Set(entries.map((w) => backupNetworkLabel(w.network)))].join(', ')}
+                </span>
+              </div>
+              <div className="text-faint" style={{ fontSize: 11, lineHeight: 1.5 }} data-testid="live-rec-restore-opens">
+                {opensWith(entries)}
+              </div>
             </div>
           ))}
         </div>
+        {/* Typed at the lock that follows, the file password is refused: said before the button. */}
+        {ownKept && (
+          <p className="text-dim" style={{ fontSize: 11.5, margin: '8px 0 0', lineHeight: 1.55 }} data-testid="live-rec-restore-own-pw">
+            A wallet with its own password keeps it. It is the password the wallet had when you saved this backup, not the file
+            password.
+          </p>
+        )}
         {/* A new phone has only what the file brings, so what it does not
             bring is said before the button. Added to wallets that are here,
             what else it brings is said the same way. */}
@@ -733,13 +766,24 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
           </p>
         )}
 
+        {/* A restore removes no shared wallet or channel and writes no contact or setting (putBackRecords). */}
+        {!preview.deviceEmpty && (
+          <p className="text-dim" style={{ fontSize: 11.5, margin: '10px 0 0', lineHeight: 1.55 }} data-testid="live-rec-restore-replaces">
+            Replace everything puts the file's wallets and their passwords in place of the ones on this device. Shared wallets and
+            payment channels of wallets that stay are kept, and any in the file are added. Contacts and settings stay as they are.
+            {preview.losing.length === 0 && ' Every wallet on this device is in the file, so none is lost.'}
+          </p>
+        )}
+
         {asksKey && (
           <div style={{ marginTop: 11 }} data-testid="live-rec-restore-key">
             <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 9px', lineHeight: 1.55 }}>
               {preview.deviceEmpty
                 ? useCode
                   ? 'Type the recovery code of these wallets, and choose a new app password for them.'
-                  : 'These wallets open with the app password you had when you saved this backup. It is not the file password.'
+                  : allUnderApp
+                    ? 'These wallets open with the app password you had when you saved this backup. It is not the file password.'
+                    : 'Type the app password you had when you saved this backup. It is not the file password.'
                 : useCode
                   ? 'To replace, type the recovery code of these wallets, and choose a new app password. After replacing, the app opens with the new password.'
                   : `To replace, type the app password you had when you saved this backup. It is not the file password. After replacing, the app opens with it${
