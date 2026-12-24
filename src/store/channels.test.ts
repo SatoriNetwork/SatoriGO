@@ -2320,7 +2320,8 @@ describe('a channel only a relay spoke of', () => {
       const theirs = async () => (await kept(receiver)).filter((row) => row.unkept);
       const scripts = async () => (await theirs()).map((row) => row.script);
       const padded = (row: Row, size: number): Row => ({ ...row, createdAt: 'x'.repeat(size - JSON.stringify({ ...row, createdAt: '' }).length) });
-      /** One of so many bytes, with a coin and a payment made on it: what holds the most stands first. */
+      /** One of so many bytes, with a coin and a payment of COIN made on it, so it holds more than that, for the fee: what
+       *  holds the most stands first. */
       function large(name: string, size: number, holds: bigint, more: Partial<Row> = {}) {
         const { address, gives, signs } = signer(name);
         const { txid, vout, height, valueSats } = gives(holds);
@@ -2411,7 +2412,7 @@ describe('a channel only a relay spoke of', () => {
       }, 60_000);
 
       it('one larger than all the room goes alone, and none that comes after it', async () => {
-        const [huge, small] = [large('huge', LIMIT + 1, 9n * COIN), large('small', 1500, COIN)];
+        const [huge, small] = [large('huge', LIMIT + 1, 9n * COIN), large('small', 1500, 2n * COIN)];
         await storage.set(nameOf(receiver), [huge.row, small.row]);
         await looked(receiver);
         expect(await scripts()).toEqual([small.row.script]);
@@ -2419,7 +2420,7 @@ describe('a channel only a relay spoke of', () => {
 
       it('what the look itself writes on them is in the count', async () => {
         chain.down = true;
-        await storage.set(nameOf(receiver), [large('half', LIMIT / 2, 2n * COIN).row, large('the other half', LIMIT / 2, COIN).row]);
+        await storage.set(nameOf(receiver), [large('half', LIMIT / 2, 3n * COIN).row, large('the other half', LIMIT / 2, 2n * COIN).row]);
         await looked(receiver);
         expect(bytes(await theirs())).toBeLessThanOrEqual(LIMIT);
       });
@@ -2443,7 +2444,7 @@ describe('a channel only a relay spoke of', () => {
 
       it('the page gets a turn between two that are measured', async () => {
         chain.down = true;
-        await storage.set(nameOf(receiver), ['one', 'two', 'three'].map((name) => large(name, 1500, COIN).row));
+        await storage.set(nameOf(receiver), ['one', 'two', 'three'].map((name) => large(name, 1500, 2n * COIN).row));
         const seen: string[] = [];
         let took = 0;
         const now = performance.now.bind(performance);
