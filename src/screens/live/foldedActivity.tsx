@@ -75,14 +75,27 @@ export function notAPayment(tx: LiveTransaction, rule: FoldRule): 'empty' | 'unv
 
 /** The addresses an EVM Send takes for ones the person has paid: those of rows
  *  that went out and are the person's. A row that came in does not make its
- *  sender one. */
+ *  sender one. Nor does a row with no fee of ours under a name that an
+ *  unvouched token bears, one not judged yet included: a row carries no
+ *  contract, so a copy of USDC, or of the coin's own name, reads like the real
+ *  one. */
 export function usePaidAddresses(): string[] {
   const txs = useLiveStore((s) => s.txs);
+  const tokens = useLiveStore((s) => s.evmTokens);
+  const evm = useLiveStore((s) => s.evm);
   const rule = useFoldRule();
-  return useMemo(
-    () => txs.filter((tx) => tx.direction === 'out' && !notAPayment(tx, rule)).map((tx) => tx.counterparty),
-    [txs, rule],
-  );
+  return useMemo(() => {
+    // The chain's own contracts are the real ones, whatever was said of them.
+    const own = new Set((activeEvmChain({ evm })?.defaultTokens ?? []).map((t) => t.address.toLowerCase()));
+    const copied = new Set(
+      [...tokens.tracked, ...tokens.discovered]
+        .filter((t) => t.trusted !== true && !own.has(t.address.toLowerCase()))
+        .map((t) => key(t.symbol)),
+    );
+    return txs
+      .filter((tx) => tx.direction === 'out' && !notAPayment(tx, rule) && (tx.feeEvr > 0 || !copied.has(key(tx.asset))))
+      .map((tx) => tx.counterparty);
+  }, [txs, tokens, evm, rule]);
 }
 
 /** Why Home's Activity folds a row, or null. */
