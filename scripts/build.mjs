@@ -335,7 +335,7 @@ function assertSwap(dist, wanted) {
 
 /** What only the Android app has (Settings > Phone data, the move of Magic's keys, home's two lines
  *  after it, their plugins, "Not now" on the app password and the phone's own lock that then opens the
- *  wallet, the secure window),
+ *  wallet, the secure window, the theme told to the shell),
  *  by words only its code carries. The Android build holds them all and every other build none: in
  *  the iPhone app they would be dormant features, which Apple does not allow. */
 const ANDROID_ONLY_MARKERS = [
@@ -352,6 +352,7 @@ const ANDROID_ONLY_MARKERS = [
   'live-force-app-pw-not-now',
   "asks your phone's lock first", 'live-rec-code-needs-password',
   'SecureWindow',
+  'PageTheme',
 ];
 
 function assertAndroidOnly(dist, android) {

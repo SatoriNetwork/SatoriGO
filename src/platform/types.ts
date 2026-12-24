@@ -174,6 +174,9 @@ export interface NativePhoneData {
  *  FLAG_SECURE). Resolves once the shell has set it. */
 export type NativeSecureWindow = (on: boolean) => Promise<void>;
 
+/** The theme the page shows, told to the shell, which paints the status and navigation bars by it (Android). `canvas` is global.css's `--bg`. */
+export type NativePageTheme = (theme: { dark: boolean; canvas: string }) => void;
+
 /** A short tap of the phone's haptic engine. */
 export type NativeHaptic = (kind: 'tap' | 'success' | 'error') => void;
 

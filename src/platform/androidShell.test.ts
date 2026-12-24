@@ -1,6 +1,6 @@
 /**
- * The Android shell's own settings that no screen test can see: the app is dark whatever the
- * phone's theme is, so the system bars' icons must always be the light ones; nothing of the wallet
+ * The Android shell's own settings that no screen test can see: the system bars are dark, with light
+ * icons, until the page has said its theme, and then are painted by it; nothing of the wallet
  * shows while another thing is in front of it; Back and the return to the app reach the page
  * straight from the activity, never through a plugin listener, which a page start wipes; and when a
  * copied secret is looked for again.
@@ -157,7 +157,7 @@ describe('Back on Android', () => {
 });
 
 describe('system bars on Android', () => {
-  it('keeps the light icons on a phone set to the light theme (Capacitor, after start)', async () => {
+  it('starts with the light icons on a phone set to the light theme (Capacitor, after start)', async () => {
     vi.stubEnv('SATORI_TARGET', 'android');
     const { default: config } = await import('../../capacitor.config');
     // DARK is Capacitor's name for "the content behind is dark": light icons.
@@ -168,6 +168,32 @@ describe('system bars on Android', () => {
     expect(activity).toMatch(
       /EdgeToEdge\.enable\(this, SystemBarStyle\.dark\(Color\.TRANSPARENT\), SystemBarStyle\.dark\(Color\.TRANSPARENT\)\)/,
     );
+  });
+
+  // What they are painted with is BarsLook's (BarsLookTest.kt); here, when.
+  it('are painted as the page says its theme, dark again as another page starts, and as the cover or the launch animation comes or goes', () => {
+    expect(activity).toContain('registerPlugin(PageThemePlugin.class);');
+    expect(activity).toMatch(/public void onPageStarted\(WebView view\) \{\s*pageSaid\(null\);\s*\}/);
+    expect(activity).toMatch(/pageLook = look;\s*paintBars\(\);/);
+    // BarsLook is told of the two things of the app's own that are dark over the page. The animation
+    // goes once; the cover goes up in one place and comes off in two.
+    expect(activity).toMatch(
+      /boolean covered = launch != null \|\| \(cover != null && cover\.getVisibility\(\) == View\.VISIBLE\);\s*BarsLook look = BarsLook\.of\(pageLook, covered,/,
+    );
+    expect(activity).toMatch(/launch\.onGone\(\(\) -> \{\s*launch = null;\s*paintBars\(\);\s*\}\);/);
+    expect(activity.match(/cover\.setVisibility\(View\.(VISIBLE|GONE)\);\s*paintBars\(\);/g)).toHaveLength(3);
+  });
+
+  it('are painted again after a change of the phone, which sets them back to how they started', () => {
+    expect(activity).toMatch(/super\.onConfigurationChanged\(newConfig\);\s*getWindow\(\)\.getDecorView\(\)\.post\(this::paintBars\);/);
+  });
+
+  // A web view tells its page the phone's theme by this (prefers-color-scheme), not by the phone's settings.
+  it("says to the web view whether the phone is in its light theme, for the app's System theme", () => {
+    const res = (file: string) => readFileSync(new URL(`../../platforms/android/app/src/main/res/${file}`, import.meta.url), 'utf8');
+    expect(res('values/styles.xml')).toMatch(/name="android:isLightTheme"[^>]*>@bool\/phone_is_light</);
+    expect(res('values/bools.xml')).toContain('<bool name="phone_is_light">true</bool>');
+    expect(res('values-night/bools.xml')).toContain('<bool name="phone_is_light">false</bool>');
   });
 });
 

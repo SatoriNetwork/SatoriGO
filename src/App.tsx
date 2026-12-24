@@ -4,7 +4,7 @@ import { useBrandingStore } from './store/brandingStore';
 import { Toasts } from './components/Toasts';
 import { LiveApp } from './screens/live/LiveApp';
 import { LiveMagicImport } from './screens/live/LiveMagicImport';
-import { isAndroid, nativeMagicKeys } from '#platform-native';
+import { isAndroid, nativeMagicKeys, nativePageTheme } from '#platform-native';
 import { DappApproval, type DappHostSession } from './screens/dapp/DappApproval';
 import { SatoriPage } from './screens/satoriPage/SatoriPage';
 import { liveService, useLiveStore } from './store/liveStore';
@@ -34,6 +34,7 @@ function useThemeSync() {
       root.dataset.compact = String(settings.compactMode);
       root.dataset.reducedMotion = String(settings.reducedMotion || systemReduced.matches);
       root.lang = settings.language;
+      nativePageTheme?.({ dark: theme === 'dark', canvas: getComputedStyle(root).getPropertyValue('--bg').trim() });
     };
     apply();
     systemDark.addEventListener('change', apply);

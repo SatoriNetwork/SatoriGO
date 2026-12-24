@@ -29,6 +29,7 @@ import type {
   NativeMagicKeys,
   MagicKeysAnswer,
   NativeMagicRecords,
+  NativePageTheme,
   NativePhoneData,
   NativePhoneLock,
   NativeSatoriPage,
@@ -143,6 +144,10 @@ export const nativePhoneLock: NativePhoneLock | null = isAndroid ? async (reason
 /** platforms/android/.../SecureWindowPlugin.kt: keeps a secret on the screen out of screenshots and recordings. Android only. */
 const SecureWindow = /* @__PURE__ */ registerPlugin<{ set(options: { on: boolean }): Promise<void> }>('SecureWindow');
 export const nativeSecureWindow: NativeSecureWindow | null = isAndroid ? (on) => SecureWindow.set({ on }) : null;
+
+/** platforms/android/.../PageThemePlugin.kt: the status and navigation bars follow the page's theme. Android only. */
+const PageTheme = /* @__PURE__ */ registerPlugin<{ set(theme: { dark: boolean; canvas: string }): Promise<void> }>('PageTheme');
+export const nativePageTheme: NativePageTheme | null = isAndroid ? (theme) => void PageTheme.set(theme).catch(() => undefined) : null;
 
 /** FileSharePlugin.swift, FileSavePlugin.kt: a web view cannot download. */
 const FileShare = registerPlugin<{ share(options: { fileName: string; text: string }): Promise<{ completed: boolean; name?: string }> }>('FileShare');

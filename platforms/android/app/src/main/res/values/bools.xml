@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The phone's own theme (values-night has the other): see isLightTheme in styles.xml. -->
+    <bool name="phone_is_light">true</bool>
+</resources>

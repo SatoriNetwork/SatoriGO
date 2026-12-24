@@ -19,6 +19,7 @@ import type {
   NativeLaunch,
   NativeMagicKeys,
   NativeMagicRecords,
+  NativePageTheme,
   NativePhoneData,
   NativePhoneLock,
   NativeSatoriPage,
@@ -68,6 +69,7 @@ export const nativePhoneLock: NativePhoneLock | null = null;
 export const nativeSatoriPage: NativeSatoriPage | null = null;
 /** Only the Android app can keep its window out of screenshots. */
 export const nativeSecureWindow: NativeSecureWindow | null = null;
+export const nativePageTheme: NativePageTheme | null = null;
 /** Outside the app every request is the page's own. */
 export function installGatewayFetch(): void {}
 /** Nor is it the Android app. */

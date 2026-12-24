@@ -56,9 +56,10 @@ const config: CapacitorConfig = {
       resize: KeyboardResize.None,
       autoBackdropColor: 'dom',
     },
-    // The app is dark whatever the phone's theme is, so its status and navigation
-    // bars keep light icons (DARK: what is behind them is dark). Capacitor would
-    // otherwise follow the phone, and put near-black icons on the app's black.
+    // Android's status and navigation bars start with light icons (DARK: what is behind them is
+    // dark): the window is dark until the page says its theme, and MainActivity paints the bars by
+    // that from then on. Capacitor would otherwise follow the phone, and put near-black icons on
+    // the dark window of a phone in its light theme.
     // Android also keeps no cookies: the cookie plugin would make itself the jar of the app's own
     // HTTP, loaded or not asked for, and the servers it reaches could follow one phone by them.
     ...(target === 'android' ? { SystemBars: { style: 'DARK' }, CapacitorCookies: { disabled: true } } : {}),

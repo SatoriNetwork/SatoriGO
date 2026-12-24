@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The app is dark, always: the page paints its own #0d0d0d, and the window under it
-         must match, so nothing white shows before the first paint or behind the keyboard. -->
+    <!-- The window is dark, so nothing white shows before the page's first paint. The page has
+         a light theme too, and MainActivity paints what is behind the system bars by the one
+         it says. isLightTheme follows the phone: a web view tells its page the phone's theme
+         by it (prefers-color-scheme, the app's System theme). -->
     <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="colorPrimary">@color/satori_canvas</item>
         <item name="colorPrimaryDark">@color/satori_canvas</item>
         <item name="colorAccent">@color/satori_accent</item>
         <item name="android:windowBackground">@color/satori_canvas</item>
+        <item name="android:isLightTheme" tools:targetApi="29">@bool/phone_is_light</item>
     </style>
 
     <style name="AppTheme.NoActionBar" parent="AppTheme">

@@ -1,16 +1,20 @@
 package com.satori.wallet;
 
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 import com.satori.wallet.alerts.AlertsPlugin;
@@ -66,6 +70,36 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    // What the page's theme asks of the status and navigation bars (PageThemePlugin): null until it
+    // has said, and again as another page starts to load.
+    private BarsLook pageLook;
+
+    public void pageSaid(BarsLook look) {
+        pageLook = look;
+        paintBars();
+    }
+
+    // The one place the bars are painted: what is behind them (the window's own view) and their icons.
+    private void paintBars() {
+        // The launch animation and the cover are both dark, and both over what is behind the bars.
+        boolean covered = launch != null || (cover != null && cover.getVisibility() == View.VISIBLE);
+        BarsLook look = BarsLook.of(pageLook, covered, getColor(R.color.satori_canvas));
+        Window window = getWindow();
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, window.getDecorView());
+        bars.setAppearanceLightStatusBars(look.getDarkIcons());
+        bars.setAppearanceLightNavigationBars(look.getDarkIcons());
+        window.getDecorView().setBackgroundColor(look.getBehind());
+    }
+
+    // As the phone's settings change (its theme among them), Capacitor's SystemBars and androidx's
+    // EdgeToEdge both set the bars back to the dark they were started with, the first in a turn it
+    // posts to the window: painted again after both.
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        getWindow().getDecorView().post(this::paintBars);
+    }
+
     /** A view of the app's own over its page (the Satori site's), still under the cover. */
     public void addUnderCover(View view) {
         ViewGroup screen = (ViewGroup) cover.getParent();
@@ -88,10 +122,17 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SatoriPagePlugin.class);
         registerPlugin(SecureWindowPlugin.class);
         registerPlugin(LaunchPlugin.class);
+        registerPlugin(PageThemePlugin.class);
         // A page that reloads or dies says nothing of its secret any more. Over only once the old page
         // is no longer what is shown. Told to the builder: Capacitor drops a listener that a plugin
         // adds as it loads.
         bridgeBuilder.addWebViewListener(new WebViewListener() {
+            // Before anything of the new page runs, so what it says of its theme stands.
+            @Override
+            public void onPageStarted(WebView view) {
+                pageSaid(null);
+            }
+
             @Override
             public void onPageCommitVisible(WebView view, String url) {
                 secretOnScreen(false);
@@ -112,8 +153,8 @@ public class MainActivity extends BridgeActivity {
         // after that, as a new intent.
         if (savedInstanceState != null) getIntent().setData(null);
         super.onCreate(savedInstanceState);
-        // Light icons from the first frame: the app is dark, whatever the phone's theme is (the
-        // same is told to Capacitor in capacitor.config.ts, which styles the bars again after start).
+        // Light icons from the first frame, over the dark window: the page has said no theme yet
+        // (pageSaid, once it has). Capacitor is told the same in capacitor.config.ts.
         EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
         // Recents shows no picture of the wallet (no balance, address or phrase), as the iPhone's app
         // switcher shows a plain cover. A screenshot of the open wallet stays possible, as on the iPhone,
@@ -125,7 +166,10 @@ public class MainActivity extends BridgeActivity {
         }
         if (launchOnce.wanted(savedInstanceState != null)) {
             launch = new LaunchView(this);
-            launch.onGone(() -> launch = null);
+            launch.onGone(() -> {
+                launch = null;
+                paintBars();
+            });
             addContentView(launch, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         cover = new View(this);
@@ -164,6 +208,7 @@ public class MainActivity extends BridgeActivity {
         }
         inFront = false;
         cover.setVisibility(View.VISIBLE);
+        paintBars();
     }
 
     // The app is the one in front again: the page is told, as the iPhone's tells its own
@@ -174,13 +219,17 @@ public class MainActivity extends BridgeActivity {
         WebView page = page();
         if (page == null) {
             cover.setVisibility(View.GONE);
+            paintBars();
             return;
         }
         page.evaluateJavascript("window.dispatchEvent(new Event('satori-resume'))", told ->
             page.postVisualStateCallback(0, new WebView.VisualStateCallback() {
                 @Override
                 public void onComplete(long requestId) {
-                    if (inFront) cover.setVisibility(View.GONE);
+                    if (inFront) {
+                        cover.setVisibility(View.GONE);
+                        paintBars();
+                    }
                 }
             }));
     }
