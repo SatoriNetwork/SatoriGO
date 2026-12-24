@@ -1,7 +1,9 @@
 // The lock screens' Face ID, fingerprint or face unlock (services/biometricUnlock.ts). Offered when
 // a password is saved for `slot`; asks once by itself when the screen appears,
 // and again whenever the user taps the button. `open` is the screen's own
-// unlock with a password: the biometric only supplies the password.
+// unlock with a password: the biometric only supplies the password. The saved
+// passwords are deleted only when that one is no use any more: the phone says it
+// can never be read, or it is refused as the password.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nativeLaunch } from '#platform-native';
@@ -14,8 +16,18 @@ import {
   readSavedPassword,
   type BiometryKind,
 } from '../../services/biometricUnlock';
+import { useLiveStore, WRONG_PASSWORD } from '../../store/liveStore';
 
-export function useBiometricUnlock(slot: string | null, open: (password: string) => Promise<boolean>) {
+/** What a screen's unlock made of a password: 'wrong' only where the password itself was refused. */
+export type Opened = 'opened' | 'wrong' | 'failed';
+
+/** For a screen that unlocks through the store, whose answer is false for a failure of any kind. */
+export async function storeOpened(unlocked: Promise<boolean>): Promise<Opened> {
+  if (await unlocked) return 'opened';
+  return useLiveStore.getState().error === WRONG_PASSWORD ? 'wrong' : 'failed';
+}
+
+export function useBiometricUnlock(slot: string | null, open: (password: string) => Promise<Opened>) {
   const [kind, setKind] = useState<BiometryKind | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -31,10 +43,10 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
     setNote(null);
     const kindNow = await availableBiometry();
     const res = await readSavedPassword(slot, `Unlock ${appName()}`);
-    let ok = false;
-    if (res.password !== null) ok = await openRef.current(res.password);
+    // Whatever else kept the wallet shut may be over at the next try.
+    const spent = res.password === null ? res.outcome === 'gone' : (await openRef.current(res.password)) === 'wrong';
     setBusy(false);
-    if (ok || (res.password === null && res.outcome !== 'gone')) return;
+    if (!spent) return;
     // The saved password is unreadable (faces changed) or no longer opens the
     // wallet: drop it, and say how to get it back.
     await forgetSavedPasswords();

@@ -7,7 +7,7 @@ import { appName, inApp } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
-import { useBiometricUnlock } from './useBiometricUnlock';
+import { storeOpened, useBiometricUnlock } from './useBiometricUnlock';
 import { PasswordField } from '../../components/TextField';
 import { BrandLogo, TokenIcon } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
@@ -182,14 +182,20 @@ export function LiveLock(_props: LiveLockProps) {
       return;
     }
     setLoading(true);
-    const ok = await unlock(password, { migrate: !keepOwnPassword });
+    const opened = await open(password);
     setLoading(false);
-    if (ok && biometricSlot) void savePasswordFor(biometricSlot, password);
-    if (!ok) {
+    if (opened === 'opened' && biometricSlot) void savePasswordFor(biometricSlot, password);
+  };
+
+  // The password typed or handed over by the biometric: a failure shows the same for both.
+  const open = async (entered: string) => {
+    const opened = await storeOpened(unlock(entered, { migrate: !keepOwnPassword }));
+    if (opened !== 'opened') {
       setLocalError('Incorrect password. Try again.');
       setPassword('');
       triggerShake();
     }
+    return opened;
   };
 
   // The biometric (useBiometricUnlock.ts), for the wallet whose password form is on
@@ -198,7 +204,7 @@ export function LiveLock(_props: LiveLockProps) {
     view === 'password' && activeWallet && !activeWallet.passwordless
       ? passwordSlot(activeWallet.appProtected ? 'app' : { walletId: activeWallet.id })
       : null;
-  const biometric = useBiometricUnlock(biometricSlot, (pw) => unlock(pw, { migrate: !keepOwnPassword }));
+  const biometric = useBiometricUnlock(biometricSlot, open);
 
   const displayError = localError || storeError;
 

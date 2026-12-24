@@ -24,7 +24,7 @@ import { Button } from '../../components/Button';
 import { appName } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
-import { useBiometricUnlock } from './useBiometricUnlock';
+import { storeOpened, useBiometricUnlock } from './useBiometricUnlock';
 import { PasswordField } from '../../components/TextField';
 import { BrandLogo } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
@@ -75,18 +75,24 @@ export function LiveAppLock() {
       return;
     }
     setLoading(true);
-    const ok = await unlockApp(password);
+    const opened = await open(password);
     setLoading(false);
-    if (ok) void savePasswordFor(APP_SLOT, password);
-    if (!ok) {
+    if (opened === 'opened') void savePasswordFor(APP_SLOT, password);
+  };
+
+  // The password typed or handed over by the biometric: a failure shows the same for both.
+  const open = async (entered: string) => {
+    const opened = await storeOpened(unlockApp(entered));
+    if (opened !== 'opened') {
       // The SAME failure copy the per-wallet lock screen uses.
       setLocalError('Incorrect password. Try again.');
       setPassword('');
       triggerShake();
     }
+    return opened;
   };
 
-  const biometric = useBiometricUnlock(APP_SLOT, unlockApp);
+  const biometric = useBiometricUnlock(APP_SLOT, open);
 
   const displayError = localError || storeError;
 

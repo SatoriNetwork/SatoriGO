@@ -3189,6 +3189,9 @@ async function landWithNoAppPassword(): Promise<void> {
   if (!(active?.passwordless && (await unlock('')))) useLiveStore.setState({ phase: 'locked' });
 }
 
+/** `error` where unlock() or unlockApp() was refused the password: both answer false for any other failure too. */
+export const WRONG_PASSWORD = 'Incorrect password';
+
 export const useLiveStore = create<LiveState>((set, get) => ({
   // --- initial state --------------------------------------------------------
   phase: 'boot',
@@ -3802,7 +3805,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         void scanOnUnlock(() => get().loadAddresses().then(() => get().refresh()), get);
         return true;
       }
-      set({ error: 'Incorrect password' });
+      set({ error: WRONG_PASSWORD });
       return false;
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
@@ -7756,7 +7759,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     try {
       const ok = await svc.unlockApp(password);
       if (!ok) {
-        set({ error: 'Incorrect password' });
+        set({ error: WRONG_PASSWORD });
         return false;
       }
       set({ appUnlocked: true, appPasswordSet: true });

@@ -1,0 +1,213 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The lock screens' fingerprint or face unlock: when the passwords saved for it are deleted. Only
+ * when the phone says the saved one can never be read ("gone"), or it was refused as the password.
+ * An unlock that fails for anything else (the vault's key store silent for a moment) deletes nothing,
+ * on each of the three screens that offer it.
+ *
+ * The screens and the store are the real ones; the phone's biometric and the wallet service are stubbed.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const phone = vi.hoisted(() => ({
+  /** The passwords saved behind the fingerprint, by slot. */
+  saved: new Map<string, string>(),
+  /** What the fingerprint's read answers in place of the saved password. */
+  refusal: null as 'failed' | 'gone' | null,
+  /** What an unlock does with any password. */
+  unlock: (async () => false) as () => Promise<boolean>,
+  asked: 0,
+}));
+
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<typeof import('#platform-native')>()),
+  nativeHaptic: () => undefined,
+  nativeBiometric: {
+    kind: async () => 'fingerprint',
+    save: async (slot: string, password: string) => void phone.saved.set(slot, password),
+    has: async (slot: string) => phone.saved.has(slot),
+    read: async (slot: string) => (phone.refusal ? { value: null, outcome: phone.refusal } : { value: phone.saved.get(slot)! }),
+    removeAll: async () => phone.saved.clear(),
+  },
+}));
+
+vi.mock('../../services/chain/liveWallet', () => {
+  class BroadcastGatedError extends Error {}
+  class LiveWalletService {
+    activeWalletFamily() {
+      return 'utxo';
+    }
+    evmChainKey() {
+      return null;
+    }
+    async exists() {
+      return true;
+    }
+    async listWallets() {
+      return [];
+    }
+    activeWalletId() {
+      return null;
+    }
+    isUnlocked() {
+      return false;
+    }
+    getProvider() {
+      return {};
+    }
+    lock() {}
+    async hasAppPassword() {
+      return true;
+    }
+    appUnlocked() {
+      return false;
+    }
+    lockApp() {}
+    unlock() {
+      phone.asked++;
+      return phone.unlock();
+    }
+    unlockApp() {
+      phone.asked++;
+      return phone.unlock();
+    }
+  }
+  return { LiveWalletService, BroadcastGatedError };
+});
+
+vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
+
+import { LiveAppLock } from './LiveAppLock';
+import { LiveLock } from './LiveLock';
+import { LiveMagicImport } from './LiveMagicImport';
+import { useLiveStore } from '../../store/liveStore';
+import type { WalletSummary } from '../../services/chain/liveWallet';
+import type { MagicTarget } from '../../services/magicImport';
+import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+
+const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+
+/** A vault that cannot be read just now, after a right password too. */
+const silent = async (): Promise<boolean> => {
+  throw new Error('Could not read the vault entry');
+};
+const wrongPassword = async () => false;
+
+function magic() {
+  const keys = {
+    read: async () => ({ status: 'found' as const, values: { mnemonics: JSON.stringify([WORDS]) }, unreadable: [] }),
+    finish: async () => undefined,
+  };
+  const service = {
+    hasAppPassword: async () => true,
+    appUnlocked: () => false,
+    listWallets: async () => [],
+    unlockApp: () => {
+      phone.asked++;
+      return phone.unlock();
+    },
+  };
+  return <LiveMagicImport keys={keys} onDone={() => undefined} service={service as unknown as MagicTarget} />;
+}
+
+const appLock = () => <LiveAppLock />;
+const walletLock = () => {
+  const wallet = { id: 'w1', name: 'My Evrmore', network: 'mainnet', createdAt: 1, active: true, kind: 'seed', passwordless: false, appProtected: true };
+  useLiveStore.setState({ wallets: [wallet as WalletSummary], activeWalletId: 'w1', appPasswordSet: true });
+  return <LiveLock />;
+};
+
+beforeEach(async () => {
+  vi.stubGlobal('__NATIVE__', true);
+  const storage = new MemoryStorageAdapter();
+  await storage.set('biometricUnlock', true);
+  setStorageForTests(storage);
+  phone.saved = new Map([
+    ['app', 'the app password'],
+    ['wallet:w2', 'another'],
+  ]);
+  phone.refusal = null;
+  phone.asked = 0;
+  useLiveStore.setState({ error: null });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const button = () => screen.queryByTestId('live-biometric-unlock');
+const note = () => screen.queryByTestId('live-biometric-note');
+/** The screen asks for the fingerprint by itself when it appears; this waits until what that led to is over. */
+const settled = () => new Promise((done) => setTimeout(done, 50));
+
+describe.each([
+  ['the app lock', appLock],
+  ['the wallet lock', walletLock],
+])('%s, after the fingerprint gave the saved password', (_name, shown) => {
+  it('keeps the saved passwords and the button when the unlock fails for anything but the password, and says what the password form says', async () => {
+    phone.unlock = silent;
+    render(shown());
+    await waitFor(() => expect(phone.asked).toBe(1));
+    await settled();
+    expect(phone.saved.size).toBe(2);
+    expect(button()).toBeTruthy();
+    expect(note()).toBeNull();
+    expect(screen.getByText('Incorrect password. Try again.')).toBeTruthy();
+    // The next try can work.
+    fireEvent.click(button()!);
+    await waitFor(() => expect(phone.asked).toBe(2));
+    expect(phone.saved.size).toBe(2);
+  });
+
+  it('deletes them when the password is wrong, and says why the button went', async () => {
+    phone.unlock = wrongPassword;
+    render(shown());
+    await waitFor(() => expect(note()).toBeTruthy());
+    expect(phone.saved.size).toBe(0);
+    expect(button()).toBeNull();
+    expect(screen.getByText('Incorrect password. Try again.')).toBeTruthy();
+  });
+});
+
+describe("the old version's screen, after the fingerprint gave the saved password", () => {
+  it('keeps the saved passwords when the unlock fails for anything but the password, and has the button at the next try', async () => {
+    phone.unlock = silent;
+    render(magic());
+    await screen.findByTestId('live-magic-import-failed');
+    await settled();
+    expect(phone.saved.size).toBe(2);
+    fireEvent.click(screen.getByText('Try again'));
+    await screen.findByTestId('live-magic-import-password');
+    await waitFor(() => expect(button()).toBeTruthy());
+    expect(note()).toBeNull();
+    expect(phone.saved.size).toBe(2);
+  });
+
+  it('deletes them when the password is wrong, and says why the button went', async () => {
+    phone.unlock = wrongPassword;
+    render(magic());
+    await waitFor(() => expect(note()).toBeTruthy());
+    expect(phone.saved.size).toBe(0);
+    expect(button()).toBeNull();
+    expect(screen.getByText('Incorrect password. Try again.')).toBeTruthy();
+  });
+});
+
+describe('what the read itself says', () => {
+  it('"gone" deletes the saved passwords, "failed" nothing', async () => {
+    phone.refusal = 'failed';
+    render(appLock());
+    await waitFor(() => expect(button()).toBeTruthy());
+    await settled();
+    expect(phone.saved.size).toBe(2);
+    expect(note()).toBeNull();
+    phone.refusal = 'gone';
+    fireEvent.click(button()!);
+    await waitFor(() => expect(note()).toBeTruthy());
+    expect(phone.saved.size).toBe(0);
+    expect(phone.asked).toBe(0);
+  });
+});

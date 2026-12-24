@@ -32,7 +32,7 @@ import {
 } from '../../services/magicImport';
 import { liveService } from '../../store/liveStore';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
-import { useBiometricUnlock } from './useBiometricUnlock';
+import { useBiometricUnlock, type Opened } from './useBiometricUnlock';
 
 const APP_SLOT = passwordSlot('app');
 
@@ -194,18 +194,19 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
   };
 
   /** The app password, typed or handed over by the fingerprint: the move runs once it is right. */
-  const open = async (entered: string) => {
-    if (view.kind !== 'password') return false;
+  const open = async (entered: string): Promise<Opened> => {
+    if (view.kind !== 'password') return 'failed';
     let ok: boolean;
     try {
       ok = await target().unlockApp(entered);
     } catch {
       setView({ kind: 'failed' });
-      return false;
+      return 'failed';
     }
     setWrong(!ok);
-    if (ok) void run(view.items, view.unreadable);
-    return ok;
+    if (!ok) return 'wrong';
+    void run(view.items, view.unreadable);
+    return 'opened';
   };
   const biometric = useBiometricUnlock(view.kind === 'password' ? APP_SLOT : null, open);
 
@@ -317,9 +318,9 @@ export function LiveMagicImport({ keys, onDone, service }: LiveMagicImportProps)
                 onSubmit={(e) => {
                   e.preventDefault();
                   setBusy(true);
-                  void open(password).then((ok) => {
+                  void open(password).then((opened) => {
                     setBusy(false);
-                    if (ok) void savePasswordFor(APP_SLOT, password);
+                    if (opened === 'opened') void savePasswordFor(APP_SLOT, password);
                     else setPassword('');
                   });
                 }}
