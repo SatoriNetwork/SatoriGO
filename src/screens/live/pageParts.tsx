@@ -1,6 +1,7 @@
 // A page's header, and the review: the last page before money moves. It is written once. What is shown
 // on it and what a press does are the caller's: an asset made or changed (mintParts.tsx), a payment
-// channel or a shared wallet's payment (channelParts.tsx).
+// channel or a shared wallet's payment (channelParts.tsx). What is asked before the money moves, and the card
+// of the tick, a shared wallet on Base reads too (safe/parts.tsx).
 
 import { useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft } from 'lucide-react';
@@ -19,6 +20,76 @@ export function Header({ title, onBack, pill, held }: { title: string; onBack():
       </button>
       <h2>{title}</h2>
       {pill ? <SyncStatusPill compact /> : <span />}
+    </div>
+  );
+}
+
+/** What is asked before money moves, as Send asks it: the tick unless "Require password to send" is off, and then
+ *  the password too, unless this wallet sends without one. */
+export function useSendAsks() {
+  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
+  const verifyPassword = useLiveStore((s) => s.verifyPassword);
+  const wallet = useLiveStore((s) => s.wallets.find((w) => w.id === s.activeWalletId));
+  const askPassword = requirePasswordToSend && !(wallet?.passwordless || wallet?.noSendPassword);
+  return {
+    askTick: requirePasswordToSend,
+    askPassword,
+    /** Whether the act may go on with what was typed. Anything will do where no password is asked. */
+    passes: async (typed: string) => !askPassword || (await verifyPassword(typed)),
+  };
+}
+
+/** The card above the last button: the tick to make, or the same said plainly where none is asked. */
+export function AgreeCard({ ask, ticked, onTick, agree, notice, testId }: {
+  ask: boolean;
+  ticked: boolean;
+  onTick(ticked: boolean): void;
+  /** The words beside the tick, and the ones said where there is none. */
+  agree: string;
+  notice: string;
+  testId: string;
+}) {
+  return (
+    <div className="card" style={{ marginBottom: 14 }}>
+      {ask ? (
+        <div
+          role="checkbox"
+          aria-checked={ticked}
+          tabIndex={0}
+          data-testid={testId}
+          onClick={() => onTick(!ticked)}
+          onKeyDown={(e) => {
+            if (e.key === ' ' || e.key === 'Enter') {
+              e.preventDefault();
+              onTick(!ticked);
+            }
+          }}
+          style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
+        >
+          {/* The box is for the eye: a screen reader is told the state, and the words alone name it. */}
+          <div
+            aria-hidden
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: 5,
+              border: `2px solid ${ticked ? 'var(--danger)' : 'var(--border-strong)'}`,
+              background: ticked ? 'var(--danger-bg)' : 'transparent',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              marginTop: 1,
+              transition: 'all 0.15s',
+            }}
+          >
+            {ticked && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
+          </div>
+          <span style={{ fontSize: 12, lineHeight: 1.5 }}>{agree}</span>
+        </div>
+      ) : (
+        <SendFinalNotice>{notice}</SendFinalNotice>
+      )}
     </div>
   );
 }
@@ -46,15 +117,7 @@ export interface Asked {
 export function ReviewPage({ prefix, agree, notice, action, working = 'Sending. Keep this open: it can take a few minutes when the network is slow.', onBack, act, children }:
   Asked & { prefix: 'live-mint' | 'live-channel'; children: ReactNode }) {
   const arm = useLiveStore((s) => s.arm);
-  const verifyPassword = useLiveStore((s) => s.verifyPassword);
-  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
-  const wallets = useLiveStore((s) => s.wallets);
-  const activeWalletId = useLiveStore((s) => s.activeWalletId);
-  const activeWallet = wallets.find((w) => w.id === activeWalletId);
-  // The same two settings as Send: a wallet that asks no password, and the tick.
-  const requirePassword =
-    requirePasswordToSend && !((activeWallet?.passwordless ?? false) || (activeWallet?.noSendPassword ?? false));
-  const askConfirmTick = requirePasswordToSend;
+  const { askTick, askPassword, passes } = useSendAsks();
 
   const [ticked, setTicked] = useState(false);
   const [password, setPassword] = useState('');
@@ -69,7 +132,7 @@ export function ReviewPage({ prefix, agree, notice, action, working = 'Sending. 
       if (ran.current) return;
       setError('');
       setPasswordError('');
-      if (requirePassword && !(await verifyPassword(password))) {
+      if (!(await passes(password))) {
         setPasswordError('Incorrect password');
         return;
       }
@@ -93,46 +156,8 @@ export function ReviewPage({ prefix, agree, notice, action, working = 'Sending. 
       <div className="app-content send-pinned" data-testid={`${prefix}-review`}>
         <div className="send-scroll">{children}</div>
         <div className="send-cta">
-          <div className="card" style={{ marginBottom: 14 }}>
-            {askConfirmTick ? (
-              <div
-                role="checkbox"
-                aria-checked={ticked}
-                tabIndex={0}
-                data-testid={`${prefix}-tick`}
-                onClick={() => setTicked(!ticked)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    setTicked(!ticked);
-                  }
-                }}
-                style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-              >
-                <div
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 5,
-                    border: `2px solid ${ticked ? 'var(--danger)' : 'var(--border-strong)'}`,
-                    background: ticked ? 'var(--danger-bg)' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: 1,
-                    transition: 'all 0.15s',
-                  }}
-                >
-                  {ticked && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
-                </div>
-                <span style={{ fontSize: 12, lineHeight: 1.5 }}>{agree}</span>
-              </div>
-            ) : (
-              <SendFinalNotice>{notice}</SendFinalNotice>
-            )}
-          </div>
-          {requirePassword && (
+          <AgreeCard ask={askTick} ticked={ticked} onTick={setTicked} agree={agree} notice={notice} testId={`${prefix}-tick`} />
+          {askPassword && (
             <div style={{ marginBottom: 14 }}>
               <PasswordField
                 label="Wallet password"
@@ -157,7 +182,7 @@ export function ReviewPage({ prefix, agree, notice, action, working = 'Sending. 
           )}
           <div style={{ display: 'flex', gap: 9 }}>
             <Button variant="secondary" onClick={onBack} disabled={sending}>Back</Button>
-            <Button block variant="danger" disabled={askConfirmTick && !ticked} loading={sending} onClick={handleAct} data-testid={`${prefix}-send`}>
+            <Button block variant="danger" disabled={askTick && !ticked} loading={sending} onClick={handleAct} data-testid={`${prefix}-send`}>
               {action}
             </Button>
           </div>

@@ -4,11 +4,11 @@
 import { Children, useState, type ReactNode } from 'react';
 import { AlertTriangle, ChevronLeft, Info } from 'lucide-react';
 import { Button } from '../../../components/Button';
-import { SendFinalNotice } from '../../../components/SendFinalNotice';
 import { PasswordField } from '../../../components/TextField';
 import { useLiveStore } from '../../../store/liveStore';
 import { sameAddress } from '../../../store/safePayments';
 import { LiveNav } from '../LiveNav';
+import { AgreeCard, useSendAsks } from '../pageParts';
 import type { useSending } from '../useSending';
 
 export const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -110,10 +110,7 @@ export function Confirm({ act, label, rejecting, undone, blocked, onBack, onConf
   onBack(): void;
   onConfirm(): Promise<void>;
 }) {
-  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
-  const verifyPassword = useLiveStore((s) => s.verifyPassword);
-  const wallet = useLiveStore((s) => s.wallets.find((w) => w.id === s.activeWalletId));
-  const needsPassword = requirePasswordToSend && !(wallet?.passwordless || wallet?.noSendPassword);
+  const { askTick, askPassword, passes } = useSendAsks();
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -121,7 +118,7 @@ export function Confirm({ act, label, rejecting, undone, blocked, onBack, onConf
 
   const go = async () => {
     setError('');
-    if (needsPassword && !(await verifyPassword(password))) {
+    if (!(await passes(password))) {
       setError('Incorrect password');
       return;
     }
@@ -130,17 +127,8 @@ export function Confirm({ act, label, rejecting, undone, blocked, onBack, onConf
 
   return (
     <>
-      <div className="card" style={{ marginBottom: 14 }}>
-        {requirePasswordToSend ? (
-          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', fontSize: 12, lineHeight: 1.5 }}>
-            <input type="checkbox" checked={armed} onChange={(e) => setArmed(e.target.checked)} data-testid="live-safe-arm" />
-            <span>I understand. {final}</span>
-          </label>
-        ) : (
-          <SendFinalNotice>{final}</SendFinalNotice>
-        )}
-      </div>
-      {needsPassword && (
+      <AgreeCard ask={askTick} ticked={armed} onTick={setArmed} agree={`I understand. ${final}`} notice={final} testId="live-safe-arm" />
+      {askPassword && (
         <div style={{ marginBottom: 14 }}>
           <PasswordField
             label="Wallet password"
@@ -167,7 +155,7 @@ export function Confirm({ act, label, rejecting, undone, blocked, onBack, onConf
         <Button
           block
           variant="danger"
-          disabled={blocked || (requirePasswordToSend && !armed)}
+          disabled={blocked || (askTick && !armed)}
           loading={act.sending}
           onClick={() => void act.send(go)}
           data-testid="live-safe-confirm"
