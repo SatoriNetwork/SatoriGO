@@ -1,0 +1,108 @@
+// Which Activity rows are folded away, said once for Home's Activity, an asset's
+// own list and a row's page. Anyone can make a token log a transfer from the
+// person's address (address poisoning): such a row carries a stranger's address
+// into their history as if they had paid it.
+//
+// EVM only, and never the chain's own coin or a staking row: on every other
+// chain each row reads as it always did.
+
+import { useMemo } from 'react';
+import { activeEvmChain, activeFamily, nativeTickerFor, useLiveStore } from '../../store/liveStore';
+import type { LiveTransaction } from '../../services/chain/electrumProvider';
+
+/** 'unlisted': an unlisted token's arrival. 'empty': a token row that moved
+ *  nothing. 'unvouched': a "sent" row of a token the wallet found by itself and
+ *  does not vouch for. */
+export type Folded = 'unlisted' | 'empty' | 'unvouched';
+
+interface FoldRule {
+  evm: boolean;
+  nativeTicker: string;
+  /** Symbols whose arrivals fold. */
+  unlistedIn: ReadonlySet<string>;
+  /** Symbols whose "sent" rows fold. */
+  unlistedOut: ReadonlySet<string>;
+}
+
+interface Token {
+  symbol: string;
+  trusted?: boolean;
+}
+
+const key = (symbol: string) => symbol.trim().toUpperCase();
+
+function foldRule(
+  evm: boolean,
+  nativeTicker: string,
+  tokens: { tracked: readonly Token[]; discovered: readonly Token[] },
+  own: readonly { symbol?: string }[],
+): FoldRule {
+  const all = [...tokens.tracked, ...tokens.discovered];
+  const notVouched = (list: readonly Token[]) => new Set(list.filter((t) => t.trusted === false).map((t) => key(t.symbol)));
+  // A listed verdict wins for a shared symbol, as in the token registry, and so
+  // does the name of one of the chain's own tokens.
+  const listed = [...own.map((t) => key(t.symbol ?? '')), ...all.filter((t) => t.trusted === true).map((t) => key(t.symbol))];
+  const unlistedIn = notVouched(all);
+  for (const sym of listed) unlistedIn.delete(sym);
+  // For a "sent" row, a token the person tracks counts as listed, and so does
+  // one not checked yet.
+  const unlistedOut = notVouched(tokens.discovered);
+  const stays = [...tokens.tracked, ...tokens.discovered.filter((t) => t.trusted !== false)];
+  for (const sym of [...listed, ...stays.map((t) => key(t.symbol))]) unlistedOut.delete(sym);
+  return { evm, nativeTicker: key(nativeTicker), unlistedIn, unlistedOut };
+}
+
+export function useFoldRule(): FoldRule {
+  const tokens = useLiveStore((s) => s.evmTokens);
+  const evm = useLiveStore((s) => s.evm);
+  const isEvm = activeFamily() === 'evm';
+  const native = nativeTickerFor();
+  return useMemo(
+    () => foldRule(isEvm, native, tokens, activeEvmChain({ evm })?.defaultTokens ?? []),
+    [isEvm, native, tokens, evm],
+  );
+}
+
+const isTokenRow = (tx: LiveTransaction, rule: FoldRule) => rule.evm && !tx.staking && key(tx.asset) !== rule.nativeTicker;
+
+/** Why a row is not the person's payment, or null. A row with a fee of ours
+ *  is one we signed. */
+export function notAPayment(tx: LiveTransaction, rule: FoldRule): 'empty' | 'unvouched' | null {
+  if (!isTokenRow(tx, rule) || tx.feeEvr > 0) return null;
+  if (tx.amount === 0) return 'empty';
+  return tx.direction === 'out' && rule.unlistedOut.has(key(tx.asset)) ? 'unvouched' : null;
+}
+
+/** Why Home's Activity folds a row, or null. */
+export function foldReason(tx: LiveTransaction, rule: FoldRule): Folded | null {
+  if (isTokenRow(tx, rule) && tx.direction === 'in' && rule.unlistedIn.has(key(tx.asset))) return 'unlisted';
+  return notAPayment(tx, rule);
+}
+
+function foldSentence(folded: readonly Folded[], showing: boolean): string {
+  const n = folded.length;
+  const transfers = n === 1 ? 'transfer' : 'transfers';
+  const only = (why: Folded) => folded.every((f) => f === why);
+  if (only('unlisted') || only('empty')) {
+    const what = only('unlisted') ? `${n} incoming ${transfers} of unlisted tokens` : `${n} ${transfers} that moved nothing`;
+    return showing ? `Showing ${what}. Hide` : `${what} hidden. Show`;
+  }
+  return showing
+    ? `Showing ${n} ${transfers} of unlisted tokens, or that moved nothing. Hide`
+    : `${n} ${transfers} hidden: unlisted tokens, or nothing moved. Show`;
+}
+
+/** The one line over a list that says what is folded, and puts it back. */
+export function FoldNote({ folded, showing, onToggle }: { folded: readonly Folded[]; showing: boolean; onToggle(): void }) {
+  return (
+    <button
+      type="button"
+      className="text-dim activity-unlisted-note"
+      onClick={onToggle}
+      aria-pressed={showing}
+      data-testid="live-activity-unlisted-note"
+    >
+      {foldSentence(folded, showing)}
+    </button>
+  );
+}

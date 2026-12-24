@@ -26,6 +26,7 @@ import { formatFiatValue } from '../../services/fiat';
 import { amountToNumber } from '../../services/chain/amounts';
 import { stakingRowLabel } from './stakingRowLabel';
 import { normalizeAssetName } from '../../services/chain/assetName';
+import { FoldNote, notAPayment, useFoldRule } from './foldedActivity';
 
 interface LiveAssetDetailProps {
   asset: LiveAssetBalance;
@@ -65,11 +66,14 @@ function AssetTxRow({
   decimals,
   onOpen,
   monikerOf,
+  quiet,
 }: {
   tx: LiveTransaction;
   decimals: number;
   onOpen(txid: string): void;
   monikerOf?: (valoper: string) => string | undefined;
+  /** A folded row (it moved nothing), put back. */
+  quiet?: boolean;
 }) {
   const isIn = tx.direction === 'in';
   // The ticker as it is DRAWN: on an EVM chain `tx.asset` is the token's own
@@ -81,7 +85,7 @@ function AssetTxRow({
   const staking = tx.staking ? stakingRowLabel(tx.staking, { ticker: shownAsset, decimals, monikerOf }) : null;
   // An asset this wallet made: nobody sent it, and coin was destroyed for it.
   const destroyed = tx.destroyedNative;
-  const positiveTone = staking || destroyed ? false : isIn;
+  const positiveTone = staking || quiet || destroyed ? false : isIn;
   const arrowIn = staking ? staking.incoming : isIn;
   return (
     <div
@@ -105,6 +109,7 @@ function AssetTxRow({
         cursor: 'pointer',
         width: '100%',
         textAlign: 'left',
+        opacity: quiet ? 0.6 : undefined,
       }}
     >
       <div
@@ -130,6 +135,7 @@ function AssetTxRow({
           {tx.status === 'pending' && (
             <span className="chip warning" style={{ fontSize: 9, padding: '1px 5px' }}>pending</span>
           )}
+          {quiet && <span className="asset-badge warning" style={{ fontSize: 10 }}>nothing moved</span>}
         </div>
         <div
           className="text-dim"
@@ -197,10 +203,17 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
     return txs.filter((t) => clean(t.asset) === wanted);
   }, [txs, asset.name, isEvm]);
   const [page, setPage] = useState(1);
+  // Rows that moved nothing are folded as on Home. A token's own list never
+  // folds its rows for being unlisted.
+  const fold = useFoldRule();
+  const [showFolded, setShowFolded] = useState(false);
+  const isEmpty = (tx: LiveTransaction) => notAPayment(tx, fold) === 'empty';
+  const folded = assetTxs.filter(isEmpty).map(() => 'empty' as const);
+  const listedTxs = showFolded ? assetTxs : assetTxs.filter((tx) => !isEmpty(tx));
   // Price, value and 24h move, under the Home list's own pricing rule.
   const { unit: unitFiat, change24h, asOf: priceAsOf } = useAssetFiat(asset.name, asset.isNative);
   const change = change24h == null ? null : Math.round(change24h * 10) / 10;
-  const pageOfTxs = useMemo(() => paginate(assetTxs, page, ACTIVITY_PER_PAGE), [assetTxs, page]);
+  const pageOfTxs = paginate(listedTxs, page, ACTIVITY_PER_PAGE);
 
   const handleRemove = () => {
     removeAsset(asset.name);
@@ -459,6 +472,16 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
             />
           ) : (
             <div>
+              {folded.length > 0 && (
+                <FoldNote
+                  folded={folded}
+                  showing={showFolded}
+                  onToggle={() => {
+                    setShowFolded(!showFolded);
+                    setPage(1);
+                  }}
+                />
+              )}
               {pageOfTxs.items.map((tx) => (
                 <AssetTxRow
                   key={tx.txid}
@@ -466,6 +489,7 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
                   decimals={asset.decimals}
                   onOpen={onSelectTx}
                   monikerOf={monikerOf}
+                  quiet={isEmpty(tx)}
                 />
               ))}
             </div>

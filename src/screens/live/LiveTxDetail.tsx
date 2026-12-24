@@ -6,7 +6,7 @@
 // explorerTxUrl), Monero (xmrchain.net, the hash only), Zcash
 // (zcashexplorer.app) and Bittensor (taostats.io extrinsic page).
 
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, Clock, ExternalLink, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, ChevronLeft, Clock, ExternalLink, XCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { CopyButton } from '../../components/CopyButton';
@@ -16,6 +16,7 @@ import { LiveNav } from './LiveNav';
 import { stakingRowLabel, validatorName } from './stakingRowLabel';
 import { satoriClaimRowTitle } from '../../store/satoriRewards';
 import { displaySymbol } from '../../services/displaySymbol';
+import { notAPayment, useFoldRule } from './foldedActivity';
 
 interface LiveTxDetailProps {
   txid: string;
@@ -76,6 +77,7 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
   // EVM chain, 8 on a UTXO chain); an issued asset keeps the 8 it always had.
   const maxDecimals = tx && isNativeAssetId(tx.asset) ? nativeDecimalsFor() : 8;
   const isMonero = activeFamily() === 'monero';
+  const fold = useFoldRule();
   const stakingInfo = tx?.staking;
   const claimTitle = tx ? satoriClaimRowTitle(tx) : null;
   const staking =
@@ -118,6 +120,9 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
   }
 
   const incoming = tx.direction === 'in';
+  // Somebody else's token log (foldedActivity.tsx): never "Sent" or "Received",
+  // and no address offered to copy.
+  const notOurs = notAPayment(tx, fold);
   // An asset this wallet made: nobody sent it, coin was destroyed for it, and the fee was ours.
   const destroyed = tx.destroyedNative;
   // A staking transaction is the user's own bookkeeping, never a payment from a
@@ -125,9 +130,10 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
   // coins moved (out to the module, back for a claim).
   const arrowIn = staking ? staking.incoming : incoming;
   const statusChip = tx.status === 'confirmed' ? 'success' : 'warning';
-  const heroTone = statusChip === 'success' ? (staking || destroyed ? 'neutral' : incoming ? 'success' : 'neutral') : statusChip;
-  const icon =
-    tx.status === 'pending' ? (
+  const heroTone = notOurs ? 'warning' : statusChip === 'success' ? (staking || destroyed ? 'neutral' : incoming ? 'success' : 'neutral') : statusChip;
+  const icon = notOurs ? (
+      <AlertTriangle size={26} />
+    ) : tx.status === 'pending' ? (
       <Clock size={26} />
     ) : arrowIn ? (
       <ArrowDownLeft size={26} />
@@ -159,21 +165,34 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
               ? staking.amountText === ''
                 ? staking.title
                 : staking.amountText
-              : `${incoming ? '+' : '−'}${fmtAmount(tx.amount, maxDecimals)} ${shownAsset}`}
+              : `${notOurs ? '' : incoming ? '+' : '−'}${fmtAmount(tx.amount, maxDecimals)} ${shownAsset}`}
           </div>
           <span className={`chip ${statusChip}`} style={{ marginTop: 9 }} data-testid="live-tx-status">
             {tx.status}
           </span>
         </div>
 
+        {notOurs && (
+          <div className="banner warning" style={{ marginBottom: 12, alignItems: 'flex-start' }} data-testid="live-tx-not-payment">
+            <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>
+              {notOurs === 'empty'
+                ? 'Nothing moved: anyone can put a row like this in your history, so do not copy its address.'
+                : 'An unlisted token can show a payment you never made, so do not copy this address.'}
+            </span>
+          </div>
+        )}
+
         <div className="card">
           <div className="summary-table">
-            <div className="sum-row">
-              <span className="sum-key">{staking || claimTitle || destroyed ? 'Action' : 'Direction'}</span>
-              <span className="sum-val" data-testid={staking ? `live-tx-staking-${tx.txid}` : undefined}>
-                {staking ? staking.title : claimTitle ?? (destroyed ? 'Made' : incoming ? 'Received' : 'Sent')}
-              </span>
-            </div>
+            {!notOurs && (
+              <div className="sum-row">
+                <span className="sum-key">{staking || claimTitle || destroyed ? 'Action' : 'Direction'}</span>
+                <span className="sum-val" data-testid={staking ? `live-tx-staking-${tx.txid}` : undefined}>
+                  {staking ? staking.title : claimTitle ?? (destroyed ? 'Made' : incoming ? 'Received' : 'Sent')}
+                </span>
+              </div>
+            )}
             <div className="sum-row">
               <span className="sum-key">Asset</span>
               <span className="sum-val">{shownAsset}</span>
@@ -235,11 +254,11 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
               </div>
             ) : (
               <div className="sum-row">
-                <span className="sum-key">{incoming ? 'From' : 'To'}</span>
+                <span className="sum-key">{notOurs ? 'Address' : incoming ? 'From' : 'To'}</span>
                 {tx.counterparty ? (
                   <span className="sum-val mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                     {`${tx.counterparty.slice(0, 10)}…${tx.counterparty.slice(-6)}`}
-                    <CopyButton value={tx.counterparty} label="Copy address" size={12} />
+                    {!notOurs && <CopyButton value={tx.counterparty} label="Copy address" size={12} />}
                   </span>
                 ) : isMonero ? (
                   // Readable, not truncated, and NOT copyable: there is no

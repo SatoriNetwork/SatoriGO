@@ -23,6 +23,7 @@ const hoisted = vi.hoisted(() => ({
     evm: { chains: [] as unknown[] },
     evmStaking: { snapshot: null },
     addressScan: {},
+    evmTokens: { tracked: [], discovered: [] },
   },
 }));
 

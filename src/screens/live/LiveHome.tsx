@@ -98,6 +98,7 @@ import {
 } from '../../services/activityFeed';
 import { groupActivityByDay } from './activityDays';
 import { stakingRowLabel } from './stakingRowLabel';
+import { FoldNote, foldReason, useFoldRule, type Folded } from './foldedActivity';
 import { useShortViewport } from './shortViewport';
 import { MoneroSyncProgress } from './MoneroSyncProgress';
 import { syncCounts } from './moneroSyncEta';
@@ -320,7 +321,7 @@ function TxRow({
   masked,
   stakingCtx,
   partyName,
-  unlisted,
+  folded,
 }: {
   tx: LiveTransaction;
   onOpen?: (txid: string) => void;
@@ -329,9 +330,9 @@ function TxRow({
   /** A name the user knows this address by (address book, or one of their own
    *  wallets), when there is one. */
   partyName?: (address: string) => string | undefined;
-  /** An incoming transfer of a token the wallet checked and does not vouch for
-   *  (nearly always airdropped spam): drawn quiet, never as green income. */
-  unlisted?: boolean;
+  /** A row the list folds away (foldedActivity.tsx), when it is put back:
+   *  drawn quiet, never as green income. */
+  folded?: Folded | null;
 }) {
   const isIn = tx.direction === 'in';
   const openId = tx.txid;
@@ -349,7 +350,7 @@ function TxRow({
   // stake leaves for the staking module and a claim comes back from it: both
   // are the user's own bookkeeping, so both stay in the neutral tone, with the
   // arrow the only thing that says which way it went.
-  const positiveTone = staking || unlisted || destroyed ? false : isIn;
+  const positiveTone = staking || folded || destroyed ? false : isIn;
   const arrowIn = staking ? staking.incoming : isIn;
   // WHO it came from or went to, by name when the user has one for the address.
   // The txid is the fallback where a chain shows no counterparty (Monero).
@@ -369,7 +370,7 @@ function TxRow({
       }}
       aria-label={`Open transaction ${openId.slice(0, 10)}`}
       data-testid={`live-tx-row-${openId.slice(0, 8)}`}
-      data-unlisted={unlisted ? 'true' : undefined}
+      data-unlisted={folded && folded !== 'empty' ? 'true' : undefined}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -379,7 +380,7 @@ function TxRow({
         cursor: onOpen ? 'pointer' : 'default',
         width: '100%',
         textAlign: 'left',
-        opacity: unlisted ? 0.6 : undefined,
+        opacity: folded ? 0.6 : undefined,
       }}
     >
       <div
@@ -408,9 +409,9 @@ function TxRow({
           {tx.status === 'pending' && (
             <span className="chip warning" style={{ fontSize: 9, padding: '1px 5px', flexShrink: 0 }}>pending</span>
           )}
-          {unlisted && (
+          {folded && (
             <span className="asset-badge warning" style={{ fontSize: 10 }} data-testid={`live-tx-unlisted-${openId.slice(0, 8)}`}>
-              unlisted
+              {folded === 'empty' ? 'nothing moved' : 'unlisted'}
             </span>
           )}
         </div>
@@ -1115,35 +1116,21 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
     [mergedActivity, activityQuery],
   );
   // ARRIVALS OF UNLISTED TOKENS (users, 2026-11: airdropped spam reads as
-  // income). Only a token the wallet CHECKED and does not vouch for counts: a
-  // symbol it knows nothing about is left alone, and so is everything the user
-  // sent. They fold under one line that says how many and puts them back; a
-  // search looks through them too, so a txid is never "not found".
-  const [showUnlisted, setShowUnlisted] = useState(false);
-  const unlistedSymbols = useMemo(() => {
-    const listed = new Set<string>();
-    const unlisted = new Set<string>();
-    for (const t of [...evmTokens.tracked, ...evmTokens.discovered]) {
-      const sym = t.symbol.trim().toUpperCase();
-      if (t.trusted === true) listed.add(sym);
-      else if (t.trusted === false) unlisted.add(sym);
-    }
-    // A listed verdict wins for a shared symbol, as in the token registry.
-    for (const sym of listed) unlisted.delete(sym);
-    return unlisted;
-  }, [evmTokens]);
-  const isUnlistedArrival = useCallback(
-    (tx: LiveTransaction) => tx.direction === 'in' && !tx.staking && unlistedSymbols.has(tx.asset.trim().toUpperCase()),
-    [unlistedSymbols],
+  // income), and rows that are not the person's payment (foldedActivity.tsx).
+  // They fold under one line that says how many and puts them back; a search
+  // looks through them too, so a txid is never "not found".
+  const [showFolded, setShowFolded] = useState(false);
+  const fold = useFoldRule();
+  const folded = useMemo(
+    () => filteredActivity.flatMap((item) => (item.kind === 'tx' && foldReason(item.tx, fold)) || []),
+    [filteredActivity, fold],
   );
-  const unlistedCount = useMemo(
-    () => filteredActivity.filter((item) => item.kind === 'tx' && isUnlistedArrival(item.tx)).length,
-    [filteredActivity, isUnlistedArrival],
-  );
-  const foldUnlisted = !showUnlisted && !activityQuery.trim() && unlistedCount > 0;
   const shownActivity = useMemo(
-    () => (foldUnlisted ? filteredActivity.filter((item) => !(item.kind === 'tx' && isUnlistedArrival(item.tx))) : filteredActivity),
-    [foldUnlisted, filteredActivity, isUnlistedArrival],
+    () =>
+      showFolded || activityQuery.trim()
+        ? filteredActivity
+        : filteredActivity.filter((item) => item.kind !== 'tx' || !foldReason(item.tx, fold)),
+    [showFolded, activityQuery, filteredActivity, fold],
   );
   // Names the user already has for an address: the address book, then their
   // own wallets. Activity says "To Savings" instead of a hash.
@@ -3299,21 +3286,15 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
 
                 {/* Never a silent loss: say how many rows are folded away, and
                     let that line put them back (and fold them again). */}
-                {unlistedCount > 0 && !activityQuery.trim() && (
-                  <button
-                    type="button"
-                    className="text-dim activity-unlisted-note"
-                    onClick={() => {
-                      setShowUnlisted(!showUnlisted);
+                {folded.length > 0 && !activityQuery.trim() && (
+                  <FoldNote
+                    folded={folded}
+                    showing={showFolded}
+                    onToggle={() => {
+                      setShowFolded(!showFolded);
                       setActivityPage(1);
                     }}
-                    aria-pressed={showUnlisted}
-                    data-testid="live-activity-unlisted-note"
-                  >
-                    {showUnlisted
-                      ? `Showing ${unlistedCount} incoming ${unlistedCount === 1 ? 'transfer' : 'transfers'} of unlisted tokens. Hide`
-                      : `${unlistedCount} incoming ${unlistedCount === 1 ? 'transfer' : 'transfers'} of unlisted tokens hidden. Show`}
-                  </button>
+                  />
                 )}
                 {filteredActivity.length === 0 ? (
                   <EmptyState
@@ -3346,7 +3327,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                                 masked={hideBalances}
                                 stakingCtx={stakingRowCtx}
                                 partyName={partyName}
-                                unlisted={isUnlistedArrival(item.tx)}
+                                folded={foldReason(item.tx, fold)}
                               />
                             ) : (
                               <StakingEventRow key={item.id} event={item.event} />

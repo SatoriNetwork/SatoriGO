@@ -293,8 +293,8 @@ describe('Activity: unlisted arrivals and the counterparty line (1.6.3)', () => 
       evmTokens: { tracked: [], discovered: [token('SPAM', false, 'a'), token('NEWCOIN', undefined, 'b')] },
       txs: [
         row({ txid: H('c1'), asset: 'SPAM', amount: 9999 }),
-        // Sent by the user: their own action, never folded.
-        row({ txid: H('c2'), asset: 'SPAM', direction: 'out', amount: 5, timestamp: 1_725_100_001_000 }),
+        // Sent by the user (the fee was theirs): their own action, never folded.
+        row({ txid: H('c2'), asset: 'SPAM', direction: 'out', amount: 5, feeEvr: 0.001, timestamp: 1_725_100_001_000 }),
         // Never checked: no claim either way, so it stays.
         row({ txid: H('c3'), asset: 'NEWCOIN', amount: 3, timestamp: 1_725_100_002_000 }),
         row({ txid: H('c4'), asset: 'EPIX', amount: 2.25, timestamp: 1_725_100_003_000 }),
