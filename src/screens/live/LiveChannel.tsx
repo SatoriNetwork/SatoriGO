@@ -95,7 +95,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
     if (drawn.draft.needsCoin > 0n) rows.push({ id: 'own', name: 'Of the fee, from this wallet', value: coinWords(drawn.draft.needsCoin, ticker) });
     // Of the payment that was drawn: it may have come after the page was.
     const warnings = drawn.act === 'claim'
-      ? [drawn.draft.paidConfirmed ? null : UNCONFIRMED, drawn.draft.note]
+      ? [drawn.draft.paidConfirmed ? null : UNCONFIRMED, drawn.draft.note, drawn.draft.unread]
       : [
           isNothing(view.paid) ? null : 'They have not claimed all you paid them. Taking the money back can take that back too.',
           drawn.draft.more ? 'There is more in this channel than one transaction can carry. Take back the rest after this one.' : null,

@@ -3546,6 +3546,160 @@ describe('claiming', () => {
     });
   });
 
+  describe('MONEY: a payment kept in an asset the network says nothing of', () => {
+    const unreadOf = (names: string) =>
+      `The network did not say how far ${names} can be split, so a payment to you could not be read. This claim may take less than you were paid, and the rest would have to be paid to you again.`;
+    const NOT_ALL = expect.stringMatching(/^Not every relay answered/);
+    const NOW_UNREAD = { ok: false, changed: true, message: 'A payment to you could not be read this time, so nothing was claimed yet. Look at it again.' };
+    const amountOf = (who: LiveWalletService, name: string) =>
+      bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(who.deriveKey(0).address).hash, name, 10n * COIN));
+    async function put(address: string, more: ReturnType<typeof money>) {
+      as(payer);
+      const quoted = await quoteFund(address, more);
+      if (!quoted.ok) throw new Error(quoted.message);
+      payer.allowBroadcast = true;
+      expect(await fund(quoted.draft)).toMatchObject({ ok: true });
+      chain.mine();
+      return quoted.draft.txid;
+    }
+    /** The payer puts an asset in and pays 2 of it. Their own phone knows how it divides, and no server says it from then on. */
+    async function paidIn(name: string, address: string) {
+      chain.divisions[name] = 0;
+      chain.give(amountOf(payer, name), 0n);
+      await put(address, money(0n, { [name]: 6n * COIN }));
+      expect(await paid(address, 0n, { [name]: 2n * COIN })).toMatchObject({ ok: true, published: true });
+      chain.divisions[name] = 99;
+    }
+    /** 1 paid, and known to the one who is paid. */
+    async function onePaid() {
+      const address = await opened();
+      await paid(address, COIN);
+      await channelsOf(receiver);
+      return address;
+    }
+    async function newerUnread() {
+      const address = await onePaid();
+      await paidIn('WHOLE', address);
+      await channelsOf(receiver);
+      return address;
+    }
+    async function confirmed(draft: ClaimDraft) {
+      as(receiver);
+      receiver.allowBroadcast = true;
+      const done = await claim(draft);
+      expect(receiver.allowBroadcast).toBe(false);
+      return done;
+    }
+    const arrived = () => sumOf(chain.unspent(lockOf(receiver)));
+    const onChannel = async () => chain.unspent(bytesToHex(p2shOutputScript(hexToBytes((await kept(receiver))[0].script as string))));
+
+    it('the claim of an older one, which leaves that one worth nothing, says so before it is confirmed, and goes', async () => {
+      const address = await newerUnread();
+      const draft = await claimDrawn(address);
+      expect(draft).toMatchObject({ paid: money(COIN), note: null, unread: unreadOf('WHOLE') });
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(arrived()).toBe(COIN);
+      // What the note is for: of the 2 paid in the asset nothing is left to claim.
+      chain.divisions.WHOLE = 0;
+      expect((await view(receiver, address)).paid).toEqual(money(0n));
+    });
+
+    it('read as soon as the network says it: the claim is of both, with nothing to say', async () => {
+      const address = await newerUnread();
+      chain.divisions.WHOLE = 0;
+      expect(await claimDrawn(address)).toMatchObject({ paid: money(COIN, { WHOLE: 2n * COIN }), note: null, unread: null });
+    });
+
+    it('made while the review is open: nothing is sent, the next review says it, and its confirm sends', async () => {
+      const address = await onePaid();
+      const draft = await claimDrawn(address);
+      expect(draft).toMatchObject({ note: null, unread: null });
+      await paidIn('WHOLE', address);
+      const sent = chain.sent.length;
+      expect(await confirmed(draft)).toEqual(NOW_UNREAD);
+      expect(chain.sent).toHaveLength(sent);
+      const anew = await claimDrawn(address);
+      expect(anew).toMatchObject({ paid: money(COIN), note: null, unread: unreadOf('WHOLE') });
+      expect(await confirmed(anew)).toEqual({ ok: true, txid: anew.txid });
+      expect(arrived()).toBe(COIN);
+    });
+
+    it('another one, in another asset, made while the review of the first is open: that is new too', async () => {
+      const address = await newerUnread();
+      const draft = await claimDrawn(address);
+      await paidIn('ANOTHER', address);
+      const sent = chain.sent.length;
+      expect(await confirmed(draft)).toEqual(NOW_UNREAD);
+      expect(chain.sent).toHaveLength(sent);
+      const anew = await claimDrawn(address);
+      expect(anew).toMatchObject({ paid: money(COIN), unread: unreadOf('ANOTHER and WHOLE') });
+      expect(await confirmed(anew)).toEqual({ ok: true, txid: anew.txid });
+    });
+
+    it('beside relays that do not answer both are said; one of them read before does not stand for the other; and with both read it goes', async () => {
+      const address = await onePaid();
+      fakeRelays.down = true;
+      const silent = await claimDrawn(address);
+      expect(silent).toMatchObject({ note: NOT_ALL, unread: null });
+      fakeRelays.down = false;
+      await paidIn('WHOLE', address);
+      const sent = chain.sent.length;
+      expect(await confirmed(silent)).toEqual(NOW_UNREAD);
+      const unread = await claimDrawn(address);
+      expect(unread).toMatchObject({ note: null, unread: unreadOf('WHOLE') });
+      fakeRelays.down = true;
+      expect(await confirmed(unread)).toMatchObject({ ok: false, changed: true, message: expect.stringMatching(/^Not every relay answered this time/) });
+      expect(chain.sent).toHaveLength(sent);
+      const both = await claimDrawn(address);
+      expect(both).toMatchObject({ paid: money(COIN), note: NOT_ALL, unread: unreadOf('WHOLE') });
+      expect(await confirmed(both)).toEqual({ ok: true, txid: both.txid });
+    });
+
+    it('what was said and is so no longer does not hold the claim back', async () => {
+      const address = await newerUnread();
+      fakeRelays.down = true;
+      const draft = await claimDrawn(address);
+      expect(draft).toMatchObject({ note: NOT_ALL, unread: unreadOf('WHOLE') });
+      fakeRelays.down = false;
+      // The asset has left the channel, and the payment made from it is worth nothing.
+      (await onChannel()).find((coin) => coin.value === 0n)!.spent = true;
+      expect(await claimDrawn(address)).toMatchObject({ paid: money(COIN), note: null, unread: null });
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+    });
+
+    it('nothing is said of such an asset that no payment spends, which anyone can send there', async () => {
+      const address = await onePaid();
+      chain.divisions.WHOLE = 99;
+      const script = hexToBytes((await kept(receiver))[0].script as string);
+      chain.give(bytesToHex(p2shAssetScript(script, 'WHOLE', 5n * COIN, EVRMORE_MAINNET)), 0n);
+      chain.mine();
+      const draft = await claimDrawn(address);
+      expect((await kept(receiver))[0].coins).toHaveLength(2);
+      expect(draft).toMatchObject({ paid: money(COIN), note: null, unread: null });
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+    });
+
+    it('nor of a payment that another of its coins has left: it is worth nothing, however the asset divides', async () => {
+      const address = await onePaid();
+      const added = await put(address, money(3n * COIN));
+      await paidIn('WHOLE', address);
+      expect(await claimDrawn(address)).toMatchObject({ paid: money(COIN), unread: unreadOf('WHOLE') });
+      (await onChannel()).find((coin) => coin.txid === added)!.spent = true;
+      expect(await claimDrawn(address)).toMatchObject({ paid: money(COIN), note: null, unread: null });
+    });
+
+    it('the payer, whose phone does not know how it divides either, pays nothing more until the network says it: not even of the coin', async () => {
+      const address = await newerUnread();
+      const rows = await kept(payer);
+      delete rows[0].steps;
+      await storage.set(nameOf(payer), rows);
+      as(payer);
+      expect(await quotePay(address, money(5n * COIN))).toEqual({ ok: false, message: 'The network did not answer. Try again.' });
+      chain.divisions.WHOLE = 0;
+      expect(await payment(address, 5n * COIN)).toMatchObject({ total: money(6n * COIN, { WHOLE: 2n * COIN }) });
+    });
+  });
+
   it('a claimed payment is still on the relays, and brings nothing back to claim', async () => {
     const address = await opened();
     await paid(address, COIN);

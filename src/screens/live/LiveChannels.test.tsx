@@ -1707,6 +1707,21 @@ describe('claiming and taking back', () => {
     expect(store.acts).toEqual(['claim']);
   });
 
+  it('and when a payment could not be read, beside that', async () => {
+    const address = await paidByOther();
+    for (const [said, words] of [
+      [{ note: null, unread: 'One could not be read.' }, 'One could not be read.'],
+      [{ note: 'Not all answered.', unread: 'One could not be read.' }, 'Not all answered. One could not be read.'],
+    ] as const) {
+      store.quoted = (draft: object) => ({ ...draft, ...said });
+      await openPage(address);
+      tap('live-channel-claim');
+      await screen.findByTestId('live-channel-review');
+      expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(words);
+      cleanup();
+    }
+  });
+
   it('MONEY: more paid while its review is open: nothing is claimed, the page says why with the new figure, and Claim draws that', async () => {
     const address = await paidByOther(COIN);
     const older = fakeRelays.notes();

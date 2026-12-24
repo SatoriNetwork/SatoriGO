@@ -199,6 +199,7 @@ const NOT_KEPT = 'The phone could not save it, so nothing was sent.';
 const CHANGED = 'The channel has changed since this was drawn. Look at it again.';
 const PAID_SINCE = 'More was paid to you since this was drawn, so nothing was claimed yet. Look at it again.';
 const NOW_SILENT = 'Not every relay answered this time, so nothing was claimed yet. Look at it again.';
+const NOW_UNREAD = 'A payment to you could not be read this time, so nothing was claimed yet. Look at it again.';
 const PAID_MORE = 'More was already paid on this channel than this phone knew, so nothing was paid now. Look at the channel again.';
 const OLD_NOT_GIVEN = 'The phone could not be asked for what the old version kept. Payment channels of the old version may be missing here. What they hold is untouched by this.';
 const SAME_CHANNEL = 'A channel to them for as many days is there already, and no more can be paid on it. Choose another number of days.';
@@ -212,6 +213,8 @@ const NOT_CLAIMABLE = 'That payment cannot be claimed any more: the money it was
 const RELAY_UNREAD = 'The relays did not answer, so a payment made to you since the last look may not show yet.';
 const NOT_ALL_ANSWERED =
   'Not every relay answered, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
+const notRead = (names: readonly string[]) =>
+  `The network did not say how far ${names.join(' and ')} can be split, so a payment to you could not be read. This claim may take less than you were paid, and the rest would have to be paid to you again.`;
 const NOT_LOOKED = 'The phone could not look for all your channels, so some may be missing here. Look again.';
 const furtherOn = (count: number) =>
   `${count === 1 ? 'A payment channel of this wallet is on a later address than the wallet has here, so it is' : `${count} payment channels of this wallet are on later addresses than the wallet has here, so they are`} not shown. Make a new address in Receive, then look here again. If this still stands here then, make another.`;
@@ -469,8 +472,8 @@ async function assetSteps(me: Me, names: readonly string[]): Promise<Record<stri
   return steps;
 }
 
-/** Whether the step of every asset among these coins was ever learnt. */
-const stepsKnown = (k: Known, coins: readonly ChannelCoin[]) => assetNames(coins).every((name) => Object.hasOwn(k.channel.steps ?? {}, name));
+/** The assets among these coins whose step was never learnt. */
+const stepless = (k: Known, coins: readonly ChannelCoin[]) => assetNames(coins).filter((name) => !Object.hasOwn(k.channel.steps ?? {}, name));
 
 /** Keeps the steps just read for the assets the row has held. */
 function takeSteps(row: Row, steps: Record<string, string>): void {
@@ -737,6 +740,17 @@ export const lockStarts = (coins: readonly Pick<Coin, 'since'>[]): number[] => c
 const best = (k: Known, row: Row, coins: readonly ChannelCoin[]) =>
   bestCommitment(k.channel, row.commitments, { address: k.address, receiverPubkey: k.terms.receiverPubkey, coins });
 
+/** The assets for want of whose step a payment kept cannot be read, though every coin it was made from is there: `best`
+ *  passes it over, and it may pay more. */
+function unreadFor(k: Known, row: Row, coins: readonly ChannelCoin[]): string[] {
+  const there = new Map(coins.map((coin) => [outpoint(coin), coin]));
+  const spent = row.commitments.flatMap((commitment) => {
+    const from = (madeOn(commitment) ?? []).map((at) => there.get(at));
+    return from.includes(undefined) ? [] : (from as Coin[]);
+  });
+  return stepless(k, spent).sort();
+}
+
 /** What a kept channel still has for its receiver to claim, from its row alone, for a reader with no wallet open
  *  (services/alerts): where the lock of each coin not known to be spent counts from, of those in a block, and what the
  *  best payment kept spends of them (`txid:vout`), none where no payment kept pays. */
@@ -875,7 +889,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   for (const row of rows) {
     const k = known(me, row);
     if (!k) continue;
-    const fresh = read.has(row.script) && tip !== null && stepsKnown(k, unspent(row));
+    const fresh = read.has(row.script) && tip !== null && stepless(k, unspent(row)).length === 0;
     stale ||= ask && !fresh;
     channels.push(viewOf(k, row, tip, fresh));
   }
@@ -1162,7 +1176,7 @@ export async function quotePay(address: string, add: Amounts): Promise<PayQuoted
     return { ok: true, draft: { ...reviewed(me), address, add, total, gives, fee } };
   } catch (e) {
     // The engine takes an asset whose step is not known for one that cannot be split so.
-    if (now && e instanceof Error && e.message === 'bad-amount' && !stepsKnown(now.known, now.coins)) return no(CHAIN_UNREAD);
+    if (now && e instanceof Error && e.message === 'bad-amount' && stepless(now.known, now.coins).length > 0) return no(CHAIN_UNREAD);
     const refused = say(e, CHAIN_UNREAD);
     if (!now || !(e instanceof NotEnoughError)) return refused;
     // The engine counts all that was ever paid on the channel, and the whole fee: the payer is told of this payment,
@@ -1365,8 +1379,10 @@ export interface ClaimDraft extends Reviewed {
   /** Coin of this wallet's own that the claim costs, where the payment left none for the fee. */
   needsCoin: bigint;
   fee: bigint;
-  /** Why there may be a larger payment than this one, for the person to judge, or null. */
+  /** Why there may be a larger payment than this one, for the person to judge, or null: not every relay answered. */
   note: string | null;
+  /** The same: one that is kept could not be read. */
+  unread: string | null;
   /** The signed claim: what is reviewed is what is sent. */
   rawHex: string;
   txid: string;
@@ -1375,7 +1391,8 @@ export interface ClaimDraft extends Reviewed {
 /**
  * The claim of the best payment there is on a channel this wallet is paid from. A claim spends the coins every
  * other payment was made from, so the relays are asked first for one made on it since the last look. When not all of
- * them answer it is drawn all the same, and says so: once the lock has ended the payer can take everything back.
+ * them answer, or one kept cannot be read, it is drawn all the same, and says so: the payer could bring a refusal
+ * about, and once the lock has ended they can take everything back.
  */
 export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
   const me = await who();
@@ -1401,7 +1418,9 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
     });
     const paid = neverBelowZero(read.paid);
     const note = whole ? null : NOT_ALL_ANSWERED;
-    return { ok: true, draft: { ...reviewed(me), address, paid, paidConfirmed: read.confirmed, needsCoin: read.needsCoin, fee, note, rawHex, txid } };
+    const names = unreadFor(now.known, now.row, now.coins);
+    const unread = names.length > 0 ? notRead(names) : null;
+    return { ok: true, draft: { ...reviewed(me), address, paid, paidConfirmed: read.confirmed, needsCoin: read.needsCoin, fee, note, unread, rawHex, txid } };
   } catch (e) {
     return sayShort(e);
   }
@@ -1419,13 +1438,15 @@ export function claim(draft: ClaimDraft): Promise<Done> {
   return sendDrawn(draft, async (me) => {
     const now = await quoteClaim(draft.address);
     const same = now.ok && sameAmounts(now.draft.paid, draft.paid);
-    const unread = now.ok && !!now.draft.note && !draft.note;
-    if (same && !unread) return null;
+    // What the person has not read of it. That something they did read is so no longer holds nothing back.
+    const silent = now.ok && !!now.draft.note && now.draft.note !== draft.note;
+    const unread = now.ok && !!now.draft.unread && now.draft.unread !== draft.unread;
+    if (same && !silent && !unread) return null;
     // Pressed again after its answer was lost, this claim may itself be what took the coins.
     const isOut = await me.client.request(ELECTRUM_METHODS.txGet, [draft.txid]).then(() => true, () => false);
     if (isOut) return { ok: true, txid: draft.txid };
     if (!now.ok) return now;
-    if (same) return no(NOW_SILENT, true);
+    if (same) return no(silent ? NOW_SILENT : NOW_UNREAD, true);
     const since = combined(now.draft.paid, draft.paid, -1n);
     return no([since.coin, ...Object.values(since.assets)].every((amount) => amount >= 0n) ? PAID_SINCE : CHANGED, true);
   }, { hold: false });
