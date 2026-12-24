@@ -25,6 +25,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type ChainNetwork } from './chain/chainParams';
 import { EVM_NETWORK, type WalletFamily } from './chain/engine';
 import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
+import type { Held } from './chain/seedId';
 import { siblingName } from './chain/siblings';
 import { recordMagicUsed } from './magicUsed';
 import { getStorage, type KeyValueStorage } from './storage';
@@ -57,6 +58,9 @@ const b58c = base58check(sha256);
 const isEvm = (kind: MagicItemKind) => kind === 'daily-words' || kind === 'daily-key';
 const familyOf = (kind: MagicItemKind): WalletFamily => (isEvm(kind) ? 'evm' : 'utxo');
 const squash = (words: string) => words.trim().replace(/\s+/g, ' ');
+/** The words or key of one of Magic's, as the seed mark takes them (chain/seedId.ts). */
+export const magicHeld = (item: MagicItem): Held =>
+  item.kind === 'words' || item.kind === 'daily-words' ? { words: { mnemonic: squash(item.secret), passphrase: '' } } : { key: item.secret };
 
 function hash160Address(publicKey: Uint8Array): string {
   const hash = ripemd160(sha256(publicKey));

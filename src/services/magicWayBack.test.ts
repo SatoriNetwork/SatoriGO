@@ -12,13 +12,14 @@ vi.mock('./biometricUnlock', async (importOriginal) => ({
   forgetSavedPasswords: vi.fn(async () => undefined),
 }));
 
-import { bringBackPastPassword, leftBehind } from './magicWayBack';
+import { bringBackPastPassword, canBeAddedAgain, leftBehind } from './magicWayBack';
 import { magicMakes, planMagicImport, runMagicImport, type MagicItem } from './magicImport';
 import { forgetSavedPasswords } from './biometricUnlock';
-import { LiveWalletService, type LiveWalletsStore } from './chain/liveWallet';
+import { LiveWalletService, type LiveWalletsStore, type WalletSummary } from './chain/liveWallet';
 import { readBackup } from './chain/backup';
 import { BITCOIN_BLAKE2B_MAINNET, BITCOIN_MAINNET, EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
-import { encodeWif } from './chain/keys';
+import { encodeWif, parsePrivateKey } from './chain/keys';
+import { seedIdOfKey, seedIdOfWords } from './chain/seedId';
 import type { ElectrumClient } from './chain/electrumTypes';
 import { isVaultRecordV2 } from './chain/vault';
 import { MemoryStorageAdapter, setStorageForTests } from './storage';
@@ -699,4 +700,35 @@ describe('the wallets that will not come back, which the page before the press n
     const held = { ...blake, appProtected: true };
     expect(leftBehind([], [bitcoin, held])).toEqual([held]);
   }, 120_000);
+});
+
+describe('of the wallets left behind, those that can be added again', () => {
+  const locked = (name: string, seedId: string | undefined, more: Partial<WalletSummary> = {}) =>
+    ({ id: name, name, family: 'evm', network: 'evm', kind: 'seed', address: `0x${name}`, appProtected: true, seedId, ...more }) as WalletSummary;
+  const markOf = async (mnemonic: string) => (await seedIdOfWords({ mnemonic, passphrase: '' }))!;
+
+  it('are those with the mark of a phrase or key that comes, each with the name that wallet will have', async () => {
+    const [letter, , wif] = ITEMS;
+    // The wallet of the first phrase, renamed here and locked: the new one takes its place and its name.
+    const [made] = magicMakes(letter);
+    const savings = locked('Savings', await markOf(LETTER), { ...made, appProtected: true });
+    const base = locked('Savings (EVM)', await markOf(LETTER));
+    const second = locked('Account 2', await markOf(LETTER), { family: 'utxo', network: 'mainnet', account: 1 });
+    const ofKey = locked('Key (EVM)', seedIdOfKey(parsePrivateKey(WIF).privateKey), { kind: 'pk' });
+    const wallets = [savings, base, second, ofKey];
+    expect(await canBeAddedAgain(leftBehind(ITEMS, wallets), ITEMS, wallets)).toEqual({
+      again: [
+        { wallet: base, of: 'Savings' },
+        { wallet: second, of: 'Savings' },
+        { wallet: ofKey, of: wif.name },
+      ],
+      lost: [],
+    });
+  });
+
+  it('are not one with no mark, nor one with the mark of other words: those stay lost', async () => {
+    const unmarked = locked('Unmarked', undefined);
+    const other = locked('Other', await markOf(ABANDON));
+    expect(await canBeAddedAgain([unmarked, other], ITEMS, [unmarked, other])).toEqual({ again: [], lost: [unmarked, other] });
+  });
 });

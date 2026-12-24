@@ -10,8 +10,9 @@
 import { forgetSavedPasswords } from './biometricUnlock';
 import { genWalletId, LiveWalletService, type LiveWalletsStore, type WalletEntry, type WalletSummary } from './chain/liveWallet';
 import { onChain, withAddressesOf } from './chain/sameWallet';
+import { seedIdOfHeld } from './chain/seedId';
 import { isVaultRecordV2 } from './chain/vault';
-import { isIn, magicMakes, runMagicImport, type MagicItem, type MagicResult } from './magicImport';
+import { isIn, magicHeld, magicMakes, runMagicImport, type MagicItem, type MagicResult } from './magicImport';
 import { addMagicUsed } from './magicUsed';
 import { forgetDeclinedOffer } from './phoneLock';
 import { MemoryStorageAdapter, type KeyValueStorage } from './storage';
@@ -26,16 +27,49 @@ export type WayBackEnd = 'done' | 'short' | 'failed' | 'undone' | 'stuck';
 /** What makes one wallet like another, and whether the app password locks it. */
 type Like = Pick<WalletSummary, 'family' | 'network' | 'kind' | 'address' | 'appProtected'>;
 
+const at = (w: Omit<Like, 'appProtected'>) => `${w.family} ${w.network} ${w.kind} ${w.address.toLowerCase()}`;
+
 /** The wallets the app password locks with none like them, of their family, chain, kind and address, among
  *  those that stay and those `coming`. */
 function lockedWithout<W extends Like>(wallets: W[], coming: Like[]): W[] {
-  const at = (w: Like) => `${w.family} ${w.network} ${w.kind} ${w.address.toLowerCase()}`;
   const here = new Set([...wallets.filter((w) => !w.appProtected), ...coming].map(at));
   return wallets.filter((w) => w.appProtected && !(w.address && here.has(at(w))));
 }
 
 /** The locked wallets the way back does not bring: no key makes one like it, and none that stays is one. */
 export const leftBehind = <W extends Like>(items: MagicItem[], wallets: W[]) => lockedWithout(wallets, items.flatMap(magicMakes));
+
+/** A wallet left behind that can be added again from the one called `of`, which will be in the app and has the
+ *  same recovery phrase or private key. */
+export interface AddAgain<W> {
+  wallet: W;
+  of: string;
+}
+
+/** Splits the wallets left behind (`left`, of `wallets`) by the mark of their words or key (seedId.ts): those
+ *  with the mark of one of the old version's (`items`) are not lost. One with no mark proves nothing. This is
+ *  what the page before the press can say; the write does not ask it. */
+export async function canBeAddedAgain<W extends Like & Pick<WalletSummary, 'name' | 'seedId'>>(
+  left: W[],
+  items: MagicItem[],
+  wallets: W[],
+): Promise<{ again: AddAgain<W>[]; lost: W[] }> {
+  /** By mark, the name the wallet of those words or that key will have: of the one here that it finds or
+   *  replaces, else the old version's. */
+  const names = new Map<string, string>();
+  for (const item of items) {
+    const [made] = magicMakes(item);
+    const mark = made && (await seedIdOfHeld(magicHeld(item)));
+    if (!mark || names.has(mark)) continue;
+    const there = wallets.filter((w) => at(w) === at(made));
+    names.set(mark, (there.find((w) => !w.appProtected) ?? there[0])?.name ?? item.name);
+  }
+  const again = left.flatMap((wallet) => {
+    const of = wallet.seedId && names.get(wallet.seedId);
+    return of ? [{ wallet, of }] : [];
+  });
+  return { again, lost: left.filter((w) => !again.some((a) => a.wallet === w)) };
+}
 
 export interface WayBack {
   end: WayBackEnd;
