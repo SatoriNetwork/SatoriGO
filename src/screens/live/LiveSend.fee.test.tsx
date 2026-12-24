@@ -481,6 +481,15 @@ describe('LiveSend recipient risk', () => {
     expect(banner).toHaveTextContent('looks like one you have used before');
     expect(banner).toHaveTextContent('compare every character before you send');
   });
+
+  it('knows the sender of a row that came in, as before: the EVM rule is not this chain\'s', async () => {
+    useLiveStore.setState({ txs: [{ ...historyTx(EVR_RECIPIENT), direction: 'in' as const }] });
+    render(<LiveSend onBack={() => {}} />);
+    await screen.findByTestId('live-fee-amount');
+    fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: EVR_RECIPIENT } });
+    expect(screen.queryByTestId('live-send-first-time')).toBeNull();
+    expect(screen.queryByTestId('live-send-lookalike')).toBeNull();
+  });
 });
 
 // Sanity: the preview arithmetic the assertions above rely on.

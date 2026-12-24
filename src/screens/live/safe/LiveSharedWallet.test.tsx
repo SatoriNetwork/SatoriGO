@@ -31,6 +31,9 @@ vi.mock('../../../services/chain/liveWallet', async () => {
     activeWalletFamily() {
       return 'evm';
     }
+    evmChainKey() {
+      return 'base';
+    }
     signTypedDataEvm(data: Parameters<typeof evm.signTypedData>[0]) {
       signer.signedTyped++;
       return { address: evm.privateKeyToEvmKey(signer.key!).address, signature: evm.signTypedData(data, signer.key!) };
@@ -501,6 +504,16 @@ describe('a waiting payment', () => {
     fake.wait(pay(0n, lookalike), [K2]);
     await openPayment();
     expect(byId('live-send-lookalike')).toBeInTheDocument();
+  });
+
+  it('warns about a look-alike of an address the person has paid, whatever a planted row says of it', async () => {
+    const planted = `${PAYEE.slice(0, 6)}${'0'.repeat(32)}${PAYEE.slice(-4)}`.toLowerCase();
+    const sent = { txid: '0x01', asset: 'USDC', direction: 'out', amount: 40, feeEvr: 0.00001, status: 'confirmed', timestamp: 1, counterparty: PAYEE } as const;
+    useLiveStore.setState({ txs: [{ ...sent, txid: '0x02', amount: 0, feeEvr: 0, counterparty: planted }, sent] });
+    fake.wait(pay(0n, planted), [K2]);
+    await openPayment();
+    expect(byId('live-send-lookalike')).toHaveTextContent(`(${PAYEE.slice(0, 6)}…${PAYEE.slice(-4)})`);
+    expect(byId('live-send-first-time')).toBeInTheDocument();
   });
 
   it('says that two payments with one number cannot both happen, on both', async () => {

@@ -1,5 +1,5 @@
 // Which Activity rows are folded away, said once for Home's Activity, an asset's
-// own list and a row's page. Anyone can make a token log a transfer from the
+// own list, a row's page and Send. Anyone can make a token log a transfer from the
 // person's address (address poisoning): such a row carries a stranger's address
 // into their history as if they had paid it.
 //
@@ -71,6 +71,18 @@ export function notAPayment(tx: LiveTransaction, rule: FoldRule): 'empty' | 'unv
   if (!isTokenRow(tx, rule) || tx.feeEvr > 0) return null;
   if (tx.amount === 0) return 'empty';
   return tx.direction === 'out' && rule.unlistedOut.has(key(tx.asset)) ? 'unvouched' : null;
+}
+
+/** The addresses an EVM Send takes for ones the person has paid: those of rows
+ *  that went out and are the person's. A row that came in does not make its
+ *  sender one. */
+export function usePaidAddresses(): string[] {
+  const txs = useLiveStore((s) => s.txs);
+  const rule = useFoldRule();
+  return useMemo(
+    () => txs.filter((tx) => tx.direction === 'out' && !notAPayment(tx, rule)).map((tx) => tx.counterparty),
+    [txs, rule],
+  );
 }
 
 /** Why Home's Activity folds a row, or null. */

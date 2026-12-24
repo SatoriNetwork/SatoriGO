@@ -30,6 +30,12 @@ vi.mock('../../services/chain/liveWallet', () => {
     isUnlocked() {
       return true;
     }
+    activeWalletFamily() {
+      return 'evm';
+    }
+    evmChainKey() {
+      return 'base';
+    }
     async listWallets() {
       return [];
     }

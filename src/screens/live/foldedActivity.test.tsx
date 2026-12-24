@@ -4,7 +4,8 @@
  * Activity on an EVM chain never passes off somebody else's token log as the
  * person's own payment (address poisoning): a token row that moved nothing, or
  * a "sent" row of a token the wallet does not vouch for, is folded on Home and
- * on an asset's own list, and its own page offers no address to copy.
+ * on an asset's own list, and its own page offers no address to copy. Nor does
+ * Send take its address, or an incoming row's, for one the person has paid.
  *
  * Real store, real EVM registry (Base), no network.
  */
@@ -51,6 +52,7 @@ let storeMod: LiveStoreModule;
 let LiveHome: typeof import('./LiveHome')['LiveHome'];
 let LiveAssetDetail: typeof import('./LiveAssetDetail')['LiveAssetDetail'];
 let LiveTxDetail: typeof import('./LiveTxDetail')['LiveTxDetail'];
+let LiveSendEvm: typeof import('./LiveSendEvm')['LiveSendEvm'];
 const state = () => storeMod.useLiveStore.getState();
 
 const NAV_VALUE = { tab: 'activity' as const, section: 'home' as const, openTab: () => {}, openSettings: () => {} };
@@ -101,6 +103,7 @@ beforeAll(async () => {
   LiveHome = (await import('./LiveHome')).LiveHome;
   LiveAssetDetail = (await import('./LiveAssetDetail')).LiveAssetDetail;
   LiveTxDetail = (await import('./LiveTxDetail')).LiveTxDetail;
+  LiveSendEvm = (await import('./LiveSendEvm')).LiveSendEvm;
 });
 
 beforeEach(async () => {
@@ -297,4 +300,39 @@ describe("a row's page", () => {
     expect(page()).toHaveTextContent('Received');
     expect(screen.queryByTestId('live-tx-not-payment')).toBeNull();
   }, 60_000);
+});
+
+describe("an EVM Send's warnings", () => {
+  // The same first and last four, another middle: what a person compares. The
+  // letters' case is what tells the two apart in the banner's short form.
+  const PAID = '0x12ABaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaCd78';
+  const PLANTED = '0x12abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcd78';
+  const CONTACT = '0x9999000000000000000000000000000000009999';
+  const realSend = () => row('f1', { amount: 40, feeEvr: 0.00001, counterparty: PAID });
+
+  async function paste(address: string, planted: LiveTransaction) {
+    await onBase([planted, realSend()], { discovered: [USDC, FAKE_TOKEN] });
+    storeMod.useLiveStore.setState({ addressBook: [{ label: 'Friend', address: CONTACT }] });
+    inNav(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: address } });
+  }
+
+  it.each([
+    ['a "sent" row that moved nothing', { counterparty: PLANTED }],
+    ['a fake token\'s "sent" row', { asset: FAKE, amount: 40, counterparty: PLANTED }],
+    ['dust that came in', { asset: 'ETH', direction: 'in' as const, amount: 0.000001, counterparty: PLANTED }],
+  ])('%s does not make a look-alike one the person has paid', async (_, over) => {
+    await paste(PLANTED, row('f2', over));
+    expect(screen.getByTestId('live-send-lookalike')).toHaveTextContent('(0x12AB…Cd78)');
+    expect(screen.getByTestId('live-send-first-time')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the address a real send went to', PAID],
+    ['an address in contacts', CONTACT],
+  ])('says nothing about %s', async (_, address) => {
+    await paste(address, row('f2', { counterparty: PLANTED }));
+    expect(screen.queryByTestId('live-send-lookalike')).toBeNull();
+    expect(screen.queryByTestId('live-send-first-time')).toBeNull();
+  });
 });

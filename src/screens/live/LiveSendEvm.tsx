@@ -37,6 +37,7 @@ import { formatFiatValue } from '../../services/fiat';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
 import { unreadAmount } from './firstLoad';
+import { usePaidAddresses } from './foldedActivity';
 
 interface LiveSendEvmProps {
   onBack(): void;
@@ -84,7 +85,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
   const addressBook = useLiveStore((s) => s.addressBook);
   const addContact = useLiveStore((s) => s.addContact);
   const evmAccountsOnChain = useLiveStore((s) => s.evmAccountsOnChain);
-  const txs = useLiveStore((s) => s.txs);
+  const paid = usePaidAddresses();
   const myAddress = useLiveStore((s) => s.address);
   const myAddresses = useLiveStore((s) => s.addresses);
   const isEvmContractAddress = useLiveStore((s) => s.isEvmContractAddress);
@@ -172,10 +173,10 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
       // Address-book entries carry no chain tag; only 0x ones can be compared
       // against an EVM recipient at all.
       contacts: addressBook.map((c) => c.address).filter((a) => EVM_ADDRESS_RE.test(a)),
-      history: txs.map((t) => t.counterparty),
+      history: paid,
       caseInsensitive: true,
     });
-  }, [recipientValid, trimmedTo, myAddress, myAddresses, wallets, chainKey, addressBook, txs]);
+  }, [recipientValid, trimmedTo, myAddress, myAddresses, wallets, chainKey, addressBook, paid]);
 
   // The contract check is the only one that costs a round trip, so it waits
   // for the typing to stop and the store caches the answer per chain+address.

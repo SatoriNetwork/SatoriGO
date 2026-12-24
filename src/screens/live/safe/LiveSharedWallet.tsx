@@ -38,6 +38,7 @@ import { ContactsPicker, MyWalletsPicker } from '../RecipientPickers';
 import { ScanQrField } from '../ScanQrField';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { useSending } from '../useSending';
+import { usePaidAddresses } from '../foldedActivity';
 import { apartFromNamesake, shortAccountAddress } from '../walletGroups';
 import { Banner, Confirm, EVM_ADDRESS_RE, Frame, onlyOn, Row, useNameOf, ZERO_RE } from './parts';
 
@@ -464,7 +465,7 @@ function Recipient({ to }: { to: string }) {
   const isContract = useSafePayments((s) => s.isContract);
   const wallets = useLiveStore((s) => s.wallets);
   const contacts = useLiveStore((s) => s.addressBook);
-  const txs = useLiveStore((s) => s.txs);
+  const paid = usePaidAddresses();
   const [contract, setContract] = useState(false);
   const valid = EVM_ADDRESS_RE.test(to);
   useEffect(() => {
@@ -483,7 +484,7 @@ function Recipient({ to }: { to: string }) {
   const risk = assessRecipient(to, {
     mine: [safe.address, ...safe.owners, ...wallets.map((w) => w.address).filter((a) => EVM_ADDRESS_RE.test(a ?? ''))],
     contacts: contacts.map((c) => c.address).filter((a) => EVM_ADDRESS_RE.test(a)),
-    history: txs.map((t) => t.counterparty),
+    history: paid,
     caseInsensitive: true,
   });
   return (
