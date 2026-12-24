@@ -701,7 +701,7 @@ describe('listOlder (Etherscan-shaped paging)', () => {
   });
   const full = (make: (n: number) => unknown, count = 100) => Array.from({ length: count }, (_, i) => make(i + 1));
 
-  it('asks for PAGE 2 of both lists with no startblock, and hands back a cursor for page 3', async () => {
+  it('starts at PAGE 1 of both lists with no startblock, and hands back a cursor for page 2', async () => {
     const net = makeFetch([okRows(full(txRow)), okRows(full(tokenRow))]);
     const indexer = createEtherscanIndexer({ baseUrl: BASE_URL, fetchImpl: net.fetchImpl });
 
@@ -710,7 +710,7 @@ describe('listOlder (Etherscan-shaped paging)', () => {
     expect(net.requests).toHaveLength(2);
     for (const req of net.requests) {
       const url = new URL(req.url);
-      expect(url.searchParams.get('page')).toBe('2');
+      expect(url.searchParams.get('page')).toBe('1');
       expect(url.searchParams.get('sort')).toBe('desc');
       expect(url.searchParams.get('offset')).toBe('100');
       // A window, not a watermark: `startblock` is what the INCREMENTAL read
@@ -720,7 +720,7 @@ describe('listOlder (Etherscan-shaped paging)', () => {
     expect(net.requests.map((r) => new URL(r.url).searchParams.get('action'))).toEqual(['txlist', 'tokentx']);
     expect(page.txs).toHaveLength(100);
     expect(page.tokenTransfers).toHaveLength(100);
-    expect(JSON.parse(page.cursor!)).toEqual({ tx: 3, token: 3 });
+    expect(JSON.parse(page.cursor!)).toEqual({ tx: 2, token: 2 });
   });
 
   it('stops asking for a list that answered with a SHORT page, and keeps asking for the other', async () => {
@@ -729,7 +729,7 @@ describe('listOlder (Etherscan-shaped paging)', () => {
     const indexer = createEtherscanIndexer({ baseUrl: BASE_URL, fetchImpl: net.fetchImpl });
 
     const first = await indexer.listOlder!(ADDRESS);
-    expect(JSON.parse(first.cursor!)).toEqual({ tx: null, token: 3 });
+    expect(JSON.parse(first.cursor!)).toEqual({ tx: null, token: 2 });
 
     // The next call must not spend a request on the finished list.
     const net2 = makeFetch([okRows(full(tokenRow, 4))]);
@@ -737,7 +737,7 @@ describe('listOlder (Etherscan-shaped paging)', () => {
     const second = await indexer2.listOlder!(ADDRESS, { cursor: first.cursor! });
     expect(net2.requests).toHaveLength(1);
     expect(new URL(net2.requests[0].url).searchParams.get('action')).toBe('tokentx');
-    expect(new URL(net2.requests[0].url).searchParams.get('page')).toBe('3');
+    expect(new URL(net2.requests[0].url).searchParams.get('page')).toBe('2');
     expect(second.txs).toEqual([]);
     expect(second.tokenTransfers).toHaveLength(4);
     // Both lists finished: no cursor at all, which is what lets the UI say
@@ -756,13 +756,13 @@ describe('listOlder (Etherscan-shaped paging)', () => {
     expect(page.cursor).toBe(null);
   });
 
-  it('an unreadable cursor restarts at the first older page rather than asking for a wrong one', async () => {
+  it('an unreadable cursor restarts at the first page rather than asking for a wrong one', async () => {
     const net = makeFetch([okRows([]), okRows([])]);
     const indexer = createEtherscanIndexer({ baseUrl: BASE_URL, fetchImpl: net.fetchImpl });
 
     await indexer.listOlder!(ADDRESS, { cursor: 'not json at all' });
 
-    expect(net.requests.map((r) => new URL(r.url).searchParams.get('page'))).toEqual(['2', '2']);
+    expect(net.requests.map((r) => new URL(r.url).searchParams.get('page'))).toEqual(['1', '1']);
   });
 
   it('a refusal propagates as an EvmIndexerError, so the caller can say the page failed', async () => {

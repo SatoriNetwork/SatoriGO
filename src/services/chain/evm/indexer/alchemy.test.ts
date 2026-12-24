@@ -865,7 +865,7 @@ describe('listOlder (Alchemy pageKey paging)', () => {
       expect(p.category).toEqual(['external', 'erc20']);
       expect(p.order).toBe('desc');
       expect(p.maxCount).toBe('0x64');
-      // The FIRST older page carries no pageKey: it is the API's own page 1,
+      // The walk's first page carries no pageKey: it is the API's own page 1,
       // which is where the key that leads further back comes from.
       expect(p.pageKey).toBeUndefined();
     }
@@ -874,32 +874,27 @@ describe('listOlder (Alchemy pageKey paging)', () => {
     expect(page.txs.map((t) => t.hash)).toEqual([HASH_A, HASH_C]);
     expect(page.tokenTransfers).toHaveLength(1);
     expect(page.tokenTransfers[0].contractAddress).toBe(TOKEN_CONTRACT);
-    expect(JSON.parse(page.cursor!)).toEqual({ from: 'KEY-FROM-2', to: 'KEY-TO-2', toBlock: 'latest' });
+    expect(JSON.parse(page.cursor!)).toEqual({ from: 'KEY-FROM-2', to: 'KEY-TO-2' });
   });
 
-  it('starts the first page BELOW the caller oldest known block, and pins that window in the cursor', async () => {
-    const { client, batchCalls } = makeFakeRpc([[transfersResult([], 'K1'), transfersResult([], 'K2')]]);
+  it('walks the whole range from the newest page, on the first page and on every one after', async () => {
+    const { client, batchCalls } = makeFakeRpc([
+      [transfersResult([], 'K1'), transfersResult([], 'K2')],
+      [transfersResult([]), transfersResult([])],
+    ]);
     const indexer = createAlchemyIndexer(client);
 
-    // Without this the first click would spend a whole page re-serving rows
-    // already on screen: the newest read asks for 100 external AND 100 erc20,
-    // while one page here is 100 of the two combined.
-    const page = await indexer.listOlder!(ADDRESS, { beforeBlock: 0x2fc1600n });
+    // Never a window under the oldest row the caller holds: the newest read is
+    // four lists cut at four depths, so what it holds is not complete down to
+    // that row.
+    const first = await indexer.listOlder!(ADDRESS);
+    await indexer.listOlder!(ADDRESS, { cursor: first.cursor! });
 
-    for (const c of batchCalls[0]) {
-      expect((c.params?.[0] as Record<string, unknown>).toBlock).toBe('0x2fc1600');
+    for (const c of [...batchCalls[0], ...batchCalls[1]]) {
+      const p = c.params?.[0] as Record<string, unknown>;
+      expect(p.fromBlock).toBe('0x0');
+      expect(p.toBlock).toBe('latest');
     }
-    // The window is carried forward: a pageKey is only valid for the query it
-    // was issued against.
-    expect(JSON.parse(page.cursor!).toBlock).toBe('0x2fc1600');
-
-    const { client: c2, batchCalls: calls2 } = makeFakeRpc([[transfersResult([])]]);
-    await createAlchemyIndexer(c2).listOlder!(ADDRESS, {
-      cursor: JSON.stringify({ from: 'K1', to: null, toBlock: '0x2fc1600' }),
-      // A later call must NOT move the window, even when told a newer block.
-      beforeBlock: 0x3000000n,
-    });
-    expect((calls2[0][0].params?.[0] as Record<string, unknown>).toBlock).toBe('0x2fc1600');
   });
 
   it('carries each direction pageKey forward, and stops asking a direction that ran out', async () => {

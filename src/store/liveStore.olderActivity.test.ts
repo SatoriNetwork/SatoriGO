@@ -211,9 +211,11 @@ describe('loadOlderActivity on an EVM chain', () => {
     expect(s.olderHistory).toEqual({ canLoadOlder: true, cursor: 'CURSOR-2', loading: false, error: null });
     // The tip is passed through, so an older row is dated against the same
     // chain height the newest ones were.
-    // The oldest block on screen starts the first page BELOW it, so the click
-    // adds rows instead of re-serving the ones the user is looking at.
-    expect(hoisted.loadOlderEvmHistory).toHaveBeenCalledWith(BSC_INFO, EVM_ADDR, undefined, 117_450_593, 117_450_591);
+    // The rows on screen go with it, so one press reads past what is listed.
+    expect(hoisted.loadOlderEvmHistory).toHaveBeenCalledWith(BSC_INFO, EVM_ADDR, undefined, 117_450_593, [
+      row(1, 'USDT'),
+      row(2, 'USDT'),
+    ]);
   });
 
   it('passes the cursor it was given, so the second click continues rather than repeating', async () => {
@@ -222,7 +224,19 @@ describe('loadOlderActivity on an EVM chain', () => {
 
     await useLiveStore.getState().loadOlderActivity();
 
-    expect(hoisted.loadOlderEvmHistory).toHaveBeenCalledWith(BSC_INFO, EVM_ADDR, 'CURSOR-2', 117_450_593, 117_450_592);
+    expect(hoisted.loadOlderEvmHistory).toHaveBeenCalledWith(BSC_INFO, EVM_ADDR, 'CURSOR-2', 117_450_593, [row(1)]);
+  });
+
+  it('keeps a listed row as it is when a page brings it again with less known of it', async () => {
+    evmWalletOnScreen([{ ...row(1, 'USDT'), feeEvr: 0.5 }]);
+    hoisted.loadOlderEvmHistory.mockResolvedValue({ rows: [row(1, 'USDT'), row(300, 'USDT')], cursor: null, hasMore: false, issue: null });
+
+    await useLiveStore.getState().loadOlderActivity();
+
+    expect(useLiveStore.getState().txs.map((t) => [t.txid, t.feeEvr])).toEqual([
+      [row(1).txid, 0.5],
+      [row(300).txid, 0],
+    ]);
   });
 
   it('deduplicates: the first older page overlaps the newest one on purpose', async () => {

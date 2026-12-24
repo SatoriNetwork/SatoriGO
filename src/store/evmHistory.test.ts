@@ -28,7 +28,13 @@ vi.mock('../services/chain/engine', async (importOriginal) => {
   };
 });
 
-import { loadOlderEvmHistory, refreshEvmHistory, resetEvmIndexersForTests, STAKING_ENRICH_MAX_PER_REFRESH } from './evmHistory';
+import {
+  loadOlderEvmHistory,
+  OLDER_PAGES_PER_PRESS,
+  refreshEvmHistory,
+  resetEvmIndexersForTests,
+  STAKING_ENRICH_MAX_PER_REFRESH,
+} from './evmHistory';
 import { resetEvmProvidersForTests } from './evmBalances';
 import type { EvmChainInfo } from './evmChains';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
@@ -666,8 +672,8 @@ describe('loadOlderEvmHistory', () => {
     // The rows are Activity rows, mapped exactly as the newest page is.
     expect(first!.rows![0].asset).toBe('ETH');
     expect(first!.rows![0].direction).toBe('in');
-    // Page 2 first: page 1 is what the ordinary refresh already showed.
-    expect(node.urls.map((u) => new URL(u).searchParams.get('page'))).toContain('2');
+    // With nothing listed the walk's first page is the source's newest.
+    expect(node.urls.map((u) => new URL(u).searchParams.get('page'))).toEqual(['1', '1']);
 
     const second = await loadOlderEvmHistory(BASE, ME, first!.cursor!, 50_000_020);
     expect(second!.rows).toHaveLength(100);
@@ -677,8 +683,8 @@ describe('loadOlderEvmHistory', () => {
   });
 
   it('says plainly when the source has nothing older, instead of an empty page with a button', async () => {
-    // Two pages exist, so the first older call is full and the next one is not.
-    const node = pagedBlockscout(2);
+    // One full page exists, so the first call is full and the next one is not.
+    const node = pagedBlockscout(1);
     vi.stubGlobal('fetch', node.fetchImpl);
 
     const first = await loadOlderEvmHistory(BASE, ME, undefined, 50_000_020);
@@ -689,13 +695,86 @@ describe('loadOlderEvmHistory', () => {
     expect(second!.cursor).toBe(null);
   });
 
-  it('an address whose history ends inside the FIRST older page reports it at once', async () => {
+  it('an address whose history ends inside the FIRST page reports it at once', async () => {
     vi.stubGlobal('fetch', pagedBlockscout(0).fetchImpl);
 
     const only = await loadOlderEvmHistory(BASE, ME, undefined, 50_000_020);
     expect(only!.rows).toEqual([]);
     expect(only!.hasMore).toBe(false);
     expect(only!.cursor).toBe(null);
+  });
+
+  /** The rows of the walk's first `n` pages: what a wallet that has listed them holds. */
+  async function listedPages(n: number) {
+    const held = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < n; i++) {
+      const page = (await loadOlderEvmHistory(BASE, ME, cursor, 50_000_020))!;
+      held.push(...page.rows!);
+      cursor = page.cursor ?? undefined;
+    }
+    return held;
+  }
+  const askedPages = (urls: string[]) =>
+    urls.filter((u) => new URL(u).searchParams.get('action') === 'txlist').map((u) => Number(new URL(u).searchParams.get('page')));
+
+  it('reads past the pages the wallet already lists, so one press adds rows', async () => {
+    const node = pagedBlockscout(3);
+    vi.stubGlobal('fetch', node.fetchImpl);
+    const held = await listedPages(2);
+    node.urls.length = 0;
+
+    const r = (await loadOlderEvmHistory(BASE, ME, undefined, 50_000_020, held))!;
+
+    expect(askedPages(node.urls)).toEqual([1, 2, 3]);
+    expect(r.rows).toHaveLength(100);
+    expect(r.rows!.every((row) => !held.some((h) => h.txid === row.txid))).toBe(true);
+    expect(r.hasMore).toBe(true);
+  });
+
+  it('reads a first page the wallet holds only part of: the saved file may have cut it', async () => {
+    const node = pagedBlockscout(3);
+    vi.stubGlobal('fetch', node.fetchImpl);
+    const held = (await listedPages(1)).slice(0, 60);
+    node.urls.length = 0;
+
+    const r = (await loadOlderEvmHistory(BASE, ME, undefined, 50_000_020, held))!;
+
+    expect(askedPages(node.urls)).toEqual([1]);
+    expect(r.rows).toHaveLength(100);
+  });
+
+  it('stops after its bound of pages in one press, and the next press goes on from there', async () => {
+    const node = pagedBlockscout(OLDER_PAGES_PER_PRESS + 5);
+    vi.stubGlobal('fetch', node.fetchImpl);
+    const held = await listedPages(OLDER_PAGES_PER_PRESS + 2);
+    node.urls.length = 0;
+
+    const first = (await loadOlderEvmHistory(BASE, ME, undefined, 50_000_020, held))!;
+    expect(askedPages(node.urls)).toHaveLength(OLDER_PAGES_PER_PRESS);
+    expect(first.hasMore).toBe(true);
+    expect(first.issue).toBe(null);
+
+    node.urls.length = 0;
+    await loadOlderEvmHistory(BASE, ME, first.cursor!, 50_000_020, held);
+    expect(askedPages(node.urls)).toEqual([OLDER_PAGES_PER_PRESS + 1, OLDER_PAGES_PER_PRESS + 2, OLDER_PAGES_PER_PRESS + 3]);
+  });
+
+  it('a page that fails on the way hands back its own cursor, so the retry starts there', async () => {
+    const node = pagedBlockscout(3);
+    vi.stubGlobal('fetch', node.fetchImpl);
+    const held = await listedPages(1);
+    vi.stubGlobal('fetch', async (url: string) =>
+      new URL(url).searchParams.get('page') === '2' ? new Response('Too Many Requests', { status: 429 }) : node.fetchImpl(url),
+    );
+    // The client built above keeps the fetch it was made with.
+    resetEvmIndexersForTests();
+
+    const r = (await loadOlderEvmHistory(BASE, ME, undefined, 50_000_020, held))!;
+
+    expect(r.rows).toBe(null);
+    expect(JSON.parse(r.cursor!).tx).toBe(2);
+    expect(r.hasMore).toBe(true);
   });
 
   it('a chain with NO history source cannot page, and says so without a request', async () => {

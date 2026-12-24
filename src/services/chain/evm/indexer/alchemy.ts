@@ -302,9 +302,7 @@ function validateTransfersResult(result: unknown): TransfersResult {
  *  for a direction that has run out. Anything unreadable (a cursor from the
  *  other family, or from another build) reads as "start at the first page",
  *  which repeats one page and never returns a wrong one. */
-function parsePageKeyCursor(
-  cursor: string | undefined,
-): { from: string | null; to: string | null; toBlock: string } | null {
+function parsePageKeyCursor(cursor: string | undefined): { from: string | null; to: string | null } | null {
   if (typeof cursor !== 'string' || cursor === '') return null;
   try {
     const v = JSON.parse(cursor) as unknown;
@@ -314,11 +312,7 @@ function parsePageKeyCursor(
     const from = key(v.from);
     const to = key(v.to);
     if (from === undefined || to === undefined) return null;
-    // The window the pageKeys were issued against. A cursor without a usable
-    // one falls back to 'latest', which is the widest query and therefore the
-    // one that cannot skip a row.
-    const toBlock = v.toBlock === 'latest' || (typeof v.toBlock === 'string' && /^0x[0-9a-fA-F]+$/.test(v.toBlock)) ? v.toBlock : 'latest';
-    return { from, to, toBlock };
+    return { from, to };
   } catch {
     return null;
   }
@@ -424,28 +418,18 @@ class AlchemyIndexer implements EtherscanIndexer {
    * comes back null, which is what tells the UI it has reached the end rather
    * than an empty page.
    *
-   * The FIRST older page starts BELOW what the caller already holds
-   * (`beforeBlock`, its oldest known block), not at the API's own newest page.
-   * Without that the first click would spend a whole page re-serving rows
-   * already on screen and look like it did nothing: the newest read asks for
-   * 100 external AND 100 erc20 transfers, while one page here is 100 of the
-   * two combined, so the API's page 1 falls entirely inside what is known.
-   * `toBlock` is inclusive, so the boundary block comes back again and the
-   * merge dedupes it, which is the safe direction: a row is repeated, never
-   * skipped. Every page after the first continues from the returned pageKey
+   * The walk starts at the API's own newest page, never under the oldest block
+   * the caller holds: the newest read is four lists (each direction, external
+   * and erc20) cut at four depths, so what is held is not complete down to its
+   * oldest row. Every page after the first continues from the returned pageKey
    * with the same query, which is what a pageKey is bound to.
    */
-  async listOlder(address: string, opts: { cursor?: string; beforeBlock?: bigint } = {}): Promise<EvmOlderPage> {
+  async listOlder(address: string, opts: { cursor?: string } = {}): Promise<EvmOlderPage> {
     const normalized = requireValidAddress(address);
     const state = parsePageKeyCursor(opts.cursor);
-    // The window is fixed for the whole walk: it is set on the first page and
-    // carried in the cursor, because a pageKey is only valid for the query it
-    // came from.
-    const toBlock =
-      state?.toBlock ?? (opts.beforeBlock !== undefined && opts.beforeBlock > 0n ? toQuantity(opts.beforeBlock) : 'latest');
     const baseParams: Record<string, unknown> = {
       fromBlock: '0x0',
-      toBlock,
+      toBlock: 'latest',
       category: ['external', 'erc20'],
       withMetadata: true,
       excludeZeroValue: false,
@@ -506,7 +490,7 @@ class AlchemyIndexer implements EtherscanIndexer {
     const cursor =
       nextKeys.from === null && nextKeys.to === null
         ? null
-        : JSON.stringify({ from: nextKeys.from, to: nextKeys.to, toBlock });
+        : JSON.stringify({ from: nextKeys.from, to: nextKeys.to });
     return { txs: datedTxs, tokenTransfers: datedTransfers, cursor };
   }
 

@@ -5727,19 +5727,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const chainTarget = activeChainTarget();
     const stillCurrent = () => get().address === address && activeChainTarget() === chainTarget;
     set((s) => ({ olderHistory: { ...s.olderHistory, loading: true, error: null } }));
-    // The oldest CONFIRMED block on screen. It starts the first page below what
-    // the wallet already holds, so the first click adds rows rather than
-    // re-serving the ones in front of the user. Pending rows have no height and
-    // are skipped.
-    const heights = get()
-      .txs.map((t) => t.blockHeight)
-      .filter((h): h is number => typeof h === 'number' && h > 0);
     const result = await loadOlderEvmHistory(
       chain,
       address,
       olderHistory.cursor ?? undefined,
       get().network?.blockHeight || undefined,
-      heights.length > 0 ? Math.min(...heights) : undefined,
+      get().txs,
     );
     if (!stillCurrent()) return;
     if (!result) {
@@ -5755,12 +5748,14 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       }));
       return;
     }
-    // Older rows are APPENDED to what is on screen (mergeEvmHistory dedupes:
-    // the first older page deliberately overlaps the newest one, which is how
-    // the source's own cursor is obtained). They are NOT written to the
-    // history cache: paging back through years of transfers must not grow the
-    // extension's stored footprint, so they last for the session.
-    const merged = mergeEvmHistory(get().txs, result.rows, Infinity);
+    // Older rows are APPENDED to what is on screen (mergeEvmHistory dedupes: a
+    // walk from the newest page passes over rows already listed). They are NOT
+    // written to the history cache: paging back through years of transfers must
+    // not grow the extension's stored footprint, so they last for the session.
+    // What is listed wins over a page's copy of it: a page can hold a token
+    // transfer without the transaction that paid its fee.
+    const listed = get().txs.filter((t) => t.status !== 'pending');
+    const merged = mergeEvmHistory(result.rows, listed, Infinity);
     set({
       txs: withLocalPending(address, merged),
       olderHistory: { canLoadOlder: result.hasMore, cursor: result.cursor, loading: false, error: null },

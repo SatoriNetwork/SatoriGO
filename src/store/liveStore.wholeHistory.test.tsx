@@ -2,8 +2,8 @@
  * @vitest-environment jsdom
  *
  * An EVM account with more history than the saved file keeps. A row once listed stays at a refresh,
- * and neither Activity nor the export says it holds everything while Load older is still to be
- * pressed.
+ * neither Activity nor the export says it holds everything while Load older is still to be pressed,
+ * and Load older finds every row, the ones above the oldest listed included.
  *
  * The real store, history module, saved file, indexer client and mapping, against a fake transfers
  * API that pages as the real one does: four newest lists of 100, each reaching back as far as it
@@ -298,6 +298,22 @@ describe('an account with more history than the saved file keeps', () => {
     expect(lastPage()).toBe('whole');
     expect(exportWords()).toBe('Download all 250 transactions as a CSV file.');
     expect(await saved()).toHaveLength(100);
+  });
+
+  it('lets Load older find every row, the ones newer than the oldest listed too', async () => {
+    hoisted.ledger = busyLedger();
+    await refresh();
+    open();
+    await refresh();
+
+    await useLiveStore.getState().loadOlderActivity();
+    expect(listed().length).toBeGreaterThan(200);
+
+    await loadOlderToTheEnd();
+    expect(new Set(listed())).toEqual(new Set((hoisted.ledger as Transfer[]).map((t) => txid(t.id))));
+    expect(listed()).toHaveLength(269);
+    expect(lastPage()).toBe('whole');
+    expect(exportWords()).toBe('Download all 269 transactions as a CSV file.');
   });
 
   it('keeps a list longer than a thousand rows: the walk drops nothing', async () => {

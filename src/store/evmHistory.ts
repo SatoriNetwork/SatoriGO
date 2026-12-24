@@ -401,6 +401,10 @@ export async function refreshEvmHistory(
   }
 }
 
+/** Pages one press may read before it gives up finding a new row and hands the
+ *  cursor back: the next press goes on from there. */
+export const OLDER_PAGES_PER_PRESS = 10;
+
 /** What one "Load older" click came back with. */
 export interface EvmOlderHistoryResult {
   /** Rows from the older page, mapped to Activity rows. Empty when the page
@@ -415,25 +419,29 @@ export interface EvmOlderHistoryResult {
 }
 
 /**
- * ONE page of history older than what the wallet already holds.
+ * History the wallet does not hold yet, walking back from the source's newest
+ * page.
+ *
+ * NOT from the oldest row held: the newest read is several lists (sent and
+ * received, coin and token), each cut at its own depth, so rows are missing
+ * well above that row too. A page that holds nothing new is read past, so one
+ * press adds something, within OLDER_PAGES_PER_PRESS.
  *
  * The chain's registry row decides whether this is possible at all: a source
  * that cannot walk backwards does not implement `listOlder`, and the caller is
  * told `hasMore: false` so it can say "this is as far as this chain's history
  * goes" rather than offering a button that comes back empty.
  *
- * ONE round trip per call, and the caller (the store) is what stops two from
- * overlapping. Never throws.
+ * One page in flight at a time (the store stops two presses from overlapping).
+ * Never throws.
  */
 export async function loadOlderEvmHistory(
   chain: EvmChainInfo,
   address: string,
   cursor: string | undefined,
   tipBlock?: number,
-  /** The OLDEST block already on screen. Starts the first page BELOW what the
-   *  wallet holds, so the user's first click adds rows instead of re-serving
-   *  the ones in front of them. */
-  beforeBlock?: number,
+  /** The rows the wallet holds: a page made only of these is read past. */
+  held: readonly LiveTransaction[] = [],
 ): Promise<EvmOlderHistoryResult | null> {
   const evm = await loadEvmModules();
   if (!evm) return null;
@@ -441,22 +449,26 @@ export async function loadOlderEvmHistory(
   if (!indexer || typeof indexer.listOlder !== 'function') {
     return { rows: [], cursor: null, hasMore: false, issue: null };
   }
+  let at = cursor;
   try {
-    const page = await indexer.listOlder(address, {
-      ...(cursor !== undefined ? { cursor } : {}),
-      ...(beforeBlock !== undefined && beforeBlock > 0 ? { beforeBlock: BigInt(beforeBlock) } : {}),
-    });
-    const stakingCfg = evm.evmChainByKey(chain.key)?.staking;
-    const rows = evm.mapEvmActivity({
-      address,
-      nativeTicker: chain.nativeTicker,
-      nativeDecimals: chain.nativeDecimals,
-      txs: page.txs,
-      tokenTransfers: page.tokenTransfers,
-      tipBlock: tipBlock !== undefined ? BigInt(tipBlock) : undefined,
-      ...(stakingCfg ? { staking: stakingCfg } : {}),
-    });
-    return { rows: await labelSatoriClaims(evm, chain, rows), cursor: page.cursor, hasMore: page.cursor !== null, issue: null };
+    for (let pages = 1; ; pages++) {
+      const page = await indexer.listOlder(address, at !== undefined ? { cursor: at } : {});
+      const stakingCfg = evm.evmChainByKey(chain.key)?.staking;
+      const rows = evm.mapEvmActivity({
+        address,
+        nativeTicker: chain.nativeTicker,
+        nativeDecimals: chain.nativeDecimals,
+        txs: page.txs,
+        tokenTransfers: page.tokenTransfers,
+        tipBlock: tipBlock !== undefined ? BigInt(tipBlock) : undefined,
+        ...(stakingCfg ? { staking: stakingCfg } : {}),
+      });
+      const adds = mergeEvmHistory(held, rows, Infinity).length > held.length;
+      if (page.cursor === null || adds || pages >= OLDER_PAGES_PER_PRESS) {
+        return { rows: await labelSatoriClaims(evm, chain, rows), cursor: page.cursor, hasMore: page.cursor !== null, issue: null };
+      }
+      at = page.cursor;
+    }
   } catch (err) {
     const reason = err instanceof evm.EvmIndexerError ? err.reason : 'unavailable';
     const detail = err instanceof Error ? err.message : String(err);
@@ -466,10 +478,11 @@ export async function loadOlderEvmHistory(
         : reason === 'refused'
           ? `Older ${chain.displayName} activity could not be loaded: the history service refused the request.`
           : `Older ${chain.displayName} activity could not be loaded: the history service is unreachable.`;
-    // The cursor is handed back unchanged so a retry resumes where it stopped
-    // rather than starting over, and `hasMore` stays true: a failure says
-    // nothing about whether older rows exist.
-    return { rows: null, cursor: cursor ?? null, hasMore: true, issue: { message, detail } };
+    // The cursor of the page that failed is handed back, so a retry resumes
+    // there rather than starting over (every page before it held nothing new),
+    // and `hasMore` stays true: a failure says nothing about whether older
+    // rows exist.
+    return { rows: null, cursor: at ?? null, hasMore: true, issue: { message, detail } };
   }
 }
 

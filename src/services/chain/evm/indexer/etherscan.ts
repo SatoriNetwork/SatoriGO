@@ -208,9 +208,9 @@ export interface EtherscanIndexer {
    */
   headBlock?(): Promise<bigint | null>;
   /**
-   * One page of history OLDER than the newest page, newest first within the
-   * page. `cursor` is what the previous call returned; omit it for the first
-   * older page.
+   * One page of the whole history, walking back: newest first within the page.
+   * `cursor` is what the previous call returned; omit it for the walk's first
+   * page, which is the source's newest.
    *
    * OPTIONAL BY DESIGN: a source that cannot walk backwards simply does not
    * implement it, and the caller then says "this is as far as this chain's
@@ -224,15 +224,6 @@ export interface EtherscanIndexer {
     address: string,
     opts?: {
       cursor?: string;
-      /**
-       * The OLDEST block the caller already holds. Used only on the first page
-       * (no cursor), and only by a source that can express "before this block":
-       * without it, a source whose paging starts at its own newest page would
-       * spend the user's first click re-serving rows already on screen.
-       * Ignored where the API cannot take it (the Etherscan-shaped one, whose
-       * page 1 IS the newest page, so its first older page is page 2).
-       */
-      beforeBlock?: bigint;
     },
   ): Promise<EvmOlderPage>;
 }
@@ -611,10 +602,11 @@ class HttpEtherscanIndexer implements EtherscanIndexer {
 
   /**
    * Older pages, by walking the API's own `page` parameter with `sort=desc`
-   * and no `startblock`: page 1 is the newest `pageSize` rows (what the
-   * ordinary refresh already showed), so the first older page is page 2.
+   * and no `startblock`, from page 1: what the wallet holds is not always page
+   * 1 whole (the saved file is one capped list made of both), so no page is
+   * taken as already seen.
    *
-   * The two lists page INDEPENDENTLY — an address can have 400 native
+   * The two lists page INDEPENDENTLY: an address can have 400 native
    * transactions and 30 token transfers — so the cursor carries a page number
    * for each, and a list stops being asked for the moment it answers with less
    * than a full page. When BOTH have stopped there is nothing older and the
@@ -625,13 +617,9 @@ class HttpEtherscanIndexer implements EtherscanIndexer {
    * nothing else, and a parameter it does not know is a 400, not a wider
    * query.
    */
-  async listOlder(address: string, opts: { cursor?: string; beforeBlock?: bigint } = {}): Promise<EvmOlderPage> {
-    // `beforeBlock` is deliberately unused here: this API's page 1 is the
-    // newest page, so page 2 is already genuinely older, and the one parameter
-    // that could express "before block N" (`endblock`) is not on the gateway
-    // proxy's allow-list.
+  async listOlder(address: string, opts: { cursor?: string } = {}): Promise<EvmOlderPage> {
     const normalized = requireValidAddress(address);
-    const state = parsePageCursor(opts.cursor) ?? { tx: 2, token: 2 };
+    const state = parsePageCursor(opts.cursor) ?? { tx: 1, token: 1 };
     const [txs, tokenTransfers] = await Promise.all([
       state.tx === null ? Promise.resolve<IndexedTx[]>([]) : this.pageOfTransactions(normalized, state.tx),
       state.token === null ? Promise.resolve<IndexedTokenTransfer[]>([]) : this.pageOfTokenTransfers(normalized, state.token),
