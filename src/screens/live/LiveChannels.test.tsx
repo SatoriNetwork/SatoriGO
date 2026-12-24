@@ -683,9 +683,15 @@ describe('channels others opened to this wallet, and the person has not kept', (
   });
 
   it("one just kept is the person's own at once, before the network answers, and is there once", async () => {
-    const [one, two] = await theyOpened(2);
+    const one = await paidByOther();
+    const [two] = await theyOpened(1);
+    const soon = await toClaimSoon(one);
+    // As the phone has one the person has not kept.
+    const rows = `channels:evrmore-mainnet:${myKey()}`;
+    await storage.set(rows, (await storage.get<object[]>(rows))!.map((kept) => ({ ...kept, unkept: true })));
     renderList();
     await settled();
+    expect(cardsIn(theirs())).toEqual([one, two]);
     const answer = holdRelays();
     fireEvent.click(within(theirs()).getAllByTestId('live-channels-keep')[0]);
     await waitFor(() => expect(cardsIn(theirs())).toEqual([two]));
@@ -695,6 +701,7 @@ describe('channels others opened to this wallet, and the person has not kept', (
     expect(theirs()).toHaveTextContent('Somebody opened a channel to you (1)');
     // What the last look said of it stands until the next is answered.
     expect(row(one, 'live-channels-back')).toMatch(/^Can go back to themFrom /);
+    expect(row(one, 'live-channels-claim-soon')).toBe(soon);
     answer();
     await settled();
     expect(cardsIn(theirs())).toEqual([two]);
