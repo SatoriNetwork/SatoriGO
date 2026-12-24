@@ -245,6 +245,58 @@ describe('the way back past a forgotten app password', () => {
     for (const id of [ids['Made since'], ids.Savings, earlier]) expect(given).not.toContain(id);
   }, 120_000);
 
+  /** Where a phone keeps what a person made of a wallet: tokens added by hand, the pool history, pins, what is
+   *  hidden, an order. Of the wallets named, by the ids `of` gives them. */
+  const keptBy = (of: Record<string, string>) => [
+    `evmTokens:${of.Spending}:base`,
+    `stakingEvents:${of.Spending}`,
+    `pinnedAssets:${of.Savings}`,
+    `hiddenAssets:${of.Savings}`,
+    `assetOrder:${of['Savings on Raven']}:ravencoin-mainnet`,
+  ];
+  const idsNow = async () => Object.fromEntries((await phone.record()).wallets.map((w) => [w.name, w.id]));
+
+  it('keeps for the new wallet what was kept by the id of the locked one it took the place of', async () => {
+    const old = keptBy(ids);
+    // A wallet that stays, and a locked one with no new one in its place.
+    const others = [`hiddenAssets:${ids.Open}`, `pinnedAssets:${ids['Made since']}`];
+    for (const key of [...old, ...others]) await phone.set(key, [key]);
+    expect((await run()).end).toBe('done');
+    const now = keptBy(await idsNow());
+    for (const [i, key] of now.entries()) expect([key, await phone.get(key)]).toEqual([key, [old[i]]]);
+    // The old ones stay, and nothing else is copied.
+    expect((await phone.keys()).filter((key) => key.includes(':')).sort()).toEqual([...old, ...others, ...now].sort());
+  }, 120_000);
+
+  it('is done all the same where one of those cannot be copied, the others copied', async () => {
+    for (const key of keptBy(ids)) await phone.set(key, [key]);
+    phone.hook = (op, key) => {
+      if (op === 'set' && key.startsWith('stakingEvents:')) throw new Error('QuotaExceededError');
+    };
+    expect((await run()).end).toBe('done');
+    phone.hook = () => undefined;
+    const now = keptBy(await idsNow());
+    expect(await Promise.all(now.map(async (key) => (await phone.get(key)) !== undefined))).toEqual([true, false, true, true, true]);
+    expect(forgetSavedPasswords).toHaveBeenCalledTimes(1);
+  }, 120_000);
+
+  it('has every new wallet there, opening with nothing, where the phone dies right after the write', async () => {
+    let after: LiveWalletsStore | undefined;
+    phone.hook = (op, key, value) => {
+      if (after) return new Promise(() => undefined);
+      if (op === 'set' && key === 'liveWallets') after = structuredClone(value as LiveWalletsStore);
+    };
+    void run();
+    await vi.waitFor(() => expect(after).toBeDefined(), { timeout: 100_000, interval: 50 });
+    // The next start: a phone with what was on the disk then.
+    const next = new Phone();
+    await next.set('liveWallets', after);
+    setStorageForTests(next);
+    expect(await service().hasAppPassword()).toBe(false);
+    expect(after!.setAside![0].wallets.map((w) => w.name)).toEqual(['Savings', 'Savings on Raven', 'Made since', 'Spending']);
+    await opensAll(after!, '');
+  }, 120_000);
+
   describe('writes nothing', () => {
     const untouched = async (before: string) => {
       phone.hook = () => undefined;

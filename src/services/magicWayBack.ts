@@ -78,6 +78,8 @@ async function bringBack(
   let results: Record<string, MagicResult> = {};
   const memory = new MemoryStorageAdapter();
   const ids = new Map<string, string>();
+  /** The id of each locked wallet the write replaced, to the id of the new one in its place. */
+  const places = new Map<string, string>();
   let made: WalletEntry[] = [];
   let before!: Pick<LiveWalletsStore, 'activeId' | 'appKey'> & { order: string[] };
   let setAside = false;
@@ -109,6 +111,7 @@ async function bringBack(
       before = { order: record.wallets.map((w) => w.id), activeId: record.activeId, appKey: record.appKey };
       const taken = new Set([...record.wallets, ...(record.setAside ?? []).flatMap((a) => a.wallets)].map((w) => w.id));
       ids.clear();
+      places.clear();
       const renumbered = moved.map((w) => {
         const id = genWalletId(taken);
         taken.add(id);
@@ -124,6 +127,7 @@ async function bringBack(
         if (at < 0) return [];
         const [own] = last.splice(at, 1);
         own.name = w.name;
+        places.set(w.id, own.id);
         if (record.activeId === w.id) record.activeId = own.id;
         return [own];
       });
@@ -155,6 +159,15 @@ async function bringBack(
       })
       .catch(() => false);
     return { end: undone ? 'undone' : 'stuck', results };
+  }
+
+  // What is kept by wallet id (tokens added by hand, hidden assets, the pool history) is kept for the new
+  // wallet too, the old key left as it is. By the keys the phone has: a list of their names would go stale.
+  // One that cannot be copied is that one lost, and no more.
+  for (const key of await phone.storage.keys().catch(() => [])) {
+    const carried = key.split(':').map((part) => places.get(part) ?? part).join(':');
+    if (carried === key) continue;
+    await phone.storage.get(key).then((value) => phone.storage.set(carried, value)).catch(() => undefined);
   }
 
   // A line that cannot be written is that line lost: the wallets are there.
