@@ -900,12 +900,12 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             onSave={(label) => addContact(label, trimmedTo)}
             testIdPrefix="live-send"
           />
+          {/* A text box, never a number one: that drops a typed comma unseen, and "1,5" stands as 15. */}
           <TextField
             label={`Amount (${shownAsset})`}
             placeholder="0.00"
-            type="number"
-            min="0"
-            step="any"
+            type="text"
+            inputMode="decimal"
             value={amount}
             onChange={(e) => setAmountManual(e.target.value)}
             testId="live-send-amount"

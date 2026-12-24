@@ -884,3 +884,45 @@ describe('LiveSend: what is wrong is said at its box, for this press only', () =
     expect(under('live-send-to')).toBe('Recipient address is required.');
   });
 });
+
+describe('LiveSend: the amount stays in its box as typed, and is read as the other Send forms read it', () => {
+  const box = () => screen.getByTestId('live-send-amount') as HTMLInputElement;
+  const under = () => box().closest('.field')?.querySelector('.error')?.textContent ?? '';
+
+  beforeEach(() => {
+    h.network = 'mainnet';
+    h.feeEstimate = flatEstimate('evrmore-mainnet', 1650n, 1000n, 10_000n);
+    useLiveStore.setState({ ...walletState('mainnet', 'EVR'), txs: [], addresses: [], address: '' });
+  });
+
+  async function open() {
+    render(<LiveSend onBack={() => {}} />);
+    await screen.findByTestId('live-fee-amount');
+  }
+
+  it('is a text box with the decimal keypad', async () => {
+    await open();
+    expect(box()).toHaveAttribute('type', 'text');
+    expect(box()).toHaveAttribute('inputmode', 'decimal');
+  });
+
+  it('keeps a comma that was typed and refuses it under the field, building nothing', async () => {
+    await open();
+    fillAndSubmit(EVR_RECIPIENT, '1,5');
+    expect(box().value).toBe('1,5');
+    expect(under()).toBe('Enter a valid amount, digits and one decimal point only.');
+    expect(screen.queryByTestId('live-send-review')).toBeNull();
+    expect(h.builds).toEqual([]);
+  });
+
+  it.each([
+    ['1.5', 150_000_000n],
+    ['.5', 50_000_000n],
+    ['1.', 100_000_000n],
+  ])('reads %s and reviews it', async (typed, sats) => {
+    await open();
+    fillAndSubmit(EVR_RECIPIENT, typed);
+    expect(await screen.findByTestId('live-send-review')).toBeInTheDocument();
+    expect(h.builds.map((b) => b.amountSats)).toEqual([sats]);
+  });
+});

@@ -336,7 +336,7 @@ describe('a return with a payment in hand', () => {
     fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '1.5' } });
     act(comeBack);
     await settled();
-    expect(screen.getByTestId('live-send-amount')).toHaveValue(1.5);
+    expect(screen.getByTestId('live-send-amount')).toHaveValue('1.5');
     expect(screen.getByTestId('live-send-to')).toHaveValue(to);
     fireEvent.click(screen.getByRole('button', { name: /Review transaction/i }));
     await screen.findByTestId('live-send-review', {}, slow);
