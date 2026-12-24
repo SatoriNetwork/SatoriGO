@@ -113,6 +113,7 @@ import { MIN_PASSWORD_LENGTH, getAppVersion } from '../../services/constants';
 import type { Currency, ThemeMode } from '../../services/settings';
 import type { LiveTransaction } from '../../services/chain/electrumProvider';
 import { LiveNav } from './LiveNav';
+import { markWord, rowMark, useFoldRule } from './foldedActivity';
 import { exportNote } from './exportNote';
 import { RevealSecretModal, type RevealKind } from './RevealSecretModal';
 import { liveService } from '../../store/liveStore';
@@ -283,10 +284,12 @@ function csvEscape(field: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
-/** Build a CSV document (header + one row per tx) from the live transactions. */
-export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: string, places = nativeDecimalsFor()): string {
+/** Build a CSV document (header + one row per tx) from the live transactions.
+ *  `noteOf` says what the list marks a row with, or ''. */
+export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: string, places = nativeDecimalsFor(), noteOf: (tx: LiveTransaction) => string = () => ''): string {
   // Where a token moved, its contract: a copy of a name has the name alone in common.
   const tokens = txs.some((t) => t.contractAddress);
+  const notes = txs.some(noteOf);
   const rows = txs.map((t) => [
     new Date(t.timestamp).toISOString(),
     t.direction,
@@ -298,16 +301,17 @@ export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: strin
     t.txid,
     t.counterparty,
     ...(tokens ? [t.contractAddress ?? ''] : []),
+    ...(notes ? [noteOf(t)] : []),
   ]);
-  const header = [...csvHeaderFor(nativeTicker), ...(tokens ? ['token_contract'] : [])];
+  const header = [...csvHeaderFor(nativeTicker), ...(tokens ? ['token_contract'] : []), ...(notes ? ['note'] : [])];
   return [header, ...rows].map((cols) => cols.map(csvEscape).join(',')).join('\r\n');
 }
 
 /** Trigger a browser download of the transactions as a CSV file. No-op outside a
  *  DOM (jsdom / non-browser) and best-effort if object URLs are unavailable. */
-async function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nativeTicker: string): Promise<SavedFile> {
+async function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string, nativeTicker: string, noteOf: (tx: LiveTransaction) => string): Promise<SavedFile> {
   if (typeof document === 'undefined') return false; // guard for jsdom / non-DOM env
-  const csv = buildTransactionsCsv(txs, nativeTicker);
+  const csv = buildTransactionsCsv(txs, nativeTicker, undefined, noteOf);
   // A download in the extension, the phone's own way of saving in the apps (saveFile.ts).
   // False where saving is unavailable here (no object URLs) or the phone could not write it.
   return saveTextFile(csvFileNameFor(chainName), csv, 'text/csv;charset=utf-8').catch((): SavedFile => false);
@@ -538,6 +542,11 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const serverStatus = useLiveStore((s) => s.serverStatus);
   const checkServers = useLiveStore((s) => s.checkServers);
   const txs = useLiveStore((s) => s.txs);
+  const fold = useFoldRule();
+  const noteOf = (tx: LiveTransaction) => {
+    const mark = rowMark(tx, fold);
+    return mark ? markWord(mark) : '';
+  };
   const canLoadOlder = useLiveStore((s) => s.olderHistory.canLoadOlder);
   const changePassword = useLiveStore((s) => s.changePassword);
   const appPasswordSet = useLiveStore((s) => s.appPasswordSet);
@@ -2822,7 +2831,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             size="sm"
             block
             icon={<Download size={14} />}
-            onClick={() => void downloadTransactionsCsv(txs, chainDisplayName(), nativeTickerFor()).then(setCsvSaved)}
+            onClick={() => void downloadTransactionsCsv(txs, chainDisplayName(), nativeTickerFor(), noteOf).then(setCsvSaved)}
             data-testid="live-export-csv"
           >
             Export transactions (CSV)

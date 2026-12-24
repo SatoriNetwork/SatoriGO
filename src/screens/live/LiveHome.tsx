@@ -100,7 +100,7 @@ import {
 } from '../../services/activityFeed';
 import { groupActivityByDay } from './activityDays';
 import { stakingRowLabel } from './stakingRowLabel';
-import { FoldNote, foldReason, rowMark, useFoldRule, type Folded } from './foldedActivity';
+import { FoldNote, foldReason, markWord, rowMark, useFoldRule, type Folded } from './foldedActivity';
 import { useShortViewport } from './shortViewport';
 import { MoneroSyncProgress } from './MoneroSyncProgress';
 import { syncCounts } from './moneroSyncEta';
@@ -413,7 +413,7 @@ export function TxRow({
           )}
           {folded && (
             <span className="asset-badge warning" style={{ fontSize: 10 }} data-testid={`live-tx-unlisted-${openId.slice(0, 8)}`}>
-              {folded === 'empty' ? 'nothing moved' : 'unlisted'}
+              {markWord(folded)}
             </span>
           )}
         </div>

@@ -299,7 +299,7 @@ describe('Activity: unlisted arrivals and the counterparty line (1.6.3)', () => 
         row({ txid: H('c1'), ...of(spam), amount: 9999 }),
         // Sent by the user (the fee was theirs): their own action, never folded.
         row({ txid: H('c2'), ...of(spam), direction: 'out', amount: 5, feeEvr: 0.001, timestamp: 1_725_100_001_000 }),
-        // Never checked: no claim either way, so it stays.
+        // Never checked: no verdict is not a pass, so it is folded too.
         row({ txid: H('c3'), ...of(newCoin), amount: 3, timestamp: 1_725_100_002_000 }),
         row({ txid: H('c4'), asset: 'EPIX', amount: 2.25, timestamp: 1_725_100_003_000 }),
       ],
@@ -307,16 +307,17 @@ describe('Activity: unlisted arrivals and the counterparty line (1.6.3)', () => 
     renderActivity();
 
     const note = screen.getByTestId('live-activity-unlisted-note');
-    expect(note).toHaveTextContent('1 incoming transfer of unlisted tokens hidden. Show');
+    expect(note).toHaveTextContent('2 incoming transfers of unlisted tokens hidden. Show');
     expect(screen.queryByText('Received SPAM')).toBeNull();
     expect(screen.getByText('Sent SPAM')).toBeInTheDocument();
-    expect(screen.getByText('Received NEWCOIN')).toBeInTheDocument();
+    expect(screen.queryByText('Received NEWCOIN')).toBeNull();
     expect(screen.getByText('Received EPIX')).toBeInTheDocument();
 
     fireEvent.click(note);
     expect(screen.getByText('Received SPAM')).toBeInTheDocument();
     const spamRow = screen.getByTestId(`live-tx-row-${H('c1').slice(0, 8)}`);
     expect(spamRow).toHaveAttribute('data-unlisted', 'true');
+    expect(screen.getByTestId(`live-tx-row-${H('c3').slice(0, 8)}`)).toHaveAttribute('data-unlisted', 'true');
     expect(screen.getByTestId('live-activity-unlisted-note')).toHaveTextContent('Hide');
     // The ordinary arrival is not marked.
     expect(screen.getByTestId(`live-tx-row-${H('c4').slice(0, 8)}`)).not.toHaveAttribute('data-unlisted');

@@ -4,7 +4,8 @@
  * Activity on an EVM chain never passes off somebody else's token log as the
  * person's own payment (address poisoning): a token row that moved nothing, or
  * a "sent" row of a token the wallet does not vouch for, is folded on Home and
- * on an asset's own list, and its own page offers no address to copy. Nor does
+ * on an asset's own list, and its own page offers no address to copy. A token
+ * the wallet holds no verdict on is not one it vouches for. Nor does
  * Send take its address, or an incoming row's, for one the person has paid.
  * A token row is judged by its contract, never by the name the token gives
  * itself: a copy of a name is not the token.
@@ -182,7 +183,7 @@ describe("Home's Activity", () => {
     expect(note()).toHaveTextContent('Showing 2 transfers that moved nothing. Hide');
   }, 60_000);
 
-  it('keeps a real send: a listed token, one the person tracks, one still unchecked, one with our fee', async () => {
+  it('keeps a real send: a listed token, one the person tracks, one with our fee, and none still unchecked', async () => {
     const mine = token('MINE', false, 'd');
     const newCoin = token('NEWCOIN', undefined, 'f');
     // Other contracts under the same two names, judged and not vouched for.
@@ -201,8 +202,8 @@ describe("Home's Activity", () => {
       { tracked: [mine], discovered: [USDC, mineToo, newCoin, newCoinToo, FAKE_TOKEN] },
     );
     renderHome();
-    expect(['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map(shows)).toEqual([true, true, true, true, true, false, false]);
-    expect(note()).toHaveTextContent('2 transfers hidden: unlisted tokens');
+    expect(['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map(shows)).toEqual([true, true, false, true, true, false, false]);
+    expect(note()).toHaveTextContent('3 transfers hidden: unlisted tokens');
   }, 60_000);
 
   it("never folds the chain's own coin, whatever a token calls itself", async () => {
@@ -241,25 +242,34 @@ describe("Home's Activity", () => {
     expect(['f1', 'f2', 'f3', 'f4'].map(shows)).toEqual([true, true, false, false]);
   }, 60_000);
 
-  it('draws a copy it holds no verdict on as unlisted, never as money received', async () => {
+  it('folds and counts a token row it holds no verdict on, whatever the name, and never draws it as money', async () => {
+    const waiting = token('WAITING', undefined, 'f');
+    const added = token('ADDED', undefined, '9');
     await onBase(
       [
         row('a1', { ...unlisted('USDC'), direction: 'in', amount: 10_000 }),
         row('a2', { ...unlisted('ETH'), direction: 'in', amount: 3 }),
-        row('a3', { ...unlisted('NOBODY'), direction: 'in', amount: 4 }),
+        row('a3', { ...unlisted('t.me/s/US_POOL'), direction: 'in', amount: 4 }),
+        row('a4', { ...unlisted('$TRUMP - Claim'), amount: 4 }),
+        row('a5', { ...of(waiting), direction: 'in', amount: 4 }),
+        row('a6', { ...of(added), direction: 'in', amount: 4 }),
+        // The person's own: a fee of ours, or a token they added.
+        row('b1', { ...unlisted('NOBODY'), amount: 4, feeEvr: 0.00001 }),
+        row('b2', { ...of(added), amount: 4 }),
       ],
-      { discovered: [USDC] },
+      { tracked: [added], discovered: [USDC, waiting] },
     );
     renderHome();
+    const rows = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'b1', 'b2'];
+    expect(rows.map(shows)).toEqual([false, false, false, false, false, false, true, true]);
+    expect(note()).toHaveTextContent('6 transfers hidden: unlisted tokens, or nothing moved. Show');
+    fireEvent.click(note()!);
     const drawn = (n: string) => {
       const el = screen.getByTestId(`live-tx-row-${id(n)}`);
       return [el.getAttribute('data-unlisted'), el.style.opacity];
     };
-    expect(['a1', 'a2', 'a3'].map(drawn)).toEqual([
-      ['true', '0.6'],
-      ['true', '0.6'],
-      [null, ''],
-    ]);
+    for (const n of rows.slice(0, 6)) expect(drawn(n)).toEqual(['true', '0.6']);
+    for (const n of rows.slice(6)) expect(drawn(n)).toEqual([null, '']);
   }, 60_000);
 
   it("leaves another chain's rows as they were", async () => {
@@ -295,10 +305,13 @@ describe("the Activity tab's badge", () => {
     expect(badge()).toBe('1');
   }, 60_000);
 
-  it('goes out when a row already held is judged unlisted, with no new read', async () => {
-    await read([spam()], {});
+  it('is lit by a row already held only once its token is judged listed, with no new read', async () => {
+    const news = token('NEWS', true, 'f');
+    await read([row('c6', { ...of(news), direction: 'in', amount: 6 })], {});
+    expect(badge()).toBeNull();
+    act(() => storeMod.useLiveStore.setState({ evmTokens: { tracked: [], discovered: [news] } }));
     expect(badge()).toBe('1');
-    act(() => storeMod.useLiveStore.setState({ evmTokens: { tracked: [], discovered: [SPAM] } }));
+    act(() => storeMod.useLiveStore.setState({ evmTokens: { tracked: [], discovered: [{ ...news, trusted: false }] } }));
     expect(badge()).toBeNull();
   }, 60_000);
 
@@ -341,6 +354,32 @@ describe("an asset's own list", () => {
     renderAsset(FAKE);
     expect(['c1', 'c3', 'c4'].map(shows)).toEqual([false, true, true]);
     expect(note()).toHaveTextContent('1 transfer that moved nothing hidden. Show');
+  }, 60_000);
+
+  it('draws a row of its name whose token has no verdict quiet and marked, an added token\'s own too', async () => {
+    const mine = token('MINE', false, 'd');
+    const fresh = token('FRESH', undefined, 'f');
+    await onBase(
+      [
+        row('c1', { ...of(mine), direction: 'in', amount: 5 }),
+        row('c2', { ...unlisted('MINE'), direction: 'in', amount: 6 }),
+        row('c3', { ...unlisted('MINE'), amount: 6 }),
+      ],
+      { tracked: [mine] },
+    );
+    const drawn = (n: string) => {
+      const el = screen.getByTestId(`live-tx-row-${id(n)}`);
+      return [el.style.opacity, /unlisted/.test(el.textContent ?? '')];
+    };
+    renderAsset('MINE');
+    expect(['c1', 'c2', 'c3'].map(drawn)).toEqual([['', false], ['0.6', true], ['0.6', true]]);
+    cleanup();
+    storeMod.useLiveStore.setState({
+      evmTokens: { tracked: [fresh], discovered: [] },
+      txs: [row('d1', { ...of(fresh), direction: 'in', amount: 5 }), row('d2', { ...of(fresh), amount: 5 })],
+    });
+    renderAsset('FRESH');
+    expect(['d1', 'd2'].map(drawn)).toEqual([['0.6', true], ['', false]]);
   }, 60_000);
 
   it('holds no row of a copy of its name, judged or not', async () => {
@@ -411,6 +450,19 @@ describe("a row's page", () => {
     cleanup();
     renderTx(H('a2'));
     expect(screen.queryByTestId('live-tx-copy')).toBeNull();
+  }, 60_000);
+
+  it('an arrival of a token with no verdict is marked unlisted and not drawn as money, whatever its name', async () => {
+    await onBase([row('a1', { ...unlisted('NOBODY'), direction: 'in', amount: 9 }), row('a2', { direction: 'in', amount: 9 })], {
+      discovered: [USDC],
+    });
+    const green = () => document.querySelector('[data-testid="live-tx-detail"] .row-icon.success') !== null;
+    renderTx(H('a2'));
+    expect(green()).toBe(true);
+    cleanup();
+    renderTx(H('a1'));
+    expect(screen.getByTestId('live-tx-copy')).toHaveTextContent('unlisted');
+    expect(green()).toBe(false);
   }, 60_000);
 
   it('a real send and an unlisted arrival read as before', async () => {

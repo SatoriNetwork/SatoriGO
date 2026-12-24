@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { share } = vi.hoisted(() => ({ share: vi.fn() }));
 vi.mock('#platform-native', async (importOriginal) => ({
@@ -65,5 +65,28 @@ describe('an exported history on Android', () => {
     await waitFor(() => expect(share).toHaveBeenCalled());
     await Promise.resolve();
     expect(screen.queryByTestId('live-export-saved')).toBeNull();
+  });
+});
+
+describe('an exported history with token rows', () => {
+  it('marks a row whose token has no verdict, and one that moved nothing', async () => {
+    share.mockResolvedValue(false);
+    openExport();
+    const row = { asset: 'USDC', direction: 'in' as const, amount: 9, feeEvr: 0, status: 'confirmed' as const, timestamp: 1_725_000_000_000, counterparty: '0x1111' };
+    act(() =>
+      useLiveStore.setState({
+        txs: [
+          { ...row, txid: '0xa', contractAddress: '0x' + '7'.repeat(40) },
+          { ...row, txid: '0xb', contractAddress: '0x' + '7'.repeat(40), direction: 'out', amount: 0 },
+          { ...row, txid: '0xc', asset: 'ETH' },
+        ],
+      }),
+    );
+    exportCsv();
+    await waitFor(() => expect(share).toHaveBeenCalled());
+    const sent = (share.mock.calls[0] as unknown[]).find((a) => typeof a === 'string' && a.includes('txid')) as string | undefined;
+    const lines = (sent ?? JSON.stringify(share.mock.calls[0])).split('\r\n').map((l) => l.split(','));
+    expect(lines[0].at(-1)).toBe('note');
+    expect(lines.slice(1).map((l) => l.at(-1))).toEqual(['unlisted', 'nothing moved', '']);
   });
 });

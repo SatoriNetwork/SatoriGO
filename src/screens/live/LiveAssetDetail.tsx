@@ -28,7 +28,7 @@ import { formatFiatValue } from '../../services/fiat';
 import { amountToNumber } from '../../services/chain/amounts';
 import { stakingRowLabel } from './stakingRowLabel';
 import { normalizeAssetName } from '../../services/chain/assetName';
-import { FoldNote, isCopy, notAPayment, useFoldRule } from './foldedActivity';
+import { FoldNote, isCopy, markWord, notAPayment, unjudgedMark, useFoldRule, type Folded } from './foldedActivity';
 
 interface LiveAssetDetailProps {
   asset: LiveAssetBalance;
@@ -74,8 +74,9 @@ export function AssetTxRow({
   decimals: number;
   onOpen(txid: string): void;
   monikerOf?: (valoper: string) => string | undefined;
-  /** A folded row (it moved nothing), put back. */
-  quiet?: boolean;
+  /** A folded row (it moved nothing) put back, or one whose token has no
+   *  verdict (foldedActivity.tsx): drawn quiet, with why. */
+  quiet?: Folded | null;
 }) {
   const isIn = tx.direction === 'in';
   // The ticker as it is DRAWN: on an EVM chain `tx.asset` is the token's own
@@ -137,7 +138,7 @@ export function AssetTxRow({
           {tx.status === 'pending' && (
             <span className="chip warning" style={{ fontSize: 9, padding: '1px 5px' }}>pending</span>
           )}
-          {quiet && <span className="asset-badge warning" style={{ fontSize: 10 }}>nothing moved</span>}
+          {quiet && <span className="asset-badge warning" style={{ fontSize: 10 }}>{markWord(quiet)}</span>}
         </div>
         <div
           className="text-dim"
@@ -499,7 +500,7 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
                   decimals={asset.decimals}
                   onOpen={onSelectTx}
                   monikerOf={monikerOf}
-                  quiet={isEmpty(tx)}
+                  quiet={isEmpty(tx) ? 'empty' : unjudgedMark(tx, fold)}
                 />
               ))}
             </div>
