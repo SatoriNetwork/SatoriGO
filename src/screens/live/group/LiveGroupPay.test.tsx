@@ -219,6 +219,18 @@ describe('the form', () => {
     expect(holds()).toBe('In the shared wallet: 7 GOLD');
   });
 
+  it('one of many, picked in the drop-down, is the one held under the amount, and a refusal goes', async () => {
+    chain.pay(group.script, 0n, Object.fromEntries(['ALDER', 'ASPEN', 'BIRCH', 'CEDAR', 'ELM', 'GOLD'].map((name) => [name, 7n * EVR])));
+    chain.divisions.GOLD = 0;
+    await openForm();
+    fill('not an address');
+    fireEvent.click(t('live-grouppay-review-open'));
+    await waitFor(() => expect(q('live-grouppay-form-error')).not.toBeNull());
+    type('live-channel-asset-select', 'GOLD');
+    expect(q('live-grouppay-form-error')).toBeNull();
+    expect(screen.getByText(/^In the shared wallet:/).textContent).toBe('In the shared wallet: 7 GOLD');
+  });
+
   it('says under the amount what is wrong with it, in the words Send says it', async () => {
     await openForm();
     const wrong = () => t('live-channel-amount').closest('.field')!.querySelector('.error')?.textContent ?? '';

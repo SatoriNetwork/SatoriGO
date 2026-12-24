@@ -135,6 +135,8 @@ const OTHER_PHRASE = 'legal winner thank year wave sausage worth useful legal wi
 const RAVEN_PHRASE = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const PW = 'correct horse battery staple';
 const COIN = 100_000_000n;
+/** Assets enough that, with the coin, they are chosen from in a drop-down. */
+const MANY = ['ALDER', 'ASPEN', 'BIRCH', 'CEDAR', 'ELM', 'SATORI'];
 /** What the review of money going into a channel warns, and what it says before that where the channel is there already. */
 const LOCKED_WARNING =
   'Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left.';
@@ -1541,10 +1543,11 @@ describe('back at the list, what the network said a moment ago stands until it a
 });
 
 describe('what a channel can hold', () => {
-  const holding = () =>
+  const holding = (...names: string[]) =>
     act(() => {
       const assets = state().assets.filter((a) => a.isNative);
-      storeMod.useLiveStore.setState({ assets: [...assets, { name: 'SATORI', amountBase: 7n * COIN, scale: 8, decimals: 8, isNative: false }] });
+      const held = (names.length ? names : ['SATORI']).map((name) => ({ name, amountBase: 7n * COIN, scale: 8, decimals: 8, isNative: false }));
+      storeMod.useLiveStore.setState({ assets: [...assets, ...held] });
     });
 
   it('on Evrmore: the coin, or an asset the wallet holds', async () => {
@@ -1559,6 +1562,24 @@ describe('what a channel can hold', () => {
     tap('live-channel-review-open');
     await screen.findByTestId('live-channel-form-error');
     expect(store.opens).toEqual([[THEIR_KEY, 90, { coin: 0n, assets: { SATORI: 2n * COIN } }]]);
+  });
+
+  it('one of many, picked in the drop-down, is what goes in, and what was said of the last one goes', async () => {
+    renderList();
+    await settled();
+    tap('live-channels-open');
+    holding(...MANY);
+    type('live-channel-key', THEIR_KEY);
+    type('live-channel-amount', '2');
+    type('live-channel-asset-select', 'SATORI');
+    tap('live-channel-review-open');
+    await screen.findByTestId('live-channel-form-error');
+    expect(store.opens).toEqual([[THEIR_KEY, 90, { coin: 0n, assets: { SATORI: 2n * COIN } }]]);
+    type('live-channel-asset-select', '');
+    expect(screen.queryByTestId('live-channel-form-error')).toBeNull();
+    tap('live-channel-review-open');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-amount')).toHaveTextContent('2 EVR');
   });
 
   it('on Ravencoin: the coin alone, with no asset to choose', async () => {
@@ -1810,6 +1831,23 @@ describe('paying on a channel', () => {
   };
   /** The last payment signed here: a relay that is behind can bring an earlier one back beside it. */
   const newest = async () => ((await storage.get<{ commitments: unknown[] }[]>(`channels:evrmore-mainnet:${myKey()}`)) ?? [])[0].commitments[0];
+
+  it('starts at the coin of many, and one picked in the drop-down is what is quoted, what was said of the last one gone', async () => {
+    const { address } = await opened();
+    altered({ left: { coin: 10n * COIN, assets: Object.fromEntries(MANY.map((name) => [name, COIN])) } });
+    await openPage(address);
+    tap('live-channel-pay');
+    expect(screen.getByTestId('live-channel-asset-select')).toHaveValue('');
+    type('live-channel-amount', '100');
+    tap('live-channel-review-open');
+    await screen.findByTestId('live-channel-form-error');
+    type('live-channel-asset-select', 'CEDAR');
+    expect(screen.queryByTestId('live-channel-form-error')).toBeNull();
+    type('live-channel-amount', '1');
+    tap('live-channel-review-open');
+    await waitFor(() => expect(store.pays).toHaveLength(2));
+    expect(store.pays[1]).toEqual([address, { coin: 0n, assets: { CEDAR: COIN } }]);
+  });
 
   it('is reviewed: the amount now, what they can claim in all and the fee, each the store\'s; nothing signed without the password', async () => {
     const { address } = await opened();

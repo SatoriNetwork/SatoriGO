@@ -97,6 +97,9 @@ export const NOT_KEPT_YET = 'Until you keep it you get no notice of it, not even
 /** Of the channels somebody opened to this wallet. */
 export const ANYONE_CAN = 'Anyone who has your key can do this. What is paid to you here is yours to claim, kept or not.';
 
+/** With more to choose from than this, they are a drop-down: as chips they push the amount screens down. */
+const MOST_CHIPS = 6;
+
 /** Which of the coin and the assets, and how much of it. `asset` is '' for the coin. */
 export function AmountFields({ ticker, choices, asset, onAsset, text, onText, label, hint }: {
   ticker: string;
@@ -115,7 +118,15 @@ export function AmountFields({ ticker, choices, asset, onAsset, text, onText, la
       {choices.length > 1 && (
         <div style={{ margin: '13px 0 14px' }} data-testid="live-channel-asset">
           <div className="section-label" style={{ marginTop: 0 }}>{label}</div>
-          <Segmented wrap options={choices.map((name) => ({ value: name, label: named(name) }))} value={asset} onChange={onAsset} testIdPrefix="live-channel-asset" />
+          {choices.length > MOST_CHIPS ? (
+            <select className="live-picker" data-testid="live-channel-asset-select" aria-label={label} value={asset} onChange={(e) => onAsset(e.target.value)} style={{ width: '100%' }}>
+              {/* One no longer among them stays the one shown: the drop-down would show the first in its place. */}
+              {!choices.includes(asset) && <option value={asset} disabled>{named(asset)}</option>}
+              {choices.map((name) => <option key={name} value={name}>{named(name)}</option>)}
+            </select>
+          ) : (
+            <Segmented wrap options={choices.map((name) => ({ value: name, label: named(name) }))} value={asset} onChange={onAsset} testIdPrefix="live-channel-asset" />
+          )}
         </div>
       )}
       <TextField
