@@ -22,7 +22,7 @@ import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmCha
 import { broadcastEvmPlan, EvmSendError } from './evmSend';
 import { followEvmBroadcast, liveEvmNonces, liveService } from './liveStore';
 import { safeSigner, sameAddress } from './safePayments';
-import { failureWords, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, writeQueue } from './writeAndFollow';
+import { changeStoredRows, failureWords, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, readStoredRows, writeQueue } from './writeAndFollow';
 
 /** Shared wallets read from the network at once. */
 const READ_AT_ONCE = 4;
@@ -168,18 +168,10 @@ const PENDING_KEY = 'safeNew';
 
 const inTurn = writeQueue();
 
-export async function readRows<T>(key: string): Promise<T[]> {
-  const rows = await getStorage().get<T[]>(key);
-  return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
-}
+export const readRows = <T>(key: string) => readStoredRows<T>(key, (r) => !!r && typeof r === 'object');
 
-function changeRows<T>(key: string, change: (rows: T[]) => T[]): Promise<void> {
-  return inTurn(async () => {
-    const next = change(await readRows<T>(key));
-    if (next.length) await getStorage().set(key, next);
-    else await getStorage().remove(key);
-  });
-}
+const changeRows = <T>(key: string, change: (rows: T[]) => T[]) =>
+  changeStoredRows<T>(inTurn, key, readRows, change, () => getStorage().remove(key));
 
 const readList = async (chainKey: string) =>
   (await readRows<Kept>(listKey(chainKey))).filter((k) => typeof k.address === 'string' && Array.isArray(k.owners));

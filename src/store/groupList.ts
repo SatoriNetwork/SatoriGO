@@ -23,7 +23,6 @@
 import { create } from 'zustand';
 import { bytesToHex } from '@noble/hashes/utils';
 import { eachAtOnce } from '../services/eachAtOnce';
-import { getStorage } from '../services/storage';
 import type { ChainNetwork } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
 import {
@@ -41,7 +40,7 @@ import type { Mine } from '../services/nostr/note';
 import { readMagicRecords } from '../services/magicRecords';
 import { liveService } from './liveStore';
 import { otherWallets, type MagicNotShown } from './oldVersion';
-import { writeQueue } from './writeAndFollow';
+import { changeStoredRows, readStoredRows, storedLists, writeQueue } from './writeAndFollow';
 
 /** How many of those somebody added me to are drawn at first, and by each more(). */
 export const GROUP_PAGE = 50;
@@ -171,28 +170,16 @@ export const isMine = (row: Kept) => row.from !== 'relay' || !!row.kept;
 // A backup carries these rows: their key has its line in services/chain/backupRecords.ts.
 const listKey = (chainId: string, firstKey: string) => `groupList:${chainId}:${firstKey}`;
 
+const isRow = (r: Kept) => typeof r?.record?.p2shAddress === 'string';
+
 /** Every list the phone keeps, of any wallet and chain, for a reader with no wallet open (services/alerts). */
-export async function keptLists(): Promise<{ chainId: string; firstKey: string; rows: Kept[] }[]> {
-  const lists = (await getStorage().keys()).flatMap((key) => {
-    const [head, chainId, firstKey] = key.split(':');
-    return head === 'groupList' && firstKey ? [{ key, chainId, firstKey }] : [];
-  });
-  return Promise.all(lists.map(async ({ key, chainId, firstKey }) => ({ chainId, firstKey, rows: await readList(key) })));
-}
+export const keptLists = () => storedLists('groupList', isRow);
 
 const inTurn = writeQueue();
 
-async function readList(key: string): Promise<Kept[]> {
-  const rows = await getStorage().get<Kept[]>(key);
-  return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object' && typeof r.record?.p2shAddress === 'string') : [];
-}
+const readList = (key: string) => readStoredRows(key, isRow);
 
-function changeRows(key: string, change: (rows: Kept[]) => Kept[]): Promise<void> {
-  return inTurn(async () => {
-    const next = change(await readList(key));
-    if (next.length) await getStorage().set(key, next);
-  });
-}
+const changeRows = (key: string, change: (rows: Kept[]) => Kept[]) => changeStoredRows(inTurn, key, readList, change);
 
 const at = (rows: Kept[], address: string) => rows.find((r) => r.record.p2shAddress === address);
 

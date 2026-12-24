@@ -62,7 +62,7 @@ import { NostrError } from '../services/nostr/errors';
 import { getStorage } from '../services/storage';
 import { liveService } from './liveStore';
 import { otherWallets, type MagicNotShown } from './oldVersion';
-import { writeQueue } from './writeAndFollow';
+import { readStoredRows, storedLists, writeQueue } from './writeAndFollow';
 
 /** The chains a channel can be on. */
 export const CHANNEL_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'];
@@ -150,20 +150,11 @@ export interface Row {
 // find it. The backup file reads this name (services/chain/backupRecords.ts): it stays as it is.
 const rowsKey = (chainId: string, firstKey: string) => `channels:${chainId}:${firstKey}`;
 
-async function readRows(key: string): Promise<Row[]> {
-  const rows = await getStorage().get<Row[]>(key);
-  return Array.isArray(rows) ? rows : [];
-}
+const readRows = (key: string) => readStoredRows<Row>(key, () => true);
 
 /** Every list the phone keeps, of any wallet and chain, for a reader with no wallet open (services/alerts): what the
  *  person has not kept is in none, so nothing is looked for or told of it. */
-export async function keptChannelLists(): Promise<{ chainId: string; firstKey: string; rows: Row[] }[]> {
-  const lists = (await getStorage().keys()).flatMap((key) => {
-    const [head, chainId, firstKey] = key.split(':');
-    return head === 'channels' && firstKey ? [{ key, chainId, firstKey }] : [];
-  });
-  return Promise.all(lists.map(async ({ key, chainId, firstKey }) => ({ chainId, firstKey, rows: (await readRows(key)).filter((r) => typeof r?.script === 'string' && !r.unkept) })));
-}
+export const keptChannelLists = () => storedLists<Row>('channels', (r) => typeof r?.script === 'string' && !r.unkept);
 
 // One write after another, each over what the one before wrote. `change` alters the rows it is given
 // and they are written when it returns; when it throws, nothing is.

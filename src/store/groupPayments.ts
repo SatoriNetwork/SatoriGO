@@ -62,7 +62,7 @@ import { NostrError } from '../services/nostr/errors';
 import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
 import { NO_WALLET, publicKeysOf, useGroupList, walletAccess, type GroupAccess, type GroupBalance } from './groupList';
 import { liveService } from './liveStore';
-import { CHANGED, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, UNREAD, writeQueue } from './writeAndFollow';
+import { CHANGED, changeStoredRows, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, UNREAD, writeQueue } from './writeAndFollow';
 
 /** Of the payments only the relays name that can no longer happen, the most that are read at an open: the newest. */
 export const RELAY_PAYMENTS_READ = 50;
@@ -285,12 +285,7 @@ async function readKept(key: string): Promise<Kept[]> {
 
 const inTurn = writeQueue();
 
-function changeKept(key: string, change: (rows: Kept[]) => Kept[]): Promise<void> {
-  return inTurn(async () => {
-    const next = change(await readKept(key));
-    if (next.length) await getStorage().set(key, next);
-  });
-}
+const changeKept = (key: string, change: (rows: Kept[]) => Kept[]) => changeStoredRows(inTurn, key, readKept, change);
 
 /** `rows` with this payment's record, and what else is new of it; added when it is not there. */
 function keep(rows: Kept[], record: ProposalRecord, more: { no?: string; sent?: Sent } = {}): Kept[] {
