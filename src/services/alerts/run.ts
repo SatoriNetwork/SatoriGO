@@ -147,6 +147,8 @@ const RUN_MS = 270_000;
 /** How often Safe's service is asked of one shared wallet. It takes 5,000 asks
  *  in 30 days from one internet address, the app's screen's among them. */
 const SAFE_EVERY_MS = 3 * 60 * 60_000;
+/** From one question to Safe's service to the next, at the least: it takes 2 a second from one internet address. */
+const SAFE_GAP_MS = 500;
 
 /** The shared wallet of an account, however many wallets here own it. */
 const sharedBy = (a: WatchAccount) => `${a.chain}:${a.addresses[0].toLowerCase()}`;
@@ -161,6 +163,8 @@ export async function runCheck(
   const end = Date.now() + (opts.runMs ?? RUN_MS);
   // Safe's answers of this run, by shared wallet: its owners here share one ask.
   const asks = new Map<string, { at: number; answer: Promise<SafeList> }>();
+  // The chains are read at once, their questions to Safe go one by one: this is done when the next may be sent.
+  let line: Promise<unknown> = Promise.resolve();
 
   /** A shared wallet asked of too lately to ask again. */
   const askedLately = (account: WatchAccount) =>
@@ -189,14 +193,23 @@ export async function runCheck(
     };
     /** When Safe's service was asked for this account. */
     let asked: number | undefined;
-    const ask = (send: () => Promise<SafeList>) => {
-      // Given up on: nothing would keep that it asked.
-      if (stop.signal.aborted) throw new Error('given up');
-      let one = asks.get(sharedBy(account));
-      if (!one) asks.set(sharedBy(account), (one = { at: Date.now(), answer: send() }));
-      asked = one.at;
-      return one.answer;
-    };
+    const ask = (send: () => Promise<SafeList>) =>
+      new Promise<SafeList>((resolve, reject) => {
+        line = line.then(async () => {
+          // Given up on, waiting or before: nothing is sent, as nothing would keep that it asked.
+          if (stop.signal.aborted) return reject(new Error('given up'));
+          let one = asks.get(sharedBy(account));
+          let gap: Promise<unknown> | undefined;
+          if (!one) {
+            gap = new Promise((done) => setTimeout(done, SAFE_GAP_MS));
+            asks.set(sharedBy(account), (one = { at: Date.now(), answer: send() }));
+          }
+          asked = one.at;
+          resolve(one.answer);
+          // The next waits for the answer too, and one refused or failed holds it up no longer.
+          await Promise.allSettled([one.answer, gap]);
+        });
+      });
     try {
       const answer = await Promise.race([
         read(account, before, servers, { deadline: Date.now() + budget - Math.min(WIND_UP_MS, budget / 3), signal: stop.signal, first }, ask, kept?.at),

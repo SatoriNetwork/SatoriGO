@@ -308,6 +308,75 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     expect(asks()).toBe(0);
   });
 
+  /** A shared wallet on each of three networks, all read from the one stand-in node. */
+  const onThree = () => ['base', 'ethereum', 'bsc'].map((chain): WatchAccount => ({ ...shared(), key: `safe:w1:${chain}:${SAFE.toLowerCase()}`, chain }));
+  const oneNode: Servers = { ...liveServers, node: () => liveServers.node('base') };
+  /** The waits faked too, not the date alone as above: vitest takes no second set while the first is in force. */
+  const fakeTime = async () => {
+    // Loaded before: a first load takes real time, in which a faked clock runs on to the account's limit.
+    await import('../chain/evm');
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  };
+  /** A run on fake time, till nothing is left to wait for. */
+  const through = async (p: ReturnType<typeof phone>) => {
+    const going = p.run();
+    await vi.runAllTimersAsync();
+    return going;
+  };
+
+  it("3: the networks are read at once and Safe's service is asked one question at a time, 500 ms apart or more", async () => {
+    await fakeTime();
+    const answer = fake.fetch;
+    const sent: number[] = [];
+    let flying = 0;
+    let most = 0;
+    // The first answer takes longer than the 500 ms, the others come at once.
+    const takes = [800, 0, 0];
+    vi.stubGlobal('fetch', (async (input: string, init?: RequestInit) => {
+      if (!String(input).includes('api.safe.global')) return answer(input, init);
+      const ms = takes[sent.push(Date.now()) - 1];
+      most = Math.max(most, ++flying);
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      flying--;
+      return answer(input, init);
+    }) as typeof fetch);
+    expect((await through(phone(onThree(), oneNode))).reported).toHaveLength(3);
+    expect(most).toBe(1);
+    expect(sent.slice(1).map((at, i) => at - sent[i] >= 500)).toEqual([true, true]);
+  });
+
+  it('3: one given up on while it waits its turn asks nothing and is not counted as asked', async () => {
+    await fakeTime();
+    const [one, two] = onThree();
+    const p = phone([one, two], oneNode);
+    const held = fake.hold('api.safe.global');
+    const going = p.run({ accountMs: 1000 });
+    await vi.advanceTimersByTimeAsync(1000);
+    const { reported } = await going;
+    expect(reported).toHaveLength(1);
+    held.letGo();
+    await vi.runAllTimersAsync();
+    expect(asks()).toBe(1);
+    // Never asked, so the next run asks for it, while the other waits its 3 hours.
+    expect((await through(p)).reported).toEqual([one.key, two.key].filter((key) => key !== reported[0]));
+    expect(asks()).toBe(2);
+  });
+
+  it('3: a question that is refused or fails does not stop the next one', async () => {
+    const asked = vi
+      .spyOn(await import('../chain/evm'), 'waitingOnSafe')
+      .mockRejectedValueOnce(new Error('broke'))
+      .mockResolvedValueOnce({ ok: false, why: 'limit', message: '' });
+    await fakeTime();
+    const p = phone(onThree(), oneNode);
+    await through(p);
+    expect(asked).toHaveBeenCalledTimes(3);
+    // The third is answered and has its first look. The two before it are counted as asked, no more.
+    expect(Object.values(p.state()).map((s) => s.kind ?? 'asked').sort()).toEqual(['asked', 'asked', 'waiting']);
+    asked.mockRestore();
+  });
+
   it("4: Safe's service not answering: nothing told, nothing marked seen, and the money check goes on", async () => {
     const money: WatchAccount = { key: 'w1:base', walletId: 'w1', walletName: 'Main', kind: 'evm', chain: 'base', addresses: [O1] };
     const p = phone([shared(), money]);
