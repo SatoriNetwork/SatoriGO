@@ -715,6 +715,17 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - A shared wallet on Evrmore is watched only once Shared wallets has listed it on
       this phone and, where somebody else added you to it, once you keep it there.
       What a member signed before you turned the notices on may not be told.
+    - A notice can still come of what you have already read of a payment channel
+      or a shared wallet: if it came onto the page while the app was behind
+      another app, as the result of a payment you just sent can; if you closed
+      the app, opened it again and read something else of the kind before the
+      phone had looked; or if the payer's message of a channel nothing is paid
+      on yet was found only by the search for channels others opened.
+    - What a page has drawn counts as read, also what is further down than you
+      have scrolled, so no notice of it comes afterwards.
+    - A very big wallet on a slow server can take longer to read than one look
+      has. What came in since the last look that got through is then told late,
+      by the next one that does.
 
 51. **Payment channels, in the Android app, need looking after.**
     - What was paid to you waits in the channel until you claim it. Claim it before

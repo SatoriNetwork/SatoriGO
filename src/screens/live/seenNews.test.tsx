@@ -43,7 +43,7 @@ import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
 import { channelScript, signCommitment, timeoutOfDays } from '../../services/chain/channel';
 import { p2shAddress, p2shOutputScript } from '../../services/chain/p2sh';
 import { publishPayment } from '../../services/nostr/channelRelay';
-import { counted, hear, heardIn } from '../../services/nostr/heard';
+import { counted, hear, heardIn, heardOf } from '../../services/nostr/heard';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { fakeChain } from '../../test/fakeChannelWorld';
 import { fakeRelays, readNotes } from '../../test/fakeRelays';
@@ -151,7 +151,7 @@ describe('Payment channels: what was read there is not told again', () => {
     return {
       address: p2shAddress(script, EVRMORE_MAINNET),
       /** The payer writes of it: the script alone, as before a first payment. */
-      writes: () => publishPayment({ script: bytesToHex(script) }, at(), EVRMORE_MAINNET, payer),
+      writes: (date = at()) => publishPayment({ script: bytesToHex(script) }, date, EVRMORE_MAINNET, payer),
       /** The payer pays on it, from the coin that is there, or from one the chain does not list. */
       pays: (amount: bigint, from: { txid: string; vout: number } = coin) => {
         const { commitment } = signCommitment(
@@ -290,6 +290,30 @@ describe('Payment channels: what was read there is not told again', () => {
     await act(async () => answer());
     await arrived();
     expect(await check('channel')).toEqual([UPDATED]);
+  });
+
+  // KNOWN_LIMITATIONS.md, entry 50. The note is the script alone, dated as the store dates one (SCRIPT_AGE back).
+  it('known limit: a script alone that only the search for others heard is told, with its card on the page', async () => {
+    // A payer of its own: what other tests heard of theirs stays heard.
+    const a = await channel('unpaid');
+    await watched();
+    const at = Math.floor(Date.now() / 1000) - 2 * 365 * 86_400;
+    let written = false;
+    // It reaches the relays after the list of one's own is answered: the question for what anyone wrote is the search's.
+    fakeRelays.onCall = async (call) => {
+      if (written || !('read' in call) || 'from' in call.read || 'named' in call.read) return;
+      written = true;
+      await a.writes(at);
+    };
+    await read();
+    expect(screen.getByTestId(`live-channels-channel-${a.address}`)).toBeInTheDocument();
+    expect(heardOf(a.address).map((n) => n.at)).toEqual([at]);
+    expect(kept.shown).toEqual({});
+    expect(await check('channel')).toEqual([UPDATED]);
+    // Drawn again, after the note was heard, the card does count it.
+    cleanup();
+    await read();
+    expect(Object.values(kept.shown).join()).toContain(String(at));
   });
 
   it('a hidden channel, until the hidden ones are opened', async () => {
