@@ -76,10 +76,12 @@ const RECORDS: readonly RecordLine<unknown>[] = [
     // payment counts from all of them and the receiver claims the best of
     // them, so neither goes back whichever side is the older. A payer told to
     // sign no more stays told, and which key of the wallet it is on is known
-    // when either side knew it. All else of the row is the phone's.
-    met: (here, file) => ({
+    // when either side knew it. One they kept on either side is kept. All else
+    // of the row is the phone's.
+    met: ({ unkept, ...here }, file) => ({
       ...(file.key ? { key: file.key } : {}),
       ...here,
+      ...(unkept && file.unkept ? { unkept } : {}),
       commitments: [
         ...here.commitments,
         ...file.commitments.filter((c) => !here.commitments.some((mine) => isSameCommitment(mine, c))),
@@ -90,14 +92,15 @@ const RECORDS: readonly RecordLine<unknown>[] = [
     // payer signed. What it holds is the chain's to say. One they pay into reads
     // as one they opened, and only a payment their own key signed shows that.
     // Any key of theirs can be the payer's, and here only the first is known:
-    // with no payment, only one that pays that key is taken.
+    // with no payment, only one that pays that key is taken. As one a relay
+    // brings, it is theirs once they keep it.
     unproven: (r, key) => {
       const script = hexToBytes(r.script);
       const paid = readChannelScript(script)?.receiverPubkey;
       const paysThem = !!paid && bytesToHex(paid) === key.slice(key.lastIndexOf(':') + 1);
       const commitments = r.commitments.filter((c) => signedByPayer(script, c));
       if (!paysThem && !commitments.length) return null;
-      return { script: r.script, hidden: false, createdAt: new Date().toISOString(), commitments, coins: [] };
+      return { script: r.script, hidden: false, createdAt: new Date().toISOString(), commitments, coins: [], unkept: true };
     },
   }),
 

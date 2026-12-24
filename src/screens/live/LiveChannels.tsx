@@ -8,7 +8,7 @@ import { CopyButton } from '../../components/CopyButton';
 import { EmptyState } from '../../components/EmptyState';
 import { networkFor } from '../../services/chain/chainParams';
 import type { LiveNetworkId } from '../../services/chain/liveWallet';
-import { loadChannels, type ChannelsLoaded, type ChannelView } from '../../store/channels';
+import { loadChannels, loadStrangers, type ChannelsLoaded, type ChannelView, type StrangersLoaded } from '../../store/channels';
 import { useLiveStore } from '../../store/liveStore';
 import { Figures, Warning } from './channelParts';
 import { Header } from './pageParts';
@@ -53,17 +53,33 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
   /** The answer of the last look: the phone's own read is handed it, for what the network said. It goes with this
    *  list. */
   const last = useRef<ChannelsLoaded | null>(null);
+  /** Those somebody opened to this wallet and the person has not kept. */
+  const [strangers, setStrangers] = useState<StrangersLoaded | null>(null);
+  const lastStrangers = useRef<StrangersLoaded | null>(null);
 
   useEffect(() => {
     let stale = false;
     setAsking(true);
     void (async () => {
       // What the phone keeps shows at once; then the chain and the relays are asked.
+      let own: ChannelsLoaded = UNREAD;
       for (const ask of [false, true]) {
-        const answer = await loadChannels(ask, last.current).catch(() => UNREAD);
+        own = await loadChannels(ask, last.current).catch(() => UNREAD);
         if (stale) return;
-        if (ask) last.current = answer;
-        setLoaded(answer);
+        if (ask) last.current = own;
+        setLoaded(own);
+      }
+      // Only then the others', as there can be any number of them.
+      for (const ask of own.ok ? [false, true] : []) {
+        const answer = await loadStrangers(ask, { tip: own.ok ? own.tip : null, last: lastStrangers.current }).catch(() => null);
+        if (stale) return;
+        if (!answer) continue;
+        if (ask) lastStrangers.current = answer;
+        setStrangers(answer);
+        if (!answer.ok || !answer.ownNews) continue;
+        const again = await loadChannels(false, last.current).catch(() => own);
+        if (stale) return;
+        setLoaded(again);
       }
       setAsking(false);
     })();
@@ -77,6 +93,8 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
   const sent = (address: string) => {
     const look = last.current;
     if (look?.ok) last.current = { ...look, channels: look.channels.filter((c) => c.address !== address) };
+    const others = lastStrangers.current;
+    if (others?.ok) lastStrangers.current = { ...others, channels: others.channels.filter((c) => c.address !== address) };
   };
   // The way back to the list reads it again: what was done where the person was, or only reviewed, may have changed
   // what the phone keeps. It is asking from its first frame, so that the older read never says there are none.
@@ -101,7 +119,9 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
       />
     );
   }
-  const opened = loaded?.ok ? loaded.channels.find((c) => c.address === open) : undefined;
+  // One just kept is on both until the others' are read again.
+  const theirs = strangers?.ok && loaded?.ok ? strangers.channels.filter((c) => !loaded.channels.some((own) => own.address === c.address)) : [];
+  const opened = loaded?.ok ? [...loaded.channels, ...theirs].find((c) => c.address === open) : undefined;
   if (opened && loaded?.ok) {
     return (
       <LiveChannel
@@ -120,13 +140,15 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
     );
   }
 
-  const shown = loaded?.ok ? loaded.channels.filter((c) => !c.hidden) : [];
-  const hidden = loaded?.ok ? loaded.channels.filter((c) => c.hidden) : [];
+  const all = loaded?.ok ? [...loaded.channels, ...theirs] : [];
+  const cut = !!strangers?.ok && strangers.cut;
+  const shown = all.filter((c) => !c.hidden);
+  const hidden = all.filter((c) => c.hidden);
   const paying = shown.filter((c) => c.role === 'payer');
   const paid = shown.filter((c) => c.role === 'receiver');
   // Under a card that says some may be missing, or are elsewhere, or over the line that not all was read, there are not
   // "none yet".
-  const mayBeMore = hidden.length > 0 || (loaded?.ok && (loaded.unread.length > 0 || loaded.phoneNote !== null || loaded.cut));
+  const mayBeMore = hidden.length > 0 || (loaded?.ok && (loaded.unread.length > 0 || loaded.phoneNote !== null || cut));
   const cards = (views: ChannelView[]) => views.map((view) => <Card key={view.address} view={view} ticker={ticker} onOpen={() => setOpen(view.address)} />);
 
   return (
@@ -166,7 +188,9 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
             {loaded.phoneNote && <Warning testId="live-channels-phone-note">{loaded.phoneNote}</Warning>}
             <OldVersionCards unread={loaded.unread} kind={OLD} />
             {loaded.chainNote && <Warning testId="live-channels-chain-note">{loaded.chainNote}</Warning>}
-            {loaded.relayNote && <Warning testId="live-channels-relay-note">{loaded.relayNote}</Warning>}
+            {(loaded.relayNote ?? (strangers?.ok && strangers.relayNote)) && (
+              <Warning testId="live-channels-relay-note">{loaded.relayNote ?? (strangers?.ok && strangers.relayNote)}</Warning>
+            )}
             {paying.length > 0 && <div className="section-label">Channels you pay into</div>}
             {cards(paying)}
             {paid.length > 0 && <div className="section-label">Channels that pay you</div>}
@@ -186,7 +210,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
                 />
               </div>
             )}
-            {loaded.cut && !asking && (
+            {cut && !asking && (
               <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '10px 2px' }} data-testid="live-channels-cut">
                 More messages were sent to this wallet than the relays give at once, so a channel from somebody this phone does
                 not know yet may be missing. If you expect one, ask them to make a payment on it now, then look here again.

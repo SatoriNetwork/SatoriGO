@@ -34,7 +34,7 @@ import { setStorageForTests } from '../services/storage';
 import { fakeChain, lockOfKey as lockOf, nameOf, ONE_PHRASE as MY_PHRASE, OTHER_PHRASE, TestStorage, walletsOn, type FakeChain } from '../test/fakeChannelWorld';
 import { fakeRelays } from '../test/fakeRelays';
 import { oldChannelRecord } from '../test/oldChannelRecord';
-import { claim, fund, hideChannel, loadChannels, pay, quoteClaim, quoteFund, quoteOpen, quotePay, quoteTakeBack, takeBack, type ChannelsLoaded, type PayDraft } from './channels';
+import { claim, fund, hideChannel, loadChannels, loadStrangers, pay, quoteClaim, quoteFund, quoteOpen, quotePay, quoteTakeBack, takeBack, type ChannelsLoaded, type PayDraft } from './channels';
 
 const COIN = 100_000_000n;
 const DAY = 86_400;
@@ -313,11 +313,34 @@ describe('a payment of the old version', () => {
       return note({ script, address: p2shAddress(script, NET), coins: [] }, theirs, undefined, 1_800_000_000 + i);
     });
     fakeRelays.behind = [...flood, note(channel, THEM, signed(channel, THEM, 5n * COIN), 1_700_000_000)];
-    world.current = me;
-    const loaded = await loadChannels();
-    expect(loaded).toMatchObject({ ok: true, channels: [{ address: channel.address, paid: money(5n * COIN) }], relayNote: expect.stringMatching(/\b1 more was not/) });
+    const loaded = await look();
+    expect(loaded.channels).toMatchObject([{ address: channel.address, paid: money(5n * COIN) }]);
+    expect(await loadStrangers(true, { tip: loaded.tip })).toMatchObject({ channels: [], relayNote: expect.stringMatching(/\b1 more was not/) });
     // Its payer is asked for by name too.
     expect(fakeRelays.calls).toContainEqual({ read: { kinds: [KIND.CHANNEL_PAYMENT], to: [hexOf(mine)], from: [hexOf(THEM)] } });
+  });
+});
+
+describe('a channel a relay spoke of, and the old version kept', () => {
+  it.each(['its record found by a later look', 'its record found by the same look'])('is the person\'s own: %s', async (which) => {
+    const mine = me.deriveKey(0);
+    const channel = made(THEM, mine, 10n * COIN);
+    fakeRelays.behind = [note(channel, THEM, signed(channel, THEM, COIN))];
+    const marks = async () => {
+      const own = await look();
+      const others = await loadStrangers(true, { tip: own.tip });
+      return [...own.channels, ...(others.ok ? others.channels : [])].map((c) => c.unkept);
+    };
+    if (which.endsWith('a later look')) expect(await marks()).toEqual([true]);
+    keeps(record(channel));
+    // From the phone alone, too.
+    world.current = me;
+    expect(await loadChannels(false)).toMatchObject({ channels: [{ address: channel.address, unkept: false }] });
+    expect(await marks()).toEqual([false]);
+    // It lasts though the record is gone.
+    old.values = {};
+    expect(await marks()).toEqual([false]);
+    expect((await kept())[0]).not.toHaveProperty('unkept');
   });
 });
 

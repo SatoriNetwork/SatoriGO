@@ -1202,6 +1202,19 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
     expect(channelsIn(p)).toEqual([]);
   });
 
+  it('one the person has not kept is not looked at, neither for its payer nor for its claim, until it is', async () => {
+    const p = phone();
+    const theirs = { coins: [{ txid: 'ab'.repeat(32), vout: 0, value: '500000000', height: 10, since: 10 }] };
+    at(named('Coins'));
+    await keep(S, row(B, S), row(C, S, { ...theirs, unkept: true }));
+    await app.writeWatch();
+    expect(payers(p)).toEqual({ Savings: [hex(B)] });
+    expect(JSON.stringify(p.watch())).not.toContain(hex(C));
+    await keep(S, row(B, S), row(C, S, theirs));
+    await app.writeWatch();
+    expect(payers(p)).toEqual({ Savings: [hex(B), hex(C)].sort() });
+  });
+
   it('rule 5: holds public keys and names only, written by a locked app all the same', async () => {
     const p = phone();
     await keep(S, row(B, S));

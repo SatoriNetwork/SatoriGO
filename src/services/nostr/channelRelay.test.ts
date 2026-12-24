@@ -295,6 +295,36 @@ describe('more than a relay gives to one question', () => {
   });
 });
 
+describe('what else is asked, beside the channels that are named', () => {
+  const to = [RECEIVER.hex];
+  const kinds = [KIND.CHANNEL_PAYMENT];
+  const other = fakeKey('another who pays').hex;
+  const asked = async (also?: Parameters<typeof paymentsFor>[3]) => {
+    fakeRelays.calls = [];
+    const got = await paymentsFor(NET, RECEIVER, [ON], also);
+    return { got, also: fakeRelays.calls.flatMap((call) => ('read' in call && !call.read.named ? [call.read] : [])) };
+  };
+
+  it('is all there is, of the payers of those channels, unless it is said', async () => {
+    const all = [{ kinds, to }, { kinds, from: to }, { kinds, to, from: [ON.payer] }];
+    const { also } = await asked();
+    expect(also).toHaveLength(3);
+    expect(also).toEqual(expect.arrayContaining(all));
+  });
+
+  it('is what is said and no more: the notes of others whom I name, what anyone wrote, my own, or nothing', async () => {
+    expect((await asked({ payers: [other], anyone: false, own: false })).also).toEqual([{ kinds, to, from: [other] }]);
+    expect((await asked({ payers: [], own: false })).also).toEqual([{ kinds, to }]);
+    expect((await asked({ payers: [], anyone: false })).also).toEqual([{ kinds, from: to }]);
+    await publishPayment(PAYMENT, AT, NET, PAYER);
+    // The channel that is named comes all the same, and what was not asked is not said to be missing.
+    expect(await asked({ payers: [], anyone: false, own: false })).toEqual({
+      got: { payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true, cut: false },
+      also: [],
+    });
+  });
+});
+
 describe('more channels than one question holds', () => {
   const MANY = 23;
   const days = Array.from({ length: MANY }, (_, i) => i + 1);

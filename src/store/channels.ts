@@ -49,7 +49,7 @@ import { holdsAssets, p2shAddress, readP2shCoins, sumCoins, txFromHex } from '..
 import { DUST_THRESHOLD_SATS, type SignableUtxo } from '../services/chain/txBuilder';
 import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason } from '../services/chain/unansweredSend';
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
-import { eachAtOnce } from '../services/eachAtOnce';
+import { eachAtOnce, paced } from '../services/eachAtOnce';
 import { readMagicRecords, type MagicChannel } from '../services/magicRecords';
 import { fits, paymentsFor, publishPayment, type ChannelSaid, type PaidFrom } from '../services/nostr/channelRelay';
 import { NostrError } from '../services/nostr/errors';
@@ -60,7 +60,10 @@ import { writeQueue } from './writeAndFollow';
 
 /** The chains a channel can be on. */
 export const CHANNEL_CHAINS: readonly ChainId[] = ['evrmore-mainnet', 'evrmore-testnet', 'ravencoin-mainnet'];
-/** Of the channels only strangers' notes name, how many are looked up on the chain in one look. */
+/** Of the channels somebody opened to this wallet and the person has not kept, how many are shown, and how many more at a tap. */
+export const STRANGERS_PAGE = 50;
+/** Of those not shown, how many are looked up on the chain in one look: once of those the notes have news of, and once
+ *  of those with nothing in them. */
 const STRANGERS_AT_ONCE = 50;
 /** How many channels are read from the chain at once, as of shared wallets (groupList.ts). Each has four requests out
  *  at most, for its coins (p2sh.ts) and then for the headers of their blocks (channelClock.ts). */
@@ -101,12 +104,17 @@ export interface Row {
   /** Which of the wallet's keys is the script's, where it is not the first. */
   key?: string;
   hidden: boolean;
+  /** Only a relay spoke of it, and the person has not kept it. Without this it is their own, as is every row written
+   *  before there was a mark. It counts where this wallet is the one who is paid: a payer's row is theirs always. */
+  unkept?: true;
   createdAt: string;
   /** Newest first. The payer's: the last one signed here on each set of coins, and what the relays, a
    *  record or a file brought since. The receiver's: what the engine's keepCommitments returns. */
   commitments: Commitment[];
   /** Every coin ever read on its address, spent ones too. */
   coins: KeptCoin[];
+  /** Of one that is not kept and has no coin: the turn it was last looked up in, later ones being higher. */
+  looked?: number;
   /** How many outputs the chain last listed on its address that the wallet does not read. */
   leftOut?: number;
   /** The step of each asset it has held, as the server last said (the engine's AssetSteps, in digits). */
@@ -131,13 +139,14 @@ async function readRows(key: string): Promise<Row[]> {
   return Array.isArray(rows) ? rows : [];
 }
 
-/** Every list the phone keeps, of any wallet and chain, for a reader with no wallet open (services/alerts). */
+/** Every list the phone keeps, of any wallet and chain, for a reader with no wallet open (services/alerts): what the
+ *  person has not kept is in none, so nothing is looked for or told of it. */
 export async function keptChannelLists(): Promise<{ chainId: string; firstKey: string; rows: Row[] }[]> {
   const lists = (await getStorage().keys()).flatMap((key) => {
     const [head, chainId, firstKey] = key.split(':');
     return head === 'channels' && firstKey ? [{ key, chainId, firstKey }] : [];
   });
-  return Promise.all(lists.map(async ({ key, chainId, firstKey }) => ({ chainId, firstKey, rows: (await readRows(key)).filter((r) => typeof r?.script === 'string') })));
+  return Promise.all(lists.map(async ({ key, chainId, firstKey }) => ({ chainId, firstKey, rows: (await readRows(key)).filter((r) => typeof r?.script === 'string' && !r.unkept) })));
 }
 
 // One write after another, each over what the one before wrote. `change` alters the rows it is given
@@ -350,6 +359,19 @@ function known(me: Me, row: Pick<Row, 'script' | 'steps'>): Known | null {
   return { channel, terms, address: p2shAddress(script, me.net), role: key === payer ? 'payer' : 'receiver', mine: me.keys.get(key)!, key };
 }
 
+/** The terms of a channel somebody opened to this wallet and the person has not kept; null for any other row. A mark on a
+ *  payer's row says nothing. There can be thousands, so it reads the script and no more. */
+function apart(me: Me, row: Row): ChannelTerms | null {
+  if (!row.unkept) return null;
+  try {
+    const terms = readChannelScript(hexToBytes(row.script));
+    const isMine = (key: Uint8Array) => me.keys.has(bytesToHex(key));
+    return terms && isMine(terms.receiverPubkey) && !isMine(terms.senderPubkey) ? terms : null;
+  } catch {
+    return null;
+  }
+}
+
 function rowAt(me: Me, rows: Row[], address: string): { row: Row; known: Known } | null {
   for (const row of rows) {
     const k = known(me, row);
@@ -394,9 +416,9 @@ const unspent = (row: Row): Coin[] => row.coins.filter((k) => !k.spent).map(coin
 
 type Clock = ReturnType<typeof chainClock>;
 
-const inTime = (k: Known) => 'seconds' in timeoutLength(k.terms.timeout);
+const inTime = (k: Pick<Known, 'terms'>) => 'seconds' in timeoutLength(k.terms.timeout);
 /** Now, in what the channel's lock counts. */
-const nowFor = (k: Known, tip: Tip) => (inTime(k) ? tip.time : tip.height);
+const nowFor = (k: Pick<Known, 'terms'>, tip: Tip) => (inTime(k) ? tip.time : tip.height);
 
 /** What the chain has on a channel's address: its coins, and how many outputs there the wallet does
  *  not read. */
@@ -598,41 +620,47 @@ async function fromMagic(me: Me, rows: readonly Row[]): Promise<{ brought: Broug
   return { brought: mine, unread, given: magic !== null, looked };
 }
 
-/** What the relays hold for this wallet's first key and for each other one of its keys that a channel of `rows` is on,
- *  paid to it or by it. Each key is asked for by itself, and no other key of the wallet is. Whatever they say is only
- *  brought here: the engine checks it. What came counts, whether or not each thing asked was `answered`
- *  by some relay, or every one answered for the channels of `rows` that pay it (`whole`). Anyone can write that they opened a channel for me,
- *  and each one is looked up on the chain: of those neither the phone nor a note of my own names, only the
- *  newest are brought, last. */
-async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise<{ brought: Brought[]; answered: boolean; whole: boolean; cut: boolean; note: string | null }> {
-  const kept = new Set(rows.map((row) => row.script));
-  const channelsOf = new Map<string, PaidFrom[]>([[me.key, []]]);
-  for (const script of kept) {
-    const k = known(me, { script });
-    if (!k) continue;
-    const channels = channelsOf.get(k.key) ?? [];
-    if (k.role === 'receiver') channels.push({ payer: bytesToHex(k.terms.senderPubkey), address: k.address });
-    channelsOf.set(k.key, channels);
-  }
-  const reads = await Promise.all([...channelsOf].map(([key, channels]) => paymentsFor(me.net, me.keys.get(key)!, channels)));
-  const payments = reads.flatMap((read) => read.payments);
-  const answered = reads.every((read) => read.answered);
-  const whole = reads.every((read) => read.whole);
-  const cut = reads.some((read) => read.cut);
-  const strange = payments.filter(({ script }) => !kept.has(script) && known(me, { script })?.role !== 'payer');
-  const named = [...new Set(strange.sort((a, b) => b.at - a.at).map(({ script }) => script))];
-  const newest = new Set(named.slice(0, STRANGERS_AT_ONCE));
-  const taken = [...payments.filter((said) => !strange.includes(said)), ...strange.filter(({ script }) => newest.has(script))];
-  const brought = taken.map(({ script, partialTxHex, senderSigs, noMore, at }): Brought => ({
-    script,
-    from: 'relay',
-    noMore,
-    ...(partialTxHex === undefined ? {} : { commitment: { partialTxHex, senderSigs } }),
-    at,
-  }));
-  const left = named.length - newest.size;
-  const notes = [...(answered ? [] : [RELAY_UNREAD]), ...(left > 0 ? [strangersLeft(left)] : [])];
-  return { brought, answered, whole, cut, note: notes.join(' ') || null };
+/** What the relays hold for this wallet's first key and for each other one of its keys that a channel of `named` is on,
+ *  paid to it or by it. Each key is asked for by itself, and no other key of the wallet is. Of the channels of `named`
+ *  that pay it each one's note is asked for by its name, and beside them all else a key can be asked of, unless told not:
+ *  the other notes of those who pay it in `payersOf`, what `anyone` wrote to it, and what it wrote itself (`own`).
+ *  Whatever they say is only brought here: the engine checks it. What came counts, whether or not each thing asked was
+ *  `answered` by some relay, or every one answered for the channels of `named` that pay it (`whole`). */
+async function fromRelays(
+  me: Me,
+  named: readonly Pick<Row, 'script'>[],
+  { payersOf = named, anyone = true, own = true }: { payersOf?: readonly Pick<Row, 'script'>[]; anyone?: boolean; own?: boolean } = {},
+): Promise<{ brought: Brought[]; answered: boolean; whole: boolean; cut: boolean }> {
+  const asked = new Map<string, { channels: PaidFrom[]; payers: Set<string> }>([[me.key, { channels: [], payers: new Set() }]]);
+  const put = (rows: readonly Pick<Row, 'script'>[], add: (to: { channels: PaidFrom[]; payers: Set<string> }, from: PaidFrom) => void) => {
+    for (const script of new Set(rows.map((row) => row.script))) {
+      const k = known(me, { script });
+      if (!k) continue;
+      const of = asked.get(k.key) ?? { channels: [], payers: new Set() };
+      if (k.role === 'receiver') add(of, { payer: bytesToHex(k.terms.senderPubkey), address: k.address });
+      asked.set(k.key, of);
+    }
+  };
+  put(named, (to, from) => to.channels.push(from));
+  put(payersOf, (to, { payer }) => to.payers.add(payer));
+  const reads = await Promise.all(
+    [...asked].map(([key, { channels, payers }]) => paymentsFor(me.net, me.keys.get(key)!, channels, { payers: [...payers], anyone, own })),
+  );
+  const brought = reads
+    .flatMap((read) => read.payments)
+    .map(({ script, partialTxHex, senderSigs, noMore, at }): Brought => ({
+      script,
+      from: 'relay',
+      noMore,
+      ...(partialTxHex === undefined ? {} : { commitment: { partialTxHex, senderSigs } }),
+      at,
+    }));
+  return {
+    brought,
+    answered: reads.every((read) => read.answered),
+    whole: reads.every((read) => read.whole),
+    cut: reads.some((read) => read.cut),
+  };
 }
 
 /** Takes in a payment that was brought. True when the receiver has one it did not have. */
@@ -648,6 +676,9 @@ function takeCommitment(k: Known, row: Row, { commitment, noMore, at }: Brought)
     row.commitments.push(commitment);
     return false;
   }
+  // Anyone can make one on coins there never were, a new one for every look, and each would be kept. It stays at the
+  // relays until the chain has shown each of its coins here.
+  if (row.unkept && !madeOn(commitment)?.every((at) => row.coins.some((coin) => outpoint(coin) === at))) return false;
   try {
     // Only what the payer signed gets in, and nothing kept goes but for one that pays no less.
     row.commitments = keepCommitments(k.channel, row.commitments, commitment, row.coins.map(coinOf));
@@ -666,6 +697,8 @@ export interface ChannelView {
   /** Which of the script's two keys is this wallet's. */
   role: 'payer' | 'receiver';
   hidden: boolean;
+  /** Somebody else opened it, only a relay spoke of it, and the person has not kept it. */
+  unkept: boolean;
   /** The other side's channel key. */
   otherKey: string;
   /** How long the lock runs from each coin's own confirmation. */
@@ -719,16 +752,35 @@ export type ChannelsLoaded =
       tip: Tip | null;
       /** Why what is shown may be old, when the chain did not answer. */
       chainNote: string | null;
-      /** Why a payment made to this wallet may not show yet: the relays did not answer, or strangers
-       *  name more channels than are looked up at once. */
+      /** Why a payment made to this wallet may not show yet: the relays did not answer. */
       relayNote: string | null;
-      /** A relay had more for this wallet than it gives at once: a channel of a payer this phone does not know yet
-       *  may not be among these. */
-      cut: boolean;
       /** What Magic kept of channels on this network and is not among these, and why. */
       unread: MagicNotShown[];
       /** Why channels of this wallet may be missing, when the phone could not look for them all. */
       phoneNote: string | null;
+    }
+  | Failed;
+
+/** The channels somebody opened to this wallet and the person has not kept. */
+export type StrangersLoaded =
+  | {
+      ok: true;
+      /** The first of them, as many as were asked for: those to claim soon, those with something to claim and the rest, in
+       *  each the one that holds the most first; hidden ones after all others. */
+      channels: ChannelView[];
+      /** How many there are with something in them, shown or not, hidden ones apart. */
+      count: number;
+      /** How many more there are than `channels` has, hidden ones too. */
+      more: number;
+      /** As in ChannelsLoaded. */
+      chainNote: string | null;
+      /** The relays did not answer, or name more channels than are looked up at once. */
+      relayNote: string | null;
+      /** A relay had more for this wallet than it gives at once: a channel of a payer this phone does not know yet
+       *  may not be among these. */
+      cut: boolean;
+      /** A payment on one of the person's own came too: loadChannels has it, from the phone. */
+      ownNews: boolean;
     }
   | Failed;
 
@@ -785,6 +837,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     address: k.address,
     role: k.role,
     hidden: row.hidden,
+    unkept: k.role === 'receiver' && !!row.unkept,
     otherKey: bytesToHex(k.role === 'payer' ? k.terms.receiverPubkey : k.terms.senderPubkey),
     lock,
     holds: held,
@@ -805,10 +858,54 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   };
 }
 
+/** Reads each of `scripts` from the chain, a few at once, over what `rows` say of its coins, and the steps of the assets
+ *  there. A channel it does not answer for is not among what was read. */
+async function readAll(me: Me, scripts: readonly string[], rows: readonly Row[], clock: Clock) {
+  const read = new Map<string, Read>();
+  const before = new Map(rows.map((row) => [row.script, row.coins]));
+  await eachAtOnce(scripts, READ_AT_ONCE, async (script) => {
+    const k = known(me, { script });
+    if (!k) return;
+    try {
+      read.set(script, await readCoins(me, k, before.get(script) ?? [], clock));
+    } catch {
+      // Shown as last seen.
+    }
+  });
+  return { read, steps: await assetSteps(me, assetNames([...read.values()].flatMap((r) => r.coins))) };
+}
+
+/** What the chain has of one channel and what was `brought` of it, written into its row, or into a new one. Null where
+ *  there is none, or its script is no channel of this wallet's. */
+function takeIn(me: Me, rows: Row[], script: string, brought: readonly Brought[], chain: Read | undefined, steps: Record<string, string>) {
+  const onlyTold = brought.every((b) => b.from === 'relay');
+  let row = rows.find((r) => r.script === script);
+  if (!row) {
+    // Anyone can leave a payment at the relays: a channel only they speak of is taken up once the
+    // chain shows money on it.
+    if (brought.length === 0 || (onlyTold && !chain?.coins.length)) return null;
+    const { hidden = false, createdAt = new Date().toISOString() } = brought[0];
+    row = { script, hidden, unkept: true, createdAt, commitments: [], coins: [] };
+    rows.push(row);
+  }
+  const seen = brought.flatMap((b) => b.seen ?? []);
+  if (chain && takeCoins(row, chain).some((coin) => !seen.includes(coin))) row.hidden = false;
+  takeSteps(row, steps);
+  const k = known(me, row);
+  if (!k) return null;
+  if (k.key !== me.key) row.key = k.key;
+  // The payer opened it, and the old version kept only what was its person's.
+  if (k.role === 'payer' || !onlyTold) delete row.unkept;
+  // A record is no news: what the person hid stays hidden.
+  for (const b of brought) if (takeCommitment(k, row, b) && b.from === 'relay') row.hidden = false;
+  return { row, known: k };
+}
+
 /**
- * This wallet's channels. With `ask`, each is read from the chain first and the relays are asked what
- * was paid to this wallet and by it; a channel the chain does not answer for is shown as the phone
- * last saw it, and the relays not answering takes nothing away. Without, nothing is asked at all.
+ * This wallet's channels, without those somebody opened to it and the person has not kept: loadStrangers has them, and
+ * however many there are, nothing here waits for one. With `ask`, each is read from the chain first and the relays are
+ * asked what was paid on it to this wallet, and what this wallet paid; a channel the chain does not answer for is shown as
+ * the phone last saw it, and the relays not answering takes nothing away. Without, nothing is asked at all.
  *
  * A read without may be handed `last`, the answer of the last look on the same open list: what that one heard of the
  * network stands until the next is answered. That is the chain's time, which channels the chain answered for, and what
@@ -827,52 +924,24 @@ export async function loadChannels(ask = true, last: ChannelsLoaded | null = nul
   const clock = chainClock(me.client);
   const before = await readRows(me.rows);
   const old = await fromMagic(me, before);
-  const found = ask
-    ? await fromRelays(me, [...before, ...old.brought])
-    : { brought: [], answered: false, cut: false, note: heard?.relayNote ?? null };
-  // Magic's first: a new row is what its record says, hidden there or not.
-  const all = [...old.brought, ...found.brought];
-  const scripts = [...new Set([...before, ...all].map(({ script }) => script))];
-  const read = new Map<string, Read>();
-  let steps: Record<string, string> = {};
-  let tip: Tip | null = heard?.tip ?? null;
-  if (ask) {
-    tip = await clock.tip().catch(() => null);
-    await eachAtOnce(scripts, READ_AT_ONCE, async (script) => {
-      const k = known(me, { script });
-      if (!k) return;
-      try {
-        read.set(script, await readCoins(me, k, before.find((row) => row.script === script)?.coins ?? [], clock));
-      } catch {
-        // Shown as last seen.
-      }
-    });
-    steps = await assetSteps(me, assetNames([...read.values()].flatMap((r) => r.coins)));
-  }
+  // After that: it can make one more key the wallet's.
+  const own = before.filter((row) => !apart(me, row));
+  const named = new Set([...own, ...old.brought].map(({ script }) => script));
+  const found = ask ? await fromRelays(me, [...own, ...old.brought], { payersOf: [], anyone: false }) : { brought: [] as Brought[], answered: false };
+  // Magic's first: a new row is what its record says, hidden there or not. A payer can name another channel of theirs in
+  // the note of one: that is a stranger's still.
+  const all = [...old.brought, ...found.brought.filter(({ script }) => named.has(script) || known(me, { script })?.role === 'payer')];
+  const scripts = [...new Set([...named, ...all.map(({ script }) => script)])];
+  const tip = ask ? await clock.tip().catch(() => null) : (heard?.tip ?? null);
+  const { read, steps } = ask ? await readAll(me, scripts, before, clock) : { read: new Map<string, Read>(), steps: {} };
   const untold: string[] = [];
   let rows = await changeRows(me.rows, (kept) => {
     for (const script of scripts) {
-      const chain = unlessOvertaken(me, script, read.get(script));
       const brought = all.filter((b) => b.script === script);
+      const at = takeIn(me, kept, script, brought, unlessOvertaken(me, script, read.get(script)), steps);
+      if (at?.known.role !== 'payer' || !read.has(script)) continue;
+      const { row, known: k } = at;
       const told = brought.filter((b) => b.from === 'relay');
-      let row = kept.find((r) => r.script === script);
-      if (!row) {
-        // Anyone can leave a payment at the relays: a channel only they speak of is taken up once the
-        // chain shows money on it.
-        if (brought.length === 0 || (told.length === brought.length && !chain?.coins.length)) continue;
-        const { hidden = false, createdAt = new Date().toISOString() } = brought[0];
-        row = { script, hidden, createdAt, commitments: [], coins: [] };
-        kept.push(row);
-      }
-      const seen = brought.flatMap((b) => b.seen ?? []);
-      if (chain && takeCoins(row, chain).some((coin) => !seen.includes(coin))) row.hidden = false;
-      takeSteps(row, steps);
-      const k = known(me, row);
-      if (!k) continue;
-      if (k.key !== me.key) row.key = k.key;
-      // A record is no news: what the person hid stays hidden.
-      for (const b of brought) if (takeCommitment(k, row, b) && b.from === 'relay') row.hidden = false;
-      if (k.role !== 'payer' || !read.has(script)) continue;
       const coins = unspent(row);
       const payment = best(k, row, coins)?.commitment;
       const hasIt = (b: Brought) => !payment || b.commitment?.partialTxHex === payment.partialTxHex;
@@ -894,6 +963,7 @@ export async function loadChannels(ask = true, last: ChannelsLoaded | null = nul
   const channels: ChannelView[] = [];
   let stale = false;
   for (const row of rows) {
+    if (apart(me, row)) continue;
     const k = known(me, row);
     if (!k) continue;
     const was = heard?.channels.find((c) => c.address === k.address);
@@ -906,22 +976,169 @@ export async function loadChannels(ask = true, last: ChannelsLoaded | null = nul
   const further = rows.filter((row) => row.key && !me.keys.has(row.key)).length;
   const phone = [...(old.given ? [] : [OLD_NOT_GIVEN]), ...(!old.looked ? [NOT_LOOKED] : further > 0 ? [furtherOn(further)] : [])];
   const chainNote = stale ? CHAIN_STALE : (heard?.chainNote ?? null);
-  const notes = { chainNote, relayNote: found.note, phoneNote: phone.join(' ') || null };
-  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, tip, cut: found.cut, unread: old.unread, ...notes };
+  const relayNote = ask && !found.answered ? RELAY_UNREAD : (heard?.relayNote ?? null);
+  const notes = { chainNote, relayNote, phoneNote: phone.join(' ') || null };
+  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, tip, unread: old.unread, ...notes };
 }
 
-/** Hides a channel from the list, or shows it again. It stays on the phone either way, and new
- *  money in it shows it again. */
-export async function hideChannel(address: string, hidden: boolean): Promise<{ ok: true } | Failed> {
+/** Those of `rows` somebody opened to this wallet, not kept and with a coin in them, in the order they are shown in
+ *  (StrangersLoaded.channels). It goes by what lies in the row alone, as to check one signature takes longer than all of
+ *  it: a payment kept was checked when it came in, so one whose coins are all there counts as something to claim. */
+async function strangersIn(me: Me, rows: readonly Row[], tip: Tip | null): Promise<Row[]> {
+  const pause = paced();
+  const placed: { row: Row; place: number; coin: bigint }[] = [];
+  for (const row of rows) {
+    const terms = apart(me, row);
+    const coins = terms ? unspent(row) : [];
+    if (!terms || coins.length === 0) continue;
+    await pause();
+    const there = new Set(coins.map(outpoint));
+    const canClaim = row.commitments.some((commitment) => madeOn(commitment)?.every((at) => there.has(at)));
+    const from = claimDeadline({ script: hexToBytes(row.script), net: me.net }, lockStarts(coins));
+    const soon = tip !== null && from !== null && nowFor({ terms }, tip) >= claimSoonFrom(timeoutLength(terms.timeout), from);
+    placed.push({ row, place: (row.hidden ? 3 : 0) + (canClaim ? (soon ? 0 : 1) : 2), coin: sumCoins(coins).coin });
+  }
+  return placed.sort((a, b) => a.place - b.place || (a.coin < b.coin ? 1 : a.coin > b.coin ? -1 : 0)).map(({ row }) => row);
+}
+
+/**
+ * The channels somebody opened to this wallet and the person has not kept, the first `most` of them. What is paid in one
+ * is theirs to claim all the same. The person's own come first: this is asked once loadChannels has answered, whose `tip`
+ * it is handed, and waits for nothing of it.
+ *
+ * Anyone can open one, and write that they did, as often as they like. So with `ask` the chain is read for no more than
+ * three times STRANGERS_AT_ONCE of them, whatever is stored: the first page, which the relays are asked about by name; those
+ * the notes have news of, new ones too, the ones of who pays a channel the person keeps first and then by the newest note;
+ * and those with nothing in them when last read, in turn, since one wrong answer of the chain can say so.
+ * One with nothing in it is not shown. Where no payment on it is kept either, it goes once the chain has said so again: its
+ * note and a coin bring it back as they brought it first.
+ *
+ * Without `ask` nothing is asked, and what `last` heard stands, as in loadChannels. With 'more' only those that `last` does
+ * not have are asked for: the next page.
+ */
+export async function loadStrangers(
+  ask: boolean | 'more',
+  { tip, last = null, most = STRANGERS_PAGE }: { tip: Tip | null; last?: StrangersLoaded | null; most?: number },
+): Promise<StrangersLoaded> {
+  const me = await who();
+  if (!me) return no(NOT_OPEN);
+  const heard = ask !== true && last?.ok ? last : null;
+  const had = new Map(heard?.channels.map((c) => [c.address, c]));
+  let rows = await readRows(me.rows);
+  let read = new Map<string, Read>();
+  let asked = new Set<string>();
+  let found = { answered: true, cut: heard?.cut ?? false };
+  let left = 0;
+  let ownNews = false;
+  if (ask) {
+    const before = rows;
+    const page = (await strangersIn(me, before, tip)).slice(0, most).filter((row) => !had.has(known(me, row)!.address));
+    const own = before.filter((row) => !apart(me, row));
+    const { brought, ...rest } = await fromRelays(me, page, ask === 'more' ? { payersOf: [], anyone: false, own: false } : { payersOf: own, own: false });
+    found = { answered: rest.answered, cut: found.cut || rest.cut };
+    const news = ask === 'more' ? [] : newsOf(me, before, new Set(page.map((row) => row.script)), own, brought);
+    const named = news.slice(0, STRANGERS_AT_ONCE);
+    left = news.length - named.length;
+    const empty = ask === 'more' ? [] : before.filter((row) => row.coins.every((coin) => coin.spent) && !named.includes(row.script) && apart(me, row));
+    const inTurn = empty.sort((a, b) => (a.looked ?? 0) - (b.looked ?? 0)).slice(0, STRANGERS_AT_ONCE);
+    const turn = 1 + before.reduce((latest, row) => Math.max(latest, row.looked ?? 0), 0);
+    const scripts = [...page.map((row) => row.script), ...named, ...inTurn.map((row) => row.script)];
+    // A relay that does not look notes up by name gives those of the person's own channels here alone.
+    const mine = new Set(own.map((row) => row.script));
+    const toOwn = brought.filter((b) => b.commitment && mine.has(b.script));
+    const chain = await readAll(me, scripts, before, chainClock(me.client));
+    read = chain.read;
+    asked = new Set(scripts);
+    if (scripts.length > 0 || toOwn.length > 0) {
+      rows = await changeRows(me.rows, (kept) => {
+        for (const script of scripts) {
+          const now = unlessOvertaken(me, script, read.get(script));
+          const row = takeIn(me, kept, script, brought.filter((b) => b.script === script), now, chain.steps)?.row;
+          if (!row?.unkept) continue;
+          if (row.coins.some((coin) => !coin.spent)) delete row.looked;
+          else if (now && row.commitments.length === 0) kept.splice(kept.indexOf(row), 1);
+          else row.looked = turn;
+        }
+        for (const b of toOwn) {
+          const row = kept.find((r) => r.script === b.script);
+          const k = row && known(me, row);
+          if (k?.role !== 'receiver' || !takeCommitment(k, row!, b)) continue;
+          row!.hidden = false;
+          ownNews = true;
+        }
+        return kept;
+      });
+    }
+  }
+  const order = await strangersIn(me, rows, tip);
+  const channels: ChannelView[] = [];
+  const pause = paced();
+  let stale = false;
+  for (const row of order.slice(0, most)) {
+    await pause();
+    const k = known(me, row)!;
+    const isRead = read.has(row.script) || !!had.get(k.address)?.fresh;
+    const fresh = isRead && tip !== null && stepless(k, unspent(row)).length === 0;
+    stale ||= asked.has(row.script) && !fresh;
+    channels.push(viewOf(k, row, tip, fresh));
+  }
+  const relays = [...(found.answered ? [] : [RELAY_UNREAD]), ...(left > 0 ? [strangersLeft(left)] : [])].join(' ');
+  return {
+    ok: true,
+    channels,
+    count: order.filter((row) => !row.hidden).length,
+    more: order.length - channels.length,
+    chainNote: stale ? CHAIN_STALE : (heard?.chainNote ?? null),
+    relayNote: relays || (heard?.relayNote ?? null),
+    cut: found.cut,
+    ownNews,
+  };
+}
+
+/** The channels, by their script, that what the relays `brought` says something new of: one the phone does not have, or a
+ *  payment it does not have on one that is not kept. Those `shown` are read anyway. First those of who pays one of the
+ *  person's `own`, then by the newest note. */
+function newsOf(me: Me, rows: readonly Row[], shown: ReadonlySet<string>, own: readonly Row[], brought: readonly Brought[]): string[] {
+  const kept = new Map(rows.map((row) => [row.script, row]));
+  const payer = (script: string) => bytesToHex(readChannelScript(hexToBytes(script))!.senderPubkey);
+  const payers = new Set(own.flatMap((row) => (known(me, row)?.role === 'receiver' ? [payer(row.script)] : [])));
+  const mine = new Set(own.map((row) => row.script));
+  const at = new Map<string, number>();
+  for (const b of brought) {
+    if (shown.has(b.script) || mine.has(b.script)) continue;
+    const row = kept.get(b.script);
+    if (row && (!b.commitment || row.commitments.some((c) => isSameCommitment(c, b.commitment!)))) continue;
+    if (!at.has(b.script) && known(me, b)?.role !== 'receiver') continue;
+    at.set(b.script, Math.max(at.get(b.script) ?? 0, b.at ?? 0));
+  }
+  const isPayers = (script: string) => Number(payers.has(payer(script)));
+  return [...at.keys()].sort((a, b) => isPayers(b) - isPayers(a) || at.get(b)! - at.get(a)!);
+}
+
+/** Writes what the person said of a channel into its row. */
+async function changeAt(address: string, change: (row: Row) => void): Promise<{ ok: true } | Failed> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
   const found = await changeRows(me.rows, (rows) => {
     const at = rowAt(me, rows, address);
-    if (at) at.row.hidden = hidden;
+    if (at) change(at.row);
     return !!at;
   });
   return found ? { ok: true } : no(NO_CHANNEL);
 }
+
+/** Hides a channel from the list, or shows it again. It stays on the phone either way, and new
+ *  money in it shows it again. */
+export const hideChannel = (address: string, hidden: boolean) =>
+  changeAt(address, (row) => {
+    row.hidden = hidden;
+  });
+
+/** Keeps a channel somebody opened to this wallet: from then on it is the person's own, and is watched. */
+export const keepChannel = (address: string) =>
+  changeAt(address, (row) => {
+    delete row.unkept;
+  });
 
 // ---------------------------------------------------------------------------
 // Opening and funding
@@ -1454,7 +1671,11 @@ export function claim(draft: ClaimDraft): Promise<Done> {
     // What the person has not read of it. That something they did read is so no longer holds nothing back.
     const silent = now.ok && !!now.draft.note && now.draft.note !== draft.note;
     const unread = now.ok && !!now.draft.unread && now.draft.unread !== draft.unread;
-    if (same && !silent && !unread) return null;
+    if (same && !silent && !unread) {
+      // What the person claims is theirs from now on. That the phone could not write so stops no claim.
+      await keepChannel(draft.address).catch(() => undefined);
+      return null;
+    }
     // Pressed again after its answer was lost, this claim may itself be what took the coins.
     const isOut = await me.client.request(ELECTRUM_METHODS.txGet, [draft.txid]).then(() => true, () => false);
     if (isOut) return { ok: true, txid: draft.txid };

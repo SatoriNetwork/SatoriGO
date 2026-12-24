@@ -18,7 +18,7 @@ vi.mock('./engine', () => ({
 }));
 
 import { MemoryStorageAdapter } from '../storage';
-import { putBackRecords, readRecords, recordsOf } from './backupRecords';
+import { putBackRecords, readRecords, recordsAddTo, recordsOf } from './backupRecords';
 
 const FIRST_KEY = `02${'ab'.repeat(32)}`;
 const GROUP = 'eHNUGzw8ZG9PGC8gKtnneyMaQXQTtAUm98';
@@ -255,6 +255,18 @@ describe('backup records: a channel that is on the phone and in the file', () =>
     await putBackRecords(storage, { [key]: [row({ commitments: [commitment(1)], noMore: true }), row({ script: '63ef' })] });
     const after = (await storage.get<{ noMore?: true }[]>(key))!;
     expect(after.map((r) => r.noMore)).toEqual([true, true]);
+  });
+
+  it('one the person kept on either side is kept, and one kept on neither stays as it was; run again it changes nothing', async () => {
+    const apart = { unkept: true as const };
+    const here = [row({}), row({ script: '63cd', ...apart }), row({ script: '63ef', ...apart })];
+    const file = [row(apart), row({ script: '63cd' }), row({ script: '63ef', ...apart }), row({ script: '6301', ...apart })];
+    const storage = await phoneWith({ [key]: here });
+    for (let again = 0; again < 2; again++) {
+      await putBackRecords(storage, { [key]: file });
+      expect(await storage.get(key)).toEqual([row({}), row({ script: '63cd' }), row({ script: '63ef', ...apart }), row({ script: '6301', ...apart })]);
+      expect(await recordsAddTo(await readRecords(storage), { [key]: file })).toBe(false);
+    }
   });
 
   it('which key of the wallet it is on is known when either side knew it', async () => {

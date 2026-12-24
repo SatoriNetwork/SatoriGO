@@ -462,9 +462,9 @@ describe('backup records: added from a file nothing shows to be their own', () =
   const row = (of: Uint8Array, commitments: unknown[] = []) => ({
     script: bytesToHex(of), hidden: false, createdAt: '2026-12-01T00:00:00.000Z', commitments, coins: [],
   });
-  /** A row as it is taken: its script and its payments, and nothing else of the file's. */
+  /** A row as it is taken: its script and its payments, and nothing else of the file's. Nobody has kept it yet. */
   const taken = (of: { script: string; commitments: unknown[] }) => ({
-    script: of.script, hidden: false, createdAt: expect.any(String), commitments: of.commitments, coins: [],
+    script: of.script, hidden: false, createdAt: expect.any(String), commitments: of.commitments, coins: [], unkept: true,
   });
 
   it('brings a channel they pay into only where a payment on it carries their own signature', async () => {

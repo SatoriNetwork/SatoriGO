@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eachAtOnce } from './eachAtOnce';
+import { eachAtOnce, paced } from './eachAtOnce';
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const ITEMS = [1, 2, 3, 4, 5, 6, 7];
@@ -39,5 +39,22 @@ describe('eachAtOnce', () => {
     await eachAtOnce([], 3, async () => {
       throw new Error('not called');
     });
+  });
+});
+
+describe('paced', () => {
+  it('lets the page answer once the work has gone on for a moment, and holds nothing up before', async () => {
+    let answered = 0;
+    const page = setInterval(() => (answered += 1), 0);
+    const pause = paced();
+    for (let i = 0; i < 1000; i++) await pause();
+    expect(answered).toBe(0);
+    for (let i = 0; i < 4; i++) {
+      const from = performance.now();
+      while (performance.now() - from < 35);
+      await pause();
+    }
+    clearInterval(page);
+    expect(answered).toBeGreaterThanOrEqual(3);
   });
 });
