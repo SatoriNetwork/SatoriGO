@@ -19,26 +19,16 @@ vi.mock('#platform-native', async (importOriginal) => ({
   nativeMagicKeys: { read: hoisted.read, kept: async () => ({ status: 'kept' }), finish: async () => {} },
 }));
 
-vi.mock('./services/chain/electrumClient', async (original) => ({
-  ...(await original<typeof import('./services/chain/electrumClient')>()),
-  createElectrumClient: () => ({
-    connect: async () => {},
-    isConnected: () => true,
-    endpoint: () => 'wss://fake',
-    close: () => {},
-    setPoolChain: () => {},
-    request: async (method: string) => {
-      if (method === 'blockchain.scripthash.get_history' || method === 'blockchain.scripthash.listunspent') return [];
-      if (method === 'blockchain.scripthash.get_balance') return { confirmed: 0, unconfirmed: 0 };
-      throw new Error(`unexpected ${method}`);
-    },
-  }),
-}));
+// Servers that hold nothing.
+vi.mock('./services/chain/electrumClient', async (original) => {
+  const { scriptedClient, served } = await import('./test/scriptedServer');
+  return {
+    ...(await original<typeof import('./services/chain/electrumClient')>()),
+    createElectrumClient: () => scriptedClient(async (method, params = []) => served(method, params)),
+  };
+});
 
-vi.mock('./services/prices', async (original) => ({
-  ...(await original<typeof import('./services/prices')>()),
-  fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
-}));
+vi.mock('./services/prices', async (original) => (await import('./test/scriptedServer')).withNoPrices(await original<object>()));
 
 import { App } from './App';
 import { evrmoreAddressOfWords, planMagicImport, runMagicImport } from './services/magicImport';

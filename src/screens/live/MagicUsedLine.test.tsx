@@ -28,40 +28,33 @@ const hoisted = vi.hoisted(() => ({
   clients: 0,
 }));
 
-vi.mock('../../services/chain/electrumClient', async (original) => ({
-  ...(await original<typeof import('../../services/chain/electrumClient')>()),
-  createElectrumClient: (_servers: unknown, options?: { chainId?: string }) => {
-    const chainOf = (id?: string) => (id === 'ravencoin-mainnet' ? id : 'evrmore-mainnet');
-    let chain = chainOf(options?.chainId);
-    const by = ++hoisted.clients;
-    return {
-      connect: async () => {},
-      isConnected: () => true,
-      endpoint: () => 'wss://fake',
-      close: () => {},
-      setPoolChain: (next: string) => {
-        chain = chainOf(next);
-      },
-      request: async (method: string, params: unknown[] = []) => {
-        const [key, asset] = params as [string, string | true | undefined];
-        const held = chain === 'evrmore-mainnet' ? (hoisted.coins.get(key) ?? []) : [];
-        if (method === 'blockchain.scripthash.get_history') {
-          hoisted.asked.push({ chain, hash: key, by });
-          if (hoisted.down.has(chain) || hoisted.silent.has(`${chain} ${key}`)) throw new Error('socket closed mid-request');
-          if (held.length > 0) return held.map((c) => ({ tx_hash: c.tx_hash, height: c.height }));
-          return hoisted.used.has(`${chain} ${key}`) ? [{ tx_hash: 'a'.repeat(64), height: 1 }] : [];
-        }
-        if (method === 'blockchain.scripthash.get_balance') {
-          return { confirmed: asset === undefined ? held.reduce((n, c) => n + c.value, 0) : 0, unconfirmed: 0 };
-        }
-        if (method === 'blockchain.scripthash.listunspent') return typeof asset === 'string' ? [] : held;
-        if (method === 'blockchain.transaction.get') return hoisted.raws.get(key);
-        if (method === 'blockchain.estimatefee') return 0.0001;
-        throw new Error(`unexpected ${method}`);
-      },
-    };
-  },
-}));
+vi.mock('../../services/chain/electrumClient', async (original) => {
+  const { scriptedClient, seen, served } = await import('../../test/scriptedServer');
+  return {
+    ...(await original<typeof import('../../services/chain/electrumClient')>()),
+    createElectrumClient: (_servers: unknown, options?: { chainId?: string }) => {
+      const chainOf = (id?: string) => (id === 'ravencoin-mainnet' ? id : 'evrmore-mainnet');
+      let chain = chainOf(options?.chainId);
+      const by = ++hoisted.clients;
+      return scriptedClient(
+        async (method, params = []) => {
+          const [key] = params as [string];
+          const held = chain === 'evrmore-mainnet' ? (hoisted.coins.get(key) ?? []) : [];
+          if (method === 'blockchain.scripthash.get_history') {
+            hoisted.asked.push({ chain, hash: key, by });
+            if (hoisted.down.has(chain) || hoisted.silent.has(`${chain} ${key}`)) throw new Error('socket closed mid-request');
+            // Used, with no coin to show.
+            if (held.length === 0 && hoisted.used.has(`${chain} ${key}`)) return seen();
+          }
+          return served(method, params, held, hoisted.raws);
+        },
+        (next) => {
+          chain = chainOf(next);
+        },
+      );
+    },
+  };
+});
 
 // Home's line is the Android app's alone (LiveHome.tsx): this is that app.
 vi.mock('#platform-native', async (original) => ({
@@ -69,10 +62,7 @@ vi.mock('#platform-native', async (original) => ({
   nativeMagicKeys: { read: async () => ({ status: 'none' as const }), finish: async () => {} },
 }));
 
-vi.mock('../../services/prices', async (original) => ({
-  ...(await original<typeof import('../../services/prices')>()),
-  fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
-}));
+vi.mock('../../services/prices', async (original) => (await import('../../test/scriptedServer')).withNoPrices(await original<object>()));
 
 import { entropyToMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';

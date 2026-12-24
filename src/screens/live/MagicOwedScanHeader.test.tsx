@@ -26,39 +26,31 @@ const hoisted = vi.hoisted(() => ({
   balanceReads: [] as { at: string; answer: () => void }[],
 }));
 
-vi.mock('../../services/chain/electrumClient', async (original) => ({
-  ...(await original<typeof import('../../services/chain/electrumClient')>()),
-  createElectrumClient: () => ({
-    connect: async () => {},
-    isConnected: () => true,
-    endpoint: () => 'wss://fake',
-    close: () => {},
-    setPoolChain: () => {},
-    request: async (method: string, params: unknown[] = []) => {
-      // An answer takes a moment, as over a network: the screen draws between them.
-      await new Promise((r) => setTimeout(r, 1));
-      const [key, asset] = params as [string, string | true | undefined];
-      const held = hoisted.coins.get(key) ?? [];
-      if (method === 'blockchain.scripthash.get_history') {
-        if (hoisted.held.has(key)) await new Promise<void>((resolve) => hoisted.waiting.push(resolve));
-        if (hoisted.broken.has(key)) throw new Error('socket closed mid-request');
-        return held.map((c) => ({ tx_hash: c.tx_hash, height: c.height }));
-      }
-      // The wallet's balance read is this list of coins.
-      if (method === 'blockchain.scripthash.listunspent' && typeof asset !== 'string' && hoisted.heldBalances.has(key)) {
-        await new Promise<void>((answer) => hoisted.balanceReads.push({ at: key, answer }));
-      }
-      if (method === 'blockchain.scripthash.get_balance') {
-        return { confirmed: held.reduce((n, c) => n + c.value, 0), unconfirmed: 0 };
-      }
-      if (method === 'blockchain.scripthash.listunspent') return typeof asset === 'string' ? [] : held;
-      if (method === 'blockchain.transaction.get') return hoisted.raws.get(key);
-      // The tip: without it the wallet is offline.
-      if (method === 'blockchain.headers.subscribe') return { height: 1 };
-      throw new Error(`unexpected ${method}`);
-    },
-  }),
-}));
+vi.mock('../../services/chain/electrumClient', async (original) => {
+  const { scriptedClient, served } = await import('../../test/scriptedServer');
+  return {
+    ...(await original<typeof import('../../services/chain/electrumClient')>()),
+    createElectrumClient: () =>
+      scriptedClient(async (method, params = []) => {
+        // An answer takes a moment, as over a network: the screen draws between them.
+        await new Promise((r) => setTimeout(r, 1));
+        const [key, asset] = params as [string, string | true | undefined];
+        // As it was when asked: a read held back answers with that.
+        const coins = hoisted.coins.get(key);
+        if (method === 'blockchain.scripthash.get_history') {
+          if (hoisted.held.has(key)) await new Promise<void>((resolve) => hoisted.waiting.push(resolve));
+          if (hoisted.broken.has(key)) throw new Error('socket closed mid-request');
+        }
+        // The wallet's balance read is this list of coins.
+        if (method === 'blockchain.scripthash.listunspent' && typeof asset !== 'string' && hoisted.heldBalances.has(key)) {
+          await new Promise<void>((answer) => hoisted.balanceReads.push({ at: key, answer }));
+        }
+        // The tip: without it the wallet is offline.
+        if (method === 'blockchain.headers.subscribe') return { height: 1 };
+        return served(method, params, coins, hoisted.raws);
+      }),
+  };
+});
 
 // Home's line is the Android app's alone (LiveHome.tsx): this is that app.
 vi.mock('#platform-native', async (original) => ({
@@ -66,10 +58,7 @@ vi.mock('#platform-native', async (original) => ({
   nativeMagicKeys: { read: async () => ({ status: 'none' as const }), finish: async () => {} },
 }));
 
-vi.mock('../../services/prices', async (original) => ({
-  ...(await original<typeof import('../../services/prices')>()),
-  fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
-}));
+vi.mock('../../services/prices', async (original) => (await import('../../test/scriptedServer')).withNoPrices(await original<object>()));
 
 import { liveService, useLiveStore } from '../../store/liveStore';
 import { SyncStatusPill } from '../../components/SyncStatusPill';

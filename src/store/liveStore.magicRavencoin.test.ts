@@ -19,40 +19,24 @@ const hoisted = vi.hoisted(() => ({
   asked: { value: 0 },
 }));
 
-vi.mock('../services/chain/electrumClient', async (original) => ({
-  ...(await original<typeof import('../services/chain/electrumClient')>()),
-  createElectrumClient: () => ({
-    connect: async () => {},
-    isConnected: () => true,
-    endpoint: () => 'wss://fake',
-    close: () => {},
-    request: async (method: string, params: unknown[] = []) => {
-      hoisted.asked.value++;
-      const [key, asset] = params as [string, string | true | undefined];
-      const held = hoisted.coins.get(key) ?? [];
-      const plain = held.filter((c) => c.asset === undefined);
-      if (method === 'blockchain.scripthash.get_history') {
-        if (hoisted.down.value) throw new Error('socket closed mid-request');
-        return held.map((c) => ({ tx_hash: c.tx_hash, height: c.height }));
-      }
-      if (method === 'blockchain.scripthash.get_balance') {
-        return { confirmed: plain.reduce((n, c) => n + c.value, 0), unconfirmed: 0 };
-      }
-      // Asked with `true` the server lists assets too; with a name, that asset.
-      if (method === 'blockchain.scripthash.listunspent') {
-        return asset === true ? held : asset ? held.filter((c) => c.asset === asset) : plain;
-      }
-      if (method === 'blockchain.asset.get_meta') {
-        return { sats_in_circulation: 500_000_000, divisions: 0, reissuable: true, has_ipfs: false };
-      }
-      if (method === 'blockchain.transaction.get') return hoisted.raws.get(key);
-      if (method === 'blockchain.estimatefee') return 0.0001;
-      throw new Error(`unexpected ${method}`);
-    },
-  }),
-}));
+vi.mock('../services/chain/electrumClient', async (original) => {
+  const { scriptedClient, served } = await import('../test/scriptedServer');
+  return {
+    ...(await original<typeof import('../services/chain/electrumClient')>()),
+    createElectrumClient: () =>
+      scriptedClient(async (method, params = []) => {
+        hoisted.asked.value++;
+        const [key] = params as [string];
+        if (method === 'blockchain.scripthash.get_history' && hoisted.down.value) throw new Error('socket closed mid-request');
+        if (method === 'blockchain.asset.get_meta') {
+          return { sats_in_circulation: 500_000_000, divisions: 0, reissuable: true, has_ipfs: false };
+        }
+        return served(method, params, hoisted.coins.get(key), hoisted.raws);
+      }),
+  };
+});
 
-vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
+vi.mock('../services/prices', async (original) => (await import('../test/scriptedServer')).withNoPrices(await original<object>()));
 
 // The app's Base engine, which Daily's key moves into.
 vi.mock('../services/chain/engine', async (original) => ({

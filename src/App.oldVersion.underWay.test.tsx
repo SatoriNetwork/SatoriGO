@@ -25,34 +25,27 @@ vi.mock('#platform-native', async (importOriginal) => ({
   nativeMagicKeys: { read: hoisted.read, kept: async () => ({ status: 'kept' }), finish: async () => {} },
 }));
 
-vi.mock('./services/chain/electrumClient', async (original) => ({
-  ...(await original<typeof import('./services/chain/electrumClient')>()),
-  createElectrumClient: () => ({
-    connect: async () => {},
-    isConnected: () => true,
-    endpoint: () => 'wss://fake',
-    close: () => {},
-    setPoolChain: () => {},
-    request: async (method: string, params: unknown[] = []) => {
-      const [hash] = params as [string];
-      const held = hoisted.held.get(`${method} ${hash}`);
-      if (held) {
-        hoisted.waiting.add(`${method} ${hash}`);
-        await held;
-      }
-      if (method === 'blockchain.scripthash.get_history') return hoisted.used.has(hash) ? [{ tx_hash: 'a'.repeat(64), height: 1 }] : [];
-      const coin = hoisted.coins.get(hash);
-      if (method === 'blockchain.scripthash.listunspent') return coin ? [{ tx_hash: 'a'.repeat(64), tx_pos: 0, height: 1, value: coin }] : [];
-      if (method === 'blockchain.scripthash.get_balance') return { confirmed: coin ?? 0, unconfirmed: 0 };
-      throw new Error(`unexpected ${method}`);
-    },
-  }),
-}));
+vi.mock('./services/chain/electrumClient', async (original) => {
+  const { scriptedClient, seen, served } = await import('./test/scriptedServer');
+  return {
+    ...(await original<typeof import('./services/chain/electrumClient')>()),
+    createElectrumClient: () =>
+      scriptedClient(async (method, params = []) => {
+        const [hash] = params as [string];
+        const held = hoisted.held.get(`${method} ${hash}`);
+        if (held) {
+          hoisted.waiting.add(`${method} ${hash}`);
+          await held;
+        }
+        // Here history is not what the coins say, and a script hash's coins are one number.
+        if (method === 'blockchain.scripthash.get_history') return hoisted.used.has(hash) ? seen() : [];
+        const value = hoisted.coins.get(hash);
+        return served(method, params, value ? [{ tx_hash: 'a'.repeat(64), tx_pos: 0, height: 1, value }] : []);
+      }),
+  };
+});
 
-vi.mock('./services/prices', async (original) => ({
-  ...(await original<typeof import('./services/prices')>()),
-  fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
-}));
+vi.mock('./services/prices', async (original) => (await import('./test/scriptedServer')).withNoPrices(await original<object>()));
 
 import { App } from './App';
 import type { MoneroWalletHost } from './services/chain/monero/scanner';

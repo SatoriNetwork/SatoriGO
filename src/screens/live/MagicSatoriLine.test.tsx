@@ -26,32 +26,28 @@ vi.mock('../../services/chain/engine', async (original) => ({
   loadEvmModules: async () => await import('../../services/chain/evm'),
 }));
 
-vi.mock('../../services/chain/electrumClient', async (original) => ({
-  ...(await original<typeof import('../../services/chain/electrumClient')>()),
-  createElectrumClient: (_servers: unknown, options?: { chainId?: string }) => {
-    let chain = options?.chainId;
-    return {
-      connect: async () => {},
-      isConnected: () => true,
-      endpoint: () => 'wss://fake',
-      close: () => {},
-      setPoolChain: (next: string) => {
-        chain = next;
-      },
-      request: async (method: string, params: unknown[] = []) => {
-        const used = chain === 'ravencoin-mainnet' ? hoisted.usedOnRavencoin : hoisted.used;
-        if (method === 'blockchain.scripthash.get_history') {
-          if (hoisted.silent.has(String(params[0]))) throw new Error('socket closed mid-request');
-          return used.has(String(params[0])) ? [{ tx_hash: 'a'.repeat(64), height: 1 }] : [];
-        }
-        if (method === 'blockchain.scripthash.get_balance') return { confirmed: 0, unconfirmed: 0 };
-        if (method === 'blockchain.scripthash.listunspent') return [];
-        if (method === 'blockchain.estimatefee') return 0.0001;
-        throw new Error(`unexpected ${method}`);
-      },
-    };
-  },
-}));
+vi.mock('../../services/chain/electrumClient', async (original) => {
+  const { scriptedClient, seen, served } = await import('../../test/scriptedServer');
+  return {
+    ...(await original<typeof import('../../services/chain/electrumClient')>()),
+    createElectrumClient: (_servers: unknown, options?: { chainId?: string }) => {
+      let chain = options?.chainId;
+      return scriptedClient(
+        async (method, params = []) => {
+          const used = chain === 'ravencoin-mainnet' ? hoisted.usedOnRavencoin : hoisted.used;
+          if (method === 'blockchain.scripthash.get_history') {
+            if (hoisted.silent.has(String(params[0]))) throw new Error('socket closed mid-request');
+            return used.has(String(params[0])) ? seen() : [];
+          }
+          return served(method, params);
+        },
+        (next) => {
+          chain = next;
+        },
+      );
+    },
+  };
+});
 
 vi.mock('#platform-native', async (original) => ({
   ...(await original<typeof import('#platform-native')>()),
@@ -71,10 +67,7 @@ vi.mock('../../services/phoneLock', async (original) => ({
   passPhoneLock: async () => true,
 }));
 
-vi.mock('../../services/prices', async (original) => ({
-  ...(await original<typeof import('../../services/prices')>()),
-  fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
-}));
+vi.mock('../../services/prices', async (original) => (await import('../../test/scriptedServer')).withNoPrices(await original<object>()));
 
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';

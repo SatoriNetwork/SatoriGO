@@ -25,41 +25,30 @@ const hoisted = vi.hoisted(() => ({
   asked: { value: 0 },
 }));
 
-vi.mock('../services/chain/electrumClient', async (original) => ({
-  ...(await original<typeof import('../services/chain/electrumClient')>()),
-  createElectrumClient: () => ({
-    connect: async () => {},
-    isConnected: () => true,
-    endpoint: () => 'wss://fake',
-    close: () => {},
-    request: async (method: string, params: unknown[] = []) => {
-      if (hoisted.offline.value) throw new Error('offline');
-      hoisted.asked.value++;
-      const [key, asset] = params as [string, string | true | undefined];
-      const held = hoisted.coins.get(key) ?? [];
-      if (method === 'blockchain.scripthash.get_history') {
-        hoisted.reads.push(key);
-        if (key === hoisted.held.at) {
-          hoisted.held.at = '';
-          await new Promise<void>((resolve) => (hoisted.held.fail = resolve));
-          throw new Error('request timeout');
+vi.mock('../services/chain/electrumClient', async (original) => {
+  const { scriptedClient, served } = await import('../test/scriptedServer');
+  return {
+    ...(await original<typeof import('../services/chain/electrumClient')>()),
+    createElectrumClient: () =>
+      scriptedClient(async (method, params = []) => {
+        if (hoisted.offline.value) throw new Error('offline');
+        hoisted.asked.value++;
+        const [key] = params as [string];
+        if (method === 'blockchain.scripthash.get_history') {
+          hoisted.reads.push(key);
+          if (key === hoisted.held.at) {
+            hoisted.held.at = '';
+            await new Promise<void>((resolve) => (hoisted.held.fail = resolve));
+            throw new Error('request timeout');
+          }
+          if (hoisted.down.value || hoisted.broken.has(key)) throw new Error('socket closed mid-request');
         }
-        if (hoisted.down.value || hoisted.broken.has(key)) throw new Error('socket closed mid-request');
-        return held.map((c) => ({ tx_hash: c.tx_hash, height: c.height }));
-      }
-      if (method === 'blockchain.scripthash.get_balance') {
-        return { confirmed: held.reduce((n, c) => n + c.value, 0), unconfirmed: 0 };
-      }
-      // Asked for an asset by name, there is none here.
-      if (method === 'blockchain.scripthash.listunspent') return typeof asset === 'string' ? [] : held;
-      if (method === 'blockchain.transaction.get') return hoisted.raws.get(key);
-      if (method === 'blockchain.estimatefee') return 0.0001;
-      throw new Error(`unexpected ${method}`);
-    },
-  }),
-}));
+        return served(method, params, hoisted.coins.get(key), hoisted.raws);
+      }),
+  };
+});
 
-vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
+vi.mock('../services/prices', async (original) => (await import('../test/scriptedServer')).withNoPrices(await original<object>()));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<typeof import('#platform-native')>()),
   nativePhoneLock: async () => 'passed' as const,
