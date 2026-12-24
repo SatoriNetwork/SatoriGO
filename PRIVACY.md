@@ -1,6 +1,6 @@
 # Privacy Policy: Satori GO
 
-**Last updated: 23 December 2026**
+**Last updated: 24 December 2026**
 
 Satori GO is a non-custodial multi-chain wallet distributed as a browser extension.
 This policy describes exactly what data the extension handles, what leaves your
@@ -45,8 +45,8 @@ and IndexedDB for the Monero scan) and never synced to a cloud by us:
 |---|---|
 | Recovery phrase / private key | **Encrypted only**: AES-256-GCM, key derived with scrypt (N=2¹⁷) from your password. The plaintext exists in memory only while the wallet is unlocked, and is wiped on lock. |
 | Your password | **Never stored**, in any form. It is used to derive the decryption key and then discarded. |
-| Wallet names, addresses, a code on each wallet of a recovery phrase or private key, address book, shared wallets and their payments, settings, cached balances and transaction history | In plain form (this is not secret data), locally only. The code is a one-way fingerprint of the phrase (with its passphrase, where it has one) or of the private key: no phrase or key can be worked out from it. It does tell whoever reads it which wallets are of the same phrase or key. |
-| Payment channels, in the Android app: of each its script (both sides' public keys and the lock), the coins last seen in it and the payments signed on it | In plain form, locally only. Whoever reads them sees who pays whom, how much, and when the lock ends. They cannot move the money with them: a claim also takes the private key of the one who is paid, and a take-back the payer's. |
+| Wallet names, addresses, a code on each wallet of a recovery phrase or private key, address book, shared wallets and their payments, settings, cached balances and transaction history | In plain form (this is not secret data), locally only. The code is a one-way fingerprint of the phrase (with its passphrase, where it has one) or of the private key: no phrase or key can be worked out from it. It does tell whoever reads it which wallets are of the same phrase or key. Shared wallets and their payments stay when you remove the wallet. |
+| Payment channels, in the Android app: of each its script (both sides' public keys and the lock), the coins seen in it and the payments signed on it | In plain form, locally only. Whoever reads them sees who pays whom, how much, and when the lock ends. They cannot move the money with them: a claim also takes the private key of the one who is paid, and a take-back the payer's. The channels stay when you remove the wallet. |
 | Monero scan data (the payments found for your wallet) | **Encrypted**: AES-256-GCM, with a key derived from that wallet's own private key. Deleted with the wallet. |
 | Sites you have approved for dApp connect | Locally, as an `{origin, wallet}` pair. |
 
@@ -255,12 +255,12 @@ you keep, Notifications, while on, ask about those.
 
 For shared wallets:
 
-- **Opening your list** sends the public keys of the open wallet, those of all its
-  addresses together, to ask which shared wallets name them. For a wallet that can
-  have more than one address the key of its next receive address goes with them,
-  one the wallet does not use yet: the old version gave that key out. Each shared
-  wallet of yours that you have not hidden and that the relays do not have is then
-  told to them, those the old version kept on the phone among them.
+- **Opening your list**, or refreshing it, sends the public keys of the open wallet,
+  those of all its addresses together, to ask which shared wallets name them. For a
+  wallet that can have more than one address the key of its next receive address
+  goes with them, one the wallet does not use yet: the old version gave that key
+  out. Each shared wallet of yours that you have not hidden and that the relays do
+  not have is then told to them, those the old version kept on the phone among them.
 - **Opening one**, refreshing it, and opening a payment of it that waits to make
   or change an asset, asks for the notes about its payments. The
   question itself names every member's public key, not only yours. A payment that
@@ -284,8 +284,8 @@ For payment channels:
   it. Those somebody opened to you and you have not kept are asked about after
   your own, in a question apart, and only the ones on the page: the first 50, and
   50 more each time you tap Show more. Keeping one writes nothing to them; from
-  then on it is asked about with your own. Then, of each channel you pay into that
-  has money in it, hidden or not, the relays are told what they lack: the largest
+  then on it is asked about with your own. Of each channel you pay into that has
+  money in it, hidden or not, the relays are told what they lack: the largest
   payment on it, or the channel alone while there is none. Channels the old
   version kept on the phone are among them.
 - **Opening one, and adding money to it**, asks the relays, once the money is sent,
@@ -296,8 +296,8 @@ For payment channels:
   pay.
 - **Claiming** asks first for payments made since on that channel, naming the payer's
   key too, and the name its note goes by there. Neither a claim nor taking the money
-  back writes a note. After each of these acts your list is read again, which asks as
-  opening it does.
+  back writes a note. After each of these acts, and each time you come back to it,
+  your list is read again, which asks as opening it does.
 
 Opening a channel, adding money to it, paying, sending a payment again and claiming
 each ask about the key of yours that the channel is on and the one of the wallet's
@@ -337,8 +337,9 @@ payment's note takes the place of the one before it, and the last one stays ther
 after the money was claimed or taken back.
 
 What a shared wallet or a channel holds is read from the blockchain servers of
-sections 1 and 2, as your own balance is. That is so too of a channel somebody
-only says they opened for you, up to 50 of those each time your list is read.
+sections 1 and 2, as your own balance is. That is so too of the channels somebody
+says they opened for you and you have not kept, up to 150 of those each time your
+list is read, and 50 more for each time you tapped Show more.
 
 ### That is the whole list
 
@@ -445,7 +446,7 @@ For shared wallets on EVM networks: those you added that one of your wallets
 owns. For shared wallets on Evrmore: those you keep and have not hidden, that one
 of your wallets is in; one that somebody else added you to counts once you keep it.
 For payment channels: those you have not hidden that pay one of your wallets; one
-that somebody else opened to you counts once Payment channels has listed it.
+that somebody else opened to you counts once you keep it or claim from it.
 Monero is not watched.
 
 **Payment channels to claim.** So that it can tell you to claim before a lock

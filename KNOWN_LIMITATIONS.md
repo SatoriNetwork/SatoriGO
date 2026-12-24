@@ -606,9 +606,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       old version before a member has opened Shared wallets with it in this app,
       not a payment that waited on one there before the member who proposed it
       has opened that shared wallet in this app (or a member has signed it or
-      said no to it here), and not a payment channel of the old version on another
-      of the wallet's keys than its first. No end is set for how long: the app
-      puts no expiry on what it tells the relays, and the relay setup that
+      said no to it here), not a payment channel of the old version before the one
+      who pays into it has opened Payment channels in this app, and not one on
+      another of the wallet's keys than its first. No end is set for how long: the
+      app puts no expiry on what it tells the relays, and the relay setup that
       Satori publishes (SatoriNetwork/satori-relay, strfry.conf) drops none of
       it for its age. Nothing promises that a relay runs that setup or keeps
       anything. A shared wallet on an EVM network shows again, without its name,
@@ -630,9 +631,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       version sees no channel opened in this app and no payment made in it. This
       app sees of theirs only what the old version had on this phone when it was
       updated. Pay through a channel only once the other side has updated.
-    - A payment channel of the old version that is on an address more than 20 after
-      the last one the wallet has here is said to be of another wallet. Tap New
-      address on Receive, then open Payment channels again, until it is listed.
+    - A shared wallet or payment channel of the old version made with the key of an
+      address more than 20 after the last one the wallet has here is said to be of
+      another wallet. Tap New address on Receive, then open Shared wallets or
+      Payment channels again, until it is listed.
     - Coins on a Receive address that comes after 20 or more unused ones in a row
       are not found by the scan (item 15). Each tap of New address on Receive
       reads one more address: tap until the one with the coins is reached.
@@ -643,9 +645,9 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       cannot be opened. Add the wallets with the words or keys you wrote down.
     - Not only after an update: the relays give at most 500 messages at once. When
       more than that has been sent to a wallet, a shared wallet somebody has just
-      made with it may not be listed, nor a payment channel from a payer this phone
-      does not know yet. Both lists say so. A shared wallet made here from the same
-      keys and the same number that must sign is the same one. A channel is listed
+      made with it may not be listed, nor a payment channel from a payer none of
+      whose channels you keep. Both lists say so. A shared wallet made here from the
+      same keys and the same number that must sign is the same one. A channel is listed
       once its payer makes a new payment on it, which comes before what was sent
       until then. Sending an earlier payment again does not bring it forward.
 
@@ -698,13 +700,17 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - Money paid into a shared wallet is not told, only that a payment of it is
       to be signed or was signed. Safe's service is asked about a shared wallet on
       an EVM network at most once every 3 hours, so that notice can be hours late.
+    - A shared wallet on Evrmore is watched only once Shared wallets has listed it on
+      this phone and, where somebody else added you to it, once you keep it there.
+      What a member signed before you turned the notices on may not be told.
 
 51. **Payment channels, in the Android app, need looking after.**
     - What was paid to you waits in the channel until you claim it. Claim it before
       the lock ends: from then on the payer can take back all that is still in the
       channel, what they paid you included. With notifications on, the Android app
       tells you to check a channel once the list in Payment channels would call for
-      the claim. Do not count on it. The phone looks about every 15 minutes at best,
+      the claim. That comes one time, and again only after a new message from the
+      payer. Do not count on it. The phone looks about every 15 minutes at best,
       and a phone asleep for days is promised nothing. A channel is watched only
       once Payment channels has listed it on this phone and, where somebody else
       opened it, once you keep it there. Of a payment the phone has
@@ -723,8 +729,9 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       have not kept take 2 MB at most, about 2,000 of the usual size, 900 bytes. The
       list says how many are not on it, and how many took too long to read. To make
       room, hide those you do not know, as hidden ones go first: at the next look one
-      that was left out comes back from the relays, if they still have it. Then keep
-      it, as one you hid can come back too, no longer hidden, and take its place.
+      that was left out comes back from the relays, if its message is among the 500
+      they give at once (item 48). Then keep it, as one you hid can come back too, no
+      longer hidden, and take its place.
     - On Evrmore anyone can send assets to a channel's address, and taking your money
       back brings them along. When there are many, the fee can be more than what comes
       back, and your wallet pays the rest. The review shows the fee before you agree.
@@ -735,9 +742,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - Pay from one phone at a time. Where two phones with the same recovery phrase
       pay on one channel while the relays are out of reach, only the larger payment
       counts, and nothing tells you that the other did not arrive.
-    - A claim made while not every relay answered can take less than the last
-      payment made on the channel. The rest is not lost. It is back in the channel,
-      under Left to pay, but nobody is told, and it has to be paid again. On a
+    - A claim made while not every relay answered, or while the network did not say
+      how far an asset can be split, can take less than the last payment made on the
+      channel. Its review says so before you agree. The rest is not lost. It is back
+      in the channel, under Left to pay, but nobody is told, and it has to be paid again. On a
       channel that takes no more payments it is under Left in the channel, and paying
       it again takes a new channel.
 
