@@ -194,6 +194,18 @@ class SecureVaultPlugin : Plugin() {
         }
     }
 
+    /** The saved passwords of wallets whose slot is not in `keys` go ([BiometricVault.keepWallets]); the app's and the key pair stay. */
+    @PluginMethod
+    fun keepWalletBiometric(call: PluginCall) {
+        val keys = call.getArray("keys") ?: return call.reject("Must provide keys")
+        try {
+            passwords.keepWallets(keys.toList<String>())
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject("Could not remove the saved passwords", e)
+        }
+    }
+
     @PluginMethod
     fun removeAllBiometric(call: PluginCall) {
         try {

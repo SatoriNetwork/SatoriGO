@@ -59,6 +59,7 @@ interface SecureVaultPlugin {
   setBiometric(options: { key: string; value: string }): Promise<void>;
   hasBiometric(options: { key: string }): Promise<{ exists: boolean }>;
   getBiometric(options: { key: string; reason: string }): Promise<{ value: string | null; outcome?: 'cancelled' | 'failed' | 'gone' }>;
+  keepWalletBiometric(options: { keys: string[] }): Promise<void>;
   removeAllBiometric(): Promise<void>;
   phoneLock(options: { reason: string }): Promise<{ outcome: PhoneLockAnswer }>;
 }
@@ -135,6 +136,7 @@ export const nativeBiometric: BiometricStore = {
     const res = await SecureVault.getBiometric({ key, reason });
     return res.value !== null ? { value: res.value } : { value: null, outcome: res.outcome ?? 'gone' };
   },
+  keepWallets: (keys) => SecureVault.keepWalletBiometric({ keys }),
   removeAll: () => SecureVault.removeAllBiometric(),
 };
 

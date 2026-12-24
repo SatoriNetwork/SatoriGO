@@ -10,6 +10,9 @@
 // password is deleted when the feature is turned off, when any password
 // changes and when the wallet is reset, and all of them again when one no
 // longer opens its slot (the next unlock with a password saves it afresh).
+// A wallet's own goes, alone, once the wallet is removed or moved to the app
+// password (forgetLeftPasswords): left behind, it keeps Android from making a
+// new key pair when the old one is gone (BiometricKey.kt).
 //
 // Outside the app (`__NATIVE__` false) everything here answers "not available"
 // and does nothing.
@@ -107,6 +110,20 @@ export async function readSavedPassword(
     return res.value !== null ? { password: res.value } : { password: null, outcome: res.outcome };
   } catch {
     return { password: null, outcome: 'failed' };
+  }
+}
+
+/** Deletes the saved passwords of wallets that have none of their own among `wallets`, the whole wallet list:
+ *  gone, moved to the app password, or with no password. The app's and every other wallet's stay. Never throws. */
+export async function forgetLeftPasswords(
+  wallets: readonly { id: string; passwordless: boolean; appProtected?: boolean }[],
+): Promise<void> {
+  if (!__NATIVE__) return;
+  try {
+    const own = wallets.filter((w) => !w.passwordless && !w.appProtected);
+    await nativeBiometric.keepWallets(own.map((w) => passwordSlot({ walletId: w.id })));
+  } catch {
+    // They stay until the next time the list is read.
   }
 }
 

@@ -36,6 +36,8 @@ export interface BiometricStore {
   has(key: string): Promise<boolean>;
   /** Shows the system prompt. `gone` means there is no readable item any more. */
   read(key: string, reason: string): Promise<{ value: string } | { value: null; outcome: 'cancelled' | 'failed' | 'gone' }>;
+  /** Deletes the saved password of every wallet (a `wallet:` slot) but those in `kept`. The app's stays. */
+  keepWallets(kept: string[]): Promise<void>;
   removeAll(): Promise<void>;
 }
 

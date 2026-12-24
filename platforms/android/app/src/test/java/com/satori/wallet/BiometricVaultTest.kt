@@ -136,6 +136,17 @@ class BiometricVaultTest {
     }
 
     @Test
+    fun keepingTheWalletsNamedForgetsTheOtherWalletsAndNeverTheApps() {
+        val v = vault()
+        for (slot in listOf("app", "wallet:7", "wallet:8", "wallet:9")) v.save(slot, "pw of $slot")
+        v.keepWallets(listOf("wallet:8", "wallet:not-saved"))
+        assertEquals(listOf("app", "wallet:8"), listOf("app", "wallet:7", "wallet:8", "wallet:9").filter(v::has))
+        v.keepWallets(emptyList())
+        assertEquals(listOf("app"), listOf("app", "wallet:8").filter(v::has))
+        assertEquals("pw of app", read(v, "app"))
+    }
+
+    @Test
     fun thePasswordIsNotInTheFile() {
         val v = vault()
         v.save("app", "a-very-recognisable-password")
@@ -305,6 +316,19 @@ class BiometricVaultTest {
         assertEquals("two", ask("wallet:7"))
         phone.pair = null
         neitherSlotMakesAPair()
+    }
+
+    @Test
+    fun aPairThatIsGoneComesBackOnceAWalletThatLeftHasNoPasswordSaved() {
+        onPhone().save("app", "one")
+        onPhone().save("wallet:7", "two")
+        onPhone().keepWallets(emptyList())
+        // Deleted by Android with the screen lock: no pair is given until a password is typed again.
+        phone.pair = null
+        assertEquals("failed", ask("app"))
+        onPhone().save("app", "one")
+        assertEquals("one", ask("app"))
+        assertEquals(2, phone.made)
     }
 
     @Test

@@ -51,6 +51,12 @@ class BiometricVault(private val blobs: BlobFiles, private val publicKey: (slot:
         return String(plain, Charsets.UTF_8)
     }
 
+    /**
+     * Forgets the saved password of every wallet but those whose slot is in [kept]: a wallet that is gone, or
+     * moved to the app password, has none of its own. The app's is not a wallet's, and stays.
+     */
+    fun keepWallets(kept: Collection<String>) = blobs.keys().filter { it.startsWith("wallet:") && it !in kept }.forEach(blobs::remove)
+
     fun removeAll() = blobs.keys().forEach(blobs::remove)
 
     companion object {

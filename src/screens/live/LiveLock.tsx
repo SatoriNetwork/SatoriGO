@@ -12,7 +12,7 @@ import { PasswordField } from '../../components/TextField';
 import { BrandLogo, TokenIcon } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { AccountAvatar } from '../../components/AccountAvatar';
-import { useLiveStore, chainDisplayName, nativeTickerFor } from '../../store/liveStore';
+import { liveService, useLiveStore, chainDisplayName, nativeTickerFor } from '../../store/liveStore';
 import { groupWallets, flattenGroups, shortAccountAddress, memberLabel, apartFromNamesake } from './walletGroups';
 import { walletKindTag } from './walletKindTag';
 
@@ -184,7 +184,14 @@ export function LiveLock(_props: LiveLockProps) {
     setLoading(true);
     const opened = await open(password);
     setLoading(false);
-    if (opened === 'opened' && biometricSlot) void savePasswordFor(biometricSlot, password);
+    if (opened !== 'opened' || !biometricSlot) return;
+    if (!activeWallet?.appProtected) {
+      // Moved to the app password by this very unlock, the wallet has none of its own: what was typed is not
+      // saved. Nor where that cannot be read.
+      const now = await liveService().listWallets().catch(() => []);
+      if (!now.some((w) => w.id === activeWallet?.id && !w.appProtected)) return;
+    }
+    void savePasswordFor(biometricSlot, password);
   };
 
   // The password typed or handed over by the biometric: a failure shows the same for both.

@@ -20,7 +20,7 @@ import {
 } from '../services/chain/liveWallet';
 import type { RestoreKey } from '../services/chain/restoreKey';
 import { buildFeeEstimate } from '../services/chain/feePolicy';
-import { forgetSavedPasswords, setBiometricUnlockEnabled } from '../services/biometricUnlock';
+import { forgetLeftPasswords, forgetSavedPasswords, setBiometricUnlockEnabled } from '../services/biometricUnlock';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
 import { inApp } from '../platform/shell';
 import { NotABackupFileError } from '../services/chain/backup';
@@ -3883,6 +3883,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   async loadWallets() {
     try {
       const wallets = await svc.listWallets();
+      // A wallet an unlock moved to the app password, or one left from before, has no saved password of its own.
+      void forgetLeftPasswords(wallets);
       const active = wallets.find((w) => w.id === svc.activeWalletId());
       set((s) => ({
         wallets,
@@ -4775,6 +4777,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     }
 
     const wallets = await svc.listWallets();
+    await forgetLeftPasswords(wallets);
 
     // Reclaim the removed wallet's transaction caches. These are by far the
     // biggest values the extension writes (thousands of classified txs per

@@ -48,6 +48,7 @@ export const nativeBiometric: BiometricStore = {
   save: async () => absent(),
   has: async () => absent(),
   read: async () => absent(),
+  keepWallets: async () => absent(),
   removeAll: async () => absent(),
 };
 export const nativeShareFile: NativeShareFile = async () => absent();
