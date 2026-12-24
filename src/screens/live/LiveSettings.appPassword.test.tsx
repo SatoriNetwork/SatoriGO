@@ -95,8 +95,8 @@ describe('Settings > Security: the app password', () => {
 
     const card = screen.getByTestId('live-app-password-card');
     expect(screen.getByTestId('live-app-password-chip')).toHaveTextContent('Off');
-    expect(screen.getByTestId('live-app-password-state')).toHaveTextContent(
-      'To move a wallet over, enter your app password first, then open that wallet.',
+    expect(screen.getByTestId('live-app-password-state').textContent).toBe(
+      'One password opens every wallet. To move a wallet over, first set an app password.',
     );
     // The repo's copy rule: no em-dash in any user-facing string.
     expect(card.textContent ?? '').not.toContain('—');

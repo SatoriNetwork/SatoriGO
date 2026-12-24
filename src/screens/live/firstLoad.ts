@@ -25,6 +25,11 @@ export function isFirstLoad(s: Balances): boolean {
   return isUnread(s) && (s.loadingRefresh || !s.offline);
 }
 
+/** An amount with its ticker. The word for one still being read stands alone. */
+export function withTicker(amount: string, ticker: string): string {
+  return amount === 'Loading…' ? amount : `${amount} ${ticker}`;
+}
+
 /** What stands where an unread amount would: the placeholder's words, or a still
  *  "-" where it could not be read (offline). Null where there is an amount to say. */
 export function unreadAmount(s: Balances): 'Loading…' | '-' | null {

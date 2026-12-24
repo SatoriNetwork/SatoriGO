@@ -367,7 +367,7 @@ describe('LiveSendZcash', () => {
   it('shows "Loading…" for Available before a snapshot has loaded', () => {
     hoisted.state.zcash.snapshot = null;
     renderScreen();
-    expect(screen.getByTestId('live-zec-send-available').textContent).toContain('Loading');
+    expect(screen.getByTestId('live-zec-send-available').textContent).toBe('Available: Loading…');
   });
 
   it('friendlyZcashSendError passes a ZcashSendError message straight through, and gives a generic fallback otherwise', () => {

@@ -378,7 +378,7 @@ describe('the other screens that draw from the same list, before a read', () => 
   it('Send does not say 0 is available', async () => {
     await unlockedAndUnread();
     shown(<LiveSend onBack={() => {}} />);
-    expect(screen.getByTestId('live-send-available')).toHaveTextContent('Available: Loading… EVR');
+    expect(screen.getByTestId('live-send-available').textContent).toBe('Available: Loading…'); // EVR
   });
 
   // The app keeps the screen it was locked on, so an asset's page and its Send are reached with nothing read.
@@ -411,7 +411,7 @@ describe('the other screens that draw from the same list, before a read', () => 
       evm: { ...s.evm, chains: [chain] as unknown as typeof s.evm.chains, activeChainKey: 'base' },
     }));
     shown(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
-    expect(screen.getByTestId('live-send-available')).toHaveTextContent('Available: Loading… ETH');
+    expect(screen.getByTestId('live-send-available').textContent).toBe('Available: Loading…'); // ETH
   });
 
   it('Staking does not say SATORI is needed', async () => {

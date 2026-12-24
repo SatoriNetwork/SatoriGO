@@ -286,9 +286,9 @@ describe('3. forms: Delegate, and the unbonding warning on Unstake', () => {
   it('before the balance is read, neither the overview nor the form says 0 is available', () => {
     useLiveStore.setState({ assets: [], network: null, offline: false, loadingRefresh: false });
     render(<LiveStakeEvm onBack={() => {}} />);
-    expect(screen.getByText('Available to stake').parentElement).toHaveTextContent('Loading… EPIX');
+    expect(screen.getByText('Available to stake').parentElement!.textContent).toBe('Available to stakeLoading…');
     fireEvent.click(screen.getByTestId(`live-stake-validator-${VALOPER}`).querySelector('[data-testid="live-stake-delegate"]')!);
-    expect(screen.getByTestId('live-stake-available')).toHaveTextContent('Available: Loading… EPIX');
+    expect(screen.getByTestId('live-stake-available').textContent).toBe('Available: Loading…');
   });
 
   it('while the balance is unread no chip fills from the part read so far, and each fills from the whole once the scan ends', async () => {

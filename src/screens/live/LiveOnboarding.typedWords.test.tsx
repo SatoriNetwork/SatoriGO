@@ -155,14 +155,16 @@ describe('what the forms say', () => {
 
   it('the phrase screen says where the words are shown again, and to write them down now', () => {
     const warning = onThePhraseScreen(false);
-    expect(warning.querySelector('strong')!.textContent).toBe('Write this down. It is the ONLY backup.');
+    expect(warning.querySelector('strong')!.textContent).toBe('Write this down now. It is the ONLY backup.');
     expect(warning.querySelector('span')!.textContent).toBe(
-      'Write it down now. Settings, under Security, can show it again only while you can still open this wallet here. Anyone with this phrase controls your funds.',
+      'Settings, under Security, can show it again only while you can still open this wallet here. Anyone with this phrase controls your funds.',
     );
   });
 
   it('with a passphrase it says Settings shows the phrase again and never the passphrase', () => {
-    expect(onThePhraseScreen(true).querySelector('span')!.textContent).toBe(
+    const warning = onThePhraseScreen(true);
+    expect(warning.querySelector('strong')!.textContent).toBe('This phrase alone will NOT restore this wallet.');
+    expect(warning.querySelector('span')!.textContent).toBe(
       'You set a BIP39 passphrase, so restoring needs the phrase and that passphrase together. Write both down now. Settings, under Security, can show the phrase again, but never the passphrase. Nobody, including us, can recover either one for you. Anyone with both controls your funds.',
     );
   });

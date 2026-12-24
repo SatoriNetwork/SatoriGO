@@ -1806,7 +1806,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             >
               {appPasswordSet
                 ? 'Set. It opens every wallet that has moved over.'
-                : 'One password opens every wallet. To move a wallet over, enter your app password first, then open that wallet.'}
+                : 'One password opens every wallet. To move a wallet over, first set an app password.'}
             </p>
 
             {!appFormOpen && (

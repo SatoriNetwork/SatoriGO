@@ -889,7 +889,7 @@ function MnemonicView({ mnemonic, hasPassphrase }: { mnemonic: string; hasPassph
       >
         {hasPassphrase ? (
           <>
-            <strong>Write this down. This phrase alone will NOT restore this wallet.</strong>
+            <strong>This phrase alone will NOT restore this wallet.</strong>
             <span style={{ fontWeight: 400 }}>
               You set a BIP39 passphrase, so restoring needs the phrase and that passphrase
               together. Write both down now. Settings, under Security, can show the phrase again,
@@ -899,10 +899,10 @@ function MnemonicView({ mnemonic, hasPassphrase }: { mnemonic: string; hasPassph
           </>
         ) : (
           <>
-            <strong>Write this down. It is the ONLY backup.</strong>
+            <strong>Write this down now. It is the ONLY backup.</strong>
             <span style={{ fontWeight: 400 }}>
-              Write it down now. Settings, under Security, can show it again only while you can still open
-              this wallet here. Anyone with this phrase controls your funds.
+              Settings, under Security, can show it again only while you can still open this wallet here.
+              Anyone with this phrase controls your funds.
             </span>
           </>
         )}

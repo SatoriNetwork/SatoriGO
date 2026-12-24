@@ -34,7 +34,7 @@ import { ELECTRUM_CLOSED, ELECTRUM_NOT_CONNECTED } from '../../services/chain/el
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
-import { unreadAmount } from './firstLoad';
+import { unreadAmount, withTicker } from './firstLoad';
 import type { ChainNetwork, NativeTicker } from '../../services/chain/chainParams';
 import { normalizeAssetName } from '../../services/chain/assetName';
 
@@ -918,12 +918,14 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
           <div className="send-amount-meta">
             <span className="text-dim" data-testid="live-send-available">
               Available:{' '}
-              {unread ??
-                formatAmount(availableBase, balanceScale, {
-                  grouping: true,
-                  maxFractionDigits: Math.max(0, Math.min(assetDecimals, balanceScale)),
-                })}{' '}
-              {shownAsset}
+              {withTicker(
+                unread ??
+                  formatAmount(availableBase, balanceScale, {
+                    grouping: true,
+                    maxFractionDigits: Math.max(0, Math.min(assetDecimals, balanceScale)),
+                  }),
+                shownAsset,
+              )}
             </span>
             {typedAmountFiat(amount, assetUnitFiat) && (
               <span className="text-dim" data-testid="live-send-fiat" style={{ fontVariantNumeric: 'tabular-nums' }}>

@@ -35,6 +35,7 @@ import { formatZec, ZCASH_MAX_FEE_ZAT } from '../../services/chain/zcash/fees';
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
+import { withTicker } from './firstLoad';
 
 interface LiveSendZcashProps {
   onBack(): void;
@@ -570,7 +571,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
             />
 
             <div className="text-dim" data-testid="live-zec-send-available" style={{ fontSize: 11.5, margin: '6px 2px 8px' }}>
-              Available: {snapshot ? zatToText(availableZat) : 'Loading…'} ZEC
+              Available: {withTicker(snapshot ? zatToText(availableZat) : 'Loading…', 'ZEC')}
             </div>
 
             <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>

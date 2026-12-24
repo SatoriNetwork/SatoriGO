@@ -30,6 +30,7 @@ import { parseNeb, formatNeb, isValidNebAddress } from '../../services/chain/neb
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
+import { withTicker } from './firstLoad';
 
 interface LiveSendNebProps {
   onBack(): void;
@@ -526,7 +527,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
             )}
 
             <div className="text-dim" data-testid="live-neb-send-available" style={{ fontSize: 11.5, margin: '6px 2px 8px' }}>
-              Available: {snapshot ? formatNeb(spendable) : 'Loading…'} NEB
+              Available: {withTicker(snapshot ? formatNeb(spendable) : 'Loading…', 'NEB')}
             </div>
             {maturing > 0n && (
               <div className="text-dim" data-testid="live-neb-send-maturing" style={{ fontSize: 11.5, margin: '0 2px 8px' }}>

@@ -119,6 +119,12 @@ describe('LiveSendNeb', () => {
     expect(screen.queryByTestId('live-neb-send-maturing')).toBeNull();
   });
 
+  it('shows "Loading…" for Available, with no ticker, before a snapshot has loaded', () => {
+    hoisted.state.neb = { snapshot: null, pendingSend: null };
+    renderScreen();
+    expect(screen.getByTestId('live-neb-send-available').textContent).toBe('Available: Loading…');
+  });
+
   it('shows the maturing line only when above zero', () => {
     hoisted.state.neb = { snapshot: { spendableTotal: 200_000_000n, maturingTotal: 150_000_000n, lock: { state: 'open' } }, pendingSend: null };
     renderScreen();

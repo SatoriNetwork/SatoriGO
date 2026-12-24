@@ -37,7 +37,7 @@ import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
-import { unreadAmount } from './firstLoad';
+import { unreadAmount, withTicker } from './firstLoad';
 import { usePaidAddresses } from './foldedActivity';
 
 interface LiveSendEvmProps {
@@ -689,7 +689,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
 
             <div className="send-amount-meta">
               <span className="text-dim" data-testid="live-send-available">
-                Available: {unread ?? formatAmount(availableBase, availableDecimals, { grouping: true })} {shownSymbol}
+                Available: {withTicker(unread ?? formatAmount(availableBase, availableDecimals, { grouping: true }), shownSymbol)}
               </span>
               {amountFiat && (
                 <span className="text-dim" data-testid="live-send-fiat" style={{ fontVariantNumeric: 'tabular-nums' }}>
