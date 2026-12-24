@@ -39,11 +39,11 @@ function lockedWithout<W extends Like>(wallets: W[], coming: Like[]): W[] {
 /** The locked wallets the way back does not bring: no key makes one like it, and none that stays is one. */
 export const leftBehind = <W extends Like>(items: MagicItem[], wallets: W[]) => lockedWithout(wallets, items.flatMap(magicMakes));
 
-/** A wallet left behind that can be added again from the one called `of`, which will be in the app and has the
- *  same recovery phrase or private key. */
+/** A wallet left behind that can be added again from `of`, which will be in the app and has the same
+ *  recovery phrase or private key. */
 export interface AddAgain<W> {
   wallet: W;
-  of: string;
+  of: Pick<WalletSummary, 'name' | 'address'>;
 }
 
 /** Splits the wallets left behind (`left`, of `wallets`) by the mark of their words or key (seedId.ts): those
@@ -54,18 +54,20 @@ export async function canBeAddedAgain<W extends Like & Pick<WalletSummary, 'name
   items: MagicItem[],
   wallets: W[],
 ): Promise<{ again: AddAgain<W>[]; lost: W[] }> {
-  /** By mark, the name the wallet of those words or that key will have: of the one here that it finds or
-   *  replaces, else the old version's. */
-  const names = new Map<string, string>();
+  // A mark takes a seed, slow on an old phone: none is made where no wallet left behind has one to match.
+  if (!left.some((w) => w.seedId)) return { again: [], lost: left };
+  /** By mark, the wallet that will be in the app of those words or that key: its address, and the name of the
+   *  one here that it finds or replaces, else the old version's. */
+  const coming = new Map<string, AddAgain<W>['of']>();
   for (const item of items) {
     const [made] = magicMakes(item);
     const mark = made && (await seedIdOfHeld(magicHeld(item)));
-    if (!mark || names.has(mark)) continue;
+    if (!mark || coming.has(mark)) continue;
     const there = wallets.filter((w) => at(w) === at(made));
-    names.set(mark, (there.find((w) => !w.appProtected) ?? there[0])?.name ?? item.name);
+    coming.set(mark, { name: (there.find((w) => !w.appProtected) ?? there[0])?.name ?? item.name, address: made.address });
   }
   const again = left.flatMap((wallet) => {
-    const of = wallet.seedId && names.get(wallet.seedId);
+    const of = wallet.seedId && coming.get(wallet.seedId);
     return of ? [{ wallet, of }] : [];
   });
   return { again, lost: left.filter((w) => !again.some((a) => a.wallet === w)) };

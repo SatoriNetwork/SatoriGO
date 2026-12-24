@@ -51,6 +51,7 @@ import { MemoryStorageAdapter, setStorageForTests } from './services/storage';
 import { forgetPhoneLock, passPhoneLock, phoneLockPassed } from './services/phoneLock';
 import { liveService, useLiveStore } from './store/liveStore';
 import { askOldVersionAgain, useOldVersionAgain } from './store/oldVersionAgain';
+import { shortAccountAddress } from './screens/live/walletGroups';
 
 // Phrases BIP39 publishes among its test vectors.
 const LETTER = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
@@ -384,6 +385,54 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(again()).toHaveTextContent('Each is made from the recovery phrase of a wallet that will be in the app, so what is in them is not lost.');
     expect(again()).toHaveTextContent('To add one again, open the wallet named with it, tap the network name at the top of the home screen and choose its network under Add a network.');
     expect(again()).toHaveTextContent("For a second or later account, open the wallet named with it, choose its network at the top of the home screen, then tap the wallet's name and Add account.");
+  }, 180_000);
+
+  /** A phone as the move left it from the old version's `values`, Base added since to the second one's words,
+   *  and where `second` a second account there too. */
+  async function withBase(values: Record<string, string>, second = false): Promise<Kept> {
+    const mine = new MemoryStorageAdapter();
+    setStorageForTests(mine);
+    const svc = new LiveWalletService();
+    await runMagicImport(svc, planMagicImport(values).items);
+    expect(await svc.setAppPassword(PASSWORD)).toBe(true);
+    await svc.migratePasswordlessWallets();
+    await svc.import(LEGAL, '', 'mainnet', 'Savings (EVM)', '', { family: 'evm' });
+    if (second) await svc.addEvmAccount('Account 2');
+    await svc.migratePasswordlessWallets();
+    await mine.set('magicImport', { in: ['words-0', 'words-1'], told: 'told before' });
+    const kept = await snapshot(mine);
+    svc.lockApp();
+    return kept;
+  }
+
+  const named = (first: string) => ({ ...VALUES, walletNames: JSON.stringify({ [LETTER]: first, [LEGAL]: 'Savings' }) });
+  const reads = (values: Record<string, string>) =>
+    hoisted.read.mockImplementation(async (again) => (again ? { status: 'found', values, unreadable: [] } : { status: 'done' }));
+
+  it.each([
+    { when: 'two old wallets are called Savings', first: 'Savings', old: named('Savings'), shared: true },
+    { when: 'both were renamed Savings here', first: 'Savings', old: VALUES, shared: true },
+    { when: 'nobody shares the name', first: 'Holiday', old: named('Holiday'), shared: false },
+  ])('says which wallet to open, with its short address only where it must: $when', async ({ first, old, shared }) => {
+    reads(old);
+    await boot(await withBase(named(first)));
+    await toPage();
+    const [one, two] = planMagicImport(VALUES).items;
+    const called = shared ? `Savings (${shortAccountAddress(two.address!)})` : 'Savings';
+    expect(again()).toHaveTextContent(`It is made from the same recovery phrase as ${called}, which will be in the app`);
+    expect(again()).toHaveTextContent(`To add it again, open ${called}, tap the network name`);
+    expect(again()).not.toHaveTextContent(shortAccountAddress(one.address!));
+  }, 180_000);
+
+  it('says it in each row too, where there are several to add', async () => {
+    reads(named('Savings'));
+    await boot(await withBase(named('Savings'), true));
+    await toPage();
+    const called = `Savings (${shortAccountAddress(planMagicImport(VALUES).items[1].address!)})`;
+    expect(within(again()).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      `Savings (EVM) · BaseSame recovery phrase as ${called}`,
+      `Account 2 · BaseSame recovery phrase as ${called}`,
+    ]);
   }, 180_000);
 
   it('says nothing of the kind where nothing will be left behind', async () => {

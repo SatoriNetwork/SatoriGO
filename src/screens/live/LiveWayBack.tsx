@@ -7,7 +7,7 @@ import type { WalletSummary } from '../../services/chain/liveWallet';
 import type { AddAgain, WayBackEnd } from '../../services/magicWayBack';
 import { useTabKeeps } from '../satoriPage/useTabKeeps';
 import { backupNetworkLabel } from './LiveRecovery';
-import { accountNumberOf } from './walletGroups';
+import { accountNumberOf, apartFromNamesake } from './walletGroups';
 import { backupNoun, restoredFrom } from './walletKindTag';
 
 export type NotDone = Exclude<WayBackEnd, 'done'>;
@@ -20,6 +20,9 @@ export const END_HEADING: Record<NotDone, string> = {
 };
 
 const PARA = { marginTop: 8 } as const;
+
+/** The names a wallet to open could be mistaken among, by address: the phone's wallets and the old version's. */
+export type Namesakes = Parameters<typeof apartFromNamesake>[1];
 
 /** A wallet that will not come back, in its row. What the Satori tab keeps is said here, of the one it is
  *  connected to: under the whole list nobody would know which is meant. `twin`: another on the page has its name. */
@@ -90,17 +93,20 @@ function AgainWallet({ wallet, of, twin }: { wallet: WalletSummary; of?: string;
 /** The wallets the app password locks whose recovery phrase or private key will be in the app
  *  (canBeAddedAgain): nothing in them is lost, so no warning. Each by name and network, and how it is added
  *  again, in the words of the network list and the wallet list. A first account comes from the network list,
- *  a later one from "Add account". `names`: as in WontComeBack. */
-export function AddAgainLater({ again, names }: { again: AddAgain<WalletSummary>[]; names: string[] }) {
+ *  a later one from "Add account". `names`: as in WontComeBack. `namesakes`: where one of them has the name of
+ *  the wallet to open, its short address stands beside it (apartFromNamesake), for the wrong one is empty. */
+export function AddAgainLater({ again, names, namesakes }: { again: AddAgain<WalletSummary>[]; names: string[]; namesakes: Namesakes }) {
   const one = again.length === 1;
-  const [{ wallet, of }] = again;
+  const called = ({ name, address }: AddAgain<WalletSummary>['of']) => name + apartFromNamesake({ id: address.toLowerCase(), name, address }, namesakes);
+  const [{ wallet, of: first }] = again;
+  const of = called(first);
   const later = again.filter((a) => accountNumberOf(a.wallet) > 1).length;
   return (
     <div className="banner info" data-testid="live-magic-way-back-again" style={{ display: 'block', marginBottom: 14, textAlign: 'left', fontWeight: 400, flexShrink: 0 }}>
       <strong style={{ fontSize: 14 }}>Not lost: add {one ? 'it' : 'them'} again afterwards</strong>
       <ul style={{ margin: '6px 0 0', paddingLeft: 18, overflowWrap: 'anywhere' }}>
         {again.map((a) => (
-          <AgainWallet key={a.wallet.id} wallet={a.wallet} of={one ? undefined : a.of} twin={names.filter((name) => name === a.wallet.name).length > 1} />
+          <AgainWallet key={a.wallet.id} wallet={a.wallet} of={one ? undefined : called(a.of)} twin={names.filter((name) => name === a.wallet.name).length > 1} />
         ))}
       </ul>
       <p style={PARA}>

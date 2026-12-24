@@ -3,6 +3,11 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The seed marks as they are, counted: each costs a seed.
+vi.mock('./chain/seedId', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./chain/seedId')>();
+  return { ...real, seedIdOfHeld: vi.fn(real.seedIdOfHeld) };
+});
 vi.mock('./chain/engine', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./chain/engine')>()),
   loadEvmModules: async () => await import('./chain/evm'),
@@ -19,7 +24,7 @@ import { LiveWalletService, type LiveWalletsStore, type WalletSummary } from './
 import { readBackup } from './chain/backup';
 import { BITCOIN_BLAKE2B_MAINNET, BITCOIN_MAINNET, EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { encodeWif, parsePrivateKey } from './chain/keys';
-import { seedIdOfKey, seedIdOfWords } from './chain/seedId';
+import { seedIdOfHeld, seedIdOfKey, seedIdOfWords } from './chain/seedId';
 import type { ElectrumClient } from './chain/electrumTypes';
 import { isVaultRecordV2 } from './chain/vault';
 import { MemoryStorageAdapter, setStorageForTests } from './storage';
@@ -716,14 +721,23 @@ describe('of the wallets left behind, those that can be added again', () => {
     const second = locked('Account 2', await markOf(LETTER), { family: 'utxo', network: 'mainnet', account: 1 });
     const ofKey = locked('Key (EVM)', seedIdOfKey(parsePrivateKey(WIF).privateKey), { kind: 'pk' });
     const wallets = [savings, base, second, ofKey];
+    const renamed = { name: 'Savings', address: made.address };
     expect(await canBeAddedAgain(leftBehind(ITEMS, wallets), ITEMS, wallets)).toEqual({
       again: [
-        { wallet: base, of: 'Savings' },
-        { wallet: second, of: 'Savings' },
-        { wallet: ofKey, of: wif.name },
+        { wallet: base, of: renamed },
+        { wallet: second, of: renamed },
+        { wallet: ofKey, of: { name: wif.name, address: wif.address } },
       ],
       lost: [],
     });
+  });
+
+  it('are asked of no seed where nothing left behind has a mark, the commonest case', async () => {
+    vi.mocked(seedIdOfHeld).mockClear();
+    const unmarked = locked('Unmarked', undefined);
+    expect(await canBeAddedAgain([], ITEMS, [])).toEqual({ again: [], lost: [] });
+    expect(await canBeAddedAgain([unmarked], ITEMS, [unmarked])).toEqual({ again: [], lost: [unmarked] });
+    expect(seedIdOfHeld).not.toHaveBeenCalled();
   });
 
   it('are not one with no mark, nor one with the mark of other words: those stay lost', async () => {

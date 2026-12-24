@@ -43,7 +43,7 @@ import { liveService } from '../../store/liveStore';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock, type Opened } from './useBiometricUnlock';
 import { BRING_AGAIN } from './useOldVersionKept';
-import { AddAgainLater, END_HEADING, WayBackNotDone, WontComeBack, type NotDone } from './LiveWayBack';
+import { AddAgainLater, END_HEADING, WayBackNotDone, WontComeBack, type Namesakes, type NotDone } from './LiveWayBack';
 
 const APP_SLOT = passwordSlot('app');
 
@@ -53,7 +53,7 @@ type View =
   | { kind: 'found'; items: MagicItem[]; unreadable: string[]; results: Record<string, MagicResult>; finished: boolean }
   /** Past the password: the page before the press, and an end that did not bring them in. `own`: the keys
    *  that are here under a password of their own, which therefore do not come back. */
-  | { kind: 'ask'; items: MagicItem[]; unreadable: string[]; left: WalletSummary[]; again: AddAgain<WalletSummary>[]; own: string[] }
+  | { kind: 'ask'; items: MagicItem[]; unreadable: string[]; left: WalletSummary[]; again: AddAgain<WalletSummary>[]; namesakes: Namesakes; own: string[] }
   | { kind: 'back'; end: NotDone; items: MagicItem[]; results: Record<string, MagicResult> }
   | { kind: 'lost' }
   /** `read`: the keys were read, so it is the moving that failed. */
@@ -273,7 +273,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
         const wallets = await liveService().listWallets();
         const own = items.filter((i) => staysUnderOwnPassword(wallets, i)).map((i) => i.key);
         const { lost, again: addable } = await canBeAddedAgain(leftBehind(items, wallets), items, wallets);
-        return setView({ kind: 'ask', items, unreadable, left: lost, again: addable, own });
+        const namesakes = [...wallets, ...items].map((w) => ({ id: (w.address ?? '').toLowerCase(), name: w.name }));
+        return setView({ kind: 'ask', items, unreadable, left: lost, again: addable, namesakes, own });
       }
       if ((await target().hasAppPassword()) && !target().appUnlocked() && (again || !note.current || (await magicWaits(target(), items, note.current))))
         return setView({ kind: 'password', items, unreadable });
@@ -479,7 +480,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                   {coming.length > 0 && ' After that, the app offers to set a new one.'}
                 </p>
                 {view.left.length > 0 && <WontComeBack left={view.left} names={names} unread={unread} />}
-                {view.again.length > 0 && <AddAgainLater again={view.again} names={names} />}
+                {view.again.length > 0 && <AddAgainLater again={view.again} names={names} namesakes={view.namesakes} />}
                 {unread && (
                   <div className="banner warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>
                     {UNREAD}
