@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import {
   claim,
   hideChannel,
+  keepChannel,
   publishAgain,
   quoteClaim,
   quoteTakeBack,
@@ -16,7 +17,7 @@ import {
   type Failed,
   type TakeBackDraft,
 } from '../../store/channels';
-import { Figures, Outcome, Review, Warning, type ReviewRow } from './channelParts';
+import { ANYONE_CAN, Figures, NOT_KEPT_YET, Outcome, Review, Warning, type ReviewRow } from './channelParts';
 import { Header } from './pageParts';
 import { UNCONFIRMED, amountWords, coinWords, isNothing, noMoreWords, shortWords } from './channelWords';
 import { LiveChannelFund } from './LiveChannelFund';
@@ -34,16 +35,18 @@ interface Props {
   onBack(): void;
   /** Something was done on it: the list is read again. */
   onChanged(): void;
+  /** One somebody opened to this wallet was kept. */
+  onKept(): void;
   /** Something was sent on this channel, and what came of it has been read. */
   onSent(): void;
 }
 
 type Drawn = { act: 'claim'; draft: ClaimDraft } | { act: 'take-back'; draft: TakeBackDraft };
 
-export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, onBack, onChanged, onSent }: Props) {
+export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, onBack, onChanged, onKept, onSent }: Props) {
   const [step, setStep] = useState<'page' | 'pay' | 'add'>('page');
   /** Which button is waiting for its answer. */
-  const [asking, setAsking] = useState<'claim' | 'take-back' | 'publish' | 'hide' | null>(null);
+  const [asking, setAsking] = useState<'claim' | 'take-back' | 'publish' | 'hide' | 'keep' | null>(null);
   const [problem, setProblem] = useState('');
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [sent, setSent] = useState<{ txid: string } | null>(null);
@@ -144,6 +147,11 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
         <div className="card solid" style={{ marginBottom: 14 }}>
           <Figures view={view} ticker={ticker} />
         </div>
+        {view.unkept && (
+          <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '0 2px 14px' }} data-testid="live-channel-unkept">
+            Somebody opened this channel to you. {ANYONE_CAN} {NOT_KEPT_YET}
+          </p>
+        )}
         {problem && (
           <div className="banner danger" style={{ marginBottom: 12 }} data-testid="live-channel-problem">
             {problem}
@@ -181,6 +189,24 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
               data-testid="live-channel-claim"
             >
               Claim
+            </Button>
+          )}
+          {view.unkept && (
+            <Button
+              block
+              variant={view.canClaim ? 'secondary' : 'primary'}
+              loading={asking === 'keep'}
+              onClick={() =>
+                ask('keep', async () => {
+                  const answer = await keepChannel(view.address);
+                  if (!answer.ok) return answer;
+                  onKept();
+                  return null;
+                })
+              }
+              data-testid="live-channel-keep"
+            >
+              Keep on my list
             </Button>
           )}
           {/* Off while the page asks: the answer would come under their form, or close it. */}
@@ -233,7 +259,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
         <p className="text-faint" style={{ fontSize: 11.5, lineHeight: 1.5, margin: '6px 2px 0', textAlign: 'center' }} data-testid="live-channel-hide-note">
           {view.hidden ? 'It is hidden, and still on this phone.' : 'Hidden, it stays on this phone, and new money in it shows it again.'}
           {/* Of a channel this wallet pays into there never is one. */}
-          {!pays && ' You get no notice of it while it is hidden.'}
+          {!pays && !view.unkept && ' You get no notice of it while it is hidden.'}
         </p>
       </div>
       <LiveNav />

@@ -47,6 +47,11 @@ const store = vi.hoisted(() => ({
   sent: [] as import('../../store/channels').FundDraft[],
   /** Each act the screen asked for, by its name. */
   acts: [] as string[],
+  /** A test's own answer to the look at the channels others opened, and what each was asked with. */
+  strangers: null as null | (() => ReturnType<Store['loadStrangers']>),
+  looks: [] as { ask: boolean | 'more'; most?: number }[],
+  /** A test's own answer to keeping one. */
+  keeping: null as null | (() => ReturnType<Store['keepChannel']>),
   /** A test's own answer to hiding a channel. */
   hiding: null as null | ReturnType<Store['hideChannel']>,
 }));
@@ -70,7 +75,8 @@ vi.mock('../../store/channels', async (importOriginal) => {
     },
     loadStrangers: (...asked: Parameters<Store['loadStrangers']>) => {
       store.left.push(asked[1].isLeft);
-      return real.loadStrangers(...asked);
+      store.looks.push({ ask: asked[0], most: asked[1].most });
+      return store.strangers?.() ?? real.loadStrangers(...asked);
     },
     quoteOpen: (...args: Parameters<Store['quoteOpen']>) => {
       store.opens.push(args);
@@ -88,6 +94,7 @@ vi.mock('../../store/channels', async (importOriginal) => {
       store.pays.push(args);
       return drawn(real.quotePay(...args));
     },
+    keepChannel: (address: string) => store.keeping?.() ?? real.keepChannel(address),
     hideChannel: (address: string, hidden: boolean) => store.hiding ?? real.hideChannel(address, hidden),
     quoteClaim: (address: string) => drawn(real.quoteClaim(address)),
     quoteTakeBack: (address: string) => drawn(real.quoteTakeBack(address)),
@@ -213,6 +220,14 @@ async function payment(address: string, coin: bigint) {
   return answer;
 }
 
+/** The open wallet has looked at what another opened to it, and the person keeps it: it is their own from then on. */
+async function keepsIt(address: string) {
+  const own = await channels.loadChannels();
+  if (!own.ok) throw new Error(own.message);
+  await channels.loadStrangers(true, { tip: own.tip });
+  expect(await channels.keepChannel(address)).toEqual({ ok: true });
+}
+
 /** A channel of 10 coins from the other wallet to the open one, and what was paid on it. The coins are in a block
  *  unless `mined` is false. */
 async function paidByOther(coin = 3n * COIN, days = 30, mined = true) {
@@ -228,7 +243,8 @@ async function paidByOther(coin = 3n * COIN, days = 30, mined = true) {
   await channels.loadChannels();
   if (coin > 0n) await payment(quoted.draft.address, coin);
   await open(me);
-  Object.assign(store, { opens: [], sent: [], acts: [] });
+  await keepsIt(quoted.draft.address);
+  Object.assign(store, { opens: [], sent: [], acts: [], reads: [], left: [], looks: [] });
   return quoted.draft.address;
 }
 
@@ -249,7 +265,8 @@ async function paidOver(timeout: number, coin: bigint) {
   world.chain.mine(5);
   world.chain.give(bytesToHex(p2shOutputScript(script)), 2n * COIN);
   await open(me);
-  Object.assign(store, { opens: [], sent: [], acts: [] });
+  await keepsIt(address);
+  Object.assign(store, { opens: [], sent: [], acts: [], reads: [], left: [], looks: [] });
   return address;
 }
 
@@ -282,6 +299,21 @@ async function paysMe(coin = 4n * COIN) {
   const address = await keeps(script);
   world.chain.give(bytesToHex(p2shOutputScript(script)), coin);
   return address;
+}
+
+/** Channels others opened to the open wallet, as the phone keeps those it has not kept, the first with the most in it. */
+async function theyOpened(count: number, name = 'somebody') {
+  const rows = Array.from({ length: count }, (_, i) => {
+    const senderPubkey = secp256k1.getPublicKey(sha256(new TextEncoder().encode(`${name} ${i}`)), true);
+    const script = channelScript({ senderPubkey, receiverPubkey: hexToBytes(myKey()), timeout: timeoutOfDays(30) });
+    const value = BigInt(count - i) * COIN;
+    const { txid, vout, height } = world.chain.give(bytesToHex(p2shOutputScript(script)), value);
+    const coins = [{ txid, vout, value: value.toString(), height, since: world.chain.medianTime(height - 1) }];
+    return { address: p2shAddress(script, EVRMORE_MAINNET), row: { script: bytesToHex(script), hidden: false, unkept: true, createdAt: new Date(0).toISOString(), commitments: [], coins } };
+  });
+  const key = `channels:evrmore-mainnet:${myKey()}`;
+  await storage.set(key, [...((await storage.get<unknown[]>(key)) ?? []), ...rows.map(({ row }) => row)]);
+  return rows.map(({ address }) => address);
 }
 
 /** Moves the chain's clock to where the one who is paid is told to claim soon, and gives the words. */
@@ -351,7 +383,7 @@ beforeEach(async () => {
   fakeRelays.reset();
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], left: [], sent: [], acts: [], hiding: null });
+  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], left: [], strangers: null, looks: [], keeping: null, sent: [], acts: [], hiding: null });
   await open(mine);
   state().setRequirePasswordToSend(true);
   storeMod.useLiveStore.setState({ verifyPassword: checkPassword });
@@ -621,6 +653,166 @@ describe('the list of channels', () => {
     expect(screen.queryByTestId('live-channel-send')).toBeNull();
     expect(screen.getByTestId('live-channels-empty')).toBeInTheDocument();
     expect(world.chain.sent).toEqual([]);
+  });
+});
+
+describe('channels others opened to this wallet, and the person has not kept', () => {
+  const NOT_KEPT = 'Until you keep it you get no notice of it, not even when to claim.';
+  const ANYONE = 'Anyone who has your key can do this. What is paid to you here is yours to claim, kept or not.';
+  const theirs = () => screen.getByTestId('live-channels-strangers');
+  const cardsIn = (where: HTMLElement) => within(where).getAllByTestId(/^live-channels-channel-/).map((each) => each.dataset.testid!.replace('live-channels-channel-', ''));
+  const isBefore = (a: HTMLElement, b: HTMLElement) => a.compareDocumentPosition(b) === Node.DOCUMENT_POSITION_FOLLOWING;
+
+  it("stand below the person's own, with what they are and one tap to keep", async () => {
+    const mine = await paysMe();
+    const [one, two] = await theyOpened(2);
+    renderList();
+    await settled();
+    expect(theirs()).toHaveTextContent(`Somebody opened a channel to you (2)${ANYONE}`);
+    expect(cardsIn(theirs())).toEqual([one, two]);
+    expect(isBefore(card(mine), theirs())).toBe(true);
+    for (const stranger of within(theirs()).getAllByTestId('live-channels-stranger')) {
+      expect(stranger).toHaveTextContent(NOT_KEPT);
+      // To keep it is no part of what opens its page.
+      expect(within(stranger).getByTestId('live-channels-keep').closest('button')!.parentElement).toBe(stranger);
+    }
+    expect(within(card(mine)).queryByText(NOT_KEPT)).toBeNull();
+    expect(screen.queryByTestId('live-channels-more')).toBeNull();
+  });
+
+  it("one just kept is the person's own at once, before the network answers, and is there once", async () => {
+    const [one, two] = await theyOpened(2);
+    renderList();
+    await settled();
+    const answer = holdRelays();
+    fireEvent.click(within(theirs()).getAllByTestId('live-channels-keep')[0]);
+    await waitFor(() => expect(cardsIn(theirs())).toEqual([two]));
+    expect(screen.getByTestId('live-channels-asking')).toBeInTheDocument();
+    expect(screen.getAllByTestId(`live-channels-channel-${one}`)).toHaveLength(1);
+    expect(isBefore(card(one), theirs())).toBe(true);
+    expect(theirs()).toHaveTextContent('Somebody opened a channel to you (1)');
+    // What the last look said of it stands until the next is answered.
+    expect(row(one, 'live-channels-back')).toMatch(/^Can go back to themFrom /);
+    answer();
+    await settled();
+    expect(cardsIn(theirs())).toEqual([two]);
+    expect(isBefore(card(one), theirs())).toBe(true);
+  });
+
+  it('one the phone could not keep stays where it is, and it is said', async () => {
+    const [one] = await theyOpened(1);
+    renderList();
+    await settled();
+    store.keeping = () => Promise.reject(new Error('full'));
+    tap('live-channels-keep');
+    expect(await screen.findByTestId('live-channels-keep-problem')).toHaveTextContent('The phone could not save that. Try again.');
+    expect(cardsIn(theirs())).toEqual([one]);
+    store.keeping = null;
+    tap('live-channels-keep');
+    await waitFor(() => expect(screen.queryByTestId('live-channels-strangers')).toBeNull());
+    expect(card(one)).toBeInTheDocument();
+    await settled();
+  });
+
+  it('to keep one is on its page too, with what it is, and there it stays open', async () => {
+    const [one] = await theyOpened(1);
+    await openPage(one);
+    expect(screen.getByTestId('live-channel-unkept')).toHaveTextContent(`Somebody opened this channel to you. ${ANYONE} ${NOT_KEPT}`);
+    // It says nothing of notices, as none came of it.
+    expect(screen.getByTestId('live-channel-hide-note').textContent).toBe('Hidden, it stays on this phone, and new money in it shows it again.');
+    tap('live-channel-keep');
+    await waitFor(() => expect(screen.queryByTestId('live-channel-keep')).toBeNull());
+    expect(screen.queryByTestId('live-channel-unkept')).toBeNull();
+    expect(screen.getByTestId('live-channel')).toHaveTextContent('Pays you');
+    expect(screen.getByTestId('live-channel-hide-note')).toHaveTextContent('You get no notice of it while it is hidden.');
+    goBack();
+    await settled();
+    expect(card(one)).toBeInTheDocument();
+    expect(screen.queryByTestId('live-channels-strangers')).toBeNull();
+  });
+
+  it('50, and 50 more at a tap, and who comes back from one sees as many still', async () => {
+    const all = await theyOpened(120);
+    renderList();
+    await settled();
+    expect(theirs()).toHaveTextContent('Somebody opened a channel to you (120)');
+    expect(cardsIn(theirs())).toEqual(all.slice(0, 50));
+    expect(screen.getByTestId('live-channels-more')).toHaveTextContent('Show more (70 more)');
+    store.reads.length = 0;
+    tap('live-channels-more');
+    await waitFor(() => expect(cardsIn(theirs())).toEqual(all.slice(0, 100)));
+    await settled();
+    // The person's own are not asked for again for it.
+    expect(store.reads).toEqual([]);
+    expect(store.looks.slice(2)).toEqual([{ ask: false, most: 100 }, { ask: 'more', most: 100 }]);
+    expect(screen.getByTestId('live-channels-more')).toHaveTextContent('Show more (20 more)');
+
+    fireEvent.click(card(all[99]));
+    await screen.findByTestId('live-channel');
+    store.looks.length = 0;
+    const answer = holdRelays();
+    goBack();
+    await screen.findByTestId('live-channels');
+    expect(cardsIn(theirs())).toEqual(all.slice(0, 100));
+    answer();
+    await settled();
+    expect(cardsIn(theirs())).toEqual(all.slice(0, 100));
+    expect(store.looks).toEqual([{ ask: false, most: 100 }, { ask: true, most: 100 }]);
+  }, 60_000);
+
+  it("only somebody's: it does not say that there are none", async () => {
+    await theyOpened(1);
+    renderList();
+    await settled();
+    expect(theirs()).toHaveTextContent('Somebody opened a channel to you (1)');
+    expect(screen.queryByTestId('live-channels-empty')).toBeNull();
+    expect(document.body.textContent).not.toContain('Channels that pay you');
+  });
+
+  it("where they could not be read it is said below the person's own, which stay, and what stood of them stays", async () => {
+    const mine = await paysMe();
+    const [one] = await theyOpened(1);
+    renderList();
+    await settled();
+    expect(screen.queryByTestId('live-channels-strangers-unread')).toBeNull();
+    store.strangers = () => Promise.reject(new Error('no'));
+    fireEvent.click(card(mine));
+    await screen.findByTestId('live-channel');
+    goBack();
+    await settled();
+    const line = screen.getByTestId('live-channels-strangers-unread');
+    expect(line).toHaveTextContent('The channels others opened to you could not be read just now. Look again later.');
+    expect(isBefore(card(mine), line)).toBe(true);
+    expect(cardsIn(theirs())).toEqual([one]);
+    cleanup();
+    // The first time, with nothing of them known: there may be some.
+    await storage.remove(`channels:evrmore-mainnet:${myKey()}`);
+    renderList();
+    await settled();
+    expect(screen.getByTestId('live-channels-strangers-unread')).toBeInTheDocument();
+    expect(screen.getByTestId('live-channels-empty')).toHaveTextContent('No channels shown');
+  });
+
+  it('what was not looked up of them is said below them, and the word on the relays once', async () => {
+    const mine = await paysMe();
+    await theyOpened(1);
+    const real = await channels.loadStrangers(false, { tip: null });
+    if (!real.ok) throw new Error(real.message);
+    const LEFT = 'One channel somebody opened to you took too long to read.';
+    store.strangers = async () => ({ ...real, relayNote: 'The relays did not answer.', leftNote: LEFT });
+    renderList();
+    await settled();
+    expect(screen.getByTestId('live-channels-left-note')).toHaveTextContent(LEFT);
+    expect(isBefore(theirs(), screen.getByTestId('live-channels-left-note'))).toBe(true);
+    expect(screen.getByTestId('live-channels-strangers-relay-note')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-channels-relay-note')).toBeNull();
+    store.loaded = (answer) => (answer.ok ? { ...answer, relayNote: 'The relays did not answer.' } : answer);
+    fireEvent.click(card(mine));
+    await screen.findByTestId('live-channel');
+    goBack();
+    await settled();
+    expect(screen.getByTestId('live-channels-relay-note')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-channels-strangers-relay-note')).toBeNull();
   });
 });
 
@@ -2174,6 +2366,7 @@ describe('claiming and taking back', () => {
     state().arm(true);
     expect(await channels.pay(quoted.draft)).toMatchObject({ ok: true });
     await open(mine);
+    await keepsIt(funding.draft.address);
     world.chain.unspent(myLock()).forEach((coin) => (coin.spent = true));
     const cost = coinWords((await viewOf(funding.draft.address)).needsCoin, 'EVR');
     await openPage(funding.draft.address);

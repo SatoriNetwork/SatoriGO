@@ -2003,7 +2003,7 @@ describe('a channel only a relay spoke of', () => {
     const { own, others } = await looked(receiver);
     expect(own.channels.map((c) => c.address)).toEqual([mine]);
     expect(others.channels.map((c) => c.address).sort()).toEqual([second, theirs].sort());
-    expect(others).toMatchObject({ count: 2, more: 0, ownNews: false, cut: false, chainNote: null, relayNote: null });
+    expect(others).toMatchObject({ count: 2, more: 0, ownNews: false, cut: false, chainNote: null, relayNote: null, leftNote: null });
     // The payer's own are all its own.
     expect((await looked(payer)).others).toMatchObject({ channels: [], count: 0, more: 0 });
   });
@@ -2085,7 +2085,7 @@ describe('a channel only a relay spoke of', () => {
     const asked = looksUp();
     const { others } = await looked(receiver);
     expect(asked()).toEqual([...locks(page.slice(0, 50)), ...locks([...fresh].reverse().slice(0, 50)), ...locks(empty.slice(0, 50))]);
-    expect(others.relayNote).toMatch(/\b10 more were not/);
+    expect(others.leftNote).toMatch(/\b10 more were not/);
     expect(others).toMatchObject({ count: 110, more: 60 });
     // The next time: what was left of the news, and the ten whose turn had not come before the others.
     await looked(receiver);
@@ -2101,7 +2101,7 @@ describe('a channel only a relay spoke of', () => {
     fakeRelays.given(fresh.map((each) => each.says(1_900_000_000)));
     const { others } = await looked(receiver);
     expect(others.channels.map((c) => c.address)).toContain(second);
-    expect(others.relayNote).toMatch(/\b1 more was not/);
+    expect(others.leftNote).toMatch(/\b1 more was not/);
   });
 
   it('those to claim soon are first, then those with something to claim, then the rest, each by what they hold; hidden ones last', async () => {
@@ -2489,7 +2489,8 @@ describe('a channel only a relay spoke of', () => {
       if (!others.ok) throw new Error(others.message);
       expect(others.channels.map((c) => [c.address, c.fresh])).toEqual(all.map(({ address }, i) => [address, i > 3]));
       expect(others.channels[4].holds).toEqual(money(96n * COIN + more.value));
-      expect(others.relayNote).toMatch(/\b4 more were not/);
+      // Said of those that were slow, and nothing of many.
+      expect(others.leftNote).toMatch(/^4 channels opened to you by others took too long/);
       expect(others.count).toBe(9);
       const after = await kept(receiver);
       expect(after.slice(0, 4)).toMatchObject(before.slice(0, 4));
@@ -2505,8 +2506,18 @@ describe('a channel only a relay spoke of', () => {
       await secondsOf(loading);
       const { others } = await loading;
       expect((await kept(receiver)).map((each) => each.script)).toEqual([row.row.script]);
-      expect(others.relayNote).toMatch(/\b2 more were not/);
+      expect(others.leftNote).toMatch(/^2 channels opened to you by others took too long/);
     });
+
+    it('is said apart from those there was no place for', async () => {
+      const all = Array.from({ length: 52 }, (_, i) => rowFor(`one of many ${i}`, [COIN]));
+      fakeRelays.given(all.map(({ says }, i) => says(1_800_000_000 + i)));
+      neverAnswers([all[51].script]);
+      looksNow();
+      const loading = looked(receiver);
+      await secondsOf(loading);
+      expect((await loading).others.leftNote).toMatch(/^Many people .* 2 more were not\. One channel somebody opened to you took too long/);
+    }, 60_000);
 
     it('nothing more of it is asked once the time is over', async () => {
       const { script, row } = rowFor('many coins', Array.from({ length: 40 }, () => COIN));
@@ -2550,7 +2561,7 @@ describe('a channel only a relay spoke of', () => {
       const loading = looked(receiver);
       expect(await secondsOf(loading)).toBeLessThan(40);
       const { others } = await loading;
-      expect(others).toMatchObject({ channels: [{ fresh: false }], relayNote: expect.stringMatching(/\b1 more was not/) });
+      expect(others).toMatchObject({ channels: [{ fresh: false }], relayNote: null, leftNote: expect.stringMatching(/^One channel somebody opened to you took too long/) });
       // As it was: what was read of it without the steps is not taken in.
       expect(others.channels[0].holds).toEqual(money(COIN));
       expect(asked).toBe(1);
@@ -2622,7 +2633,7 @@ describe('a channel only a relay spoke of', () => {
         const loading = look();
         // Four at once, and there are six.
         expect(await secondsOf(loading)).toBeLessThan(60);
-        expect(await loading).toMatchObject({ ok: true, count: 6, relayNote: expect.stringMatching(/\b6 more were not/) });
+        expect(await loading).toMatchObject({ ok: true, count: 6, leftNote: expect.stringMatching(/^6 channels opened to you by others took too long/) });
       });
     });
 
@@ -2709,9 +2720,9 @@ describe('a flood of notes from strangers', () => {
     const { others } = await looked(receiver);
     expect(others.channels.map((c) => c.address)).toEqual([all[3].address]);
     expect(new Set(asked)).toEqual(new Set(all.slice(3).map(({ script }) => lockHash(script))));
-    expect(others.relayNote).toMatch(/50 newest.*\b3 more were not/);
+    expect(others.leftNote).toMatch(/50 newest.*\b3 more were not/);
     // On the phone now, it is one of them no longer.
-    expect((await looked(receiver)).others.relayNote).toMatch(/\b2 more were not/);
+    expect((await looked(receiver)).others.leftNote).toMatch(/\b2 more were not/);
     fakeRelays.behind = fakeRelays.behind.slice(3);
     expect((await looked(receiver)).others.relayNote).toBeNull();
   });
@@ -2734,7 +2745,7 @@ describe('a flood of notes from strangers', () => {
     expect(others.channels.map((c) => c.address)).toEqual([theirs.address]);
     expect([...new Set(asked)].slice(0, 2)).toEqual([lockHash(mine), lockHash(theirs.script)]);
     expect(new Set(asked).size).toBe(52);
-    expect(others.relayNote).toMatch(/\b10 more were not/);
+    expect(others.leftNote).toMatch(/\b10 more were not/);
   });
 });
 

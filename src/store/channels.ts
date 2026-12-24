@@ -240,6 +240,10 @@ const furtherOn = (count: number) =>
   `${count === 1 ? 'A payment channel of this wallet is on a later address than the wallet has here, so it is' : `${count} payment channels of this wallet are on later addresses than the wallet has here, so they are`} not shown. Make a new address in Receive, then look here again. If this still stands here then, make another.`;
 const strangersLeft = (count: number) =>
   `Many people say they opened a channel for you. The ${STRANGERS_AT_ONCE} newest were looked up, ${count} more ${count === 1 ? 'was' : 'were'} not.`;
+const strangersLate = (count: number) =>
+  count === 1
+    ? 'One channel somebody opened to you took too long to read. It may be missing here, or shown as last seen. Look again later.'
+    : `${count} channels opened to you by others took too long to read. They may be missing here, or shown as last seen. Look again later.`;
 
 const WORDS: Record<string, string> = {
   'bad-key': 'That key cannot be paid. Ask the other person for theirs, not your own.',
@@ -839,8 +843,10 @@ export type StrangersLoaded =
       more: number;
       /** As in ChannelsLoaded. */
       chainNote: string | null;
-      /** The relays did not answer, or not all the channels they name or the phone has were looked up. */
+      /** The relays did not answer. */
       relayNote: string | null;
+      /** Not all the channels the relays name or the phone has were looked up: there were too many, or one took too long. */
+      leftNote: string | null;
       /** A relay had more for this wallet than it gives at once: a channel of a payer this phone does not know yet
        *  may not be among these. */
       cut: boolean;
@@ -1181,9 +1187,10 @@ async function strangersIn(me: Me, rows: readonly Row[], tip: Tip | null, pause:
  * it is handed, and waits for nothing of it.
  *
  * Anyone can open one, and write that they did, as often as they like. So with `ask` the chain is read for no more than
- * three times STRANGERS_AT_ONCE of them, whatever is stored: the first page, which the relays are asked about by name; those
- * the notes have news of, new ones too, the ones of who pays a channel the person keeps first and then by the newest note;
- * and those with nothing in them when last read, in turn, since one wrong answer of the chain can say so. One that is not
+ * `most` of them and twice STRANGERS_AT_ONCE, whatever is stored: the first `most`, which the relays are asked about by name,
+ * and which grow by the person's own taps alone; those the notes have news of, new ones too, the ones of who pays a channel the
+ * person keeps first and then by the newest note; and those with nothing in them when last read, in turn, since one wrong
+ * answer of the chain can say so. One that is not
  * read within STRANGER_READ_MS is left as it was, and asked for after the others the next time.
  * One with nothing in it is not shown. Where no payment on it is kept either, it goes once the chain has said so again: its
  * note and a coin bring it back as they brought it first.
@@ -1205,6 +1212,7 @@ export async function loadStrangers(
   let asked = new Set<string>();
   let found = { answered: true, cut: heard?.cut ?? false };
   let left = 0;
+  let late = 0;
   let ownNews = false;
   if (ask) {
     const before = rows;
@@ -1233,7 +1241,7 @@ export async function loadStrangers(
     if (first.size > 0) await changeRows(me.rows, note).catch(() => undefined);
     const chain = await readAll(me, scripts, before, chainClock(me.client), STRANGER_READ_MS);
     read = chain.read;
-    left += chain.late;
+    late = chain.late;
     asked = new Set(scripts);
     const ahead = new Map<string, Awaited<ReturnType<typeof workedOut>>>();
     for (const script of new Set([...scripts, ...toOwn.map((b) => b.script)])) {
@@ -1277,14 +1285,15 @@ export async function loadStrangers(
     stale ||= asked.has(row.script) && !fresh;
     channels.push(viewOf(k, row, await bestPaced(k, row, pause), tip, fresh));
   }
-  const relays = [...(found.answered ? [] : [RELAY_UNREAD]), ...(left > 0 ? [strangersLeft(left)] : [])].join(' ');
+  const notLooked = [...(left > 0 ? [strangersLeft(left)] : []), ...(late > 0 ? [strangersLate(late)] : [])].join(' ');
   return {
     ok: true,
     channels,
     count: order.filter((row) => !row.hidden).length,
     more: order.length - channels.length,
     chainNote: stale ? CHAIN_STALE : (heard?.chainNote ?? null),
-    relayNote: relays || (heard?.relayNote ?? null),
+    relayNote: found.answered ? (heard?.relayNote ?? null) : RELAY_UNREAD,
+    leftNote: [heard?.leftNote, notLooked].filter(Boolean).join(' ') || null,
     cut: found.cut,
     ownNews,
   };

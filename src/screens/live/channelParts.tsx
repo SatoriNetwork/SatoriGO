@@ -92,6 +92,11 @@ export function Figures({ view, ticker, opens }: { view: ChannelView; ticker: st
   );
 }
 
+/** What a channel is not until it is kept, on its card and on its page. */
+export const NOT_KEPT_YET = 'Until you keep it you get no notice of it, not even when to claim.';
+/** Of the channels somebody opened to this wallet. */
+export const ANYONE_CAN = 'Anyone who has your key can do this. What is paid to you here is yours to claim, kept or not.';
+
 /** Which of the coin and the assets, and how much of it. `asset` is '' for the coin. */
 export function AmountFields({ ticker, choices, asset, onAsset, text, onText, label, hint }: {
   ticker: string;

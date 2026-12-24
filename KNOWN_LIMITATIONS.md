@@ -706,10 +706,20 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       tells you to check a channel once the list in Payment channels would call for
       the claim. Do not count on it. The phone looks about every 15 minutes at best,
       and a phone asleep for days is promised nothing. A channel is watched only
-      once Payment channels has listed it on this phone. Of a payment the phone has
+      once Payment channels has listed it on this phone and, where somebody else
+      opened it, once you keep it there. Of a payment the phone has
       not taken in yet it goes by when the payer's phone says it was written, so one
       whose clock is more than an hour slow can be missed. And the notice can come
       with nothing left to claim.
+    - Anyone who has your key can open a channel to you. The list shows those apart,
+      under your own, until you tap Keep on my list or claim from one. Until then
+      no notice comes of one, not even when to claim. What is paid to you there is
+      yours to claim, kept or not.
+    - On a new phone set up from the recovery phrase alone, every channel that pays
+      you stands there again until you keep it. A backup file brings back which you
+      kept, unless it has no app password and is added to a phone that has wallets.
+    - When many are opened to you, not all of them are looked up at once. The list
+      says how many were not, and which took too long to read.
     - On Evrmore anyone can send assets to a channel's address, and taking your money
       back brings them along. When there are many, the fee can be more than what comes
       back, and your wallet pays the rest. The review shows the fee before you agree.

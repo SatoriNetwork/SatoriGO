@@ -250,8 +250,8 @@ up to eight in all, relays on the Satori network's public list. The app asks
 **When.** Nothing is sent to a relay before you open Shared wallets or Payment
 channels (Home, Tools, or a tap on a notice about one of them), with one
 exception: on a phone where you restored a backup
-that holds shared wallets from your list or payment channels that pay you,
-Notifications, while on, ask about those.
+that holds shared wallets from your list or payment channels that pay you and that
+you keep, Notifications, while on, ask about those.
 
 For shared wallets:
 
@@ -281,9 +281,13 @@ For payment channels:
   out together, so a relay can tell that those keys belong together. For channels
   that pay you the payers' public keys are named as well, and the names their notes
   go by there, which a relay holds already and which say nothing of the channel to
-  it. Then, of each channel you pay into that has money in it, hidden or not, the
-  relays are told what they lack: the largest payment on it, or the channel alone
-  while there is none. Channels the old version kept on the phone are among them.
+  it. Those somebody opened to you and you have not kept are asked about after
+  your own, in a question apart, and only the ones on the page: the first 50, and
+  50 more each time you tap Show more. Keeping one writes nothing to them; from
+  then on it is asked about with your own. Then, of each channel you pay into that
+  has money in it, hidden or not, the relays are told what they lack: the largest
+  payment on it, or the channel alone while there is none. Channels the old
+  version kept on the phone are among them.
 - **Opening one, and adding money to it**, asks the relays, once the money is sent,
   whether they have the channel, and writes a note to the one you pay if they do
   not.
@@ -304,7 +308,7 @@ the relays for new signatures in your shared wallets, naming your keys and the
 other members', also while the app is closed. They ask about every 15 minutes, for
 each shared wallet of yours that you have not hidden, in any of your wallets and
 not only the open one. They also ask for notes on the payment channels that pay
-you, naming your keys they pay and the payers'.
+you and that you keep, naming your keys they pay and the payers'.
 
 **What a relay sees.** In the clear: which public key wrote to which, what kind
 of note it is (a shared wallet, a payment, a signature, a no or a channel's
