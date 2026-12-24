@@ -424,13 +424,17 @@ describe('moving them into the real wallet service', () => {
     expect((await svc.listWallets()).map((w) => w.name)).toEqual(['Mine']);
   }, 120_000);
 
-  it('takes away a copy of a single key whose stored record opens to something that is no key', async () => {
+  it('keeps the one wallet of a single key whose stored record opens to something that is no key, and makes no second', async () => {
     const other = await createVault(LEGAL, '');
     setStorageForTests(new Spoiled((all) => all.forEach((w) => (w.vault = other))));
     const svc = new LiveWalletService(offline());
     const { items } = planMagicImport({ wifs: JSON.stringify([WIF]) });
     expect(await runMagicImport(svc, items)).toEqual({ 'wif-0': 'not-moved' });
-    expect(await svc.listWallets()).toEqual([]);
+    const kept = (await svc.listWallets()).map((w) => [w.id, w.address]);
+    expect(kept).toEqual([[expect.any(String), items[0].address]]);
+    const later = new LiveWalletService(offline());
+    expect(await runMagicImport(later, items)).toEqual({ 'wif-0': 'not-moved' });
+    expect((await later.listWallets()).map((w) => [w.id, w.address])).toEqual(kept);
   }, 120_000);
 
   /** The next [times] looks at the list fail, from the moment the words' wallet on [network] is saved. */
