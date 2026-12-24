@@ -193,6 +193,18 @@ class RunTest {
     }
 
     @Test
+    fun anAccountOnlyTriedIsKeptAndSaysNoServerAnswered() {
+        on()
+        run.start()
+        next()
+        assertTrue(run.tried("w1:evrmore", "1"))
+        run.done()
+        next()
+        assertEquals("1", box.get("state:w1:evrmore"))
+        assertFalse(alerts.status().answered)
+    }
+
+    @Test
     fun aReportNotKeptIsSaidSoToThePage() {
         on()
         run.start()

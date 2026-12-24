@@ -68,6 +68,9 @@ class CheckPage(context: Context, private val run: Run, input: String) : Page {
             run.report(key, alerts, state).also { Log.i(TAG, "account read, kept: $it") }
 
         @JavascriptInterface
+        fun tried(key: String, state: String) = run.tried(key, state)
+
+        @JavascriptInterface
         fun http(id: Int, request: String) {
             http.execute {
                 val answer = JSONObject.quote(pageHttp(request))

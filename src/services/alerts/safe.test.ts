@@ -53,13 +53,14 @@ function phone(accounts: WatchAccount[], servers: Servers = liveServers) {
   const keep = (key: string, value: Kept) => {
     kept[key] = JSON.stringify(value);
   };
-  const run = async (opts: { accountMs?: number } = {}) => {
+  const run = async (opts: { accountMs?: number; runMs?: number } = {}) => {
     const told: Alert[] = [];
     const reported: string[] = [];
-    const report = async (key: string, alerts: Alert[], next: Kept) => {
+    const report = async (key: string, alerts: Alert[], next: Kept, failed?: boolean) => {
+      keep(key, next);
+      if (failed) return;
       told.push(...alerts);
       reported.push(key);
-      keep(key, next);
     };
     await runCheck({ v: 1, hideBalances: false, accounts }, state(), report, { servers, ...opts });
     return { told, reported, ids: told.map((a) => a.id.split('|')[1]) };
@@ -293,6 +294,13 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     expect(asks()).toBe(1);
   });
 
+  it('3: cut short by the end of the run: that Safe was asked is kept, and not that the account was tried', async () => {
+    const p = phone([shared()]);
+    fake.down = 503;
+    await p.run({ runMs: 60_000 });
+    expect(p.state()[shared().key]).toEqual({ asked: Date.now() });
+  });
+
   it('3: one given up on as too slow asks nothing afterwards', async () => {
     const through = fake.fetch;
     let held = () => {};
@@ -384,8 +392,8 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     const before = pay(0n);
     fake.wait(before, [K2]);
     fake.down = 503;
-    expect((await p.run()).reported.sort()).toEqual([shared().key, money.key].sort());
-    expect(p.state()[shared().key]).toEqual({ asked: Date.now() });
+    expect((await p.run()).reported).toEqual([money.key]);
+    expect(p.state()[shared().key]).toEqual({ asked: Date.now(), tried: Date.now() });
     fake.down = null;
     later();
     expect((await p.run()).told).toEqual([]);

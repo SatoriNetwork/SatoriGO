@@ -9,6 +9,7 @@ function shell(input: object, kept = true) {
   return {
     input: vi.fn(() => JSON.stringify(input)),
     report: vi.fn((_key: string, _alerts: string, _state: string) => kept),
+    tried: vi.fn((_key: string, _state: string) => kept),
     http: vi.fn((_id: number, _request: string) => undefined),
     done: vi.fn(),
   } satisfies AlertsBridge;
@@ -31,6 +32,13 @@ describe('A run', () => {
       ['w1:evrmore-mainnet', '[{"id":"a","walletId":"w1","title":"t","text":"x"}]', JSON.stringify({ ...seen, tip: 8 })],
     ]);
     expect(bridge.done).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the shell an account that could not be read as tried, not as read', async () => {
+    const bridge = shell({ watch, state: {} });
+    await run(bridge, async (_watch, _state, report) => report('k', [], seen as never, true));
+    expect(bridge.tried.mock.calls).toEqual([['k', JSON.stringify(seen)]]);
+    expect(bridge.report).not.toHaveBeenCalled();
   });
 
   it('tells the check that an account the shell did not keep is not done', async () => {

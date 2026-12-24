@@ -48,12 +48,17 @@ class Run(
     /** One account read. False where it was not told and kept. */
     fun report(key: String, notices: String, state: String): Boolean {
         answered = true
-        return try {
-            alerts.report(key, notices, state)
-            true
-        } catch (e: Exception) {
-            false
-        }
+        return keep(key, notices, state)
+    }
+
+    /** One account that could not be read: its state is kept, and says nothing of the servers. */
+    fun tried(key: String, state: String) = keep(key, "[]", state)
+
+    private fun keep(key: String, notices: String, state: String) = try {
+        alerts.report(key, notices, state)
+        true
+    } catch (e: Exception) {
+        false
     }
 
     /** The page has read what it could. */

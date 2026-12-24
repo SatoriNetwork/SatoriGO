@@ -1,8 +1,8 @@
 // One run of the check: every account of the watch list is read, what is new is
 // worked out, and each account is reported as soon as it is read. Chains are read
 // side by side, so that one that is down or slow holds up no other. An account
-// that could not be read is not reported: its state stays as it was. A run has an
-// end: what it did not reach is where the next one begins.
+// that could not be read is told nothing: its state stays as it was, with when it
+// was tried. A run has an end: what it did not reach is where the next one begins.
 //
 // A shared wallet's payments are one more kind of account here, with its own
 // reader and words, and the payment channels that pay a wallet another. A
@@ -41,15 +41,16 @@ import { advance, markSeen, type AccountState, type Shown } from './rule';
 import type { Watch, WatchAccount } from './watch';
 import { alertsFor, type Alert } from './words';
 
-/** An account's state as it is kept: with when it was last read, and for a
- *  shared wallet on an EVM chain when Safe's service was last asked. One asked
- *  of that has had no first look holds that alone. */
-export type Kept = (AccountState | { kind?: never }) & { at?: number; asked?: number };
+/** An account's state as it is kept: with when it was last read, when it was
+ *  last tried and not read, and for a shared wallet on an EVM chain when Safe's
+ *  service was last asked. One that has had no first look holds these alone. */
+export type Kept = (AccountState | { kind?: never }) & { at?: number; tried?: number; asked?: number };
 
 /** What was already told or seen, one entry per account key. */
 export type CheckState = Record<string, Kept>;
 
-export type Report = (accountKey: string, alerts: Alert[], accountState: Kept) => Promise<void>;
+/** `failed`: the account could not be read. There is nothing to tell, and its state is only kept. */
+export type Report = (accountKey: string, alerts: Alert[], accountState: Kept, failed?: boolean) => Promise<void>;
 
 /** The servers, as the open app reaches them. */
 export interface Servers {
@@ -161,6 +162,7 @@ export async function runCheck(
 ): Promise<void> {
   const servers = opts.servers ?? liveServers;
   const end = Date.now() + (opts.runMs ?? RUN_MS);
+  const accountMs = opts.accountMs ?? ACCOUNT_MS;
   // Safe's answers of this run, by shared wallet: its owners here share one ask.
   const asks = new Map<string, { at: number; answer: Promise<SafeList> }>();
   // The chains are read at once, their questions to Safe go one by one: this is done when the next may be sent.
@@ -222,9 +224,14 @@ export async function runCheck(
       const next = advance(before, answer.reading);
       await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), { ...next.state, at: Date.now(), asked });
     } catch {
-      // Not reported: its state stays, and the next run reads it again. That Safe
-      // was asked is kept all the same, with a first look or without one.
-      if (asked !== undefined) await report(account.key, [], { ...before, asked }).catch(() => {});
+      // Not read: its state stays, and that it was tried is kept, so that the chain's
+      // others go before it. Not where the run's end cut its time short: that one
+      // still goes first. That Safe was asked is kept in either case.
+      const whole = budget === accountMs;
+      if (whole || asked !== undefined) {
+        const next = { ...kept, ...before, asked: asked ?? kept?.asked, ...(whole && { tried: Date.now() }) };
+        await report(account.key, [], next, true).catch(() => {});
+      }
     } finally {
       clearTimeout(timer);
       stop.abort();
@@ -232,9 +239,10 @@ export async function runCheck(
     return answered;
   };
 
-  // The account read longest ago first, one never read before all: where a run
-  // ends before a chain's last account, the next run begins with it.
-  const age = (a: WatchAccount) => (state[a.key] ? (state[a.key].at ?? 0) : -1);
+  // The account tried longest ago first, read or not, one never tried before all:
+  // where a run ends before a chain's last account, the next run begins with it,
+  // and one that fails every time does not stay in front.
+  const age = (a: WatchAccount) => (state[a.key] ? Math.max(state[a.key].at ?? 0, state[a.key].tried ?? 0) : -1);
   const chains = new Map<string, WatchAccount[]>();
   for (const a of [...watch.accounts].sort((a, b) => age(a) - age(b))) {
     chains.set(`${a.kind}:${a.chain}`, [...(chains.get(`${a.kind}:${a.chain}`) ?? []), a]);
@@ -246,7 +254,7 @@ export async function runCheck(
       for (const account of accounts) {
         const left = end - Date.now();
         if (left <= 0) return;
-        const answered = await check(account, Math.min(opts.accountMs ?? ACCOUNT_MS, left));
+        const answered = await check(account, Math.min(accountMs, left));
         if (answered !== undefined) silent = answered ? 0 : silent + 1;
         // One account's own question may fail every time, so one is not enough to
         // give the server up. After two it is not waited for again this run.

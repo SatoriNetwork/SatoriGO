@@ -9,9 +9,11 @@ export type Check = typeof runCheck;
 export async function run(bridge: AlertsBridge, check: Check): Promise<void> {
   try {
     const { watch, state, shown } = JSON.parse(bridge.input()) as { watch: Watch; state: CheckState; shown: Record<string, Shown> };
-    const report: Report = async (accountKey, alerts, accountState) => {
+    const report: Report = async (accountKey, alerts, accountState, failed) => {
+      const next = JSON.stringify(accountState);
+      const kept = failed ? bridge.tried(accountKey, next) : bridge.report(accountKey, JSON.stringify(alerts), next);
       // Not kept: the account is not done with, and the next run reads it again.
-      if (!bridge.report(accountKey, JSON.stringify(alerts), JSON.stringify(accountState))) throw new Error('not kept');
+      if (!kept) throw new Error('not kept');
     };
     await check(watch, state, report, { shown });
   } finally {

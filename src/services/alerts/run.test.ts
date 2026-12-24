@@ -67,10 +67,11 @@ function phone(watch: Watch, from: Servers, shown: Record<string, string> = {}) 
     const told: Alert[] = [];
     const reported: string[] = [];
     const state = read(kept) as CheckState;
-    await runCheck(watch, state, async (key, alerts, next) => {
+    await runCheck(watch, state, async (key, alerts, next, failed) => {
+      kept[key] = JSON.stringify(next);
+      if (failed) return;
       told.push(...alerts);
       reported.push(key);
-      kept[key] = JSON.stringify(next);
     }, { servers: from, shown: read(shown), ...opts });
     return { told, reported, titles: told.map((a) => a.title), kept: read(kept) as CheckState };
   };
@@ -497,6 +498,41 @@ describe('runCheck: a run has an end', () => {
     expect((await run()).reported).toEqual(['n2:neb']);
     pending = [{ txid: 'a'.repeat(64), height: null, time: 0, coinbase: false, received: 250_000_000n, sent: 0n, fee: null }];
     expect((await run()).titles).toEqual(['Received 2.5 NEB']);
+  });
+
+  it('two accounts that fail every time do not keep a third from being read: it goes first the next run, and is told', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const aQuarterHourPasses = () => vi.setSystemTime(Date.now() + 15 * 60_000);
+    const down: number[] = [];
+    let pending: unknown[] = [];
+    const { watch, from } = nebs([1, 2, 3], down, () => pending);
+    const run = phone(watch, from);
+    await run();
+    down.push(1, 2);
+    pending = [{ txid: 'a'.repeat(64), height: null, time: 0, coinbase: false, received: 250_000_000n, sent: 0n, fee: null }];
+    aQuarterHourPasses();
+    expect((await run()).reported).toEqual([]);
+    aQuarterHourPasses();
+    expect((await run()).titles).toEqual(['Received 2.5 NEB']);
+  });
+
+  it('three accounts that never finish do not keep a fourth from being read: the next run begins with it', async () => {
+    vi.useFakeTimers();
+    const s = new Server();
+    // Answers the first question, and no other.
+    const endless = () => {
+      const client = s.client();
+      const request = (method: string) => (method === 'blockchain.headers.subscribe' ? client.request(method) : new Promise(() => {}));
+      return { ...client, request } as unknown as ElectrumClient;
+    };
+    const run = phone(watchOf([1, 2, 3, 4].map((n) => wallet(n))), servers((a) => (a.walletId === 'w4' ? s.client() : endless())));
+    const through = async () => {
+      const going = run();
+      await vi.runAllTimersAsync();
+      return (await going).reported;
+    };
+    expect(await through()).toEqual([]);
+    expect(await through()).toEqual(['w4:mainnet']);
   });
 
   it('only accounts with no answer in a row count: one answered begins the count again', async () => {
@@ -927,7 +963,7 @@ describe('runCheck: another member signed a shared wallet payment', () => {
     const failed = await run({ accountMs: 300 });
     expect(failed.titles).toEqual(['Received 2 EVR']);
     expect(failed.reported).toEqual(['w1:mainnet']);
-    expect(failed.kept[KEY]).toEqual(before);
+    expect(failed.kept[KEY]).toEqual({ ...before, tried: expect.any(Number) });
     mend();
     expect((await run()).titles).toEqual([SIGNED]);
   });
@@ -1076,7 +1112,7 @@ describe('runCheck: a payment channel that pays you was updated', () => {
     const failed = await run({ accountMs: 300 });
     expect(failed.titles).toEqual(['Received 2 EVR']);
     expect(failed.reported).toEqual(['w1:mainnet']);
-    expect(failed.kept[KEY]).toEqual(before);
+    expect(failed.kept[KEY]).toEqual({ ...before, tried: expect.any(Number) });
     mend();
     expect((await run()).titles).toEqual([UPDATED]);
   });
