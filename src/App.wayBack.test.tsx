@@ -180,8 +180,8 @@ async function toPage(): Promise<void> {
 }
 
 /** "Bring them in", to whatever end. */
-async function bring(end: 'found' | 'back' | 'failed' = 'found'): Promise<HTMLElement> {
-  await press('Bring them in');
+async function bring(end: 'found' | 'back' | 'failed' = 'found', button = 'Bring them in'): Promise<HTMLElement> {
+  await press(button);
   await until(() => {
     if (end === 'found') expect(screen.getByTestId('live-magic-import-summary')).toBeInTheDocument();
     else expect(screen.getByTestId(`live-magic-import-${end}`)).toBeInTheDocument();
@@ -309,6 +309,59 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await toPage();
     expect(screen.queryByTestId('live-magic-way-back-left')).toBeNull();
     expect(screen.getByTestId('live-magic-import-ask')).not.toHaveTextContent(/will not come back|Try your password/);
+  }, 180_000);
+
+  /** `kept`, the old version's second wallet there as one the person typed in, under a password of its own. */
+  async function underItsOwnPassword(kept: Kept): Promise<Kept> {
+    const typed = new MemoryStorageAdapter();
+    for (const [key, value] of lacking(kept, 'Wallet 2', 'Wallet 2 (Ravencoin)')) await typed.set(key, value);
+    setStorageForTests(typed);
+    const svc = new LiveWalletService();
+    await svc.import(LEGAL, 'its own password', 'mainnet', 'Wallet 2');
+    await svc.import(LEGAL, 'its own password', 'ravencoin-mainnet', 'Wallet 2 (Ravencoin)');
+    return snapshot(typed);
+  }
+  const OWN = 'Already here, under the password you gave it.';
+
+  it('does not say of a wallet under a password of its own that it comes back, beside one that does', async () => {
+    await boot(await underItsOwnPassword(since));
+    await toPage();
+    const page = screen.getByTestId('live-magic-import-ask');
+    expect(page).toHaveTextContent('We found 2 wallets from the old version');
+    expect(page).toHaveTextContent('It comes back without the app password. After that, the app offers to set a new one.');
+    expect(page).not.toHaveTextContent(/They come|These come/);
+    expect(within(page).getByTestId('live-magic-wallet-words-1')).toHaveTextContent(OWN);
+    const coming = within(page).getByTestId('live-magic-wallet-words-0');
+    expect(coming).not.toHaveTextContent(OWN);
+    // The words over those that come back are over them alone.
+    expect(within(page).getByText('This one comes back:').closest('p')!.nextElementSibling).toBe(coming);
+    // The button is named for the one that comes back, and the run's end is as the page said it.
+    const done = await bring('found', 'Bring it in');
+    expect(within(done).getByTestId('live-magic-wallet-words-1')).toHaveTextContent(OWN);
+    expect(within(done).getByTestId('live-magic-wallet-words-0')).toHaveTextContent('Checked');
+  }, 180_000);
+
+  it('promises no wallet back where the only one is here under a password of its own', async () => {
+    const kept = await underItsOwnPassword(since);
+    hoisted.read.mockImplementation(async (again) =>
+      again ? { status: 'found', values: { mnemonics: JSON.stringify([LEGAL]) }, unreadable: [] } : { status: 'done' },
+    );
+    await boot(kept);
+    await toPage();
+    const page = screen.getByTestId('live-magic-import-ask');
+    expect(page).toHaveTextContent('We found 1 wallet from the old version');
+    expect(within(page).getByTestId('live-magic-wallet-words-0')).toHaveTextContent(OWN);
+    expect(page).not.toHaveTextContent(/without the app password|This one comes|These come/);
+    expect(screen.queryByRole('button', { name: /^Bring (it|them) in$/ })).toBeNull();
+    // What the press still does there: the app password goes, what it locked is set aside, and theirs opens as before.
+    await bring('found', 'Remove the app password');
+    const record = await phone.record();
+    expect(record.appKey).toBeUndefined();
+    expect(record.setAside).toHaveLength(1);
+    const svc = new LiveWalletService();
+    svc.adoptWallet(record.wallets.find((w) => w.name === 'Wallet 2')!.id);
+    expect(await svc.unlock('its own password')).toBe(true);
+    svc.lock();
   }, 180_000);
 
   it('runs once however often it is pressed', async () => {

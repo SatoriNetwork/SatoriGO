@@ -28,6 +28,7 @@ import {
   planMagicImport,
   readMagicNote,
   runMagicImport,
+  staysUnderOwnPassword,
   writeMagicNote,
   type MagicItem,
   type MagicNote,
@@ -49,8 +50,9 @@ type View =
   | { kind: 'reading'; again?: boolean }
   | { kind: 'password'; items: MagicItem[]; unreadable: string[] }
   | { kind: 'found'; items: MagicItem[]; unreadable: string[]; results: Record<string, MagicResult>; finished: boolean }
-  /** Past the password: the page before the press, and an end that did not bring them in. */
-  | { kind: 'ask'; items: MagicItem[]; unreadable: string[]; left: WalletSummary[] }
+  /** Past the password: the page before the press, and an end that did not bring them in. `own`: the keys
+   *  that are here under a password of their own, which therefore do not come back. */
+  | { kind: 'ask'; items: MagicItem[]; unreadable: string[]; left: WalletSummary[]; own: string[] }
   | { kind: 'back'; end: NotDone; items: MagicItem[]; results: Record<string, MagicResult> }
   | { kind: 'lost' }
   /** `read`: the keys were read, so it is the moving that failed. */
@@ -226,7 +228,9 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
       if (pastPassword) {
         // A damaged entry gives no address, so no wallet comes of it: with no other there is none to bring.
         if (!items.some((i) => i.address !== null)) return end('lost');
-        return setView({ kind: 'ask', items, unreadable, left: leftBehind(items, await liveService().listWallets()) });
+        const wallets = await liveService().listWallets();
+        const own = items.filter((i) => staysUnderOwnPassword(wallets, i)).map((i) => i.key);
+        return setView({ kind: 'ask', items, unreadable, left: leftBehind(items, wallets), own });
       }
       if ((await target().hasAppPassword()) && !target().appUnlocked() && (again || !note.current || (await magicWaits(target(), items, note.current))))
         return setView({ kind: 'password', items, unreadable });
@@ -344,9 +348,12 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   /** A wallet of Magic's is not in, or may not even be listed. */
   const missing = view.kind === 'found' && (view.unreadable.length > 0 || inNow(view.items, view.results).length < view.items.length);
   const hasList = view.kind === 'found' || view.kind === 'password' || view.kind === 'ask';
-  /** The page before the press counts and lists what comes back: a key with no address does not. */
-  const coming = view.kind === 'ask' ? view.items.filter((i) => i.address !== null) : [];
-  const listed = view.kind === 'ask' ? coming.length : hasList ? view.items.length : 0;
+  /** The page before the press counts and lists the keys it can read: one with no address is no wallet. */
+  const readable = view.kind === 'ask' ? view.items.filter((i) => i.address !== null) : [];
+  /** Of those, the ones here already under a password of their own, and the ones that come back. */
+  const own = view.kind === 'ask' ? readable.filter((i) => view.own.includes(i.key)) : [];
+  const coming = readable.filter((i) => !own.includes(i));
+  const listed = view.kind === 'ask' ? readable.length : hasList ? view.items.length : 0;
   const retry = `To try again, add a wallet, then tap “${BRING_AGAIN}”.`;
   /** Under "Try again", as the row that leads here says it. */
   const refused = refusal && (
@@ -422,18 +429,24 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
 
             {view.kind === 'ask' && (
               <>
-                <p style={{ marginBottom: 14 }}>
-                  {coming.length === 1 ? 'It comes' : 'They come'} back without the app password. After that, the app offers to set a
-                  new one.
-                </p>
+                {coming.length > 0 && (
+                  <p style={{ marginBottom: 14 }}>
+                    {coming.length === 1 ? 'It comes' : 'They come'} back without the app password. After that, the app offers to set
+                    a new one.
+                  </p>
+                )}
                 {view.left.length > 0 && <WontComeBack left={view.left} names={[...view.items, ...view.left].map((w) => w.name)} />}
-                {(view.unreadable.length > 0 || coming.length < view.items.length) && (
+                {(view.unreadable.length > 0 || readable.length < view.items.length) && (
                   <div className="banner warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>
                     {UNREAD}
                   </div>
                 )}
+                {/* As the page after the run says of them, and above the words for those that come back. */}
+                {own.map((item) => (
+                  <Row key={item.key} item={item} result="own" />
+                ))}
                 {/* Said over the rows, so that none of them is read as one of those above. */}
-                {view.left.length > 0 && (
+                {view.left.length > 0 && coming.length > 0 && (
                   <p style={{ marginBottom: 8 }}>
                     <strong>{coming.length === 1 ? 'This one comes back:' : 'These come back:'}</strong>
                   </p>
@@ -540,7 +553,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
           {view.kind === 'ask' && (
             <div className="send-cta">
               <Button block onClick={() => void bringIn(view.items, view.unreadable)}>
-                {coming.length === 1 ? 'Bring it in' : 'Bring them in'}
+                {/* With none to come back the press is still the way past the app password. */}
+                {coming.length === 0 ? 'Remove the app password' : coming.length === 1 ? 'Bring it in' : 'Bring them in'}
               </Button>
               <Button block variant="secondary" style={{ marginTop: 8 }} onClick={leave}>
                 {BACK}

@@ -240,6 +240,13 @@ const holds = (w: WalletSummary, item: MagicItem) =>
 /** A wallet with a password of its own: the person's, made from a key they typed, and not ours to open. */
 const hasOwnPassword = (w: WalletSummary) => !w.passwordless && !w.appProtected;
 
+/** Will the way back past the app password find this key in under a password of its own, and so leave it
+ *  asking that one? The run there takes the first wallet of it that the app password does not lock. */
+export function staysUnderOwnPassword(wallets: WalletSummary[], item: MagicItem): boolean {
+  const first = wallets.find((w) => holds(w, item) && !w.appProtected);
+  return !!first && hasOwnPassword(first);
+}
+
 /** Magic showed every wallet of words and every single key on Ravencoin too (its wallets.dart, one wallet
  *  on each of its mainnets); Daily's key it kept for Base alone. */
 export const magicShowedOnRavencoin = (item: MagicItem) => !isEvm(item.kind);
