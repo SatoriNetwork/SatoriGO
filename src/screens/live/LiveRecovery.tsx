@@ -957,6 +957,8 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useSecureWindow(mode === 'code'); // the recovery code is typed here
+  /** A restore is being written: left then, the locked screen offers the old version's wallets under it. */
+  const [restoring, setRestoring] = useState(false);
   // Said until the phone answers that it never had it.
   const oldVersionKept = useOldVersionKept() !== false;
   // Is the third way below there?
@@ -1047,12 +1049,13 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
 
   if (mode === 'file') {
     return (
-      <div data-testid="live-recover-file">
-        <RestorePanel onDone={() => setMode('menu')} cancel={false} />
+      <div data-testid="live-recover-file" data-back-held={restoring}>
+        <RestorePanel onDone={() => setMode('menu')} cancel={false} onWriting={setRestoring} />
         <Button
           block
           variant="secondary"
           style={{ marginTop: 9 }}
+          disabled={restoring}
           onClick={() => {
             // A file opened and then left is not kept.
             cancelRestore();

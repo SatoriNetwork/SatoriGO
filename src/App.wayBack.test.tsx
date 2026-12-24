@@ -45,6 +45,7 @@ vi.mock('./services/prices', async (original) => ({
 }));
 
 import { App } from './App';
+import { pressPhoneBack } from './test/pressBack';
 import { LiveWalletService, type LiveWalletsStore } from './services/chain/liveWallet';
 import { planMagicImport, runMagicImport } from './services/magicImport';
 import { MemoryStorageAdapter, setStorageForTests } from './services/storage';
@@ -668,6 +669,38 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(row()).toBeDisabled();
     await act(async () => answer());
     expect(row()).toBeEnabled();
+  }, 180_000);
+
+  it('cannot be pressed under a restore that is still at work', async () => {
+    setStorageForTests(new MemoryStorageAdapter());
+    const other = new LiveWalletService();
+    await other.import(ZOO, '', 'mainnet', 'From a file');
+    const { text } = await other.exportBackup('file password');
+    await boot();
+    let fail!: () => void;
+    const write = vi
+      .spyOn(liveService(), 'applyRestore')
+      .mockImplementation(() => new Promise((_done, reject) => (fail = () => reject(new Error('no space')))));
+    await forgot();
+    await press('I have a backup file');
+    const chosen = new File([text], 'backup.json', { type: 'application/json' });
+    Object.defineProperty(chosen, 'text', { value: async () => text });
+    await act(async () => void fireEvent.change(screen.getByTestId('live-rec-restore-file'), { target: { files: [chosen] } }));
+    await until(() => expect(screen.getByTestId('live-rec-restore-pw')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('live-rec-restore-pw'), { target: { value: 'file password' } });
+    await act(async () => void fireEvent.click(screen.getByTestId('live-rec-restore-read')));
+    await until(() => expect(screen.getByTestId('live-rec-restore-preview')).toBeInTheDocument());
+    await act(async () => void fireEvent.click(screen.getByTestId('live-rec-restore-replace')));
+    await until(() => expect(write).toHaveBeenCalled());
+    // Back is off, and the phone's does nothing: the button that brings them in is not reached.
+    const back = screen.getByTestId('live-recover-file-back');
+    expect(back).toBeDisabled();
+    pressPhoneBack();
+    fireEvent.click(back);
+    await tick();
+    expect(row()).toBeNull();
+    await act(async () => fail());
+    await until(() => expect(back).toBeEnabled());
   }, 180_000);
 
   it('leaves the ordinary "again" asking the app password, as it did', async () => {
