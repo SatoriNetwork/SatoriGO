@@ -23,9 +23,10 @@ import { LiveNewGroup } from './LiveNewGroup';
 type View = { name: 'list' } | { name: 'new' } | { name: 'one'; address: string };
 
 const UNTOUCHED = 'What a shared wallet holds is untouched by this.';
-/** For when none of the old version's can be read: the keys and the number are all an address is made of. */
+/** For when none of the old version's can be read. A member who has one tells the relays of it. Made new, it is the
+ *  same only with the same keys, and the form puts this wallet's first one in: the old version's was often a later one. */
 const WAY_BACK =
-  "To have one here again, make it new with the same members' keys and the same number who must sign: it gets the same address.";
+  'To have one here again, ask a member who has it in this app to open Shared wallets: it then shows here under "Somebody added you". One made new with the same keys and number has the same address only if your key in it is the one shown as "Your key".';
 
 const NEVER_PAY_ROW = 'Never pay into it: money sent to it is stuck for good.';
 
@@ -145,7 +146,8 @@ export function LiveGroups({ onBack }: ChainToolProps) {
             {cut && (
               <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '10px 0 0' }} data-testid="live-groups-cut">
                 More messages were sent to this wallet than the relays give at once, so a new shared wallet may be missing. Make
-                it here with the same keys and the same number that must sign, and it is the same one.
+                it here with the same keys and the same number that must sign, and it is the same one if your key in it is the
+                one shown as &quot;Your key&quot;.
               </p>
             )}
 

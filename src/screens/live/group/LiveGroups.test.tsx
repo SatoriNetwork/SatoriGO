@@ -377,7 +377,8 @@ describe('only on an Evrmore wallet in the Android app', () => {
 describe('more sent to this wallet than the relays give at once', () => {
   const LINE =
     'More messages were sent to this wallet than the relays give at once, so a new shared wallet may be missing. ' +
-    'Make it here with the same keys and the same number that must sign, and it is the same one.';
+    'Make it here with the same keys and the same number that must sign, and it is the same one if your key in it is the one ' +
+    'shown as "Your key".';
 
   it('is one dim line under the wallets, which are there as before; a list read whole has none', async () => {
     await show();
@@ -552,7 +553,7 @@ describe('the list', () => {
 
   it("the old version's whole list, locked or unreadable, says how to have a shared wallet back", async () => {
     const rest =
-      "What a shared wallet holds is untouched by this. To have one here again, make it new with the same members' keys and the same number who must sign: it gets the same address.";
+      'What a shared wallet holds is untouched by this. To have one here again, ask a member who has it in this app to open Shared wallets: it then shows here under "Somebody added you". One made new with the same keys and number has the same address only if your key in it is the one shown as "Your key".';
     magic.unreadable = ['multisigs:evrmore_mainnet'];
     await show();
     expect(t('live-groups-magic-unread').textContent).toBe(`The phone could not bring over what the old version kept, so its shared wallets may be missing here. ${rest}`);
