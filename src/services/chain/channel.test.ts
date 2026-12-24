@@ -1030,6 +1030,30 @@ describe('taking the money back', () => {
       expect(txFromHex(tx.rawHex).inputs.length).toBeGreaterThan(taken.length);
     }, 60_000);
 
+    /** Coins whose take-back is counted at just so many bytes: plain ones to come near, and one of each of ten assets,
+     *  whose output is as long as its name, from 3 letters to 30, a byte a letter. */
+    function sized(size: number): ChannelCoin[] {
+      const assets = (more: number) =>
+        Array.from({ length: 10 }, (_, i) => coin(1n, 'ABCDEFGHIJ'[i].repeat(3 + Math.max(0, Math.min(27, more - 27 * i))), 10));
+      // Past 252 inputs, so their count is written as long as that of the whole set.
+      const near = many(300, COIN, 10);
+      const per = Number(each / CHANNEL_FEE_RATE);
+      const short = size - Number(nextReclaim(channel, [...assets(0), ...near]).fee / CHANNEL_FEE_RATE);
+      return [...assets(short % per), ...near, ...many(Math.floor(short / per), COIN, 10)];
+    }
+
+    it('MONEY: a take-back of 99,999 bytes is built, and one of a byte more never is', () => {
+      expect(built(sized(99_999)).fee).toBe(99_999n * CHANNEL_FEE_RATE);
+      expect(() => built(sized(100_000))).toThrow('too-big');
+    }, 60_000);
+
+    it('MONEY: the next one takes all of 99,999 bytes, and of a byte more leaves a coin for the one after', () => {
+      const [full, over] = [sized(99_999), sized(100_000)];
+      expect(nextReclaim(channel, full)).toMatchObject({ fee: 99_999n * CHANNEL_FEE_RATE, more: false });
+      expect(nextReclaim(channel, full).coins).toHaveLength(full.length);
+      expect(nextReclaim(channel, over).coins).toHaveLength(over.length - 1);
+    });
+
     it('older ones that bring nothing do not keep the money that was put in after them, nor is more promised that would not be offered', () => {
       const put = coin(10n * COIN);
       expect(nextReclaim(channel, [...many(500, each, 5), put]).coins).toContain(put);

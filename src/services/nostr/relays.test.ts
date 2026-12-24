@@ -6,6 +6,7 @@ import { fakeNostrRelay, type FakeRelay } from '../../test/fakeNostrRelay';
 import { NostrError } from './errors';
 import { KIND, type Kind } from './kinds';
 import { nameOnRelays, sealNote, type Note } from './note';
+import { readFrom, type Ask } from './pages';
 import type { Filter } from './relay';
 import { publish, readAllNotes, readNotes, type Query, type RelayOptions } from './relays';
 import { waitingFrom } from './waiting';
@@ -778,6 +779,21 @@ describe('13. who asks for all gets what is more than a relay gives to one quest
     // Eight questions of 7 seconds each, one with the 4 that are left, and no more.
     expect(a.visits()).toBeLessThanOrEqual(9);
     expect(slow.spent).toBeLessThanOrEqual(61_000);
+  });
+
+  it('its 60 seconds over between two answers: it is asked nothing more, and what came is not said to be all', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const note = letter('one');
+    const given: (number | undefined)[] = [];
+    // The first answer takes all of the time.
+    const ask: Ask = async (_, ms) => {
+      given.push(ms);
+      clock.mockReturnValue(1000 + 60_000);
+      return { notes: [note], answered: true, ended: true, events: 1, size: 100 };
+    };
+    const reads = await readFrom([{ kinds: [KIND.SHARED_PAYMENT] }], ask, true);
+    expect(given).toEqual([60_000]);
+    expect(reads).toEqual([{ notes: [note], answered: true, whole: false }]);
   });
 
   it('more to give than 32 MB: it ends there, not whole', async () => {
