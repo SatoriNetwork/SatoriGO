@@ -7,7 +7,8 @@
 // Asked for again (`again`), it goes through all of them once more and always says what it found; no later
 // open follows from that, so it promises none. Asked for on the locked screen, past a forgotten app password
 // (`pastPassword`, services/magicWayBack.ts), nothing runs until they have read what will not come back and
-// said so, and only an end that brought the wallets in leaves anything written.
+// said so. An end that did not bring the wallets in keeps no note and leaves what the app password locked
+// where it was, but at `stuck`: putting it back failed, and the first write stays.
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
