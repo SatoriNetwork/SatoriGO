@@ -48,7 +48,7 @@ class SecureVaultPlugin : Plugin() {
         try {
             call.resolve(JSObject().put("value", files.get(key) ?: JSObject.NULL))
         } catch (e: Exception) {
-            call.reject("Could not read the vault entry", e)
+            call.reject("Your phone could not read your wallets just now. Nothing was changed. Try again.", e)
         }
     }
 
@@ -60,7 +60,7 @@ class SecureVaultPlugin : Plugin() {
             files.set(key, value)
             call.resolve()
         } catch (e: Exception) {
-            call.reject("Could not store the vault entry", e)
+            call.reject("Your phone could not save this. Nothing you had was changed. Try again.", e)
         }
     }
 
