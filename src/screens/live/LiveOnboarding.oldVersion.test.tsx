@@ -84,7 +84,7 @@ describe('a form is not left while its wallet is being written', () => {
   it.each([
     ['createWallet', 'Create new wallet', 'live-create', () => {}],
     ['importWallet', 'Import recovery phrase', 'live-import', () => type('live-import-input', 'abandon '.repeat(11) + 'about')],
-    ['importPrivateKeyWallet', 'Import private key (Satori)', 'live-pk-import', () => type('live-pk-input', '07'.repeat(32))],
+    ['importPrivateKeyWallet', 'Import private key', 'live-pk-import', () => type('live-pk-input', '07'.repeat(32))],
   ] as const)('%s: its Back is off and the phone\'s does nothing', async (action, row, form, fill) => {
     phone.kept = null;
     let written = () => {};
