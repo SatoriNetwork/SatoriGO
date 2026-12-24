@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  *
  * The screen that moves Magic's keys in, state by state. The moving itself is services/magicImport.ts
- * (tested there with the real wallet service); here the wallet service is a stand-in.
+ * (tested there too); here the wallet service is a stand-in (`walletService`), or the real one where a test makes
+ * a `new LiveWalletService`.
  */
 
 import { StrictMode } from 'react';

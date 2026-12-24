@@ -601,7 +601,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(phoneLockPassed()).toBe(false);
   }, 180_000);
 
-  it('asks the phone\'s lock before it opens them, once the app was left on the page after the run', async () => {
+  it('asks the phone\'s lock again on the way to the wallet, once the app was left on the page after the run', async () => {
     await boot();
     await toPage();
     await bring();

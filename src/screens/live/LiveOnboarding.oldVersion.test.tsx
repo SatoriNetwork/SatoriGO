@@ -1,8 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * "Bring in the old version's wallets again", where a wallet is added: only on a phone where the old
- * version kept something. What it then does: App.oldVersion.test.tsx.
+ * "Bring in the old version's wallets again", where a wallet is added or the first one is made: on a phone where
+ * the old version kept something, or that could not say. And the forms beside it are not left while their wallet
+ * is being written. What the button then does: App.oldVersion.test.tsx.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

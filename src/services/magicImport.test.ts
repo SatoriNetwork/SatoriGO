@@ -1,6 +1,7 @@
 // Magic's keys into the wallet (magicImport.ts): the address worked out from each key on its own, what
-// becomes a wallet, and the run that makes and checks them. The last block uses the real wallet service
-// (real scrypt) so the check is against the wallet's own derivation, not a stand-in.
+// becomes a wallet, and the run that makes and checks them. The run is tried on a stand-in (`fakeService`) and on
+// the real wallet service (`new LiveWalletService`, real scrypt), where the check is against the wallet's own
+// derivation.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

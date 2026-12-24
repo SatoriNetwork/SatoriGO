@@ -457,7 +457,7 @@ describe('a wallet that is in the app no more', () => {
 });
 
 describe('taking a wallet off the record', () => {
-  it('gives it no more, and asks nothing about it', async () => {
+  it('gives it no more, and takes it off the record', async () => {
     await move();
     use(MAGIC_RECEIVE);
     await lookUpMagicUsed();

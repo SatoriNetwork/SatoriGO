@@ -1,5 +1,6 @@
 // The move from Magic on a store of its own: a service given a storage in memory. The real move, wallet
-// service and vaults. What the app's own storage holds is neither read nor written.
+// service and vaults. A run there neither reads nor writes the app's own storage; the last two tests run the move
+// on the app's storage too, to tell the runs of two stores apart.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

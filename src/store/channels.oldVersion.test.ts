@@ -404,7 +404,7 @@ describe('MONEY: a channel of the old version that takes no more payments', () =
     });
   });
 
-  it('also when the relays brought its payment first, or a backup its row', async () => {
+  it('also when the relays brought its payment first', async () => {
     const [[, make]] = NO_MORE_CASES;
     const { channel, payment } = make();
     fakeRelays.given([note(channel, me.deriveKey(0), payment)]);
@@ -421,7 +421,7 @@ describe('MONEY: a channel of the old version that takes no more payments', () =
     expect((await look()).channels[0].noMore).toMatch(NO_MORE);
   });
 
-  it('when only another copy of it has the second coin, or the payment', async () => {
+  it('when only another copy of it has the second coin', async () => {
     const mine = me.deriveKey(0);
     const channel = made(mine, THEM, 5n * COIN, 5n * COIN);
     const one = { ...channel, coins: channel.coins.slice(0, 1) };
