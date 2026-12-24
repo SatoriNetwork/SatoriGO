@@ -57,6 +57,9 @@ object LaunchTimeline {
         )
     }
 
+    /** [LaunchDrawing.OUTLINE]'s points, x and y of each in turn, in the square they were traced in. */
+    fun outline(): FloatArray = D.OUTLINE.trim().split(Regex("[,\\s]+")).map { it.toFloat() }.toFloatArray()
+
     /** The side of the mark's square in a window, in pixels: a dp for each of the iPhone's points. */
     fun markSize(width: Int, height: Int, density: Float): Float =
         (minOf(width, height) / density * D.MARK_SHARE).coerceIn(D.MARK_LEAST, D.MARK_MOST).toFloat() * density

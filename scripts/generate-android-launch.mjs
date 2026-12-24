@@ -105,6 +105,10 @@ export function launchDrawing(swift) {
   const [inkFoot] = one(String.raw`ink\.colors = \[UIColor\.white\.cgColor, rgb\(${hex}\)\]`);
   const [inkAt] = one(String.raw`ink\.locations = \[([^\]]+)\]`);
 
+  // The traced outline, its lines as they are there.
+  const [traced] = one(String.raw`outlinePoints = """\r?\n([\s\S]*?)"""`);
+  const outline = `"""\n        ${traced.trim().split(/\s*\n\s*/).join('\n        ')}\n    """`;
+
   const fields = {
     // How long it stays, in seconds: at the least, at the least with animations off, at the most, and its fade.
     SHORTEST: d(shortest), SHORTEST_STILL: d(still), LONGEST: d(longest), FADE: d(fade),
@@ -137,9 +141,11 @@ export function launchDrawing(swift) {
     BRISTLE_FROM: d(bristleFrom), BRISTLE_WIDTH: d(bristleWidth),
     BRUSH_AT: d(brushAt), BRUSH_CURVE: doubles(brushCurve),
     SETTLE_AT: d(settleAt), SETTLE_FOR: d(settleFor), SETTLE_CURVE: doubles(settleCurve),
+    // The mark, traced in the square: x,y of each point in turn.
+    OUTLINE: outline,
   };
   const lines = Object.entries(fields).map(
-    ([name, value]) => `    ${/^[\d.]+$/.test(value) ? 'const val' : 'val'} ${name} = ${value}`,
+    ([name, value]) => `    ${/^([\d.]+$|""")/.test(value) ? 'const val' : 'val'} ${name} = ${value}`,
   );
   return [
     '// Written by `npm run launch:android` from platforms/ios/App/App/LaunchView.swift: a number is changed there.',

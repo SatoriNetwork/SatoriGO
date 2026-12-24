@@ -1,6 +1,7 @@
 package com.satori.wallet.launch
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.satori.wallet.launch.LaunchDrawing as D
 
@@ -101,5 +102,16 @@ class LaunchTimelineTest {
         near(720 * D.MARK_SHARE, size(1600, 720, 1.75f))
         near(D.MARK_LEAST * 2, size(640, 960, 2f))
         near(D.MARK_MOST * 2, size(1600, 2560, 2f))
+    }
+
+    // The traced mark: x and y of each point in turn, from the first to the last, all in the square.
+    @Test
+    fun theOutlineIsTheTracedMarkWhole() {
+        val points = LaunchTimeline.outline()
+        assertEquals(0, points.size % 2)
+        assertTrue("${points.size} numbers", points.size > 800)
+        assertTrue(points.all { it >= 0 && it <= D.SQUARE })
+        assertEquals(listOf(541.5f, 62.5f), points.take(2))
+        assertEquals(listOf(521.5f, 63.2f), points.takeLast(2))
     }
 }
