@@ -78,6 +78,10 @@ const READ_AT_ONCE = 4;
 const STRANGER_READ_MS = 20_000;
 /** Of the payments on one that is not kept, how many stay on the phone beside the newest, of the coin and of each asset. */
 const PAYMENTS_KEPT = 10;
+/** What the channels that are not kept take together in a stored list, in bytes (its text is plain ASCII). Anyone can open
+ *  one and sign the largest payments on it, 600 KB a channel, and the list is one value, the person's own channels in it,
+ *  read and written whole each time and loaded as the app starts. This is about 2,000 ordinary ones. */
+const STRANGERS_ROOM = 2_000_000;
 /** Relays refuse a note dated further ahead of their clock than about this, in seconds. */
 const FAR_AHEAD = 15 * 60;
 /** How far back the note of a script alone is dated, in seconds: before any payment whose lock can still run (388
@@ -1027,7 +1031,8 @@ function takeIn(me: Me, rows: Row[], script: string, brought: readonly Brought[]
 /** What a write will do with the payments `brought` of one channel (takeIn), done on a copy of its row before it. While a
  *  write goes on the page stands still and every other one waits, and whoever pays can put a hundred coins and more under
  *  a payment, each with a signature to check, and send as many payments as they like. Here `pause` is awaited before each
- *  step. Gives what is left to write: the payments that did not stay on the copy are not in it. */
+ *  step. Gives what is left to write: the payments that did not stay on the copy are not in it. And for the one who is
+ *  paid, that copy: the row as it will be. */
 async function workedOut(
   me: Me,
   row: Row | undefined,
@@ -1036,7 +1041,7 @@ async function workedOut(
   chain: Read | undefined,
   steps: Record<string, string>,
   pause: () => Promise<void>,
-): Promise<{ brought: readonly Brought[]; weighing?: Weighing }> {
+): Promise<{ brought: readonly Brought[]; weighing?: Weighing; row?: Row }> {
   await pause();
   const without = (b: Brought): Brought => ({ ...b, commitment: undefined });
   const at = takeIn(me, row ? [structuredClone(row)] : [], script, brought.map(without), chain, steps);
@@ -1049,7 +1054,7 @@ async function workedOut(
     for (const commitment of [...copy.commitments, ...news.map((b) => b.commitment!)]) await checkSignatures(k.channel, commitment, pause);
     return { brought };
   }
-  if (news.length === 0) return { brought };
+  if (news.length === 0) return { brought, row: copy };
   const coins = copy.coins.map(coinOf);
   const weighing: Weighing = { by: weighedBy(copy), of: new Map() };
   const weighs = async (commitment: Commitment) => {
@@ -1065,7 +1070,7 @@ async function workedOut(
     await pause();
     takeCommitment(k, copy, b, weighing);
   }
-  return { brought: brought.map((b) => (!b.commitment || has(b) ? b : without(b))), weighing };
+  return { brought: brought.map((b) => (!b.commitment || has(b) ? b : without(b))), weighing, row: copy };
 }
 
 /** A turn for the page now and then (paced), and no more work for one that was left. */
@@ -1185,6 +1190,28 @@ async function strangersIn(me: Me, rows: readonly Row[], tip: Tip | null, pause:
   return placed.sort((a, b) => a.place - b.place || (a.coin < b.coin ? 1 : a.coin > b.coin ? -1 : 0)).map(({ row }) => row);
 }
 
+/** Those of `rows` not kept that there is no room for on the phone (STRANGERS_ROOM), by their script. They have it in the
+ *  order they are shown in, those with nothing in them last. One that does not fit puts none out that comes after it: else
+ *  one large channel at the head of the list would. */
+async function noRoomFor(me: Me, rows: readonly Row[], tip: Tip | null, pause: () => Promise<void>): Promise<string[]> {
+  const sizes = new Map<Row, number>();
+  for (const row of rows) {
+    if (!apart(me, row)) continue;
+    await pause();
+    // With the turn it was looked up in, which the write may add.
+    sizes.set(row, JSON.stringify(row).length + 20);
+  }
+  let room = STRANGERS_ROOM;
+  if ([...sizes.values()].reduce((sum, size) => sum + size, 0) <= room) return [];
+  const goes: string[] = [];
+  for (const row of new Set([...(await strangersIn(me, rows, tip, pause)), ...sizes.keys()])) {
+    const size = sizes.get(row)!;
+    if (size <= room) room -= size;
+    else goes.push(row.script);
+  }
+  return goes;
+}
+
 /**
  * The channels somebody opened to this wallet and the person has not kept, the first `most` of them. What is paid in one
  * is theirs to claim all the same. The person's own come first: this is asked once loadChannels has answered, whose `tip`
@@ -1197,14 +1224,21 @@ async function strangersIn(me: Me, rows: readonly Row[], tip: Tip | null, pause:
  * answer of the chain can say so. One that is not
  * read within STRANGER_READ_MS is left as it was, and asked for after the others the next time.
  * One with nothing in it is not shown. Where no payment on it is kept either, it goes once the chain has said so again: its
- * note and a coin bring it back as they brought it first.
+ * note and a coin bring it back as they brought it first. So it is with one there is no room for on the phone (noRoomFor),
+ * which is counted with those not looked up. The one the person is on (`opened`, its address) never goes.
  *
  * Without `ask` nothing is asked, and what `last` heard stands, as in loadChannels. With 'more' only those that `last` does
  * not have are asked for: the next page.
  */
 export async function loadStrangers(
   ask: boolean | 'more',
-  { tip, last = null, most = STRANGERS_PAGE, isLeft = () => false }: { tip: Tip | null; last?: StrangersLoaded | null; most?: number; isLeft?: () => boolean },
+  { tip, last = null, most = STRANGERS_PAGE, isLeft = () => false, opened = () => null }: {
+    tip: Tip | null;
+    last?: StrangersLoaded | null;
+    most?: number;
+    isLeft?: () => boolean;
+    opened?: () => string | null;
+  },
 ): Promise<StrangersLoaded> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
@@ -1251,6 +1285,12 @@ export async function loadStrangers(
       const row = before.find((r) => r.script === script);
       ahead.set(script, await workedOut(me, row, script, brought.filter((b) => b.script === script), read.get(script), chain.steps, pause));
     }
+    const willBe = new Map(before.map((row) => [row.script, row]));
+    for (const script of scripts) {
+      const { row } = ahead.get(script)!;
+      if (row) willBe.set(script, row);
+    }
+    const noRoom = await noRoomFor(me, [...willBe.values()], tip, pause);
     if (scripts.length > 0 || toOwn.length > 0) {
       rows = await changeRows(me.rows, (kept) => {
         for (const script of scripts) {
@@ -1273,6 +1313,12 @@ export async function loadStrangers(
             row!.hidden = false;
             ownNews = true;
           }
+        }
+        for (const script of noRoom) {
+          const row = kept.find((r) => r.script === script);
+          if (!row || !apart(me, row) || known(me, row)!.address === opened()) continue;
+          kept.splice(kept.indexOf(row), 1);
+          notLooked.many += 1;
         }
         return kept;
       });

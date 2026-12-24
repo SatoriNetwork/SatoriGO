@@ -88,6 +88,9 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
   const lastStrangers = useRef<StrangersLoaded | null>(null);
   /** How many of them are shown. It grows by the person's own taps alone, and holds for as long as the list does. */
   const most = useRef(STRANGERS_PAGE);
+  /** The channel whose page is open, for a look that goes on meanwhile. */
+  const openNow = useRef(open);
+  openNow.current = open;
   /** They could not be read the last time. */
   const [strangersUnread, setStrangersUnread] = useState(false);
 
@@ -106,7 +109,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
       }
       // Only then the others', as there can be any number of them.
       for (const ask of own.ok ? [false, asks.more ? ('more' as const) : true] : []) {
-        const answer = await loadStrangers(ask, { tip: own.ok ? own.tip : null, last: lastStrangers.current, most: most.current, isLeft }).catch(() => null);
+        const answer = await loadStrangers(ask, { tip: own.ok ? own.tip : null, last: lastStrangers.current, most: most.current, isLeft, opened: () => openNow.current }).catch(() => null);
         if (stale) return;
         setStrangersUnread(!answer?.ok);
         // What stands of them stays as it is.

@@ -718,8 +718,11 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - On a new phone set up from the recovery phrase alone, every channel that pays
       you stands there again until you keep it. A backup file brings back which you
       kept, unless it has no app password and is added to a phone that has wallets.
-    - When many are opened to you, not all of them are looked up at once. The list
-      says how many were not, and which took too long to read.
+    - When many are opened to you, not all of them are looked up at once, nor is there
+      room for all of them on the phone: those you have not kept take 2 MB at most,
+      about 2,000 of the usual size. The list says how many there was no place for,
+      and how many took too long to read. One without a place comes back from the
+      relays once there is one, if they still have it. Keep a channel you count on.
     - On Evrmore anyone can send assets to a channel's address, and taking your money
       back brings them along. When there are many, the fee can be more than what comes
       back, and your wallet pays the rest. The review shows the fee before you agree.

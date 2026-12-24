@@ -50,6 +50,7 @@ const store = vi.hoisted(() => ({
   /** A test's own answer to the look at the channels others opened, and what each was asked with. */
   strangers: null as null | (() => ReturnType<Store['loadStrangers']>),
   looks: [] as { ask: boolean | 'more'; most?: number }[],
+  on: [] as Parameters<Store['loadStrangers']>[1][],
   /** A test's own answer to keeping one. */
   keeping: null as null | (() => ReturnType<Store['keepChannel']>),
   /** A test's own answer to hiding a channel. */
@@ -76,6 +77,7 @@ vi.mock('../../store/channels', async (importOriginal) => {
     loadStrangers: (...asked: Parameters<Store['loadStrangers']>) => {
       store.left.push(asked[1].isLeft);
       store.looks.push({ ask: asked[0], most: asked[1].most });
+      store.on.push(asked[1]);
       return store.strangers?.() ?? real.loadStrangers(...asked);
     },
     quoteOpen: (...args: Parameters<Store['quoteOpen']>) => {
@@ -383,7 +385,7 @@ beforeEach(async () => {
   fakeRelays.reset();
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], left: [], strangers: null, looks: [], keeping: null, sent: [], acts: [], hiding: null });
+  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], left: [], strangers: null, looks: [], on: [], keeping: null, sent: [], acts: [], hiding: null });
   await open(mine);
   state().setRequirePasswordToSend(true);
   storeMod.useLiveStore.setState({ verifyPassword: checkPassword });
@@ -746,6 +748,21 @@ describe('channels others opened to this wallet, and the person has not kept', (
     expect(card(one)).toBeInTheDocument();
     expect(screen.queryByTestId('live-channels-hidden')).toBeNull();
     expect(screen.getByTestId('live-channels')).toHaveTextContent('Channels that pay you');
+  });
+
+  it('a look that goes on knows which one is open', async () => {
+    const [one] = await theyOpened(2);
+    renderList();
+    await settled();
+    // The look goes on: what it is handed is asked as it writes.
+    const { opened: isOpen } = store.on.at(-1)!;
+    expect(isOpen!()).toBeNull();
+    fireEvent.click(card(one));
+    await screen.findByTestId('live-channel');
+    expect(isOpen!()).toBe(one);
+    goBack();
+    await settled();
+    expect(store.on.at(-1)!.opened!()).toBeNull();
   });
 
   it('50, and 50 more at a tap, and who comes back from one sees as many still', async () => {

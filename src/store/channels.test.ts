@@ -2314,6 +2314,158 @@ describe('a channel only a relay spoke of', () => {
       expect(await stored()).toContain(real.partialTxHex);
     }, 60_000);
 
+    describe('has a place on the phone up to a limit, which all that are not kept share', () => {
+      const LIMIT = 2_000_000;
+      const bytes = (rows: unknown[]) => rows.reduce<number>((sum, row) => sum + JSON.stringify(row).length, 0);
+      const theirs = async () => (await kept(receiver)).filter((row) => row.unkept);
+      const scripts = async () => (await theirs()).map((row) => row.script);
+      const padded = (row: Row, size: number): Row => ({ ...row, createdAt: 'x'.repeat(size - JSON.stringify({ ...row, createdAt: '' }).length) });
+      /** One of so many bytes, with a coin and a payment made on it: what holds the most stands first. */
+      function large(name: string, size: number, holds: bigint, more: Partial<Row> = {}) {
+        const { address, gives, signs } = signer(name);
+        const { txid, vout, height, valueSats } = gives(holds);
+        const coins = [{ txid, vout, value: holds.toString(), height, since: chain.medianTime(height - 1) }];
+        const { row } = rowFor(name, [], { commitments: [signs([{ txid, vout, height, valueSats }], money(COIN))], coins, ...more });
+        return { address, row: padded(row, size) };
+      }
+
+      it("MONEY: 40 channels with eleven large payments each: no more is stored, whole ones go from the end of the list, and the person's own stay as they are", async () => {
+        const first = signer('the first of them');
+        const coins = Array.from({ length: 71 }, () => first.gives(COIN));
+        const payments = Array.from({ length: 11 }, (_, i) => first.signs([...coins.slice(0, 60), coins[60 + i]], money(COIN + BigInt(i) * 1000n)));
+        const holding = (value: bigint) => coins.map(({ txid, vout, height }) => ({ txid, vout, value: value.toString(), height, since: chain.medianTime(height - 1) }));
+        const row = { ...rowFor('the first of them', []).row, commitments: payments, coins: holding(COIN) };
+        // The others hold less. What came of them is as large, and signed by nobody.
+        const others = Array.from({ length: 39 }, (_, i) => ({ ...row, script: rowFor(`one of them ${i}`, []).row.script, coins: holding(1000n) }));
+        const { unkept, ...own } = padded(rowFor('kept', [COIN]).row, 2_500_000);
+        expect(unkept).toBe(true);
+        await storage.set(nameOf(receiver), [...others.slice(0, 20), own, ...others.slice(20), row]);
+        expect(bytes([...others, row])).toBeGreaterThan(2 * LIMIT);
+        chain.down = true;
+        const { others: said } = await looked(receiver);
+
+        const stay = await theirs();
+        expect(bytes(stay)).toBeLessThanOrEqual(LIMIT);
+        expect(bytes(stay)).toBeGreaterThan(LIMIT - bytes([row]) - 1000);
+        expect(stay.find((each) => each.script === row.script)).toMatchObject({ commitments: payments, coins: row.coins });
+        expect(JSON.stringify((await kept(receiver)).filter((each) => !each.unkept))).toBe(JSON.stringify([own]));
+        expect(said.count).toBe(stay.length);
+        expect(said.leftNote).toMatch(new RegExp(`\\b${40 - stay.length} more were not`));
+
+        chain.down = false;
+        const draft = await claimDrawn(first.address);
+        expect(draft.paid).toEqual(money(COIN + 10_000n));
+        receiver.allowBroadcast = true;
+        expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
+      }, 60_000);
+
+      it('MONEY: one there was no room for is counted, and is back from its note and can be claimed once another is kept', async () => {
+        const address = await opened();
+        await paid(address, COIN);
+        const [one, two] = [large('one', 999_900, 200n * COIN), large('two', 999_900, 100n * COIN)];
+        await storage.set(nameOf(receiver), [one.row, two.row]);
+        for (let i = 0; i < 2; i++) {
+          const { others } = await looked(receiver);
+          expect(others.channels.map((c) => c.address)).toEqual([one.address, two.address]);
+          expect(others.leftNote).toMatch(/\b1 more was not/);
+          expect(await scripts()).toEqual([one.row.script, two.row.script]);
+        }
+        expect(await keepChannel(one.address)).toEqual({ ok: true });
+        const { own, others } = await looked(receiver);
+        expect(own.channels.map((c) => c.address)).toEqual([one.address]);
+        expect(others).toMatchObject({ channels: [{ address: two.address }, { address, paid: money(COIN), canClaim: true }], leftNote: null });
+        const draft = await claimDrawn(address);
+        receiver.allowBroadcast = true;
+        expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
+      }, 60_000);
+
+      it('hidden ones go before those that are shown, and those with nothing in them before hidden ones', async () => {
+        const [shown, hidden, empty, more] = [
+          large('shown', 900_000, 2n * COIN),
+          large('hidden', 900_000, 9n * COIN, { hidden: true }),
+          large('empty', 900_000, 9n * COIN),
+          large('more', 900_000, 3n * COIN),
+        ];
+        chain.down = true;
+        await storage.set(nameOf(receiver), [spentAll(empty.row), hidden.row, shown.row]);
+        await looked(receiver);
+        expect(await scripts()).toEqual([hidden.row.script, shown.row.script]);
+        await storage.set(nameOf(receiver), [...(await kept(receiver)), more.row]);
+        await looked(receiver);
+        expect(await scripts()).toEqual([shown.row.script, more.row.script]);
+      }, 60_000);
+
+      it('one larger than all the room goes alone, and none that comes after it', async () => {
+        const [huge, small] = [large('huge', LIMIT + 1, 9n * COIN), large('small', 1500, COIN)];
+        await storage.set(nameOf(receiver), [huge.row, small.row]);
+        await looked(receiver);
+        expect(await scripts()).toEqual([small.row.script]);
+      });
+
+      it('what the look itself writes on them is in the count', async () => {
+        chain.down = true;
+        await storage.set(nameOf(receiver), [large('half', LIMIT / 2, 2n * COIN).row, large('the other half', LIMIT / 2, COIN).row]);
+        await looked(receiver);
+        expect(bytes(await theirs())).toBeLessThanOrEqual(LIMIT);
+      });
+
+      it('MONEY: one the person keeps while the look goes on stays', async () => {
+        const [one, two, last] = [large('one', 999_900, 9n * COIN), large('two', 999_900, 8n * COIN), large('last', 1500, 2n * COIN)];
+        await storage.set(nameOf(receiver), [one.row, two.row, last.row]);
+        const { own } = await looked(receiver, false);
+        const ask = chain.client.request;
+        let keeps: Promise<unknown> | undefined;
+        chain.client.request = (async (method: string, params?: unknown[]) => {
+          await (keeps ??= keepChannel(last.address));
+          return ask(method, params);
+        }) as typeof ask;
+        await loadStrangers(true, { tip: own.tip });
+        expect(await keeps).toEqual({ ok: true });
+        const stays = (await kept(receiver)).find((row) => row.script === last.row.script);
+        expect(stays).toMatchObject({ commitments: last.row.commitments });
+        expect(stays).not.toHaveProperty('unkept');
+      });
+
+      it('the page gets a turn between two that are measured', async () => {
+        chain.down = true;
+        await storage.set(nameOf(receiver), ['one', 'two', 'three'].map((name) => large(name, 1500, COIN).row));
+        const seen: string[] = [];
+        let took = 0;
+        const now = performance.now.bind(performance);
+        const stringify = JSON.stringify;
+        const spies = [
+          vi.spyOn(performance, 'now').mockImplementation(() => now() + took),
+          vi.spyOn(JSON, 'stringify').mockImplementation((value: unknown, replacer?: (number | string)[] | null, space?: string | number) => {
+            if ((value as Partial<Row> | null)?.unkept) {
+              took += 40;
+              seen.push('one');
+              setTimeout(() => seen.push('turn'), 0);
+            }
+            return stringify(value, replacer, space);
+          }),
+        ];
+        try {
+          as(receiver);
+          expect(await loadStrangers(true, { tip: null })).toMatchObject({ ok: true });
+        } finally {
+          spies.forEach((spy) => spy.mockRestore());
+        }
+        expect(seen.filter((each) => each === 'one')).toHaveLength(3);
+        expect(seen.join(' ')).not.toContain('one one');
+      });
+
+      it('the one the person is on stays, and goes once they are not', async () => {
+        const [one, two, last] = [large('one', 999_900, 9n * COIN), large('two', 999_900, 8n * COIN), large('last', 1500, 2n * COIN)];
+        await storage.set(nameOf(receiver), [one.row, two.row, last.row]);
+        const { own } = await looked(receiver, false);
+        const look = (opened: string | null) => loadStrangers(true, { tip: own.tip, opened: () => opened });
+        expect(await look(last.address)).toMatchObject({ count: 3, leftNote: null });
+        expect(await scripts()).toHaveLength(3);
+        expect(await look(null)).toMatchObject({ count: 2, leftNote: expect.stringMatching(/\b1 more was not/) });
+        expect(await scripts()).toEqual([one.row.script, two.row.script]);
+      });
+    });
+
     describe('takes a phone long to check, so the page gets a turn in between', () => {
       /** The app closed and opened again, so that it remembers nothing. `seen` has each signature checked, each payment
        *  weighed or read, and each turn the page got after one; each takes longer here than the page may stand still.
