@@ -122,10 +122,10 @@ const gone = (id: string) => expect(screen.queryByTestId(id)).not.toBeInTheDocum
 const tap = (id: string) => fireEvent.click(byId(id));
 const type = (id: string, value: string) => fireEvent.change(byId(id), { target: { value } });
 
-async function open(onBack = vi.fn()) {
+async function open(onBack = vi.fn(), listed = false) {
   render(
     <NavProvider value={NAV}>
-      <LiveSharedWallet chainKey="base" address={SAFE} name="Family" onBack={onBack} />
+      <LiveSharedWallet chainKey="base" address={SAFE} name="Family" listed={listed} onBack={onBack} />
     </NavProvider>,
   );
   await waitFor(() => expect(useSafePayments.getState().loading).toBe(false));
@@ -348,7 +348,7 @@ describe('a waiting payment', () => {
     fake.wait(pay(), [K2]);
     await open();
     expect(byId('live-safe-waiting')).toHaveTextContent('Send 0.1 ETH');
-    expect(byId('live-safe-waiting')).toHaveTextContent('1 of 2 signed');
+    expect(byId('live-safe-waiting')).toHaveTextContent('Needs 2 signatures, has 1');
     tap('live-safe-waiting');
     expect(byId('live-safe-payment')).toHaveTextContent(PAYEE);
     expect(byId('live-safe-payment')).toHaveTextContent('0.1 ETH');
@@ -415,7 +415,7 @@ describe('a waiting payment', () => {
     await waitFor(() => expect(byId('live-safe-notice')).toHaveTextContent(/changed/));
     expect(signer.signedTyped).toBe(0);
     gone('live-safe-review');
-    expect(byId('live-safe-payment')).toHaveTextContent('1 of 3 signed');
+    expect(byId('live-safe-payment')).toHaveTextContent('Needs 3 signatures, has 1');
   });
 
   it('shows one it cannot sign for what it is, with no Sign button and why', async () => {
@@ -455,7 +455,7 @@ describe('a waiting payment', () => {
     fake.singleton = O3;
     fake.wait(pay(), [K2]);
     await openPayment();
-    expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed');
+    expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1');
     gone('live-safe-sign');
     gone('live-safe-send');
   });
@@ -577,7 +577,7 @@ describe('a waiting payment', () => {
     tap('live-safe-take');
     type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]));
     tap('live-safe-take-add');
-    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1'));
     tap('live-safe-sign');
     confirm();
     await waitFor(() => expect(byId('live-safe-notice')).toHaveTextContent(/Signed, and kept on this phone\..*did not answer/));
@@ -604,7 +604,7 @@ describe('a waiting payment', () => {
     await waitFor(() => expect(byId('live-safe-take-error')).toHaveTextContent(/not a shared wallet payment/));
     type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K2)]));
     tap('live-safe-take-add');
-    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1'));
   });
 });
 
@@ -746,7 +746,7 @@ describe('paying out of it', () => {
     expect(byId('live-safe-review')).toHaveTextContent('Send 5 USDC');
     expect(byId('live-safe-review')).toHaveTextContent(PAYEE);
     confirm();
-    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1'));
     expect(fake.posted).toHaveLength(1);
     expect(byId('live-safe-payment')).toHaveTextContent('Send 5 USDC');
   });
@@ -946,7 +946,7 @@ describe('sending', () => {
     tap('live-safe-refresh');
     await waitFor(() => expect(useSafePayments.getState().loading).toBe(false));
     // Read again, the payment itself no longer says it was sent: only the following does.
-    expect(byId('live-safe-waiting')).toHaveTextContent('1 of 2 signed');
+    expect(byId('live-safe-waiting')).toHaveTextContent('Needs 2 signatures, has 1');
     tap('live-safe-waiting');
     followed();
   });
@@ -1217,7 +1217,7 @@ describe('the node going quiet once it is done', () => {
     gone('live-safe-take-error');
     keeping.mockRestore();
     await refresh();
-    expect(byId('live-safe-waiting')).toHaveTextContent('1 of 2 signed');
+    expect(byId('live-safe-waiting')).toHaveTextContent('Needs 2 signatures, has 1');
   });
 
   it('says it is on Safe’s list, and a refresh shows it there', async () => {
@@ -1288,7 +1288,7 @@ describe('a signature Safe’s list lacks', () => {
     tap('live-safe-take');
     type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), [signSafeTx(8453, SAFE, pay(), K3)]));
     tap('live-safe-take-add');
-    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('2 of 2 signed'));
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 2'));
     await add();
   });
 
@@ -1308,7 +1308,7 @@ describe('a signature Safe’s list lacks', () => {
     if (signature) await getStorage().set(`safePayments:base:${SAFE.toLowerCase()}`, [{ share: writeSafeShare('base', SAFE, pay(), [signature]) }]);
     fake.wait(pay(), [K2]);
     await openPayment();
-    expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed');
+    expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1');
     // Read here, or nothing is shown by the button's absence.
     if (said) expect(byId('live-safe-payment')).toHaveTextContent(said);
     gone('live-safe-post');
@@ -1323,7 +1323,7 @@ describe('a payment that an owner approved on the chain alone', () => {
     tap('live-safe-take');
     type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), []));
     tap('live-safe-take-add');
-    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1'));
     tap('live-safe-share');
     const text = byId('live-safe-share-text').textContent!;
     expect(readSafeShare(text)).toMatchObject({ ok: true, signatures: [] });
@@ -1334,7 +1334,7 @@ describe('a payment that an owner approved on the chain alone', () => {
     tap('live-safe-take');
     type('live-safe-take-text', text);
     tap('live-safe-take-add');
-    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1'));
   });
 });
 
@@ -1496,7 +1496,7 @@ describe('a page whose waiting payments were not all read', () => {
     await waitFor(() => expect(byId('live-safe-payment')).toBeInTheDocument());
     expect(byId('live-safe-payment')).not.toHaveTextContent('number is used');
     await answer(2);
-    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1'));
   });
 });
 
@@ -1533,8 +1533,8 @@ describe('a payment whose number another owner has taken since the page was read
     tap('live-safe-back');
     const waiting = screen.getAllByTestId('live-safe-waiting');
     expect(waiting).toHaveLength(2);
-    expect(waiting[0]).toHaveTextContent(/0\.2 ETH.*Number 0\. 1 of 2 signed/);
-    expect(waiting[1]).toHaveTextContent(/0\.1 ETH.*Number 1\. 1 of 2 signed/);
+    expect(waiting[0]).toHaveTextContent(/0\.2 ETH.*Number 0\. Needs 2 signatures, has 1/);
+    expect(waiting[1]).toHaveTextContent(/0\.1 ETH.*Number 1\. Needs 2 signatures, has 1/);
   });
 
   it('says on the review that the network could not be reached, and signs nothing, when the list answers and the node then does not', async () => {
@@ -1560,7 +1560,7 @@ describe('what a payment only approved on the chain offers', () => {
     tap('live-safe-take');
     type('live-safe-take-text', writeSafeShare('base', SAFE, pay(), []));
     tap('live-safe-take-add');
-    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('1 of 2 signed'));
+    await waitFor(() => expect(byId('live-safe-payment')).toHaveTextContent('Needs 2 signatures, has 1'));
     gone('live-safe-post');
   });
 });
@@ -1696,5 +1696,136 @@ describe('what was read here is not told again (the alerts)', () => {
     await open();
     await arrived();
     expect(Object.keys(shown)).toEqual([account('w1').key]);
+  });
+});
+
+describe('how many signatures a payment needs and has', () => {
+  // A count out of a total ("1 of 1 signed", over two owners) reads as the number of owners.
+  it.each<[string, string[], number, Uint8Array[], string]>([
+    ['1 of 2 owners must sign and one has', [O1, O2], 1, [K2], 'Needs 1 signature, has 1'],
+    ['2 of 3 must sign and one has', [O1, O2, O3], 2, [K2], 'Needs 2 signatures, has 1'],
+    ['2 of 3 must sign and all three have', [O1, O2, O3], 2, [K1, K2, K3], 'Needs 2 signatures, has 3'],
+  ])('says it in the list and on the payment when %s', async (_what, owners, threshold, keys, words) => {
+    fake.owners = owners;
+    fake.threshold = threshold;
+    fake.wait(pay(), keys);
+    await open();
+    expect(byId('live-safe-waiting')).toHaveTextContent(`Number 0. ${words}`);
+    expect(byId('live-safe-waiting')).not.toHaveTextContent(/ of \d+ signed/);
+    tap('live-safe-waiting');
+    expect(screen.getByText(/^Needs|signed$/, { selector: '.section-label' }).textContent).toBe(words);
+  });
+});
+
+describe('checking a payment before signing it', () => {
+  const MONEY = 'This moves real money and cannot be undone.';
+  const REJECTION = 'A rejection that is sent cannot be undone.';
+  const notYet = (once: string) => `Signing moves no money yet, but it cannot be taken back. Once ${once} signed, the payment can be sent, for a network fee.`;
+  const mustSign = () => screen.getByText('Must sign').closest('.sum-row')!.textContent;
+
+  it.each<[string[], number, string, string]>([
+    [[O1], 1, '1 owner has', '1 of 1 owner'],
+    [[O1, O2, O3], 1, '1 owner has', '1 of 3 owners'],
+    [[O1, O2, O3], 2, '2 owners have', '2 of 3 owners'],
+  ])('says of %j with %i to sign that Sign moves no money yet, and who must sign', async (owners, threshold, once, must) => {
+    fake.owners = owners;
+    fake.threshold = threshold;
+    fake.wait(pay(), []);
+    await openPayment();
+    tap('live-safe-sign');
+    expect(mustSign()).toBe(`Must sign${must}`);
+    expect(byId('live-safe-arm')).toHaveTextContent(`I understand. ${notYet(once)}`);
+    expect(byId('live-safe-review')).not.toHaveTextContent(MONEY);
+  });
+
+  it('says it too where no tick is asked', async () => {
+    useLiveStore.setState({ requirePasswordToSend: false });
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-sign');
+    expect(byId('live-safe-review')).toHaveTextContent(notYet('2 owners have'));
+    expect(byId('live-safe-review')).not.toHaveTextContent(MONEY);
+  });
+
+  it.each<[string, Uint8Array[], string]>([
+    ['the press signs too', [K2], 'Sign and send'],
+    ['enough have signed already', [K1, K2], 'Send'],
+  ])('keeps the words about moving money on Check and send, where %s', async (_what, keys, label) => {
+    fake.wait(pay(), keys);
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    expect(byId('live-safe-confirm')).toHaveTextContent(label);
+    expect(byId('live-safe-arm')).toHaveTextContent(`I understand. ${MONEY}`);
+    expect(byId('live-safe-review')).not.toHaveTextContent(/moves no money/);
+  });
+
+  it.each<[string, SafeTx, string]>([
+    ['starts one', pay(), 'live-safe-reject'],
+    ['signs one another owner started', safeRejection(SAFE, 0n), 'live-safe-sign'],
+  ])('keeps a rejection’s own words for who %s', async (_what, waits, button) => {
+    fake.wait(waits, [K2]);
+    await openPayment();
+    tap(button);
+    expect(byId('live-safe-arm')).toHaveTextContent(`I understand. ${REJECTION}`);
+    expect(byId('live-safe-review')).not.toHaveTextContent(/moves no money|moves real money/);
+    expect(screen.queryByText('Must sign')).not.toBeInTheDocument();
+  });
+});
+
+describe('what a payment’s number is', () => {
+  it('is said under the rows, on the payment’s page and on Check and sign', async () => {
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    const underTheRows = () => {
+      const rows = screen.getByText('Payments are sent in the order of their numbers, starting at 0.').previousElementSibling;
+      expect(rows).toHaveClass('summary-table');
+      expect(rows).toHaveTextContent('Number0');
+    };
+    underTheRows();
+    tap('live-safe-sign');
+    underTheRows();
+  });
+});
+
+describe('where money goes into a shared wallet', () => {
+  const INVITE = 'Send ETH or tokens on Base here to put money in it.';
+  const card = () => byId('live-safe-card');
+  const title = () => card().previousElementSibling!.textContent;
+  const copy = () => within(card()).getByRole('button', { name: "Copy the shared wallet's address" });
+
+  it('gives the address a title and a copy button, and says to send money there', async () => {
+    await open(vi.fn(), true);
+    expect(title()).toBe('Receive at');
+    expect(card()).toHaveTextContent(SAFE);
+    expect(copy()).toHaveTextContent('Copy address');
+    expect(card()).toHaveTextContent(INVITE);
+    // The two lines it had stay.
+    expect(card()).toHaveTextContent('2 of 3 owners must sign');
+    expect(card()).toHaveTextContent('Only on Base: the same address on another network is not this shared wallet');
+  });
+
+  it('says it too where the owner is another account of this phone, not the one open', async () => {
+    as(STRANGER_KEY, 'Other');
+    useLiveStore.setState({
+      wallets: [STRANGER_KEY, K1].map((key, i) => ({ id: `w${i + 1}`, name: `Account ${i + 1}`, address: privateKeyToEvmKey(key).address, network: 'evm:base', family: 'evm' })) as never,
+    });
+    await open(vi.fn(), true);
+    expect(card()).toHaveTextContent(INVITE);
+  });
+
+  // Anyone can make one that names this account, at an address made to look like one of theirs.
+  it.each<[string, boolean, () => void]>([
+    ['it is not on the person’s list', false, () => {}],
+    ['no account of theirs is an owner', true, () => as(STRANGER_KEY, 'Other')],
+    ['this app cannot sign for its version', true, () => void (fake.singleton = O3)],
+  ])('never invites money when %s', async (_what, listed, arrange) => {
+    arrange();
+    await open(vi.fn(), listed);
+    expect(card()).not.toHaveTextContent(/put money in it/);
+    expect(screen.queryByText('Receive at')).not.toBeInTheDocument();
+    expect(title()).toBe('Address');
+    expect(card()).toHaveTextContent(SAFE);
+    expect(copy()).toHaveTextContent('Copy address');
   });
 });

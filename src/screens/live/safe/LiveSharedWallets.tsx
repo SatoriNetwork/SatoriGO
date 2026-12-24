@@ -68,6 +68,7 @@ export function LiveSharedWallets({ onBack }: Props) {
         chainKey={chainKey}
         address={view.address}
         name={row?.name ?? undefined}
+        listed={row?.added}
         top={row && !row.added ? <NotOnList address={row.address} /> : undefined}
         onBack={list}
       />

@@ -442,7 +442,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
         const { rpc } = await engine({ chainKey });
         const read = await evm.readSafe(rpc, address);
         if (read === 'no-contract') {
-          return { ok: false, message: `There is nothing at this address on ${chain.displayName}. If it is on another network, switch to that network first.` };
+          return { ok: false, message: `There is no shared wallet at this address on ${chain.displayName}. If it is on another network, switch to that network first.` };
         }
         if (read === 'not-a-safe') return { ok: false, message: 'What is at this address is not a shared wallet this app knows.' };
         reads.set(read.address.toLowerCase(), read);

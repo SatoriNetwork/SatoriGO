@@ -104,7 +104,7 @@ export function Confirm({ act, label, rejecting, undone, blocked, onBack, onConf
   act: ReturnType<typeof useSending>;
   label: string;
   rejecting?: boolean;
-  /** What cannot be undone, when it is neither a payment nor a rejection. */
+  /** Said in place of the words for a payment sent or a rejection. */
   undone?: string;
   blocked?: boolean;
   onBack(): void;

@@ -50,6 +50,8 @@ interface Props {
   chainKey: string;
   address: string;
   name?: string;
+  /** It is on the person's own list: without that nothing on the page asks for money. */
+  listed?: boolean;
   /** Drawn above everything on the wallet's own page, by the screen that opened it. */
   top?: ReactNode;
   onBack(): void;
@@ -198,9 +200,23 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
   }
 }
 
+/** Never "1 of 1 signed": over a list of owners a total reads as how many of them there are. */
+const signedWords = (needs: number, has: number) => `Needs ${needs} signature${needs > 1 ? 's' : ''}, has ${has}`;
+
+/** What Sign does to a payment and what is still to come. */
+const signingWords = (needs: number) =>
+  `Signing moves no money yet, but it cannot be taken back. Once ${needs} owner${needs > 1 ? 's have' : ' has'} signed, the payment can be sent, for a network fee.`;
+
 // ---------------------------------------------------------------------------
 // Small parts
 // ---------------------------------------------------------------------------
+
+/** Under the rows that give a payment's number, which by itself says nothing. */
+const IN_ORDER = (
+  <div className="text-faint" style={{ fontSize: 11.5, marginTop: 8, lineHeight: 1.5 }}>
+    Payments are sent in the order of their numbers, starting at 0.
+  </div>
+);
 
 /** Why no new payment can be made: said once nothing is reading any more. */
 function NotAllRead() {
@@ -243,7 +259,7 @@ function SentList({ only }: { only?: string }) {
 // The screen
 // ---------------------------------------------------------------------------
 
-export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props) {
+export function LiveSharedWallet({ chainKey, address, name, listed, top, onBack }: Props) {
   const open = useSafePayments((s) => s.open);
   const close = useSafePayments((s) => s.close);
   const refresh = useSafePayments((s) => s.refresh);
@@ -332,12 +348,12 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
     >
       {top}
       {banner}
-      <Main go={go} />
+      <Main go={go} listed={listed} />
     </Frame>
   );
 }
 
-function Main({ go }: { go(view: View): void }) {
+function Main({ go, listed }: { go(view: View): void; listed?: boolean }) {
   const words = useWords();
   const { nameOf, short, amountOf, chain } = words;
   const { safe, payments, waitingRead, holdings, holdingsComplete, problem, serviceNote, leftOut, more, loading, sent } = useSafePayments();
@@ -348,6 +364,9 @@ function Main({ go }: { go(view: View): void }) {
   const owner = isSafeOwner(safe, account);
   const other = owner ? undefined : wallets.find((w) => isSafeOwner(safe, w.address));
   const version = safe.version;
+  // Money is asked for only where it would be the person's to spend. Anyone can make a shared wallet that names them
+  // as an owner, at an address made to look like one of theirs.
+  const receives = !!listed && !!version && wallets.some((w) => isSafeOwner(safe, w.address));
   // With the service not answering, a row of it unread, or the payments not all read, an empty list is not known to be
   // all there is.
   const unsure = !!serviceNote || leftOut > 0 || !waitingRead;
@@ -371,11 +390,15 @@ function Main({ go }: { go(view: View): void }) {
       </div>
       <SentList />
 
+      <div className="section-label">{receives ? 'Receive at' : 'Address'}</div>
       <div className="card solid" style={{ marginBottom: 14 }} data-testid="live-safe-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="mono" style={{ fontSize: 11.5, overflowWrap: 'anywhere', flex: 1 }}>{safe.address}</span>
-          <CopyButton value={safe.address} label="Copy the shared wallet's address" />
-        </div>
+        <div className="mono" style={{ fontSize: 12, overflowWrap: 'anywhere', marginBottom: 10 }}>{safe.address}</div>
+        <CopyButton value={safe.address} label="Copy the shared wallet's address" text="Copy address" />
+        {receives && (
+          <div className="text-faint" style={{ fontSize: 11.5, marginTop: 8, lineHeight: 1.5 }}>
+            Send {chain.nativeTicker} or tokens on {chain.displayName} here to put money in it.
+          </div>
+        )}
         <div className="text-dim" style={{ fontSize: 12, marginTop: 8 }}>
           On {chain.displayName}. {safe.threshold} of {safe.owners.length} owners must sign every payment.
         </div>
@@ -414,7 +437,7 @@ function Main({ go }: { go(view: View): void }) {
             <span className="row-main">
               <span className="row-title" style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>{said.title}</span>
               <span className="text-dim" style={{ fontSize: 11.5 }}>
-                {said.to && !said.why ? `To ${short(said.to)}. ` : ''}Number {p.tx.nonce.toString()}. {p.sentTxid ? (sent.some((s) => s.txid === p.sentTxid && s.unsure) ? 'May have been sent' : 'Sent, not confirmed yet') : `${p.signed.length} of ${safe.threshold} signed`}
+                {said.to && !said.why ? `To ${short(said.to)}. ` : ''}Number {p.tx.nonce.toString()}. {p.sentTxid ? (sent.some((s) => s.txid === p.sentTxid && s.unsure) ? 'May have been sent' : 'Sent, not confirmed yet') : signedWords(safe.threshold, p.signed.length)}
                 {said.why ? '. Cannot be signed here' : ''}
               </span>
             </span>
@@ -599,6 +622,7 @@ function Payment({ payment, go, setNotice }: {
           <Row label="Network">{chain.displayName}</Row>
           <Row label="Number">{tx.nonce.toString()}</Row>
         </div>
+        {IN_ORDER}
       </div>
 
       {said.to && meaning.kind !== 'unsupported' && <Recipient to={said.to} />}
@@ -624,7 +648,7 @@ function Payment({ payment, go, setNotice }: {
         </Banner>
       )}
 
-      <div className="section-label">{payment.signed.length} of {safe.threshold} signed</div>
+      <div className="section-label">{signedWords(safe.threshold, payment.signed.length)}</div>
       <div className="card solid" style={{ marginBottom: 14 }}>
         {safe.owners.map((o) => {
           const done = payment.signed.some((s) => sameAddress(s, o));
@@ -723,6 +747,8 @@ function SignStep({ banner, view, go, setNotice, setView }: StepProps<Extract<Vi
   const { meaning } = draft;
   const said = describe(meaning, draft.tx.nonce, words);
   const n = draft.tx.nonce.toString();
+  // Also one another owner started, which is signed with the Sign button of its own page.
+  const cancels = meaning.kind === 'cancel';
 
   const confirm = async () => {
     setError('');
@@ -767,16 +793,29 @@ function SignStep({ banner, view, go, setNotice, setView }: StepProps<Extract<Vi
             <Row label="From" mono>{safe.address}</Row>
             <Row label="Network">{chain!.displayName}</Row>
             <Row label="Number">{n}</Row>
+            {!cancels && (
+              <Row label="Must sign">
+                {safe.threshold} of {safe.owners.length} owner{safe.owners.length > 1 ? 's' : ''}
+              </Row>
+            )}
             <Row label="Signing as">
               {nameOf(draft.account) ?? 'This account'} ({shortAccountAddress(draft.account)})
             </Row>
           </div>
+          {IN_ORDER}
         </div>
         {said.to && <Recipient to={said.to} />}
         {draft.tx.nonce > safe.nonce && <Banner tone="info">It can be sent after the payments before it.</Banner>}
         {banner}
         {error && <Banner tone="danger" testId="live-safe-error">{error}</Banner>}
-        <Confirm act={act} label={rejecting ? 'Sign rejection' : 'Sign'} rejecting={rejecting} onBack={() => go(view.back)} onConfirm={confirm} />
+        <Confirm
+          act={act}
+          label={rejecting ? 'Sign rejection' : 'Sign'}
+          rejecting={cancels}
+          undone={cancels ? undefined : signingWords(safe.threshold)}
+          onBack={() => go(view.back)}
+          onConfirm={confirm}
+        />
       </div>
     </Frame>
   );

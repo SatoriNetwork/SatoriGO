@@ -312,7 +312,7 @@ describe('adding by address', () => {
     ['not an address', '0x12', /not an address/],
     ['a typo in its capitals, as that', SAFE.replace('e', 'E'), /^That address has a typo: its capital letters do not add up/],
     ['a typo in its capitals after Safe’s prefix, as that', `base:${SAFE.replace('e', 'E')}`, /^That address has a typo/],
-    ['nothing there', THIRD, /nothing at this address on Base/],
+    ['nothing there', THIRD, /^There is no shared wallet at this address on Base\. If it is on another network, switch to that network first\.$/],
     ['another network’s prefix', `eth:${SAFE}`, /another network/],
   ])('refuses %s', async (_what, text, words) => {
     expect(await state().check(text)).toEqual({ ok: false, message: expect.stringMatching(words) });

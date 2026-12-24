@@ -207,6 +207,17 @@ describe('the list of shared wallets', () => {
     expect(all('live-safes-found-row')).toHaveLength(1);
   });
 
+  it('invites money only to one on the list: not to one found and looked at, until it is kept', async () => {
+    fake.owned = [SAFE];
+    await open();
+    tap('live-safes-look');
+    await waitFor(() => expect(byId('live-safe-card')).toHaveTextContent(SAFE));
+    await waitFor(() => expect(useSafePayments.getState().loading).toBe(false));
+    expect(byId('live-safe-card')).not.toHaveTextContent(/put money in it/);
+    tap('live-safes-keep');
+    await waitFor(() => expect(byId('live-safe-card')).toHaveTextContent('Send ETH or tokens on Base here to put money in it.'));
+  });
+
   it('says at the top of a found one that is looked at that it is not on the list and why, and keeps it from there', async () => {
     fake.owned = [SAFE];
     await open();
@@ -573,7 +584,7 @@ describe('adding one by its address', () => {
   it.each([
     ['what is not an address', '0x12', /not an address/],
     ['an address with a typo in its capitals', SAFE.replace('e', 'E'), /typo: its capital letters do not add up/],
-    ['an address with nothing at it', THIRD, /nothing at this address on Base/],
+    ['an address with nothing at it', THIRD, /^There is no shared wallet at this address on Base\. If it is on another network, switch to that network first\.$/],
     ['an address written for another network', `eth:${SAFE}`, /written for another network, not Base/],
   ])('refuses %s, and says why', async (_what, text, words) => {
     await open();
@@ -643,7 +654,7 @@ describe('adding one by its address', () => {
     gone('live-safes-found-card');
     expect(byId('live-safes-check')).toBeEnabled();
     tap('live-safes-check');
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/nothing at this address on Base/));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^There is no shared wallet at this address on Base\. If it is on another network, switch to that network first\.$/));
   });
 
   it.each([
