@@ -36,7 +36,7 @@ import {
   type MagicResult,
   type MagicTarget,
 } from '../../services/magicImport';
-import type { WalletSummary } from '../../services/chain/liveWallet';
+import type { LiveWalletService, WalletSummary } from '../../services/chain/liveWallet';
 import { bringBackPastPassword, canBeAddedAgain, leftBehind, type AddAgain } from '../../services/magicWayBack';
 import { forgetPhoneLock, passPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { liveService } from '../../store/liveStore';
@@ -198,7 +198,7 @@ const PARA = { marginTop: 12 } as const;
 interface LiveMagicImportProps {
   keys: NativeMagicKeys;
   onDone: () => void;
-  service?: MagicTarget;
+  service?: MagicTarget & Pick<LiveWalletService, 'lockApp'>;
   /** The person asked for the old version's wallets once more: what was moved or told before is set aside. */
   again?: boolean;
   /** Asked on the locked screen by one who forgot the app password, the phone's lock just passed. */
@@ -214,11 +214,18 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   const started = useRef(false);
   /** Left before the press (below): a read that answers after that is nobody's. */
   const left = useRef(false);
+  /** `run` is at work on the wallets; and the app was left since the app password was given. */
+  const moving = useRef(false);
+  const wasLeft = useRef(false);
   const [password, setPassword] = useState('');
   const [wrong, setWrong] = useState(false);
   /** Why "Try again" past the password did nothing: the phone's lock did not let it. */
   const [refusal, setRefusal] = useState<string | null>(null);
   const target = () => service ?? liveService();
+  /** Locks the app where the app password's key is held: elsewhere there is nothing here to lock. */
+  const lockHeld = () => {
+    if (target().appUnlocked()) target().lockApp();
+  };
   /** What the person was told at an earlier open. */
   const note = useRef<MagicNote | null>(null);
   /** The app's copy of what else Magic held is made (the keys do not wait for it). */
@@ -305,6 +312,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
 
   const run = async (items: MagicItem[], unreadable: string[]) => {
     const before = again ? null : note.current;
+    moving.current = true;
     try {
       // A later open works behind the spinner until it has something new to say.
       setView(before ? { kind: 'reading', again: true } : { kind: 'found', items, unreadable, results: {}, finished: false });
@@ -320,12 +328,17 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
       setView({ kind: 'found', items, unreadable, results, finished: true });
     } catch {
       end('failed', true);
+    } finally {
+      moving.current = false;
+      // The lock that waited for the run, also where the person is back by now: a phone may hold a run until then.
+      if (wasLeft.current) lockHeld();
     }
   };
 
   /** The app password, typed or handed over by the fingerprint: the move runs once it is right. */
   const open = async (entered: string): Promise<Opened> => {
     if (view.kind !== 'password') return 'failed';
+    wasLeft.current = false;
     let ok: boolean;
     try {
       ok = await target().unlockApp(entered);
@@ -348,16 +361,19 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Past the password nothing here locks an app left idle, so from the spinner to the press, leaving it is
-  // "Back to the password". Only a page that has been seen is left: one still hidden while the phone's own lock
-  // prompt closes throws nobody out.
+  // This screen has no idle lock, so leaving the app is what locks. Past the password, from the spinner to the
+  // press, leaving is "Back to the password"; only a page that has been seen is left: one still hidden while the
+  // phone's own lock prompt closes throws nobody out. With the app password's key held, the app is locked and the
+  // page stays with what it says. A run is never cut: left while one goes, `run` locks as it ends.
   const unpressed = pastPassword && (view.kind === 'reading' || view.kind === 'ask');
   useEffect(() => {
-    if (!unpressed) return;
     let seen = false;
     const look = () => {
       if (document.visibilityState === 'visible') seen = true;
-      else if (seen) {
+      else if (!unpressed) {
+        wasLeft.current = true;
+        if (!moving.current) lockHeld();
+      } else if (seen) {
         left.current = true;
         onDone();
       }
@@ -543,7 +559,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                   Unlock
                 </Button>
                 <BiometricUnlockButton {...biometric} />
-                <Button type="button" block variant="secondary" style={{ marginTop: 10 }} onClick={onDone}>
+                {/* Not while either check is at work: the move would run behind the lock screen. */}
+                <Button type="button" block variant="secondary" style={{ marginTop: 10 }} disabled={busy || biometric.busy} onClick={onDone}>
                   {again ? 'Cancel' : 'Skip for now'}
                 </Button>
                 <p className="text-faint" style={{ fontSize: 11, marginTop: 8 }}>

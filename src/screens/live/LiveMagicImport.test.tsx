@@ -3,14 +3,14 @@
  *
  * The screen that moves Magic's keys in, state by state. The moving itself is services/magicImport.ts
  * (tested there too); here the wallet service is a stand-in (`walletService`), or the real one where a test makes
- * a `new LiveWalletService`.
+ * a `new LiveWalletService` or takes the page's own.
  */
 
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveMagicImport } from './LiveMagicImport';
-import { evmAddressOfKey, evrmoreAddressOfWif, evrmoreAddressOfWords, writeMagicNote, type MagicTarget } from '../../services/magicImport';
+import { evmAddressOfKey, evrmoreAddressOfWif, evrmoreAddressOfWords, magicTold, planMagicImport, runMagicImport, writeMagicNote, type MagicTarget } from '../../services/magicImport';
 import { deriveAddress, encodeWif, mnemonicToSeed, parsePrivateKey, privateKeyToDerived } from '../../services/chain/keys';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import type { MagicKeysAnswer } from '../../platform/types';
@@ -18,6 +18,37 @@ import type { WalletSummary } from '../../services/chain/liveWallet';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { LiveWalletService } from '../../services/chain/liveWallet';
 import type { ElectrumClient } from '../../services/chain/electrumTypes';
+import { setBiometricUnlockEnabled } from '../../services/biometricUnlock';
+import { liveService, useLiveStore } from '../../store/liveStore';
+import { LiveApp } from './LiveApp';
+
+/** The phone's fingerprint check, where a test says the phone has one: the password it gives, or null for a
+ *  check the person closed. */
+const fingerprint = vi.hoisted(() => ({ check: null as null | (() => Promise<string | null>) }));
+
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<typeof import('#platform-native')>()),
+  nativeBiometric: {
+    kind: async () => (fingerprint.check ? 'fingerprint' : null),
+    has: async () => !!fingerprint.check,
+    read: async () => {
+      const value = await fingerprint.check!();
+      return value === null ? { value, outcome: 'cancelled' } : { value };
+    },
+    save: async () => undefined,
+    removeAll: async () => undefined,
+  },
+}));
+
+// The wallet the screen hands over to, in the tests that go that far: servers that hold nothing.
+vi.mock('../../services/chain/electrumClient', async (original) => {
+  const { scriptedClient, served } = await import('../../test/scriptedServer');
+  return {
+    ...(await original<typeof import('../../services/chain/electrumClient')>()),
+    createElectrumClient: () => scriptedClient(async (method, params = []) => served(method, params)),
+  };
+});
+vi.mock('../../services/prices', async (original) => (await import('../../test/scriptedServer')).withNoPrices(await original<object>()));
 
 const LETTER = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const LEGAL = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
@@ -73,6 +104,7 @@ function walletService(failing: string[] = []) {
       wallets.forEach((w) => (w.active = w.id === id));
     }),
     lock: vi.fn(),
+    lockApp: vi.fn(),
     get storage() {
       return getStorage();
     },
@@ -1048,5 +1080,180 @@ describe('asked for again (the button where a wallet is added)', () => {
     expect(screen.getByRole('heading').textContent).toBe('The old version kept no wallets on this phone');
     expect(screen.queryByTestId('live-magic-import-summary')).toBeNull();
     await at.leave();
+  });
+});
+
+describe("left (another app, the screen off), and pressed while the password is checked", () => {
+  const APP_PASSWORD = 'the app password';
+  const slow = { timeout: 60_000 };
+  const state = () => useLiveStore.getState();
+
+  afterEach(async () => {
+    state().stopAutoRefresh();
+    await act(async () => state().lock());
+    useLiveStore.setState(useLiveStore.getInitialState(), true);
+    Reflect.deleteProperty(document, 'visibilityState');
+    fingerprint.check = null;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** Left or come back to, as the web view tells it. */
+  function left(gone: boolean) {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (gone ? 'hidden' : 'visible') });
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  }
+  const typePassword = () => fireEvent.change(screen.getByTestId('live-magic-password'), { target: { value: APP_PASSWORD } });
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  /** The first open as App has it: this screen, then the wallet, both on the page's own wallet service. */
+  function FirstOpen({ keys }: { keys: ReturnType<typeof keysAnswering> }) {
+    const [done, setDone] = useState(false);
+    return done ? <LiveApp /> : <LiveMagicImport keys={keys} onDone={() => setDone(true)} />;
+  }
+
+  /** A later open with an app password: the first of the old version's two wallets is in, the other waits.
+   *  The screen asks the password, which is typed. */
+  async function laterOpen() {
+    await runMagicImport(liveService(), planMagicImport({ mnemonics: JSON.stringify([LETTER]) }).items);
+    expect(await liveService().setAppPassword(APP_PASSWORD)).toBe(true);
+    liveService().lockApp();
+    render(
+      <StrictMode>
+        <FirstOpen keys={keysAnswering(found([LETTER, LEGAL]))} />
+      </StrictMode>,
+    );
+    await screen.findByTestId('live-magic-import-password', {}, slow);
+    typePassword();
+  }
+
+  /** Holds the move at the wallet it has to make, until `release`; `fails`: it then cannot be made. */
+  function holdTheRun(fails = false) {
+    const make = liveService().import.bind(liveService());
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    const made = vi.spyOn(liveService(), 'import').mockImplementation(async (...args) => {
+      await held;
+      if (fails) throw new Error('no room');
+      return make(...args);
+    });
+    return { made, release: () => release() };
+  }
+
+  const lockScreen = () => waitFor(() => expect(state().phase).toBe('app-locked'), slow);
+
+  it('left on its result, the app is locked: the page stays, and Continue leads to the lock screen', async () => {
+    await laterOpen();
+    press('Unlock');
+    await screen.findByTestId('live-magic-import-summary', {}, slow);
+    expect(liveService().appUnlocked()).toBe(true);
+    left(true);
+    expect(liveService().appUnlocked()).toBe(false);
+    left(false);
+    expect(text()).toContain('Both wallets are now in the new version.');
+    press('Continue');
+    await lockScreen();
+  }, 180_000);
+
+  it.each([
+    ['gone and back while it goes', 'run', true],
+    ['gone as it ends', 'run', false],
+    ['gone and back while the password was still being checked', 'check', true],
+  ])('left during a run, it is not cut: it says its result, and then the app is locked (%s)', async (_how, during, back) => {
+    await laterOpen();
+    const run = holdTheRun();
+    press('Unlock');
+    if (during === 'check') {
+      expect(liveService().appUnlocked()).toBe(false);
+      left(true);
+      left(false);
+    }
+    await waitFor(() => expect(run.made).toHaveBeenCalled(), slow);
+    if (during === 'run') {
+      left(true);
+      if (back) left(false);
+    }
+    // Nothing is locked while the run goes.
+    expect(liveService().appUnlocked()).toBe(true);
+    run.release();
+    await waitFor(() => expect(text()).toContain('Both wallets are now in the new version.'), slow);
+    await waitFor(() => expect(liveService().appUnlocked()).toBe(false));
+    press('Continue');
+    await lockScreen();
+  }, 180_000);
+
+  it('left during a run with nothing new to tell, the app is locked as the screen goes', async () => {
+    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER, LEGAL]) });
+    // The second wallet cannot be made, and the person was told so at an earlier open.
+    await writeMagicNote({ in: ['words-0'], told: magicTold(items, { 'words-0': 'already', 'words-1': 'not-moved' }, []) });
+    await laterOpen();
+    const run = holdTheRun(true);
+    press('Unlock');
+    await waitFor(() => expect(run.made).toHaveBeenCalled(), slow);
+    left(true);
+    left(false);
+    run.release();
+    await lockScreen();
+    expect(liveService().appUnlocked()).toBe(false);
+  }, 180_000);
+
+  it('with no app password held, left and come back, Continue goes on as today', async () => {
+    const keys = keysAnswering(found([LETTER]));
+    const { service } = walletService();
+    const { onDone } = show(keys, service);
+    await screen.findByTestId('live-magic-import-summary');
+    left(true);
+    left(false);
+    press('Continue');
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(keys.finish).toHaveBeenCalledTimes(1);
+    expect(service.lockApp).not.toHaveBeenCalled();
+  });
+
+  /** The screen at a later open, the password's check held until `answer`. */
+  async function checking() {
+    const { service } = walletService();
+    service.hasAppPassword.mockResolvedValue(true);
+    let answer: (ok: boolean) => void = () => undefined;
+    service.unlockApp.mockImplementation(() => new Promise<boolean>((done) => (answer = done)));
+    const { onDone } = show(keysAnswering(found([LETTER])), service);
+    await screen.findByTestId('live-magic-import-password');
+    const skip = () => screen.getByRole('button', { name: 'Skip for now' });
+    return { service, onDone, skip, answer: (ok: boolean) => act(async () => answer(ok)) };
+  }
+
+  it('"Skip for now" cannot be pressed while the typed password is being checked', async () => {
+    const at = await checking();
+    typePassword();
+    press('Unlock');
+    expect(at.skip()).toBeDisabled();
+    fireEvent.click(at.skip());
+    expect(at.onDone).not.toHaveBeenCalled();
+    await at.answer(false);
+    expect(at.skip()).toBeEnabled();
+  });
+
+  it("nor while the fingerprint's check is up, or what it gave is being checked", async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    await setBiometricUnlockEnabled(true);
+    let finger: (value: string | null) => void = () => undefined;
+    const asked = vi.fn(() => new Promise<string | null>((done) => (finger = done)));
+    fingerprint.check = asked;
+    const at = await checking();
+    // Asked once by itself as the screen comes.
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(at.skip()).toBeDisabled();
+    await act(async () => finger(null));
+    expect(at.skip()).toBeEnabled();
+    fireEvent.click(screen.getByTestId('live-biometric-unlock'));
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
+    expect(at.skip()).toBeDisabled();
+    await act(async () => finger(APP_PASSWORD));
+    await waitFor(() => expect(at.service.unlockApp).toHaveBeenCalledTimes(1));
+    expect(at.skip()).toBeDisabled();
+    fireEvent.click(at.skip());
+    expect(at.onDone).not.toHaveBeenCalled();
+    await at.answer(false);
+    await waitFor(() => expect(at.skip()).toBeEnabled());
   });
 });
