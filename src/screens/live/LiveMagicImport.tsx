@@ -18,6 +18,7 @@ import { PasswordField } from '../../components/TextField';
 import { appName } from '../../platform/shell';
 import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
+import { readyOnceDrawn } from '../../services/launchReady';
 import type { NativeMagicKeys } from '../../platform/types';
 import {
   isHalf,
@@ -386,6 +387,12 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     // Only as the page comes and goes: `onDone` is new at each render, and `seen` is to outlast them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unpressed]);
+
+  // Any page drawn here lets the launch animation leave. Not the spinner, which at most starts passes straight
+  // on to the wallet.
+  useEffect(() => {
+    if (view.kind !== 'reading') readyOnceDrawn();
+  }, [view.kind]);
 
   if (view.kind === 'reading') {
     return (

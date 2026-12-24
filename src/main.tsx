@@ -3,10 +3,11 @@ import ReactDOM from 'react-dom/client';
 import './styles/fonts.css'; // bundled Inter + Sora (latin + latin-ext only), see the file
 import { App } from './App';
 import { ScreenBoundary } from './components/ScreenBoundary';
-import { installGatewayFetch, isAndroid, nativeLaunch } from '#platform-native';
+import { installGatewayFetch, isAndroid } from '#platform-native';
 import { useLiveStore } from './store/liveStore';
 import { installBackButton, installReturnClosesKeyboard, installSwipeBack } from './services/phoneGestures';
 import { GATEWAY_URL } from './services/gateway';
+import { readyOnceDrawn } from './services/launchReady';
 import { isDetachedWindow } from './services/detachWindow';
 import { isSidePanelWindow } from './services/sidePanel';
 import { appName } from './platform/shell';
@@ -58,15 +59,15 @@ if (__NATIVE__) {
 }
 
 // The app opens on the Satori mark being brushed, drawn natively
-// (LaunchView.swift); it leaves once the wallet has drawn its first screen.
+// (LaunchView.swift); it leaves once the wallet has drawn its first screen, or
+// before that the Android app's move of the old version's wallets has (LiveMagicImport).
 if (__NATIVE__) {
-  const drawn = () => requestAnimationFrame(() => requestAnimationFrame(() => nativeLaunch.ready()));
-  if (useLiveStore.getState().phase !== 'boot') drawn();
+  if (useLiveStore.getState().phase !== 'boot') readyOnceDrawn();
   else {
     const stop = useLiveStore.subscribe((s) => {
       if (s.phase === 'boot') return;
       stop();
-      drawn();
+      readyOnceDrawn();
     });
   }
 }
