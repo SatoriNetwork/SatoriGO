@@ -2415,6 +2415,35 @@ describe('a channel only a relay spoke of', () => {
         expect(count('signature')).toBe(4 + 18);
       }, 60_000);
 
+      it("MONEY: a page that was left ends no look at the person's own before what came is on the phone", async () => {
+        const address = await opened();
+        await paid(address, COIN);
+        await channelsOf(receiver);
+        await keepChannel(address);
+        const before = await stored();
+        await paid(address, COIN);
+        const [signed] = await signedHere();
+        expect(before).not.toContain(signed);
+        as(receiver);
+        let isLeft = false;
+        const { again } = await opensAgain((checked) => (isLeft ||= checked === 1));
+        await expect(again.loadChannels(true, null, () => isLeft)).rejects.toThrow('left');
+        expect(await stored()).toContain(signed);
+      }, 60_000);
+
+      it('MONEY: nor before the relays are told of a payment none of them has', async () => {
+        const address = await opened();
+        await paid(address, COIN);
+        const [signed] = await signedHere();
+        fakeRelays.lose(held());
+        expect(fakeRelays.notes()).toEqual([]);
+        as(payer);
+        let isLeft = false;
+        const { again } = await opensAgain((checked) => (isLeft ||= checked === 1));
+        await expect(again.loadChannels(true, null, () => isLeft)).rejects.toThrow('left');
+        expect(says(held()).partialTxHex).toBe(signed);
+      }, 60_000);
+
       it('none is checked of a payment on coins the chain has not shown', async () => {
         const { signs, writes, gives } = signer('on no coin');
         gives(COIN);

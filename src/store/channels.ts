@@ -1085,7 +1085,7 @@ function turns(isLeft: () => boolean): () => Promise<void> {
  * network stands until the next is answered. That is the chain's time, which channels the chain answered for, and what
  * is said of the chain and the relays. A channel that `last` does not have gets none of its own of that, neither the
  * time nor the answer. All that the phone holds is read now. It is for showing: every act asks for itself. A look takes
- * nothing from `last`.
+ * nothing from `last`. For a page that was left (`isLeft`) nothing is worked out to be shown, and it ends by an error.
  *
  * What the relays turn out not to have of a channel this wallet pays into, and has money in, they are
  * told: its best payment, when none has it or one still holds another, or with none the script, when no
@@ -1108,7 +1108,8 @@ export async function loadChannels(ask = true, last: ChannelsLoaded | null = nul
   const scripts = [...new Set([...named, ...all.map(({ script }) => script)])];
   const tip = ask ? await clock.tip().catch(() => null) : (heard?.tip ?? null);
   const { read, steps } = ask ? await readAll(me, scripts, before, clock) : { read: new Map<string, Read>(), steps: {} };
-  const pause = turns(isLeft);
+  // What came of the person's own is written, and the relays are told what they lack, whether or not the page was left.
+  const pause = paced();
   const ahead = new Map<string, Awaited<ReturnType<typeof workedOut>>>();
   for (const script of scripts) {
     const brought = all.filter((b) => b.script === script);
@@ -1141,6 +1142,7 @@ export async function loadChannels(ask = true, last: ChannelsLoaded | null = nul
     await forAMoment(Promise.all(untold.map((address) => tell(me, address, { orScript: true }))));
     rows = await readRows(me.rows);
   }
+  const shows = turns(isLeft);
   const channels: ChannelView[] = [];
   let stale = false;
   for (const row of rows) {
@@ -1151,7 +1153,7 @@ export async function loadChannels(ask = true, last: ChannelsLoaded | null = nul
     const time = ask || was ? tip : null;
     const fresh = (read.has(row.script) || !!was?.fresh) && time !== null && stepless(k, unspent(row)).length === 0;
     stale ||= ask && !fresh;
-    channels.push(viewOf(k, row, await bestPaced(k, row, pause), time, fresh));
+    channels.push(viewOf(k, row, await bestPaced(k, row, shows), time, fresh));
   }
   // The person's own, with a key this wallet does not come to here: not on the list, and there can be money in it.
   const further = rows.filter((row) => row.key && !me.keys.has(row.key)).length;
