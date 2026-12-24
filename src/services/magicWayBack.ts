@@ -112,13 +112,12 @@ async function bringBack(
       const taken = new Set([...record.wallets, ...(record.setAside ?? []).flatMap((a) => a.wallets)].map((w) => w.id));
       ids.clear();
       places.clear();
-      const renumbered = moved.map((w) => {
+      made = moved.map((w) => {
         const id = genWalletId(taken);
         taken.add(id);
         ids.set(w.id, id);
         return { ...w, id };
       });
-      made = withAddressesOf(renumbered, locked);
       const last = [...made];
       record.wallets = record.wallets.flatMap((w) => {
         if (!isLocked(w)) return [w];
@@ -132,6 +131,8 @@ async function bringBack(
         return [own];
       });
       record.wallets.push(...last);
+      // Every wallet of a locked one's key has given out as many addresses: a new one, and one that stayed.
+      record.wallets = withAddressesOf(record.wallets, locked);
       if (!record.wallets.some((w) => w.id === record.activeId)) record.activeId = record.wallets[0].id;
       setAside = locked.length > 0;
       if (setAside) record.setAside = [...(record.setAside ?? []), { wallets: locked, appKey: record.appKey }];

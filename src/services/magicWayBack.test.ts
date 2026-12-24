@@ -297,6 +297,13 @@ describe('the way back past a forgotten app password', () => {
     await opensAll(after!, '');
   }, 120_000);
 
+  it('gives a wallet that stays, of a locked one’s words, the addresses the locked one had given out', async () => {
+    // Brought in again by hand, under no app password: the move finds it there and makes no other.
+    await service().import(LETTER, '', 'mainnet', 'Savings again');
+    expect((await run()).end).toBe('done');
+    expect(rows(await phone.record()).filter(([, network]) => network === 'mainnet')).toContainEqual(['Savings again', 'mainnet', 3]);
+  }, 120_000);
+
   describe('writes nothing', () => {
     const untouched = async (before: string) => {
       phone.hook = () => undefined;
