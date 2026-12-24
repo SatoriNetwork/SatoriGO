@@ -195,8 +195,9 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
   it('g. a read of 600 keys is answered for all of them', async () => {
     const alice = key();
     const readers = Array.from({ length: 600 }, key);
+    const at = now() - 100;
     // The first and last of each half of a read that is asked in two.
-    const notes = [0, 499, 500, 599].map((i, n) => letter('one', alice, readers[i], now() - 100 - n));
+    const notes = [0, 499, 500, 599].map((i, n) => letter('one', alice, readers[i], at - n));
     await toEach(notes);
     expect(await each(to(...readers))).toStrictEqual([notes, notes]);
     // Both lists long: the largest request there is, 500 keys of each.
