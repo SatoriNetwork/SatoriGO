@@ -45,7 +45,7 @@ const PROBLEMS: Record<Exclude<PhoneDataProblem, 'no-location-service'>, string>
   'no-network': 'No answer. Check the internet connection. Points wait on this phone and send by themselves.',
   'server-busy': 'The server could not take the last point. It waits on this phone and is sent again by itself.',
   'server-refused':
-    'The server refused the last point, which waits on this phone. Try another network. Your neuron may also have reached its limit of 32 phones and other sources.',
+    'The server refused the last point, which waits on this phone. Try switching between Wi-Fi and mobile data. Your neuron may also have reached its limit of 32 phones and other sources.',
 };
 
 const REFRESH_MS = 5000;
@@ -358,6 +358,10 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
         </div>
       ) : (
         <p>This phone does not have Google&apos;s location service (Google Play services), so it cannot send its location.</p>
+      )}
+
+      {status.locationService && !isSetUp(status) && (
+        <p className="text-dim">This needs a Satori neuron that you run, and its code. {WHERE}</p>
       )}
 
       {running && (

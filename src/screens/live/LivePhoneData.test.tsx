@@ -151,6 +151,26 @@ afterEach(() => {
 });
 
 describe('turning it on', () => {
+  const NEEDS = 'This needs a Satori neuron that you run, and its code.';
+  const SHOWN = 'On your neuron, open Pub/Sub and tap Show my code.';
+
+  it('says what it needs under the switch, before it is turned on', async () => {
+    const fake = await show();
+    expect(text()).toContain(NEEDS);
+    expect(text()).toContain(SHOWN);
+    expect(isOn()).toBe(false);
+    expect(fake.asked).toEqual([]);
+  });
+
+  it.each([
+    ['paired', { status: PAIRED }],
+    ['whose code no longer works', { status: { problem: 'scan-again' as const } }],
+    ["without Google's location service", { status: { locationService: false } }],
+  ])('does not say it to a phone %s', async (_, phone) => {
+    await show(phone);
+    expect(text()).not.toContain(NEEDS);
+  });
+
   it('says what is collected before anything is asked, with a yes and a no', async () => {
     const fake = await show();
     await flip();
@@ -542,6 +562,13 @@ describe('while on', () => {
   it.each(lines)('says what to do for %s', async (problem, words) => {
     await show({ status: { ...RUNNING, problem }, perms: ALL });
     expect(screen.getByTestId('live-phone-data-problem').textContent).toContain(words);
+  });
+
+  it('names Wi-Fi and mobile data when the server refuses: a network here is Evrmore or Base', async () => {
+    await show({ status: { ...RUNNING, problem: 'server-refused' }, perms: ALL });
+    const said = screen.getByTestId('live-phone-data-problem').textContent;
+    expect(said).toContain('Try switching between Wi-Fi and mobile data.');
+    expect(said).not.toMatch(/network/i);
   });
 
   it('scans again from the refused code, without asking for anything', async () => {
