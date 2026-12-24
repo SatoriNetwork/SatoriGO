@@ -288,6 +288,9 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(left).toHaveTextContent('not even if you remember the password');
     expect(left).toHaveTextContent('Try your password first.');
     expect(left).toHaveTextContent(
+      'The app password locks them, and the old version does not have them. After this they are not in the app any more, not even if you remember the password later.',
+    );
+    expect(left).toHaveTextContent(
       'Their recovery phrases bring them back. A backup file does too, but one saved under this app password asks for that password as well.',
     );
     const lines = within(left).getAllByRole('listitem').map((li) => li.textContent);
@@ -300,9 +303,39 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await boot(lacking(since, 'Wallet 2', 'Wallet 1 (Bitcoin)'));
     await toPage();
     expect(screen.getByTestId('live-magic-way-back-left')).toHaveTextContent(
+      'The app password locks it, and the old version does not have it. After this it is not in the app any more, not even if you remember the password later.',
+    );
+    expect(screen.getByTestId('live-magic-way-back-left')).toHaveTextContent(
       'Its recovery phrase brings it back. A backup file does too, but one saved under this app password asks for that password as well.',
     );
   }, 180_000);
+
+  // The old version may well have them: what could not be read is not known to be missing from it.
+  for (const { many, values, unreadable, without, says } of [
+    {
+      many: 'several wallets',
+      values: { mnemonics: JSON.stringify([LETTER, 'not a phrase']) },
+      unreadable: [],
+      without: [],
+      says: "The app password locks them, and they are not among the old version's wallets that could be read. After this they are not in the app any more, not even if you remember the password later.",
+    },
+    {
+      many: 'one wallet',
+      values: VALUES,
+      unreadable: ['wifs'],
+      without: ['Wallet 2', 'Wallet 1 (Bitcoin)'],
+      says: "The app password locks it, and it is not among the old version's wallets that could be read. After this it is not in the app any more, not even if you remember the password later.",
+    },
+  ]) {
+    it(`does not say the old version lacks ${many} where some of its keys could not be read`, async () => {
+      hoisted.read.mockImplementation(async (again) => (again ? { status: 'found', values, unreadable } : { status: 'done' }));
+      await boot(lacking(since, ...without));
+      await toPage();
+      const left = screen.getByTestId('live-magic-way-back-left');
+      expect(left).toHaveTextContent(says);
+      expect(left).not.toHaveTextContent('does not have');
+    }, 180_000);
+  }
 
   it('says nothing of the kind where nothing will be left behind', async () => {
     await boot(moved);

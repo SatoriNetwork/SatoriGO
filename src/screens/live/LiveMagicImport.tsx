@@ -353,6 +353,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   /** Of those, the ones here already under a password of their own, and the ones that come back. */
   const own = view.kind === 'ask' ? readable.filter((i) => view.own.includes(i.key)) : [];
   const coming = readable.filter((i) => !own.includes(i));
+  /** Some of the old version's keys could not be read: what the page knows of its wallets is not all. */
+  const unread = view.kind === 'ask' && (view.unreadable.length > 0 || readable.length < view.items.length);
   const listed = view.kind === 'ask' ? readable.length : hasList ? view.items.length : 0;
   const retry = `To try again, add a wallet, then tap “${BRING_AGAIN}”.`;
   /** Under "Try again", as the row that leads here says it. */
@@ -435,8 +437,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                     a new one.
                   </p>
                 )}
-                {view.left.length > 0 && <WontComeBack left={view.left} names={[...view.items, ...view.left].map((w) => w.name)} />}
-                {(view.unreadable.length > 0 || readable.length < view.items.length) && (
+                {view.left.length > 0 && <WontComeBack left={view.left} names={[...view.items, ...view.left].map((w) => w.name)} unread={unread} />}
+                {unread && (
                   <div className="banner warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>
                     {UNREAD}
                   </div>

@@ -20,8 +20,9 @@ export const END_HEADING: Record<NotDone, string> = {
 const PARA = { marginTop: 8 } as const;
 
 /** The wallets the app password locks that will not be in the app (leftBehind), by name. `names`: every name
- *  on the page, so that two of one name are told apart by their addresses. */
-export function WontComeBack({ left, names }: { left: WalletSummary[]; names: string[] }) {
+ *  on the page, so that two of one name are told apart by their addresses. `unread`: some of the old version's
+ *  keys could not be read, so it is not known that it lacks these. */
+export function WontComeBack({ left, names, unread }: { left: WalletSummary[]; names: string[]; unread: boolean }) {
   const one = left.length === 1;
   const them = one ? 'it' : 'them';
   return (
@@ -41,8 +42,9 @@ export function WontComeBack({ left, names }: { left: WalletSummary[]; names: st
         ))}
       </ul>
       <p style={PARA}>
-        The app password locks {them}, and the old version does not have {them}. After this {one ? 'it is' : 'they are'} not in the app any
-        more, not even if you remember the password later.
+        The app password locks {them}, and{' '}
+        {unread ? `${one ? 'it is' : 'they are'} not among the old version's wallets that could be read` : `the old version does not have ${them}`}
+        . After this {one ? 'it is' : 'they are'} not in the app any more, not even if you remember the password later.
       </p>
       <p style={PARA}>
         {one ? `Its ${backupNoun(left)} brings it back.` : `Their ${restoredFrom(left)} bring them back.`} A backup file does too, but one
