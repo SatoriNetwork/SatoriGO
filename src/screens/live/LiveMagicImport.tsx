@@ -165,7 +165,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   const again = askedAgain || pastPassword;
   const [view, setView] = useState<View>({ kind: 'reading', again: pastPassword });
   const [busy, setBusy] = useState(false);
-  /** The first run is under way: two at once would make every wallet twice. */
+  /** The effect below starts `move` once: in development React runs an effect twice. */
   const started = useRef(false);
   const [password, setPassword] = useState('');
   const [wrong, setWrong] = useState(false);
@@ -184,7 +184,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     onDone();
   };
 
-  /** The one way out that keeps something: over for good, or what the person has now been told. */
+  /** Off the screen, keeping that it is over for good or what the person has now been told. (A later open with
+   *  nothing new marks it over in `run`.) */
   const settle = async (over: boolean, told: string, moved: string[] = [], owed = note.current?.owed) => {
     setBusy(true);
     const remember = () => writeMagicNote({ in: [...new Set([...(note.current?.in ?? []), ...moved])], told, owed });
@@ -255,8 +256,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   const run = async (items: MagicItem[], unreadable: string[]) => {
     const before = again ? null : note.current;
     try {
-      // A later open works behind the spinner until it has something new. No button stays to press:
-      // a second run beside this one would take away what it had just made.
+      // A later open works behind the spinner until it has something new to say.
       setView(before ? { kind: 'reading', again: true } : { kind: 'found', items, unreadable, results: {}, finished: false });
       const results = await runMagicImport(target(), items, onRow, before, again);
       const told = magicTold(items, results, unreadable);

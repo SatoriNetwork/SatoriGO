@@ -21,7 +21,7 @@ export interface OldKind {
 
 /** One thing of Magic's that is not on the list, said. It is named by the ends of its address, enough to know it
  *  by and not enough to pay into: no address is shown whole but the one to receive at. */
-function magicWords(u: MagicNotShown, { thing, untouched, wayBack }: OldKind): string {
+function notShownSentence(u: MagicNotShown, { thing, untouched, wayBack }: OldKind): string {
   const name = u.name && shortAccountAddress(u.name);
   if (name === null) {
     // `locked` is also a list with no copy, and one the phone cannot say the old version had at all.
@@ -38,7 +38,7 @@ function magicWords(u: MagicNotShown, { thing, untouched, wayBack }: OldKind): s
 }
 
 /** One of Magic's that is another wallet's: by the name the person gave it, and in which wallet it is. */
-function elsewhereWords(u: MagicNotShown, { thing }: OldKind): string {
+function elsewhereSentence(u: MagicNotShown, { thing }: OldKind): string {
   const what = u.label ? `${u.label}, a ${thing} of the old version,` : `A ${thing} of the old version (${shortAccountAddress(u.name!)})`;
   return u.wallet ? `${what} is in your wallet ${u.wallet}.` : `${what} was made with a key of another wallet.`;
 }
@@ -53,10 +53,10 @@ function Elsewhere({ found, kind }: { found: readonly MagicNotShown[]; kind: Old
       {several
         ? found.map((u) => (
             <span key={u.name} data-testid={`${kind.testId}-line`} style={{ display: 'block', marginBottom: 6 }}>
-              {elsewhereWords(u, kind)}
+              {elsewhereSentence(u, kind)}
             </span>
           ))
-        : `${elsewhereWords(found[0], kind)} `}
+        : `${elsewhereSentence(found[0], kind)} `}
       {how}
     </Banner>
   );
@@ -70,7 +70,7 @@ export function OldVersionCards({ unread, kind }: { unread: readonly MagicNotSho
         .filter((u) => u.why !== 'not-mine')
         .map((u, i) => (
           <Banner key={`${u.name}:${u.why}:${i}`} tone={u.why === 'wrong' ? 'danger' : 'warning'} testId={`${kind.testId}-unread`}>
-            {magicWords(u, kind)}
+            {notShownSentence(u, kind)}
           </Banner>
         ))}
       <Elsewhere found={unread.filter((u) => u.why === 'not-mine')} kind={kind} />

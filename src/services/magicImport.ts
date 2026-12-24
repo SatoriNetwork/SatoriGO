@@ -32,7 +32,8 @@ import { getStorage, type KeyValueStorage } from './storage';
 type MagicItemKind = 'words' | 'wif' | 'daily-words' | 'daily-key';
 
 export interface MagicItem {
-  /** Stable within a plan, for the screen's list. */
+  /** Which of the old version's lists it is from and its place there (`words-0`). MagicNote keeps it across
+   *  opens: the same key must always name the same one. */
   key: string;
   kind: MagicItemKind;
   name: string;
