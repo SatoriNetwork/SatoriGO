@@ -16,5 +16,3 @@ export const KIND = {
 } as const;
 
 export type Kind = (typeof KIND)[keyof typeof KIND];
-
-export const KINDS: readonly Kind[] = Object.values(KIND);

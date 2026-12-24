@@ -24,13 +24,13 @@ import { deriveAddress, generateMnemonic, hash160, mnemonicToSeed, p2pkhScript }
 import { p2shOutputScript } from '../services/chain/p2sh';
 import { serializeSignedTx, unsignedTx } from '../services/chain/txBuilder';
 import { KIND } from '../services/nostr/kinds';
-import { openNote } from '../services/nostr/note';
 import { readNotes } from '../services/nostr/relays';
 import { BROUGHT_COPIES } from '../services/magicRecords';
 import { MemoryStorageAdapter } from '../services/storage';
 import { closeTheNetwork } from '../test/closedNetwork';
 import { nodeElectrum, remembering } from '../test/nodeElectrum';
 import { oldChannelRecord } from '../test/oldChannelRecord';
+import { openNote } from '../test/openNote';
 import { RELAYS } from '../test/realRelays';
 import { CLI, mine, node, rows, send, tip } from '../test/regtestNode';
 import { timed } from '../test/timed';

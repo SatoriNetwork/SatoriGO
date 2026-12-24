@@ -35,11 +35,12 @@ import { p2shOutputScript, readP2shUtxos, txFromHex, verifyP2shSignature } from 
 import { signatureLetters } from '../services/nostr/groupNotes';
 import { proposalsFor } from '../services/nostr/groupRelay';
 import { KIND } from '../services/nostr/kinds';
-import { nameOnRelays, openNote, sealNote } from '../services/nostr/note';
+import { nameOnRelays, sealNote } from '../services/nostr/note';
 import { publish, readNotes } from '../services/nostr/relays';
 import { MemoryStorageAdapter } from '../services/storage';
 import { closeTheNetwork } from '../test/closedNetwork';
 import { nodeElectrum, remembering } from '../test/nodeElectrum';
+import { openNote } from '../test/openNote';
 import { RELAYS } from '../test/realRelays';
 import { CLI, mine, node } from '../test/regtestNode';
 import type { Door } from '../test/relayDoors';

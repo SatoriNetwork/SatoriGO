@@ -166,6 +166,3 @@ export function noteOpener(secretKey: Uint8Array, shared = sharedKeys(secretKey)
     }
   };
 }
-
-/** What one note says, for the holder of `secretKey`. For many, [noteOpener]. */
-export const openNote = (note: Note, secretKey: Uint8Array): string | null => noteOpener(secretKey)(note);

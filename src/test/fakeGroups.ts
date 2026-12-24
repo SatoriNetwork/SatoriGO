@@ -11,8 +11,9 @@ import { hash160 } from '../services/chain/keys';
 import { groupRecord, makeGroup, relayChain, type GroupRecord } from '../services/chain/multisig';
 import { walletLetters, walletsFrom, type Opened } from '../services/nostr/groupNotes';
 import { KIND } from '../services/nostr/kinds';
-import { nameOnRelays, openNote, sealNote, type Draft, type Note } from '../services/nostr/note';
+import { nameOnRelays, sealNote, type Draft, type Note } from '../services/nostr/note';
 import { fakeRelays, type RelayCall } from './fakeRelays';
+import { openNote } from './openNote';
 
 /** What follows the address in an output that says "asset" where no asset is read: the marker two bytes later
  *  than its place, one further than the node looks. */

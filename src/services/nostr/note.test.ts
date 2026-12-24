@@ -5,9 +5,10 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { NostrError } from './errors';
 import { KIND } from './kinds';
-import { MAX_NOTE_BYTES, nameOnRelays, noteOpener, openNote, readNote, recordName, sealNote, sharedKeys, type Draft, type Note } from './note';
+import { MAX_NOTE_BYTES, nameOnRelays, noteOpener, readNote, recordName, sealNote, sharedKeys, type Draft, type Note } from './note';
 import { conversationKey } from './seal';
 import { DELETION, deletionNote } from '../../test/deletionNote';
+import { openNote } from '../../test/openNote';
 
 // The real hash, watched: a note over the size limit is turned away before anything is hashed.
 vi.mock('@noble/hashes/sha256', async (importOriginal) => {

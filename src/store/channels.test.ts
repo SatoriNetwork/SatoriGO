@@ -25,11 +25,12 @@ import { parseTx } from '../services/chain/verifyUtxo';
 import { setStorageForTests } from '../services/storage';
 import { NostrError } from '../services/nostr/errors';
 import { KIND } from '../services/nostr/kinds';
-import { openNote, sealNote, type Note } from '../services/nostr/note';
+import { sealNote, type Note } from '../services/nostr/note';
 import { putBackRecords } from '../services/chain/backupRecords';
 import { fakeChain, lockOfKey, nameOf, ONE_PHRASE as PAYER_PHRASE, OTHER_PHRASE as RECEIVER_PHRASE, TestStorage, walletsOn, type FakeChain } from '../test/fakeChannelWorld';
 import { flood as manyNotes, junkNote } from '../test/fakeGroups';
 import { fakeRelays } from '../test/fakeRelays';
+import { openNote } from '../test/openNote';
 import { backDay, backWords, noMoreWords } from '../screens/live/channelWords';
 import {
   claim,
