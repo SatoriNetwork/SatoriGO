@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { PasswordField } from './TextField';
 
 afterEach(cleanup);
@@ -73,5 +74,52 @@ describe('PasswordField enterClicks', () => {
     );
     const notPrevented = fireEvent.keyDown(screen.getByTestId('pw2'), { key: 'Enter' });
     expect(notPrevented).toBe(true);
+  });
+});
+
+describe('PasswordField eye', () => {
+  const field = () => screen.getByTestId<HTMLInputElement>('pw');
+  const eye = () => screen.getByTestId('pw-toggle');
+
+  it('a press shows or hides the text and leaves the focus in the field', async () => {
+    const user = userEvent.setup();
+    render(<Screen onConfirm={vi.fn()} />);
+    await user.click(field());
+    await user.click(eye());
+    expect(field().type).toBe('text');
+    expect(document.activeElement).toBe(field());
+    await user.click(eye());
+    expect(field().type).toBe('password');
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('the caret stays where it was, though the browser moves it to the start when the type changes', async () => {
+    const user = userEvent.setup();
+    render(<Screen onConfirm={vi.fn()} />);
+    await user.type(field(), 'abc');
+    field().setSelectionRange(2, 2);
+    // Chromium does this on a change of type; jsdom does not.
+    const input = field();
+    const set = input.setAttribute.bind(input);
+    vi.spyOn(input, 'setAttribute').mockImplementation((name, value) => {
+      set(name, value);
+      if (name === 'type') input.setSelectionRange(0, 0);
+    });
+    await user.click(eye());
+    expect(input.type).toBe('text');
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2]);
+  });
+
+  it('Tab reaches the eye, and Enter or Space there shows and hides', async () => {
+    const user = userEvent.setup();
+    render(<Screen onConfirm={vi.fn()} />);
+    await user.click(field());
+    await user.tab();
+    expect(document.activeElement).toBe(eye());
+    await user.keyboard('{Enter}');
+    expect(field().type).toBe('text');
+    await user.keyboard(' ');
+    expect(field().type).toBe('password');
+    expect(document.activeElement).toBe(eye());
   });
 });

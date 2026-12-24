@@ -1,4 +1,5 @@
-import { useId, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useState, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Eye, EyeOff } from 'lucide-react';
 
 export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {
@@ -72,6 +73,16 @@ export function PasswordField({ showLabel, hideLabel, enterClicks, onKeyDown, ..
     e.preventDefault();
     enterTarget(e.currentTarget.ownerDocument, enterClicks)?.click();
   };
+  const toggle = (e: MouseEvent<HTMLButtonElement>) => {
+    const field = e.currentTarget.previousElementSibling as HTMLInputElement;
+    const { selectionStart, selectionEnd, selectionDirection } = field;
+    flushSync(() => setVisible((v) => !v));
+    if (field.ownerDocument.activeElement !== field) return;
+    // The browser moves the caret to the start when the type changes, at its
+    // next layout: lay out first, then put the caret back.
+    void field.offsetWidth;
+    field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+  };
   return (
     <TextField
       type={visible ? 'text' : 'password'}
@@ -85,7 +96,10 @@ export function PasswordField({ showLabel, hideLabel, enterClicks, onKeyDown, ..
           className="icon-btn"
           aria-label={visible ? hideLabel : showLabel}
           data-testid={rest.testId ? `${rest.testId}-toggle` : undefined}
-          onClick={() => setVisible((v) => !v)}
+          // A press leaves the focus in the field: on a phone, taking it puts
+          // the keyboard away and the page drops from under the finger.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggle}
         >
           {visible ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
