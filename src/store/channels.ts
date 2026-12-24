@@ -901,7 +901,9 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   };
 }
 
-/** The chain, asked until `ms` are over: what is out then fails, and what is asked for after that fails unasked. */
+/** The chain, asked until `ms` are over: what is out then fails, and what is asked for after that fails unasked. Each call
+ *  is made on the wallet's one client itself, which keeps its connection in its own fields: connected from an object made
+ *  over it, that would have a connection of its own, which nobody closes. */
 function askedFor(ms: number, me: Me, { medianTime, tip }: Clock) {
   let isOver = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -914,9 +916,13 @@ function askedFor(ms: number, me: Me, { medianTime, tip }: Clock) {
   // With nothing out nobody waits for it.
   over.catch(() => undefined);
   const unlessOver = <T>(ask: () => Promise<T>) => (isOver ? over : Promise.race([ask(), over]));
-  const client: ElectrumClient = Object.create(me.client, {
-    request: { value: (method: string, params?: unknown[]) => unlessOver(() => me.client.request(method, params)) },
-  });
+  const client: ElectrumClient = {
+    connect: () => unlessOver(() => me.client.connect()),
+    request: <T>(method: string, params?: unknown[]) => unlessOver(() => me.client.request<T>(method, params)),
+    close: () => me.client.close(),
+    isConnected: () => me.client.isConnected(),
+    endpoint: () => me.client.endpoint(),
+  };
   return { me: { ...me, client }, clock: { tip, medianTime: (height: number) => unlessOver(() => medianTime(height)) }, isOver: () => isOver, done: () => clearTimeout(timer) };
 }
 

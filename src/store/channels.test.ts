@@ -15,6 +15,7 @@ import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScri
 import { channelScript, offered, passesAfterAsset, signCommitment, timeoutOfDays, type Commitment } from '../services/chain/channel';
 import { EVRMORE_MAINNET } from '../services/chain/chainParams';
 import { addressToHash160, scriptToElectrumScripthash } from '../services/chain/keys';
+import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { LiveWalletService } from '../services/chain/liveWallet';
 import { resetUnansweredCoinSendsForTests } from '../services/chain/unansweredSend';
@@ -2401,6 +2402,76 @@ describe('a channel only a relay spoke of', () => {
       // As it was: what was read of it without the steps is not taken in.
       expect(others.channels[0].holds).toEqual(money(COIN));
       expect(asked).toBe(1);
+    });
+
+    describe('and whose server closed the connection', () => {
+      /** The client as the app has it: what it is doing is on the object itself, and who asks while it connects waits for
+       *  that. `opens` is how it connects. */
+      class Connection implements ElectrumClient {
+        open = false;
+        opened = 0;
+        connecting: Promise<void> | null = null;
+        constructor(private readonly opens: () => Promise<void>) {}
+        async connect(): Promise<void> {
+          this.connecting ??= this.start();
+          return this.connecting;
+        }
+        private async start(): Promise<void> {
+          this.opened++;
+          await this.opens();
+          this.open = true;
+          this.connecting = null;
+        }
+        async request<T>(method: string, params?: unknown[]): Promise<T> {
+          if (!this.open) throw new Error('electrum-not-connected');
+          return chain.client.request<T>(method, params);
+        }
+        close(): void {
+          this.open = false;
+        }
+        isConnected(): boolean {
+          return this.open;
+        }
+        endpoint(): string | null {
+          return null;
+        }
+      }
+      /** The receiver's wallet on that connection, its own channels looked at, and the connection closed since. */
+      async function closedSince(opens: () => Promise<void>) {
+        const all = Array.from({ length: 6 }, (_, i) => rowFor(`after it closed ${i}`, [COIN]));
+        await storage.set(nameOf(receiver), all.map(({ row }) => row));
+        const real = receiver.channelAccess.bind(receiver);
+        const access = vi.spyOn(receiver, 'channelAccess');
+        const shared = new Connection(() => Promise.resolve());
+        access.mockImplementation(async () => ({ ...(await real()), client: shared }));
+        undo = () => access.mockRestore();
+        await shared.connect();
+        as(receiver);
+        const own = await loadChannels();
+        if (!own.ok) throw new Error(own.message);
+        shared.close();
+        Object.assign(shared, { opened: 0, opens });
+        return { shared, look: () => loadStrangers(true, { tip: own.tip }) };
+      }
+      let undo = () => {};
+      afterEach(() => undo());
+
+      it('it is opened once, for the whole app: none of them has one of its own', async () => {
+        const { shared, look } = await closedSince(() => new Promise((done) => setTimeout(done, 5)));
+        const others = await look();
+        expect(others).toMatchObject({ ok: true, count: 6, chainNote: null, relayNote: null });
+        expect(others.ok && others.channels.every((c) => c.fresh)).toBe(true);
+        expect([shared.isConnected(), shared.opened]).toEqual([true, 1]);
+      });
+
+      it('one that is never opened is waited for no longer than the rest', async () => {
+        const { look } = await closedSince(() => new Promise(() => {}));
+        looksNow();
+        const loading = look();
+        // Four at once, and there are six.
+        expect(await secondsOf(loading)).toBeLessThan(60);
+        expect(await loading).toMatchObject({ ok: true, count: 6, relayNote: expect.stringMatching(/\b6 more were not/) });
+      });
     });
 
     it("the person's own are waited for as long as the server is", async () => {
