@@ -196,6 +196,23 @@ describe('the review', () => {
     t.store.setState({ wallets, verifyPassword });
   });
 
+  it('with Require password to send on: a wallet set to send without its password is still asked for it here', async () => {
+    const { wallets, verifyPassword } = t.state();
+    t.store.setState({
+      requirePasswordToSend: true,
+      wallets: wallets.map((w) => ({ ...w, passwordless: false, noSendPassword: true })),
+      verifyPassword: async (typed: string) => typed === 'right',
+    });
+    open();
+    await seen('live-sweep-review');
+    press('live-sweep-arm');
+    fireEvent.change(screen.getByTestId('live-sweep-password'), { target: { value: 'wrong' } });
+    await act(async () => press('live-sweep-confirm'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Incorrect password');
+    expect(chain.mined).toEqual([]);
+    t.store.setState({ wallets, verifyPassword });
+  });
+
   it('no ETH: how much to add and to which address, no Confirm; with it there, the same button leads on', async () => {
     chain.eth = 0n;
     open();
