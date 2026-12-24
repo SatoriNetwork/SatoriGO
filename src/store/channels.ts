@@ -930,6 +930,8 @@ export interface FundDraft extends Reviewed {
   /** The signed funding: what is reviewed is what is sent. */
   rawHex: string;
   txid: string;
+  /** What was asked to be opened is a channel there already: the money goes into that one. */
+  same?: true;
 }
 
 const largestFirst = (a: SignableUtxo, b: SignableUtxo) => (a.valueSats < b.valueSats ? 1 : a.valueSats > b.valueSats ? -1 : 0);
@@ -1025,7 +1027,8 @@ export async function quoteOpen(receiverKey: string, days: number, pay: Amounts)
   // The same person for as many days is the same channel.
   const same = (await readRows(me.rows)).find((row) => row.script === bytesToHex(script));
   if (same?.noMore) return no(SAME_CHANNEL);
-  return quoteFunding(me, script, pay);
+  const quoted = await quoteFunding(me, script, pay);
+  return same && quoted.ok ? { ok: true, draft: { ...quoted.draft, same: true } } : quoted;
 }
 
 /** More money into a channel this wallet pays from. */

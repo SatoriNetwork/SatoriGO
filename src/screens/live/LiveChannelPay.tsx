@@ -96,7 +96,8 @@ export function LiveChannelPay({ view, ticker, onBack, onChanged, onDone }: Prop
         rows={[
           { id: 'amount', name: 'You pay now', value: add },
           { id: 'total', name: 'They can claim, in all', value: amountWords(draft.gives, ticker) },
-          { id: 'fee', name: 'Held back for the fee of closing', value: coinWords(draft.fee, ticker) },
+          // Nothing is held back of a channel with no coin in it: a line saying 0 would read as closing being free.
+          ...(draft.fee > 0n ? [{ id: 'fee', name: 'Held back for the fee of closing', value: coinWords(draft.fee, ticker) }] : []),
           { id: 'receiver', name: 'Paid to', value: view.otherKey, code: true },
         ]}
         agree={`I understand that ${add} is theirs to claim once I pay it, and that I cannot undo it.`}

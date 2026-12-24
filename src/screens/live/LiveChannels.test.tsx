@@ -116,6 +116,10 @@ const OTHER_PHRASE = 'legal winner thank year wave sausage worth useful legal wi
 const RAVEN_PHRASE = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const PW = 'correct horse battery staple';
 const COIN = 100_000_000n;
+/** What the review of money going into a channel warns, and what it says before that where the channel is there already. */
+const LOCKED_WARNING =
+  'Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left.';
+const THERE_ALREADY = 'This goes into the channel you already have with them. ';
 /** Someone else's channel key, made for the test. */
 const THEIR_KEY = bytesToHex(secp256k1.getPublicKey(sha256(new TextEncoder().encode('the other side of a test channel')), true));
 
@@ -734,9 +738,7 @@ describe('opening a channel', () => {
     expect(screen.getByTestId('live-channel-tick').textContent).toBe(
       'I understand that 4.99999999 EVR and 2 SATORI is locked in the channel for 7 days, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me.',
     );
-    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(
-      'Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left.',
-    );
+    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(LOCKED_WARNING);
     expect(screen.getByTestId('live-channel-review')).not.toHaveTextContent('5 EVR');
   });
 
@@ -769,6 +771,7 @@ describe('opening a channel', () => {
     expect(world.chain.sent).toEqual([draft.rawHex]);
     expect(draft).toMatchObject({ pay: { coin: 5n * COIN, assets: {} }, receiverKey: THEIR_KEY, lock: { seconds: Math.ceil((45 * 86_400) / 512) * 512 } });
     expect(screen.getByTestId('live-channel-sent-amount')).toHaveTextContent('5 EVR is going into the channel');
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('The channel is open');
     expect(screen.getByTestId('live-channel-sent')).toHaveTextContent(draft.txid);
     // Disarmed again, whatever came of it.
     expect(svc().allowBroadcast).toBe(false);
@@ -931,6 +934,64 @@ describe('opening a channel', () => {
     const { address } = store.sent[0];
     expect(row(address, 'live-channels-nothing-in')).toBe('Nothing is in it now.');
     expect(within(card(address)).queryByTestId('live-channels-left')).toBeNull();
+  });
+});
+
+describe('opening a channel that is there already: the same key for as many days', () => {
+  /** The review of it says where the money goes, and it and the end read as adding money does. */
+  async function goesIn(address: string) {
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-address')).toHaveTextContent(address);
+    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(THERE_ALREADY + LOCKED_WARNING);
+    expect(screen.getByTestId('live-channel-send').textContent).toBe('Add money');
+    await confirm();
+    await screen.findByTestId('live-channel-sent');
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('The money is on its way');
+    expect(screen.getByText('Add money')).toBeInTheDocument();
+    expect(screen.queryByText('Open a channel')).toBeNull();
+  }
+
+  it('says so on the review, and the button and the end are those of adding money; other days still open one', async () => {
+    const first = await opened();
+    renderList();
+    await settled();
+    await reviewNew('5', '31');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-address')).not.toHaveTextContent(first.address);
+    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(LOCKED_WARNING);
+    expect(screen.getByTestId('live-channel-send').textContent).toBe('Open channel');
+    goBack();
+    type('live-channel-days', '30');
+    tap('live-channel-review-open');
+    await goesIn(first.address);
+    tap('live-channel-done');
+    await settled();
+    expect(row(first.address, 'live-channels-left')).toBe('Left to pay15 EVR');
+  });
+
+  it('the same where all its money is gone', async () => {
+    const { address } = await opened();
+    clockTo((await viewOf(address)).takeBackFrom!);
+    const back = await channels.quoteTakeBack(address);
+    if (!back.ok) throw new Error(back.message);
+    state().arm(true);
+    expect(await channels.takeBack(back.draft)).toMatchObject({ ok: true });
+    world.chain.mine();
+    renderList();
+    await settled();
+    expect(row(address, 'live-channels-nothing-in')).toBe('Nothing is in it now.');
+    await reviewNew('5', '30');
+    await goesIn(address);
+  });
+
+  it('the same where it is hidden', async () => {
+    const { address } = await opened();
+    expect(await channels.hideChannel(address, true)).toEqual({ ok: true });
+    renderList();
+    await settled();
+    expect(screen.queryByTestId(`live-channels-channel-${address}`)).toBeNull();
+    await reviewNew('5', '30');
+    await goesIn(address);
   });
 });
 
@@ -1234,6 +1295,40 @@ describe('paying on a channel', () => {
     expect(svc().allowBroadcast).toBe(false);
     tap('live-channel-done');
     await waitFor(() => expect(within(screen.getByTestId('live-channel')).getByTestId('live-channels-paid')).toHaveTextContent('Paid, not claimed yet3.5 EVR'));
+  });
+
+  it('the fee of closing has no line where nothing is held back for it: an asset alone in the channel', async () => {
+    const lock = buildTransferAssetScriptFromHash160(addressToHash160(svc().deriveKey(0).address).hash, 'SATORI', 100n * COIN);
+    world.chain.give(bytesToHex(lock), 0n);
+    const quoted = await channels.quoteOpen(THEIR_KEY, 30, { coin: 0n, assets: { SATORI: 50n * COIN } });
+    if (!quoted.ok) throw new Error(quoted.message);
+    const { address } = quoted.draft;
+    state().arm(true);
+    expect(await channels.fund(quoted.draft)).toMatchObject({ ok: true });
+    world.chain.mine();
+    await reviewPay(address, '10');
+    expect(screen.getByTestId('live-channel-review-amount')).toHaveTextContent('10 SATORI');
+    expect(screen.queryByTestId('live-channel-review-fee')).toBeNull();
+    expect(screen.getByTestId('live-channel-review')).not.toHaveTextContent('Held back');
+    cleanup();
+
+    // With coin in the channel too, the fee is held back from it, whichever of the two is paid.
+    const more = await channels.quoteFund(address, { coin: 2n * COIN, assets: {} });
+    if (!more.ok) throw new Error(more.message);
+    state().arm(true);
+    expect(await channels.fund(more.draft)).toMatchObject({ ok: true });
+    world.chain.mine();
+    for (const asset of ['', 'SATORI']) {
+      await openPage(address);
+      tap('live-channel-pay');
+      tap(`live-channel-asset-${asset}`);
+      type('live-channel-amount', '1');
+      tap('live-channel-review-open');
+      await screen.findByTestId('live-channel-review');
+      expect(screen.getByTestId('live-channel-review-amount')).toHaveTextContent(asset === '' ? '1 EVR' : '1 SATORI');
+      expect(screen.getByTestId('live-channel-review-fee').textContent).toMatch(/^Held back for the fee of closing0\.\d*[1-9]\d* EVR$/);
+      cleanup();
+    }
   });
 
   it('pays once when the button is tapped twice', async () => {

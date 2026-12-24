@@ -45,7 +45,9 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
   const [sent, setSent] = useState<{ txid: string } | null>(null);
   useSuccessHaptic(sent !== null);
 
-  const title = into ? 'Add money' : 'Open a channel';
+  // Money for a channel that is there already: opening one with the same key for as many days is that too.
+  const adds = into !== null || draft?.same === true;
+  const title = adds ? 'Add money' : 'Open a channel';
   const amount = payAmount(amountText).sats ?? null;
   const key = receiverKey.trim().toLowerCase();
   const wrongKey = key === '' ? null : key === myKey ? OWN_KEY : keyProblem(key, []);
@@ -68,7 +70,7 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
 
   if (sent && draft) {
     return (
-      <Outcome title={title} heading={into ? 'The money is on its way' : 'The channel is open'} testId="live-channel-sent" txid={sent.txid} onDone={onDone}>
+      <Outcome title={title} heading={adds ? 'The money is on its way' : 'The channel is open'} testId="live-channel-sent" txid={sent.txid} onDone={onDone}>
         <p data-testid="live-channel-sent-amount">
           {amountWords(draft.pay, ticker)} is going into the channel. It counts once it is in a block, about a minute from
           now.
@@ -82,7 +84,7 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
     const locked = `${amountWords(draft.pay, ticker)} is locked in the channel for ${lock}`;
     return (
       <Review
-        warning="Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left."
+        warning={`${draft.same ? 'This goes into the channel you already have with them. ' : ''}Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left.`}
         rows={[
           { id: 'amount', name: 'Goes into the channel', value: amountWords(draft.pay, ticker) },
           { id: 'receiver', name: 'Can be paid to', value: draft.receiverKey, code: true },
@@ -92,7 +94,7 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
         ]}
         agree={`I understand that ${locked}, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me.`}
         notice={`${locked}. Each claim starts the lock again on what is left. Only what you have not paid can come back to you.`}
-        action={into ? 'Add money' : 'Open channel'}
+        action={adds ? 'Add money' : 'Open channel'}
         onBack={() => setDraft(null)}
         act={async () => {
           const done = await fund(draft);
