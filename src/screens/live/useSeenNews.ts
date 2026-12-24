@@ -30,25 +30,18 @@ function useSaw(kind: AccountKind, ids: string[], of?: (account: WatchAccount) =
   }, [kind, all]);
 }
 
-/** A channel that pays this wallet, its figures drawn. Not one the chain did not answer for: what is in it may be old. */
+/** A channel's figures drawn. Not one the chain did not answer for: what is in it may be old. */
 export function useSeenChannel(view: ChannelView): void {
-  useSaw(
-    'channel',
-    safely(() => {
-      if (view.role !== 'receiver' || !view.fresh) return [];
-      const payer = nameOnRelays(view.otherKey);
-      return heardIn(view, view.address).filter((n) => n.writer === payer).map(channelNoteId);
-    }),
-  );
+  useSaw('channel', safely(() => (view.fresh ? heardIn(view, view.address).map(channelNoteId) : [])));
 }
 
-/** Payments of a shared wallet that wait, each drawn with its count of signatures: those in that count. */
+/** Payments of a shared wallet, drawn with who has signed them: the signatures among those. */
 export function useSeenSignatures(payments: readonly GroupPayment[]): void {
   useSaw(
     'group',
     safely(() =>
-      payments.flatMap(({ id, state, review }) => {
-        if (state !== 'waiting' || !review) return [];
+      payments.flatMap(({ id, review }) => {
+        if (!review) return [];
         const signed = new Set(review.signers.map(nameOnRelays));
         return heardOf(id).filter((n) => signed.has(n.writer)).map(recordOf);
       }),
@@ -58,10 +51,10 @@ export function useSeenSignatures(payments: readonly GroupPayment[]): void {
 
 /** Payments of a shared wallet on an EVM chain (Safe), drawn. One with no signature yet is not noted: that another
  *  owner signed it would be news. */
-export function useSeenSafe(chainKey: string, address: string, payments: readonly { hash: string; signed: readonly unknown[]; sentTxid?: unknown }[]): void {
+export function useSeenSafe(chainKey: string, address: string, payments: readonly { hash: string; signed: readonly unknown[] }[]): void {
   useSaw(
     'safe',
-    payments.filter((p) => !p.sentTxid && p.signed.length > 0).map((p) => p.hash),
+    payments.filter((p) => p.signed.length > 0).map((p) => p.hash),
     (a) => a.chain === chainKey && a.addresses[0]?.toLowerCase() === address.toLowerCase(),
   );
 }

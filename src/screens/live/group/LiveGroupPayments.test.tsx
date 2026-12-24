@@ -491,6 +491,32 @@ describe('what was read here is not told again (the alerts)', () => {
     expect(await check()).toEqual([]);
   });
 
+  it('a signature heard and not in the count drawn is still told', async () => {
+    expect(await check()).toEqual([]);
+    await onRelay([B[0]], { amount: 3n * EVR });
+    await show();
+    await arrived();
+    await onRelay([B[0], C[0]], { amount: 3n * EVR });
+    // The relays answer and the chain does not: the signature is heard, and the row stays as it last was.
+    chain.down = true;
+    await refreshed();
+    expect(rows()[0].textContent).toContain('1 of 2 signed');
+    expect(await check()).toEqual([SIGNED]);
+  });
+
+  it('the page of a payment that was sent draws who signed, so that is not told', async () => {
+    expect(await check()).toEqual([]);
+    await onRelay([B[0]], { amount: 4n * EVR });
+    await shownWithTabs();
+    fireEvent.click(screen.getByTestId('live-grouppay-open'));
+    // Another member signs it and sends it while its page is open.
+    chain.accept(finalTransaction(await onRelay([B[0], C[0]], { amount: 4n * EVR })).rawHex);
+    await refreshed();
+    expect(t('live-grouppay-one-stands').textContent).toBe('Sent');
+    expect(t('live-grouppay-one-rows').textContent).toContain('Signed');
+    expect(await check()).toEqual([]);
+  });
+
   it('a payment that was sent shows no count, so its signature is not taken for read', async () => {
     expect(await check()).toEqual([]);
     const paid = await onRelay([B[0], C[0]]);

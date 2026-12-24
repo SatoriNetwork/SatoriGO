@@ -315,6 +315,18 @@ describe('Payment channels: what was read there is not told again', () => {
     expect(await check('channel')).toEqual([]);
   });
 
+  it("what a card drew is noted for the channels' account alone: what was noted of the money stays", async () => {
+    const a = await channel('a');
+    await watched();
+    const money = (JSON.parse(kept.watch!) as Watch).accounts.find((account) => account.kind === 'utxo')!.key;
+    const noted = JSON.stringify({ txids: ['ab'.repeat(32)] });
+    kept.shown[money] = noted;
+    await a.writes();
+    await read();
+    expect(await check('channel')).toEqual([]);
+    expect(kept.shown[money]).toBe(noted);
+  });
+
   it('a phone that does not take the mark leaves the screen as it is', async () => {
     const a = await channel('a');
     await watched();
