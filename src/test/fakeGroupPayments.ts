@@ -184,7 +184,7 @@ export function asMember(
   keys: readonly FakeKey[],
   net: () => ChainNetwork = () => EVRMORE_MAINNET,
 ) {
-  wallet.access = async () => ({ client: chain.client, net: net(), keys });
+  wallet.access = async () => ({ client: chain.client, net: net(), keys, next: async () => null });
   wallet.client = chain.client;
 }
 

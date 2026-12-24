@@ -2,7 +2,8 @@
 // are not here.
 //
 // A shared wallet is found in three places: what this phone keeps, what Magic kept (services/magicRecords.ts), and
-// the relays (services/nostr/groupRelay.ts), asked once an open with every key of this wallet. Whatever names one,
+// the relays (services/nostr/groupRelay.ts), asked once an open with every key of this wallet and the one after
+// them, which the old version gave out. Whatever names one,
 // it counts only as the engine reads it with this wallet's keys (chain/multisig.ts readGroupRecord): its address
 // and script are the engine's answer, never the record's own words.
 //
@@ -56,6 +57,9 @@ export interface GroupAccess {
   /** Every key of the wallet, once it covers those of `named` that its next addresses have; null when it has none
    *  of them. Rejects when the wallet is locked or no longer the open one. */
   reach(named: readonly string[]): Promise<readonly Mine[] | null>;
+  /** The key of the first receive address past those `keys` has, as the count stands when asked; null when there is
+   *  none. Rejects as reach does. */
+  next(): Promise<Mine | null>;
 }
 
 export interface GroupBalance extends CoinSums {
@@ -210,6 +214,9 @@ interface Open {
   net: ChainNetwork;
   client: ElectrumClient;
   myKeys: string[];
+  /** The key past the count (GroupAccess.next), when there is one: what names it is read and shown as what names one of
+   *  mine. It is not counted until the person keeps one. */
+  past: string[];
 }
 
 /** Bumped by open(), refresh() and close(): an answer for a list that has gone changes nothing. */
@@ -229,6 +236,7 @@ function forget() {
   pages = 1;
 }
 
+const readWith = (list: Open) => [...list.myKeys, ...list.past];
 const addressOf = (read: ReadGroup) => (read.kind === 'group' ? read.group.address : read.address);
 
 function rowOf(read: ReadGroup, kept: Kept, myKeys: readonly string[]): GroupRow {
@@ -276,11 +284,12 @@ export const useGroupList = create<GroupListState>((set, get) => {
     const added: GroupRow[] = [];
     const hidden: GroupRow[] = [];
     const onPhone = new Set<string>();
+    const keys = readWith(list);
     for (const k of kept) {
       // One the engine refuses is not shown, and stays where it is.
-      const read = readGroupRecord(k.record, list.myKeys, list.net);
+      const read = readGroupRecord(k.record, keys, list.net);
       if (!read) continue;
-      const row = rowOf(read, k, list.myKeys);
+      const row = rowOf(read, k, keys);
       onPhone.add(row.address);
       (row.hidden ? hidden : row.mine ? rows : added).push(row);
     }
@@ -289,7 +298,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
     const most = pages * GROUP_PAGE;
     for (const f of fresh) {
       if (added.length >= most) break;
-      added.push(rowOf(f.read, { record: f.record, from: 'relay' }, list.myKeys));
+      added.push(rowOf(f.read, { record: f.record, from: 'relay' }, keys));
     }
     set({ rows, added: added.slice(0, most), addedCount, hidden });
   }
@@ -309,6 +318,14 @@ export const useGroupList = create<GroupListState>((set, get) => {
       }
     });
     await draw(mine);
+  }
+
+  /** The key past the count, asked anew where the count may have been raised: put on `list`, and given back to ask
+   *  the relays with. */
+  async function lookPast(list: Open, access: GroupAccess): Promise<readonly Mine[]> {
+    const key = await access.next().catch(() => null);
+    list.past = key ? [bytesToHex(key.publicKey)] : [];
+    return key ? [key] : [];
   }
 
   /** Magic gave out the key of the first address nothing was paid to, one this wallet does not count as its own
@@ -410,7 +427,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
       const { client, net } = access;
       if (turn !== mine) return;
       const myKeys = publicKeysOf(access);
-      list = { key: listKey(net.chainId, myKeys[0]), net, client, myKeys };
+      list = { key: listKey(net.chainId, myKeys[0]), net, client, myKeys, past: [] };
     } catch {
       // Locked, not a wallet of this kind, or not Evrmore.
       if (turn !== mine) return;
@@ -418,6 +435,8 @@ export const useGroupList = create<GroupListState>((set, get) => {
       set({ ...EMPTY, problem: NO_WALLET });
       return;
     }
+    await lookPast(list, access);
+    if (turn !== mine) return;
     if (opened && opened.key !== list.key) {
       forget();
       set({ ...EMPTY, loading: true });
@@ -430,12 +449,14 @@ export const useGroupList = create<GroupListState>((set, get) => {
     if (turn !== mine) return;
     await draw(mine);
 
-    // One question, for all my keys.
+    // One question, for all my keys and the one past them.
+    const asking = [...access.keys, ...(await lookPast(list, access))];
+    if (turn !== mine) return;
     let relay: GroupListView['relay'] = 'ok';
     let answer: GroupRecord[] = [];
     let cut = false;
     try {
-      ({ groups: answer, cut } = await groupsFor(access.keys));
+      ({ groups: answer, cut } = await groupsFor(asking));
     } catch {
       relay = 'unreachable';
     }
@@ -443,7 +464,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
     if (relay === 'ok') {
       finds.clear();
       for (const record of answer) {
-        const read = readGroupRecord(record, list.myKeys, list.net);
+        const read = readGroupRecord(record, readWith(list), list.net);
         if (read) finds.set(addressOf(read), { record, read });
       }
     }
@@ -470,18 +491,22 @@ export const useGroupList = create<GroupListState>((set, get) => {
     await draw(mine);
   }
 
-  /** Change the row of `address` on the phone. One the relays named, and the phone does not have, is written. */
-  async function change(address: string, how: (row: Kept) => Kept) {
-    const list = opened;
+  /** The list open at a tap on `address`, and what the relays had named there: kept by whoever waits before writing. */
+  const tapped = (address: string) => ({ list: opened, find: finds.get(address) });
+
+  /** Change the row of `address` in the list it was tapped on, whatever is open by now. One the relays named, and the
+   *  phone does not have, is written. */
+  async function change(address: string, how: (row: Kept) => Kept, { list, find } = tapped(address)) {
     if (!list) return;
-    const find = finds.get(address);
     await changeRows(list.key, (rows) => {
       const was = at(rows, address) ?? (find ? { record: find.record, from: 'relay' as const } : undefined);
       return was ? put(rows, how(was)) : rows;
     });
-    if (opened !== list) return;
+    // Drawn where these rows are on the screen, opened anew or not.
+    const now = opened;
+    if (now?.key !== list.key) return;
     await draw(turn);
-    await readBalances(list, turn, get().rows.filter((r) => r.address === address && !r.balance));
+    await readBalances(now, turn, get().rows.filter((r) => r.address === address && !r.balance));
   }
 
   return {
@@ -511,7 +536,20 @@ export const useGroupList = create<GroupListState>((set, get) => {
       await draw(turn);
     },
 
-    keep: (address) => change(address, (row) => ({ ...row, kept: true })),
+    async keep(address) {
+      const tap = tapped(address);
+      const { list, find } = tap;
+      const ask = asked;
+      if (!list || !ask) return;
+      // It may name only the key past the count. Covered before it is mine, so that its page is never opened without
+      // that key. Not for a wallet left since.
+      const record = find?.record ?? at(await readList(list.key), address)?.record;
+      const access = await ask().catch(() => null);
+      if (record && access && access.net.chainId === list.net.chainId && bytesToHex(access.keys[0].publicKey) === list.myKeys[0]) {
+        await reachKeys(list, access, [record]);
+      }
+      await change(address, (row) => ({ ...row, kept: true }), tap);
+    },
     rename: (address, name) => change(address, (row) => ({ ...row, name: named(name) })),
     hide: (address) => change(address, (row) => ({ ...row, hidden: true })),
     show: (address) => change(address, (row) => ({ ...row, hidden: undefined })),

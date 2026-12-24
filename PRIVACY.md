@@ -256,9 +256,11 @@ Notifications, while on, ask about those.
 For shared wallets:
 
 - **Opening your list** sends the public keys of the open wallet, those of all its
-  addresses together, to ask which shared wallets name them. Each shared wallet of
-  yours that you have not hidden and that the relays do not have is then told to
-  them, those the old version kept on the phone among them.
+  addresses together, to ask which shared wallets name them. For a wallet that can
+  have more than one address the key of its next receive address goes with them,
+  one the wallet does not use yet: the old version gave that key out. Each shared
+  wallet of yours that you have not hidden and that the relays do not have is then
+  told to them, those the old version kept on the phone among them.
 - **Opening one**, refreshing it, and opening a payment of it that waits to make
   or change an asset, asks for the notes about its payments. The
   question itself names every member's public key, not only yours. A payment that

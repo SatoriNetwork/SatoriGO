@@ -6127,14 +6127,15 @@ export class LiveWalletService implements WalletEngine {
 
   /** What a payment channel is made with (store/channels.ts): the server, the
    *  chain, this wallet's keys and, when asked, the plain coins of them all.
-   *  `reach` is reachKeys() for this wallet and no other. Requires the wallet
-   *  to be unlocked. */
+   *  `reach` is reachKeys() for this wallet and no other, `next` keyPast().
+   *  Requires the wallet to be unlocked. */
   async channelAccess(): Promise<{
     client: ElectrumClient;
     net: EvrmoreNetwork;
     keys: DerivedKey[];
     coins: () => Promise<SignableUtxo[]>;
     reach: (named: readonly string[]) => Promise<DerivedKey[] | null>;
+    next: () => Promise<DerivedKey | null>;
   }> {
     const keys = await this.allKeys();
     return {
@@ -6143,7 +6144,18 @@ export class LiveWalletService implements WalletEngine {
       keys,
       coins: () => this.gatherEvrUtxos(keys),
       reach: (named) => this.reachKeys(named, keys[0]),
+      next: () => this.keyPast(keys[0]),
     };
+  }
+
+  /** The key of the first receive address past the count, as the count stands:
+   *  null for a wallet of one key, or one at the cap. Nothing is written and no
+   *  server is asked. `first` is as reachKeys() has it. */
+  private async keyPast(first: DerivedKey): Promise<DerivedKey | null> {
+    const index = (await this.addressSlots()).filter((a) => !a.change && !a.legacy).length;
+    if (this.deriveKey(0).address !== first.address) throw new Error('another wallet is open'); // throws when locked
+    if (this.activeKind === 'pk' || index >= MAX_RECEIVE_ADDRESSES) return null;
+    return deriveAddress(this.requireSeed(), this.net, this.activeAccount, 0, index);
   }
 
   /**

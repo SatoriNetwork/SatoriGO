@@ -51,7 +51,7 @@ let chain: FakeSpendingChain;
 let relay: FakeProposalRelay;
 
 const as = (keys: FakeKey[]) => asMember(wallet, chain, keys);
-const access = (keys: FakeKey[]) => async () => ({ client: chain.client, net: NET, keys, reach: async () => null });
+const access = (keys: FakeKey[]) => async () => ({ client: chain.client, net: NET, keys, reach: async () => null, next: async () => null });
 const arm = () => {
   liveService().allowBroadcast = true;
 };

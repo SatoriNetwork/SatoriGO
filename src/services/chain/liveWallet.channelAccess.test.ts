@@ -165,6 +165,45 @@ describe('a key of the next addresses, named by a record of the person\'s own', 
     expect(await store()).toEqual(alone);
   });
 
+  it('the one past the count is given as the count stands: nothing is written and no server is asked', async () => {
+    const service = await wallet();
+    const { next, reach } = await service.channelAccess();
+    const before = await store();
+    expect(bytesToHex((await next())!.publicKey)).toBe(await keyAt(1));
+    expect(await store()).toEqual(before);
+    await reach([await keyAt(3)]);
+    expect(bytesToHex((await next())!.publicKey)).toBe(await keyAt(4));
+  });
+
+  it('a wallet of one key has none past it, and neither has one at the last address it may have', async () => {
+    const service = await wallet();
+    await setEntry({ addressCount: MAX_RECEIVE_ADDRESSES - 1 });
+    const { next } = await service.channelAccess();
+    expect((await next())!.index).toBe(MAX_RECEIVE_ADDRESSES - 1);
+    await setEntry({ addressCount: MAX_RECEIVE_ADDRESSES });
+    expect(await next()).toBeNull();
+
+    const { wif } = service.deriveKey(0);
+    setStorageForTests(new MemoryStorageAdapter());
+    const single = new LiveWalletService(silent);
+    await single.importPrivateKey(wif, 'pw');
+    expect(await (await single.channelAccess()).next()).toBeNull();
+  }, 60_000);
+
+  it('none is given for a wallet locked, or left for another, since it was asked for', async () => {
+    const service = await wallet();
+    await service.import(OTHER, 'pw');
+    const [first, other] = (await service.listWallets()).map((w) => w.id);
+    await service.switchWallet(first);
+    await service.unlock('pw');
+    const { next } = await service.channelAccess();
+    await service.switchWallet(other);
+    await service.unlock('pw');
+    await expect(next()).rejects.toThrow();
+    service.lock();
+    await expect(next()).rejects.toThrow();
+  }, 60_000);
+
   it('the last address a wallet may have is reached, and none past it', async () => {
     const service = await wallet();
     await setEntry({ addressCount: MAX_RECEIVE_ADDRESSES - 1 });

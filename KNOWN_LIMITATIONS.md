@@ -602,7 +602,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - So keep a backup file that this app saved.
     - Without one, some can still come back from the relays: payment channels
       with their latest payments, and Evrmore shared wallets, without their
-      names, with their payments under way. No end is set for how long: the app
+      names, with their payments under way. Not an Evrmore shared wallet of the
+      old version before a member has opened Shared wallets with it in this app,
+      and not a payment channel of the old version on another of the wallet's
+      keys than its first. No end is set for how long: the app
       puts no expiry on what it tells the relays, and the relay setup that
       Satori publishes (SatoriNetwork/satori-relay, strfry.conf) drops none of
       it for its age. Nothing promises that a relay runs that setup or keeps
