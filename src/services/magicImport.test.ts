@@ -471,6 +471,50 @@ describe('moving them into the real wallet service', () => {
     expect(await addresses(later)).toEqual(lettersTwo);
   }, 120_000);
 
+  it('makes no second wallet beside one whose unlock throws, and the next open finds it', async () => {
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ wifs: JSON.stringify([WIF]) });
+    const both = [items[0].address, keyOnRavencoin(WIF)];
+    await runMagicImport(svc, items);
+    vi.spyOn(svc, 'unlock').mockRejectedValueOnce(new Error('storage'));
+    expect(await runMagicImport(svc, items)).toEqual({ 'wif-0': 'not-moved' });
+    expect(await addresses(svc)).toEqual(both);
+    expect(await runMagicImport(svc, items)).toEqual({ 'wif-0': 'already' });
+    expect(await addresses(svc)).toEqual(both);
+  }, 120_000);
+
+  it.each([
+    ['once: the second look passes it', 1, 'moved'],
+    ['at both looks: it stays, for the next open to check', 2, 'not-moved'],
+  ] as const)('takes nothing away when the unlock of the wallet it made throws %s', async (_how, times, result) => {
+    const svc = new LiveWalletService(offline());
+    const { items } = planMagicImport({ wifs: JSON.stringify([WIF]) });
+    const both = [items[0].address, keyOnRavencoin(WIF)];
+    const unlock = vi.spyOn(svc, 'unlock');
+    for (let i = 0; i < times; i++) unlock.mockRejectedValueOnce(new Error('storage'));
+    expect(await runMagicImport(svc, items)).toEqual({ 'wif-0': result });
+    const later = new LiveWalletService(offline());
+    expect(await addresses(later)).toEqual(result === 'moved' ? both : [items[0].address]);
+    expect(await runMagicImport(later, items)).toEqual({ 'wif-0': 'already' });
+    expect(await addresses(later)).toEqual(both);
+  }, 120_000);
+
+  it('puts a wallet it kept that way under the app password at the next open', async () => {
+    const svc = new LiveWalletService(offline());
+    await svc.import(LEGAL, 'its own password', 'mainnet', 'Mine');
+    expect(await svc.setAppPassword('the app password')).toBe(true);
+    const { items } = planMagicImport({ wifs: JSON.stringify([WIF]) });
+    vi.spyOn(svc, 'unlock').mockRejectedValue(new Error('storage'));
+    expect(await runMagicImport(svc, items)).toEqual({ 'wif-0': 'not-moved' });
+    const later = new LiveWalletService(offline());
+    expect(await later.unlockApp('the app password')).toBe(true);
+    const brought = async () => (await later.listWallets()).filter((w) => w.name !== 'Mine').map((w) => [w.address, !!w.appProtected]);
+    // Until then it opens with no password.
+    expect(await brought()).toEqual([[items[0].address, false]]);
+    expect(await runMagicImport(later, items)).toEqual({ 'wif-0': 'already' });
+    expect(await brought()).toEqual([[items[0].address, true], [keyOnRavencoin(WIF), true]]);
+  }, 120_000);
+
   it('takes nothing away when the import fails without saying whether it saved a wallet: the next open checks it', async () => {
     // The write lands and the answer to it is lost.
     let lost = false;

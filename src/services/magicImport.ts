@@ -8,9 +8,10 @@
 // planMagicImport says what Magic held and what each key becomes; runMagicImport makes the wallets
 // and CHECKS each one as it is on the disk: the stored wallet is read back and opened, under the app
 // password where there is one, and its own key must give the same first address as Magic's does, worked
-// out here with code of its own (not the wallet's deriveAddress). Otherwise the copy GO just made is
-// removed and the key is reported as not moved. Nothing of Magic's is deleted, and a key that did not
-// move is never dropped: it stays in Magic's files.
+// out here with code of its own (not the wallet's deriveAddress). A copy that is not the key is removed,
+// one that could not be looked at stays for a later look to check, and either way the key is reported as
+// not moved. Nothing of Magic's is deleted, and a key that did not move is never dropped: it stays in
+// Magic's files.
 
 import { mnemonicToSeedSync, validateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
@@ -289,7 +290,7 @@ async function checked(svc: MagicTarget, id: string, item: MagicItem, shut: Set<
   const read = async () => (await svc.listWallets()).find((w) => w.id === id)!;
   lookAt(svc, id);
   if (hasOwnPassword(await read())) return true;
-  const opens = (await svc.unlock('').catch(() => false)) && item.address !== null && sameAddress(svc.getAddress(), item.address);
+  const opens = (await svc.unlock('')) && item.address !== null && sameAddress(svc.getAddress(), item.address);
   if (!opens) {
     shut.add(id);
     return false;
