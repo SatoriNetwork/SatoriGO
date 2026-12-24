@@ -105,6 +105,7 @@ import { setTokenLogos } from './tokenLogoRegistry';
 import { loadOlderEvmHistory, refreshEvmHistory } from './evmHistory';
 import { loadEvmHistoryCache, mergeEvmHistory } from './evmHistoryCache';
 import { withFound } from './evmFoundTokens';
+import { judgeTokens } from './evmTokenVerdicts';
 import {
   evmChainKeyOf,
   evmChainTarget,
@@ -6272,23 +6273,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // the same one "Import trusted" and the discovery check use.
     const missing = get().evmTokens.tracked.filter((t) => t.trusted === undefined);
     if (missing.length === 0) return;
-    // One token-list read for the whole batch, then the marks a few at a time:
-    // this is a popup talking to one host, not a crawler.
-    const lookup = await evm.openTokenListLookup(chain);
-    if (svc.activeWalletId() !== id || svc.evmChainKey() !== chain.key) return;
-    const verdicts = new Map<string, { trusted: boolean; logo?: string }>();
-    for (let i = 0; i < missing.length; i += 4) {
-      const chunk = missing.slice(i, i + 4);
-      const got = await Promise.all(
-        chunk.map(async (t) => [t.address.toLowerCase(), await evm.probeTokenTrust(chain, t.address, lookup)] as const),
-      );
-      // An undefined verdict is NOT recorded: the question could not be
-      // answered, so it is asked again next time.
-      for (const [addr, v] of got) if (v.trusted !== undefined) verdicts.set(addr, { trusted: v.trusted, logo: v.logo });
-      // The account or chain may have changed while fetching: stop, discard.
-      if (svc.activeWalletId() !== id || svc.evmChainKey() !== chain.key) return;
-    }
-    if (verdicts.size === 0) return;
+    // The marks a few at a time: this is a popup talking to one host, not a crawler.
+    const current = () => svc.activeWalletId() === id && svc.evmChainKey() === chain.key;
+    const verdicts = await judgeTokens(evm, chain, evmTrackedKey(id, chain.key), missing, current);
+    if (!verdicts?.size) return;
     const tracked = get().evmTokens.tracked.map((t) => {
       const v = verdicts.get(t.address.toLowerCase());
       return v ? { ...t, ...v, trustRule: TOKEN_TRUST_RULE } : t;
@@ -6306,25 +6294,17 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (!evm) return;
     const pending = get().evmTokens.discovered.filter((d) => d.trusted === undefined);
     if (pending.length === 0) return;
-    const verdicts = new Map<string, { trusted: boolean; logo?: string }>();
+    let verdicts: Awaited<ReturnType<typeof judgeTokens>>;
     if (!evm.canVouchOnChain(chain)) {
       // This build has no way to vouch for anything on this chain (no mark
       // source, or no token list to corroborate one). Discovery therefore shows
       // nothing automatically here; import or the contract address is the way in.
-      for (const d of pending) verdicts.set(d.address.toLowerCase(), { trusted: false });
+      verdicts = new Map(pending.map((d) => [d.address.toLowerCase(), { trusted: false }]));
     } else {
-      const lookup = await evm.openTokenListLookup(chain);
-      if (svc.activeWalletId() !== id || svc.evmChainKey() !== chain.key) return;
-      for (let i = 0; i < pending.length; i += 4) {
-        const chunk = pending.slice(i, i + 4);
-        const got = await Promise.all(
-          chunk.map(async (d) => [d.address.toLowerCase(), await evm.probeTokenTrust(chain, d.address, lookup)] as const),
-        );
-        for (const [addr, v] of got) if (v.trusted !== undefined) verdicts.set(addr, { trusted: v.trusted, logo: v.logo });
-        if (svc.activeWalletId() !== id || svc.evmChainKey() !== chain.key) return;
-      }
+      const current = () => svc.activeWalletId() === id && svc.evmChainKey() === chain.key;
+      verdicts = await judgeTokens(evm, chain, evmDiscoveredKey(id, chain.key), pending, current);
     }
-    if (verdicts.size === 0) return;
+    if (!verdicts?.size) return;
     const discovered = get().evmTokens.discovered.map((d) => {
       const v = verdicts.get(d.address.toLowerCase());
       return v ? { ...d, ...v, trustRule: TOKEN_TRUST_RULE } : d;

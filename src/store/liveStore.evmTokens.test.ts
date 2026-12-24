@@ -562,4 +562,44 @@ describe('found tokens on an address strangers send to', () => {
     await state().refresh({ silent: true });
     await until(() => expect(state().evmTokens.tracked[0].trusted).toBe(true));
   }, 60_000);
+
+  // Both lists are asked about again at every refresh while any of them is unjudged, so a pass must
+  // not pile up on one still out, nor work through hundreds at a host that is down.
+  describe.each([
+    ['found', 'discovered', 'checkDiscoveredEvmTokens'],
+    ['added', 'tracked', 'fetchEvmTokenLogos'],
+  ] as const)('judging the %s tokens', (_, list, pass) => {
+    /** 45 unjudged tokens, and a marks' host answering the nth question with `status(n)`. */
+    async function unjudged45(status: (n: number) => number) {
+      const node = fakeNodes();
+      const marks = { asked: 0 };
+      await open([], async (url, init) =>
+        String(url).startsWith('https://raw.githubusercontent.com/') ? new Response('', { status: status(marks.asked++) }) : node.fetchImpl(url, init),
+      );
+      const tokens = junk(600, 45).map((address, i) => ({ address, symbol: `J${600 + i}`, decimals: 18 }));
+      mod.useLiveStore.setState({ evmTokens: { tracked: [], discovered: [], [list]: tokens } });
+      return marks;
+    }
+    const left = () => state().evmTokens[list].filter((t) => t.trusted === undefined).length;
+
+    it('18. two passes asked at once make one, which judges all 45', async () => {
+      const marks = await unjudged45(() => 404);
+      await Promise.all([state()[pass](), state()[pass]()]);
+      expect([marks.asked, left()]).toEqual([45, 0]);
+    }, 30_000);
+
+    it('19. a host that brings no verdict is asked four times a pass, and again at the next', async () => {
+      const marks = await unjudged45(() => 500);
+      await state()[pass]();
+      expect([marks.asked, left()]).toEqual([4, 45]);
+      await state()[pass]();
+      expect([marks.asked, left()]).toEqual([8, 45]);
+    }, 30_000);
+
+    it('20. one verdict among four is enough to go on to the next four', async () => {
+      const marks = await unjudged45((n) => (n % 4 === 0 ? 404 : 500));
+      await state()[pass]();
+      expect([marks.asked, left()]).toEqual([45, 33]);
+    }, 30_000);
+  });
 });
