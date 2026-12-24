@@ -434,7 +434,7 @@ describe('the way back past a forgotten app password', () => {
         return args[0] === LETTER && args[2] === 'ravencoin-mainnet' ? Promise.reject(new Error('no')) : real.apply(this, args);
       });
       const { end, results } = await run(service(), items);
-      expect([end, results['words-0'], results['wif-0']]).toEqual(['failed', 'half', 'moved']);
+      expect([end, results['words-0'], results['wif-0']]).toEqual(['failed', 'half', 'already']);
       expect(JSON.stringify(await phone.record())).toBe(before);
     }, 120_000);
 
