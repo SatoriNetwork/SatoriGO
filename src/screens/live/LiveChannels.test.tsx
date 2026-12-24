@@ -40,6 +40,8 @@ const store = vi.hoisted(() => ({
   opens: [] as unknown[][],
   funds: [] as unknown[][],
   pays: [] as unknown[][],
+  /** Each time the list was asked for: whether of the network too. */
+  reads: [] as (boolean | undefined)[],
   sent: [] as import('../../store/channels').FundDraft[],
   /** Each act the screen asked for, by its name. */
   acts: [] as string[],
@@ -58,8 +60,9 @@ vi.mock('../../store/channels', async (importOriginal) => {
   };
   return {
     ...real,
-    loadChannels: async (ask?: boolean) => {
-      const answer = await real.loadChannels(ask);
+    loadChannels: async (...asked: Parameters<Store['loadChannels']>) => {
+      store.reads.push(asked[0]);
+      const answer = await real.loadChannels(...asked);
       return store.loaded ? store.loaded(answer) : answer;
     },
     quoteOpen: (...args: Parameters<Store['quoteOpen']>) => {
@@ -258,14 +261,51 @@ const altered = (change: Partial<import('../../store/channels').ChannelView>) =>
   store.loaded = (answer) => (answer.ok ? { ...answer, channels: answer.channels.map((c) => ({ ...c, ...change })) } : answer);
 };
 
-/** A channel that pays the open wallet, as the phone keeps one it found, with money on the chain. */
-async function paysMe(coin = 4n * COIN) {
-  const script = channelScript({ senderPubkey: hexToBytes(THEIR_KEY), receiverPubkey: hexToBytes(myKey()), timeout: timeoutOfDays(30) });
+/** Puts a channel among those the phone keeps for the open wallet, with nothing on the chain for it. */
+async function keeps(script: Uint8Array) {
   const key = `channels:evrmore-mainnet:${myKey()}`;
   const kept = (await storage.get<unknown[]>(key)) ?? [];
   await storage.set(key, [...kept, { script: bytesToHex(script), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] }]);
-  world.chain.give(bytesToHex(p2shOutputScript(script)), coin);
   return p2shAddress(script, EVRMORE_MAINNET);
+}
+
+/** A channel that pays the open wallet, as the phone keeps one it found, with money on the chain. */
+async function paysMe(coin = 4n * COIN) {
+  const script = channelScript({ senderPubkey: hexToBytes(THEIR_KEY), receiverPubkey: hexToBytes(myKey()), timeout: timeoutOfDays(30) });
+  const address = await keeps(script);
+  world.chain.give(bytesToHex(p2shOutputScript(script)), coin);
+  return address;
+}
+
+/** Moves the chain's clock to where the one who is paid is told to claim soon, and gives the words. */
+async function toClaimSoon(address: string) {
+  const { takeBackFrom, lock } = await viewOf(address);
+  clockTo(takeBackFrom! - (lock as { seconds: number }).seconds / 4);
+  return `Claim it soon: from ${backDay({ lock, takeBackFrom })} they can take back what you have not claimed.`;
+}
+
+/** Relays that answer no read until the given function is called. */
+function holdRelays() {
+  let answer = () => {};
+  fakeRelays.hold = new Promise<void>((done) => (answer = done));
+  return answer;
+}
+
+/** Does `leave`, and waits for what the phone's own read then draws, with the look still asked for. */
+async function redrawn(leave: () => void) {
+  store.reads.length = 0;
+  leave();
+  // The look is asked for only once the phone's own is on the page.
+  await waitFor(() => expect(store.reads).toEqual([false, true]));
+  await act(async () => {});
+}
+
+/** Back to the list, with the relays not answering yet. Gives the way to let the look be answered. */
+async function backHeld() {
+  const answer = holdRelays();
+  await redrawn(goBack);
+  expect(screen.getByTestId('live-channels-asking')).toBeInTheDocument();
+  return answer;
 }
 
 /** The form of a new channel, filled in, and its review asked for. */
@@ -304,7 +344,7 @@ beforeEach(async () => {
   fakeRelays.reset();
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], sent: [], acts: [], hiding: null });
+  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], sent: [], acts: [], hiding: null });
   await open(mine);
   state().setRequirePasswordToSend(true);
   storeMod.useLiveStore.setState({ verifyPassword: checkPassword });
@@ -992,6 +1032,262 @@ describe('opening a channel that is there already: the same key for as many days
     expect(screen.queryByTestId(`live-channels-channel-${address}`)).toBeNull();
     await reviewNew('5', '30');
     await goesIn(address);
+  });
+});
+
+describe('back at the list, it is what the phone holds then', () => {
+  /** The words of all that was put on the page or taken off it from here on: what was there however short a time. */
+  function everShown() {
+    let words = '';
+    const note = (records: MutationRecord[]) =>
+      records.forEach((r) => [...r.addedNodes, ...r.removedNodes].forEach((node) => (words += node.textContent)));
+    const seen = new MutationObserver(note);
+    seen.observe(document.body, { subtree: true, childList: true });
+    return () => {
+      note(seen.takeRecords());
+      seen.disconnect();
+      return words;
+    };
+  }
+
+  /** A new channel reviewed and agreed to on an empty list, which the form then says no to, then back to the list
+   *  while the relays do not answer it yet. */
+  async function refusedThenBack(form: RegExp, breaks: () => void) {
+    renderList();
+    await settled();
+    expect(screen.getByTestId('live-channels-empty')).toHaveTextContent('No channels yet');
+    await reviewNew('5');
+    await screen.findByTestId('live-channel-review');
+    breaks();
+    await confirm();
+    await waitFor(() => expect(document.body).toHaveTextContent(form));
+    // A refusal the form is sent back to is behind one Back, one the review says is behind two.
+    if (screen.queryByTestId('live-channel-review')) goBack();
+    let answer = () => {};
+    fakeRelays.hold = new Promise<void>((done) => (answer = done));
+    const shown = everShown();
+    goBack();
+    const { address } = store.sent[0];
+    await screen.findByTestId(`live-channels-channel-${address}`);
+    expect(screen.getByTestId('live-channels-asking')).toBeInTheDocument();
+    // The look before did not hear of it, so nothing is claimed of what is in it.
+    expect(row(address, 'live-channels-nothing-in')).toBe('What is in it is not known yet.');
+    answer();
+    await settled();
+    expect(card(address)).toBeInTheDocument();
+    expect(shown()).not.toContain('No channels yet');
+  }
+
+  it('after an open the network refused, the channel it left is there', async () => {
+    await refusedThenBack(/The network did not take it, so nothing was sent\./, () => (world.chain.refuse = 'bad-txns-inputs-missingorspent'));
+  });
+
+  it('after an open whose answer was lost too', async () => {
+    // The server does not show it yet when it is asked after, however often.
+    vi.spyOn(svc() as unknown as { pollForBroadcastOutcome(): Promise<boolean> }, 'pollForBroadcastOutcome').mockResolvedValue(false);
+    await refusedThenBack(/not known yet whether this was sent/, () => {
+      world.chain.onBroadcast = async (rawHex) => {
+        world.chain.onBroadcast = null;
+        await world.chain.client.request('blockchain.transaction.broadcast', [rawHex]);
+        throw new Error('timeout');
+      };
+    });
+  });
+
+  it('after a claim was only reviewed, with the newer payment that its review found', async () => {
+    const address = await paidByOther(COIN);
+    const older = fakeRelays.notes();
+    await open(other);
+    await payment(address, 4n * COIN);
+    await open(mine);
+    const newer = fakeRelays.notes();
+    // The relays get it once the channel's page is open.
+    newer.forEach((note) => fakeRelays.lose(note));
+    fakeRelays.given(older);
+    const soon = await toClaimSoon(address);
+    await openPage(address);
+    fakeRelays.given(newer);
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-arrives')).toHaveTextContent('Arrives in this wallet5 EVR');
+    goBack();
+    const answer = await backHeld();
+    expect(row(address, 'live-channels-paid')).toBe('Yours to claim5 EVR');
+    expect(row(address, 'live-channels-claim-soon')).toBe(soon);
+    answer();
+    await settled();
+    expect(row(address, 'live-channels-paid')).toBe('Yours to claim5 EVR');
+  });
+
+  it('hiding a channel reads it once', async () => {
+    const { address } = await opened();
+    await openPage(address);
+    store.reads.length = 0;
+    tap('live-channel-hide');
+    // One read: of the phone first, then of the network.
+    await waitFor(() => expect(store.reads).toEqual([false, true]));
+    await settled();
+    expect(screen.queryByTestId(`live-channels-channel-${address}`)).toBeNull();
+    expect(store.reads).toEqual([false, true]);
+  });
+});
+
+describe('back at the list, what the network said a moment ago stands until it answers again', () => {
+  const list = () => screen.getByTestId('live-channels').textContent;
+  /** A channel this wallet pays into with nothing in it, which the chain answers for. */
+  const emptied = () =>
+    keeps(channelScript({ senderPubkey: hexToBytes(myKey()), receiverPubkey: hexToBytes(THEIR_KEY), timeout: timeoutOfDays(90) }));
+
+  it('a plain Back changes nothing on the list, and the line of the look is at its foot', async () => {
+    const theirs = await paidByOther();
+    const { address: ended } = await opened(10n * COIN, 1);
+    const empty = await emptied();
+    const soon = await toClaimSoon(theirs);
+    fakeRelays.down = true;
+    renderList();
+    await settled();
+    const before = list();
+    function stands() {
+      expect(row(theirs, 'live-channels-claim-soon')).toBe(soon);
+      expect(row(ended, 'live-channels-back')).toBe('Can come back to youNow: the lock has ended');
+      expect(row(empty, 'live-channels-nothing-in')).toBe('Nothing is in it now.');
+      expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The relays did not answer');
+      expect(list()).toBe(`${before}Checking the network for news of your channels...`);
+    }
+    // From the form of a new channel.
+    tap('live-channels-open');
+    let answer = await backHeld();
+    stands();
+    fireEvent.click(card(ended));
+    expect(screen.getByTestId('live-channel-take-back')).toBeInTheDocument();
+    answer();
+    // From a channel's page.
+    answer = await backHeld();
+    stands();
+    answer();
+    await settled();
+    expect(list()).toBe(before);
+  });
+
+  /** The review of money going into a channel, agreed to and sent; then Done, with the relays not answering yet. */
+  async function addedThenDone() {
+    await screen.findByTestId('live-channel-review');
+    await confirm();
+    await screen.findByTestId('live-channel-sent');
+    const answer = holdRelays();
+    await redrawn(() => tap('live-channel-done'));
+    return answer;
+  }
+
+  it('after money is added from its page, an emptied channel is not read as empty', async () => {
+    const empty = await emptied();
+    await openPage(empty);
+    expect(screen.getByTestId('live-channels-nothing-in')).toHaveTextContent('Nothing is in it now.');
+    tap('live-channel-add');
+    type('live-channel-amount', '5');
+    tap('live-channel-review-open');
+    const answer = await addedThenDone();
+    expect(screen.getByTestId('live-channels-nothing-in')).toHaveTextContent('What is in it is not known yet.');
+    // And on the list, before the network has answered.
+    await redrawn(goBack);
+    expect(row(empty, 'live-channels-nothing-in')).toBe('What is in it is not known yet.');
+    answer();
+    await settled();
+    expect(row(empty, 'live-channels-left')).toBe('Left to pay5 EVR');
+  });
+
+  it('nor where the money went in through "Open a channel", with the same key for as many days', async () => {
+    const empty = await emptied();
+    renderList();
+    await settled();
+    expect(row(empty, 'live-channels-nothing-in')).toBe('Nothing is in it now.');
+    await reviewNew('5', '90');
+    expect(await screen.findByTestId('live-channel-review-address')).toHaveTextContent(empty);
+    const answer = await addedThenDone();
+    expect(row(empty, 'live-channels-nothing-in')).toBe('What is in it is not known yet.');
+    answer();
+    await settled();
+    expect(row(empty, 'live-channels-left')).toBe('Left to pay5 EVR');
+  });
+
+  it('after the money is taken back there is no button for it, and "Claim it soon" stands on another channel', async () => {
+    const theirs = await paidByOther();
+    const { address } = await opened(10n * COIN, 1);
+    const soon = await toClaimSoon(theirs);
+    await openPage(address);
+    tap('live-channel-take-back');
+    await screen.findByTestId('live-channel-review');
+    await confirm();
+    await screen.findByTestId('live-channel-take-back-sent');
+    const answer = holdRelays();
+    await redrawn(() => tap('live-channel-done'));
+    expect(screen.queryByTestId('live-channel-take-back')).toBeNull();
+    // Nor after a Back before the network has answered, on the list or on the page opened again.
+    await redrawn(goBack);
+    expect(row(address, 'live-channels-back')).not.toContain('the lock has ended');
+    expect(row(theirs, 'live-channels-claim-soon')).toBe(soon);
+    fireEvent.click(card(address));
+    expect(screen.queryByTestId('live-channel-take-back')).toBeNull();
+    answer();
+    await waitFor(() => expect(screen.getByTestId('live-channels-nothing-in')).toHaveTextContent('Nothing is in it now.'));
+  });
+
+  it('a look the network does not answer takes the place of all the one before heard', async () => {
+    const theirs = await paidByOther();
+    const empty = await emptied();
+    const soon = await toClaimSoon(theirs);
+    fakeRelays.down = true;
+    renderList();
+    await settled();
+    expect(row(theirs, 'live-channels-claim-soon')).toBe(soon);
+    expect(row(empty, 'live-channels-nothing-in')).toBe('Nothing is in it now.');
+    expect(screen.getByTestId('live-channels-relay-note')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-channels-chain-note')).toBeNull();
+    // The relays are back, and now the chain is silent.
+    fakeRelays.down = false;
+    world.chain.down = true;
+    const silent = () => {
+      expect(screen.getByTestId('live-channels-chain-note')).toHaveTextContent('The network did not answer just now.');
+      expect(screen.queryByTestId('live-channels-relay-note')).toBeNull();
+      expect(within(card(theirs)).queryByTestId('live-channels-claim-soon')).toBeNull();
+      expect(row(empty, 'live-channels-nothing-in')).toBe('What is in it is not known yet.');
+    };
+    tap('live-channels-open');
+    goBack();
+    await settled();
+    silent();
+    // And that is what stands at the next Back.
+    tap('live-channels-open');
+    const answer = await backHeld();
+    silent();
+    answer();
+    await settled();
+  });
+
+  it('none of it outlives the list, or goes to another wallet', async () => {
+    fakeRelays.down = true;
+    let answer = () => {};
+    const holdUp = () => (fakeRelays.hold = new Promise<void>((done) => (answer = done)));
+    const note = () => screen.queryByTestId('live-channels-relay-note');
+    renderList();
+    await settled();
+    expect(note()).not.toBeNull();
+    // Closed and opened again.
+    cleanup();
+    holdUp();
+    renderList();
+    await screen.findByTestId('live-channels-key');
+    expect(note()).toBeNull();
+    answer();
+    await settled();
+    expect(note()).not.toBeNull();
+    // Another wallet, with the list open.
+    holdUp();
+    await act(() => open(other));
+    await waitFor(() => expect(screen.getByTestId('live-channels-key')).toHaveTextContent(myKey()));
+    expect(note()).toBeNull();
+    answer();
+    await settled();
   });
 });
 

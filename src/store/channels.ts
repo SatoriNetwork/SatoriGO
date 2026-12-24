@@ -715,6 +715,8 @@ export type ChannelsLoaded =
       /** Whether a channel on this network can hold an asset as well as the coin. */
       holdsAssets: boolean;
       channels: ChannelView[];
+      /** The chain's time the channels were judged by, null when none was heard: handed back to loadChannels. */
+      tip: Tip | null;
       /** Why what is shown may be old, when the chain did not answer. */
       chainNote: string | null;
       /** Why a payment made to this wallet may not show yet: the relays did not answer, or strangers
@@ -812,23 +814,32 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
  * was paid to this wallet and by it; a channel the chain does not answer for is shown as the phone
  * last saw it, and the relays not answering takes nothing away. Without, nothing is asked at all.
  *
+ * A read without may be handed `last`, the answer of the last look on the same open list: what that one heard of the
+ * network stands until the next is answered. That is the chain's time, which channels the chain answered for, and what
+ * is said of the chain and the relays. A channel that `last` does not have gets none of its own of that, neither the
+ * time nor the answer. All that the phone holds is read now. It is for showing: every act asks for itself. A look takes
+ * nothing from `last`.
+ *
  * What the relays turn out not to have of a channel this wallet pays into, and has money in, they are
  * told: its best payment, when none has it or one still holds another, or with none the script, when no
  * note names it. One relay's answer is enough for that: one that is gone for good would else stop it for ever.
  */
-export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
+export async function loadChannels(ask = true, last: ChannelsLoaded | null = null): Promise<ChannelsLoaded> {
   const me = await who();
   if (!me) return no(NOT_OPEN);
+  const heard = !ask && last?.ok ? last : null;
   const clock = chainClock(me.client);
   const before = await readRows(me.rows);
   const old = await fromMagic(me, before);
-  const found = ask ? await fromRelays(me, [...before, ...old.brought]) : { brought: [], answered: false, cut: false, note: null };
+  const found = ask
+    ? await fromRelays(me, [...before, ...old.brought])
+    : { brought: [], answered: false, cut: false, note: heard?.relayNote ?? null };
   // Magic's first: a new row is what its record says, hidden there or not.
   const all = [...old.brought, ...found.brought];
   const scripts = [...new Set([...before, ...all].map(({ script }) => script))];
   const read = new Map<string, Read>();
   let steps: Record<string, string> = {};
-  let tip: Tip | null = null;
+  let tip: Tip | null = heard?.tip ?? null;
   if (ask) {
     tip = await clock.tip().catch(() => null);
     await eachAtOnce(scripts, READ_AT_ONCE, async (script) => {
@@ -889,15 +900,18 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   for (const row of rows) {
     const k = known(me, row);
     if (!k) continue;
-    const fresh = read.has(row.script) && tip !== null && stepless(k, unspent(row)).length === 0;
+    const was = heard?.channels.find((c) => c.address === k.address);
+    const time = ask || was ? tip : null;
+    const fresh = (read.has(row.script) || !!was?.fresh) && time !== null && stepless(k, unspent(row)).length === 0;
     stale ||= ask && !fresh;
-    channels.push(viewOf(k, row, tip, fresh));
+    channels.push(viewOf(k, row, time, fresh));
   }
   // The person's own, with a key this wallet does not come to here: not on the list, and there can be money in it.
   const further = rows.filter((row) => row.key && !me.keys.has(row.key)).length;
   const phone = [...(old.given ? [] : [OLD_NOT_GIVEN]), ...(!old.looked ? [NOT_LOOKED] : further > 0 ? [furtherOn(further)] : [])];
-  const notes = { chainNote: stale ? CHAIN_STALE : null, relayNote: found.note, phoneNote: phone.join(' ') || null };
-  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, cut: found.cut, unread: old.unread, ...notes };
+  const chainNote = stale ? CHAIN_STALE : (heard?.chainNote ?? null);
+  const notes = { chainNote, relayNote: found.note, phoneNote: phone.join(' ') || null };
+  return { ok: true, key: me.key, holdsAssets: holdsAssets(me.net), channels, tip, cut: found.cut, unread: old.unread, ...notes };
 }
 
 /** Hides a channel from the list, or shows it again. It stays on the phone either way, and new

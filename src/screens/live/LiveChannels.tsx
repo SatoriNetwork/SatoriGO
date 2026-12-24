@@ -2,7 +2,7 @@
 // opening its own page (LiveChannel.tsx), the key to give a payer, and the way to open a new one
 // (LiveChannelFund.tsx). Every figure shown is the store's (store/channels.ts).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { CopyButton } from '../../components/CopyButton';
 import { EmptyState } from '../../components/EmptyState';
@@ -50,6 +50,9 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
   const [showHidden, setShowHidden] = useState(false);
   /** The address of the channel whose page is open, or 'new' for the form of a new one. */
   const [open, setOpen] = useState<string | null>(null);
+  /** The answer of the last look: the phone's own read is handed it, for what the network said. It goes with this
+   *  list. */
+  const last = useRef<ChannelsLoaded | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -57,8 +60,9 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
     void (async () => {
       // What the phone keeps shows at once; then the chain and the relays are asked.
       for (const ask of [false, true]) {
-        const answer = await loadChannels(ask).catch(() => UNREAD);
+        const answer = await loadChannels(ask, last.current).catch(() => UNREAD);
         if (stale) return;
+        if (ask) last.current = answer;
         setLoaded(answer);
       }
       setAsking(false);
@@ -68,8 +72,19 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
     };
   }, [asks]);
 
-  const toList = () => setOpen(null);
   const again = () => setAsks((n) => n + 1);
+  // Something was sent on this channel: what the last look heard of it is no longer so.
+  const sent = (address: string) => {
+    const look = last.current;
+    if (look?.ok) last.current = { ...look, channels: look.channels.filter((c) => c.address !== address) };
+  };
+  // The way back to the list reads it again: what was done where the person was, or only reviewed, may have changed
+  // what the phone keeps. It is asking from its first frame, so that the older read never says there are none.
+  const toList = () => {
+    setOpen(null);
+    setAsking(true);
+    again();
+  };
 
   if (open === 'new' && loaded?.ok) {
     return (
@@ -79,9 +94,9 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
         ticker={ticker}
         holdsAssets={loaded.holdsAssets}
         onBack={toList}
-        onDone={() => {
+        onDone={(address) => {
+          sent(address);
           toList();
-          again();
         }}
       />
     );
@@ -97,6 +112,10 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
         relayNote={loaded.relayNote}
         onBack={toList}
         onChanged={again}
+        onSent={() => {
+          sent(opened.address);
+          again();
+        }}
       />
     );
   }
@@ -148,15 +167,16 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
             <OldVersionCards unread={loaded.unread} kind={OLD} />
             {loaded.chainNote && <Warning testId="live-channels-chain-note">{loaded.chainNote}</Warning>}
             {loaded.relayNote && <Warning testId="live-channels-relay-note">{loaded.relayNote}</Warning>}
+            {paying.length > 0 && <div className="section-label">Channels you pay into</div>}
+            {cards(paying)}
+            {paid.length > 0 && <div className="section-label">Channels that pay you</div>}
+            {cards(paid)}
+            {/* Under the cards: over them it would push them down, and up again, at each way back. */}
             {asking && (
               <p className="text-faint" style={{ fontSize: 11.5, margin: '0 2px 10px' }} data-testid="live-channels-asking">
                 Checking the network for news of your channels...
               </p>
             )}
-            {paying.length > 0 && <div className="section-label">Channels you pay into</div>}
-            {cards(paying)}
-            {paid.length > 0 && <div className="section-label">Channels that pay you</div>}
-            {cards(paid)}
             {shown.length === 0 && !asking && (
               <div data-testid="live-channels-empty">
                 <EmptyState

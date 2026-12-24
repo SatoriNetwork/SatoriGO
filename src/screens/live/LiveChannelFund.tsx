@@ -26,8 +26,8 @@ interface Props {
   holdsAssets: boolean;
   /** Back, nothing sent. */
   onBack(): void;
-  /** Back after a send. */
-  onDone(): void;
+  /** Back after a send, on the channel at this address. */
+  onDone(address: string): void;
 }
 
 export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDone }: Props) {
@@ -70,7 +70,7 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
 
   if (sent && draft) {
     return (
-      <Outcome title={title} heading={adds ? 'The money is on its way' : 'The channel is open'} testId="live-channel-sent" txid={sent.txid} onDone={onDone}>
+      <Outcome title={title} heading={adds ? 'The money is on its way' : 'The channel is open'} testId="live-channel-sent" txid={sent.txid} onDone={() => onDone(draft.address)}>
         <p data-testid="live-channel-sent-amount">
           {amountWords(draft.pay, ticker)} is going into the channel. It counts once it is in a block, about a minute from
           now.

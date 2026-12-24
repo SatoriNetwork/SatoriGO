@@ -34,11 +34,13 @@ interface Props {
   onBack(): void;
   /** Something was done on it: the list is read again. */
   onChanged(): void;
+  /** Something was sent on this channel, and what came of it has been read. */
+  onSent(): void;
 }
 
 type Drawn = { act: 'claim'; draft: ClaimDraft } | { act: 'take-back'; draft: TakeBackDraft };
 
-export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, onBack, onChanged }: Props) {
+export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, onBack, onChanged, onSent }: Props) {
   const [step, setStep] = useState<'page' | 'pay' | 'add'>('page');
   /** Which button is waiting for its answer. */
   const [asking, setAsking] = useState<'claim' | 'take-back' | 'publish' | 'hide' | null>(null);
@@ -69,7 +71,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
   };
   const done = () => {
     back();
-    onChanged();
+    onSent();
   };
 
   if (step === 'pay') return <LiveChannelPay view={view} ticker={ticker} onBack={back} onChanged={onChanged} onDone={done} />;
