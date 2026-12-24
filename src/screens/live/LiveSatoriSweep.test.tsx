@@ -5,7 +5,7 @@
  * service and engine, on the fake Base of the sweep's own tests. No network.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('../../services/chain/engine', async (original) => ({
@@ -16,6 +16,7 @@ vi.mock('../../services/chain/engine', async (original) => ({
 import { ONE, fakeTime, openSweepWallet, type SweepWallet } from '../../test/satoriSweepWallet';
 import { pressEveryBack, pressEveryTab } from '../../test/pressBack';
 import type { SatoriChain } from '../../test/satoriChain';
+import * as magicUsed from '../../services/magicUsed';
 import type { WalletEntry } from '../../services/chain/liveWallet';
 import type { SatoriAllotment } from '../../store/satoriAllotments';
 import { formatFeeUp } from '../../store/satoriSweep';
@@ -117,6 +118,24 @@ describe('on Rewards', () => {
     show([place(0n, 0n)], owing);
     expect(text('live-sweep-card-unscanned')).toBe(NOT_ALL);
     expect(screen.queryByTestId('live-sweep-open')).toBeNull();
+  });
+
+  it('a wallet that owed its scan and was removed since is not counted: nothing is said of it, and home is told', () => {
+    const told = vi.spyOn(magicUsed, 'magicSatoriRead');
+    const { container } = show([place(0n, 0n)], ['removed']);
+    expect(container.textContent).toBe('');
+    expect(told).toHaveBeenLastCalledWith(expect.any(String), 'empty');
+    cleanup();
+    show([place(5n * ONE, 0n)], ['removed']);
+    expect(screen.queryByTestId('live-sweep-card-unscanned')).toBeNull();
+    expect(screen.getByTestId('live-sweep-card').textContent).not.toContain('Evrmore wallet');
+    expect(screen.getByTestId('live-sweep-card').textContent).not.toMatch(/Open +on/);
+    expect(told).toHaveBeenLastCalledWith(expect.any(String), 'shown');
+  });
+
+  it('of two wallets that owed, one removed since: the other alone is named', () => {
+    show([place(0n, 0n)], [t.state().wallets.find((w) => w.name === 'Evrmore')!.id, 'removed']);
+    expect(text('live-sweep-card-unscanned')).toBe(NOT_ALL);
   });
 
   it('an address that did not answer is said, beside what was found and alone', () => {
@@ -356,6 +375,38 @@ describe('while the Evrmore wallet still owes its scan', () => {
   };
   beforeEach(() => mark(false));
   afterEach(() => mark(undefined));
+
+  /** The wallet that owes leaves the list, after the read that found it owing. */
+  const removeOwing = () => {
+    onTestFinished(() => t.state().loadWallets());
+    act(() => t.store.setState({ wallets: t.state().wallets.filter((w) => w.name !== 'Evrmore') }));
+  };
+
+  it('the wallet that owed, removed since the read: the review says nothing of it', async () => {
+    open();
+    await seen('live-sweep-review');
+    expect(text('live-sweep-unscanned')).toBe(NOT_ALL);
+    removeOwing();
+    expect(screen.queryByTestId('live-sweep-unscanned')).toBeNull();
+    expect(screen.getByTestId('live-sweep-confirm')).toBeInTheDocument();
+  });
+
+  it('removed since the read: a whole run ends as the whole of it', async () => {
+    open();
+    await seen('live-sweep-confirm');
+    press('live-sweep-confirm');
+    await seen('live-sweep-done');
+    removeOwing();
+    expect(text('live-sweep-done')).toBe('Your SATORI is here14 SATORI came to this account. Your balance shows it in a moment.Done');
+  });
+
+  it('removed since the read: nothing on the addresses is "nothing left"', async () => {
+    t.newChain();
+    open();
+    await seen('live-sweep-done');
+    removeOwing();
+    expect(text('live-sweep-done')).toBe(NOTHING_LEFT);
+  });
 
   it('the review says its sum may be a part, and still brings it', async () => {
     open();

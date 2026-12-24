@@ -24,15 +24,20 @@ import { apartFromNamesake, nameList } from './walletGroups';
 export const SATORI_DECIMALS = 18;
 const someAddresses = (n: number) => `${n} of your Evrmore addresses`;
 
-/** Said while an Evrmore wallet of these words still owes its scan: not every address of theirs is
- *  known yet, so a sum, or an end, may be of a part of them only. */
-function NotAllKnown({ unscanned }: { unscanned: readonly string[] }) {
+/** What to call each Evrmore wallet that owed its scan at the last read (`unscanned`) and is still in the list. One
+ *  removed since does not count: its addresses are not looked at, so nothing is said of it. */
+function useOwing(unscanned: readonly string[]): string[] {
   const there = walletsOnChain(useLiveStore((s) => s.wallets), EVRMORE_MAINNET.chainId);
-  const names = there.filter((w) => unscanned.includes(w.id)).map((w) => `"${w.name}"${apartFromNamesake(w, there)}`);
+  return there.filter((w) => unscanned.includes(w.id)).map((w) => `"${w.name}"${apartFromNamesake(w, there)}`);
+}
+
+/** Said while such a wallet is there: not every address of these words is known yet, so a sum, or an end, may be of
+ *  a part of them only. */
+function NotAllKnown({ owing }: { owing: readonly string[] }) {
   return (
     <>
-      Not all your Evrmore addresses are known yet, so some SATORI may not show here. Open {nameList(names)} on
-      Evrmore, let {names.length > 1 ? 'each' : 'it'} finish syncing, then look here again.
+      Not all your Evrmore addresses are known yet, so some SATORI may not show here. Open {nameList(owing)} on
+      Evrmore, let {owing.length > 1 ? 'each' : 'it'} finish syncing, then look here again.
     </>
   );
 }
@@ -42,19 +47,20 @@ function NotAllKnown({ unscanned }: { unscanned: readonly string[] }) {
  *  `keyBelow` is the address of the old Evrmore key where Rewards shows its section too: what of it is in
  *  the sum is said, so that nobody takes it for more SATORI. */
 export function SatoriOnEvrmore({ allotments, keyBelow, onBring }: { allotments: SatoriAllotments; keyBelow?: string; onBring(): void }) {
-  const { places, unread, unscanned } = allotments;
+  const { places, unread } = allotments;
+  const owing = useOwing(allotments.unscanned);
   const found = places.filter((p) => p.outcome === 'something');
   const amountBase = found.reduce((sum, p) => sum + (p.claimableBase ?? 0n) + (p.heldBase ?? 0n), 0n);
   const keyInSum = found.some((p) => p.address === keyBelow && p.claimableBase !== null && p.heldBase !== null);
   // Home's line about it (MagicSatoriLine) ends here, but not while a wallet owes its scan: nothing
   // else would tell of what the scan finds.
-  const what = unscanned.length > 0 ? null : found.length > 0 ? 'shown' : unread === 0 ? 'empty' : null;
+  const what = owing.length > 0 ? null : found.length > 0 ? 'shown' : unread === 0 ? 'empty' : null;
   useEffect(() => {
     if (!what) return;
     const account = useLiveStore.getState().wallets.find((w) => w.address === allotments.mainAddress);
     void magicSatoriRead(account?.seedGroup ?? allotments.mainAddress, what);
   }, [what, allotments.mainAddress]);
-  if (found.length === 0 && unread === 0 && unscanned.length === 0) return null;
+  if (found.length === 0 && unread === 0 && owing.length === 0) return null;
   return (
     <div data-testid="live-sweep-card" style={{ marginBottom: 16 }}>
       <div className="section-label" style={{ marginTop: 0 }}>On your Evrmore addresses</div>
@@ -78,9 +84,9 @@ export function SatoriOnEvrmore({ allotments, keyBelow, onBring }: { allotments:
           Press refresh at the top to ask again.
         </div>
       )}
-      {unscanned.length > 0 && (
+      {owing.length > 0 && (
         <div className="text-dim" style={{ fontSize: 11.5, lineHeight: 1.5, marginTop: 8 }} data-testid="live-sweep-card-unscanned">
-          <NotAllKnown unscanned={unscanned} />
+          <NotAllKnown owing={owing} />
         </div>
       )}
     </div>
@@ -98,6 +104,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
   const wallets = useLiveStore((s) => s.wallets);
   const activeWalletId = useLiveStore((s) => s.activeWalletId);
   const chain = useLiveStore(activeEvmChain);
+  const owing = useOwing(unscanned);
 
   const [armed, setArmed] = useState(false);
   const [password, setPassword] = useState('');
@@ -170,7 +177,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
   if (brought !== null || error === NO_SATORI_LEFT) {
     const came = brought ?? 0n;
     // Not every address known: nothing here speaks as if these were all.
-    const part = unscanned.length > 0;
+    const part = owing.length > 0;
     return frame(
       'Bring your SATORI here',
       <div className="result-screen" data-testid="live-sweep-done">
@@ -193,7 +200,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
         </p>
         {part && (
           <p data-testid="live-sweep-done-unscanned">
-            <NotAllKnown unscanned={unscanned} />
+            <NotAllKnown owing={owing} />
           </p>
         )}
         <Button block onClick={onBack} style={{ marginTop: 12 }}>
@@ -333,11 +340,11 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
           </span>
         </div>
       )}
-      {unscanned.length > 0 && (
+      {owing.length > 0 && (
         <div className="banner info" style={{ marginBottom: 14 }} data-testid="live-sweep-unscanned">
           <Info size={14} style={{ flexShrink: 0 }} />
           <span>
-            <NotAllKnown unscanned={unscanned} />
+            <NotAllKnown owing={owing} />
           </span>
         </div>
       )}
