@@ -709,10 +709,19 @@ describe('one shared wallet', () => {
     expect(t('live-groups-row').textContent).toContain('Holiday fund');
   });
 
-  it('its payments are on its page, opened for this shared wallet and told those never to pay into', async () => {
-    const sixteen = recordOfSixteen([ME[0].hex, ...Array.from({ length: 15 }, (_, i) => fakeKey(`member ${i}`).hex)]);
-    magicKept(magicOf(sixteen));
+  // One of 16 keys can be on any of the three lists: one I keep, one I hid, one somebody added me to.
+  const sixteenOf = (...first: string[]) =>
+    recordOfSixteen([...first, ...Array.from({ length: 16 - first.length }, (_, i) => fakeKey(`member ${i}`).hex)]);
+  const ofMine = sixteenOf(ME[0].hex);
+  const byAnn = sixteenOf(ANN, ME[0].hex);
+  it.each([
+    ['one I keep', 'rows' as const, ofMine, () => magicKept(magicOf(ofMine))],
+    ['one I hid', 'hidden' as const, ofMine, () => magicKept(magicOf(ofMine, { hidden: true }))],
+    ['one somebody added me to', 'added' as const, byAnn, () => relay.register(byAnn)],
+  ])('its payments are on its page, opened for this shared wallet and told never to pay into %s', async (_what, list, sixteen, there) => {
+    there();
     await show();
+    expect(useGroupList.getState()[list]).toMatchObject([{ address: sixteen.p2shAddress, unpayable: true }]);
     const address = await made(2, [ANN, ME[0].hex], 'Family');
     fireEvent.click(screen.getAllByTestId('live-groups-open').find((b) => b.textContent?.includes('Family'))!);
     expect(within(t('live-group-payments')).getByTestId('live-grouppay')).toBeTruthy();

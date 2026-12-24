@@ -231,8 +231,8 @@ export function LiveGroupPayment({ id, onBack }: { id: string; onBack(): void })
                 )}
                 {saidNo.length > 0 && (
                   <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '0 2px 12px' }} data-testid="live-grouppay-one-said-no">
-                    Said no: {saidNo.map((key) => (myKeys.includes(key) ? 'you' : `another member (${shortAccountAddress(key)})`)).join(', ')}. A no
-                    does not stop it.
+                    Said no: {saidNo.map((key) => (myKeys.includes(key) ? 'you' : `another member (${shortAccountAddress(key)})`)).join(', ')}.
+                    {waiting && ' A no does not stop it.'}
                   </p>
                 )}
               </>

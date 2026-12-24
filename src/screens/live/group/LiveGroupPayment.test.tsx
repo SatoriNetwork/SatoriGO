@@ -747,6 +747,26 @@ describe('what came of it', () => {
     expect(buttons()).toEqual(['sign']);
   });
 
+  // "A no does not stop it." is true of one that still waits, and of no other.
+  it.each([
+    ['one that waits', 'Said no: you. A no does not stop it.', '1 of 2 signed', () => {}],
+    ['one that was sent', 'Said no: you.', 'Sent', (p: Review) => void chain.accept(finalTransaction(signProposal(p, p.record, C[0].privateKey)).rawHex)],
+    [
+      'one that can no longer happen',
+      'Said no: you.',
+      'Can no longer happen: another one used its coins',
+      async () => void chain.accept(finalTransaction(await proposal([B[0], C[0]], { to: another })).rawHex),
+    ],
+  ])('my no, on %s', async (_what, line, stands, becomes: (p: Review) => unknown) => {
+    const { p } = await open([B[0]]);
+    sayNo();
+    await here('live-grouppay-one-said-no');
+    await becomes(p);
+    await refresh();
+    expect(t('live-grouppay-one-stands').textContent).toBe(stands);
+    expect(t('live-grouppay-one-said-no').textContent).toBe(line);
+  });
+
   it('Back while a no is being asked takes the question away, one step, and leaves the payment open', async () => {
     await open([B[0]]);
     fireEvent.click(t('live-grouppay-no'));

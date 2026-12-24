@@ -744,9 +744,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       that was left out comes back from the relays, if its message is among the 500
       they give at once (item 48). Then keep it, as one you hid can come back too, no
       longer hidden, and take its place.
-    - On Evrmore anyone can send assets to a channel's address, and taking your money
-      back brings them along. When there are many, the fee can be more than what comes
-      back, and your wallet pays the rest. The review shows the fee before you agree.
+    - On Evrmore anyone can send EVR or assets to a channel's address. They become part
+      of the payer's money there, and whoever sent them cannot take them back. When
+      there are many assets, the fee can be more than what comes back, and your wallet
+      pays the rest. The review shows the fee before you agree.
     - Each amount's lock runs from its own block. If you take your money back soon
       after its lock ends, what was sent to the channel later is left out.
     - On Ravencoin a channel holds RVN only. An asset sent to a channel's address
