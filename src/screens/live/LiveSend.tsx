@@ -933,8 +933,9 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
           </div>
           {typedAmountFiat(amount, assetUnitFiat) && <OldPriceNote asOfs={[priceAsOf]} />}
 
-          {/* Quick-amount chips (25 / 50 / 75 / Max), MetaMask-style. */}
-          <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+          {/* Quick-amount chips (25 / 50 / 75 / Max), MetaMask-style. None fills while the
+              amount is unread: what is read so far may be only a part of it. */}
+          <div className="amt-chips" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
             {[25, 50, 75].map((pct) => (
               <button
                 key={pct}
@@ -942,6 +943,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
                 className="chip neutral"
                 data-testid={`live-amt-${pct}`}
                 onClick={() => fillPct(pct)}
+                disabled={!!unread}
                 style={{ flex: 1, justifyContent: 'center', cursor: 'pointer' }}
               >
                 {pct}%
@@ -952,7 +954,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
               className="chip neutral"
               data-testid="live-amt-max"
               onClick={() => { void fillMax(); }}
-              disabled={maxLoading}
+              disabled={!!unread || maxLoading}
               aria-busy={maxLoading}
               style={{ flex: 1, justifyContent: 'center', cursor: 'pointer' }}
             >

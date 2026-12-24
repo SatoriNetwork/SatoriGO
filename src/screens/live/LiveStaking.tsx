@@ -22,7 +22,7 @@ import { TextField } from '../../components/TextField';
 import { useLiveStore } from '../../store/liveStore';
 import { filterPools, paginatePools, POOLS_PER_PAGE, type PoolInfo } from '../../services/satoriPool';
 import { LiveNav } from './LiveNav';
-import { isUnread } from './firstLoad';
+import { unreadAmount } from './firstLoad';
 
 interface LiveStakingProps {
   onBack(): void;
@@ -43,7 +43,7 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
   const joinPool = useLiveStore((s) => s.joinPool);
   const leavePool = useLiveStore((s) => s.leavePool);
   const assets = useLiveStore((s) => s.assets);
-  const unread = useLiveStore(isUnread);
+  const unread = useLiveStore(unreadAmount);
 
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [query, setQuery] = useState('');
@@ -63,7 +63,7 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
   const satoriRow = assets.find((a) => a.name === 'SATORI');
   const satoriBalance = satoriRow ? amountToNumber(satoriRow.amountBase, satoriRow.scale) : 0;
   const statusUnknown = addressStatuses.some((a) => a.unknown);
-  const canJoin = satoriBalance > 0 && !statusUnknown;
+  const canJoin = !unread && satoriBalance > 0 && !statusUnknown;
 
   // Distinct pool addresses our held addresses are currently registered with.
   const stakedPools = useMemo(
@@ -404,7 +404,7 @@ export function LiveStaking({ onBack, onRewards }: LiveStakingProps) {
                                   style={{ fontSize: 9.5, whiteSpace: 'nowrap' }}
                                   data-testid={`staking-join-note-${pool.address.slice(0, 8)}`}
                                 >
-                                  Need SATORI
+                                  {unread ?? 'Need SATORI'}
                                 </span>
                               )}
                             </div>

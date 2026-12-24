@@ -568,6 +568,8 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
   if (form) {
     const staked = snapshot?.delegations.find((d) => d.valoper === form.valoper)?.amountBase ?? 0n;
     const capBase = form.action === 'delegate' ? availableBase : staked;
+    // Unstake and Move fill from what is staked, which is read on its own.
+    const held = form.action === 'delegate' && !!unread;
     const maxEntries = snapshot?.maxEntries ?? 0;
     const atEntryLimit = form.action === 'undelegate' && entryCount !== null && maxEntries > 0 && entryCount >= maxEntries;
     // Every bonded validator except the source: moving a stake to itself is not
@@ -678,7 +680,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
                 : `Staked with this validator: ${formatAmount(capBase, decimals, { grouping: true })} ${ticker}`}
             </div>
 
-            <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
+            <div className="amt-chips" style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
               {[25, 50, 75].map((pct) => (
                 <button
                   key={pct}
@@ -689,6 +691,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
                     const value = (capBase * BigInt(pct)) / 100n;
                     setAmountText(value > 0n ? formatAmount(value, decimals) : '0');
                   }}
+                  disabled={held}
                   style={{ flex: 1, justifyContent: 'center', cursor: 'pointer' }}
                 >
                   {pct}%
@@ -699,7 +702,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
                 className="chip neutral"
                 data-testid="live-stake-amt-max"
                 onClick={() => { void fillMax(); }}
-                disabled={maxLoading}
+                disabled={held || maxLoading}
                 aria-busy={maxLoading}
                 style={{ flex: 1, justifyContent: 'center', cursor: 'pointer' }}
               >

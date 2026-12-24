@@ -699,7 +699,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
             </div>
             {amountFiat && <OldPriceNote asOfs={[priceAsOf]} />}
 
-            <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
+            <div className="amt-chips" style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
               {[25, 50, 75].map((pct) => (
                 <button
                   key={pct}
@@ -707,6 +707,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
                   className="chip neutral"
                   data-testid={`live-amt-${pct}`}
                   onClick={() => fillPct(pct)}
+                  disabled={!!unread}
                   style={{ flex: 1, justifyContent: 'center', cursor: 'pointer' }}
                 >
                   {pct}%
@@ -717,7 +718,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
                 className="chip neutral"
                 data-testid="live-amt-max"
                 onClick={() => { void fillMax(); }}
-                disabled={maxLoading}
+                disabled={!!unread || maxLoading}
                 aria-busy={maxLoading}
                 // What Max does with the fee is said where Max is, on demand,
                 // instead of as two lines of standing text under the buttons.

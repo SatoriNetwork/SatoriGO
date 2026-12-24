@@ -121,6 +121,34 @@ describe('featured pools on the staking screen', () => {
   });
 });
 
+describe('joining while the amount is unread', () => {
+  const scan = (owed?: object) => ({ scanning: false, scanned: 0, result: null, error: null, owed });
+  const satori = [{ name: 'SATORI', amountBase: 100_000_000n, scale: 8, decimals: 8, isNative: false }];
+  afterEach(() => useLiveStore.setState({ address: '', addressScan: scan() }));
+
+  it('Join is held and says it is loading, not that there is no SATORI, until the scan ends', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ pools: [] }) })));
+    useLiveStore.setState({ address: addr(9), assets: [], addressScan: scan({}) });
+    useRefreshWithFeatured();
+    renderScreen();
+
+    const join = () => screen.getByTestId(`staking-join-${POOLS[2].address.slice(0, 8)}`);
+    const note = () => screen.queryByTestId(`staking-join-note-${POOLS[2].address.slice(0, 8)}`);
+    await waitFor(() => expect(rowCount()).toBe(3));
+    expect(join()).toBeDisabled();
+    expect(note()).toHaveTextContent('Loading…');
+
+    // Some SATORI read on the first addresses: still a part.
+    act(() => useLiveStore.setState({ assets: satori }));
+    expect(join()).toBeDisabled();
+    expect(note()).toHaveTextContent('Loading…');
+
+    act(() => useLiveStore.setState({ addressScan: scan() }));
+    expect(join()).toBeEnabled();
+    expect(note()).toBeNull();
+  });
+});
+
 describe('joining or leaving a pool that is not answered yet', () => {
   afterEach(() => vi.restoreAllMocks());
 

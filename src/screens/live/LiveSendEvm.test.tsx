@@ -11,7 +11,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 // The store module constructs a real LiveWalletService singleton at import
 // time; stub it exactly as LiveSend.fee.test.tsx does so that construction is
@@ -322,6 +322,35 @@ describe('LiveSendEvm, form step', () => {
 
     await waitFor(() => expect(estimateEvmMax).toHaveBeenCalledWith('normal', expect.any(String)));
     expect(screen.getByTestId('live-send-amount')).toHaveValue('2.499779');
+  });
+});
+
+describe('LiveSendEvm while the amount is unread', () => {
+  const eth = (amountBase: bigint) => [{ name: 'ETH', amountBase, scale: 18, decimals: 18, isNative: true }];
+  const scan = (owed?: object) => ({ scanning: false, scanned: 0, result: null, error: null, owed });
+  const box = () => screen.getByTestId('live-send-amount') as HTMLInputElement;
+  const chip = (which: number | 'max') => screen.getByTestId(`live-amt-${which}`);
+  afterEach(() => useLiveStore.setState({ addressScan: scan() }));
+
+  it('no chip fills from the part read so far, and each fills from the whole once the scan ends', async () => {
+    const estimateEvmMax = vi.fn(async () => ({ maxText: '3.999', feeText: '0.001' }));
+    useLiveStore.setState({ estimateEvmMax, assets: eth(10n ** 17n), addressScan: scan({}) });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(box(), { target: { value: '0.5' } });
+    for (const which of [25, 50, 75, 'max'] as const) {
+      expect(chip(which)).toBeDisabled();
+      await act(async () => void fireEvent.click(chip(which)));
+      expect(box().value).toBe('0.5');
+    }
+    expect(estimateEvmMax).not.toHaveBeenCalled();
+
+    act(() => useLiveStore.setState({ assets: eth(4n * 10n ** 18n), addressScan: scan() }));
+    for (const which of [25, 50, 75] as const) {
+      fireEvent.click(chip(which));
+      expect(box().value).toBe(String(which / 25));
+    }
+    fireEvent.click(chip('max'));
+    await waitFor(() => expect(box().value).toBe('3.999'));
   });
 });
 

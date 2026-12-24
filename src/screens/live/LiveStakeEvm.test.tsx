@@ -16,7 +16,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 // The store module constructs a real LiveWalletService at import time; stub it
 // so that construction is inert (same reason as LiveSendEvm.test.tsx).
@@ -289,6 +289,42 @@ describe('3. forms: Delegate, and the unbonding warning on Unstake', () => {
     expect(screen.getByText('Available to stake').parentElement).toHaveTextContent('Loading… EPIX');
     fireEvent.click(screen.getByTestId(`live-stake-validator-${VALOPER}`).querySelector('[data-testid="live-stake-delegate"]')!);
     expect(screen.getByTestId('live-stake-available')).toHaveTextContent('Available: Loading… EPIX');
+  });
+
+  it('while the balance is unread no chip fills from the part read so far, and each fills from the whole once the scan ends', async () => {
+    const scan = (owed?: object) => ({ scanning: false, scanned: 0, result: null, error: null, owed });
+    const epix = (amountBase: bigint) => [{ name: 'EPIX', amountBase, scale: 18, decimals: 18, isNative: true }];
+    const state = { ...baseState(), estimateEvmStakeMax: vi.fn(async () => '99.99'), assets: epix(ONE), addressScan: scan({}) };
+    useLiveStore.setState(state);
+    render(<LiveStakeEvm onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId(`live-stake-validator-${VALOPER}`).querySelector('[data-testid="live-stake-delegate"]')!);
+    const box = () => screen.getByTestId('live-stake-amount') as HTMLInputElement;
+    const chip = (which: number | 'max') => screen.getByTestId(`live-stake-amt-${which}`);
+    fireEvent.change(box(), { target: { value: '0.5' } });
+    for (const which of [25, 50, 75, 'max'] as const) {
+      expect(chip(which)).toBeDisabled();
+      await act(async () => void fireEvent.click(chip(which)));
+      expect(box().value).toBe('0.5');
+    }
+    expect(state.estimateEvmStakeMax).not.toHaveBeenCalled();
+
+    act(() => useLiveStore.setState({ assets: epix(100n * ONE), addressScan: scan() }));
+    for (const which of [25, 50, 75] as const) {
+      fireEvent.click(chip(which));
+      expect(box().value).toBe(String(which));
+    }
+    fireEvent.click(chip('max'));
+    await waitFor(() => expect(box().value).toBe('99.99'));
+    useLiveStore.setState({ addressScan: scan() });
+  });
+
+  it('the chips of Unstake fill from what is staked, which the unread balance does not hold back', () => {
+    useLiveStore.setState({ assets: [], network: null, offline: false, loadingRefresh: true });
+    render(<LiveStakeEvm onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId('live-stake-undelegate'));
+    fireEvent.click(screen.getByTestId('live-stake-amt-50'));
+    expect(screen.getByTestId('live-stake-amount')).toHaveValue('2.5');
+    expect(screen.getByTestId('live-stake-amt-max')).toBeEnabled();
   });
 
   it('Review passes the typed amount, the validator and the action to the store', async () => {

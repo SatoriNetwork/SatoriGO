@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
   old: {} as Record<string, string>,
   /** The phone does not answer when asked for that. */
   oldReject: false,
+  /** What estimateMaxEvr finds to be the most that can be sent. */
+  maxSats: 0n,
 }));
 
 vi.mock('#platform-native', async (original) => ({
@@ -92,7 +94,7 @@ vi.mock('../../services/chain/liveWallet', () => {
       throw new Error('not-built-in-these-tests');
     }
     async estimateMaxEvr() {
-      return { maxSats: 0n, feeSats: 0n, totalSats: 0n };
+      return { maxSats: h.maxSats, feeSats: 0n, totalSats: h.maxSats };
     }
     // Asked by nobody here: the list of shared wallets is never opened from this screen.
     async channelAccess() {
@@ -183,9 +185,39 @@ beforeEach(() => {
   h.feeReject = false;
   h.old = {};
   h.oldReject = false;
+  h.maxSats = 0n;
 });
 
 afterEach(cleanup);
+
+describe('LiveSend while the amount is unread', () => {
+  const evr = (amountBase: bigint) => [{ name: 'EVR', amountBase, scale: 8, decimals: 8, isNative: true }];
+  const scan = (owed?: object) => ({ scanning: false, scanned: 0, result: null, error: null, owed });
+  const box = () => screen.getByTestId('live-send-amount') as HTMLInputElement;
+  const chip = (which: number | 'max') => screen.getByTestId(`live-amt-${which}`);
+  afterEach(() => useLiveStore.setState({ address: '', addressScan: scan() }));
+
+  it('no chip fills from the part read so far, and each fills from the whole once the scan ends', async () => {
+    h.network = 'mainnet';
+    useLiveStore.setState({ ...walletState('mainnet', 'EVR'), address: EVR_RECIPIENT, assets: evr(101_000_000n), addressScan: scan({}) });
+    render(<LiveSend onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(box(), { target: { value: '0.5' } });
+    for (const which of [25, 50, 75, 'max'] as const) {
+      expect(chip(which)).toBeDisabled();
+      await act(async () => void fireEvent.click(chip(which)));
+      expect(box().value).toBe('0.5');
+    }
+
+    h.maxSats = 32_100_000_000n;
+    act(() => useLiveStore.setState({ assets: evr(32_101_000_000n), addressScan: scan() }));
+    for (const [which, filled] of [[25, '80.2525'], [50, '160.505'], [75, '240.7575']] as const) {
+      fireEvent.click(chip(which));
+      expect(box().value).toBe(filled);
+    }
+    fireEvent.click(chip('max'));
+    await waitFor(() => expect(box().value).toBe('321'));
+  });
+});
 
 describe('LiveSend and a price that is old', () => {
   const priced = (age: number) => {
