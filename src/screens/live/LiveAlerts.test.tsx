@@ -48,6 +48,7 @@ function fakePhone(start: Partial<AlertsStatus> = {}, asking: 'allowed' | 'refus
     watching: async () => null,
     shown: async () => undefined,
     opened: async () => null,
+    onTap: () => () => undefined,
   };
   return { alerts, state };
 }

@@ -6,6 +6,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.satori.wallet.MainActivity
 import org.json.JSONObject
 
 /** `WalletAlerts` in src/platform/native.ts: the open app's side of the alerts. */
@@ -22,7 +23,11 @@ class AlertsPlugin : Plugin() {
         alerts.appStarted()
     }
 
-    override fun handleOnNewIntent(intent: Intent) = take(intent)
+    // With the app in front (the shade pulled over it) no return to the front follows a tap, so the page
+    // is told now. Behind, it asks as it comes back, after its lock.
+    override fun handleOnNewIntent(intent: Intent) {
+        if (take(intent) && (activity as MainActivity).isInFront) notifyListeners("tap", JSObject())
+    }
 
     /** `{on}`. */
     @PluginMethod
@@ -84,12 +89,13 @@ class AlertsPlugin : Plugin() {
         call.reject(e.message)
     }
 
-    private fun take(intent: Intent?) {
-        val data = intent?.data ?: return
+    /** True when the intent was a notice's tap, now kept. */
+    private fun take(intent: Intent?): Boolean {
+        val data = intent?.data ?: return false
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        tappedWallet(data.scheme, data.schemeSpecificPart, fromHistory)?.let {
-            tapped = it
-            tappedTo = data.fragment
-        }
+        val wallet = tappedWallet(data.scheme, data.schemeSpecificPart, fromHistory) ?: return false
+        tapped = wallet
+        tappedTo = data.fragment
+        return true
     }
 }

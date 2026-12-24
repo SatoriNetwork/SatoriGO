@@ -24,6 +24,8 @@ let tapped: string | null = null;
 let to: 'channels' | undefined;
 const switchWallet = vi.fn(async (_id: string) => undefined);
 const goHome = vi.fn();
+// The phone's word that a notice was just tapped, to whoever listens.
+let justTapped: (() => void) | null = null;
 
 const wallets = [{ id: 'w1' }, { id: 'w2' }] as unknown as ReturnType<typeof useLiveStore.getState>['wallets'];
 const phase = (next: 'locked' | 'ready') => act(async () => useLiveStore.setState({ phase: next }));
@@ -38,6 +40,12 @@ beforeEach(() => {
       tapped = null;
       return id ? { walletId: id, to } : null;
     }),
+    onTap: (listener: () => void) => {
+      justTapped = listener;
+      return () => {
+        justTapped = null;
+      };
+    },
   };
   useLiveStore.setState({ phase: 'ready', wallets, switchWallet });
 });
@@ -84,6 +92,26 @@ describe('A tap on a notice', () => {
     expect(switchWallet).not.toHaveBeenCalled();
     tapped = 'w2';
     await act(async () => void window.dispatchEvent(new Event('satori-resume')));
+    expect(switchWallet.mock.calls).toEqual([['w2']]);
+  });
+
+  // The shade pulled over the app never takes it from the front, so no return to it follows the tap.
+  it('is heard while the app is in front, where no return follows', async () => {
+    await open();
+    tapped = 'w2';
+    await act(async () => justTapped?.());
+    expect(goHome).toHaveBeenCalledTimes(1);
+    expect(switchWallet.mock.calls).toEqual([['w2']]);
+  });
+
+  it('is turned to once where a return comes too', async () => {
+    await open();
+    tapped = 'w2';
+    await act(async () => {
+      justTapped?.();
+      window.dispatchEvent(new Event('satori-resume'));
+    });
+    expect(goHome).toHaveBeenCalledTimes(1);
     expect(switchWallet.mock.calls).toEqual([['w2']]);
   });
 

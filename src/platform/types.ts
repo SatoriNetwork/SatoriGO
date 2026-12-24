@@ -233,6 +233,9 @@ export interface NativeAlerts {
   shown(key: string, json: string): Promise<void>;
   /** The wallet of a notice just tapped, and where in it the tap goes (not said: its first page), told once. */
   opened(): Promise<{ walletId: string; to?: AlertPlace } | null>;
+  /** Calls as a notice is tapped with the app already in front (under the shade), where no return to the
+   *  front follows: `opened` has the tap. Returns the way to stop. */
+  onTap(listener: () => void): () => void;
 }
 
 /** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down), or

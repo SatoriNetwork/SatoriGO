@@ -39,6 +39,12 @@ public class MainActivity extends BridgeActivity {
     // page has drawn what coming back changed.
     private View cover;
     private boolean inFront;
+
+    // In front, with no return to the front still to come.
+    public boolean isInFront() {
+        return inFront;
+    }
+
     private final FrontReturn frontReturn = new FrontReturn(Build.VERSION.SDK_INT);
 
     // Set as a screen with no balance, address or phrase on it (Phone data's) asks Android for a

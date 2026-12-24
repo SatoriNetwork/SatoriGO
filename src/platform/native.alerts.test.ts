@@ -6,6 +6,7 @@
  * tapped tells the app.
  */
 
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PermissionAnswer } from './types';
 
@@ -14,6 +15,7 @@ let notifications: PermissionAnswer = 'prompt';
 const requested = vi.fn();
 const opened = vi.fn();
 let tapped: { walletId: string | null; to: string | null };
+const listeners = new Map<string, () => void>();
 
 const plugins: Record<string, unknown> = {
   Permissions: {
@@ -24,7 +26,13 @@ const plugins: Record<string, unknown> = {
     },
     openSettings: async () => void opened(),
   },
-  WalletAlerts: { opened: async () => tapped },
+  WalletAlerts: {
+    opened: async () => tapped,
+    addListener: async (name: string, listener: () => void) => {
+      listeners.set(name, listener);
+      return { remove: async () => void listeners.delete(name) };
+    },
+  },
 };
 
 vi.mock('@capacitor/core', () => ({
@@ -84,5 +92,17 @@ describe('A notice just tapped, as the phone tells it', () => {
   it('is nothing where none was', async () => {
     tapped = { walletId: null, to: null };
     expect(await (await phone('android'))!.opened()).toBeNull();
+  });
+
+  // By the name the shell itself sends it under, so that a rename on one side is seen here.
+  it('is heard as the phone says it, until no longer listened for', async () => {
+    const shell = readFileSync('platforms/android/app/src/main/java/com/satori/wallet/alerts/AlertsPlugin.kt', 'utf8');
+    const event = shell.match(/notifyListeners\("(\w+)"/)![1]!;
+    const heard = vi.fn();
+    const stop = (await phone('android'))!.onTap(heard);
+    listeners.get(event)!();
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
+    await vi.waitFor(() => expect(listeners.has(event)).toBe(false));
   });
 });

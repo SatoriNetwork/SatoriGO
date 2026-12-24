@@ -39,10 +39,16 @@ export function useAlertTap(goTo: (to: Tapped['to']) => void): void {
         },
         () => undefined,
       );
+    // A tap with the app in front, which no return follows. Listened for before the first ask, so that
+    // none falls between the two.
+    const stop = alerts.onTap(ask);
     ask();
     // The app was already there, behind another: the phone says it is in front again.
     window.addEventListener('satori-resume', ask);
-    return () => window.removeEventListener('satori-resume', ask);
+    return () => {
+      stop();
+      window.removeEventListener('satori-resume', ask);
+    };
   }, []);
 
   // The lock is passed.

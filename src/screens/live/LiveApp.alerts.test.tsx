@@ -42,6 +42,7 @@ vi.mock('#platform-native', async (original) => ({
       tap.notice = null;
       return notice;
     },
+    onTap: () => () => undefined,
   },
 }));
 // As the real one: it opens at the tool it is given, and keeps for itself that it was closed to the list.

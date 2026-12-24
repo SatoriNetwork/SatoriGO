@@ -84,6 +84,15 @@ describe('A notice of money received', () => {
     expect(alerts('AlertsPlugin.kt')).toContain('tappedTo = data.fragment');
   });
 
+  // Under the shade the app stays in front, and nothing else tells its page of the tap. From behind, the
+  // page asks as it comes back, after its lock: told then, it could turn to the wallet ahead of it.
+  it('is told to the page at once only while the app is in front', () => {
+    expect(alerts('AlertsPlugin.kt')).toMatch(
+      /override fun handleOnNewIntent\(intent: Intent\) \{\s*if \(take\(intent\) && \(activity as MainActivity\)\.isInFront\) notifyListeners\("tap", JSObject\(\)\)\s*\}/,
+    );
+    expect(read('java/com/satori/wallet/MainActivity.java')).toMatch(/public boolean isInFront\(\) \{\s*return inFront;\s*\}/);
+  });
+
   // An app Android killed is made anew with the intent that first started it, which may be a tap long
   // since answered: dropped before the plugins read it, in super.onCreate. A tap just made comes after,
   // as a new intent.

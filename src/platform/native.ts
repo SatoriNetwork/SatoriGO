@@ -267,6 +267,7 @@ const WalletAlerts = /* @__PURE__ */ registerPlugin<{
   watching(): Promise<{ json: string | null }>;
   shown(options: { key: string; json: string }): Promise<void>;
   opened(): Promise<{ walletId: string | null; to: string | null }>;
+  addListener(name: 'tap', listener: () => void): Promise<{ remove(): Promise<void> }>;
 }>('WalletAlerts');
 export const nativeAlerts: NativeAlerts | null = isAndroid
   ? {
@@ -285,6 +286,10 @@ export const nativeAlerts: NativeAlerts | null = isAndroid
       opened: async () => {
         const { walletId, to } = await WalletAlerts.opened();
         return walletId ? { walletId, ...(to === 'channels' || to === 'groups' ? { to } : {}) } : null;
+      },
+      onTap: (listener) => {
+        const handle = WalletAlerts.addListener('tap', listener);
+        return () => void handle.then((h) => h.remove());
       },
     }
   : null;

@@ -175,6 +175,7 @@ function fakeAlerts(scene: { status?: Partial<AlertsStatus>; refuses?: boolean }
     watching: async () => null,
     shown: async () => undefined,
     opened: async () => null,
+    onTap: () => () => undefined,
   };
 }
 
