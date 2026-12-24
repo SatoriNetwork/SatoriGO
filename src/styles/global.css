@@ -2619,7 +2619,9 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   font-size: calc(var(--token-font) + 1px);
   line-height: 1.2;
 }
-.asset-sub { display: flex; align-items: center; gap: 6px; min-width: 0; height: 13px; overflow: hidden; white-space: nowrap; line-height: 13px; }
+/* The second line is as tall as its text, never a fixed height: Android's web view enlarges a large-text
+   setting's font sizes and line heights but no box, and a box of 13px cut the foot off what it held. */
+.asset-sub { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 13px; overflow: hidden; white-space: nowrap; line-height: 13px; }
 .asset-sub:empty { display: none; }
 /* The wallet's own "unlisted" pill keeps its solid fill here (see
    UntrustedTokenBadge) but takes the line's height, so it is never clipped. */
@@ -2642,12 +2644,12 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   white-space: nowrap;
 }
 .live-scope .token-row .asset-figures .token-amount { font-size: calc(var(--token-font) + 1px); line-height: 1.2; }
-.asset-figures .token-meta { height: 13px; line-height: 13px; }
+.asset-figures .token-meta { line-height: 13px; }
 /* The dense popup: 3px of padding and a 1px seam, a 37px pitch. */
 .app-content.home-pinned.home-tight { --asset-row-gap: 1px; }
 .app-content.home-pinned.home-tight .token-row.asset-row { padding-top: 3px; padding-bottom: 3px; }
-.app-content.home-pinned.home-tight .asset-sub,
-.app-content.home-pinned.home-tight .asset-figures .token-meta { height: 12px; line-height: 12px; }
+.app-content.home-pinned.home-tight .asset-sub { min-height: 12px; line-height: 12px; }
+.app-content.home-pinned.home-tight .asset-figures .token-meta { line-height: 12px; }
 .asset-badge { flex-shrink: 0; font-size: 9.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; }
 .asset-badge.warning { color: var(--warning); background: var(--warning-bg); }
 .asset-badge.success { color: var(--success); background: var(--success-bg); }
@@ -2662,7 +2664,7 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   border-radius: 999px;
   font-size: 9.5px;
   font-weight: 600;
-  line-height: 14px;
+  line-height: inherit;
   color: var(--accent-text);
   background: var(--accent-soft);
   transition: background-color var(--dur) var(--ease);

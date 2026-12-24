@@ -540,7 +540,7 @@ interface RowEditProps {
   dragging: boolean;
 }
 
-function BalanceRow({
+export function BalanceRow({
   asset,
   fiatPrice,
   change24h,

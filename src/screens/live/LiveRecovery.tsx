@@ -904,7 +904,7 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
             hideLabel="Hide password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="The password you chose for this file"
+            placeholder="The password you chose"
             testId="live-rec-restore-pw"
             enterClicks="live-rec-restore-read"
             error={error || undefined}
