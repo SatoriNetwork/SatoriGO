@@ -59,7 +59,7 @@ vi.mock('../../services/chain/electrumClient', async (original) => {
 // Home's line is the Android app's alone (LiveHome.tsx): this is that app.
 vi.mock('#platform-native', async (original) => ({
   ...(await original<typeof import('#platform-native')>()),
-  nativeMagicKeys: { read: async () => ({ status: 'none' as const }), finish: async () => {} },
+  nativeMagicKeys: { read: async () => ({ status: 'none' as const }), kept: async () => ({ status: 'none' as const }), finish: async () => {} },
 }));
 
 vi.mock('../../services/prices', async (original) => (await import('../../test/scriptedServer')).withNoPrices(await original<object>()));
