@@ -369,6 +369,37 @@ describe('moving them into the real wallet service', () => {
     ]);
   }, 120_000);
 
+  it('makes one wallet a chain of a phrase the old version holds twice, loses none, and says a copy spaced otherwise is already there', async () => {
+    // The old version writes a phrase once: it refuses one it holds, and takes one spelling of it. This is for a list
+    // that holds it twice all the same. A copy word for word is one key to the move; one spaced otherwise is a second
+    // key, and the same wallet.
+    const { items } = planMagicImport({
+      mnemonics: JSON.stringify([LETTER, LEGAL, LETTER, ` ${LETTER.replace(' ', '  ')}\n`]),
+      walletNames: JSON.stringify({ [LETTER]: 'Savings', [LEGAL]: 'Spending' }),
+    });
+    expect(items.map((i) => [i.key, i.name])).toEqual([
+      ['words-0', 'Savings'],
+      ['words-1', 'Spending'],
+      ['words-3', 'Wallet 4'],
+    ]);
+    const results = await runMagicImport(new LiveWalletService(offline()), items);
+    expect(items.map((i) => results[i.key])).toEqual(['moved', 'moved', 'already']);
+    expect(magicIsOver(items, results, [])).toBe(true);
+    const later = new LiveWalletService(offline());
+    const wallets = await later.listWallets();
+    expect(wallets.map((w) => [w.name, w.address])).toEqual([
+      ['Savings', LETTER_EVRMORE],
+      ['Savings (Ravencoin)', LETTER_RAVENCOIN],
+      ['Spending', evrmoreAddressOfWords(LEGAL)],
+      ['Spending (Ravencoin)', await onRavencoin(LEGAL)],
+    ]);
+    for (const wallet of wallets) {
+      await later.switchWallet(wallet.id);
+      expect(await later.unlock('')).toBe(true);
+      expect(later.getAddress()).toBe(wallet.address);
+    }
+  }, 120_000);
+
   /** A store that writes what [spoil] leaves of the wallets, as a failing disk or a fault of ours would. */
   class Spoiled extends MemoryStorageAdapter {
     constructor(private readonly spoil: (vaults: { vault: unknown }[]) => void) {

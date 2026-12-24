@@ -277,6 +277,31 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(state().magicFailed).toBe(true);
   });
 
+  it('MONEY: signs and sends a payment Magic had waiting, with the signature Magic had gathered', async () => {
+    const p = await proposal([B[0]]);
+    const theirs = p.record.signatures[0][B[0].hex];
+    magic.values = { 'multisigTransactions:evrmore_mainnet': JSON.stringify({ [p.record.id]: p.record }) };
+    // Magic told no relay: its copy alone has the payment and the other member's signature.
+    await state().open(ref);
+    expect(only()).toMatchObject({ signer: A[0].hex, review: { signers: [B[0].hex], enough: false } });
+    expect(await keptIds()).toEqual([]);
+    arm();
+    expect(await state().sign(state().draft(p.record.id)!)).toMatchObject({ ok: true, id: p.record.id });
+    // From here on Magic's list is not there to read: what was gathered is kept with this wallet's own.
+    magic.values = {};
+    await restart();
+    const [mine] = await kept();
+    expect([good(mine.record, A[0]), good(mine.record, B[0])]).toEqual([true, true]);
+    expect(only()).toMatchObject({ state: 'waiting', review: { enough: true } });
+    arm();
+    expect(await state().send(p.record.id)).toEqual({ ok: true, id: p.record.id, note: null });
+    expect(broadcasts()).toHaveLength(1);
+    const raw = broadcasts()[0].params[0] as string;
+    expect(raw).toContain(theirs);
+    expect(raw).toContain(mine.record.signatures[0][A[0].hex]);
+    expect(only()).toMatchObject({ state: 'sent', txid: finalTransaction(only().review!).txid });
+  });
+
   it.each([
     ['a list the phone cannot open', { unreadable: ['multisigTransactions:evrmore_mainnet'] }],
     ['a list that is not what the old version writes', { values: { 'multisigTransactions:evrmore_mainnet': '{{' } }],
