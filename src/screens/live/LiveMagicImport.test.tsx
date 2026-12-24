@@ -782,6 +782,51 @@ describe('says where the wallets are, once the move has ended', () => {
     expect(text()).not.toContain('Ravencoin');
   });
 
+  const TOGETHER =
+    "The old version could show all your wallets together, on Evrmore and Ravencoin at once. Here home shows one wallet on one network at a time. To see your other wallets, tap the wallet's name at the top of the home screen. To see a wallet on Ravencoin, tap Evrmore at the top, then tap Ravencoin. The addresses listed here are the Evrmore ones.";
+  const DAILY = 'Satori Daily is on Base. To see it, tap Evrmore at the top of the home screen, then Base, and open it there.';
+  const others = () => screen.queryByTestId('live-magic-import-others')?.textContent ?? null;
+  /** Phrases, and a Daily key made up for this test, which the stand-in takes. */
+  const withDaily = (...phrases: string[]) => {
+    const key = `0x${'07'.repeat(32)}`;
+    const { service, wallets } = walletService();
+    service.importPrivateKey.mockImplementation(async (_key, _password, _network, _name, told) => {
+      wallets.forEach((w) => (w.active = false));
+      wallets.push({ id: 'daily', passwordless: true, kind: 'pk', family: 'evm', address: evmAddressOfKey(key), active: true } as WalletSummary);
+      told?.onSaved?.('daily');
+      return undefined;
+    });
+    show(keysAnswering(found([], { values: { mnemonics: JSON.stringify(phrases), 'daily.evmPrivateKey': key } })), service);
+  };
+
+  it('two wallets in: the old version could show them together, here home shows one, and where the other is', async () => {
+    show(keysAnswering(found([LETTER, LEGAL])));
+    await summary();
+    expect(ravencoin()).toBe(TOGETHER);
+    expect(others()).toBeNull();
+  });
+
+  it('of two, one not moved: not a word of the others', async () => {
+    show(keysAnswering(found([LETTER, LEGAL])), walletService([LEGAL]).service);
+    await summary();
+    expect(ravencoin()).toBe(RAVENCOIN);
+    expect(others()).toBeNull();
+  });
+
+  it("one wallet of words and Satori Daily: where Daily is, which the wallet's name does not list", async () => {
+    withDaily(LETTER);
+    await summary();
+    expect(ravencoin()).toBe(RAVENCOIN);
+    expect(others()).toBe(`Home shows one wallet at a time. ${DAILY}`);
+  });
+
+  it('two wallets of words and Satori Daily: both ways are said', async () => {
+    withDaily(LETTER, LEGAL);
+    await summary();
+    expect(ravencoin()).toBe(TOGETHER);
+    expect(others()).toBe(DAILY);
+  });
+
   it.each([
     ['one wallet, the copy not made', found([LETTER], { copied: false }), 'Your wallet is now in the new version.'],
     ['two, something unreadable', found([LETTER, LEGAL], { unreadable: ['wifs'] }), 'Both wallets are now in the new version.'],

@@ -120,6 +120,48 @@ const RAVENCOIN_ROWS =
   `The addresses listed here are the ${EVRMORE_MAINNET.displayName} ones. To see your ${RAVENCOIN_MAINNET.displayName} wallet, ` +
   `tap ${EVRMORE_MAINNET.displayName} at the top of the home screen, then tap ${RAVENCOIN_MAINNET.displayName}.`;
 
+/** Said once more than one is in: the old version could show its wallets of words and keys together, its "All
+ *  Wallets", and home here shows one. Daily had a screen of its own there; here it is on Base, which the list
+ *  under the wallet's name does not show from another network. */
+const TOGETHER_ON_BOTH =
+  `The old version could show all your wallets together, on ${EVRMORE_MAINNET.displayName} and ${RAVENCOIN_MAINNET.displayName} at once. ` +
+  `Here home shows one wallet on one network at a time. To see your other wallets, tap the wallet's name at the top of the home screen. ` +
+  `To see a wallet on ${RAVENCOIN_MAINNET.displayName}, tap ${EVRMORE_MAINNET.displayName} at the top, then tap ${RAVENCOIN_MAINNET.displayName}. ` +
+  `The addresses listed here are the ${EVRMORE_MAINNET.displayName} ones.`;
+const TOGETHER =
+  "The old version could show your wallets together. Here home shows one wallet at a time. To see your other wallets, tap the wallet's name at the top of the home screen.";
+const ONE_AT_A_TIME = 'Home shows one wallet at a time.';
+const DAILY_ON_BASE = `Satori Daily is on Base. To see it, tap ${EVRMORE_MAINNET.displayName} at the top of the home screen, then Base, and open it there.`;
+const TWO_OF_DAILY = `${ONE_AT_A_TIME} To see the other, tap the wallet's name at the top of the home screen.`;
+
+/** Under the rows once the move has ended: how to see each of those that are in. */
+function WhereTheyAre({ items, results }: { items: MagicItem[]; results: Record<string, MagicResult> }) {
+  const here = inNow(items, results);
+  /** Those the old version showed together, on Ravencoin too: all but Daily's. */
+  const together = here.filter(magicShowedOnRavencoin);
+  const daily = here.length - together.length;
+  /** Not of a Ravencoin wallet that is not there yet. */
+  const raven = together.some((i) => !isHalf(results[i.key]));
+  const first = together.length > 1 ? (raven ? TOGETHER_ON_BOTH : TOGETHER) : raven ? RAVENCOIN_ROWS : null;
+  let second: string | null = null;
+  if (together.length === 0) second = daily > 1 ? TWO_OF_DAILY : null;
+  else if (daily > 0) second = together.length > 1 ? DAILY_ON_BASE : `${ONE_AT_A_TIME} ${DAILY_ON_BASE}`;
+  return (
+    <>
+      {first && (
+        <p className="text-dim" data-testid={`live-magic-import-${raven ? 'ravencoin' : 'together'}`} style={PARA}>
+          {first}
+        </p>
+      )}
+      {second && (
+        <p className="text-dim" data-testid="live-magic-import-others" style={PARA}>
+          {second}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Said while the move runs, which can take a minute: a screen of "Checked" rows alone reads as stopped. */
 function working(items: MagicItem[], results: Record<string, MagicResult>): string {
   const done = Object.keys(results).length;
@@ -415,12 +457,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                 ))}
                 {view.finished && (
                   <>
-                    {/* Not of a Ravencoin wallet that is not there yet. */}
-                    {inNow(view.items, view.results).some((i) => magicShowedOnRavencoin(i) && !isHalf(view.results[i.key])) && (
-                      <p className="text-dim" data-testid="live-magic-import-ravencoin" style={PARA}>
-                        {RAVENCOIN_ROWS}
-                      </p>
-                    )}
+                    <WhereTheyAre items={view.items} results={view.results} />
                     {notOver && (
                       <p className="text-dim" style={PARA}>
                         {again ? retry : 'The app tries again each time it opens.'}
