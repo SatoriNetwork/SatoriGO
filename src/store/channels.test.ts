@@ -3371,11 +3371,13 @@ describe('claiming', () => {
       await channelsOf(receiver);
       chain.give(lockOf(receiver), COIN);
       const draft = await claimDrawn(address);
+      // Kept apart: a draft written over on its way would be compared with itself.
+      const { rawHex, txid } = draft;
       expect(draft.needsCoin).toBeGreaterThan(0n);
       chain.give(lockOf(receiver), 5n * COIN);
-      expect((await claimDrawn(address)).txid).not.toBe(draft.txid);
-      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
-      expect(chain.sent.slice(-1)).toEqual([draft.rawHex]);
+      expect((await claimDrawn(address)).txid).not.toBe(txid);
+      expect(await confirmed(draft)).toEqual({ ok: true, txid });
+      expect(chain.sent.slice(-1)).toEqual([rawHex]);
     });
 
     it('the chain does not answer: nothing is sent, and the same claim goes once it does', async () => {

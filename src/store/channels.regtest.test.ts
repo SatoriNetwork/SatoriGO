@@ -256,6 +256,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect(await B.channel(address)).toMatchObject({ paid: money(5n * EVR), canClaim: true });
     // The payer's next look: the relay that is behind is told the larger one too.
     expect(await A.channel(address)).toMatchObject({ paid: money(5n * EVR), unpublished: false });
+    await hold(RELAYS, B, second);
     // Either alone, on a phone that never saw the other.
     for (const [shut, other] of [[net.one, net.two], [net.two, net.one]]) {
       await other.up();
@@ -287,8 +288,10 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect((await B.channel(address)).paid).toEqual(money(EVR));
 
     await Promise.all([net.one.up(), net.two.up()]);
-    expect(await A.channel(address)).toMatchObject({ paid: money(3n * EVR), unpublished: false });
+    // One look tells them both. It waits for that no longer than a moment, so whether anything waits is asked of the next.
+    expect((await A.channel(address)).paid).toEqual(money(3n * EVR));
     await hold(RELAYS, B, waits.last);
+    expect(await A.channel(address)).toMatchObject({ paid: money(3n * EVR), unpublished: false });
     // None was signed: beside it is the first alone, which the phone had let go of and the relays still held.
     expect(await signedOn(payer, A)).toEqual({ last: waits.last, count: waits.count + 1 });
     expect((await B.channel(address)).paid).toEqual(money(3n * EVR));
