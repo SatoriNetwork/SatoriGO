@@ -27,6 +27,7 @@ import {
   passesAfterAsset,
   quoteCommitment,
   readChannelScript,
+  readCommitment,
   signCommitment,
   timeoutLength,
   timeoutOfDays,
@@ -68,6 +69,10 @@ const STRANGERS_AT_ONCE = 50;
 /** How many channels are read from the chain at once, as of shared wallets (groupList.ts). Each has four requests out
  *  at most, for its coins (p2sh.ts) and then for the headers of their blocks (channelClock.ts). */
 const READ_AT_ONCE = 4;
+/** How long one that is not kept is waited for, in ms: whoever opened it can put thousands of coins in, each asked for by itself. */
+const STRANGER_READ_MS = 20_000;
+/** Of the payments on one that is not kept, how many stay on the phone beside the newest, of the coin and of each asset. */
+const PAYMENTS_KEPT = 10;
 /** Relays refuse a note dated further ahead of their clock than about this, in seconds. */
 const FAR_AHEAD = 15 * 60;
 /** How far back the note of a script alone is dated, in seconds: before any payment whose lock can still run (388
@@ -113,7 +118,8 @@ export interface Row {
   commitments: Commitment[];
   /** Every coin ever read on its address, spent ones too. */
   coins: KeptCoin[];
-  /** Of one that is not kept and has no coin: the turn it was last looked up in, later ones being higher. */
+  /** Of one that is not kept: the turn it was last looked up in and no coin was seen in it, there being none or the chain
+   *  not having answered. Later ones are higher. */
   looked?: number;
   /** How many outputs the chain last listed on its address that the wallet does not read. */
   leftOut?: number;
@@ -518,7 +524,7 @@ async function refreshed(me: Me, address: string, { clock = chainClock(me.client
     if (last && takeCoins(now.row, last).length > 0) now.row.hidden = false;
     takeSteps(now.row, steps);
     const k = known(me, now.row)!;
-    for (const b of brought) if (b.script === now.row.script && takeCommitment(k, now.row, b)) now.row.hidden = false;
+    for (const b of inOrder(now.row, brought)) if (b.script === now.row.script && takeCommitment(k, now.row, b)) now.row.hidden = false;
     return { row: now.row, known: k, coins: unspent(now.row) };
   });
 }
@@ -663,6 +669,42 @@ async function fromRelays(
   };
 }
 
+/** In which order a row takes what was `brought`: the relays give the newest first, and of one that is not kept the last
+ *  that is taken stays as the newest. */
+const inOrder = (row: Row, brought: readonly Brought[]) => (row.unkept ? [...brought].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)) : brought);
+
+/** What stays of the payments on a channel that is not kept, newest first. Whoever opened it can sign one on every set of
+ *  the coins in it, and none stands for another. So there stay the newest, and of the rest PAYMENTS_KEPT that pay the most
+ *  coin and as many for each asset, of those made from it: the payer can put a worthless one in, and no amount of that
+ *  says that a payment in another can go. Before what they pay it counts whether their coins are all there and in a
+ *  block, as any other can come to nothing. */
+function mostPaying(k: Known, row: Row): Commitment[] {
+  const [newest, ...rest] = row.commitments;
+  if (rest.length <= PAYMENTS_KEPT) return row.commitments;
+  const coins = row.coins.map(coinOf);
+  const at = new Map(row.coins.map((coin) => [outpoint(coin), coin]));
+  const payments = rest.map((commitment) => {
+    const from = (madeOn(commitment) ?? []).map((spent) => at.get(spent));
+    const stands = from.length === 0 ? 0 : Math.min(...from.map((coin) => (!coin || coin.spent ? 0 : coin.height === undefined ? 1 : 2)));
+    let paid: Amounts = { coin: 0n, assets: {} };
+    try {
+      paid = readCommitment(k.channel, { commitment, address: k.address, receiverPubkey: k.terms.receiverPubkey, coins }).paid;
+    } catch {
+      // It pays nothing, or the step of its asset is not known: then the newest of that asset stay.
+    }
+    return { commitment, stands, paid, assets: from.map((coin) => coin?.asset) };
+  });
+  const most = (asset?: string) => {
+    const amount = ({ paid }: (typeof payments)[number]) => (asset === undefined ? paid.coin : (paid.assets[asset] ?? 0n));
+    return payments
+      .filter(({ assets }) => asset === undefined || assets.includes(asset))
+      .sort((a, b) => b.stands - a.stands || (amount(a) < amount(b) ? 1 : amount(a) > amount(b) ? -1 : 0))
+      .slice(0, PAYMENTS_KEPT);
+  };
+  const stay = new Set([newest, ...[undefined, ...assetNames(coins)].flatMap(most).map(({ commitment }) => commitment)]);
+  return row.commitments.filter((commitment) => stay.has(commitment));
+}
+
 /** Takes in a payment that was brought. True when the receiver has one it did not have. */
 function takeCommitment(k: Known, row: Row, { commitment, noMore, at }: Brought): boolean {
   // Before anything else: the relays may have brought that same payment first.
@@ -682,6 +724,7 @@ function takeCommitment(k: Known, row: Row, { commitment, noMore, at }: Brought)
   try {
     // Only what the payer signed gets in, and nothing kept goes but for one that pays no less.
     row.commitments = keepCommitments(k.channel, row.commitments, commitment, row.coins.map(coinOf));
+    if (row.unkept) row.commitments = mostPaying(k, row);
     return row.commitments.some((c) => c.partialTxHex === commitment.partialTxHex);
   } catch {
     return false;
@@ -774,7 +817,7 @@ export type StrangersLoaded =
       more: number;
       /** As in ChannelsLoaded. */
       chainNote: string | null;
-      /** The relays did not answer, or name more channels than are looked up at once. */
+      /** The relays did not answer, or not all the channels they name or the phone has were looked up. */
       relayNote: string | null;
       /** A relay had more for this wallet than it gives at once: a channel of a payer this phone does not know yet
        *  may not be among these. */
@@ -858,21 +901,49 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
   };
 }
 
+/** The chain, asked until `ms` are over: what is out then fails, and what is asked for after that fails unasked. */
+function askedFor(ms: number, me: Me, { medianTime, tip }: Clock) {
+  let isOver = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => {
+      isOver = true;
+      fail(new Error('timeout'));
+    }, ms);
+  });
+  // With nothing out nobody waits for it.
+  over.catch(() => undefined);
+  const unlessOver = <T>(ask: () => Promise<T>) => (isOver ? over : Promise.race([ask(), over]));
+  const client: ElectrumClient = Object.create(me.client, {
+    request: { value: (method: string, params?: unknown[]) => unlessOver(() => me.client.request(method, params)) },
+  });
+  return { me: { ...me, client }, clock: { tip, medianTime: (height: number) => unlessOver(() => medianTime(height)) }, isOver: () => isOver, done: () => clearTimeout(timer) };
+}
+
 /** Reads each of `scripts` from the chain, a few at once, over what `rows` say of its coins, and the steps of the assets
- *  there. A channel it does not answer for is not among what was read. */
-async function readAll(me: Me, scripts: readonly string[], rows: readonly Row[], clock: Clock) {
+ *  there. A channel it does not answer for is not among what was read, nor is one that takes longer than `most` ms, where
+ *  that is said: how many did is `late`. */
+async function readAll(me: Me, scripts: readonly string[], rows: readonly Row[], clock: Clock, most?: number) {
   const read = new Map<string, Read>();
+  const steps: Record<string, string> = {};
+  let late = 0;
   const before = new Map(rows.map((row) => [row.script, row.coins]));
   await eachAtOnce(scripts, READ_AT_ONCE, async (script) => {
     const k = known(me, { script });
     if (!k) return;
+    const within = most === undefined ? null : askedFor(most, me, clock);
+    const by = within?.me ?? me;
     try {
-      read.set(script, await readCoins(me, k, before.get(script) ?? [], clock));
+      const now = await readCoins(by, k, before.get(script) ?? [], within?.clock ?? clock);
+      Object.assign(steps, await assetSteps(by, assetNames(now.coins).filter((name) => !Object.hasOwn(steps, name))));
+      if (!within?.isOver()) read.set(script, now);
     } catch {
       // Shown as last seen.
     }
+    if (within?.isOver()) late++;
+    within?.done();
   });
-  return { read, steps: await assetSteps(me, assetNames([...read.values()].flatMap((r) => r.coins))) };
+  return { read, steps, late };
 }
 
 /** What the chain has of one channel and what was `brought` of it, written into its row, or into a new one. Null where
@@ -897,7 +968,7 @@ function takeIn(me: Me, rows: Row[], script: string, brought: readonly Brought[]
   // The payer opened it, and the old version kept only what was its person's.
   if (k.role === 'payer' || !onlyTold) delete row.unkept;
   // A record is no news: what the person hid stays hidden.
-  for (const b of brought) if (takeCommitment(k, row, b) && b.from === 'relay') row.hidden = false;
+  for (const b of inOrder(row, brought)) if (takeCommitment(k, row, b) && b.from === 'relay') row.hidden = false;
   return { row, known: k };
 }
 
@@ -1009,7 +1080,8 @@ async function strangersIn(me: Me, rows: readonly Row[], tip: Tip | null): Promi
  * Anyone can open one, and write that they did, as often as they like. So with `ask` the chain is read for no more than
  * three times STRANGERS_AT_ONCE of them, whatever is stored: the first page, which the relays are asked about by name; those
  * the notes have news of, new ones too, the ones of who pays a channel the person keeps first and then by the newest note;
- * and those with nothing in them when last read, in turn, since one wrong answer of the chain can say so.
+ * and those with nothing in them when last read, in turn, since one wrong answer of the chain can say so. One that is not
+ * read within STRANGER_READ_MS is left as it was, and asked for after the others the next time.
  * One with nothing in it is not shown. Where no payment on it is kept either, it goes once the chain has said so again: its
  * note and a coin bring it back as they brought it first.
  *
@@ -1042,12 +1114,22 @@ export async function loadStrangers(
     const empty = ask === 'more' ? [] : before.filter((row) => row.coins.every((coin) => coin.spent) && !named.includes(row.script) && apart(me, row));
     const inTurn = empty.sort((a, b) => (a.looked ?? 0) - (b.looked ?? 0)).slice(0, STRANGERS_AT_ONCE);
     const turn = 1 + before.reduce((latest, row) => Math.max(latest, row.looked ?? 0), 0);
-    const scripts = [...page.map((row) => row.script), ...named, ...inTurn.map((row) => row.script)];
+    // The chain not having answered for one the last time, it holds up none that it was not asked for since.
+    const lookedIn = new Map(before.map((row) => [row.script, row.looked ?? 0]));
+    const scripts = [...page.map((row) => row.script), ...named, ...inTurn.map((row) => row.script)].sort((a, b) => (lookedIn.get(a) ?? 0) - (lookedIn.get(b) ?? 0));
     // A relay that does not look notes up by name gives those of the person's own channels here alone.
     const mine = new Set(own.map((row) => row.script));
     const toOwn = brought.filter((b) => b.commitment && mine.has(b.script));
-    const chain = await readAll(me, scripts, before, chainClock(me.client));
+    // Those asked for first are noted before they are: where the app is closed while they are waited for, the next look
+    // begins with others. That it cannot be written stops nothing.
+    const first = new Set(scripts.slice(0, READ_AT_ONCE));
+    const note = (kept: Row[]) => {
+      for (const row of kept) if (row.unkept && first.has(row.script)) row.looked = turn;
+    };
+    if (first.size > 0) await changeRows(me.rows, note).catch(() => undefined);
+    const chain = await readAll(me, scripts, before, chainClock(me.client), STRANGER_READ_MS);
     read = chain.read;
+    left += chain.late;
     asked = new Set(scripts);
     if (scripts.length > 0 || toOwn.length > 0) {
       rows = await changeRows(me.rows, (kept) => {
@@ -1055,7 +1137,7 @@ export async function loadStrangers(
           const now = unlessOvertaken(me, script, read.get(script));
           const row = takeIn(me, kept, script, brought.filter((b) => b.script === script), now, chain.steps)?.row;
           if (!row?.unkept) continue;
-          if (row.coins.some((coin) => !coin.spent)) delete row.looked;
+          if (now && row.coins.some((coin) => !coin.spent)) delete row.looked;
           else if (now && row.commitments.length === 0) kept.splice(kept.indexOf(row), 1);
           else row.looked = turn;
         }

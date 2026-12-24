@@ -12,7 +12,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { EVRMORE_ISSUE, issueOutputs } from '../services/chain/assetIssue';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
-import { channelScript, offered, passesAfterAsset, timeoutOfDays, type Commitment } from '../services/chain/channel';
+import { channelScript, offered, passesAfterAsset, signCommitment, timeoutOfDays, type Commitment } from '../services/chain/channel';
 import { EVRMORE_MAINNET } from '../services/chain/chainParams';
 import { addressToHash160, scriptToElectrumScripthash } from '../services/chain/keys';
 import { ELECTRUM_METHODS } from '../services/chain/network';
@@ -2204,6 +2204,244 @@ describe('a channel only a relay spoke of', () => {
     expect(await loadStrangers(true, { tip: own.tip })).toMatchObject({ channels: [], ownNews: true });
     expect(await loadChannels(false, own)).toMatchObject({ channels: [{ address, paid: money(COIN), canClaim: true, fresh: true }] });
     expect(await loadStrangers(true, { tip: own.tip })).toMatchObject({ ownNews: false });
+  });
+
+  describe('what its payer signs, on every set of the coins in it', () => {
+    const NOW = 1_800_000_000;
+    /** A channel somebody opened to the receiver. `gives` puts a coin in it, or an asset; `signs` is a payment on some of
+     *  those, whatever its payer signed before, and `writes` the note of one, each under a name of its own. */
+    function signer(name = 'signs a lot') {
+      const other = otherPayer(name, keyOf(receiver));
+      const secret = sha256(new TextEncoder().encode(name));
+      const channel = { script: other.script, net: EVRMORE_MAINNET, steps: { SATORI: 1n, JUNK: 1n } };
+      const lock = p2shOutputScript(other.script);
+      type Coin = { txid: string; vout: number; valueSats: bigint; assetName?: string; height: number };
+      const gives = (value: bigint, assetName?: string, confirmed = true): Coin => {
+        const { txid, vout, height } = chain.give(bytesToHex(assetName ? p2shAssetScript(other.script, assetName, value, EVRMORE_MAINNET) : lock), assetName ? 0n : value, confirmed);
+        return { txid, vout, valueSats: value, assetName, height };
+      };
+      const signs = (coins: Coin[], pay: { coin: bigint; assets: Record<string, bigint> }): Commitment =>
+        signCommitment(channel, { coins, known: [], pay, senderKey: secret }).commitment;
+      const writes = (commitment: Commitment, i: number): Note =>
+        sealNote(
+          { kind: KIND.CHANNEL_PAYMENT, name: `${other.address} ${i}`, to: keyOf(receiver), content: JSON.stringify({ v: 1, blockchain: 'evrmore_mainnet', script: bytesToHex(other.script), ...commitment }), at: NOW + i },
+          secret,
+        );
+      return { ...other, gives, signs, writes };
+    }
+    const hexOf = (commitments: unknown) => (commitments as Commitment[]).map((c) => c.partialTxHex);
+    const stored = async () => hexOf((await kept(receiver))[0].commitments);
+
+    it('MONEY: of 40 payments the ten that pay the most stay and the newest, a claim takes the largest, and once it is kept all are taken', async () => {
+      const { address, gives, signs, writes } = signer();
+      const small = Array.from({ length: 6 }, () => gives(COIN / 10n));
+      // Every set of them pays another amount, a larger set never less than one in it: none stands for another.
+      const sets = Array.from({ length: 63 }, (_, i) => small.filter((_, bit) => ((i + 1) >> bit) & 1)).sort((a, b) => a.length - b.length).slice(-40);
+      const all = sets.map((coins, i) => ({ of: signs(coins, money(BigInt(coins.length) * 8_000_000n + BigInt(i) * 100n)) }));
+      // The largest is written first and the smallest last.
+      const byTime = [...all].reverse();
+      fakeRelays.given(byTime.map(({ of }, at) => writes(of, at)));
+      const [shown] = await channelsOf(receiver);
+      const most = all.slice(-10).map(({ of }) => of.partialTxHex);
+      expect((await stored()).sort()).toEqual([...most, all[0].of.partialTxHex].sort());
+      expect((await stored())[0]).toBe(all[0].of.partialTxHex);
+      const largest = 6n * 8_000_000n + 39n * 100n;
+      expect(shown).toMatchObject({ address, canClaim: true, paid: money(largest) });
+      expect((await claimDrawn(address)).paid).toEqual(money(largest));
+      // One more, on the same coins as the largest, which it stands for.
+      const larger = signs(small, money(largest + 1000n));
+      fakeRelays.given([writes(larger, 100)]);
+      expect(await channelsOf(receiver)).toMatchObject([{ paid: money(largest + 1000n) }]);
+      expect(await stored()).toHaveLength(11);
+      expect((await stored())[0]).toBe(larger.partialTxHex);
+
+      await keepChannel(address);
+      await channelsOf(receiver);
+      expect((await stored()).sort()).toEqual([...all.slice(0, -1).map(({ of }) => of.partialTxHex), larger.partialTxHex].sort());
+    }, 60_000);
+
+    it('MONEY: what pays the most of an asset does not go for what pays coin, nor for another asset', async () => {
+      const { gives, signs, writes } = signer();
+      const [satori, junk] = [gives(5_000n, 'SATORI'), gives(9_000n, 'JUNK')];
+      const coins = Array.from({ length: 24 }, () => gives(COIN / 10n));
+      const real = signs([satori, coins[0]], money(0n, { SATORI: 5_000n }));
+      const inCoin = coins.slice(1, 13).map((coin, i) => signs([coin], money(5_000_000n + BigInt(i))));
+      const inJunk = coins.slice(12).map((coin, i) => signs([junk, coin], money(0n, { JUNK: 8_000n + BigInt(i) })));
+      fakeRelays.given([real, ...inCoin, ...inJunk].map(writes));
+      await channelsOf(receiver);
+      expect(await stored()).toContain(real.partialTxHex);
+      // Ten in coin, ten in JUNK, the one in SATORI, and the newest.
+      expect(await stored()).toHaveLength(22);
+    }, 60_000);
+
+    it.each(['in no block yet', 'gone since'])('MONEY: what stands does not go for larger ones on a coin that is %s', async (what) => {
+      const { address, script, gives, signs, writes } = signer();
+      const firm = gives(COIN);
+      const real = signs([firm], money(COIN / 2n));
+      const big = gives(3n * COIN, undefined, what === 'gone since');
+      const dust = Array.from({ length: 12 }, () => gives(COIN / 100n));
+      const larger = dust.map((coin, i) => signs([big, coin], money(2n * COIN + BigInt(i))));
+      fakeRelays.given([real, ...larger.slice(0, 9)].map(writes));
+      await channelsOf(receiver);
+      const coin = chain.unspent(bytesToHex(p2shOutputScript(script))).find((each) => each.txid === big.txid)!;
+      if (what === 'gone since') coin.spent = true;
+      fakeRelays.given(larger.slice(9).map((of, i) => writes(of, 50 + i)));
+      await channelsOf(receiver);
+      expect(await stored()).toHaveLength(11);
+      coin.spent = true;
+      expect(await channelsOf(receiver)).toMatchObject([{ address, canClaim: true, paid: money(COIN / 2n) }]);
+      expect(await stored()).toContain(real.partialTxHex);
+    }, 60_000);
+  });
+
+  describe('one the chain does not answer for', () => {
+    /** The requests for the coins of these are never answered. */
+    function neverAnswers(scripts: Uint8Array[]) {
+      const silent = new Set(scripts.map(lockHash));
+      const ask = chain.client.request;
+      const never = new Promise(() => {});
+      chain.client.request = ((method: string, params?: unknown[]) => (silent.has((params as string[])?.[0]) ? never : ask(method, params))) as typeof ask;
+    }
+    /** How many seconds of the clock `work` took. */
+    async function secondsOf(work: Promise<unknown>): Promise<number> {
+      let ended = false;
+      void work.finally(() => (ended = true)).catch(() => undefined);
+      let seconds = 0;
+      for (; !ended && seconds < 200; seconds++) await vi.advanceTimersByTimeAsync(1000);
+      return seconds;
+    }
+    const looksNow = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    /** Five more than are read at once, the first four never answered for, each with a coin and a payment. */
+    async function nine() {
+      const all = Array.from({ length: 9 }, (_, i) => rowFor(`slow ${i}`, [BigInt(100 - i) * COIN], { commitments: SOME }));
+      await storage.set(nameOf(receiver), all.map(({ row }) => row));
+      return { all, slow: all.slice(0, 4), rest: all.slice(4), locks: (of: typeof all) => of.map(({ script }) => lockHash(script)) };
+    }
+
+    it('is waited for 20 seconds, then those behind it are read in the same look; it stays as it was, and is counted as not looked up', async () => {
+      const { all, slow, rest } = await nine();
+      const before = await kept(receiver);
+      const more = chain.give(bytesToHex(p2shOutputScript(rest[0].script)), COIN);
+      neverAnswers(slow.map(({ script }) => script));
+      as(receiver);
+      const own = await loadChannels();
+      if (!own.ok) throw new Error(own.message);
+      looksNow();
+      const loading = loadStrangers(true, { tip: own.tip });
+      const seconds = await secondsOf(loading);
+      expect(seconds).toBeGreaterThanOrEqual(20);
+      // Not once for each of the four.
+      expect(seconds).toBeLessThan(40);
+      const others = await loading;
+      if (!others.ok) throw new Error(others.message);
+      expect(others.channels.map((c) => [c.address, c.fresh])).toEqual(all.map(({ address }, i) => [address, i > 3]));
+      expect(others.channels[4].holds).toEqual(money(96n * COIN + more.value));
+      expect(others.relayNote).toMatch(/\b4 more were not/);
+      expect(others.count).toBe(9);
+      const after = await kept(receiver);
+      expect(after.slice(0, 4)).toMatchObject(before.slice(0, 4));
+    });
+
+    it('one with no coin and no payment is not taken for empty, and one not on the phone is not taken up', async () => {
+      const [row, note] = [rowFor('slow and empty', [COIN]), rowFor('slow and new', [COIN])];
+      await storage.set(nameOf(receiver), [{ ...row.row, coins: [] }]);
+      fakeRelays.given([note.says(1_800_000_000)]);
+      neverAnswers([row.script, note.script]);
+      looksNow();
+      const loading = looked(receiver);
+      await secondsOf(loading);
+      const { others } = await loading;
+      expect((await kept(receiver)).map((each) => each.script)).toEqual([row.row.script]);
+      expect(others.relayNote).toMatch(/\b2 more were not/);
+    });
+
+    it('nothing more of it is asked once the time is over', async () => {
+      const { script, row } = rowFor('many coins', Array.from({ length: 40 }, () => COIN));
+      await storage.set(nameOf(receiver), [{ ...row, coins: [] }]);
+      as(receiver);
+      const own = await loadChannels();
+      if (!own.ok) throw new Error(own.message);
+      looksNow();
+      const ask = chain.client.request;
+      let asked = 0;
+      // Four at once, and four seconds each: half of them in the time there is.
+      chain.client.request = (async (method: string, params?: unknown[]) => {
+        if (method === ELECTRUM_METHODS.txGet) {
+          asked++;
+          await new Promise((done) => setTimeout(done, 4000));
+        }
+        return ask(method, params);
+      }) as typeof ask;
+      await secondsOf(loadStrangers(true, { tip: own.tip }));
+      const then = asked;
+      expect(then).toBeGreaterThan(15);
+      expect(then).toBeLessThan(30);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toBe(then);
+      expect((await kept(receiver))[0]).toMatchObject({ script: bytesToHex(script), coins: [] });
+    });
+
+    it('nor for the step of an asset in it', async () => {
+      const { script, row } = rowFor('some assets', [COIN]);
+      for (const name of ['SATORI', 'JUNK', 'MORE']) chain.give(bytesToHex(p2shAssetScript(script, name, 5n, EVRMORE_MAINNET)), 0n);
+      await storage.set(nameOf(receiver), [row]);
+      const ask = chain.client.request;
+      const never = new Promise(() => {});
+      let asked = 0;
+      chain.client.request = ((method: string, params?: unknown[]) => {
+        if (method !== ELECTRUM_METHODS.assetGetMeta) return ask(method, params);
+        asked++;
+        return never;
+      }) as typeof ask;
+      looksNow();
+      const loading = looked(receiver);
+      expect(await secondsOf(loading)).toBeLessThan(40);
+      const { others } = await loading;
+      expect(others).toMatchObject({ channels: [{ fresh: false }], relayNote: expect.stringMatching(/\b1 more was not/) });
+      // As it was: what was read of it without the steps is not taken in.
+      expect(others.channels[0].holds).toEqual(money(COIN));
+      expect(asked).toBe(1);
+    });
+
+    it("the person's own are waited for as long as the server is", async () => {
+      const { address, script, row } = rowFor('kept and slow', [COIN]);
+      await storage.set(nameOf(receiver), [{ ...row, unkept: undefined }]);
+      const ask = chain.client.request;
+      chain.client.request = (async (method: string, params?: unknown[]) => {
+        if (params?.[0] === lockHash(script)) await new Promise((done) => setTimeout(done, 30_000));
+        return ask(method, params);
+      }) as typeof ask;
+      looksNow();
+      const loading = looked(receiver);
+      expect(await secondsOf(loading)).toBeGreaterThanOrEqual(30);
+      expect((await loading).own).toMatchObject({ channels: [{ address, fresh: true }], chainNote: null });
+    });
+
+    it('is asked for after those a look that was cut short did not come to, and after a look that ended too', async () => {
+      const { slow, rest, locks } = await nine();
+      neverAnswers(slow.map(({ script }) => script));
+      as(receiver);
+      const own = await loadChannels();
+      if (!own.ok) throw new Error(own.message);
+      looksNow();
+      const asked = looksUp();
+      // The app is closed ten seconds into the look.
+      void loadStrangers(true, { tip: own.tip }).catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(asked()).toEqual(locks(slow));
+      const left = await kept(receiver);
+      vi.useRealTimers();
+      const again = await restarted();
+      looksNow();
+      const next = again.loadStrangers(true, { tip: own.tip });
+      await vi.advanceTimersByTimeAsync(0);
+      await secondsOf(next);
+      expect(left.filter((row) => row.looked)).toHaveLength(4);
+      expect(asked()).toEqual([...locks(rest), ...locks(slow)]);
+      const last = again.loadStrangers(true, { tip: own.tip });
+      await secondsOf(last);
+      expect(asked()).toEqual([...locks(rest), ...locks(slow)]);
+    });
   });
 
   it("the mark on a payer's row says nothing, and goes", async () => {
