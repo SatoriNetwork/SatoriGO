@@ -1819,6 +1819,9 @@ describe('where money goes into a shared wallet', () => {
     ['it is not on the person’s list', false, () => {}],
     ['no account of theirs is an owner', true, () => as(STRANGER_KEY, 'Other')],
     ['this app cannot sign for its version', true, () => void (fake.singleton = O3)],
+    ['a module on it can spend with no signature', true, () => void (fake.modules = [O3])],
+    ['a helper that is not Safe’s can sign for it', true, () => void (fake.handler = O2)],
+    ['a guard on it can block its payments', true, () => void (fake.guard = PAYEE)],
   ])('never invites money when %s', async (_what, listed, arrange) => {
     arrange();
     await open(vi.fn(), listed);

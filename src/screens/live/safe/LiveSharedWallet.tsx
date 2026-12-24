@@ -365,8 +365,10 @@ function Main({ go, listed }: { go(view: View): void; listed?: boolean }) {
   const other = owner ? undefined : wallets.find((w) => isSafeOwner(safe, w.address));
   const version = safe.version;
   // Money is asked for only where it would be the person's to spend. Anyone can make a shared wallet that names them
-  // as an owner, at an address made to look like one of theirs.
-  const receives = !!listed && !!version && wallets.some((w) => isSafeOwner(safe, w.address));
+  // as an owner, at an address made to look like one of theirs; and a module, a helper that is not Safe's or a guard
+  // lets somebody else take what is sent there, or keep it in.
+  const plain = !safe.modules.length && !safe.foreignHandler && !safe.guard;
+  const receives = !!listed && !!version && plain && wallets.some((w) => isSafeOwner(safe, w.address));
   // With the service not answering, a row of it unread, or the payments not all read, an empty list is not known to be
   // all there is.
   const unsure = !!serviceNote || leftOut > 0 || !waitingRead;
