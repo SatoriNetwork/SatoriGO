@@ -975,7 +975,7 @@ describe('asked for again (the button where a wallet is added)', () => {
     };
   }
   /** One showing of the screen, until it asks something of the person or leaves by itself. */
-  async function visit(keys: ReturnType<typeof phone>, again: boolean, service: MagicTarget = real()) {
+  async function visit(keys: ReturnType<typeof phone>, again: boolean, service: MagicTarget & Pick<LiveWalletService, 'lockApp'> = real()) {
     cleanup();
     const onDone = vi.fn();
     render(<LiveMagicImport keys={keys} onDone={onDone} service={service} again={again} />);
