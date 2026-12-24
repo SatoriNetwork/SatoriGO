@@ -136,6 +136,7 @@ function scanResult(over: Partial<{
   changeScanned: number;
   failedReads: number;
   complete: boolean;
+  usedFurther: number | null;
 }>) {
   return {
     scanned: 20,
@@ -224,6 +225,27 @@ describe('liveStore.scanForUsedAddresses', () => {
     // The newly covered addresses are on screen, and their balances were fetched.
     expect(s.addresses.length).toBe(6);
     await vi.waitFor(() => expect(hoisted.provider.getAllAssetBalances).toHaveBeenCalled());
+  });
+
+  // Another wallet of the words was paid at every other address.
+  it('reports the used ones as found, not every address it added, and reloads them all', async () => {
+    hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({ addressCountAfter: 9, usedFurther: 4 }));
+    hoisted.listAddresses.mockResolvedValue(addressList(9));
+
+    await state().scanForUsedAddresses();
+
+    expect(state().addressScan.result).toMatchObject({ found: 4, addressCount: 9 });
+    expect(state().addressScan.result).not.toHaveProperty('upToLastUsed');
+    expect(state().addresses.length).toBe(9);
+  });
+
+  it('says so where the scan could not tell which of the added ones were used', async () => {
+    hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({ addressCountAfter: 9, usedFurther: null }));
+    hoisted.listAddresses.mockResolvedValue(addressList(9));
+
+    await state().scanForUsedAddresses();
+
+    expect(state().addressScan.result).toMatchObject({ found: 8, upToLastUsed: true });
   });
 
   it('reports "nothing found" without spending a single extra network read', async () => {

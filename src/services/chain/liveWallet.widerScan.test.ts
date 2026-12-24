@@ -182,7 +182,8 @@ describe('legacy (BIP-44) addresses of Bitcoin and Litecoin', () => {
 
     const res = await svc.discoverUsedAddresses();
 
-    expect(res).toMatchObject({ legacyCountBefore: 0, legacyCountAfter: 3, complete: true });
+    // Legacy receive 0 is covered on the way to 1, and has no history of its own.
+    expect(res).toMatchObject({ legacyCountBefore: 0, legacyCountAfter: 3, usedFurther: 2, complete: true });
     const list = [
       { index: 0, address: v.native0 },
       { index: 0, address: v.legacy0, legacy: true },

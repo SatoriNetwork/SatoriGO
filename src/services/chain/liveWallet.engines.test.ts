@@ -231,6 +231,8 @@ describe('LiveWalletService: Zcash', () => {
     // /0/19 holds a coin, so /0/25 is within the gap; change /1/19 and then /1/21.
     const res = await svc.discoverUsedAddresses({ zcash: gateway([at(0, 19), at(0, 25), at(1, 19), at(1, 21)]).rpc });
     expect(res).toMatchObject({ addressCountBefore: 20, addressCountAfter: 26, changeCountBefore: 20, changeCountAfter: 22 });
+    // This walk stops at the last used one, so it cannot say how many between had history.
+    expect(res.usedFurther).toBeNull();
     const grown = [...Array.from({ length: 26 }, (_, i) => at(0, i)), ...Array.from({ length: 22 }, (_, i) => at(1, i))];
     expect(grown.slice(0, 20)).toEqual(session.slice(0, 20));
     expect(svc.zcashKeysOfActive().watch.map((k) => k.address)).toEqual(grown);

@@ -21,7 +21,7 @@ export async function walkGap(
     failures: number;
     stopped: () => boolean;
     /** Each answer, in the addresses' order. */
-    answered?: (used: boolean | null, highestUsedIndex: number) => void;
+    answered?: (used: boolean | null, highestUsedIndex: number, index: number) => void;
   },
 ): Promise<GapWalkResult> {
   let highestUsedIndex = -1;
@@ -55,7 +55,7 @@ export async function walkGap(
       }
       // used === null deliberately touches neither gap counter.
 
-      opts.answered?.(used, highestUsedIndex);
+      opts.answered?.(used, highestUsedIndex, indexes[i]);
 
       if (used === false && consecutiveEmpty >= opts.gap) endedOnGapLimit = true;
       if (used === null && consecutiveFailures >= opts.failures) {

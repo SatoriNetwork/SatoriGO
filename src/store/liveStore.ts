@@ -1419,8 +1419,10 @@ export interface AddressScanState {
   scanned: number;
   /** Result of the last finished scan, or null when none has run this session. */
   result: {
-    /** How many receive addresses the scan ADDED (0 = nothing was found). */
+    /** Further addresses the scan found used (0 = none). With upToLastUsed it
+     *  is every address added, used or not: the scan could not tell. */
     found: number;
+    upToLastUsed?: boolean;
     /** The wallet's address count after the scan. */
     addressCount: number;
     /** False when the answer is only a lower bound (see AddressScanResult). */
@@ -3729,7 +3731,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         scanning: false,
         scanned: res.scanned,
         result: {
-          found,
+          found: res.usedFurther ?? found,
+          ...(res.usedFurther === null ? { upToLastUsed: true } : {}),
           addressCount: res.addressCountAfter,
           complete: res.complete,
           failedReads: res.failedReads,

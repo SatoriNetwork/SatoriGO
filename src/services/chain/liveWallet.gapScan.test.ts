@@ -177,6 +177,20 @@ describe('discoverUsedAddresses — what it finds', () => {
     expect((await svc.listAddresses()).length).toBe(1);
   });
 
+  it('counts the used addresses past the ones it showed, never the empty ones between', async () => {
+    const at = (used: number[]) => (i: number): Answer => (used.includes(i) ? 'used' : 'empty');
+    const svc = await importedWallet(scanClient(at([0, 2, 4]), at([1])));
+
+    // Six addresses more are shown; receive 2 and 4 and change 1 are the used ones.
+    expect(await svc.discoverUsedAddresses()).toMatchObject({
+      addressCountAfter: 5,
+      changeCountAfter: 2,
+      usedFurther: 3,
+    });
+    // The same history again: none of it is further now.
+    expect((await svc.discoverUsedAddresses()).usedFurther).toBe(0);
+  });
+
   it('leaves a wallet with NO history at all at one address', async () => {
     const client = scanClient(() => 'empty');
     const svc = await importedWallet(client);

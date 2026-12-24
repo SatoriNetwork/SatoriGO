@@ -466,6 +466,10 @@ export interface AddressScanResult {
   watchedCountAfter: number;
   /** Wallets created for further accounts that had history. */
   accountsAdded: number;
+  /** Addresses with history past the counts before, the chain's own type and
+   *  legacy, both chains: never the empty ones between. null: the walk cannot
+   *  tell (Zcash's stops at the last used one). */
+  usedFurther: number | null;
   /** Indices whose history could not be read. Counted, never treated as empty. */
   failedReads: number;
   /** True ONLY when the scan reached the BIP44 gap limit with every index
@@ -5608,6 +5612,7 @@ export class LiveWalletService implements WalletEngine {
         changeCountAfter: 0,
         changeScanned: 0,
         ...NOTHING_ADDED,
+        usedFurther: 0,
         failedReads: 0,
         complete: true,
       };
@@ -5647,6 +5652,12 @@ export class LiveWalletService implements WalletEngine {
     // Of the scanned account's own receive chain, for the progress report.
     let receiveHighest = -1;
     const none: ChainScan = { highestUsedIndex: -1, endedOnGapLimit: false };
+    // How far this wallet's counts reached, for what is found used past them.
+    const shown: Partial<Record<ScanType, AddressCounts>> = {
+      native: { receive: addressCountBefore, change: changeCountBefore },
+      legacy: entry.legacy ?? { receive: 0, change: 0 },
+    };
+    let usedFurther = 0;
     // Only a wallet owed a scan keeps answers: one whose reward key moves scans at
     // every unlock and asks all again.
     const owes = !!net.legacyBip44 || entry.widerScanned === false;
@@ -5657,6 +5668,7 @@ export class LiveWalletService implements WalletEngine {
     const scanChain = async (account: number, change: 0 | 1, type: ScanType = 'native'): Promise<ChainScan> => {
       const ownNative = account === ownAccount && type === 'native';
       const chain = `${account}/${type}/${change}`;
+      const past = account === ownAccount ? shown[type]?.[change === 0 ? 'receive' : 'change'] : undefined;
       // true = has history, false = provably empty, null = could not be read.
       const ask = async (index: number): Promise<boolean | null> => {
         let used: boolean;
@@ -5674,7 +5686,8 @@ export class LiveWalletService implements WalletEngine {
         last: MAX_SCAN_INDEX,
         failures: MAX_CONSECUTIVE_READ_FAILURES,
         stopped: sessionMoved,
-        answered: (used, highestUsedIndex) => {
+        answered: (used, highestUsedIndex, index) => {
+          if (used && past !== undefined && index >= past) usedFurther++;
           if (!ownNative) otherScanned++;
           else if (change === 0) scanned++;
           else changeScanned++;
@@ -5868,6 +5881,7 @@ export class LiveWalletService implements WalletEngine {
       watchedCountBefore,
       watchedCountAfter,
       accountsAdded,
+      usedFurther,
       failedReads,
       // A gap-limit finish on EVERY chain with every address answered is the only
       // authoritative outcome. The ceiling, a dead connection and a lock leave a lower bound.
@@ -5964,6 +5978,7 @@ export class LiveWalletService implements WalletEngine {
       changeCountAfter: open ? after.change : before.change,
       changeScanned: 0,
       ...NOTHING_ADDED,
+      usedFurther: null,
       failedReads: failed ? 1 : 0,
       complete: !failed && open && receive.endedOnGapLimit && change.endedOnGapLimit,
     };
