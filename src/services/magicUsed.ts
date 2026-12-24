@@ -107,6 +107,9 @@ async function ask(network: ChainNetwork, open: Entry[]): Promise<void> {
   client.close();
 }
 
+/** A wallet that is not among `there`, the ids of the app's, goes off the record, its 'base' line too. */
+export const keepMagicUsedOf = (there: Set<string>) => change((entries) => entries.filter((e) => there.has(e.id)));
+
 /** Asks about each wallet not yet known to hold something, by its addresses alone. One no longer in the
  *  app (removed, or all of it reset) goes off the record unasked. Never throws: what was not answered or
  *  written is asked again by a later call. */
@@ -116,7 +119,7 @@ export async function lookUpMagicUsed(): Promise<void> {
     if (kept.length === 0) return;
     // The service's own list: the screen's copy of it can be empty for a moment.
     const there = new Set((await liveService().listWallets()).map((w) => w.id));
-    await change((entries) => entries.filter((e) => there.has(e.id)));
+    await keepMagicUsedOf(there);
     const open = kept.filter((e) => !e.found && there.has(e.id));
     await Promise.allSettled(CHAINS.map((network) => ask(network, open)));
   } catch {

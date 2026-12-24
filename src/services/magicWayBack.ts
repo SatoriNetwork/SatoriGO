@@ -3,8 +3,9 @@
 //
 // The move (magicImport.ts) runs on a store held in memory, so nothing is written until every key with an
 // address is in and checked. Then ONE write swaps the locked wallets for the ones the move made, what is
-// kept by wallet id is copied for those, and each of them is read back from the phone and opened. One that
-// does not open: a second write puts all back, and the copies are removed.
+// kept by wallet id is copied for those and the move's lines of where else they were used are kept, and each
+// of them is read back from the phone and opened. One that does not open: a second write puts all back, and
+// the copies and lines are taken off again.
 //
 // The screen's part (LiveMagicImport): asking the phone's lock, reading the keys, and the move's note.
 
@@ -14,7 +15,7 @@ import { onChain, withAddressesOf } from './chain/sameWallet';
 import { seedIdOfHeld } from './chain/seedId';
 import { isVaultRecordV2 } from './chain/vault';
 import { isIn, magicHeld, magicMakes, runMagicImport, type MagicItem, type MagicResult } from './magicImport';
-import { addMagicUsed } from './magicUsed';
+import { addMagicUsed, keepMagicUsedOf } from './magicUsed';
 import { forgetDeclinedOffer } from './phoneLock';
 import { MemoryStorageAdapter, type KeyValueStorage } from './storage';
 
@@ -188,6 +189,10 @@ async function bringBack(
     await phone.storage.get(key).then((value) => phone.storage.set(carried, value)).catch(() => undefined);
   }
 
+  // The move's lines of where else a wallet was used (magicUsed.ts) are kept now for the same reason. A line
+  // that cannot be written is that line lost: the wallets are there.
+  await addMagicUsed(memory, ids).catch(() => undefined);
+
   let good = true;
   for (const wallet of made) good &&= await opens(phone.storage, wallet);
   if (!good) {
@@ -203,13 +208,12 @@ async function bringBack(
         return true;
       })
       .catch(() => false);
-    // The copies go with the wallets they were made for. One that cannot be removed holds nothing up.
+    // The copies and lines go with the wallets they were made for. One that cannot be removed holds nothing up.
     if (undone) for (const key of copies) await phone.storage.remove(key).catch(() => undefined);
+    if (undone) await keepMagicUsedOf(new Set(before.order)).catch(() => undefined);
     return { end: undone ? 'undone' : 'stuck', results };
   }
 
-  // A line that cannot be written is that line lost: the wallets are there.
-  await addMagicUsed(memory, ids).catch(() => undefined);
   await forgetSavedPasswords();
   return { end: 'done', results };
 }

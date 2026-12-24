@@ -286,7 +286,7 @@ describe('the way back past a forgotten app password', () => {
     expect(forgetSavedPasswords).toHaveBeenCalledTimes(1);
   }, 120_000);
 
-  it('has those copied already where the phone dies before any new wallet is opened', async () => {
+  it('has those copied and the lines kept where the phone dies before any new wallet is opened', async () => {
     const old = keptBy(ids);
     for (const key of old) await phone.set(key, [key]);
     let written = false;
@@ -304,12 +304,24 @@ describe('the way back past a forgotten app password', () => {
     phone.hook = () => undefined;
     const now = keptBy(await idsNow());
     for (const [i, key] of now.entries()) expect([key, await phone.get(key)]).toEqual([key, [old[i]]]);
+    // The phone's own line, then those of the wallets made, under their new ids.
+    const names = Object.fromEntries(Object.entries(await idsNow()).map(([name, id]) => [id, name]));
+    const lines = (await phone.get<{ id: string; chain: string }[]>('magicUsed'))!;
+    expect(lines.map((line) => [names[line.id], line.chain])).toEqual([
+      ['Open', EVRMORE_MAINNET.chainId],
+      ['Savings', EVRMORE_MAINNET.chainId],
+      ['Savings', 'base'],
+      ['Savings on Raven', RAVENCOIN_MAINNET.chainId],
+      ['Wallet 2 (Ravencoin)', RAVENCOIN_MAINNET.chainId],
+      ['Keypair 1 (Ravencoin)', RAVENCOIN_MAINNET.chainId],
+    ]);
   }, 120_000);
 
   it('has every new wallet there, opening with nothing, where the phone dies right after the write', async () => {
     let after: LiveWalletsStore | undefined;
     phone.hook = (op, key, value) => {
-      if (after) return new Promise(() => undefined);
+      // 'magicUsed' is still answered: its writes take turns (magicUsed.ts), and one never answered holds all later ones.
+      if (after && key !== 'magicUsed') return new Promise(() => undefined);
       if (op === 'set' && key === 'liveWallets') after = structuredClone(value as LiveWalletsStore);
     };
     void run();
@@ -660,6 +672,19 @@ describe('the way back past a forgotten app password', () => {
       phone.hook = () => undefined;
       const now = keptBy(await idsNow());
       expect(await Promise.all(now.map(async (key) => (await phone.get(key)) !== undefined))).toEqual([true, true, true, true, true]);
+      const { Savings } = await idsNow();
+      const lines = (await phone.get<{ id: string; chain: string }[]>('magicUsed'))!;
+      expect(lines.filter((line) => line.id === Savings).map((line) => line.chain)).toEqual([EVRMORE_MAINNET.chainId, 'base']);
+    }, 120_000);
+
+    it('is undone all the same where the lines of the wallets made cannot be taken off again', async () => {
+      let writes = 0;
+      // The first write of them lands, the one that takes them off does not.
+      spoilt((op, key) => {
+        if (op === 'set' && key === 'magicUsed' && ++writes > 1) throw new Error('QuotaExceededError');
+      });
+      expect((await run()).end).toBe('undone');
+      expect(writes).toBe(2);
     }, 120_000);
 
     it('says apart when it cannot be put back, with the locked wallets still set aside', async () => {
