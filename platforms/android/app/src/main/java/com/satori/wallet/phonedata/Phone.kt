@@ -23,7 +23,7 @@ object Phone {
     @Synchronized
     fun data(context: Context): PhoneData = data ?: PhoneData(
         File(context.filesDir, "phone-data"),
-        VaultCrypto { KeystoreKey.named(CODE_KEY) },
+        VaultCrypto(KeystoreKey.named(CODE_KEY)),
         Build.MODEL,
     ).also { data = it }
 

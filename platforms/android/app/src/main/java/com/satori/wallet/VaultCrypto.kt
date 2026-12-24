@@ -11,10 +11,10 @@ import javax.crypto.spec.GCMParameterSpec
  * is written in front of the ciphertext, and the value is bound to the name it is stored under, so
  * a file copied over another entry fails to open.
  */
-class VaultCrypto(private val key: () -> SecretKey) {
+class VaultCrypto(private val key: (sealing: Boolean) -> SecretKey) {
     fun seal(name: String, plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.init(Cipher.ENCRYPT_MODE, key(true))
         cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
         val iv = cipher.iv
         if (iv.size != NONCE_BYTES) throw GeneralSecurityException("unexpected nonce size ${iv.size}")
@@ -25,7 +25,7 @@ class VaultCrypto(private val key: () -> SecretKey) {
     fun open(name: String, sealed: ByteArray): ByteArray {
         if (sealed.size < NONCE_BYTES + TAG_BITS / 8) throw GeneralSecurityException("vault entry too short")
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed.copyOfRange(0, NONCE_BYTES)))
+        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(TAG_BITS, sealed.copyOfRange(0, NONCE_BYTES)))
         cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
         return cipher.doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES)
     }

@@ -1,6 +1,7 @@
 package com.satori.wallet
 
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -13,6 +14,13 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
+
+/** The vault's folder, the folder of the copies of Magic's lists, and what seals and opens both with the vault's key. */
+internal fun Context.vaultFolder() = File(filesDir, "vault")
+
+internal fun Context.magicCopiesFolder() = File(filesDir, MagicKeys.COPIES_FOLDER)
+
+internal fun Context.vaultCrypto() = VaultCrypto(KeystoreKey.vault(vaultFolder(), magicCopiesFolder()))
 
 /**
  * The vault, as `SecureVault` in src/platform/native.ts: the wallet's ENCRYPTED vault and the app's
@@ -30,7 +38,7 @@ import java.io.File
  */
 @CapacitorPlugin(name = "SecureVault")
 class SecureVaultPlugin : Plugin() {
-    private val files by lazy { VaultFiles(File(context.filesDir, "vault"), VaultCrypto(KeystoreKey::get)) }
+    private val files by lazy { VaultFiles(context.vaultFolder(), context.vaultCrypto()) }
     private val saved by lazy { BlobFiles(File(context.filesDir, "biometric")) }
     private val passwords by lazy { BiometricVault(saved) { slot -> BiometricKey.publicKey(saved, slot) } }
 
