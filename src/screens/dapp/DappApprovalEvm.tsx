@@ -21,6 +21,7 @@ import { ArrowLeftRight, FileSignature, SendHorizonal, ShieldCheck, TriangleAler
 import { hexToBytes, bytesToHex } from '@noble/hashes/utils';
 import { Button } from '../../components/Button';
 import { PasswordField } from '../../components/TextField';
+import { useFirstSecond } from './useFirstSecond';
 import { getStorage } from '../../services/storage';
 import { LiveWalletService } from '../../services/chain/liveWallet';
 import { createElectrumClient } from '../../services/chain/electrumClient';
@@ -71,8 +72,11 @@ export interface DappApprovalEvmProps {
   pending: PendingEvmRequest;
   hosted: boolean;
   session?: DappHostSession;
-  /** The app's Satori tab: Connect is for the open account alone, and says where Satori's keys come from. */
+  /** The app's Satori tab: Connect is for the open account alone, and says where Satori's keys come from.
+   *  Its yes takes no press in its first second, and typed data asks the password where a send does. */
   satoriTab?: boolean;
+  /** Kept, but not on the screen now (a send is out, and the wallet locked or the tab was left). */
+  unshown?: boolean;
   settle(payload: { result?: unknown; error?: unknown; approveOrigin?: string; walletId?: string }): Promise<void>;
   /** Told while a send is out: Confirm was pressed and its end is not known yet. */
   onSendOut?(out: boolean): void;
@@ -116,7 +120,7 @@ export function personalSignMessage(params: readonly unknown[]): unknown {
 
 const toWei = (v: unknown): bigint => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? BigInt(v) : 0n);
 
-export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, onSendOut, frame }: DappApprovalEvmProps) {
+export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, settle, onSendOut, frame }: DappApprovalEvmProps) {
   const [wallet, setWallet] = useState<EvmWalletInfo | null>(null);
   const [choices, setChoices] = useState<EvmWalletInfo[]>([]);
   const [chain, setChain] = useState<EvmChainInfo | null>(null);
@@ -265,9 +269,14 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, o
     };
   }, []);
 
+  // The review is a screen of its own: Confirm stands where Review was, under a second tap.
+  const yesArmed = useFirstSecond(!!satoriTab, loading || unshown ? null : review ? 'review' : 'ask');
+
   /** The hosting page's unlocked service, when it shows this very account. */
   const shared = hosted && session && session.unlocked && wallet && session.activeWalletId === wallet.id ? session : null;
   const needPassword = !shared && ((wallet?.appProtected ?? false) || !(wallet?.passwordless ?? false));
+  // Typed data can hand a token over (a permit): the Satori tab asks for it what it asks for a send.
+  const typedNeedsPassword = !!satoriTab && isTyped && !!shared?.sendNeedsPassword;
 
   /** Run `fn` with an unlocked service for the connected account: the lent
    *  one, or a fresh one unlocked with the typed password and locked after
@@ -323,6 +332,10 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, o
         signed = await withService((svc) => svc.personalSignEvm(bytes));
       } else {
         if (!typed) throw new Error('The site sent typed data Satori GO cannot read.');
+        if (typedNeedsPassword && !(await shared?.verifyPassword(password))) {
+          setActionError('Incorrect password.');
+          return;
+        }
         signed = await withService((svc) => svc.signTypedDataEvm(typed));
       }
       if (!signed) return;
@@ -614,7 +627,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, o
               <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={satoriTab && !wallet ? closeWithNoWallet : reject}>
                 {satoriTab && !wallet ? 'Close' : 'Reject'}
               </Button>
-              <Button block icon={<ShieldCheck size={16} />} data-testid="dapp-approve" disabled={!wallet} onClick={approveConnect}>
+              <Button block icon={<ShieldCheck size={16} />} data-testid="dapp-approve" disabled={!wallet || !yesArmed} onClick={approveConnect}>
                 Connect
               </Button>
             </div>
@@ -663,7 +676,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, o
             >
               {isTyped ? (typed ? JSON.stringify(typed.message, null, 2) : '') : signText || <span className="text-dim">(empty message)</span>}
             </div>
-            {needPassword && passwordBox}
+            {(needPassword || typedNeedsPassword) && passwordBox}
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 12, flexShrink: 0 }}>
               <Button block variant="secondary" data-testid="dapp-reject" data-phone-back disabled={working} onClick={reject}>Reject</Button>
@@ -672,7 +685,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, o
                 loading={working}
                 icon={working ? undefined : <ShieldCheck size={16} />}
                 data-testid="dapp-approve"
-                disabled={!wallet || (isTyped && !typed)}
+                disabled={!wallet || (isTyped && !typed) || !yesArmed}
                 onClick={() => void approveSign()}
               >
                 Sign
@@ -691,7 +704,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, o
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 4, flexShrink: 0 }}>
               <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={reject}>Reject</Button>
-              <Button block icon={<ArrowLeftRight size={16} />} data-testid="dapp-approve" disabled={!chain} onClick={approveSwitch}>
+              <Button block icon={<ArrowLeftRight size={16} />} data-testid="dapp-approve" disabled={!chain || !yesArmed} onClick={approveSwitch}>
                 Switch
               </Button>
             </div>
@@ -781,13 +794,13 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, settle, o
                   loading={working}
                   icon={working ? undefined : <ShieldCheck size={16} />}
                   data-testid="dapp-confirm"
-                  disabled={!!review.plan.shortfall || !!review.plan.capRefusal}
+                  disabled={!!review.plan.shortfall || !!review.plan.capRefusal || !yesArmed}
                   onClick={() => void confirmSend()}
                 >
                   Confirm &amp; Send
                 </Button>
               ) : (
-                <Button block loading={working} data-testid="dapp-approve" disabled={!wallet || !txTo || !!callError} onClick={() => void reviewSend()}>
+                <Button block loading={working} data-testid="dapp-approve" disabled={!wallet || !txTo || !!callError || !yesArmed} onClick={() => void reviewSend()}>
                   Review
                 </Button>
               )}

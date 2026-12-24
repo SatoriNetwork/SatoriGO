@@ -15,6 +15,7 @@ import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../serv
 import type { NativeSatoriPage } from '../../platform/types';
 import type { DappHostSession } from '../dapp/DappApproval';
 import SatoriPageHost from './SatoriPageHost';
+import { useStandsInFront } from './tabFront';
 import { SatoriPage } from './SatoriPage';
 
 // The real engine, with the read provider faked (no network in unit tests).
@@ -74,10 +75,16 @@ let page: ReturnType<typeof fakePage>;
 const approval = () => screen.queryByTestId('dapp-approval');
 const connections = () => getStorage().get<unknown[]>('dappEvmApprovedOrigins');
 const show = (unlocked = true) => render(<SatoriPageHost page={page.seam} session={session(unlocked)} />);
+/** As a person does: once the button takes a press (a yes, after its first second). */
 const tap = async (id: string) => {
-  await waitFor(() => expect(screen.getByTestId(id)).toBeTruthy());
+  await waitFor(() => expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 });
   await act(async () => fireEvent.click(screen.getByTestId(id)));
 };
+/** The tab's own screen, which says it is in front for as long as it is drawn: the person is on the tab. */
+function OnTheTab() {
+  useStandsInFront();
+  return null;
+}
 
 beforeEach(async () => {
   setStorageForTests(new MemoryStorageAdapter());
@@ -88,6 +95,7 @@ beforeEach(async () => {
   });
   page = fakePage();
   sign.mockClear();
+  render(<OnTheTab />);
 });
 afterEach(() => cleanup());
 
@@ -227,6 +235,8 @@ describe('connecting in the Satori tab', () => {
       'Satori connects the account that is open in your wallet. Open one with Base, then connect again.',
     );
     expect(screen.queryByTestId('dapp-satori-keys')).toBeNull();
+    // Past the first second, in which no yes takes a press: this one never does.
+    await act(async () => new Promise((r) => setTimeout(r, 1100)));
     expect((screen.getByTestId('dapp-approve') as HTMLButtonElement).disabled).toBe(true);
   });
 

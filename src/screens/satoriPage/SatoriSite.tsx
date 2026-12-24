@@ -9,6 +9,7 @@ import { Button } from '../../components/Button';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useNav } from '../live/LiveNav';
+import { useStandsInFront } from './tabFront';
 
 /** Whether the app's Satori tab is the site, where the shell has the view for it. */
 export const SATORI_SITE_IN_TAB = true;
@@ -35,6 +36,8 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
   const theme = useSettingsStore((s) => s.settings.theme);
   const [load, setLoad] = useState<SatoriPageLoad>('loading');
   const behind = useRef<HTMLDivElement>(null);
+
+  useStandsInFront();
 
   useEffect(() => page.onLoad(setLoad), [page]);
 

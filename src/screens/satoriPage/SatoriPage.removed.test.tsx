@@ -14,6 +14,7 @@ import { createElectrumClient } from '../../services/chain/electrumClient';
 import type { NativeSatoriPage } from '../../platform/types';
 import type { DappHostSession } from '../dapp/DappApproval';
 import SatoriPageHost from './SatoriPageHost';
+import { useStandsInFront } from './tabFront';
 
 vi.mock('#worker-evm', async () => {
   const real = await import('../../services/chain/evm');
@@ -66,6 +67,12 @@ const session = (activeWalletId: string, address: string) =>
     verifyPassword: async () => true,
   }) as unknown as DappHostSession;
 
+/** The tab's own screen, which says it is in front for as long as it is drawn: the person is on the tab. */
+function OnTheTab() {
+  useStandsInFront();
+  return null;
+}
+
 beforeEach(async () => {
   setStorageForTests(new MemoryStorageAdapter());
   await getStorage().set('liveWallets', {
@@ -76,6 +83,7 @@ beforeEach(async () => {
       { id: 'w2', name: 'Second', address: LEFT, family: 'evm', vault: { version: 1 } },
     ],
   });
+  render(<OnTheTab />);
 });
 afterEach(() => cleanup());
 
@@ -84,7 +92,9 @@ describe('the connected wallet is removed', () => {
     const page = fakePage();
     const view = render(<SatoriPageHost page={page.seam} session={session('w1', GONE)} />);
     await page.says('c', 'eth_requestAccounts');
-    await act(async () => fireEvent.click(await screen.findByTestId('dapp-approve')));
+    // As a person does: once the button takes a press (a yes, after its first second).
+    await waitFor(() => expect((screen.getByTestId('dapp-approve') as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 });
+    await act(async () => fireEvent.click(screen.getByTestId('dapp-approve')));
     await page.says('k', 'satori_derivedKeys', [GONE]);
     await waitFor(() => expect(page.heard).toHaveLength(2));
     expect(page.heard).toEqual([

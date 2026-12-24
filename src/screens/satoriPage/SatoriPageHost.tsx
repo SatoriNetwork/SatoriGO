@@ -2,14 +2,16 @@
 // answers them as the extension answers a site (services/satoriPage), and for
 // the one that needs the person, the extension's approval screen over the app.
 //
-// Locked, nothing of it is shown: the request waits in the bridge and is asked
-// once the wallet is open. What is public the bridge answers all the same.
+// Locked, or with the person elsewhere than on the Satori tab, nothing of it is
+// shown: the request waits in the bridge and is asked once the wallet is open and
+// the tab is in front. What is public the bridge answers all the same.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { NativeSatoriPage } from '../../platform/types';
 import { createPageBridge } from '../../services/satoriPage/pageBridge';
 import { hostedFrame, type DappHostSession } from '../dapp/DappApproval';
 import { DappApprovalEvm } from '../dapp/DappApprovalEvm';
+import { useTabInFront } from './tabFront';
 
 export default function SatoriPageHost({ page, session }: { page: NativeSatoriPage; session: DappHostSession }) {
   const now = useRef(session);
@@ -33,21 +35,25 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
     [page, bridge],
   );
 
-  const asking = !!pending && session.unlocked;
+  const inFront = useTabInFront();
+  const shown = session.unlocked && inFront;
+  const asking = !!pending && shown;
   useEffect(() => page.cover(asking), [page, asking]);
 
   // That a send is out is known to the screen it was confirmed on and to no other: that screen is
-  // kept through a lock, unshown. Asked anew, the same request could be confirmed and sent twice.
+  // kept through a lock or a change of screen, unshown. Asked anew, the same request could be
+  // confirmed and sent twice.
   const [sending, setSending] = useState(false);
 
-  if (!pending || (!session.unlocked && !sending)) return null;
+  if (!pending || (!shown && !sending)) return null;
   return (
-    <div hidden={!session.unlocked}>
+    <div hidden={!shown}>
       <DappApprovalEvm
         key={pending.id}
         pending={pending}
         hosted
         satoriTab
+        unshown={!shown}
         session={session}
         settle={(outcome) => bridge.settle(pending.id, outcome)}
         onSendOut={setSending}

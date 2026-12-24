@@ -17,6 +17,7 @@ import { decodeSignedTx, signTx, toHexData, type EvmTxRequest } from '../../serv
 import type { NativeSatoriPage } from '../../platform/types';
 import type { DappHostSession } from '../dapp/DappApproval';
 import SatoriPageHost from './SatoriPageHost';
+import { useStandsInFront } from './tabFront';
 
 const ORIGIN = 'https://app.satorinet.io';
 // The first account of the published all-"abandon" test phrase.
@@ -114,10 +115,19 @@ const session = (unlocked: boolean) =>
 
 let page: ReturnType<typeof fakePage>;
 const approval = () => screen.queryByTestId('dapp-approval');
+/** As a person does: once the button takes a press (a yes, after its first second). */
 const tap = async (id: string) => {
-  const button = await screen.findByTestId(id, {}, { timeout: 5000 });
-  await act(async () => fireEvent.click(button));
+  await waitFor(() => expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(false), { timeout: 5000 });
+  await act(async () => fireEvent.click(screen.getByTestId(id)));
 };
+const overItsSecond = () => act(async () => new Promise<void>((r) => setTimeout(r, 1100)));
+const takesNoPress = (id: string) => (screen.getByTestId(id) as HTMLButtonElement).disabled;
+/** The tab's own screen, which says it is in front for as long as it is drawn. */
+function OnTheTab() {
+  useStandsInFront();
+  return null;
+}
+let tab: ReturnType<typeof render>;
 /** The site's claim, as its wallet library hands it over: its own gas with it. */
 const claims = async () => {
   await page.says('t', 'eth_sendTransaction', [{ from: ME, to: CONTRACT, data: CLAIM, gas: '0x99999' }]);
@@ -137,8 +147,12 @@ beforeEach(async () => {
   resetUnansweredEvmSendsForTests();
   sign.mockClear();
   page = fakePage();
+  tab = render(<OnTheTab />);
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('a transaction from the Satori tab', () => {
   it('shown, reviewed, confirmed: one transaction as the site asked it, and the page gets its hash', async () => {
@@ -219,7 +233,8 @@ describe('a transaction from the Satori tab', () => {
     await waitFor(() => expect(approval()).toBeTruthy());
     // As a person would who sees it asked again: whatever is offered is pressed.
     if (screen.queryByTestId('dapp-approve')) await tap('dapp-approve');
-    await tap('dapp-confirm');
+    await overItsSecond();
+    await act(async () => fireEvent.click(screen.getByTestId('dapp-confirm')));
     await act(async () => new Promise((r) => setTimeout(r, 100)));
     expect(node.taken).toHaveLength(1);
 
@@ -227,5 +242,53 @@ describe('a transaction from the Satori tab', () => {
     await waitFor(() => expect(page.heard).toEqual([{ id: 't', result: hashOfTaken() }]));
     expect(sign).toHaveBeenCalledTimes(1);
     expect(approval()).toBeNull();
+  });
+
+  it('Review, and then Confirm in its place, each take no press in their first second', async () => {
+    render(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await claims();
+    await screen.findByTestId('dapp-approve', {}, { timeout: 5000 });
+    expect(takesNoPress('dapp-approve')).toBe(true);
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    // The second tap of two lands here, where Review was.
+    expect(takesNoPress('dapp-confirm')).toBe(true);
+    await act(async () => fireEvent.click(screen.getByTestId('dapp-confirm')));
+    await act(async () => new Promise((r) => setTimeout(r, 100)));
+    expect(sign).not.toHaveBeenCalled();
+    expect(node.taken).toHaveLength(0);
+    await tap('dapp-confirm');
+    await waitFor(() => expect(node.taken).toHaveLength(1));
+  });
+
+  it('a send out while the screen leaves the tab: kept unshown, not asked anew, and back on it Confirm waits again', async () => {
+    render(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await claims();
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    node.refuseNext = 'insufficient funds for gas * price + value';
+    const out = node.holdNext('eth_sendRawTransaction');
+    await tap('dapp-confirm');
+    await out.asked;
+
+    await act(async () => tab.rerender(<></>));
+    expect(screen.getByTestId('dapp-confirm').closest('[hidden]')).not.toBeNull();
+
+    // The second's clock is the test's own from here: the send ends the moment they are back.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => tab.rerender(<OnTheTab />));
+    expect(screen.getByTestId('dapp-confirm').closest('[hidden]')).toBeNull();
+    out.release();
+    const until = Date.now() + 5000;
+    while (!screen.queryByTestId('dapp-error') && Date.now() < until) await act(async () => new Promise<void>((r) => void setImmediate(r)));
+    expect(screen.getByTestId('dapp-error')).toBeTruthy();
+    expect(takesNoPress('dapp-confirm')).toBe(true);
+    await act(async () => void vi.advanceTimersByTime(1000));
+    expect(takesNoPress('dapp-confirm')).toBe(false);
+    vi.useRealTimers();
+
+    await tap('dapp-confirm');
+    await waitFor(() => expect(page.heard).toEqual([{ id: 't', result: hashOfTaken() }]));
+    expect(node.taken).toHaveLength(1);
   });
 });
