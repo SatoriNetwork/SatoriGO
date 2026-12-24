@@ -190,6 +190,7 @@ describe('the pending row a just-broadcast EVM transaction shows', () => {
     const { txid } = await state().confirmEvmSend();
     const row = rowFor(txid);
     expect(row!.asset).toBe('USDC');
+    expect(row!.contractAddress).toBe('0x833589fcd6edb6e08f4c7c32d4f71b54bda02913');
     expect(row!.feeEvr).toBe(Number(plan!.quote.estimatedTotal) / 1e18);
     // A token send moves no native coin: the fee IS the whole native spend.
     expect(row!.spentNative).toBe(Number(plan!.quote.estimatedTotal) / 1e18);

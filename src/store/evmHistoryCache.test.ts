@@ -65,6 +65,28 @@ describe('evmHistoryCache', () => {
     expect(mergeEvmHistory(many, [])[0].blockHeight).toBe(EVM_HISTORY_CACHE_MAX_ROWS + 49);
   });
 
+  it('two tokens of one name moved alike by one transaction stay two rows', () => {
+    const real = row({ txid: 'x', asset: 'USDC', contractAddress: '0xaaa' });
+    const copy = { ...real, contractAddress: '0xbbb' };
+    expect(mergeEvmHistory([], [real, copy])).toHaveLength(2);
+    expect(mergeEvmHistory([real], [copy])).toHaveLength(2);
+  });
+
+  it('an entry saved before a token row had its contract is not read, so the history is read whole again', async () => {
+    const storage = new MemoryStorageAdapter();
+    setStorageForTests(storage);
+    await storage.set(evmHistoryCacheKey('base', '0xabc'), {
+      rows: [row({ txid: 'a', asset: 'USDC' })],
+      highestBlock: 100,
+      fetchedAt: 1,
+    });
+    const old = await loadEvmHistoryCache('base', '0xabc');
+    expect(old).toBe(null);
+    expect(sinceBlockFor(old)).toBe(undefined);
+    await saveEvmHistoryCache('base', '0xabc', { rows: [row({ txid: 'a', contractAddress: '0xaaa' })], highestBlock: 100, fetchedAt: 2 });
+    expect((await loadEvmHistoryCache('base', '0xabc'))?.rows[0].contractAddress).toBe('0xaaa');
+  });
+
   // --- native-staking labels -------------------------------------------------
   // The label is bought with an extra RPC and must survive both the merge and
   // the trip through storage, or it would be re-bought on every single refresh.
@@ -158,6 +180,7 @@ describe('evmHistoryCache', () => {
       ],
       highestBlock: 1,
       fetchedAt: 1,
+      v: 2,
     });
     const got = await loadEvmHistoryCache('epix', '0xabc');
     expect(got!.rows[0].staking).toBeUndefined();

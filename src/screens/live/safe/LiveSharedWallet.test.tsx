@@ -519,7 +519,7 @@ describe('a waiting payment', () => {
 
   it('warns about a look-alike of an address the person has paid, whatever a planted row says of it', async () => {
     const planted = `${PAYEE.slice(0, 6)}${'0'.repeat(32)}${PAYEE.slice(-4)}`.toLowerCase();
-    const sent = { txid: '0x01', asset: 'USDC', direction: 'out', amount: 40, feeEvr: 0.00001, status: 'confirmed', timestamp: 1, counterparty: PAYEE } as const;
+    const sent = { txid: '0x01', asset: 'USDC', contractAddress: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', direction: 'out', amount: 40, feeEvr: 0.00001, status: 'confirmed', timestamp: 1, counterparty: PAYEE } as const;
     useLiveStore.setState({ txs: [{ ...sent, txid: '0x02', amount: 0, feeEvr: 0, counterparty: planted }, sent] });
     fake.wait(pay(0n, planted), [K2]);
     await openPayment();

@@ -100,7 +100,7 @@ import {
 } from '../../services/activityFeed';
 import { groupActivityByDay } from './activityDays';
 import { stakingRowLabel } from './stakingRowLabel';
-import { FoldNote, foldReason, useFoldRule, type Folded } from './foldedActivity';
+import { FoldNote, foldReason, rowMark, useFoldRule, type Folded } from './foldedActivity';
 import { useShortViewport } from './shortViewport';
 import { MoneroSyncProgress } from './MoneroSyncProgress';
 import { syncCounts } from './moneroSyncEta';
@@ -332,8 +332,8 @@ export function TxRow({
   /** A name the user knows this address by (address book, or one of their own
    *  wallets), when there is one. */
   partyName?: (address: string) => string | undefined;
-  /** A row the list folds away (foldedActivity.tsx), when it is put back:
-   *  drawn quiet, never as green income. */
+  /** A row the list folds away (foldedActivity.tsx), when it is put back, or a
+   *  copy of a token's name: drawn quiet, never as green income. */
   folded?: Folded | null;
 }) {
   const isIn = tx.direction === 'in';
@@ -3322,7 +3322,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                                 masked={hideBalances}
                                 stakingCtx={stakingRowCtx}
                                 partyName={partyName}
-                                folded={foldReason(item.tx, fold)}
+                                folded={rowMark(item.tx, fold)}
                               />
                             ) : (
                               <StakingEventRow key={item.id} event={item.event} />

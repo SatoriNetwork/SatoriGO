@@ -224,6 +224,7 @@ describe('Satori reward claims on Base', () => {
     // Shown at once as SATORI coming in, and the plan is spent.
     const row = state().txs.find((t) => t.txid === txid)!;
     expect(row).toMatchObject({ asset: 'SATORI', direction: 'in', status: 'pending', amount: 3, satoriSource: 'rewards' });
+    expect(row.contractAddress).toBe('0xd0a5bff2789230b0fb1bd989fc7ce7084c947e17');
     expect(rewards().plan).toBe(null);
   });
 

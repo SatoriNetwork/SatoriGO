@@ -545,3 +545,44 @@ describe('mapEvmActivity: native staking', () => {
     expect(rows).toHaveLength(0);
   });
 });
+
+describe('a token row carries its contract', () => {
+  const COPY_CONTRACT = '0x5555555555555555555555555555555555555555';
+  const sent = (contractAddress: string) =>
+    tokenTx({ hash: HASH_USDC_OUT, from: US, to: RECIPIENT, contractAddress, value: 5_000_000n });
+
+  it('in lower case, and the coin\'s own row has none', () => {
+    const rows = mapEvmActivity(
+      baseInput({
+        txs: [tx({ hash: HASH_IN, from: OTHER_UNRELATED, to: US, value: ETH })],
+        tokenTransfers: [sent(toChecksumAddress(USDC_CONTRACT))],
+      }),
+    );
+    expect(only(rows, HASH_USDC_OUT).contractAddress).toBe(USDC_CONTRACT.toLowerCase());
+    expect(only(rows, HASH_IN)).not.toHaveProperty('contractAddress');
+  });
+
+  it('so two tokens of one name moved by one transaction are two rows', () => {
+    const rows = mapEvmActivity(baseInput({ tokenTransfers: [sent(COPY_CONTRACT), sent(USDC_CONTRACT)] }));
+    expect(rows.map((r) => r.contractAddress).sort()).toEqual([COPY_CONTRACT, USDC_CONTRACT.toLowerCase()].sort());
+  });
+
+  it('a pending token send has it too', () => {
+    const pending = (contractAddress: string | null) =>
+      localPendingEvmTx({
+        txid: HASH_USDC_OUT,
+        from: US,
+        to: RECIPIENT,
+        asset: 'USDC',
+        contractAddress,
+        decimals: 6,
+        amountBase: 1n,
+        feeBase: 1n,
+        nativeDecimals: 18,
+        nativeTicker: 'ETH',
+        timestamp: 1,
+      });
+    expect(pending(toChecksumAddress(USDC_CONTRACT)).contractAddress).toBe(USDC_CONTRACT.toLowerCase());
+    expect(pending(null)).not.toHaveProperty('contractAddress');
+  });
+});

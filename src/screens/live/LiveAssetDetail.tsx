@@ -28,7 +28,7 @@ import { formatFiatValue } from '../../services/fiat';
 import { amountToNumber } from '../../services/chain/amounts';
 import { stakingRowLabel } from './stakingRowLabel';
 import { normalizeAssetName } from '../../services/chain/assetName';
-import { FoldNote, notAPayment, useFoldRule } from './foldedActivity';
+import { FoldNote, isCopy, notAPayment, useFoldRule } from './foldedActivity';
 
 interface LiveAssetDetailProps {
   asset: LiveAssetBalance;
@@ -194,23 +194,25 @@ export function LiveAssetDetail({ asset, onBack, onReceive, onSend, onSelectTx, 
   // pool. Nice-to-have; only meaningful once the staking screen has fetched status.
   const isStaked = canStake && stakingStatuses.some((s) => s.poolAddress);
 
-  // This asset's transactions only (an EVM token by its symbol in any case, a chain asset by its own rule),
-  // then one page of them. `paginate` clamps the page itself, so a page that
+  // This asset's transactions only (an EVM token by its symbol in any case, but no copy of a vouched one's
+  // name and no token's row on the coin's page; a chain asset by its own rule), then one page of them. `paginate` clamps the page itself, so a page that
   // has gone out of range (the list shrank, or a chain switch emptied it)
   // resolves to a valid one rather than rendering blank.
   const isEvm = activeFamily() === 'evm';
   // The asset as it is DRAWN. `asset.name` stays raw for the filter above, the
   // removal call, the data-testid and the icon lookup.
   const shownName = displaySymbol(asset.name);
+  const fold = useFoldRule();
   const assetTxs = useMemo(() => {
     const clean = isEvm ? (n: string) => n.toUpperCase() : normalizeAssetName;
     const wanted = clean(asset.name);
-    return txs.filter((t) => clean(t.asset) === wanted);
-  }, [txs, asset.name, isEvm]);
+    return txs.filter(
+      (t) => clean(t.asset) === wanted && (asset.isNative ? !t.contractAddress : !isCopy(t, fold)),
+    );
+  }, [txs, asset.name, asset.isNative, isEvm, fold]);
   const [page, setPage] = useState(1);
   // Rows that moved nothing are folded as on Home. A token's own list never
   // folds its rows for being unlisted.
-  const fold = useFoldRule();
   const [showFolded, setShowFolded] = useState(false);
   const isEmpty = (tx: LiveTransaction) => notAPayment(tx, fold) === 'empty';
   const folded = assetTxs.filter(isEmpty).map(() => 'empty' as const);

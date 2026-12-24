@@ -285,18 +285,22 @@ describe('Activity: unlisted arrivals and the counterparty line (1.6.3)', () => 
     decimals: 18,
     ...(trusted === undefined ? {} : { trusted }),
   });
+  /** A token's row: its contract is what says which token moved. */
+  const of = (t: ReturnType<typeof token>) => ({ asset: t.symbol, contractAddress: t.address });
 
   it('folds incoming transfers of a checked-and-unlisted token under one line that puts them back', async () => {
     await onEpix();
+    const spam = token('SPAM', false, 'a');
+    const newCoin = token('NEWCOIN', undefined, 'b');
     storeMod.useLiveStore.setState({
       historyLoading: false,
-      evmTokens: { tracked: [], discovered: [token('SPAM', false, 'a'), token('NEWCOIN', undefined, 'b')] },
+      evmTokens: { tracked: [], discovered: [spam, newCoin] },
       txs: [
-        row({ txid: H('c1'), asset: 'SPAM', amount: 9999 }),
+        row({ txid: H('c1'), ...of(spam), amount: 9999 }),
         // Sent by the user (the fee was theirs): their own action, never folded.
-        row({ txid: H('c2'), asset: 'SPAM', direction: 'out', amount: 5, feeEvr: 0.001, timestamp: 1_725_100_001_000 }),
+        row({ txid: H('c2'), ...of(spam), direction: 'out', amount: 5, feeEvr: 0.001, timestamp: 1_725_100_001_000 }),
         // Never checked: no claim either way, so it stays.
-        row({ txid: H('c3'), asset: 'NEWCOIN', amount: 3, timestamp: 1_725_100_002_000 }),
+        row({ txid: H('c3'), ...of(newCoin), amount: 3, timestamp: 1_725_100_002_000 }),
         row({ txid: H('c4'), asset: 'EPIX', amount: 2.25, timestamp: 1_725_100_003_000 }),
       ],
     });
@@ -318,18 +322,23 @@ describe('Activity: unlisted arrivals and the counterparty line (1.6.3)', () => 
     expect(screen.getByTestId(`live-tx-row-${H('c4').slice(0, 8)}`)).not.toHaveAttribute('data-unlisted');
   }, 60_000);
 
-  it('a listed token sharing the symbol wins, and a search looks through folded rows', async () => {
+  it('tells a listed token from a copy of its symbol by contract, and a search looks through folded rows', async () => {
     await onEpix();
+    const listed = token('USDC', true, 'a');
+    const copy = token('USDC', false, 'b');
+    const spam = token('SPAM', false, 'c');
     storeMod.useLiveStore.setState({
       historyLoading: false,
-      evmTokens: {
-        tracked: [token('USDC', true, 'a')],
-        discovered: [token('USDC', false, 'b'), token('SPAM', false, 'c')],
-      },
-      txs: [row({ txid: H('d1'), asset: 'USDC', amount: 10 }), row({ txid: H('d2'), asset: 'SPAM', amount: 9999, timestamp: 1_725_100_001_000 })],
+      evmTokens: { tracked: [listed], discovered: [copy, spam] },
+      txs: [
+        row({ txid: H('d1'), ...of(listed), amount: 10 }),
+        row({ txid: H('d3'), ...of(copy), amount: 11, timestamp: 1_725_100_002_000 }),
+        row({ txid: H('d2'), ...of(spam), amount: 9999, timestamp: 1_725_100_001_000 }),
+      ],
     });
     renderActivity();
-    expect(screen.getByText('Received USDC')).toBeInTheDocument();
+    expect(screen.getByTestId(`live-tx-row-${H('d1').slice(0, 8)}`)).not.toHaveAttribute('data-unlisted');
+    expect(screen.queryByTestId(`live-tx-row-${H('d3').slice(0, 8)}`)).toBeNull();
     expect(screen.queryByText('Received SPAM')).toBeNull();
 
     fireEvent.change(screen.getByTestId('activity-search'), { target: { value: H('d2').slice(0, 12) } });

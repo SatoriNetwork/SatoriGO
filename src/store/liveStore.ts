@@ -6655,6 +6655,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       from: plan.from,
       to: plan.to,
       asset: plan.asset.kind === 'native' ? plan.asset.ticker : plan.asset.symbol,
+      contractAddress: plan.asset.kind === 'token' ? plan.asset.address : null,
       decimals: plan.asset.decimals,
       amountBase: plan.amountBase,
       // The ESTIMATED total, not the worst case. maxTotal is what has to be
@@ -7227,6 +7228,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         from: plan.from,
         to: plan.to,
         asset: 'SATORI',
+        contractAddress: SATORI_BASE_TOKEN,
         decimals: 18,
         amountBase: plan.amountBase,
         feeBase: plan.quote.estimatedTotal,
@@ -7546,6 +7548,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       from: plan.from,
       to: plan.to,
       asset: plan.tokenIn.address === null ? chain.nativeTicker : plan.tokenIn.symbol,
+      contractAddress: plan.tokenIn.address,
       decimals: plan.tokenIn.decimals,
       amountBase: plan.amountIn,
       feeBase: plan.quote.estimatedTotal,

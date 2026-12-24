@@ -6,6 +6,8 @@
  * a "sent" row of a token the wallet does not vouch for, is folded on Home and
  * on an asset's own list, and its own page offers no address to copy. Nor does
  * Send take its address, or an incoming row's, for one the person has paid.
+ * A token row is judged by its contract, never by the name the token gives
+ * itself: a copy of a name is not the token.
  *
  * Real store, real EVM registry (Base), no network.
  */
@@ -59,10 +61,10 @@ const NAV_VALUE = { tab: 'activity' as const, section: 'home' as const, openTab:
 const inNav = (node: React.ReactNode) => render(<NavProvider value={NAV_VALUE}>{node}</NavProvider>);
 const renderHome = () =>
   inNav(<LiveHome onReceive={() => {}} onSend={() => {}} onSelectAsset={() => {}} onSelectTx={() => {}} />);
-const renderAsset = (name: string) =>
+const renderAsset = (name: string, isNative = false) =>
   inNav(
     <LiveAssetDetail
-      asset={{ name, amountBase: 0n, scale: 6, decimals: 6, isNative: false }}
+      asset={{ name, amountBase: 0n, scale: 6, decimals: 6, isNative }}
       onBack={() => {}}
       onReceive={() => {}}
       onSend={() => {}}
@@ -77,6 +79,7 @@ function row(n: string, over: Partial<LiveTransaction>): LiveTransaction {
   return {
     txid: H(n),
     asset: 'USDC',
+    contractAddress: USDC.address,
     direction: 'out',
     amount: 0,
     feeEvr: 0,
@@ -131,6 +134,16 @@ const onBase = (txs: LiveTransaction[], tokens?: Parameters<typeof onChain>[2]) 
 
 const USDC = token('USDC', true, 'a');
 const FAKE_TOKEN = token(FAKE, false, 'b');
+const SPAM = token('SPAM', false, 'c');
+/** Base's own USDC, and contracts that only call themselves by a name. */
+const BASE_USDC = { asset: 'USDC', contractAddress: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913' };
+const USDC_COPY = token('USDC', false, '5');
+const ETH_COPY = token('ETH', false, 'b');
+/** A token's row; COIN makes it the chain's own coin's, which has no contract. */
+const of = (t: ReturnType<typeof token>) => ({ asset: t.symbol, contractAddress: t.address });
+const COIN = { asset: 'ETH', contractAddress: undefined };
+/** A contract the wallet lists nowhere: one past the newest it keeps, or a row of an older page. */
+const unlisted = (asset: string) => ({ asset, contractAddress: `0x${'7'.repeat(40)}` });
 
 describe("Home's Activity", () => {
   it('folds a row that moved nothing, out and in, a fake token\'s "sent" and an unlisted arrival, and says so', async () => {
@@ -138,11 +151,11 @@ describe("Home's Activity", () => {
       [
         row('c1', {}),
         row('c2', { direction: 'in' }),
-        row('c3', { asset: FAKE, amount: 250 }),
-        row('c4', { asset: 'SPAM', direction: 'in', amount: 9999 }),
+        row('c3', { ...of(FAKE_TOKEN), amount: 250 }),
+        row('c4', { ...of(SPAM), direction: 'in', amount: 9999 }),
         row('c5', { amount: 5 }),
       ],
-      { discovered: [USDC, FAKE_TOKEN, token('SPAM', false, 'c')] },
+      { discovered: [USDC, FAKE_TOKEN, SPAM] },
     );
     renderHome();
 
@@ -170,41 +183,44 @@ describe("Home's Activity", () => {
   }, 60_000);
 
   it('keeps a real send: a listed token, one the person tracks, one still unchecked, one with our fee', async () => {
+    const mine = token('MINE', false, 'd');
+    const newCoin = token('NEWCOIN', undefined, 'f');
+    // Other contracts under the same two names, judged and not vouched for.
+    const mineToo = token('MINE', false, 'e');
+    const newCoinToo = token('NEWCOIN', false, '9');
     await onBase(
       [
         row('d1', { amount: 5 }),
-        row('d2', { asset: 'MINE', amount: 7 }),
-        row('d3', { asset: 'NEWCOIN', amount: 3 }),
-        row('d4', { asset: FAKE, amount: 2, feeEvr: 0.00001 }),
+        row('d2', { ...of(mine), amount: 7 }),
+        row('d3', { ...of(newCoin), amount: 3 }),
+        row('d4', { ...of(FAKE_TOKEN), amount: 2, feeEvr: 0.00001 }),
         row('d5', { feeEvr: 0.00001 }),
+        row('d6', { ...of(mineToo), amount: 7 }),
+        row('d7', { ...of(newCoinToo), amount: 3 }),
       ],
-      {
-        tracked: [token('MINE', false, 'd')],
-        // NEWCOIN has a second contract not vouched for: whose row it is cannot be told, so it stays.
-        discovered: [USDC, token('MINE', false, 'e'), token('NEWCOIN', undefined, 'f'), token('NEWCOIN', false, '9'), FAKE_TOKEN],
-      },
+      { tracked: [mine], discovered: [USDC, mineToo, newCoin, newCoinToo, FAKE_TOKEN] },
     );
     renderHome();
-    expect(['d1', 'd2', 'd3', 'd4', 'd5'].map(shows)).toEqual([true, true, true, true, true]);
-    expect(note()).toBeNull();
+    expect(['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map(shows)).toEqual([true, true, true, true, true, false, false]);
+    expect(note()).toHaveTextContent('2 transfers hidden: unlisted tokens');
   }, 60_000);
 
   it("never folds the chain's own coin, whatever a token calls itself", async () => {
     await onBase(
       [
-        row('e1', { asset: 'ETH' }),
-        row('e2', { asset: 'ETH', amount: 0.5 }),
-        row('e3', { asset: 'ETH', direction: 'in', amount: 1 }),
+        row('e1', { ...COIN }),
+        row('e2', { ...COIN, amount: 0.5 }),
+        row('e3', { ...COIN, direction: 'in', amount: 1 }),
+        row('e5', { ...of(ETH_COPY), amount: 1 }),
       ],
-      { discovered: [token('ETH', false, 'b')] },
+      { discovered: [ETH_COPY] },
     );
     renderHome();
-    expect(['e1', 'e2', 'e3'].map(shows)).toEqual([true, true, true]);
-    expect(note()).toBeNull();
+    expect(['e1', 'e2', 'e3', 'e5'].map(shows)).toEqual([true, true, true, false]);
   }, 60_000);
 
   it('never folds a staking row', async () => {
-    await onBase([row('e4', { staking: { kind: 'claim', validator: 'val' } })], { discovered: [USDC] });
+    await onBase([row('e4', { ...COIN, staking: { kind: 'claim', validator: 'val' } })], { discovered: [USDC] });
     renderHome();
     expect(shows('e4')).toBe(true);
     expect(note()).toBeNull();
@@ -212,16 +228,42 @@ describe("Home's Activity", () => {
 
   it("keeps a chain's own token although a copy of its name was found and not vouched for", async () => {
     // USDC is one of Base's own tokens: it need not be among the found ones.
-    await onBase([row('f1', { amount: 5 }), row('f2', { direction: 'in', amount: 6 })], {
-      discovered: [token('USDC', false, 'b')],
-    });
+    await onBase(
+      [
+        row('f1', { ...BASE_USDC, amount: 5 }),
+        row('f2', { ...BASE_USDC, direction: 'in', amount: 6 }),
+        row('f3', { ...of(USDC_COPY), amount: 5 }),
+        row('f4', { ...of(USDC_COPY), direction: 'in', amount: 6 }),
+      ],
+      { discovered: [USDC_COPY] },
+    );
     renderHome();
-    expect(['f1', 'f2'].map(shows)).toEqual([true, true]);
-    expect(note()).toBeNull();
+    expect(['f1', 'f2', 'f3', 'f4'].map(shows)).toEqual([true, true, false, false]);
+  }, 60_000);
+
+  it('draws a copy it holds no verdict on as unlisted, never as money received', async () => {
+    await onBase(
+      [
+        row('a1', { ...unlisted('USDC'), direction: 'in', amount: 10_000 }),
+        row('a2', { ...unlisted('ETH'), direction: 'in', amount: 3 }),
+        row('a3', { ...unlisted('NOBODY'), direction: 'in', amount: 4 }),
+      ],
+      { discovered: [USDC] },
+    );
+    renderHome();
+    const drawn = (n: string) => {
+      const el = screen.getByTestId(`live-tx-row-${id(n)}`);
+      return [el.getAttribute('data-unlisted'), el.style.opacity];
+    };
+    expect(['a1', 'a2', 'a3'].map(drawn)).toEqual([
+      ['true', '0.6'],
+      ['true', '0.6'],
+      [null, ''],
+    ]);
   }, 60_000);
 
   it("leaves another chain's rows as they were", async () => {
-    await onChain('mainnet', [row('a7', { asset: 'SATORIEVR' })]);
+    await onChain('mainnet', [row('a7', { asset: 'SATORIEVR', contractAddress: undefined })]);
     renderHome();
     expect(shows('a7')).toBe(true);
     expect(note()).toBeNull();
@@ -236,11 +278,15 @@ describe("the Activity tab's badge", () => {
     storeMod.useLiveStore.setState({ unreadActivity: storeMod.countUnread(txs, state().activitySeen) });
     inNav(<LiveNav />);
   }
-  const SPAM = token('SPAM', false, 'c');
-  const spam = () => row('c4', { asset: 'SPAM', direction: 'in', amount: 9999 });
+  const spam = () => row('c4', { ...of(SPAM), direction: 'in', amount: 9999 });
 
   it('is not lit by rows the list hides', async () => {
-    await read([spam(), row('c1', {}), row('c3', { asset: FAKE, amount: 250 })], { discovered: [USDC, FAKE_TOKEN, SPAM] });
+    await read([spam(), row('c1', {}), row('c3', { ...of(FAKE_TOKEN), amount: 250 })], { discovered: [USDC, FAKE_TOKEN, SPAM] });
+    expect(badge()).toBeNull();
+  }, 60_000);
+
+  it('is not lit by an unlisted arrival that goes by a listed name', async () => {
+    await read([row('c7', { ...of(USDC_COPY), direction: 'in', amount: 9 })], { discovered: [USDC, USDC_COPY] });
     expect(badge()).toBeNull();
   }, 60_000);
 
@@ -285,12 +331,41 @@ describe("an asset's own list", () => {
 
   it("does not fold an unlisted token's rows on its own page for being unlisted", async () => {
     await onBase(
-      [row('c1', { asset: FAKE }), row('c3', { asset: FAKE, amount: 250 }), row('c4', { asset: FAKE, direction: 'in', amount: 250 })],
+      [
+        row('c1', { ...of(FAKE_TOKEN) }),
+        row('c3', { ...of(FAKE_TOKEN), amount: 250 }),
+        row('c4', { ...of(FAKE_TOKEN), direction: 'in', amount: 250 }),
+      ],
       { discovered: [FAKE_TOKEN] },
     );
     renderAsset(FAKE);
     expect(['c1', 'c3', 'c4'].map(shows)).toEqual([false, true, true]);
     expect(note()).toHaveTextContent('1 transfer that moved nothing hidden. Show');
+  }, 60_000);
+
+  it('holds no row of a copy of its name, judged or not', async () => {
+    await onBase(
+      [
+        row('a1', { amount: 5 }),
+        row('a2', { ...BASE_USDC, direction: 'in', amount: 6 }),
+        row('a3', { ...of(USDC_COPY), amount: 5 }),
+        row('a4', { ...of(USDC_COPY), direction: 'in', amount: 9 }),
+        row('a5', { ...unlisted('USDC'), direction: 'in', amount: 9 }),
+      ],
+      { discovered: [USDC, USDC_COPY] },
+    );
+    renderAsset('USDC');
+    expect(['a1', 'a2', 'a3', 'a4', 'a5'].map(shows)).toEqual([true, true, false, false, false]);
+    expect(note()).toBeNull();
+  }, 60_000);
+
+  it("the coin's own holds no token's row, whatever the token calls itself", async () => {
+    await onBase(
+      [row('b1', { ...COIN, direction: 'in', amount: 1 }), row('b2', { ...of(ETH_COPY), direction: 'in', amount: 9 })],
+      { discovered: [ETH_COPY] },
+    );
+    renderAsset('ETH', true);
+    expect(['b1', 'b2'].map(shows)).toEqual([true, false]);
   }, 60_000);
 
   it('still says why the list is empty when every row is folded', async () => {
@@ -318,7 +393,7 @@ describe("a row's page", () => {
   }
 
   it('a "sent" row of an unlisted token says what it is', async () => {
-    await onBase([row('c3', { asset: FAKE, amount: 250 })], { discovered: [FAKE_TOKEN] });
+    await onBase([row('c3', { ...of(FAKE_TOKEN), amount: 250 })], { discovered: [FAKE_TOKEN] });
     renderTx(H('c3'));
     expect(screen.getByTestId('live-tx-not-payment')).toHaveTextContent(
       'An unlisted token can show a payment you never made, so do not copy this address.',
@@ -327,9 +402,20 @@ describe("a row's page", () => {
     expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
   }, 60_000);
 
+  it('a copy that came in is marked unlisted, and the token it copies is not', async () => {
+    await onBase([row('a1', { ...of(USDC_COPY), direction: 'in', amount: 9 }), row('a2', { direction: 'in', amount: 9 })], {
+      discovered: [USDC, USDC_COPY],
+    });
+    renderTx(H('a1'));
+    expect(screen.getByTestId('live-tx-copy')).toHaveTextContent('unlisted');
+    cleanup();
+    renderTx(H('a2'));
+    expect(screen.queryByTestId('live-tx-copy')).toBeNull();
+  }, 60_000);
+
   it('a real send and an unlisted arrival read as before', async () => {
-    await onBase([row('c5', { amount: 5 }), row('c4', { asset: 'SPAM', direction: 'in', amount: 9 })], {
-      discovered: [USDC, token('SPAM', false, 'c')],
+    await onBase([row('c5', { amount: 5 }), row('c4', { ...of(SPAM), direction: 'in', amount: 9 })], {
+      discovered: [USDC, SPAM],
     });
     renderTx(H('c5'));
     expect(page()).toHaveTextContent('Sent');
@@ -359,12 +445,20 @@ describe("an EVM Send's warnings", () => {
 
   it.each([
     ['a "sent" row that moved nothing', { counterparty: PLANTED }],
-    ['a fake token\'s "sent" row', { asset: FAKE, amount: 40, counterparty: PLANTED }],
-    ['dust that came in', { asset: 'ETH', direction: 'in' as const, amount: 0.000001, counterparty: PLANTED }],
+    ['a fake token\'s "sent" row', { ...of(FAKE_TOKEN), amount: 40, counterparty: PLANTED }],
+    ['a "sent" row of a contract the wallet lists nowhere', { ...unlisted('NOBODY'), amount: 40, counterparty: PLANTED }],
+    ['dust that came in', { ...COIN, direction: 'in' as const, amount: 0.000001, counterparty: PLANTED }],
   ])('%s does not make a look-alike one the person has paid', async (_, over) => {
     await paste(PLANTED, row('f2', over));
     expect(screen.getByTestId('live-send-lookalike')).toHaveTextContent('(0x12AB…Cd78)');
     expect(screen.getByTestId('live-send-first-time')).toBeInTheDocument();
+  });
+
+  it('a send with no fee of a vouched token is one paid, whatever copies of its name there are', async () => {
+    await onBase([row('f3', { amount: 40, counterparty: PAID })], { discovered: [USDC, USDC_COPY] });
+    inNav(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: PAID } });
+    expect(screen.queryByTestId('live-send-first-time')).toBeNull();
   });
 
   it.each([

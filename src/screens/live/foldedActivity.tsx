@@ -3,104 +3,115 @@
 // a transfer from the person's address (address poisoning): such a row carries a
 // stranger's address into their history as if they had paid it.
 //
-// EVM only, and never the chain's own coin or a staking row: on every other
-// chain each row reads as it always did.
+// A token row, one with a contract, is judged by what the wallet says of that
+// contract, never by the name the token gives itself. The chain's own coin has
+// none, staking rows are the coin's, and no row of another chain has one: all of
+// those read as they always did.
 
 import { useMemo } from 'react';
-import { activeEvmChain, activeFamily, countUnread, nativeTickerFor, useLiveStore } from '../../store/liveStore';
+import { activeEvmChain, countUnread, nativeTickerFor, useLiveStore } from '../../store/liveStore';
 import type { LiveTransaction } from '../../services/chain/electrumProvider';
+import { displaySymbol } from '../../services/displaySymbol';
 
 /** 'unlisted': an unlisted token's arrival. 'empty': a token row that moved
  *  nothing. 'unvouched': a "sent" row of a token the wallet found by itself and
  *  does not vouch for. */
 export type Folded = 'unlisted' | 'empty' | 'unvouched';
 
+/** Contracts are lower case, as rows carry them. */
 interface FoldRule {
-  evm: boolean;
-  nativeTicker: string;
-  /** Symbols whose arrivals fold. */
+  /** The chain's own tokens and those judged listed. */
+  vouched: ReadonlySet<string>;
+  /** Contracts whose arrivals fold. */
   unlistedIn: ReadonlySet<string>;
-  /** Symbols whose "sent" rows fold. */
+  /** Contracts whose "sent" rows fold. */
   unlistedOut: ReadonlySet<string>;
+  /** The names the coin and the vouched tokens are drawn by. */
+  vouchedNames: ReadonlySet<string>;
 }
 
 interface Token {
+  address: string;
   symbol: string;
   trusted?: boolean;
 }
 
-const key = (symbol: string) => symbol.trim().toUpperCase();
+const drawnName = (symbol: string) => displaySymbol(symbol).toUpperCase();
 
 function foldRule(
-  evm: boolean,
   nativeTicker: string,
   tokens: { tracked: readonly Token[]; discovered: readonly Token[] },
   open: Parameters<typeof activeEvmChain>[0],
 ): FoldRule {
-  const own: readonly { symbol?: string }[] = activeEvmChain(open)?.defaultTokens ?? [];
-  const all = [...tokens.tracked, ...tokens.discovered];
-  const notVouched = (list: readonly Token[]) => new Set(list.filter((t) => t.trusted === false).map((t) => key(t.symbol)));
-  // A listed verdict wins for a shared symbol, as in the token registry, and so
-  // does the name of one of the chain's own tokens.
-  const listed = [...own.map((t) => key(t.symbol ?? '')), ...all.filter((t) => t.trusted === true).map((t) => key(t.symbol))];
-  const unlistedIn = notVouched(all);
-  for (const sym of listed) unlistedIn.delete(sym);
+  // The chain's own contracts are the real ones, whatever was said of them.
+  const listed = [
+    ...(activeEvmChain(open)?.defaultTokens ?? []),
+    ...[...tokens.tracked, ...tokens.discovered].filter((t) => t.trusted === true),
+  ];
+  const vouched = new Set(listed.map((t) => t.address.toLowerCase()));
+  const judgedUnlisted = (list: readonly Token[]) =>
+    new Set(list.filter((t) => t.trusted === false).map((t) => t.address.toLowerCase()).filter((a) => !vouched.has(a)));
+  const unlistedIn = judgedUnlisted([...tokens.tracked, ...tokens.discovered]);
   // For a "sent" row, a token the person tracks counts as listed, and so does
   // one not checked yet.
-  const unlistedOut = notVouched(tokens.discovered);
-  const stays = [...tokens.tracked, ...tokens.discovered.filter((t) => t.trusted !== false)];
-  for (const sym of [...listed, ...stays.map((t) => key(t.symbol))]) unlistedOut.delete(sym);
-  return { evm, nativeTicker: key(nativeTicker), unlistedIn, unlistedOut };
+  const unlistedOut = judgedUnlisted(tokens.discovered);
+  for (const t of tokens.tracked) unlistedOut.delete(t.address.toLowerCase());
+  const vouchedNames = new Set([nativeTicker, ...listed.map((t) => t.symbol ?? '')].map(drawnName));
+  return { vouched, unlistedIn, unlistedOut, vouchedNames };
 }
 
 export function useFoldRule(): FoldRule {
   const tokens = useLiveStore((s) => s.evmTokens);
   const evm = useLiveStore((s) => s.evm);
-  const isEvm = activeFamily() === 'evm';
   const native = nativeTickerFor();
-  return useMemo(() => foldRule(isEvm, native, tokens, { evm }), [isEvm, native, tokens, evm]);
+  return useMemo(() => foldRule(native, tokens, { evm }), [native, tokens, evm]);
 }
-
-const isTokenRow = (tx: LiveTransaction, rule: FoldRule) => rule.evm && !tx.staking && key(tx.asset) !== rule.nativeTicker;
 
 /** Why a row is not the person's payment, or null. A row with a fee of ours
  *  is one we signed. */
 export function notAPayment(tx: LiveTransaction, rule: FoldRule): 'empty' | 'unvouched' | null {
-  if (!isTokenRow(tx, rule) || tx.feeEvr > 0) return null;
+  if (!tx.contractAddress || tx.feeEvr > 0) return null;
   if (tx.amount === 0) return 'empty';
-  return tx.direction === 'out' && rule.unlistedOut.has(key(tx.asset)) ? 'unvouched' : null;
+  return tx.direction === 'out' && rule.unlistedOut.has(tx.contractAddress) ? 'unvouched' : null;
 }
 
 /** The addresses an EVM Send takes for ones the person has paid: those of rows
  *  that went out and are the person's. A row that came in does not make its
- *  sender one. Nor does a row with no fee of ours under a name that an
- *  unvouched token bears, one not judged yet included: a row carries no
- *  contract, so a copy of USDC, or of the coin's own name, reads like the real
- *  one. */
+ *  sender one. Nor does a token row with no fee of ours whose contract is not
+ *  vouched for: unlisted, not judged yet, or one the wallet does not list. */
 export function usePaidAddresses(): string[] {
   const txs = useLiveStore((s) => s.txs);
-  const tokens = useLiveStore((s) => s.evmTokens);
-  const evm = useLiveStore((s) => s.evm);
   const rule = useFoldRule();
-  return useMemo(() => {
-    // The chain's own contracts are the real ones, whatever was said of them.
-    const own = new Set((activeEvmChain({ evm })?.defaultTokens ?? []).map((t) => t.address.toLowerCase()));
-    const copied = new Set(
-      [...tokens.tracked, ...tokens.discovered]
-        .filter((t) => t.trusted !== true && !own.has(t.address.toLowerCase()))
-        .map((t) => key(t.symbol)),
-    );
-    return txs
-      .filter((tx) => tx.direction === 'out' && !notAPayment(tx, rule) && (tx.feeEvr > 0 || !copied.has(key(tx.asset))))
-      .map((tx) => tx.counterparty);
-  }, [txs, tokens, evm, rule]);
+  return useMemo(
+    () =>
+      txs
+        .filter(
+          (tx) =>
+            tx.direction === 'out' &&
+            !notAPayment(tx, rule) &&
+            (tx.feeEvr > 0 || !tx.contractAddress || rule.vouched.has(tx.contractAddress)),
+        )
+        .map((tx) => tx.counterparty),
+    [txs, rule],
+  );
 }
 
 /** Why Home's Activity folds a row, or null. */
 export function foldReason(tx: LiveTransaction, rule: FoldRule): Folded | null {
-  if (isTokenRow(tx, rule) && tx.direction === 'in' && rule.unlistedIn.has(key(tx.asset))) return 'unlisted';
+  if (tx.contractAddress && tx.direction === 'in' && rule.unlistedIn.has(tx.contractAddress)) return 'unlisted';
   return notAPayment(tx, rule);
 }
+
+/** A token row drawn by the name of the coin, or of a vouched token, whose
+ *  contract is neither's. It is marked wherever the name would pass it for that
+ *  one, with or without a verdict on it. */
+export function isCopy(tx: LiveTransaction, rule: FoldRule): boolean {
+  return !!tx.contractAddress && !rule.vouched.has(tx.contractAddress) && rule.vouchedNames.has(drawnName(tx.asset));
+}
+
+/** How a listed row is drawn: null as any row, else quiet, with why. */
+export const rowMark = (tx: LiveTransaction, rule: FoldRule): Folded | null =>
+  foldReason(tx, rule) ?? (isCopy(tx, rule) ? 'unlisted' : null);
 
 /** What the Activity tab's badge says: the store's count less the rows the list
  *  folds away, read again when a token is judged. With one folded it is the
@@ -115,7 +126,7 @@ export function useShownUnread(): number {
   return useMemo(() => {
     // Nothing new: the nav is on every screen, so no rule is asked for and no row walked.
     if (!unread) return 0;
-    const rule = foldRule(activeFamily() === 'evm', nativeTickerFor(), tokens, { evm });
+    const rule = foldRule(nativeTickerFor(), tokens, { evm });
     const listed = txs.filter((tx) => !foldReason(tx, rule));
     return listed.length === txs.length ? unread : Math.min(unread, countUnread(listed, seen));
   }, [unread, txs, seen, tokens, evm]);

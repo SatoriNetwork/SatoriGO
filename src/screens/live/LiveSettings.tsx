@@ -285,6 +285,8 @@ function csvEscape(field: string): string {
 
 /** Build a CSV document (header + one row per tx) from the live transactions. */
 export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: string, places = nativeDecimalsFor()): string {
+  // Where a token moved, its contract: a copy of a name has the name alone in common.
+  const tokens = txs.some((t) => t.contractAddress);
   const rows = txs.map((t) => [
     new Date(t.timestamp).toISOString(),
     t.direction,
@@ -295,8 +297,10 @@ export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: strin
     t.blockHeight != null ? String(t.blockHeight) : '',
     t.txid,
     t.counterparty,
+    ...(tokens ? [t.contractAddress ?? ''] : []),
   ]);
-  return [csvHeaderFor(nativeTicker), ...rows].map((cols) => cols.map(csvEscape).join(',')).join('\r\n');
+  const header = [...csvHeaderFor(nativeTicker), ...(tokens ? ['token_contract'] : [])];
+  return [header, ...rows].map((cols) => cols.map(csvEscape).join(',')).join('\r\n');
 }
 
 /** Trigger a browser download of the transactions as a CSV file. No-op outside a

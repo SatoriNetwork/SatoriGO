@@ -222,7 +222,7 @@ describe('in-wallet swap on Base', () => {
     expect(bytesToHex(sent(1).data)).toBe(bytesToHex(plan.data));
 
     // Shown at once as what left the account; the swap is over.
-    expect(state().txs.find((t) => t.txid === txid)).toMatchObject({ asset: 'USDC', direction: 'out', status: 'pending', amount: 2 });
+    expect(state().txs.find((t) => t.txid === txid)).toMatchObject({ asset: 'USDC', contractAddress: D.stable.toLowerCase(), direction: 'out', status: 'pending', amount: 2 });
     expect(swap()).toEqual({ quote: null, quoting: false, plan: null, planning: false, permitAsk: false, error: null });
   });
 

@@ -37,6 +37,11 @@ export const EVM_HISTORY_CACHE_MAX_ROWS = 200;
  *  indexer must not lose a transfer that landed "just before" the watermark. */
 export const EVM_HISTORY_REFETCH_OVERLAP_BLOCKS = 20;
 
+/** The shape of a saved entry. One of another is not read, so the history is
+ *  asked for whole again: 2 gave a token row its contract, without which it
+ *  reads as the coin's, and blocks below the saved mark are not asked twice. */
+const ENTRY_VERSION = 2;
+
 export function evmHistoryCacheKey(chainKey: string, address: string): string {
   return `evmHistory:${chainKey}:${address.toLowerCase()}`;
 }
@@ -44,7 +49,7 @@ export function evmHistoryCacheKey(chainKey: string, address: string): string {
 function isEntry(v: unknown): v is EvmHistoryCacheEntry {
   if (!v || typeof v !== 'object') return false;
   const o = v as Record<string, unknown>;
-  return Array.isArray(o.rows) && typeof o.highestBlock === 'number' && typeof o.fetchedAt === 'number';
+  return o.v === ENTRY_VERSION && Array.isArray(o.rows) && typeof o.highestBlock === 'number' && typeof o.fetchedAt === 'number';
 }
 
 // --- the ONE field of a row that is not JSON-safe -------------------------
@@ -99,7 +104,7 @@ export async function loadEvmHistoryCache(chainKey: string, address: string): Pr
   try {
     const v = await getStorage().get<unknown>(evmHistoryCacheKey(chainKey, address));
     if (!isEntry(v)) return null;
-    return { ...v, rows: v.rows.map(fromStoredRow) };
+    return { rows: v.rows.map(fromStoredRow), highestBlock: v.highestBlock, fetchedAt: v.fetchedAt };
   } catch {
     return null;
   }
@@ -108,7 +113,7 @@ export async function loadEvmHistoryCache(chainKey: string, address: string): Pr
 /** Persist (best effort; a storage failure is not a history failure). */
 export async function saveEvmHistoryCache(chainKey: string, address: string, entry: EvmHistoryCacheEntry): Promise<void> {
   try {
-    await getStorage().set(evmHistoryCacheKey(chainKey, address), { ...entry, rows: entry.rows.map(toStoredRow) });
+    await getStorage().set(evmHistoryCacheKey(chainKey, address), { ...entry, v: ENTRY_VERSION, rows: entry.rows.map(toStoredRow) });
   } catch {
     /* ignore: the next successful read saves again */
   }
@@ -118,7 +123,7 @@ export async function saveEvmHistoryCache(chainKey: string, address: string, ent
  *  Activity rows (a native leg and a token leg, or two token legs), so the txid
  *  alone is not the key. */
 function rowKey(t: LiveTransaction): string {
-  return `${t.txid}|${t.asset}|${t.direction}|${t.counterparty}|${t.amount}`;
+  return `${t.txid}|${t.asset}|${t.contractAddress ?? ''}|${t.direction}|${t.counterparty}|${t.amount}`;
 }
 
 /** Highest confirmed block across rows (0 when none are confirmed). */

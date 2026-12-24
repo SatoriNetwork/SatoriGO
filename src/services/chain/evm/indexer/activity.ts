@@ -113,6 +113,7 @@ export function mapEvmActivity(input: EvmActivityInput): LiveTransaction[] {
     rows.push({
       txid: t.hash,
       asset,
+      contractAddress: t.contractAddress.toLowerCase(),
       direction,
       amount,
       feeEvr,
@@ -202,10 +203,11 @@ export function mapEvmActivity(input: EvmActivityInput): LiveTransaction[] {
     // is already represented: dropped.
   }
 
-  // --- Rule 6: dedupe by (hash, asset, direction), first occurrence wins.
+  // --- Rule 6: dedupe by (hash, asset, direction), first occurrence wins. A
+  // token is its contract: two of one name are two assets.
   const deduped = new Map<string, LiveTransaction>();
   for (const row of rows) {
-    const key = `${row.txid.toLowerCase()}|${row.asset}|${row.direction}`;
+    const key = `${row.txid.toLowerCase()}|${row.contractAddress ?? row.asset}|${row.direction}`;
     if (!deduped.has(key)) deduped.set(key, row);
   }
 
@@ -233,6 +235,8 @@ export function localPendingEvmTx(args: {
   to: string;
   /** Ticker or token symbol. */
   asset: string;
+  /** The token's contract; null or absent for the chain's own coin. */
+  contractAddress?: string | null;
   decimals: number;
   amountBase: bigint;
   /** What this transaction is EXPECTED to cost in native fee (the quote's
@@ -256,6 +260,7 @@ export function localPendingEvmTx(args: {
   return {
     txid: args.txid,
     asset: args.asset,
+    ...(args.contractAddress ? { contractAddress: args.contractAddress.toLowerCase() } : {}),
     direction: 'out',
     amount,
     feeEvr,

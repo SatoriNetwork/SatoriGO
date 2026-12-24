@@ -192,6 +192,10 @@ export interface LiveTransaction {
   txid: string;
   /** "EVR" or the on-chain asset name, e.g. "SATORIEVR". */
   asset: string;
+  /** EVM token rows only: the token's contract, lower case. It says which token
+   *  moved, where `asset` is only the name the token gives itself. Absent on the
+   *  chain's own coin and on every other chain. */
+  contractAddress?: string;
   direction: 'in' | 'out';
   /** Net moved amount in WHOLE units of `asset`. */
   amount: number;

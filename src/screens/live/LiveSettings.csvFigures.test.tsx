@@ -41,3 +41,20 @@ describe('the figures in an exported history', () => {
     expect(figures(1234.1, 0, 12)).toEqual(['1234.1', '0']);
   });
 });
+
+describe('the token in an exported history', () => {
+  const tx: LiveTransaction = {
+    txid: 't1', asset: 'USDC', direction: 'in', amount: 5, feeEvr: 0, status: 'confirmed', timestamp: 0, counterparty: '',
+  };
+  const columns = (txs: LiveTransaction[]) => buildTransactionsCsv(txs, 'ETH', 18).split('\r\n').map((l) => l.split(','));
+
+  it('is told by its contract, so a copy of a name does not read as the token', () => {
+    const [header, copy, coin] = columns([{ ...tx, contractAddress: '0x5555' }, { ...tx, asset: 'ETH' }]);
+    expect(header.slice(-2)).toEqual(['counterparty', 'token_contract']);
+    expect([copy.at(-1), coin.at(-1)]).toEqual(['0x5555', '']);
+  });
+
+  it('adds no column where no row is of a token', () => {
+    expect(columns([tx])[0].at(-1)).toBe('counterparty');
+  });
+});
