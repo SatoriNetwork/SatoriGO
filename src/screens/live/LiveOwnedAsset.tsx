@@ -12,7 +12,8 @@ import { LiveChangeAsset } from './LiveChangeAsset';
 import { LiveNav } from './LiveNav';
 import { LiveNewAsset } from './LiveNewAsset';
 import { changeableWords } from './assetRows';
-import { evr, SumRow } from './mintParts';
+import { RowsCard } from './channelParts';
+import { evr } from './mintParts';
 import { Header } from './pageParts';
 
 /** A thing to do with the asset, and what it destroys by the chain's own figure. */
@@ -101,12 +102,14 @@ export function LiveOwnedAsset({ name, forGroup, onBack, onDone }: {
         )}
         {settled && (
           <>
-            <div className="card solid" style={{ marginBottom: 14 }}>
-              <div className="summary-table" data-testid="live-owned-facts">
-                <SumRow label="How many there are">{figure(settled.supplySats)}</SumRow>
-                <SumRow label="Decimal places">{settled.units === 0 ? 'None: whole ones only' : settled.units}</SumRow>
-                <SumRow label="Can be changed">{changeableWords(settled.reissuable)}</SumRow>
-              </div>
+            <div data-testid="live-owned-facts">
+              <RowsCard
+                rows={[
+                  { id: 'now', name: 'How many there are', value: figure(settled.supplySats) },
+                  { id: 'units', name: 'Decimal places', value: settled.units === 0 ? 'None: whole ones only' : `${settled.units}` },
+                  { id: 'changeable', name: 'Can be changed', value: changeableWords(settled.reissuable) },
+                ]}
+              />
             </div>
             {!settled.reissuable && (
               <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px 12px' }} data-testid="live-owned-fixed">

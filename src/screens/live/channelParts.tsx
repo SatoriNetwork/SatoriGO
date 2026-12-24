@@ -142,24 +142,41 @@ export interface ReviewRow {
   code?: boolean;
 }
 
+/** A card of lines, each a name and a value: a review's, and what the chain says of an asset. `red` names a line drawn in red. */
+export function RowsCard({ rows, testId, red }: { rows: ReviewRow[]; testId?(id: string): string; red?: string }) {
+  return (
+    <div className="card solid" style={{ marginBottom: 14 }}>
+      <div className="summary-table">
+        {rows.map((row) => (
+          <div key={row.id} className="sum-row" data-testid={testId?.(row.id)}>
+            <span className="sum-key">{row.name}</span>
+            <span className={row.code ? 'sum-val mono' : 'sum-val'} style={row.code ? { fontSize: 11, wordBreak: 'break-all' } : row.id === red ? { color: 'var(--danger)' } : undefined}>
+              {row.value}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The review of an act: the warning there is and the rows. See ReviewPage for what its last tap needs. */
 export function Review({ warning, rows, ...asked }: { warning: string | null; rows: ReviewRow[] } & Asked) {
   return (
     <ReviewPage prefix="live-channel" {...asked}>
       {warning && <Warning testId="live-channel-review-warning">{warning}</Warning>}
-      <div className="card solid" style={{ marginBottom: 14 }}>
-        <div className="summary-table">
-          {rows.map((row) => (
-            <div key={row.id} className="sum-row" data-testid={`live-channel-review-${row.id}`}>
-              <span className="sum-key">{row.name}</span>
-              <span className={row.code ? 'sum-val mono' : 'sum-val'} style={row.code ? { fontSize: 11, wordBreak: 'break-all' } : undefined}>
-                {row.value}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+      <RowsCard rows={rows} testId={(id) => `live-channel-review-${id}`} />
     </ReviewPage>
+  );
+}
+
+/** The id of what was sent: under what came of an act, and of an asset made or changed. */
+export function TxidCard({ txid }: { txid: string }) {
+  return (
+    <div className="card" style={{ marginTop: 16, width: '100%', textAlign: 'left' }}>
+      <div className="section-label" style={{ marginTop: 0 }}>Transaction ID</div>
+      <span className="mono" style={{ fontSize: 11, wordBreak: 'break-all', color: 'var(--text-dim)' }}>{txid}</span>
+    </div>
   );
 }
 
@@ -187,12 +204,7 @@ export function Outcome({ title, heading, waits, testId, txid, onDone, held, chi
           )}
           <h3>{heading}</h3>
           {children}
-          {txid && (
-            <div className="card" style={{ marginTop: 16, width: '100%', textAlign: 'left' }}>
-              <div className="section-label" style={{ marginTop: 0 }}>Transaction ID</div>
-              <span className="mono" style={{ fontSize: 11, wordBreak: 'break-all', color: 'var(--text-dim)' }}>{txid}</span>
-            </div>
-          )}
+          {txid && <TxidCard txid={txid} />}
           <Button block variant={waits ? 'secondary' : 'primary'} onClick={onDone} disabled={held} style={{ marginTop: waits ? 9 : 20 }} data-testid="live-channel-done">
             Done
           </Button>

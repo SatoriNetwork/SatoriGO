@@ -1,7 +1,7 @@
 // What the forms that make or change an asset share: the fields they have in
 // common, what their review shows, and what came of it.
 
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { AlertTriangle, CheckCircle, Clock, Minus, Plus, XCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
@@ -15,7 +15,7 @@ import {
   NotEnoughCoinError,
 } from '../../services/chain/assetIssuePlan';
 import { CoinSendHeldError } from '../../services/chain/unansweredSend';
-import type { ReviewRow } from './channelParts';
+import { RowsCard, TxidCard, type ReviewRow } from './channelParts';
 import { sendReviewed, type IssueOutcome, type Reviewed } from './mintAsset';
 import { Header, ReviewPage } from './pageParts';
 import { useSuccessHaptic } from './useSuccessHaptic';
@@ -135,27 +135,6 @@ export function ChangeableRow({ checked, onChange }: { checked: boolean; onChang
   );
 }
 
-export function SumRow({
-  label,
-  testId,
-  valueClass = 'sum-val',
-  valueStyle,
-  children,
-}: {
-  label: string;
-  testId?: string;
-  valueClass?: string;
-  valueStyle?: CSSProperties;
-  children: ReactNode;
-}) {
-  return (
-    <div className="sum-row" data-testid={testId}>
-      <span className="sum-key">{label}</span>
-      <span className={valueClass} style={valueStyle}>{children}</span>
-    </div>
-  );
-}
-
 /** The test ids these reviews give the lines of assetRows. */
 const LINE_IDS: Record<string, string> = {
   makes: 'live-mint-review-name',
@@ -174,23 +153,7 @@ const LINE_IDS: Record<string, string> = {
 
 /** The review's card: what is made or changed and what it costs, line by line (assetRows). */
 export function ReviewCard({ rows }: { rows: ReviewRow[] }) {
-  return (
-    <div className="card solid" style={{ marginBottom: 14 }}>
-      <div className="summary-table">
-        {rows.map((row) => (
-          <SumRow
-            key={row.id}
-            label={row.name}
-            testId={LINE_IDS[row.id]}
-            valueClass={row.code ? 'sum-val mono' : undefined}
-            valueStyle={row.code ? { fontSize: 11, wordBreak: 'break-all' } : row.id === 'burn' ? { color: 'var(--danger)' } : undefined}
-          >
-            {row.value}
-          </SumRow>
-        ))}
-      </div>
-    </div>
-  );
+  return <RowsCard rows={rows} testId={(id) => LINE_IDS[id]} red="burn" />;
 }
 
 /**
@@ -277,12 +240,7 @@ export function IssueResult({
             <>
               <div className="result-icon success"><CheckCircle size={32} /></div>
               {made}
-              <div className="card" style={{ marginTop: 16, width: '100%', textAlign: 'left' }}>
-                <div className="section-label" style={{ marginTop: 0 }}>Transaction ID</div>
-                <span className="mono" style={{ fontSize: 11, wordBreak: 'break-all', color: 'var(--text-dim)' }}>
-                  {outcome.txid}
-                </span>
-              </div>
+              <TxidCard txid={outcome.txid} />
             </>
           )}
           {outcome.kind === 'not-made' && (
