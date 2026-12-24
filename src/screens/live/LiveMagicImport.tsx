@@ -125,12 +125,12 @@ const RAVENCOIN_ROWS =
  *  under the wallet's name does not show from another network. */
 const TOGETHER_ON_BOTH =
   `The old version could show all your wallets together, on ${EVRMORE_MAINNET.displayName} and ${RAVENCOIN_MAINNET.displayName} at once. ` +
-  `Here home shows one wallet on one network at a time. To see your other wallets, tap the wallet's name at the top of the home screen. ` +
+  `Here the home screen shows one wallet on one network at a time. To see your other wallets, tap the wallet's name at the top of the home screen. ` +
   `To see a wallet on ${RAVENCOIN_MAINNET.displayName}, tap ${EVRMORE_MAINNET.displayName} at the top, then tap ${RAVENCOIN_MAINNET.displayName}. ` +
   `The addresses listed here are the ${EVRMORE_MAINNET.displayName} ones.`;
 const TOGETHER =
-  "The old version could show your wallets together. Here home shows one wallet at a time. To see your other wallets, tap the wallet's name at the top of the home screen.";
-const ONE_AT_A_TIME = 'Home shows one wallet at a time.';
+  "The old version could show your wallets together. Here the home screen shows one wallet at a time. To see your other wallets, tap the wallet's name at the top of the home screen.";
+const ONE_AT_A_TIME = 'The home screen shows one wallet at a time.';
 const DAILY_ON_BASE = `Satori Daily is on Base. To see it, tap ${EVRMORE_MAINNET.displayName} at the top of the home screen, then Base, and open it there.`;
 const TWO_OF_DAILY = `${ONE_AT_A_TIME} To see the other, tap the wallet's name at the top of the home screen.`;
 
@@ -401,6 +401,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
         : `${coming.length === 1 ? 'One of them comes' : `${coming.length} of them come`} back without the app password.`;
   /** Some of the old version's keys could not be read: what the page knows of its wallets is not all. */
   const unread = view.kind === 'ask' && (view.unreadable.length > 0 || readable.length < view.items.length);
+  /** Every name on the page before the press, for the wallets that share one. */
+  const names = view.kind === 'ask' ? [...view.items, ...view.left, ...view.again.map((a) => a.wallet)].map((w) => w.name) : [];
   const listed = view.kind === 'ask' ? readable.length : hasList ? view.items.length : 0;
   const retry = `To try again, add a wallet, then tap “${BRING_AGAIN}”.`;
   /** Under "Try again", as the row that leads here says it. */
@@ -476,8 +478,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                   {comes}
                   {coming.length > 0 && ' After that, the app offers to set a new one.'}
                 </p>
-                {view.left.length > 0 && <WontComeBack left={view.left} names={[...view.items, ...view.left, ...view.again.map((a) => a.wallet)].map((w) => w.name)} unread={unread} />}
-                {view.again.length > 0 && <AddAgainLater again={view.again} names={[...view.items, ...view.left, ...view.again.map((a) => a.wallet)].map((w) => w.name)} />}
+                {view.left.length > 0 && <WontComeBack left={view.left} names={names} unread={unread} />}
+                {view.again.length > 0 && <AddAgainLater again={view.again} names={names} />}
                 {unread && (
                   <div className="banner warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>
                     {UNREAD}

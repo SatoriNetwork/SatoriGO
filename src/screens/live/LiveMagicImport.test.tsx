@@ -783,7 +783,7 @@ describe('says where the wallets are, once the move has ended', () => {
   });
 
   const TOGETHER =
-    "The old version could show all your wallets together, on Evrmore and Ravencoin at once. Here home shows one wallet on one network at a time. To see your other wallets, tap the wallet's name at the top of the home screen. To see a wallet on Ravencoin, tap Evrmore at the top, then tap Ravencoin. The addresses listed here are the Evrmore ones.";
+    "The old version could show all your wallets together, on Evrmore and Ravencoin at once. Here the home screen shows one wallet on one network at a time. To see your other wallets, tap the wallet's name at the top of the home screen. To see a wallet on Ravencoin, tap Evrmore at the top, then tap Ravencoin. The addresses listed here are the Evrmore ones.";
   const DAILY = 'Satori Daily is on Base. To see it, tap Evrmore at the top of the home screen, then Base, and open it there.';
   const others = () => screen.queryByTestId('live-magic-import-others')?.textContent ?? null;
   /** Phrases, and a Daily key made up for this test, which the stand-in takes. */
@@ -817,7 +817,7 @@ describe('says where the wallets are, once the move has ended', () => {
     withDaily(LETTER);
     await summary();
     expect(ravencoin()).toBe(RAVENCOIN);
-    expect(others()).toBe(`Home shows one wallet at a time. ${DAILY}`);
+    expect(others()).toBe(`The home screen shows one wallet at a time. ${DAILY}`);
   });
 
   it('two wallets of words and Satori Daily: both ways are said', async () => {
