@@ -167,13 +167,19 @@ describe('a yes takes no press in its first second', () => {
     expect(page.heard).not.toContainEqual(expect.objectContaining({ error: expect.anything() }));
   });
 
-  it('Reject takes one at once', async () => {
+  it.each([
+    ['Connect', 'eth_requestAccounts', undefined],
+    ['Sign', 'personal_sign', [LINK, ADDR]],
+  ])('%s: Reject takes one at once, while the yes still waits', async (_name, method, params) => {
+    if (method !== 'eth_requestAccounts') await connected();
     render(app());
-    await page.says('c', 'eth_requestAccounts');
+    await page.says('r', method, params);
     await drawn('dapp-reject');
+    expect(takesNoPress()).toBe(true);
     await press('dapp-reject');
     await answers(1);
-    expect(page.heard).toEqual([{ id: 'c', error: expect.objectContaining({ code: 4001 }) }]);
+    expect(page.heard).toEqual([{ id: 'r', error: expect.objectContaining({ code: 4001 }) }]);
+    expect(personal).not.toHaveBeenCalled();
   });
 
   it('for one that waited behind the lock, the second starts when the lock opens', async () => {
