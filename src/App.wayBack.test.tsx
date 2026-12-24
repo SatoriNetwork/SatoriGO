@@ -284,7 +284,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
       expect(within(page).getByTestId(`live-magic-wallet-${key}`)).toBeInTheDocument();
     }
     const left = within(page).getByTestId('live-magic-way-back-left');
-    expect(left).toHaveTextContent('3 wallets will not come back');
+    expect(left).toHaveTextContent('2 wallets will not come back');
     expect(left).toHaveTextContent('not even if you remember the password');
     expect(left).toHaveTextContent('Try your password first.');
     expect(left).toHaveTextContent(
@@ -296,7 +296,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
     const lines = within(left).getAllByRole('listitem').map((li) => li.textContent);
     const address = (name: string) => wallets.filter((w) => w.name === name).at(-1)!.address;
     // The address only where two on this page share a name: "Wallet 2" is also the old version's.
-    expect(lines).toEqual(['Made since · Evrmore', `Wallet 2 · Evrmore${address('Wallet 2')}`, 'Wallet 1 (Bitcoin) · Bitcoin']);
+    expect(lines).toEqual(['Made since · Evrmore', `Wallet 2 · Evrmore${address('Wallet 2')}`]);
   }, 180_000);
 
   it('speaks of one wallet as one', async () => {
@@ -336,6 +336,55 @@ describe('the way back past a forgotten app password, from the locked screen', (
       expect(left).not.toHaveTextContent('does not have');
     }, 180_000);
   }
+
+  const again = () => screen.getByTestId('live-magic-way-back-again');
+
+  it('does not say a wallet of a phrase that comes back is lost: it says how to add it again, with no warning', async () => {
+    await boot(lacking(since, 'Made since', 'Wallet 2'));
+    await toPage();
+    const page = screen.getByTestId('live-magic-import-ask');
+    expect(screen.queryByTestId('live-magic-way-back-left')).toBeNull();
+    expect(page).not.toHaveTextContent(/will not come back|Try your password/);
+    expect(again()).not.toHaveClass('warning');
+    expect(again()).toHaveTextContent('Not lost: add it again afterwards');
+    expect(within(again()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Wallet 1 (Bitcoin) · Bitcoin']);
+    expect(again()).toHaveTextContent('It is made from the same recovery phrase as Wallet 1, which will be in the app, so what is in it is not lost.');
+    expect(again()).toHaveTextContent('To add it again, open Wallet 1, tap the network name at the top of the home screen and choose Bitcoin under Add a network.');
+    expect(again()).not.toHaveTextContent('Add account');
+    expect(page).toHaveTextContent('These come back:');
+  }, 180_000);
+
+  it('counts and warns of the lost ones alone, beside one that can be added again', async () => {
+    await boot(lacking(since, 'Wallet 2'));
+    await toPage();
+    expect(screen.getByTestId('live-magic-way-back-left')).toHaveTextContent('1 wallet will not come back');
+    expect(screen.getByTestId('live-magic-way-back-left')).not.toHaveTextContent('Bitcoin');
+    expect(again()).toHaveTextContent('Wallet 1 (Bitcoin)');
+  }, 180_000);
+
+  it('says of a Base wallet and a second account there how each is added again', async () => {
+    const mine = new MemoryStorageAdapter();
+    for (const [key, value] of moved) await mine.set(key, value);
+    setStorageForTests(mine);
+    const svc = new LiveWalletService();
+    expect(await svc.unlockApp(PASSWORD)).toBe(true);
+    await svc.import(LETTER, '', 'mainnet', 'Wallet 1 (EVM)', '', { family: 'evm' });
+    await svc.addEvmAccount('Account 2');
+    await svc.migratePasswordlessWallets();
+    const kept = await snapshot(mine);
+    svc.lockApp();
+    await boot(kept);
+    await toPage();
+    expect(screen.queryByTestId('live-magic-way-back-left')).toBeNull();
+    expect(again()).toHaveTextContent('Not lost: add them again afterwards');
+    expect(within(again()).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Wallet 1 (EVM) · BaseSame recovery phrase as Wallet 1',
+      'Account 2 · BaseSame recovery phrase as Wallet 1',
+    ]);
+    expect(again()).toHaveTextContent('Each is made from the recovery phrase of a wallet that will be in the app, so what is in them is not lost.');
+    expect(again()).toHaveTextContent('To add one again, open the wallet named with it, tap the network name at the top of the home screen and choose its network under Add a network.');
+    expect(again()).toHaveTextContent("For a second or later account, open the wallet named with it, choose its network at the top of the home screen, then tap the wallet's name and Add account.");
+  }, 180_000);
 
   it('says nothing of the kind where nothing will be left behind', async () => {
     await boot(moved);
@@ -699,7 +748,8 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await boot([...since, ['dappEvmApprovedOrigins', [{ origin: 'https://app.satorinet.io', walletId: id }]]]);
     await toPage();
     await tick();
-    const rows = within(screen.getByTestId('live-magic-way-back-left')).getAllByRole('listitem');
+    // Lost or to be added again: the row of each says it.
+    const rows = within(screen.getByTestId('live-magic-import-ask')).getAllByRole('listitem');
     expect(rows).toHaveLength(3);
     expect(rows.filter((li) => li.textContent!.includes(keeps)).map((li) => li.textContent!.split(' · ')[0])).toEqual(inRows);
     // Nor anywhere else on the page.
