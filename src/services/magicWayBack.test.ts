@@ -286,6 +286,26 @@ describe('the way back past a forgotten app password', () => {
     expect(forgetSavedPasswords).toHaveBeenCalledTimes(1);
   }, 120_000);
 
+  it('has those copied already where the phone dies before any new wallet is opened', async () => {
+    const old = keptBy(ids);
+    for (const key of old) await phone.set(key, [key]);
+    let written = false;
+    let died!: () => void;
+    const dead = new Promise<void>((resolve) => (died = resolve));
+    // Dies as the first new wallet is read back: that read is never answered.
+    phone.hook = (op, key) => {
+      if (op === 'set' && key === 'liveWallets') written = true;
+      if (!written || op !== 'get' || key !== 'liveWallets') return undefined;
+      died();
+      return new Promise(() => undefined);
+    };
+    void run();
+    await dead;
+    phone.hook = () => undefined;
+    const now = keptBy(await idsNow());
+    for (const [i, key] of now.entries()) expect([key, await phone.get(key)]).toEqual([key, [old[i]]]);
+  }, 120_000);
+
   it('has every new wallet there, opening with nothing, where the phone dies right after the write', async () => {
     let after: LiveWalletsStore | undefined;
     phone.hook = (op, key, value) => {
@@ -607,6 +627,39 @@ describe('the way back past a forgotten app password', () => {
       expect((await run()).end).toBe('undone');
       phone.hook = () => undefined;
       expect((await phone.record()).setAside).toEqual(record.setAside);
+    }, 120_000);
+
+    it('leaves no copy of what was kept by wallet id, the old keys as they were', async () => {
+      for (const key of keptBy(ids)) await phone.set(key, [key]);
+      const before = await phone.keys();
+      spoilt();
+      expect((await run()).end).toBe('undone');
+      phone.hook = () => undefined;
+      expect((await phone.keys()).filter((key) => !before.includes(key))).toEqual([]);
+      for (const key of keptBy(ids)) expect([key, await phone.get(key)]).toEqual([key, [key]]);
+    }, 120_000);
+
+    it('is undone all the same where one of those copies cannot be removed, the others removed', async () => {
+      for (const key of keptBy(ids)) await phone.set(key, [key]);
+      const before = await phone.keys();
+      spoilt((op, key) => {
+        if (op === 'remove' && key.startsWith('stakingEvents:')) throw new Error('secure store');
+      });
+      expect((await run()).end).toBe('undone');
+      phone.hook = () => undefined;
+      const left = (await phone.keys()).filter((key) => !before.includes(key));
+      expect(left.map((key) => key.split(':')[0])).toEqual(['stakingEvents']);
+    }, 120_000);
+
+    it('keeps the copies where it cannot be put back: the new wallets are still there', async () => {
+      for (const key of keptBy(ids)) await phone.set(key, [key]);
+      spoilt((op, key) => {
+        if (op === 'set' && key === 'liveWallets') throw new Error('QuotaExceededError');
+      });
+      expect((await run()).end).toBe('stuck');
+      phone.hook = () => undefined;
+      const now = keptBy(await idsNow());
+      expect(await Promise.all(now.map(async (key) => (await phone.get(key)) !== undefined))).toEqual([true, true, true, true, true]);
     }, 120_000);
 
     it('says apart when it cannot be put back, with the locked wallets still set aside', async () => {

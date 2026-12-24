@@ -2,8 +2,9 @@
 // brought in again, and what the app password locked is set aside in the wallet record, never deleted.
 //
 // The move (magicImport.ts) runs on a store held in memory, so nothing is written until every key with an
-// address is in and checked. Then ONE write swaps the locked wallets for the ones the move made, and each
-// of those is read back from the phone and opened. One that does not open: a second write puts all back.
+// address is in and checked. Then ONE write swaps the locked wallets for the ones the move made, what is
+// kept by wallet id is copied for those, and each of them is read back from the phone and opened. One that
+// does not open: a second write puts all back, and the copies are removed.
 //
 // The screen's part (LiveMagicImport): asking the phone's lock, reading the keys, and the move's note.
 
@@ -175,6 +176,18 @@ async function bringBack(
     return { end: 'failed', results };
   }
 
+  // What is kept by wallet id (tokens added by hand, hidden assets, the pool history) is kept for the new
+  // wallet too, the old key left as it is. By the keys the phone has: a list of their names would go stale.
+  // One that cannot be copied is that one lost, and no more. Copied before the new wallets are opened, which
+  // takes seconds: nothing copies later, so an app closed in them would lose these for good.
+  const copies: string[] = [];
+  for (const key of await phone.storage.keys().catch(() => [])) {
+    const carried = key.split(':').map((part) => places.get(part) ?? part).join(':');
+    if (carried === key) continue;
+    copies.push(carried);
+    await phone.storage.get(key).then((value) => phone.storage.set(carried, value)).catch(() => undefined);
+  }
+
   let good = true;
   for (const wallet of made) good &&= await opens(phone.storage, wallet);
   if (!good) {
@@ -190,16 +203,9 @@ async function bringBack(
         return true;
       })
       .catch(() => false);
+    // The copies go with the wallets they were made for. One that cannot be removed holds nothing up.
+    if (undone) for (const key of copies) await phone.storage.remove(key).catch(() => undefined);
     return { end: undone ? 'undone' : 'stuck', results };
-  }
-
-  // What is kept by wallet id (tokens added by hand, hidden assets, the pool history) is kept for the new
-  // wallet too, the old key left as it is. By the keys the phone has: a list of their names would go stale.
-  // One that cannot be copied is that one lost, and no more.
-  for (const key of await phone.storage.keys().catch(() => [])) {
-    const carried = key.split(':').map((part) => places.get(part) ?? part).join(':');
-    if (carried === key) continue;
-    await phone.storage.get(key).then((value) => phone.storage.set(carried, value)).catch(() => undefined);
   }
 
   // A line that cannot be written is that line lost: the wallets are there.
