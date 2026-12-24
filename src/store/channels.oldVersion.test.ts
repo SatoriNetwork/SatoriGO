@@ -34,7 +34,7 @@ import { setStorageForTests } from '../services/storage';
 import { fakeChain, lockOfKey as lockOf, nameOf, ONE_PHRASE as MY_PHRASE, OTHER_PHRASE, TestStorage, walletsOn, type FakeChain } from '../test/fakeChannelWorld';
 import { fakeRelays } from '../test/fakeRelays';
 import { oldChannelRecord } from '../test/oldChannelRecord';
-import { claim, fund, hideChannel, loadChannels, loadStrangers, pay, quoteClaim, quoteFund, quoteOpen, quotePay, quoteTakeBack, takeBack, type ChannelsLoaded, type PayDraft } from './channels';
+import { claim, fund, hideChannel, loadChannels, loadStrangers, pay, quoteClaim, quoteFund, quoteOpen, quotePay, quoteTakeBack, takeBack, type ChannelsLoaded, type ChannelView, type PayDraft } from './channels';
 
 const COIN = 100_000_000n;
 const DAY = 86_400;
@@ -68,6 +68,14 @@ async function look(who = me): Promise<Loaded> {
   const loaded = await loadChannels();
   if (!loaded.ok) throw new Error(loaded.message);
   return loaded;
+}
+
+/** That look, and then the one at the channels others opened to this wallet, as the page takes them: all of them. */
+async function lookAtAll(): Promise<ChannelView[]> {
+  const own = await look();
+  const others = await loadStrangers(true, { tip: own.tip });
+  if (!others.ok) throw new Error(others.message);
+  return [...own.channels, ...others.channels];
 }
 
 interface Made {
@@ -293,7 +301,7 @@ describe('a payment of the old version', () => {
     const pays = made(mine, THEM, 10n * COIN);
     const paid = made(THEM, mine, 10n * COIN);
     fakeRelays.given([note(pays, mine, signed(pays, mine, 6n * COIN)), note(paid, THEM, signed(paid, THEM, 7n * COIN))]);
-    await look();
+    await lookAtAll();
     fakeRelays.down = true;
     keeps(record(pays, signed(pays, mine, 2n * COIN)), record(paid, signed(paid, THEM, 3n * COIN)));
     const { channels } = await look();
@@ -530,7 +538,7 @@ describe('MONEY: that a channel takes no more goes with its note, to another pho
   it('is nothing to the one who is paid: no word, nothing kept, and the payment is claimed', async () => {
     const channel = made(THEM, me.deriveKey(0), 5n * COIN, 5n * COIN);
     fakeRelays.given([marked(channel, THEM, signed(channel, THEM, 2n * COIN))]);
-    expect((await look()).channels).toMatchObject([{ role: 'receiver', noMore: null, paid: money(2n * COIN), canClaim: true }]);
+    expect(await lookAtAll()).toMatchObject([{ role: 'receiver', noMore: null, paid: money(2n * COIN), canClaim: true }]);
     expect((await kept())[0]).not.toHaveProperty('noMore');
     expect(await quoteClaim(channel.address)).toMatchObject({ ok: true, draft: { paid: money(2n * COIN) } });
   });

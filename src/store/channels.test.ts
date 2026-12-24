@@ -2123,8 +2123,8 @@ describe('a channel only a relay spoke of', () => {
   });
 
   it('those to claim soon are first, then those with something to claim, then the rest, each by what they hold; hidden ones last', async () => {
-    // Its payer signs over the coins there are.
-    const [plain, soon] = [await opened(30, money(2n * COIN)), await opened(1, money(3n * COIN))];
+    // Its payer signs over the coins there are. The one to claim soon holds less than the other.
+    const [plain, soon] = [await opened(30, money(3n * COIN)), await opened(1, money(2n * COIN))];
     for (const address of [plain, soon]) await paid(address, COIN);
     const [less, more, hidden] = [rowFor('less', [4n * COIN]), rowFor('more', [5n * COIN]), rowFor('hidden', [9n * COIN], { hidden: true })];
     await storage.set(nameOf(receiver), [hidden, less, more].map(({ row }) => row));
@@ -3004,10 +3004,11 @@ describe('more sent to this wallet than the relays give at once', () => {
     expect((await look()).cut).toBe(false);
   });
 
-  it('a new channel of a payer this phone knows is listed all the same, and it is said', async () => {
+  it('a new channel of a payer the person kept a channel of is listed all the same, and it is said', async () => {
     phoneClock(NOW);
     const one = await opened(30);
     await look();
+    await keepChannel(one);
     const two = await opened(60);
     await paid(two, COIN);
     phoneClock(NOW + 60);
@@ -3955,13 +3956,15 @@ describe('the relays and the key', () => {
     expect(fakeRelays.calls.length).toBeGreaterThan(0);
   });
 
-  it.each<[string, (address: string) => Promise<unknown>]>([
-    ['a look', () => channelsOf(receiver)],
-    ['a claim', (address) => claimDrawn(address)],
-  ])('%s asks for the payers this phone knows by themselves, so that no flood of strangers can put their payment out', async (_, asks) => {
+  it.each<[string, string, (address: string) => Promise<unknown>]>([
+    ['a look', 'the payers of the channels that are kept', () => channelsOf(receiver)],
+    ['a claim', 'the payer of its channel, which nobody kept,', (address) => claimDrawn(address)],
+  ])('%s asks for %s by themselves, so that no flood of strangers can put their payment out', async (what, _, asks) => {
     const address = await opened();
     await paid(address, COIN);
     await channelsOf(receiver);
+    if (what === 'a look') await keepChannel(address);
+    else expect(await kept(receiver)).toMatchObject([{ unkept: true }]);
     fakeRelays.calls = [];
     await asks(address);
     expect(fakeRelays.calls).toContainEqual({ read: { kinds: [KIND.CHANNEL_PAYMENT], to: [keyOf(receiver)], from: [keyOf(payer)] } });
