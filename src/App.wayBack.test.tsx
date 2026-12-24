@@ -32,6 +32,12 @@ vi.mock('#platform-native', async (importOriginal) => ({
   nativePhoneLock: hoisted.lock,
 }));
 
+// The suite builds without the EVM engine; every build of the app has it, and a test here makes a Base wallet.
+vi.mock('./services/chain/engine', async (original) => ({
+  ...(await original<typeof import('./services/chain/engine')>()),
+  loadEvmModules: async () => await import('./services/chain/evm'),
+}));
+
 // Servers that hold nothing.
 vi.mock('./services/chain/electrumClient', async (original) => {
   const { scriptedClient, served } = await import('./test/scriptedServer');
