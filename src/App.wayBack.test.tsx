@@ -15,6 +15,15 @@ const hoisted = vi.hoisted(() => ({
   kept: vi.fn<() => Promise<MagicKeptAnswer>>(),
   finish: vi.fn<() => Promise<void>>(),
   lock: vi.fn<() => Promise<PhoneLockAnswer>>(),
+  /** The Satori tab, where a test has one. */
+  tab: null as object | null,
+}));
+
+vi.mock('./screens/satoriPage/SatoriSite', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  get satoriSiteTab() {
+    return hoisted.tab;
+  },
 }));
 
 vi.mock('#platform-native', async (importOriginal) => ({
@@ -131,6 +140,7 @@ beforeEach(() => {
   });
   hoisted.lock.mockReset();
   hoisted.lock.mockResolvedValue('passed');
+  hoisted.tab = null;
 });
 
 afterEach(async () => {
@@ -676,6 +686,24 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(screen.getByTestId('live-magic-import-summary')).toBeInTheDocument();
     // The run has ended: whoever presses next is asked.
     expect(phoneLockPassed()).toBe(false);
+  }, 180_000);
+
+  it.each([
+    ['one that will not come back', 'Wallet 1 (Bitcoin)', ['Wallet 1 (Bitcoin)']],
+    ['one that comes back', 'Wallet 1', []],
+  ])('says what the Satori tab keeps in the row of the wallet it is connected to and in no other, %s: %s', async (_which, name, inRows) => {
+    const keeps = "The Satori tab goes on listing this wallet and keeps the keys Satori made from it, which can spend ETH you sent to Satori's own address but none of this wallet's money.";
+    hoisted.tab = {};
+    const record = since.find(([key]) => key === 'liveWallets')![1] as LiveWalletsStore;
+    const { id } = record.wallets.find((w) => w.name === name)!;
+    await boot([...since, ['dappEvmApprovedOrigins', [{ origin: 'https://app.satorinet.io', walletId: id }]]]);
+    await toPage();
+    await tick();
+    const rows = within(screen.getByTestId('live-magic-way-back-left')).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows.filter((li) => li.textContent!.includes(keeps)).map((li) => li.textContent!.split(' · ')[0])).toEqual(inRows);
+    // Nor anywhere else on the page.
+    expect(screen.getByTestId('live-magic-import-ask').textContent!.split('Satori tab')).toHaveLength(inRows.length + 1);
   }, 180_000);
 
   it('does not list a damaged entry as coming back, and says a wallet may be missing', async () => {

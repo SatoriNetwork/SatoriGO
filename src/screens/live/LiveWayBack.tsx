@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import type { WayBackEnd } from '../../services/magicWayBack';
+import { useTabKeeps } from '../satoriPage/useTabKeeps';
 import { backupNetworkLabel } from './LiveRecovery';
 import { backupNoun, restoredFrom } from './walletKindTag';
 
@@ -19,6 +20,23 @@ export const END_HEADING: Record<NotDone, string> = {
 
 const PARA = { marginTop: 8 } as const;
 
+/** A wallet that will not come back, in its row. What the Satori tab keeps is said here, of the one it is
+ *  connected to: under the whole list nobody would know which is meant. `twin`: another on the page has its name. */
+function LeftWallet({ wallet, twin }: { wallet: WalletSummary; twin: boolean }) {
+  const tabKeeps = useTabKeeps(wallet.id);
+  return (
+    <li style={{ marginTop: 3 }}>
+      {wallet.name} · {backupNetworkLabel(wallet.network)}
+      {wallet.address && twin && (
+        <div className="mono" style={{ wordBreak: 'break-all', fontWeight: 400 }}>
+          {wallet.address}
+        </div>
+      )}
+      {tabKeeps && <div style={{ margin: '2px 0 8px' }}>{tabKeeps}</div>}
+    </li>
+  );
+}
+
 /** The wallets the app password locks that will not be in the app (leftBehind), by name. `names`: every name
  *  on the page, so that two of one name are told apart by their addresses. `unread`: some of the old version's
  *  keys could not be read, so it is not known that it lacks these. */
@@ -31,14 +49,7 @@ export function WontComeBack({ left, names, unread }: { left: WalletSummary[]; n
       <div style={{ fontSize: 14, fontWeight: 600, marginTop: 4 }}>Try your password first.</div>
       <ul style={{ margin: '6px 0 0', paddingLeft: 18, overflowWrap: 'anywhere' }}>
         {left.map((w) => (
-          <li key={w.id} style={{ marginTop: 3 }}>
-            {w.name} · {backupNetworkLabel(w.network)}
-            {w.address && names.filter((name) => name === w.name).length > 1 && (
-              <div className="mono" style={{ wordBreak: 'break-all', fontWeight: 400 }}>
-                {w.address}
-              </div>
-            )}
-          </li>
+          <LeftWallet key={w.id} wallet={w} twin={names.filter((name) => name === w.name).length > 1} />
         ))}
       </ul>
       <p style={PARA}>
