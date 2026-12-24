@@ -100,6 +100,29 @@ class LaunchRunTest {
     }
 
     @Test
+    fun aSecondTapAsItLeavesDoesNotStartItsLeavingAgain() {
+        val run = run()
+        run.frame()
+        pass(500)
+        run.tap()
+        pass(fade / 2)
+        run.tap()
+        goneIn(fade - fade / 2)
+    }
+
+    // The page says it is ready, then the phone's lock is asked, which says so again.
+    @Test
+    fun theLockAskedAsItLeavesDoesNotStartItsLeavingAgain() {
+        val run = run()
+        run.frame()
+        pass(3000)
+        run.pageReady()
+        pass(fade / 2)
+        run.ask {}
+        goneIn(fade - fade / 2)
+    }
+
+    @Test
     fun itFadesFromWholeToNothing() {
         val run = run()
         run.frame()
@@ -181,6 +204,16 @@ class LaunchRunTest {
         pass(most + fade)
         assertEquals(0, taken)
         assertEquals(0, told)
+        assertNull(run.frame())
+    }
+
+    // Dropped before its time: a frame still asked of it draws nothing, and so asks for no other.
+    @Test
+    fun droppedBeforeItsTimeNothingMoreIsDrawn() {
+        val run = run()
+        run.frame()
+        pass(500)
+        run.dropped()
         assertNull(run.frame())
     }
 
