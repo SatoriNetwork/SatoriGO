@@ -16,15 +16,6 @@ def minutesSinceEpoch = (System.currentTimeMillis() / 60000).intValue()
 // folder): the keystore and, beside it, a file with its password. Magic's release key is never read here.
 def testKeyDir = System.getenv('SATORI_TEST_KEY_DIR')
 
-def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
-def androidxBiometricVersion = rootProject.ext.androidxBiometricVersion
-def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
-def junitVersion = rootProject.ext.junitVersion
-def playServicesLocationVersion = rootProject.ext.playServicesLocationVersion
-def orgJsonVersion = rootProject.ext.orgJsonVersion
-def androidxDatastoreVersion = rootProject.ext.androidxDatastoreVersion
-def kotlinxCoroutinesVersion = rootProject.ext.kotlinxCoroutinesVersion
-
 android {
     namespace = "com.satori.wallet"
     compileSdk = rootProject.ext.compileSdkVersion
