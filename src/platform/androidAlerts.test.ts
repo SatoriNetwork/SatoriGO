@@ -83,4 +83,13 @@ describe('A notice of money received', () => {
     expect(notices).toContain('Uri.fromParts(TAP_SCHEME, alert.walletId, alert.to)');
     expect(alerts('AlertsPlugin.kt')).toContain('tappedTo = data.fragment');
   });
+
+  // An app Android killed is made anew with the intent that first started it, which may be a tap long
+  // since answered: dropped before the plugins read it, in super.onCreate. A tap just made comes after,
+  // as a new intent.
+  it('is not tapped again when Android makes the app anew', () => {
+    expect(read('java/com/satori/wallet/MainActivity.java')).toMatch(
+      /if \(savedInstanceState != null\) getIntent\(\)\.setData\(null\);[\s\S]*super\.onCreate\(savedInstanceState\);/,
+    );
+  });
 });

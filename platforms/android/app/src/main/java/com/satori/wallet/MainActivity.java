@@ -93,6 +93,11 @@ public class MainActivity extends BridgeActivity {
                 return true;
             }
         });
+        // Android makes an app it killed anew with the intent that first started it. A notice's tap in
+        // that one is long answered, and read again it would turn the app to that wallet, away from the
+        // one picked since. Dropped before the plugins read it, in super.onCreate. A tap just made comes
+        // after that, as a new intent.
+        if (savedInstanceState != null) getIntent().setData(null);
         super.onCreate(savedInstanceState);
         // Light icons from the first frame: the app is dark, whatever the phone's theme is (the
         // same is told to Capacitor in capacitor.config.ts, which styles the bars again after start).
