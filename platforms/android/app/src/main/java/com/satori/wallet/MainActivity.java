@@ -99,9 +99,7 @@ public class MainActivity extends BridgeActivity {
         BarsLook look = BarsLook.of(pageLook, covered, getColor(R.color.satori_canvas));
         Window window = getWindow();
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, window.getDecorView());
-        bars.setAppearanceLightStatusBars(look.getDarkIcons());
-        bars.setAppearanceLightNavigationBars(look.getDarkIcons());
-        window.getDecorView().setBackgroundColor(look.getBehind());
+        look.paint(bars::setAppearanceLightStatusBars, bars::setAppearanceLightNavigationBars, window.getDecorView()::setBackgroundColor);
     }
 
     // As the phone's settings change (its theme among them), Capacitor's SystemBars and androidx's

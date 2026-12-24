@@ -15,7 +15,7 @@ class PageThemePlugin : Plugin() {
             ?: return call.reject("canvas is no colour")
         val dark = call.getBoolean("dark", true) != false
         activity.runOnUiThread {
-            (activity as MainActivity).pageSaid(BarsLook(canvas, !dark))
+            (activity as MainActivity).pageSaid(BarsLook.ofTheme(dark, canvas))
             call.resolve()
         }
     }

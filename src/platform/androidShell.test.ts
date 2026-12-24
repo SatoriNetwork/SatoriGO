@@ -213,6 +213,21 @@ describe('system bars on Android', () => {
     expect(activity.match(/cover\.setVisibility\(View\.(VISIBLE|GONE)\);\s*paintBars\(\);/g)).toHaveLength(3);
   });
 
+  // The plugin and the activity run on no JVM, so these two are read: the page's word goes to BarsLook as
+  // it was said, and each part of a look to Android's own call for it. What comes of both is BarsLookTest's.
+  it("are given the page's theme as it says it, and each part of a look by Android's call for it", () => {
+    const plugin = readFileSync(
+      new URL('../../platforms/android/app/src/main/java/com/satori/wallet/PageThemePlugin.kt', import.meta.url),
+      'utf8',
+    );
+    expect(plugin).toMatch(
+      /val dark = call\.getBoolean\("dark", true\) != false\s*activity\.runOnUiThread \{\s*\(activity as MainActivity\)\.pageSaid\(BarsLook\.ofTheme\(dark, canvas\)\)/,
+    );
+    expect(activity).toMatch(
+      /look\.paint\(bars::setAppearanceLightStatusBars, bars::setAppearanceLightNavigationBars, window\.getDecorView\(\)::setBackgroundColor\);/,
+    );
+  });
+
   it('are painted again after a change of the phone, which sets them back to how they started', () => {
     expect(activity).toMatch(/super\.onConfigurationChanged\(newConfig\);\s*getWindow\(\)\.getDecorView\(\)\.post\(this::paintBars\);/);
   });
