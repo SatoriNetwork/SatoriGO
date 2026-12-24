@@ -114,6 +114,13 @@ describe('a read of payments says whether it is all there is', () => {
     fakeRelays.stopsAfter = 1;
     expect(await said()).toMatchObject({ whole: false });
   });
+
+  it('not with no key of a member: no relay is asked, though a payment is there', async () => {
+    await publishProposal(payment(), [ANN], []);
+    fakeRelays.calls.length = 0;
+    expect(await proposalsFor(WALLET, [EVE])).toEqual({ payments: [], whole: false });
+    expect(fakeRelays.calls).toEqual([]);
+  });
 });
 
 describe('what is to oneself is written last, so that a phone cut off while telling tells it all again', () => {

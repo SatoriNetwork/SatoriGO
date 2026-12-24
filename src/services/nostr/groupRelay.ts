@@ -73,13 +73,13 @@ export async function publishProposal(proposal: ProposalToPublish, mine: readonl
 
 /** The payments of one shared wallet, all the relays hold: one that waits may be older than any number sent. Only its
  *  members are asked about, so that nothing a stranger writes can crowd theirs out. `whole` is the read's (relays.ts):
- *  without it a payment, or a signature on one, may be missing. */
+ *  without it a payment, or a signature on one, may be missing. With no key of a member nothing is asked: not whole. */
 export async function proposalsFor(
   group: Pick<GroupRecord, 'p2shAddress' | 'participantPubkeys'>,
   mine: readonly Mine[],
 ): Promise<{ payments: ProposalRecord[]; whole: boolean }> {
   const members = among(group.participantPubkeys, mine);
-  if (!members.length) return { payments: [], whole: true };
+  if (!members.length) return { payments: [], whole: false };
   const { notes, whole } = await readAllNotes({
     kinds: [KIND.SHARED_PAYMENT, KIND.SHARED_SIGNATURE, KIND.SHARED_NO],
     to: members.map(written),
