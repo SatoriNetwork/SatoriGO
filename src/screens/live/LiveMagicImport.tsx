@@ -36,7 +36,7 @@ import {
 } from '../../services/magicImport';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import { bringBackPastPassword, leftBehind } from '../../services/magicWayBack';
-import { forgetPhoneLock } from '../../services/phoneLock';
+import { forgetPhoneLock, passPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { liveService } from '../../store/liveStore';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock, type Opened } from './useBiometricUnlock';
@@ -169,6 +169,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   const started = useRef(false);
   const [password, setPassword] = useState('');
   const [wrong, setWrong] = useState(false);
+  /** Why "Try again" past the password did nothing: the phone's lock did not let it. */
+  const [refusal, setRefusal] = useState<string | null>(null);
   const target = () => service ?? liveService();
   /** What the person was told at an earlier open. */
   const note = useRef<MagicNote | null>(null);
@@ -243,7 +245,9 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     setView(how === 'done' ? { kind: 'found', items, unreadable, results, finished: true } : { kind: 'back', end: how, items, results });
   };
 
-  const tryAgain = () => {
+  const tryAgain = async () => {
+    setRefusal(null);
+    if (pastPassword && !(await passPhoneLock())) return setRefusal(phoneLockRefusal());
     setView({ kind: 'reading' });
     void move();
   };
@@ -308,6 +312,20 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.kind]);
 
+  // Past the password, a screen that offers "Try again" stays when the app is left, and the phone's lock no
+  // longer counts as passed: whoever presses it next is asked. Looked at as the screen comes too, for a run
+  // that ended with nobody looking.
+  const retries = pastPassword && (view.kind === 'failed' || (view.kind === 'back' && view.end === 'failed'));
+  useEffect(() => {
+    if (!retries) return;
+    const gone = () => {
+      if (document.visibilityState === 'hidden') forgetPhoneLock();
+    };
+    gone();
+    document.addEventListener('visibilitychange', gone);
+    return () => document.removeEventListener('visibilitychange', gone);
+  }, [retries]);
+
   if (view.kind === 'reading') {
     return (
       <div className="app-frame" data-testid="live-magic-import-reading">
@@ -329,6 +347,12 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   const coming = view.kind === 'ask' ? view.items.filter((i) => i.address !== null) : [];
   const listed = view.kind === 'ask' ? coming.length : hasList ? view.items.length : 0;
   const retry = `To try again, add a wallet, then tap “${BRING_AGAIN}”.`;
+  /** Under "Try again", as the row that leads here says it. */
+  const refused = refusal && (
+    <p role="alert" style={{ color: 'var(--warning)', fontSize: 11.5, margin: '6px 2px 0', lineHeight: 1.5 }}>
+      {refusal}
+    </p>
+  );
   /** What is read scrolls, and the buttons stay at the bottom. */
   const pinned = view.kind === 'found' || view.kind === 'ask' || view.kind === 'back';
   const heading = view.kind === 'back'
@@ -495,9 +519,10 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                         ? 'Try again now, or skip: the app tries again each time it opens.'
                         : 'Try again now, or skip: the app looks again each time it opens, and shows them once it can read them.'}
                 </p>
-                <Button block style={{ marginTop: 14 }} onClick={tryAgain}>
+                <Button block style={{ marginTop: 14 }} onClick={() => void tryAgain()}>
                   Try again
                 </Button>
+                {refused}
                 <Button block variant="secondary" style={{ marginTop: 8 }} disabled={busy} onClick={leave}>
                   {pastPassword ? BACK : again ? 'Cancel' : 'Skip for now'}
                 </Button>
@@ -514,7 +539,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
           {view.kind === 'ask' && (
             <div className="send-cta">
               <Button block onClick={() => void bringIn(view.items, view.unreadable)}>
-                Bring them in
+                {coming.length === 1 ? 'Bring it in' : 'Bring them in'}
               </Button>
               <Button block variant="secondary" style={{ marginTop: 8 }} onClick={leave}>
                 {BACK}
@@ -524,12 +549,15 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
           {view.kind === 'back' && (
             <div className="send-cta">
               {view.end === 'failed' && (
-                <Button block style={{ marginBottom: 8 }} onClick={tryAgain}>
-                  Try again
-                </Button>
+                <>
+                  <Button block onClick={() => void tryAgain()}>
+                    Try again
+                  </Button>
+                  {refused}
+                </>
               )}
               {/* Stuck, what was written has no app password to go back to. */}
-              <Button block variant={view.end === 'failed' ? 'secondary' : 'primary'} onClick={leave}>
+              <Button block variant={view.end === 'failed' ? 'secondary' : 'primary'} style={{ marginTop: view.end === 'failed' ? 8 : 0 }} onClick={leave}>
                 {view.end === 'stuck' ? 'Continue' : BACK}
               </Button>
             </div>

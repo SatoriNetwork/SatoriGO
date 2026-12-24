@@ -12,12 +12,12 @@ vi.mock('./biometricUnlock', async (importOriginal) => ({
   forgetSavedPasswords: vi.fn(async () => undefined),
 }));
 
-import { bringBackPastPassword } from './magicWayBack';
+import { bringBackPastPassword, leftBehind } from './magicWayBack';
 import { magicMakes, planMagicImport, runMagicImport, type MagicItem } from './magicImport';
 import { forgetSavedPasswords } from './biometricUnlock';
 import { LiveWalletService, type LiveWalletsStore } from './chain/liveWallet';
 import { readBackup } from './chain/backup';
-import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
+import { BITCOINGOLD_MAINNET, EVRMORE_MAINNET, NEOXA_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { encodeWif } from './chain/keys';
 import type { ElectrumClient } from './chain/electrumTypes';
 import { isVaultRecordV2 } from './chain/vault';
@@ -318,6 +318,18 @@ describe('the way back past a forgotten app password', () => {
       expect(forgetSavedPasswords).not.toHaveBeenCalled();
     }, 120_000);
 
+    it('where a locked Ravencoin wallet the page counted as coming back could not be made', async () => {
+      const before = JSON.stringify(await phone.record());
+      const real = LiveWalletService.prototype.import;
+      vi.spyOn(LiveWalletService.prototype, 'import').mockImplementation(function (this: LiveWalletService, ...args) {
+        return args[0] === LETTER && args[2] === 'ravencoin-mainnet' ? Promise.reject(new Error('no')) : real.apply(this, args);
+      });
+      const { end, results } = await run();
+      expect([end, results['words-0']]).toEqual(['failed', 'half']);
+      expect(JSON.stringify(await phone.record())).toBe(before);
+      expect(forgetSavedPasswords).not.toHaveBeenCalled();
+    }, 120_000);
+
     it('where no key has an address', async () => {
       const before = await phone.everything();
       const none = planMagicImport({ mnemonics: JSON.stringify(['these are not words']) }).items;
@@ -492,6 +504,19 @@ describe('the way back past a forgotten app password', () => {
     await opensAll(after, 'a new one');
   }, 120_000);
 
+  it('is held up by no Ravencoin wallet that could not be made and never was there', async () => {
+    const onRavencoin = (network: unknown) => network === 'ravencoin-mainnet';
+    const { import: words, importPrivateKey: key } = LiveWalletService.prototype;
+    vi.spyOn(LiveWalletService.prototype, 'import').mockImplementation(function (this: LiveWalletService, ...args) {
+      return args[0] === LEGAL && onRavencoin(args[2]) ? Promise.reject(new Error('no')) : words.apply(this, args);
+    });
+    vi.spyOn(LiveWalletService.prototype, 'importPrivateKey').mockImplementation(function (this: LiveWalletService, ...args) {
+      return onRavencoin(args[2]) ? Promise.reject(new Error('no')) : key.apply(this, args);
+    });
+    const { end, results } = await run();
+    expect([end, results['words-1'], results['wif-0']]).toEqual(['done', 'own-half', 'half']);
+  }, 120_000);
+
   it.each([
     ['no app password', true],
     ['an app password that locks nothing', false],
@@ -538,5 +563,32 @@ describe('what the move makes of a key, which the page before the press stands o
     await runMagicImport(svc, items);
     const each = (w: ReturnType<typeof magicMakes>[number]) => `${w.family} ${w.network} ${w.kind} ${w.address}`;
     expect((await svc.listWallets()).map(each).sort()).toEqual(items.flatMap(magicMakes).map(each).sort());
+  }, 120_000);
+});
+
+describe('the wallets that will not come back, which the page before the press names', () => {
+  /** A locked wallet as a list says it. */
+  const locked = (kind: 'seed' | 'pk', address: string) => ({ family: 'utxo' as const, network: 'mainnet' as const, kind, address, appProtected: true });
+
+  it('tells words from the single key of their first address, though both have that address', () => {
+    const [words] = planMagicImport({ mnemonics: JSON.stringify([LETTER]) }).items;
+    const [key] = planMagicImport({ wifs: JSON.stringify([WIF]) }).items;
+    // Words locked where the old version has only the key of their address, and the other way round.
+    const twelve = locked('seed', key.address!);
+    const single = locked('pk', words.address!);
+    expect(leftBehind([key], [twelve])).toEqual([twelve]);
+    expect(leftBehind([words], [single])).toEqual([single]);
+  });
+
+  it('tells one chain from another where one key has one address on both', async () => {
+    // Bitcoin Gold and Neoxa write the same version byte. A single key made up for this test.
+    const secret = new Uint8Array(32).fill(5);
+    const svc = new LiveWalletService(offline(), { storage: new MemoryStorageAdapter() });
+    await svc.importPrivateKey(encodeWif(secret, BITCOINGOLD_MAINNET, true), '', 'bitcoingold-mainnet', 'Gold');
+    await svc.importPrivateKey(encodeWif(secret, NEOXA_MAINNET, true), '', 'neoxa-mainnet', 'Neoxa');
+    const [gold, neoxa] = await svc.listWallets();
+    expect(neoxa.address).toBe(gold.address);
+    const held = { ...neoxa, appProtected: true };
+    expect(leftBehind([], [gold, held])).toEqual([held]);
   }, 120_000);
 });

@@ -47,7 +47,7 @@ import { App } from './App';
 import { LiveWalletService, type LiveWalletsStore } from './services/chain/liveWallet';
 import { planMagicImport, runMagicImport } from './services/magicImport';
 import { MemoryStorageAdapter, setStorageForTests } from './services/storage';
-import { forgetPhoneLock, phoneLockPassed } from './services/phoneLock';
+import { forgetPhoneLock, passPhoneLock, phoneLockPassed } from './services/phoneLock';
 import { liveService, useLiveStore } from './store/liveStore';
 import { useOldVersionAgain } from './store/oldVersionAgain';
 
@@ -110,6 +110,13 @@ beforeAll(async () => {
   since = await snapshot(first);
   svc.lockApp();
 }, 300_000);
+
+/** `kept`, the wallets of these names never on the phone. */
+const lacking = (kept: Kept, ...names: string[]): Kept =>
+  kept.map(([key, value]) => {
+    const record = value as LiveWalletsStore;
+    return [key, key === 'liveWallets' ? { ...record, wallets: record.wallets.filter((w) => !names.includes(w.name)) } : value];
+  });
 
 async function boot(kept: Kept = since): Promise<void> {
   phone = new Phone();
@@ -216,6 +223,15 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await until(() => expect(row()).toBeInTheDocument());
   }, 180_000);
 
+  it('draws no version line over the choices behind "Forgot your password?"', async () => {
+    await boot();
+    expect(screen.getByTestId('live-lock-version')).toBeInTheDocument();
+    await forgot();
+    expect(screen.queryByTestId('live-lock-version')).toBeNull();
+    await press('Back to the password');
+    expect(screen.getByTestId('live-lock-version')).toBeInTheDocument();
+  }, 180_000);
+
   it('asks the phone\'s lock first: refused, the keys are not read and nothing is written', async () => {
     await boot();
     const before = JSON.stringify(await snapshot(phone));
@@ -267,10 +283,21 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(left).toHaveTextContent('3 wallets will not come back');
     expect(left).toHaveTextContent('not even if you remember the password');
     expect(left).toHaveTextContent('Try your password first.');
+    expect(left).toHaveTextContent(
+      'Their recovery phrases bring them back. A backup file does too, but one saved under this app password asks for that password as well.',
+    );
     const lines = within(left).getAllByRole('listitem').map((li) => li.textContent);
     const address = (name: string) => wallets.filter((w) => w.name === name).at(-1)!.address;
     // The address only where two on this page share a name: "Wallet 2" is also the old version's.
     expect(lines).toEqual(['Made since · Evrmore', `Wallet 2 · Evrmore${address('Wallet 2')}`, 'Wallet 1 (Bitcoin) · Bitcoin']);
+  }, 180_000);
+
+  it('speaks of one wallet as one', async () => {
+    await boot(lacking(since, 'Wallet 2', 'Wallet 1 (Bitcoin)'));
+    await toPage();
+    expect(screen.getByTestId('live-magic-way-back-left')).toHaveTextContent(
+      'Its recovery phrase brings it back. A backup file does too, but one saved under this app password asks for that password as well.',
+    );
   }, 180_000);
 
   it('says nothing of the kind where nothing will be left behind', async () => {
@@ -327,8 +354,8 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(hoisted.read.mock.calls.filter(([again]) => again)).toEqual([]);
   }, 180_000);
 
-  it('owes a Ravencoin wallet it could not make, which the next open makes', async () => {
-    await boot();
+  it('owes a Ravencoin wallet that never was there and could not be made, which the next open makes', async () => {
+    await boot(lacking(since, 'Wallet 1 (Ravencoin)'));
     await toPage();
     const real = LiveWalletService.prototype.import;
     const failing = vi.spyOn(LiveWalletService.prototype, 'import').mockImplementation(function (this: LiveWalletService, ...args) {
@@ -491,6 +518,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(page).toHaveTextContent('could not be read, so a wallet may be missing here');
     expect(within(page).getByTestId('live-magic-wallet-words-0')).toBeInTheDocument();
     expect(within(page).queryByTestId('live-magic-wallet-words-1')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Bring it in' })).toBeInTheDocument();
     await press('Back to the password');
     // With no other key there is nothing to bring.
     keys(['not a phrase']);
@@ -498,7 +526,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await until(() => expect(row()).toBeInTheDocument());
     await press(BRING);
     await until(() => expect(screen.getByTestId('live-magic-import-lost')).toHaveTextContent('cannot be opened'));
-    expect(screen.queryByRole('button', { name: 'Bring them in' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Bring (it|them) in$/ })).toBeNull();
   }, 180_000);
 
   it('can be tried again after it did not work', async () => {
@@ -509,9 +537,85 @@ describe('the way back past a forgotten app password, from the locked screen', (
     };
     await bring('back');
     phone.spoil = () => undefined;
+    hoisted.lock.mockClear();
     await press('Try again');
     await until(() => expect(screen.getByTestId('live-magic-import-ask')).toBeInTheDocument());
+    // Never left: the phone's lock is still passed.
+    expect(hoisted.lock).not.toHaveBeenCalled();
     await bring();
+  }, 180_000);
+
+  /** "Try again" on the screen in sight, after the app was left there: the phone's lock first, the screen kept
+   *  where it does not let it. */
+  async function retryAsksTheLock(screenOf: 'back' | 'failed'): Promise<void> {
+    hoisted.lock.mockClear();
+    hoisted.lock.mockResolvedValue('cancelled');
+    hoisted.read.mockClear();
+    await press('Try again');
+    expect(hoisted.lock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent("asks your phone's lock first, and the check was closed");
+    expect(screen.getByTestId(`live-magic-import-${screenOf}`)).toBeInTheDocument();
+    expect(hoisted.read).not.toHaveBeenCalled();
+    hoisted.lock.mockResolvedValue('passed');
+    hoisted.read.mockImplementation(async (again) => (again ? found : { status: 'done' }));
+    await press('Try again');
+    await until(() => expect(screen.getByTestId('live-magic-import-ask')).toBeInTheDocument());
+    expect(hoisted.lock).toHaveBeenCalledTimes(2);
+  }
+
+  it('asks the phone\'s lock again at "Try again" once the app was left where the keys could not be read', async () => {
+    await boot();
+    hoisted.read.mockImplementation(async (again) => (again ? { status: 'failed' } : { status: 'done' }));
+    await forgot();
+    await until(() => expect(row()).toBeInTheDocument());
+    await press(BRING);
+    await until(() => expect(screen.getByTestId('live-magic-import-failed')).toBeInTheDocument());
+    await sight('hidden');
+    await sight('visible');
+    await retryAsksTheLock('failed');
+  }, 180_000);
+
+  it('asks it too where the run did not work, left there or ended with nobody looking', async () => {
+    await boot();
+    await toPage();
+    const noSpace = () => {
+      throw new Error('no space');
+    };
+    phone.spoil = noSpace;
+    await bring('back');
+    await sight('hidden');
+    await sight('visible');
+    phone.spoil = () => undefined;
+    await retryAsksTheLock('back');
+    let fail!: () => void;
+    phone.spoil = () => new Promise<void>((_done, reject) => (fail = () => reject(new Error('no space'))));
+    const writes = phone.writes;
+    await press('Bring them in');
+    await until(() => expect(phone.writes).toBe(writes + 1));
+    await sight('hidden');
+    // Nothing of it while the run works.
+    expect(phoneLockPassed()).toBe(true);
+    await act(async () => fail());
+    await until(() => expect(screen.getByTestId('live-magic-import-back')).toBeInTheDocument());
+    await sight('visible');
+    phone.spoil = () => undefined;
+    await retryAsksTheLock('back');
+  }, 180_000);
+
+  it('leaves the ordinary "again" as it was when the app is left at "Try again"', async () => {
+    await boot();
+    await passPhoneLock();
+    hoisted.read.mockImplementation(async (again) => (again ? { status: 'failed' } : { status: 'done' }));
+    await act(async () => useOldVersionAgain.setState({ asked: true }));
+    await until(() => expect(screen.getByTestId('live-magic-import-failed')).toBeInTheDocument());
+    await sight('hidden');
+    await sight('visible');
+    expect(phoneLockPassed()).toBe(true);
+    hoisted.lock.mockClear();
+    hoisted.read.mockClear();
+    await press('Try again');
+    await until(() => expect(hoisted.read).toHaveBeenCalled());
+    expect(hoisted.lock).not.toHaveBeenCalled();
   }, 180_000);
 
   it('cannot be pressed under an unlock that is still at work', async () => {

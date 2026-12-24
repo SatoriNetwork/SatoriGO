@@ -98,8 +98,9 @@ export function LiveAppLock() {
 
   return (
     <div className="app-frame screen-enter" data-testid="live-app-lock">
-      {/* Which build this is, readable before unlocking (2026-11-11). */}
-      <span className="lock-version" data-testid="live-lock-version">v{getAppVersion()}</span>
+      {/* Which build this is, readable before unlocking (2026-11-11). Not over the choices behind "Forgot your
+          password?", which scroll under it. */}
+      {!recovering && <span className="lock-version" data-testid="live-lock-version">v{getAppVersion()}</span>}
       <ConstellationField variant="calm" />
       <div className="lock-screen">
         <div className="lock-brand">

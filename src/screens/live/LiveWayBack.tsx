@@ -45,8 +45,8 @@ export function WontComeBack({ left, names }: { left: WalletSummary[]; names: st
         more, not even if you remember the password later.
       </p>
       <p style={PARA}>
-        {one ? `Its ${backupNoun(left)} or a backup file brings it back.` : `Their ${restoredFrom(left)} or a backup file bring them back.`}{' '}
-        A backup file saved while you had this password still asks for it.
+        {one ? `Its ${backupNoun(left)} brings it back.` : `Their ${restoredFrom(left)} bring them back.`} A backup file does too, but one
+        saved under this app password asks for that password as well.
       </p>
     </div>
   );

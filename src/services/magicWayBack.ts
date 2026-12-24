@@ -8,6 +8,7 @@
 // The screen's part (LiveMagicImport): asking the phone's lock, reading the keys, and the move's note.
 
 import { forgetSavedPasswords } from './biometricUnlock';
+import { walletFamily } from './chain/engine';
 import { genWalletId, LiveWalletService, type LiveWalletsStore, type WalletEntry, type WalletSummary } from './chain/liveWallet';
 import { onChain, withAddressesOf } from './chain/sameWallet';
 import { isVaultRecordV2 } from './chain/vault';
@@ -17,18 +18,25 @@ import { forgetDeclinedOffer } from './phoneLock';
 import { MemoryStorageAdapter, type KeyValueStorage } from './storage';
 
 /** 'done': the new wallets are in and open. 'short': a key with an address did not get in, or none has
- *  one. 'failed': something went wrong before the write. 'undone': a new wallet did not open, and all is as
- *  it was. 'stuck': one did not open and putting all back failed; what was locked is still set aside.
- *  After 'short' and 'failed' nothing was written. */
+ *  one. 'failed': something went wrong before the write, or a locked wallet that was to come back has none
+ *  to take its place. 'undone': a new wallet did not open, and all is as it was. 'stuck': one did not open
+ *  and putting all back failed; what was locked is still set aside. After 'short' and 'failed' nothing was
+ *  written. */
 export type WayBackEnd = 'done' | 'short' | 'failed' | 'undone' | 'stuck';
 
-/** The wallets the app password locks that the way back does not bring: no key makes one like it, on its
- *  chain at its address, and none that stays here is one. */
-export function leftBehind(items: MagicItem[], wallets: WalletSummary[]): WalletSummary[] {
-  const at = (w: ReturnType<typeof magicMakes>[number]) => `${w.family} ${w.network} ${w.kind} ${w.address.toLowerCase()}`;
-  const here = new Set([...wallets.filter((w) => !w.appProtected), ...items.flatMap(magicMakes)].map(at));
+/** What makes one wallet like another, and whether the app password locks it. */
+type Like = Pick<WalletSummary, 'family' | 'network' | 'kind' | 'address' | 'appProtected'>;
+
+/** The wallets the app password locks with none like them, of their family, chain, kind and address, among
+ *  those that stay and those `coming`. */
+function lockedWithout<W extends Like>(wallets: W[], coming: Like[]): W[] {
+  const at = (w: Like) => `${w.family} ${w.network} ${w.kind} ${w.address.toLowerCase()}`;
+  const here = new Set([...wallets.filter((w) => !w.appProtected), ...coming].map(at));
   return wallets.filter((w) => w.appProtected && !(w.address && here.has(at(w))));
 }
+
+/** The locked wallets the way back does not bring: no key makes one like it, and none that stays is one. */
+export const leftBehind = <W extends Like>(items: MagicItem[], wallets: W[]) => lockedWithout(wallets, items.flatMap(magicMakes));
 
 export interface WayBack {
   end: WayBackEnd;
@@ -37,6 +45,15 @@ export interface WayBack {
 }
 
 const isLocked = (w: WalletEntry) => isVaultRecordV2(w.vault);
+
+/** A stored wallet as leftBehind reads it: what its summary says. */
+const said = (w: WalletEntry): Like => ({
+  family: walletFamily(w),
+  network: w.network,
+  kind: w.kind ?? 'seed',
+  address: w.address ?? '',
+  appProtected: isLocked(w),
+});
 
 /** Is the wallet, as the phone has it, there to open and at its address? */
 async function opens(storage: KeyValueStorage, wallet: WalletEntry): Promise<boolean> {
@@ -83,6 +100,11 @@ async function bringBack(
     const written = await phone.editRecord((record) => {
       // A wallet the run counted on has been taken off or locked since.
       if (!seen.every((id) => record.wallets.some((w) => w.id === id && !isLocked(w)))) return false;
+      // What the page did not name as staying behind comes back, or nothing is written: a Ravencoin wallet
+      // that could not be made is no reason to set the locked one aside.
+      const now = record.wallets.map(said);
+      const named = leftBehind(items, now);
+      if (lockedWithout(now, moved.map(said)).some((w) => !named.includes(w))) return false;
       const locked = record.wallets.filter(isLocked);
       before = { order: record.wallets.map((w) => w.id), activeId: record.activeId, appKey: record.appKey };
       const taken = new Set([...record.wallets, ...(record.setAside ?? []).flatMap((a) => a.wallets)].map((w) => w.id));
