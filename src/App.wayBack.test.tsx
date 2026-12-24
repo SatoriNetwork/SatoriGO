@@ -41,7 +41,7 @@ import { planMagicImport, runMagicImport } from './services/magicImport';
 import { MemoryStorageAdapter, setStorageForTests } from './services/storage';
 import { forgetPhoneLock, passPhoneLock, phoneLockPassed } from './services/phoneLock';
 import { liveService, useLiveStore } from './store/liveStore';
-import { useOldVersionAgain } from './store/oldVersionAgain';
+import { askOldVersionAgain, useOldVersionAgain } from './store/oldVersionAgain';
 
 // Phrases BIP39 publishes among its test vectors.
 const LETTER = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
@@ -418,7 +418,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect((await phone.record()).setAside).toHaveLength(1);
   }, 180_000);
 
-  it('brings them in: home with no password, the offer made, one ask of the lock, and no move screen again', async () => {
+  it('brings them in: home with no password, the offer made, one ask of the lock at the press and one at the offer, and no move screen again', async () => {
     await boot();
     // A phone whose move was never marked over: only then does a next launch look again.
     over = false;
@@ -433,8 +433,8 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await press('Not now');
     await until(() => expect(screen.getByTestId('live-address')).toBeInTheDocument());
     expect(state().phase).toBe('ready');
-    // The one ask was before the page: none since.
-    expect(hoisted.lock).not.toHaveBeenCalled();
+    // The press's pass went with the run, though nobody left: "Not now" is asked.
+    expect(hoisted.lock).toHaveBeenCalledTimes(1);
     const svc = new LiveWalletService();
     for (const wallet of (await phone.record()).wallets) {
       svc.lock();
@@ -583,6 +583,83 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(screen.getByTestId('live-magic-import-ask')).toBeInTheDocument();
   }, 180_000);
 
+  it('locks the app on the way off "bring in again", as at a launch, with nobody having left it', async () => {
+    await boot();
+    await act(async () => void (await state().unlockApp(PASSWORD)));
+    await until(() => expect(screen.getByTestId('live-address')).toBeInTheDocument());
+    await act(async () => askOldVersionAgain());
+    await until(() => expect(screen.getByTestId('live-magic-import-summary')).toBeInTheDocument());
+    await press('Continue');
+    await until(() => expect(screen.getByTestId('live-app-lock-forgot')).toBeInTheDocument());
+    expect(state().phase).toBe('app-locked');
+    expect(liveService().appUnlocked()).toBe(false);
+    expect(phoneLockPassed()).toBe(false);
+  }, 180_000);
+
+  /** The read past the password, answered by hand: one way in for each press. */
+  function readByHand(): ((answer: MagicKeysAnswer) => void)[] {
+    const answers: ((answer: MagicKeysAnswer) => void)[] = [];
+    hoisted.read.mockImplementation((again) => (again ? new Promise((done) => answers.push(done)) : Promise.resolve({ status: 'done' })));
+    return answers;
+  }
+
+  /** From the locked screen to the spinner, the keys still being read. */
+  async function toSpinner(): Promise<void> {
+    await forgot();
+    await until(() => expect(row()).toBeInTheDocument());
+    await press(BRING);
+    await until(() => expect(screen.getByTestId('live-magic-import-reading')).toBeInTheDocument());
+  }
+
+  const lockScreen = () => until(() => expect(screen.getByTestId('live-app-lock-forgot')).toBeInTheDocument());
+
+  it('takes leaving the app on the spinner for "Back to the password", and the read that answers then changes nothing', async () => {
+    await boot();
+    const before = JSON.stringify(await phone.record());
+    const answers = readByHand();
+    await toSpinner();
+    await sight('hidden');
+    await lockScreen();
+    expect(phoneLockPassed()).toBe(false);
+    await act(async () => answers[0](found));
+    await sight('visible');
+    await tick();
+    expect(screen.queryByTestId(/^live-magic-import/)).toBeNull();
+    expect(JSON.stringify(await phone.record())).toBe(before);
+  }, 180_000);
+
+  it('is not thrown off the spinner by the lock\'s prompt closing late, and is once it has been seen', async () => {
+    await boot();
+    readByHand();
+    hoisted.lock.mockImplementation(async () => {
+      await sight('hidden');
+      return 'passed';
+    });
+    await toSpinner();
+    // Hidden still, and said so again: never seen, so nothing was left.
+    await sight('hidden');
+    await sight('visible');
+    expect(screen.getByTestId('live-magic-import-reading')).toBeInTheDocument();
+    await sight('hidden');
+    await lockScreen();
+  }, 180_000);
+
+  it('lets no late read close the screen that the next press opened', async () => {
+    await boot();
+    const answers = readByHand();
+    await toSpinner();
+    await sight('hidden');
+    await lockScreen();
+    await sight('visible');
+    await toSpinner();
+    // The first press's read comes back, with the answer that closes a screen.
+    await act(async () => answers[0]({ status: 'none' }));
+    await tick();
+    expect(screen.getByTestId('live-magic-import-reading')).toBeInTheDocument();
+    await act(async () => answers[1](found));
+    await until(() => expect(screen.getByTestId('live-magic-import-ask')).toBeInTheDocument());
+  }, 180_000);
+
   it('does not stop for leaving the app once the run works, or after it', async () => {
     await boot();
     await toPage();
@@ -597,22 +674,8 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await sight('visible');
     await sight('hidden');
     expect(screen.getByTestId('live-magic-import-summary')).toBeInTheDocument();
-    // Left after it: whoever presses "Continue" is asked.
+    // The run has ended: whoever presses next is asked.
     expect(phoneLockPassed()).toBe(false);
-  }, 180_000);
-
-  it('asks the phone\'s lock again on the way to the wallet, once the app was left on the page after the run', async () => {
-    await boot();
-    await toPage();
-    await bring();
-    await sight('hidden');
-    await sight('visible');
-    hoisted.lock.mockClear();
-    await press('Continue');
-    await until(() => expect(state().phase).toBe('force-app-password'));
-    await press('Not now');
-    await until(() => expect(screen.getByTestId('live-address')).toBeInTheDocument());
-    expect(hoisted.lock).toHaveBeenCalledTimes(1);
   }, 180_000);
 
   it('does not list a damaged entry as coming back, and says a wallet may be missing', async () => {
@@ -652,8 +715,8 @@ describe('the way back past a forgotten app password, from the locked screen', (
     hoisted.lock.mockClear();
     await press('Try again');
     await until(() => expect(screen.getByTestId('live-magic-import-ask')).toBeInTheDocument());
-    // Never left: the phone's lock is still passed.
-    expect(hoisted.lock).not.toHaveBeenCalled();
+    // The press's pass went with the run, though nobody left.
+    expect(hoisted.lock).toHaveBeenCalledTimes(1);
     await bring();
   }, 180_000);
 
@@ -675,15 +738,13 @@ describe('the way back past a forgotten app password, from the locked screen', (
     expect(hoisted.lock).toHaveBeenCalledTimes(2);
   }
 
-  it('asks the phone\'s lock again at "Try again" once the app was left where the keys could not be read', async () => {
+  it('asks the phone\'s lock again at "Try again" where the keys could not be read, nobody having left', async () => {
     await boot();
     hoisted.read.mockImplementation(async (again) => (again ? { status: 'failed' } : { status: 'done' }));
     await forgot();
     await until(() => expect(row()).toBeInTheDocument());
     await press(BRING);
     await until(() => expect(screen.getByTestId('live-magic-import-failed')).toBeInTheDocument());
-    await sight('hidden');
-    await sight('visible');
     await retryAsksTheLock('failed');
   }, 180_000);
 

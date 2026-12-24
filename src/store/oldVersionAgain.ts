@@ -17,8 +17,11 @@ export function askOldVersionAgain({ pastPassword = false } = {}): void {
   useOldVersionAgain.setState({ asked: true, pastPassword });
 }
 
-/** Back to the wallet, which starts as at a launch: its init() reads everything again, and the press left
- *  nothing of a wallet in the store. */
+/** Off the screen, by whatever way: back to the wallet as at a launch. Nothing it had unlocked outlives it (the
+ *  store's own lock takes the app password's key and the phone's pass), and init() reads everything again. */
 export function leaveOldVersionAgain(): void {
+  useLiveStore.getState().lock();
+  // Not a lock screen for the moment before init() has read which one, if any.
+  useLiveStore.setState({ phase: 'boot' });
   useOldVersionAgain.setState({ asked: false, pastPassword: false });
 }

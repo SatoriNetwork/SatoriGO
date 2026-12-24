@@ -156,6 +156,9 @@ async function press(): Promise<void> {
 async function goOn(): Promise<void> {
   await until(() => expect(screen.getByTestId('live-magic-import-summary')).toBeInTheDocument());
   fireEvent.click(screen.getByText('Continue'));
+  // Off the move the app is locked, as at a launch.
+  await until(() => expect(state().phase).toBe('app-locked'));
+  await act(async () => void (await state().unlockApp('the app password')));
   await until(() => expect(state().phase).toBe('ready'));
   await until(() => expect(screen.getByTestId('live-address')).toBeInTheDocument());
 }

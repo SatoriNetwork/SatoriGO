@@ -169,6 +169,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   const [busy, setBusy] = useState(false);
   /** The effect below starts `move` once: in development React runs an effect twice. */
   const started = useRef(false);
+  /** Left before the press (below): a read that answers after that is nobody's. */
+  const left = useRef(false);
   const [password, setPassword] = useState('');
   const [wrong, setWrong] = useState(false);
   /** Why "Try again" past the password did nothing: the phone's lock did not let it. */
@@ -178,13 +180,6 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   const note = useRef<MagicNote | null>(null);
   /** The app's copy of what else Magic held is made (the keys do not wait for it). */
   const copied = useRef(true);
-
-  /** Off the screen with nothing brought in. Past the password, the phone's lock counts as not passed again:
-   *  whoever holds the phone by the next press is asked. */
-  const turnBack = () => {
-    if (pastPassword) forgetPhoneLock();
-    onDone();
-  };
 
   /** Off the screen, keeping that it is over for good or what the person has now been told. (A later open with
    *  nothing new marks it over in `run`.) */
@@ -198,7 +193,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   };
   const leave = () => {
     // Past the password, a note that calls a key "in" would keep it from ever coming: written once they are.
-    if (pastPassword && !(view.kind === 'found' && view.items.length > 0)) return turnBack();
+    if (pastPassword && !(view.kind === 'found' && view.items.length > 0)) return onDone();
     if (view.kind === 'found') {
       const { items, unreadable, results } = view;
       const moved = inNow(items, results).map((i) => i.key);
@@ -207,14 +202,18 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     } else void settle(false, view.kind);
   };
   /** An end with no wallet to list: shown once, not at each open. */
-  const end = (kind: 'lost' | 'failed', read = false) =>
-    !again && note.current?.told === kind ? onDone() : setView(kind === 'lost' ? { kind } : { kind, read });
+  const end = (kind: 'lost' | 'failed', read = false) => {
+    // Past the password the press passed the phone's lock for this one read: the next one asks.
+    if (pastPassword) forgetPhoneLock();
+    return !again && note.current?.told === kind ? onDone() : setView(kind === 'lost' ? { kind } : { kind, read });
+  };
 
   const move = async () => {
     let read = false;
     try {
       const answer = await keys.read(again);
-      if (answer.status === 'none' || answer.status === 'done') return turnBack();
+      if (left.current) return;
+      if (answer.status === 'none' || answer.status === 'done') return onDone();
       note.current = await readMagicNote();
       if (answer.status !== 'found') return end(answer.status);
       read = true;
@@ -236,7 +235,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
         return setView({ kind: 'password', items, unreadable });
       await run(items, unreadable);
     } catch {
-      end('failed', read);
+      if (!left.current) end('failed', read);
     }
   };
 
@@ -247,6 +246,8 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   const bringIn = async (items: MagicItem[], unreadable: string[]) => {
     setView({ kind: 'found', items, unreadable, results: {}, finished: false });
     const { end: how, results } = await bringBackPastPassword(liveService(), items, onRow);
+    // And for this one run, however it ended.
+    forgetPhoneLock();
     setView(how === 'done' ? { kind: 'found', items, unreadable, results, finished: true } : { kind: 'back', end: how, items, results });
   };
 
@@ -302,34 +303,26 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The page before the press has no idle lock over it (LiveApp's is not mounted here), so leaving the app
-  // while it is up is "Back to the password". Listened for only once it is drawn, which is after the phone's
-  // lock has answered: its prompt cannot throw the person out, whether or not it hides the page.
+  // Past the password nothing here locks an app left idle, so from the spinner to the press, leaving it is
+  // "Back to the password". Only a page that has been seen is left: one still hidden while the phone's own lock
+  // prompt closes throws nobody out.
+  const unpressed = pastPassword && (view.kind === 'reading' || view.kind === 'ask');
   useEffect(() => {
-    if (view.kind !== 'ask') return;
-    const gone = () => {
-      if (document.visibilityState === 'hidden') turnBack();
+    if (!unpressed) return;
+    let seen = false;
+    const look = () => {
+      if (document.visibilityState === 'visible') seen = true;
+      else if (seen) {
+        left.current = true;
+        onDone();
+      }
     };
-    document.addEventListener('visibilitychange', gone);
-    return () => document.removeEventListener('visibilitychange', gone);
-    // Only the page's coming and going: `turnBack` is new each render.
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+    // Only as the page comes and goes: `onDone` is new at each render, and `seen` is to outlast them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view.kind]);
-
-  // Past the password, a screen that offers "Try again", and the page after the run with its "Continue", stay
-  // when the app is left, and the phone's lock no longer counts as passed: whoever presses there next is asked.
-  // Looked at as the screen comes too, for a run that ended with nobody looking.
-  const asksAgain =
-    pastPassword && (view.kind === 'failed' || (view.kind === 'back' && view.end === 'failed') || (view.kind === 'found' && view.finished));
-  useEffect(() => {
-    if (!asksAgain) return;
-    const gone = () => {
-      if (document.visibilityState === 'hidden') forgetPhoneLock();
-    };
-    gone();
-    document.addEventListener('visibilitychange', gone);
-    return () => document.removeEventListener('visibilitychange', gone);
-  }, [asksAgain]);
+  }, [unpressed]);
 
   if (view.kind === 'reading') {
     return (

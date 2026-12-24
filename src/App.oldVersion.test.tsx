@@ -78,8 +78,9 @@ async function remove(...which: string[]): Promise<void> {
   }
 }
 
-/** The button, the move's screen, and Continue. `lands`: where the app is then. */
-async function bringIn(lands: 'ready' | 'force-app-password' = 'ready'): Promise<void> {
+/** The button, the move's screen, and Continue. `lands`: where the app is then, as at a launch: its lock
+ *  screen, which the password then opens. */
+async function bringIn(lands: 'app-locked' | 'force-app-password' = 'app-locked'): Promise<void> {
   await act(async () => {
     fireEvent.click(await screen.findByRole('button', { name: "Bring in the old version's wallets again" }));
   });
@@ -87,24 +88,22 @@ async function bringIn(lands: 'ready' | 'force-app-password' = 'ready'): Promise
   fireEvent.click(screen.getByText('Continue'));
   await until(() => expect(screen.queryByTestId('live-magic-import-found')).toBeNull());
   await until(() => expect(state().phase).toBe(lands));
-  if (lands === 'ready') await until(() => expect(screen.getByTestId('live-address')).toBeInTheDocument());
+  if (lands !== 'app-locked') return;
+  await act(async () => {
+    expect(await state().unlockApp(APP_PASSWORD)).toBe(true);
+  });
+  await until(() => expect(state().phase).toBe('ready'));
+  await until(() => expect(screen.getByTestId('live-address')).toBeInTheDocument());
 }
 
 describe('bringing in the old version\'s wallets again', () => {
-  it('stands the person on the wallet brought back, unlocked as they were, and the app locks as ever', async () => {
+  it('locks the app on the way off, and the password opens it on the wallet brought back', async () => {
     await installed();
     await remove('Wallet 2', 'Wallet 2 (Ravencoin)');
     await act(async () => state().addWalletStart());
     await bringIn();
     expect(state()).toMatchObject({ address: evrmoreAddressOfWords(LEGAL), addingWallet: false, appUnlocked: true, appPasswordSet: true });
     expect(state().wallets.map((w) => w.name).sort()).toEqual(['Wallet 1', 'Wallet 1 (Ravencoin)', 'Wallet 2', 'Wallet 2 (Ravencoin)']);
-    await act(async () => state().lock());
-    expect(state().phase).toBe('app-locked');
-    await act(async () => {
-      expect(await state().unlockApp(APP_PASSWORD)).toBe(true);
-    });
-    await until(() => expect(state().phase).toBe('ready'));
-    expect(state().address).toBe(evrmoreAddressOfWords(LEGAL));
   }, 180_000);
 
   it('hands back the wallet the person was on where nothing new came in', async () => {
