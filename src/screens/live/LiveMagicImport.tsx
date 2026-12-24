@@ -353,6 +353,15 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   /** Of those, the ones here already under a password of their own, and the ones that come back. */
   const own = view.kind === 'ask' ? readable.filter((i) => view.own.includes(i.key)) : [];
   const coming = readable.filter((i) => !own.includes(i));
+  /** The first words of the page before the press. Beside a wallet here under its own password "it" or "they"
+   *  would not say which, so those that come back are counted. With none to come, no new app password is
+   *  promised: the app offers one only while some wallet has no password. */
+  const comes =
+    own.length === 0
+      ? `${coming.length === 1 ? 'It comes' : 'They come'} back without the app password.`
+      : coming.length === 0
+        ? 'This takes the app password off.'
+        : `${coming.length === 1 ? 'One of them comes' : `${coming.length} of them come`} back without the app password.`;
   /** Some of the old version's keys could not be read: what the page knows of its wallets is not all. */
   const unread = view.kind === 'ask' && (view.unreadable.length > 0 || readable.length < view.items.length);
   const listed = view.kind === 'ask' ? readable.length : hasList ? view.items.length : 0;
@@ -431,12 +440,10 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
 
             {view.kind === 'ask' && (
               <>
-                {coming.length > 0 && (
-                  <p style={{ marginBottom: 14 }}>
-                    {coming.length === 1 ? 'It comes' : 'They come'} back without the app password. After that, the app offers to set
-                    a new one.
-                  </p>
-                )}
+                <p style={{ marginBottom: 14 }}>
+                  {comes}
+                  {coming.length > 0 && ' After that, the app offers to set a new one.'}
+                </p>
                 {view.left.length > 0 && <WontComeBack left={view.left} names={[...view.items, ...view.left].map((w) => w.name)} unread={unread} />}
                 {unread && (
                   <div className="banner warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>

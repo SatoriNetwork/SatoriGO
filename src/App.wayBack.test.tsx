@@ -361,8 +361,8 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await toPage();
     const page = screen.getByTestId('live-magic-import-ask');
     expect(page).toHaveTextContent('We found 2 wallets from the old version');
-    expect(page).toHaveTextContent('It comes back without the app password. After that, the app offers to set a new one.');
-    expect(page).not.toHaveTextContent(/They come|These come/);
+    expect(page).toHaveTextContent('One of them comes back without the app password. After that, the app offers to set a new one.');
+    expect(page).not.toHaveTextContent(/It comes|They come|These come/);
     expect(within(page).getByTestId('live-magic-wallet-words-1')).toHaveTextContent(OWN);
     const coming = within(page).getByTestId('live-magic-wallet-words-0');
     expect(coming).not.toHaveTextContent(OWN);
@@ -372,6 +372,18 @@ describe('the way back past a forgotten app password, from the locked screen', (
     const done = await bring('found', 'Bring it in');
     expect(within(done).getByTestId('live-magic-wallet-words-1')).toHaveTextContent(OWN);
     expect(within(done).getByTestId('live-magic-wallet-words-0')).toHaveTextContent('Checked');
+  }, 180_000);
+
+  it('counts those that come back where there are more beside one under a password of its own', async () => {
+    const kept = await underItsOwnPassword(since);
+    hoisted.read.mockImplementation(async (again) =>
+      again ? { status: 'found', values: { mnemonics: JSON.stringify([LETTER, LEGAL, ZOO]) }, unreadable: [] } : { status: 'done' },
+    );
+    await boot(kept);
+    await toPage();
+    const page = screen.getByTestId('live-magic-import-ask');
+    expect(page).toHaveTextContent('We found 3 wallets from the old version');
+    expect(page).toHaveTextContent('2 of them come back without the app password. After that, the app offers to set a new one.');
   }, 180_000);
 
   it('promises no wallet back where the only one is here under a password of its own', async () => {
@@ -384,7 +396,9 @@ describe('the way back past a forgotten app password, from the locked screen', (
     const page = screen.getByTestId('live-magic-import-ask');
     expect(page).toHaveTextContent('We found 1 wallet from the old version');
     expect(within(page).getByTestId('live-magic-wallet-words-0')).toHaveTextContent(OWN);
-    expect(page).not.toHaveTextContent(/without the app password|This one comes|These come/);
+    expect(page).toHaveTextContent('This takes the app password off.');
+    // No wallet without a password is left here to offer a new one for, so none is promised.
+    expect(page).not.toHaveTextContent(/After that|without the app password|This one comes|These come/);
     expect(screen.queryByRole('button', { name: /^Bring (it|them) in$/ })).toBeNull();
     // What the press still does there: the app password goes, what it locked is set aside, and theirs opens as before.
     await bring('found', 'Remove the app password');
@@ -395,6 +409,9 @@ describe('the way back past a forgotten app password, from the locked screen', (
     svc.adoptWallet(record.wallets.find((w) => w.name === 'Wallet 2')!.id);
     expect(await svc.unlock('its own password')).toBe(true);
     svc.lock();
+    // No offer of a new app password: the wallet asks its own.
+    await press('Continue');
+    await until(() => expect(state().phase).toBe('locked'));
   }, 180_000);
 
   it('runs once however often it is pressed', async () => {
@@ -618,7 +635,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await toPage();
     const page = screen.getByTestId('live-magic-import-ask');
     expect(page).toHaveTextContent('We found 1 wallet from the old version');
-    expect(page).toHaveTextContent('It comes back without the app password.');
+    expect(page).toHaveTextContent('It comes back without the app password. After that, the app offers to set a new one.');
     expect(page).toHaveTextContent('This one comes back:');
     expect(page).toHaveTextContent('could not be read, so a wallet may be missing here');
     expect(within(page).getByTestId('live-magic-wallet-words-0')).toBeInTheDocument();
