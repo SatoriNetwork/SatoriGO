@@ -13,6 +13,7 @@
 import { loadEvmModules } from '../services/chain/engine';
 import { fetchBaseConfig, fetchMerkleProof } from '../services/satoriPool';
 import { SATORI_BASE_TOKEN } from '../services/assetNotes';
+import { appName } from '../platform/shell';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
 import { EvmSendError, readSatoriLock, refuseLockedSatori } from './evmSend';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
@@ -179,7 +180,7 @@ export function allPendingSatoriRewards(
   };
 }
 
-const MOVED_TEXT = 'Satori has moved its reward contracts. Update Satori GO before claiming.';
+const movedText = () => `Satori has moved its reward contracts. Update ${appName()} before claiming.`;
 
 /** True when the server names reward contracts other than the wallet's pins. */
 async function contractsMoved(evm: EvmMods): Promise<boolean> {
@@ -196,7 +197,7 @@ export async function refuseMovedContracts(evm: EvmMods): Promise<void> {
   const moved = await contractsMoved(evm).catch(() => {
     throw new EvmSendError('quote-failed', 'The rewards could not be read right now. Try again.');
   });
-  if (moved) throw new EvmSendError('unknown-asset', MOVED_TEXT);
+  if (moved) throw new EvmSendError('unknown-asset', movedText());
 }
 
 async function readUint(evm: EvmMods, provider: EvmWalletDataProvider, to: string, data: string): Promise<bigint> {
@@ -249,7 +250,7 @@ export async function loadSatoriRewards(
     readSatoriLock(provider, address),
   ]);
   const issues: string[] = [];
-  if (moved.status === 'fulfilled' && moved.value) issues.push(MOVED_TEXT);
+  if (moved.status === 'fulfilled' && moved.value) issues.push(movedText());
   if (merkle.status === 'rejected') issues.push('Your rewards could not be read.');
   if (airdrop.status === 'rejected') issues.push('Your airdrop could not be read.');
   if (prediction.status === 'rejected') issues.push('Your prediction rewards could not be read.');
@@ -362,7 +363,7 @@ export async function buildSatoriClaimPlan(args: {
   let amountIsLowerBound = false;
   let description: string;
   try {
-    if (await contractsMoved(evm)) throw new EvmSendError('unknown-asset', MOVED_TEXT);
+    if (await contractsMoved(evm)) throw new EvmSendError('unknown-asset', movedText());
     if (kind === 'rewards') {
       const merkle = await readMerkle(evm, provider, from);
       if (!merkle.entry) {

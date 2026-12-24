@@ -287,6 +287,16 @@ describe('Satori reward claims on Base', () => {
     expect(rewards().error).toMatch(/moved its reward contracts/);
   });
 
+  it('on the phone, moved contracts are said with the name of the app to update, Satori', async () => {
+    vi.stubGlobal('document', { documentElement: { dataset: { native: 'true' } } });
+    world.merkleAddress = '0x3535353535353535353535353535353535353535';
+    const said = 'Satori has moved its reward contracts. Update Satori before claiming.';
+    await state().refreshSatoriRewards();
+    expect(rewards().snapshot?.issue).toContain(said);
+    expect(await state().planSatoriClaim('airdrop')).toBe(null);
+    expect(rewards().error).toBe(said);
+  });
+
   it('a read that fails is unknown, never zero', async () => {
     world.lensFails = true;
     await state().refreshSatoriRewards();

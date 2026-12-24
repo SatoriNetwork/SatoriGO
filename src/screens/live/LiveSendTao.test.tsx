@@ -300,6 +300,21 @@ describe('LiveSendTao', () => {
     expect(hoisted.state.buildTaoSend).not.toHaveBeenCalled();
   });
 
+  it('on the phone the banner and the line under the amount say to update Satori, the app', async () => {
+    document.documentElement.dataset.native = 'true';
+    try {
+      hoisted.state.tao.runtime = 'layout-changed';
+      renderScreen();
+      const said = 'Bittensor updated its network; update Satori to send.';
+      expect(screen.getByTestId('live-tao-runtime-banner').textContent).toBe(said);
+      // The button is off; the Enter key still sends the form.
+      fireEvent.submit(screen.getByTestId('live-tao-send-submit').closest('form')!);
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(said));
+    } finally {
+      delete document.documentElement.dataset.native;
+    }
+  });
+
   it('says "-", not 0, while the account has not been read', () => {
     hoisted.state.tao.account = null;
     renderScreen();

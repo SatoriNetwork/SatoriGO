@@ -11,6 +11,7 @@
 
 import type { TaoRpc } from './rpc';
 import { TaoRpcError } from './rpc';
+import { appName } from '../../../platform/shell';
 import { ss58Decode } from './ss58';
 import { decodeAccountInfo, systemAccountKey, type AccountInfo } from './scale';
 import { compareProfiles, withVersions, type ProfileVerdict, type TaoRuntimeProfile } from './profile';
@@ -163,7 +164,7 @@ export function profileForSigning(pinned: TaoRuntimeProfile, check: TaoRuntimeCh
 export class TaoRuntimeChangedError extends Error {
   readonly code = 'runtime-changed' as const;
   constructor() {
-    super('Bittensor updated its network; update Satori GO to send.');
+    super(`Bittensor updated its network; update ${appName()} to send.`);
     this.name = 'TaoRuntimeChangedError';
   }
 }

@@ -36,6 +36,7 @@ import { useLiveStore, walletsOnChain } from '../../store/liveStore';
 import type { TaoSendPlan } from '../../store/taoSend';
 import { TAO_TARGET, TAO_CHAIN, taoExplorerTxUrl } from '../../store/taoChain';
 import { parseTao, formatTao, taoFeeWithMargin } from '../../services/chain/substrate/fees';
+import { TaoRuntimeChangedError } from '../../services/chain/substrate/reader';
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
@@ -208,7 +209,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
     setFieldError('');
 
     if (runtimeBlocked) {
-      setFieldError('Bittensor updated its network; update Satori GO to send.');
+      setFieldError(new TaoRuntimeChangedError().message);
       return;
     }
     if (!trimmedTo) {
@@ -514,7 +515,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
             {runtimeBlocked && (
               <div className="banner warning" style={{ marginBottom: 12 }} data-testid="live-tao-runtime-banner">
                 <AlertTriangle size={14} />
-                Bittensor updated its network; update Satori GO to send.
+                {new TaoRuntimeChangedError().message}
               </div>
             )}
 

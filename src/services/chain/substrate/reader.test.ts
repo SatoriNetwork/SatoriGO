@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TaoRpcError, type TaoRpc, type TaoRuntimeDigest } from './rpc';
 import {
   TaoRuntimeChangedError,
@@ -141,6 +141,15 @@ describe('substrate/reader checkRuntime (§4.4)', () => {
       expect(() => profileForSigning(TAO_PROFILE, r)).toThrow(TaoRuntimeChangedError);
       expect(() => profileForSigning(TAO_PROFILE, r)).toThrow('Bittensor updated its network; update Satori GO to send.');
     }
+  });
+
+  // The phone app is Satori (Satori GO is the wallet in it), the browser extension is Satori GO.
+  it('the banner names what a person updates, as the shell is named', () => {
+    for (const [native, name] of [[undefined, 'Satori GO'], ['true', 'Satori']]) {
+      vi.stubGlobal('document', { documentElement: { dataset: { native } } });
+      expect(new TaoRuntimeChangedError().message).toBe(`Bittensor updated its network; update ${name} to send.`);
+    }
+    vi.unstubAllGlobals();
   });
 
   it("a digest that still describes the old runtime (gateway cache) is 'layout-changed'", async () => {
