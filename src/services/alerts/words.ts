@@ -2,6 +2,7 @@
 // only when the wallet itself would vouch for it, and always through the
 // wallet's sanitiser. No amount while balances are hidden.
 
+import type { AlertPlace } from '../../platform/types';
 import { formatAmount } from '../chain/amounts';
 import { SATORI_ASSET } from '../chain/network';
 import { displaySymbol, displayTokenName, MAX_DISPLAY_ASSET_NAME_LENGTH } from '../displaySymbol';
@@ -16,7 +17,7 @@ export interface Alert {
   title: string;
   text: string;
   /** Where in the wallet a tap goes. Absent: the wallet's first page. */
-  to?: 'channels';
+  to?: AlertPlace;
 }
 
 export interface ChainWords {
@@ -41,7 +42,8 @@ function symbolOf(account: WatchAccount, asset: string, words: ChainWords): stri
   return chosen ? asset : null;
 }
 
-/** A shared wallet on an EVM chain (Safe) says it in words of its own. */
+/** A shared wallet on an EVM chain (Safe) says it in words of its own. Its tap goes to the first page: a switch of
+ *  wallet keeps the EVM network on screen, so the shared wallets opened there could be another network's. */
 const safeWaits = (name: string, words: ChainWords) => ({
   title: 'Payment needs your signature',
   text: `In ${displayTokenName(name)} on ${words.chainName}. Open Shared wallets to see it.`,
@@ -51,12 +53,14 @@ const safeWaits = (name: string, words: ChainWords) => ({
 const memberSigned = (name: string) => ({
   title: 'A member signed a payment',
   text: `Open Shared wallets in ${displayTokenName(name)} to see if it needs you.`,
+  to: 'groups' as const,
 });
 
 /** A payment channel: its payer's note is sealed, so this does not say that money came, or how much. */
 const channelUpdated = (name: string) => ({
   title: 'Payment channel updated',
   text: `Open ${displayTokenName(name)} to see it.`,
+  to: 'channels' as const,
 });
 
 /** A channel whose lock ends soon. It holds where there is nothing to claim after all, and where the lock has ended:

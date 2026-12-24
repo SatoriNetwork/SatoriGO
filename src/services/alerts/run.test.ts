@@ -847,7 +847,7 @@ describe('runCheck: another member signed a shared wallet payment', () => {
     await signs(B[0]);
     const { told } = await run();
     expect(told).toEqual([
-      { id: expect.stringMatching(/^w1:mainnet:group\|[0-9a-f]{64}$/), walletId: 'w1', title: SIGNED, text: 'Open Shared wallets in Savings to see if it needs you.' },
+      { id: expect.stringMatching(/^w1:mainnet:group\|[0-9a-f]{64}$/), walletId: 'w1', title: SIGNED, text: 'Open Shared wallets in Savings to see if it needs you.', to: 'groups' },
     ]);
     // Nothing that was read says the person's signature is wanted.
     expect(`${told[0].title} ${told[0].text}`).not.toMatch(/waiting for you|owner/i);
@@ -1044,7 +1044,7 @@ describe('runCheck: a payment channel that pays you was updated', () => {
     await pays(B[0]);
     const { told } = await run();
     expect(told).toEqual([
-      { id: expect.stringMatching(/^w1:mainnet:channel\|[0-9a-f]{10}$/), walletId: 'w1', title: UPDATED, text: 'Open Savings to see it.' },
+      { id: expect.stringMatching(/^w1:mainnet:channel\|[0-9a-f]{10}$/), walletId: 'w1', title: UPDATED, text: 'Open Savings to see it.', to: 'channels' },
     ]);
     expect(`${told[0].title} ${told[0].text}`).not.toMatch(/receiv|EVR|\bpaid\b|\d/i);
   });

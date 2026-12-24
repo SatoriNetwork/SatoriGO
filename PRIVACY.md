@@ -248,7 +248,7 @@ up to eight in all, relays on the Satori network's public list. The app asks
 **Some of those relays may be run by other people.**
 
 **When.** Nothing is sent to a relay before you open Shared wallets or Payment
-channels (Home, Tools, or the tap on a notice to claim a channel), with one
+channels (Home, Tools, or a tap on a notice about one of them), with one
 exception: on a phone where you restored a backup
 that holds shared wallets from your list or payment channels that pay you,
 Notifications, while on, ask about those.

@@ -278,7 +278,7 @@ export const nativeAlerts: NativeAlerts | null = isAndroid
       shown: (key, json) => WalletAlerts.shown({ key, json }),
       opened: async () => {
         const { walletId, to } = await WalletAlerts.opened();
-        return walletId ? { walletId, ...(to === 'channels' ? { to } : {}) } : null;
+        return walletId ? { walletId, ...(to === 'channels' || to === 'groups' ? { to } : {}) } : null;
       },
     }
   : null;

@@ -201,6 +201,9 @@ export interface AlertsStatus {
  *  `base` and no other (workerHttp.ts). Returns what ends it when the worker is ended. Android only. */
 export type NativeWorkerHttp = (port: MessagePort, base: string) => () => void;
 
+/** A tool of the wallet's that a tap on a notice opens, by its id in screens/live/chainTools.ts. */
+export type AlertPlace = 'channels' | 'groups';
+
 export interface NativeAlerts {
   /** The switch. On runs a first look at once, off forgets all that was kept. */
   set(on: boolean): Promise<AlertsStatus>;
@@ -216,7 +219,7 @@ export interface NativeAlerts {
   /** What the open app has shown the person of one account, as JSON. */
   shown(key: string, json: string): Promise<void>;
   /** The wallet of a notice just tapped, and where in it the tap goes (not said: its first page), told once. */
-  opened(): Promise<{ walletId: string; to?: 'channels' } | null>;
+  opened(): Promise<{ walletId: string; to?: AlertPlace } | null>;
 }
 
 /** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down), or
