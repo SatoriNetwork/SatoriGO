@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, RefreshCw, Users } from 'lucide-react';
 import { Button } from '../../../components/Button';
+import { CopyButton } from '../../../components/CopyButton';
 import { EmptyState } from '../../../components/EmptyState';
 import { useLiveStore } from '../../../store/liveStore';
 import { useGroupList, type GroupRow } from '../../../store/groupList';
@@ -16,7 +17,7 @@ import { leftOutWords } from '../leftOut';
 import { shortKey } from '../channelWords';
 import { OldVersionCards, type OldKind } from '../oldVersion';
 import { shortAccountAddress } from '../walletGroups';
-import { groupsChain, holdsWords, mustSignWords, nameOf } from './groups';
+import { groupsChain, holdsWords, KEY_IS_NO_SECRET, MONO, mustSignWords, nameOf } from './groups';
 import { LiveGroup } from './LiveGroup';
 import { LiveNewGroup } from './LiveNewGroup';
 
@@ -104,8 +105,8 @@ export function LiveGroups({ onBack }: ChainToolProps) {
         {problem && <Banner tone="danger" testId="live-groups-problem">{problem}</Banner>}
         {relay === 'unreachable' && (
           <Banner tone="warning" testId="live-groups-relay">
-            The relays could not be asked just now, so this is only what this phone keeps. A shared wallet somebody
-            made with you may be missing if you have not kept it.
+            News from others could not be checked just now, so this is only what this phone keeps. A shared wallet
+            somebody made with you may be missing if you have not kept it.
             <span style={{ display: 'block', marginTop: 8 }}>
               <Button size="sm" variant="secondary" onClick={() => void refresh()} disabled={loading} data-testid="live-groups-relay-again">
                 Ask again
@@ -123,16 +124,27 @@ export function LiveGroups({ onBack }: ChainToolProps) {
         {!problem && (
           <>
             <p className="text-dim" style={{ fontSize: 12, marginTop: 0, marginBottom: 14, lineHeight: 1.5 }} data-testid="live-groups-about">
-              A shared wallet is one that several people must sign to spend from. The old version called it a multisig. These are
-              on Evrmore.
+              A shared wallet is one that several people must sign to spend from. It is also called a multisig. These are on
+              Evrmore.
             </p>
+
+            {myKey && (
+              <div className="card" style={{ marginBottom: 12 }} data-testid="live-groups-key">
+                <div className="section-label" style={{ marginTop: 0 }}>Your key</div>
+                <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '0 0 8px' }}>
+                  Give this to whoever makes a shared wallet with you. {KEY_IS_NO_SECRET}
+                </p>
+                <div className="mono" style={{ ...MONO, marginBottom: 10 }} data-testid="live-groups-my-key">{myKey}</div>
+                <CopyButton value={myKey} label="Copy your key" text="Copy your key" size={14} testId="live-groups-copy-key" />
+              </div>
+            )}
 
             {!rows.length ? (
               <div data-testid="live-groups-empty">
                 <EmptyState
                   icon={<Users size={20} />}
                   title={loading ? 'Looking…' : nothing ? 'No shared wallets yet' : 'None on your list'}
-                  description={loading ? undefined : 'Make a new one, or give your key to whoever makes one with you: it is on the next screen.'}
+                  description={loading ? undefined : 'Make a new one, or give your key to whoever makes one with you.'}
                 />
               </div>
             ) : (
@@ -145,7 +157,7 @@ export function LiveGroups({ onBack }: ChainToolProps) {
 
             {cut && (
               <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '10px 0 0' }} data-testid="live-groups-cut">
-                More messages were sent to this wallet than the relays give at once, so a new shared wallet may be missing. Make
+                More messages were sent to this wallet than can be read at once, so a new shared wallet may be missing. Make
                 it here with the same keys and the same number that must sign, and it is the same one if your key in it is the
                 one shown as &quot;Your key&quot;.
               </p>

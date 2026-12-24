@@ -169,7 +169,8 @@ export function IssueReview({
   children,
 }: {
   reviewed: Reviewed;
-  warning: ReactNode;
+  /** Over the rows; none where the box under them says all of it. */
+  warning?: ReactNode;
   /** What the last button says. */
   action: string;
   onBack(): void;
@@ -200,10 +201,12 @@ export function IssueReview({
       onBack={onBack}
       act={send}
     >
-      <div className="banner warning" style={{ marginBottom: 14 }}>
-        <AlertTriangle size={14} />
-        {warning}
-      </div>
+      {warning && (
+        <div className="banner warning" style={{ marginBottom: 14 }}>
+          <AlertTriangle size={14} />
+          {warning}
+        </div>
+      )}
       {children}
     </ReviewPage>
   );

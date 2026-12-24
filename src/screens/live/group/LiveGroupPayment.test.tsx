@@ -783,7 +783,7 @@ describe('what came of it', () => {
     press('sign');
     await here('live-grouppay-signed');
     expect(t('live-grouppay-signed').querySelector('h3')!.textContent).toBe('Signed, waiting to reach the others');
-    expect(t('live-grouppay-signed-note').textContent).toContain('The relays could not be reached');
+    expect(t('live-grouppay-signed-note').textContent).toContain('It could not be sent to the others, so they do not see it yet.');
   });
 
   it('11. the note that comes with a no is shown, where the question stood: under the payment', async () => {
@@ -791,7 +791,7 @@ describe('what came of it', () => {
     relay.fault = 'down';
     sayNo();
     await here('live-grouppay-no-answer');
-    expect(t('live-grouppay-no-answer').textContent).toContain('The relays could not be reached');
+    expect(t('live-grouppay-no-answer').textContent).toContain('It could not be sent to the others, so they do not see it yet.');
     expect(q('live-grouppay-no-ask')).toBeNull();
     // At the foot, where the button that was pressed is: on a long page what is drawn over the lines is out of sight.
     expect(t('live-grouppay-one-rows').compareDocumentPosition(t('live-grouppay-no-answer')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

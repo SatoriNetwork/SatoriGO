@@ -678,7 +678,7 @@ describe('after it is signed', () => {
     // The waiting icon, not the tick.
     expect(icon()).not.toContain('success');
     expect(t('live-grouppay-signed-note').textContent).toBe(
-      'The relays could not be reached, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
+      'It could not be sent to the others, so they do not see it yet. It is safe on this phone and is sent again the next time you open this shared wallet.',
     );
     expect(t('live-grouppay-signed-next').textContent).toBe('1 more member must sign before it can be sent.');
   });

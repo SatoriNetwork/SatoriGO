@@ -3,9 +3,19 @@
 
 import { useState } from 'react';
 import type { IssueRequest } from '../../../services/chain/assetIssuePlan';
+import { useGroupList } from '../../../store/groupList';
 import { useGroupPayments, type GroupDraft } from '../../../store/groupPayments';
+import { nameOf } from './groups';
 import { LiveGroupDraftReview } from './LiveGroupDraftReview';
 import { reviewRows } from './paymentWords';
+
+/** The shared wallet as the tool's first page and form name it: it makes the asset, and its EVR pays. */
+export function usePayingGroup(): string {
+  const address = useGroupPayments((s) => s.ref?.group.address);
+  const row = useGroupList((s) => s.rows.find((r) => r.address === address));
+  if (!row) return 'The shared wallet';
+  return row.name ? `The shared wallet ${row.name}` : nameOf(row);
+}
 
 export function useAssetDraft(title: string, onDone: () => void, setFormError: (words: string) => void) {
   const [draft, setDraft] = useState<GroupDraft | null>(null);

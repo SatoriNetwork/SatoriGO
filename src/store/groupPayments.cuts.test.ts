@@ -287,7 +287,7 @@ describe('cut off while the relays are being told', () => {
     await state().open(ref);
     onlyTheFirst(4, () => (relay.fault = 'down'));
     arm();
-    expect(await state().sign(state().draft(p.record.id)!)).toMatchObject({ ok: true, note: expect.stringMatching(/could not be reached/) });
+    expect(await state().sign(state().draft(p.record.id)!)).toMatchObject({ ok: true, note: expect.stringMatching(/could not be sent to the others/) });
     // The page as it is now says it will be given again.
     expect(state().payments[0]).toMatchObject({ id: p.record.id, shared: false });
     expect(await getStorage().get(`groupPayments:evrmore-mainnet:${A[0].hex}:${group.address}`)).toMatchObject([{ record: { id: p.record.id } }]);

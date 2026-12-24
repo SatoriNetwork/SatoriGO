@@ -138,9 +138,7 @@ const COIN = 100_000_000n;
 /** Assets enough that, with the coin, they are chosen from in a drop-down. */
 const MANY = ['ALDER', 'ASPEN', 'BIRCH', 'CEDAR', 'ELM', 'SATORI'];
 /** What the review of money going into a channel warns, and what it says before that where the channel is there already. */
-const LOCKED_WARNING =
-  'Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left.';
-const THERE_ALREADY = 'This goes into the channel you already have with them. ';
+const THERE_ALREADY = 'This goes into the channel you already have with them.';
 /** Someone else's channel key, made for the test. */
 const THEIR_KEY = bytesToHex(secp256k1.getPublicKey(sha256(new TextEncoder().encode('the other side of a test channel')), true));
 
@@ -520,7 +518,7 @@ describe('the list of channels', () => {
     renderList();
     await settled();
     expect(screen.getByTestId('live-channels-chain-note')).toHaveTextContent('The network did not answer just now. This is what the phone last saw.');
-    expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The relays did not answer, so a payment made to you since the last look may not show yet.');
+    expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The phone could not check for new payments, so one made to you since the last look may not show yet. It checks again the next time you open your payment channels.');
     // What the phone last saw is still there.
     expect(row(draft.address, 'live-channels-left')).toBe('Left to pay10 EVR');
   });
@@ -542,7 +540,7 @@ describe('the list of channels', () => {
 
   describe('more sent to this wallet than the relays give at once', () => {
     const LINE =
-      'More messages were sent to this wallet than the relays give at once, so a channel from somebody this phone does not know yet may be missing. ' +
+      'More messages were sent to this wallet than can be read at once, so a channel from somebody this phone does not know yet may be missing. ' +
       'If you expect one, ask them to make a payment on it now, then look here again.';
     const flooded = () => fakeRelays.given(flood(myKey(), 500, 'a', KIND.CHANNEL_PAYMENT));
 
@@ -603,7 +601,7 @@ describe('the list of channels', () => {
       fakeRelays.down = true;
       renderList();
       await settled();
-      expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The relays did not answer');
+      expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The phone could not check for new payments');
       expect(screen.queryByTestId('live-channels-cut')).toBeNull();
     });
   });
@@ -1027,9 +1025,10 @@ describe('opening a channel', () => {
     expect(screen.getByTestId('live-channel-review-receiver').textContent).toBe(`Can be paid to${drawn.receiverKey}`);
     expect(screen.getByTestId('live-channel-review-address').textContent).toBe(`Channel address${drawn.address}`);
     expect(screen.getByTestId('live-channel-tick').textContent).toBe(
-      'I understand that 4.99999999 EVR and 2 SATORI is locked in the channel for 7 days, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me.',
+      'I understand that 4.99999999 EVR and 2 SATORI is locked in the channel for 7 days, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me, after the lock ends.',
     );
-    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(LOCKED_WARNING);
+    // Said once: no box over the rows says again what the one under them says.
+    expect(screen.queryByTestId('live-channel-review-warning')).toBeNull();
     expect(screen.getByTestId('live-channel-review')).not.toHaveTextContent('5 EVR');
   });
 
@@ -1092,8 +1091,9 @@ describe('opening a channel', () => {
     expect(screen.queryByTestId('live-channel-tick')).toBeNull();
     expect(screen.queryByTestId('live-channel-password')).toBeNull();
     expect(screen.getByTestId('live-send-notice')).toHaveTextContent(
-      '5 EVR is locked in the channel for 90 days. Each claim starts the lock again on what is left. Only what you have not paid can come back to you.',
+      '5 EVR is locked in the channel for 90 days. Each claim starts the lock again on what is left. Only what you have not paid can come back to you, after the lock ends.',
     );
+    expect(screen.queryByTestId('live-channel-review-warning')).toBeNull();
     expect(world.chain.sent).toEqual([]);
     tap('live-channel-send');
     await screen.findByTestId('live-channel-sent');
@@ -1179,7 +1179,30 @@ describe('opening a channel', () => {
     expect(document.body.textContent).not.toMatch(/channel key/i);
   });
 
-  it('says a lock too long in the store own words, and more than there is with how much', async () => {
+  it('says days out of range under the field as they are typed, and Review cannot be pressed', async () => {
+    renderList();
+    await settled();
+    tap('live-channels-open');
+    type('live-channel-key', THEIR_KEY);
+    type('live-channel-amount', '5');
+    const field = () => screen.getByTestId('live-channel-days').closest('.field')!;
+    for (const days of ['999', '389', '0']) {
+      type('live-channel-days', days);
+      expect(field(), days).toHaveTextContent('The lock can be 1 to 388 days.');
+      expect(screen.getByTestId('live-channel-review-open'), days).toBeDisabled();
+    }
+    for (const days of ['1', '388']) {
+      type('live-channel-days', days);
+      expect(field(), days).not.toHaveTextContent('The lock can be');
+      expect(screen.getByTestId('live-channel-review-open'), days).not.toBeDisabled();
+    }
+    // None typed yet is no fault to say, and nothing to review.
+    type('live-channel-days', '');
+    expect(field()).not.toHaveTextContent('The lock can be');
+    expect(screen.getByTestId('live-channel-review-open')).toBeDisabled();
+  });
+
+  it('says more than there is with how much', async () => {
     renderList();
     await settled();
     tap('live-channels-open');
@@ -1190,8 +1213,6 @@ describe('opening a channel', () => {
     };
     type('live-channel-key', THEIR_KEY);
     type('live-channel-amount', '5');
-    type('live-channel-days', '400');
-    await refused(/The lock can be 1 to 388 days/);
     type('live-channel-days', '30');
     type('live-channel-amount', '60');
     await refused(/^Not enough EVR\. This needs 60\.00\d+ EVR: 60 EVR for the channel and a network fee of 0\.00\d+ EVR\. You have 50 EVR\.$/);
@@ -1233,7 +1254,7 @@ describe('opening a channel that is there already: the same key for as many days
   async function goesIn(address: string) {
     await screen.findByTestId('live-channel-review');
     expect(screen.getByTestId('live-channel-review-address')).toHaveTextContent(address);
-    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(THERE_ALREADY + LOCKED_WARNING);
+    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(THERE_ALREADY);
     expect(screen.getByTestId('live-channel-send').textContent).toBe('Add money');
     await confirm();
     await screen.findByTestId('live-channel-sent');
@@ -1249,7 +1270,7 @@ describe('opening a channel that is there already: the same key for as many days
     await reviewNew('5', '31');
     await screen.findByTestId('live-channel-review');
     expect(screen.getByTestId('live-channel-review-address')).not.toHaveTextContent(first.address);
-    expect(screen.getByTestId('live-channel-review-warning').textContent).toBe(LOCKED_WARNING);
+    expect(screen.queryByTestId('live-channel-review-warning')).toBeNull();
     expect(screen.getByTestId('live-channel-send').textContent).toBe('Open channel');
     goBack();
     type('live-channel-days', '30');
@@ -1402,7 +1423,7 @@ describe('back at the list, what the network said a moment ago stands until it a
       expect(row(theirs, 'live-channels-claim-soon')).toBe(soon);
       expect(row(ended, 'live-channels-back')).toBe('Can come back to youNow: the lock has ended');
       expect(row(empty, 'live-channels-nothing-in')).toBe('Nothing is in it now.');
-      expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The relays did not answer');
+      expect(screen.getByTestId('live-channels-relay-note')).toHaveTextContent('The phone could not check for new payments');
       expect(list()).toBe(`${before}Checking the network for news of your channels...`);
     }
     // From the form of a new channel.
@@ -2104,7 +2125,7 @@ describe('paying on a channel', () => {
 
   it('that the relays did not take, or did not answer, is never shown as sent, and can be sent again', async () => {
     const { address } = await opened();
-    for (const [how, words] of [['refusing', 'the relays did not take it'], ['down', 'the relays did not answer']] as const) {
+    for (const [how, words] of [['refusing', 'but it was turned down on the way.'], ['down', 'but sending it got no answer.']] as const) {
       fakeRelays[how] = true;
       await reviewPay(address);
       await confirm();
@@ -2369,7 +2390,7 @@ describe('claiming and taking back', () => {
     await openPage(address);
     fakeRelays.down = true;
     const words =
-      'Not every relay answered, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
+      'Not everything could be checked, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
     const warning = () => screen.getByTestId('live-channel-review-warning').textContent;
     store.quoted = (draft: object) => ({ ...draft, paidConfirmed: false });
     tap('live-channel-claim');
@@ -2383,6 +2404,22 @@ describe('claiming and taking back', () => {
     await confirm();
     expect(await screen.findByTestId('live-channel-claim-sent')).toHaveTextContent('3 EVR is going to this wallet.');
     expect(store.acts).toEqual(['claim']);
+  });
+
+  it('a claim that can no longer be checked whole when it is sent says so, and sends nothing', async () => {
+    const address = await paidByOther();
+    await openPage(address);
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    fakeRelays.down = true;
+    // What the chain has been handed so far: the channel's own funding.
+    const before = world.chain.sent.length;
+    await confirm();
+    expect(await screen.findByTestId('live-channel-problem')).toHaveTextContent(
+      'Not everything could be checked for a larger payment this time, so nothing was claimed yet. Look at it again.',
+    );
+    expect(store.acts).toEqual(['claim']);
+    expect(world.chain.sent).toHaveLength(before);
   });
 
   it('and when a payment could not be read, beside that', async () => {

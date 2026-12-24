@@ -198,9 +198,9 @@ const NOT_ARMED = 'Confirm first.';
 const NOT_MEMBER = 'This wallet is not a member of this shared wallet.';
 const MAYBE_SENT = 'The network did not answer, so it is not known yet whether this was sent. It is looked for here, and it cannot be paid twice.';
 const NOT_SHARED: Record<'unreachable' | 'refused' | 'other', string> = {
-  unreachable: 'The relays could not be reached, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
-  refused: 'The relays did not take it, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
-  other: 'The relays cannot be given this one, so the others do not see it.',
+  unreachable: 'It could not be sent to the others, so they do not see it yet. It is safe on this phone and is sent again the next time you open this shared wallet.',
+  refused: 'It was turned down on the way to the others, so they do not see it yet. It is safe on this phone and is sent again the next time you open this shared wallet.',
+  other: 'This one cannot be sent to the others, so they do not see it.',
 };
 
 const NOT_WAITING: Record<Exclude<GroupPaymentState, 'waiting'>, string> = {

@@ -270,8 +270,8 @@ describe('the payments', () => {
 
 describe('what cannot be shown whole is said', () => {
   it.each([
-    ['unreachable', 'could not be reached'],
-    [null, 'have not been asked'],
+    ['unreachable', 'News from the other members could not be checked,'],
+    [null, 'News from the other members has not been checked,'],
   ] as const)('the relay: %s', async (relayed, words) => {
     await show();
     reports({ relay: relayed });
@@ -359,7 +359,7 @@ describe('what cannot be shown whole is said', () => {
 });
 
 describe('a read of the relays that stopped short is said', () => {
-  const PARTIAL = 'Not everything on the relays could be read, so an older payment, or a signature on one, may be missing.';
+  const PARTIAL = 'Not everything the other members sent could be read, so an older payment, or a signature on one, may be missing.';
 
   it('with none waiting, in the place of "No payment is waiting.", and with no banner', async () => {
     await onRelay();

@@ -287,7 +287,7 @@ function Channels({ ticker, onBack }: { ticker: string; onBack(): void }) {
             )}
             {cut && !asking && (
               <p className="text-dim" style={{ fontSize: 12, lineHeight: 1.5, margin: '10px 2px' }} data-testid="live-channels-cut">
-                More messages were sent to this wallet than the relays give at once, so a channel from somebody this phone does
+                More messages were sent to this wallet than can be read at once, so a channel from somebody this phone does
                 not know yet may be missing. If you expect one, ask them to make a payment on it now, then look here again.
               </p>
             )}

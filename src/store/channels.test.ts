@@ -947,7 +947,7 @@ describe('rule 9: the relays down', () => {
     await channelsOf(receiver);
     fakeRelays.down = true;
     const { own, others } = await looked(receiver);
-    for (const answer of [own, others]) expect(answer.relayNote).toMatch(/^The relays did not answer/);
+    for (const answer of [own, others]) expect(answer.relayNote).toMatch(/^The phone could not check for new payments/);
     expect(own.channels).toEqual([]);
     expect(others.channels).toMatchObject([{ address, paid: money(COIN), fresh: true }]);
     as(payer);
@@ -3900,7 +3900,7 @@ describe('MONEY: a channel on another of the wallet\'s keys than its first', () 
       whenAskedWithLater(() => {
         throw new NostrError('unreachable');
       });
-      const silent = expect.stringMatching(/^The relays did not answer/);
+      const silent = expect.stringMatching(/^The phone could not check for new payments/);
       expect(await looked(to)).toMatchObject({ own: { relayNote: silent }, others: { relayNote: silent } });
       fakeRelays.onCall = () => undefined;
       expect(await looked(to)).toMatchObject({ own: { relayNote: null }, others: { relayNote: null } });
@@ -3910,7 +3910,7 @@ describe('MONEY: a channel on another of the wallet\'s keys than its first', () 
       as(to);
       expect(await quoteClaim(far)).toMatchObject({ ok: true, draft: { note: null } });
       whenAskedWithLater(() => (fakeRelays.silent = true));
-      expect(await quoteClaim(far)).toMatchObject({ ok: true, draft: { note: expect.stringMatching(/^Not every relay answered/) } });
+      expect(await quoteClaim(far)).toMatchObject({ ok: true, draft: { note: expect.stringMatching(/^Not everything could be checked, so a larger payment/) } });
     });
 
     it.each<[string, () => Promise<unknown>]>([
@@ -4359,7 +4359,7 @@ describe('what a person is told of a refusal', () => {
     expect(await quotePay(address, money(COIN))).toMatchObject({ ok: false, message: words });
   });
 
-  it('names no server: the messages go over relays, more than one', async () => {
+  it('names no server and no relay: says what did not reach whom', async () => {
     const address = await opened();
     fakeRelays.down = true;
     const silent = await paid(address, COIN);
@@ -4371,7 +4371,11 @@ describe('what a person is told of a refusal', () => {
     as(receiver);
     const loaded = await loadChannels();
     const words = [silent.ok && silent.note, !again.ok && again.message, loaded.ok && loaded.relayNote];
-    for (const said of words) expect(said).toMatch(/[Tt]he relays did not/);
+    expect(words).toEqual([
+      'The payment is signed and kept on this phone, but sending it got no answer. Send it again so the other side sees it.',
+      'The payment is signed and kept on this phone, but it was turned down on the way. Send it again so the other side sees it.',
+      'The phone could not check for new payments, so one made to you since the last look may not show yet. It checks again the next time you open your payment channels.',
+    ]);
   });
 });
 
@@ -4395,7 +4399,7 @@ describe('claiming', () => {
 
   describe('asks the relays first', () => {
     const NOT_ALL =
-      'Not every relay answered, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
+      'Not everything could be checked, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
     /** 1 paid, and seen by the one who is paid; then 4 more, which the phone has not looked for. */
     async function paidSince() {
       const address = await opened();
@@ -4595,10 +4599,10 @@ describe('claiming', () => {
       const { address, draft } = await oneDrawn();
       const sent = chain.sent.length;
       fallsSilent(which);
-      expect(await confirmed(draft)).toEqual({ ok: false, changed: true, message: 'Not every relay answered this time, so nothing was claimed yet. Look at it again.' });
+      expect(await confirmed(draft)).toEqual({ ok: false, changed: true, message: 'Not everything could be checked for a larger payment this time, so nothing was claimed yet. Look at it again.' });
       expect(chain.sent).toHaveLength(sent);
       const anew = await claimDrawn(address);
-      expect(anew).toMatchObject({ paid: money(COIN), note: expect.stringMatching(/^Not every relay answered, so a larger payment to you may not show here/) });
+      expect(anew).toMatchObject({ paid: money(COIN), note: expect.stringMatching(/^Not everything could be checked, so a larger payment to you may not show here/) });
       expect(await confirmed(anew)).toEqual({ ok: true, txid: anew.txid });
       expect(arrived()).toBe(COIN);
     });
@@ -4609,7 +4613,7 @@ describe('claiming', () => {
       await channelsOf(receiver);
       fallsSilent(which);
       const draft = await claimDrawn(address);
-      expect(draft.note).toMatch(/^Not every relay answered/);
+      expect(draft.note).toMatch(/^Not everything could be checked, so a larger payment/);
       expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
       expect(arrived()).toBe(COIN);
     });
@@ -4814,7 +4818,7 @@ describe('claiming', () => {
   describe('MONEY: a payment kept in an asset the network says nothing of', () => {
     const unreadOf = (names: string) =>
       `The network did not say how far ${names} can be split, so a payment to you could not be read. This claim may take less than you were paid, and the rest would have to be paid to you again.`;
-    const NOT_ALL = expect.stringMatching(/^Not every relay answered/);
+    const NOT_ALL = expect.stringMatching(/^Not everything could be checked, so a larger payment/);
     const NOW_UNREAD = { ok: false, changed: true, message: 'A payment to you could not be read this time, so nothing was claimed yet. Look at it again.' };
     const amountOf = (who: LiveWalletService, name: string) =>
       bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(who.deriveKey(0).address).hash, name, 10n * COIN));
@@ -4913,7 +4917,7 @@ describe('claiming', () => {
       const unread = await claimDrawn(address);
       expect(unread).toMatchObject({ note: null, unread: unreadOf('WHOLE') });
       fakeRelays.down = true;
-      expect(await confirmed(unread)).toMatchObject({ ok: false, changed: true, message: expect.stringMatching(/^Not every relay answered this time/) });
+      expect(await confirmed(unread)).toMatchObject({ ok: false, changed: true, message: expect.stringMatching(/^Not everything could be checked for a larger payment this time/) });
       expect(chain.sent).toHaveLength(sent);
       const both = await claimDrawn(address);
       expect(both).toMatchObject({ paid: money(COIN), note: NOT_ALL, unread: unreadOf('WHOLE') });

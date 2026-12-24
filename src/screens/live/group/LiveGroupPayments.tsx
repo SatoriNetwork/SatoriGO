@@ -19,9 +19,9 @@ import { LiveGroupPayment } from './LiveGroupPayment';
 import { amountWords, standsWords, titleWords } from './paymentWords';
 
 const RELAY_FAILED = {
-  unreachable: 'The relays could not be reached',
+  unreachable: 'News from the other members could not be checked',
   /** Never asked: the wallet could not be read first. */
-  unasked: 'The relays have not been asked',
+  unasked: 'News from the other members has not been checked',
 } as const;
 
 /** Another wallet, network or shared wallet starts it over, so that nothing of the old one stays. */
@@ -143,7 +143,7 @@ function Payments({ group, neverPayInto }: GroupRef) {
       ) : relay === 'partial' ? (
         // In the place of "No payment is waiting.", which is said alone only of a whole read, or under those that do.
         <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5 }} data-testid="live-grouppay-partial">
-          Not everything on the relays could be read, so an older payment, or a signature on one, may be missing.
+          Not everything the other members sent could be read, so an older payment, or a signature on one, may be missing.
         </p>
       ) : (
         !problem &&

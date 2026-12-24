@@ -9,6 +9,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { displaySymbol } from '../../services/displaySymbol';
 import { useGroupPayments } from '../../store/groupPayments';
 import { useLiveStore } from '../../store/liveStore';
+import { usePayingGroup } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
 import type { ChainToolProps } from './chainTools';
 import { LiveNewAsset, MintUnavailable, NEW_ASSET_BURN } from './LiveNewAsset';
@@ -26,6 +27,7 @@ export function LiveMintAsset({ onBack, forGroup }: ChainToolProps & {
   const walletId = useLiveStore((s) => s.activeWalletId);
   const own = useLiveStore((s) => s.assets);
   const holds = useGroupPayments((s) => s.holds);
+  const payer = usePayingGroup();
   // A shared wallet's are what IT holds, never the wallet's own.
   const assets = forGroup ? Object.entries(holds?.assets ?? {}).map(([name, amountBase]) => ({ name, amountBase })) : own;
   const here = `${walletId} ${mintChain()}`;
@@ -49,8 +51,9 @@ export function LiveMintAsset({ onBack, forGroup }: ChainToolProps & {
       <Header title="Create an asset" onBack={onBack} pill />
       <div className="app-content" data-testid="live-mint-menu">
         <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px 12px' }}>
-          An asset is a token of your own on Evrmore, under a name nobody else can use. Making one destroys EVR for
-          good.
+          {forGroup
+            ? `An asset is a token on Evrmore, under a name nobody else can use. ${payer} makes it and pays: making one destroys its EVR for good.`
+            : 'An asset is a token of your own on Evrmore, under a name nobody else can use. Making one destroys EVR for good.'}
         </p>
         <div className="stack">
           <button type="button" className="list-row" onClick={() => setMaking(true)} data-testid="live-mint-new">

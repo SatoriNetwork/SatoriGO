@@ -11,7 +11,7 @@ import { TextField } from '../../../components/TextField';
 import { MAX_GROUP_KEYS } from '../../../services/chain/multisig';
 import { MAX_NAME, useGroupList } from '../../../store/groupList';
 import { Banner, Frame } from '../safe/parts';
-import { groupProblem, keyProblem, keysIn, mustSignWords, NOT_TOLD, tooManyProblem, MONO } from './groups';
+import { groupProblem, KEY_IS_NO_SECRET, keyProblem, keysIn, mustSignWords, NOT_TOLD, tooManyProblem, MONO } from './groups';
 
 interface Props {
   /** Back to the list, which shows the new one once it is made. */
@@ -112,7 +112,7 @@ export function LiveNewGroup({ onBack }: Props) {
         <div className="mono" style={{ ...MONO, marginBottom: 8 }} data-testid="live-newgroup-my-key">{myKey}</div>
         <CopyButton value={myKey} label="Copy your key" text="Copy your key" testId="live-newgroup-copy-key" />
         <div className="text-faint" style={{ fontSize: 11.5, marginTop: 8, lineHeight: 1.5 }}>
-          Give it to the others. It is not a secret: it lets them add you, and cannot spend anything.
+          Give it to the others. {KEY_IS_NO_SECRET}
         </div>
       </div>
 

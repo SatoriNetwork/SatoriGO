@@ -25,11 +25,13 @@ vi.mock('../../../services/chain/liveWallet', async () => (await import('../../.
 import { LiveGroupPayments } from './LiveGroupPayments';
 import { LiveMintAsset } from '../LiveMintAsset';
 import { NavProvider } from '../LiveNav';
+import { shortAccountAddress } from '../walletGroups';
 import { assetOnChain } from '../../../services/chain/assetIssuePlan';
 import { EVRMORE_MAINNET } from '../../../services/chain/chainParams';
 import { makeGroup, type Group } from '../../../services/chain/multisig';
 import { findBackButton } from '../../../services/phoneGestures';
 import { MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
+import { useGroupList } from '../../../store/groupList';
 import { useGroupPayments } from '../../../store/groupPayments';
 import { liveService, useLiveStore } from '../../../store/liveStore';
 import { fakeKeys } from '../../../test/fakeGroups';
@@ -198,6 +200,24 @@ describe('the row "Create an asset" on a shared wallet\'s page', () => {
     expect(findBackButton(document, () => true)).not.toBe(t('page-back'));
     arrow();
     expect(q('live-mint-menu')).toBeNull();
+  });
+});
+
+describe('the first page and the form of a shared wallet say which one makes the asset, and that its EVR pays', () => {
+  afterEach(() => {
+    useGroupList.setState({ rows: [] });
+  });
+
+  it.each([
+    ['one with a name', 'Family', 'The shared wallet Family'],
+    ['one without', null, `Shared wallet ${shortAccountAddress(group.address)}`],
+  ])('%s', async (_what, name, called) => {
+    useGroupList.setState({ rows: [{ address: group.address, name }] as never });
+    await openMenu();
+    expect(t('live-mint-menu').textContent).toContain(`${called} makes it and pays: making one destroys its EVR for good.`);
+    expect(t('live-mint-menu').textContent).not.toContain('token of your own');
+    fireEvent.click(t('live-mint-new'));
+    expect(screen.getByRole('dialog').textContent).toContain(`${called} pays: making it destroys 500 EVR for good, plus a small network fee.`);
   });
 });
 

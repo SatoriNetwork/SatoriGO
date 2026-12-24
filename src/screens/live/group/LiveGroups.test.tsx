@@ -372,11 +372,32 @@ describe('only on an Evrmore wallet in the Android app', () => {
     expect(t('live-groups-new')).toBeTruthy();
     expect(relay.asked()).toHaveLength(1);
   });
+
+  it('shows my key on the list itself, to copy and said to be no secret, so nobody makes one to find it', async () => {
+    await show();
+    const card = t('live-groups-key');
+    expect(t('live-groups-my-key').textContent).toBe(ME[0].hex);
+    expect(card.textContent).toContain('Your key');
+    expect(card.textContent).toContain('It is not a secret: it lets them add you, and cannot spend anything.');
+    expect(card.contains(t('live-groups-copy-key'))).toBe(true);
+    expect(t('live-groups-empty').textContent).toContain('Make a new one, or give your key to whoever makes one with you.');
+    expect(words()).not.toContain('next screen');
+    // It stays there once there are some.
+    await made(2, [ANN, ME[0].hex], 'Family');
+    expect(t('live-groups-my-key').textContent).toBe(ME[0].hex);
+  });
+
+  it('says it is also called a multisig, to a person with an old version or none', async () => {
+    await show();
+    expect(t('live-groups-about').textContent).toBe(
+      'A shared wallet is one that several people must sign to spend from. It is also called a multisig. These are on Evrmore.',
+    );
+  });
 });
 
 describe('more sent to this wallet than the relays give at once', () => {
   const LINE =
-    'More messages were sent to this wallet than the relays give at once, so a new shared wallet may be missing. ' +
+    'More messages were sent to this wallet than can be read at once, so a new shared wallet may be missing. ' +
     'Make it here with the same keys and the same number that must sign, and it is the same one if your key in it is the one ' +
     'shown as "Your key".';
 
@@ -458,7 +479,7 @@ describe('the list', () => {
     relay.fault = 'down';
     await act(() => useGroupList.getState().refresh());
     expect(t('live-groups-relay').textContent).toContain(
-      'The relays could not be asked just now, so this is only what this phone keeps. ' +
+      'News from others could not be checked just now, so this is only what this phone keeps. ' +
         'A shared wallet somebody made with you may be missing if you have not kept it.',
     );
     expect(t('live-groups-row').textContent).toContain('Family');
@@ -573,7 +594,7 @@ describe('the list', () => {
 
   it('no words of it name the version before by a name nobody saw', async () => {
     const before = () => {
-      expect(words()).toContain('The old version');
+      expect(words()).toMatch(/the old version/i);
       expect(words()).not.toMatch(/magic/i);
     };
     magicKept({ ...magicOf(recordOf(2, [ANN, BOB])), ...magicOf(recordOf(2, [ANN, ME[1].hex]), { threshold: undefined }) });
@@ -734,7 +755,9 @@ describe('one shared wallet', () => {
     await made(2, [ANN, ME[0].hex], 'Family');
     expect(t('live-groups-not-told').textContent).toContain('The other members do not see it yet');
     fireEvent.click(t('live-groups-open'));
-    expect(t('live-group-not-told').textContent).toContain('the relays could not be told');
+    expect(t('live-group-not-told').textContent).toContain(
+      'The other members do not see it yet: it could not be sent to them. It is kept on this phone, and sent again the next time you open your shared wallets.',
+    );
     // Usable all the same.
     expect(t('live-group-address').textContent).toBe(useGroupList.getState().rows[0].receiveAt);
   });
@@ -884,7 +907,7 @@ describe('making one', () => {
     fireEvent.click(makeButton());
     await screen.findByTestId('live-newgroup-made');
     expect(t('live-newgroup-not-told').textContent).toContain('The other members do not see it yet');
-    expect(t('live-newgroup-not-told').textContent).toContain('told again the next time');
+    expect(t('live-newgroup-not-told').textContent).toContain('sent again the next time');
     expect(q('live-newgroup-told')).toBeNull();
     expect(t('live-newgroup-address').textContent).toBe(makeGroup(2, [ANN, ME[0].hex], EVRMORE_MAINNET).address);
     fireEvent.click(t('live-newgroup-done'));

@@ -94,6 +94,8 @@ const TELL_WAIT_MS = 3000;
 
 /** The lock of a new channel in days: the least and the most the script can say, and what a form starts on. */
 export const LOCK_DAYS = { least: 1, most: 388, usual: 90 } as const;
+/** What is said of a number of days outside it: under the form's field as it is typed, and by the store. */
+export const LOCK_RANGE = `The lock can be ${LOCK_DAYS.least} to ${LOCK_DAYS.most} days.`;
 
 // ---------------------------------------------------------------------------
 // What the phone keeps
@@ -215,7 +217,7 @@ const CHAIN_STALE = 'The network did not answer just now. This is what the phone
 const NOT_KEPT = 'The phone could not save it, so nothing was sent.';
 const CHANGED = 'The channel has changed since this was drawn. Look at it again.';
 const PAID_SINCE = 'More was paid to you since this was drawn, so nothing was claimed yet. Look at it again.';
-const NOW_SILENT = 'Not every relay answered this time, so nothing was claimed yet. Look at it again.';
+const NOW_SILENT = 'Not everything could be checked for a larger payment this time, so nothing was claimed yet. Look at it again.';
 const NOW_UNREAD = 'A payment to you could not be read this time, so nothing was claimed yet. Look at it again.';
 const PAID_MORE = 'More was already paid on this channel than this phone knew, so nothing was paid now. Look at the channel again.';
 const OLD_NOT_GIVEN = 'The phone could not be asked for what the old version kept. Payment channels of the old version may be missing here. What they hold is untouched by this.';
@@ -223,13 +225,13 @@ const SAME_CHANNEL = 'A channel to them for as many days is there already, and n
 const NO_MORE = 'No more can be paid on this channel. When its lock ends, take back what is left, and open a new one to go on paying.';
 const TOO_MANY = 'This channel holds too many separate amounts for one payment. When its lock ends, take back what is left, and open a new one to go on paying.';
 const LEAST = 'With the payments already made on this channel, the least that can be paid now is more than that.';
-const RELAY_REFUSED = 'The payment is signed and kept on this phone, but the relays did not take it. Send it again so the other side sees it.';
-const RELAY_SILENT = 'The payment is signed and kept on this phone, but the relays did not answer. Send it again so the other side sees it.';
+const RELAY_REFUSED = 'The payment is signed and kept on this phone, but it was turned down on the way. Send it again so the other side sees it.';
+const RELAY_SILENT = 'The payment is signed and kept on this phone, but sending it got no answer. Send it again so the other side sees it.';
 const NOT_GIVEN = 'The payment is signed and kept on this phone, but it could not be sent. Send it again so the other side sees it.';
 const NOT_CLAIMABLE = 'That payment cannot be claimed any more: the money it was made from has left the channel. Look at the channel again.';
-const RELAY_UNREAD = 'The relays did not answer, so a payment made to you since the last look may not show yet.';
+const RELAY_UNREAD = 'The phone could not check for new payments, so one made to you since the last look may not show yet. It checks again the next time you open your payment channels.';
 const NOT_ALL_ANSWERED =
-  'Not every relay answered, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
+  'Not everything could be checked, so a larger payment to you may not show here. A claim takes this one, and anything more would have to be paid to you again. If there is time, look again later.';
 const notRead = (names: readonly string[]) =>
   `The network did not say how far ${names.join(' and ')} can be split, so a payment to you could not be read. This claim may take less than you were paid, and the rest would have to be paid to you again.`;
 const NOT_LOOKED = 'The phone could not look for all your channels, so some may be missing here. Look again.';
@@ -245,7 +247,7 @@ const strangersLate = (count: number) =>
 
 const WORDS: Record<string, string> = {
   'bad-key': 'That key cannot be paid. Ask the other person for theirs, not your own.',
-  'bad-timeout': `The lock can be ${LOCK_DAYS.least} to ${LOCK_DAYS.most} days.`,
+  'bad-timeout': LOCK_RANGE,
   'not-enough': 'There is not enough for that.',
   'nothing-to-pay': 'Enter an amount.',
   'too-small': 'That amount is too small to send.',

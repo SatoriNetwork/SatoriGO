@@ -501,8 +501,8 @@ describe('a signature and the relays (rule 3)', () => {
   });
 
   it.each([
-    ['down' as const, /could not be reached/, 'unreachable'],
-    ['refusing' as const, /did not take it/, 'ok'],
+    ['down' as const, /could not be sent to the others/, 'unreachable'],
+    ['refusing' as const, /turned down on the way to the others/, 'ok'],
   ])('keeps it when the relays are %s, never tells it as shared, and gives it again at the next open', async (fault, words, kind) => {
     const p = await proposal([B[0]]);
     relay.post(p.record);
@@ -897,7 +897,7 @@ describe('a no and a proposer name are unproved (rule 6)', () => {
     relay.post(p.record);
     await state().open(ref);
     relay.fault = 'down';
-    expect(await state().sayNo(p.record.id)).toMatchObject({ ok: true, note: expect.stringMatching(/could not be reached/) });
+    expect(await state().sayNo(p.record.id)).toMatchObject({ ok: true, note: expect.stringMatching(/could not be sent to the others/) });
     expect((await kept())[0].no).toEqual([A[0].hex]);
     expect(only()).toMatchObject({ saidNo: [A[0].hex], shared: false, signer: A[0].hex });
     relay.fault = null;
@@ -937,7 +937,7 @@ describe('a new payment (rule 7)', () => {
     const made = await state().propose({ to: payee, amount: EVR });
     if (!made.ok) throw new Error(made.message);
     arm();
-    expect(await state().sign(made.draft)).toMatchObject({ ok: true, note: expect.stringMatching(/could not be reached/) });
+    expect(await state().sign(made.draft)).toMatchObject({ ok: true, note: expect.stringMatching(/could not be sent to the others/) });
     await restart();
     expect(only()).toMatchObject({ shared: false });
     expect(relay.held().size).toBe(0);

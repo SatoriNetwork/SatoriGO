@@ -679,7 +679,7 @@ describe('an asset under it', () => {
       { type: 'new', name: 'ABC/SUB', amountSats: 10n * ASSET_SATS, units: 0, reissuable: true, ipfsText: '' },
     );
     expect(said('live-mint-review-name')).toContain('ABC/SUB');
-    expect(said('live-mint-review')).toContain('Making this asset destroys 100 EVR for good.');
+    expect(said('live-mint-review')).toContain('I understand that 100 EVR is destroyed for good and cannot be returned.');
     expect(said('live-mint-review-owner')).toBe(
       'Owner tokenABC/SUB! comes with it. Keep it: whoever holds it can change ABC/SUB and make assets under it.',
     );
@@ -780,7 +780,7 @@ describe('a unique one', () => {
     expect(said('live-mint-review-amount')).toContain('Exactly one, for good');
     expect(screen.queryByTestId('live-mint-review-units')).toBeNull();
     expect(screen.queryByTestId('live-mint-review-change')).toBeNull();
-    expect(said('live-mint-review')).toContain('Making this asset destroys 5 EVR for good.');
+    expect(said('live-mint-review')).toContain('I understand that 5 EVR is destroyed for good and cannot be returned.');
     expect(cardLines()).toEqual([
       'Makes: ABC#a1',
       'How many: Exactly one, for good',

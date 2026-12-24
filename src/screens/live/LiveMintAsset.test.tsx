@@ -304,7 +304,7 @@ describe('the review', () => {
     expect(screen.getByTestId('live-mint-review-change').textContent).toBe('Can be changed laterYes: more can be made');
     expect(screen.getByTestId('live-mint-review-burn').textContent).toBe('Destroyed for good500 EVR');
     expect(screen.getByTestId('live-mint-review-fee').textContent).toBe('Network fee0.00412 EVR');
-    expect(screen.getByTestId('live-mint-review').textContent).toContain('destroys 500 EVR for good');
+    expect(screen.getByTestId('live-mint-review').textContent).toContain('I understand that 500 EVR is destroyed for good and cannot be returned.');
     expect(cardLines()).toEqual([
       'Makes: NEWTHING',
       'How many: 1,000.5',
@@ -323,9 +323,10 @@ describe('the review', () => {
     await openReview();
     const review = screen.getByTestId('live-mint-review');
     expect(screen.getByTestId('live-send-notice').textContent).toBe('This destroys 500 EVR for good. It cannot be returned.');
-    expect(review.textContent?.match(/500 EVR/g)).toHaveLength(3);
+    // Said once, as on a shared wallet's review: the line of the card, and the box under it. No box over them.
+    expect(review.textContent?.match(/500 EVR/g)).toHaveLength(2);
     expect(screen.getByTestId('live-mint-review-burn').textContent).toContain('500 EVR');
-    expect(review.querySelector('.banner.warning')?.textContent).toContain('500 EVR');
+    expect(review.querySelector('.banner.warning')).toBeNull();
     expect(screen.queryByTestId('live-mint-tick')).toBeNull();
     expect(screen.queryByTestId('live-mint-password')).toBeNull();
     // The card with those words, and the buttons.

@@ -13,7 +13,7 @@ import type { IssueRequest } from '../../services/chain/assetIssuePlan';
 import { normalizeAssetName } from '../../services/chain/assetName';
 import { assetStep } from '../../services/chain/channel';
 import { assetRows } from './assetRows';
-import { useAssetDraft } from './group/useAssetDraft';
+import { useAssetDraft, usePayingGroup } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
 import { buildForReview, mintChain, type IssueOutcome, type Reviewed } from './mintAsset';
 import {
@@ -92,6 +92,7 @@ export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
   const [reviewed, setReviewed] = useState<Reviewed | null>(null);
   const [outcome, setOutcome] = useState<IssueOutcome | null>(null);
   const shared = useAssetDraft('Create an asset', onDone, setFormError);
+  const payer = usePayingGroup();
 
   // What is before a mark comes from the asset's own page, with its own price said, never from the typing.
   const nameProblem =
@@ -198,7 +199,6 @@ export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
     return (
       <IssueReview
         reviewed={reviewed}
-        warning={<>Making this asset destroys {evr(burnSats)} for good. It cannot be undone.</>}
         action="Create asset"
         onBack={backToForm}
         onSent={setOutcome}
@@ -298,7 +298,7 @@ export function LiveNewAsset({ under, forGroup, onBack, onDone }: {
               </div>
             )}
             <p className="text-faint" style={{ fontSize: 11.5, margin: '0 2px 8px' }}>
-              Making it destroys {burn} for good, plus a small network fee.
+              {forGroup ? `${payer} pays: making it` : 'Making it'} destroys {burn} for good, plus a small network fee.
             </p>
             <Button type="submit" block loading={building} disabled={!ready} data-testid="live-mint-review-open">
               Review

@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
-import { fund, LOCK_DAYS, quoteFund, quoteOpen, type ChannelView, type FundDraft } from '../../store/channels';
+import { fund, LOCK_DAYS, LOCK_RANGE, quoteFund, quoteOpen, type ChannelView, type FundDraft } from '../../store/channels';
 import { useLiveStore } from '../../store/liveStore';
 import { AmountFields, Outcome, Review } from './channelParts';
 import { amountOf, amountWords, coinWords, lockWords, payAmount, shortKey, shortWords } from './channelWords';
@@ -51,7 +51,9 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
   const amount = payAmount(amountText).sats ?? null;
   const key = receiverKey.trim().toLowerCase();
   const wrongKey = key === '' ? null : key === myKey ? OWN_KEY : keyProblem(key, []);
-  const ready = amount !== null && (into !== null || (key !== '' && !wrongKey && daysText !== ''));
+  const days = Number(daysText);
+  const wrongDays = daysText === '' || (days >= LOCK_DAYS.least && days <= LOCK_DAYS.most) ? null : LOCK_RANGE;
+  const ready = amount !== null && (into !== null || (key !== '' && !wrongKey && daysText !== '' && !wrongDays));
 
   const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,7 +62,7 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
     setBuilding(true);
     const pay = amountOf(amount, asset);
     try {
-      const quoted = into ? await quoteFund(into.address, pay) : await quoteOpen(receiverKey, Number(daysText), pay);
+      const quoted = into ? await quoteFund(into.address, pay) : await quoteOpen(receiverKey, days, pay);
       if (quoted.ok) setDraft(quoted.draft);
       else setFormError(quoted.short ? shortWords(quoted.short, ticker, 'wallet') : quoted.message);
     } finally {
@@ -84,7 +86,7 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
     const locked = `${amountWords(draft.pay, ticker)} is locked in the channel for ${lock}`;
     return (
       <Review
-        warning={`${draft.same ? 'This goes into the channel you already have with them. ' : ''}Money in a channel is locked. What you have not paid can come back to you only after the lock ends, and each claim starts it again on what is left.`}
+        warning={draft.same ? 'This goes into the channel you already have with them.' : null}
         rows={[
           { id: 'amount', name: 'Goes into the channel', value: amountWords(draft.pay, ticker) },
           { id: 'receiver', name: 'Can be paid to', value: draft.receiverKey, code: true },
@@ -92,8 +94,8 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
           { id: 'fee', name: 'Network fee', value: coinWords(draft.fee, ticker) },
           { id: 'address', name: 'Channel address', value: draft.address, code: true },
         ]}
-        agree={`I understand that ${locked}, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me.`}
-        notice={`${locked}. Each claim starts the lock again on what is left. Only what you have not paid can come back to you.`}
+        agree={`I understand that ${locked}, that each claim starts the lock again on what is left, and that only what I have not paid can come back to me, after the lock ends.`}
+        notice={`${locked}. Each claim starts the lock again on what is left. Only what you have not paid can come back to you, after the lock ends.`}
         action={adds ? 'Add money' : 'Open channel'}
         onBack={() => setDraft(null)}
         act={async () => {
@@ -176,6 +178,7 @@ export function LiveChannelFund({ into, myKey, ticker, holdsAssets, onBack, onDo
                   setFormError('');
                 }}
                 testId="live-channel-days"
+                error={wrongDays ?? undefined}
                 hint={`${LOCK_DAYS.least} to ${LOCK_DAYS.most} days. What you have not paid by then can come back to you. When they claim, the lock starts again on what is left.`}
               />
             )}
