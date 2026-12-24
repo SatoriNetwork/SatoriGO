@@ -2307,6 +2307,8 @@ describe('a channel only a relay spoke of', () => {
       fakeRelays.given(larger.slice(9).map((of, i) => writes(of, 50 + i)));
       await channelsOf(receiver);
       expect(await stored()).toHaveLength(11);
+      // Asked before the coin goes: a payment let go comes back with its note at the next look, for as long as a relay has it.
+      expect(await stored()).toContain(real.partialTxHex);
       coin.spent = true;
       expect(await channelsOf(receiver)).toMatchObject([{ address, canClaim: true, paid: money(COIN / 2n) }]);
       expect(await stored()).toContain(real.partialTxHex);
