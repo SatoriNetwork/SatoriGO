@@ -51,6 +51,13 @@ export function generateMnemonic(strength: 128 | 256 = 128): string {
   return bip39Generate(wordlist, strength);
 }
 
+/** Words a person typed or pasted, as the list has them: lower case, one space between. A capital or a spare
+ *  space there is a slip of the keyboard. Never for a passphrase or a password, which are secrets to the
+ *  letter. Lower case by no language's rules (a Turkish phone would make "I" a dotless one). */
+export function readPhrase(typed: string): string {
+  return typed.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 /** Validate a BIP39 mnemonic against the English wordlist + checksum. */
 export function validateMnemonic(mnemonic: string): boolean {
   return bip39Validate(mnemonic, wordlist);

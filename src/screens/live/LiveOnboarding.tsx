@@ -19,7 +19,7 @@ import {
   type QuizChoice,
 } from '../../services/mnemonicQuiz';
 import { networkFor, type EvrmoreNetwork } from '../../services/chain/chainParams';
-import { classifyPrivateKeyOrigin, parsePrivateKey, validateMnemonic, wifVersionByte } from '../../services/chain/keys';
+import { classifyPrivateKeyOrigin, parsePrivateKey, readPhrase, validateMnemonic, wifVersionByte } from '../../services/chain/keys';
 import { parseNebSecretHex } from '../../services/chain/neb/keys';
 import { isStoreWriteFailed } from '../../services/chain/storeWrite';
 import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
@@ -188,7 +188,7 @@ function pkChainNotice(
   return {};
 }
 
-/** The shared "Create without a password" opt-in + the password fields it hides.
+/** The shared "without a password" opt-in + the password fields it hides.
  *  Used identically by every create/import form so the passwordless behaviour is
  *  consistent. When checked the password fields are replaced by a warning banner
  *  and the caller submits with an empty password (''). */
@@ -203,6 +203,7 @@ function PasswordSection({
   passwordLabel,
   ack,
   onToggleAck,
+  importing,
 }: {
   noPassword: boolean;
   onToggleNoPassword(v: boolean): void;
@@ -215,6 +216,8 @@ function PasswordSection({
   /** Required confirmation ("I understand the risk") once noPassword is on. */
   ack: boolean;
   onToggleAck(v: boolean): void;
+  /** The wallet is being imported, not made. */
+  importing?: boolean;
 }) {
   return (
     <>
@@ -263,7 +266,7 @@ function PasswordSection({
           {noPassword && <span style={{ color: 'var(--danger)', fontSize: 11, fontWeight: 700 }}>✓</span>}
         </div>
         <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-          <strong>Create without a password (less secure)</strong>
+          <strong>{importing ? 'Import' : 'Create'} without a password (less secure)</strong>
           <span className="text-dim" style={{ display: 'block', fontWeight: 400, marginTop: 1 }}>
             No password to unlock or send. Convenient, but anyone using {inApp('this device', 'this browser')} can drain it.
           </span>
@@ -558,7 +561,7 @@ function CreateForm({ onBack }: { onBack(): void }) {
     <form onSubmit={handleSubmit} data-testid="live-create" data-back-held={loading} style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
       <h3 style={{ marginBottom: 4 }}>{addingWallet ? 'Add a wallet' : 'Create live wallet'}</h3>
       <p className="text-dim" style={{ fontSize: 12, marginBottom: 18 }}>
-        {`A new wallet will be created on the real ${chainDisplayName(network)} mainnet. Your recovery phrase will be shown once. Write it down.`}
+        {`A new wallet will be created on the real ${chainDisplayName(network)} mainnet. You will see your recovery phrase next. Write it down.`}
       </p>
 
       <TextField
@@ -635,8 +638,8 @@ function CreateForm({ onBack }: { onBack(): void }) {
  * "Confirm your recovery phrase": the second half of the backup step, between
  * the words and the wallet, on CREATED wallets only.
  *
- * A checkbox saying "I saved it" is a promise, not evidence, and the phrase is
- * never shown again after this screen. Asking for three words back at positions
+ * A checkbox saying "I saved it" is a promise, not evidence, and nothing asks
+ * about the phrase again after this screen. Asking for three words back at positions
  * the user could not have predicted is the only moment where a phrase that was
  * never actually written down can still be caught, while the words are one tap
  * away behind "Back to the phrase".
@@ -889,14 +892,18 @@ function MnemonicView({ mnemonic, hasPassphrase }: { mnemonic: string; hasPassph
             <strong>Write this down. This phrase alone will NOT restore this wallet.</strong>
             <span style={{ fontWeight: 400 }}>
               You set a BIP39 passphrase, so restoring needs the phrase and that passphrase
-              together. The phrase will not be shown again and nobody, including us, can recover
-              either one. Anyone with both controls your funds.
+              together. Write both down now. Settings, under Security, can show the phrase again,
+              but never the passphrase. Nobody, including us, can recover either one for you.
+              Anyone with both controls your funds.
             </span>
           </>
         ) : (
           <>
             <strong>Write this down. It is the ONLY backup.</strong>
-            <span style={{ fontWeight: 400 }}>It will not be shown again. Anyone with this phrase controls your funds.</span>
+            <span style={{ fontWeight: 400 }}>
+              Write it down now. Settings, under Security, can show it again only while you can still open
+              this wallet here. Anyone with this phrase controls your funds.
+            </span>
           </>
         )}
       </div>
@@ -1025,7 +1032,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
     setLocalError('');
     setPhraseError('');
     setImportError('');
-    const trimmed = phrase.trim().replace(/\s+/g, ' ');
+    const trimmed = readPhrase(phrase);
     const wordCount = trimmed.split(' ').length;
     // BIP39 defines FIVE lengths (128 to 256 bits of entropy). The core accepts
     // all five; this form used to reject three of them, so a valid 15, 18 or
@@ -1151,6 +1158,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
         passwordLabel={`New password (min ${MIN_PASSWORD_LENGTH} chars)`}
         ack={ack}
         onToggleAck={(v) => { setAck(v); setLocalError(''); }}
+        importing
       />
 
       {noPassword && localError && (
@@ -1342,6 +1350,7 @@ function PkImportForm({ onBack }: { onBack(): void }) {
         passwordLabel={`New password (min ${MIN_PASSWORD_LENGTH} chars)`}
         ack={ack}
         onToggleAck={(v) => { setAck(v); setLocalError(''); }}
+        importing
       />
 
       {localError && (

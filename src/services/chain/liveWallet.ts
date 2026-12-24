@@ -48,6 +48,7 @@ import {
   generateMnemonic,
   validateMnemonic,
   mnemonicToSeed,
+  readPhrase,
   privateKeyToDerived,
   publicChain,
   parsePrivateKey,
@@ -1871,7 +1872,7 @@ export class LiveWalletService implements WalletEngine {
     passphrase = '',
     family?: { family?: WalletFamily; evmChainKey?: string; owesScan?: boolean; onSaved?: (id: string) => void },
   ): Promise<void> {
-    const trimmed = mnemonic.trim().replace(/\s+/g, ' ');
+    const trimmed = readPhrase(mnemonic);
     if (!validateMnemonic(trimmed)) throw new Error('Invalid recovery phrase');
     await this.addWallet(trimmed, password, network, name, passphrase, family, 'imported');
   }
