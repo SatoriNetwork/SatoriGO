@@ -43,14 +43,17 @@ function LeftWallet({ wallet, twin }: { wallet: WalletSummary; twin: boolean }) 
 
 /** The wallets the app password locks that will not be in the app (leftBehind), by name. `names`: every name
  *  on the page, so that two of one name are told apart by their addresses. `unread`: some of the old version's
- *  keys could not be read, so it is not known that it lacks these. */
-export function WontComeBack({ left, names, unread }: { left: WalletSummary[]; names: string[]; unread: boolean }) {
+ *  keys could not be read, so it is not known that it lacks these. `codeMade`: there is a recovery code, which
+ *  goes with the app password. */
+export function WontComeBack({ left, names, unread, codeMade }: { left: WalletSummary[]; names: string[]; unread: boolean; codeMade: boolean }) {
   const one = left.length === 1;
   const them = one ? 'it' : 'them';
   return (
     <div className="banner warning" data-testid="live-magic-way-back-left" style={{ display: 'block', marginBottom: 14, textAlign: 'left', fontWeight: 400, flexShrink: 0 }}>
       <strong style={{ fontSize: 14 }}>{one ? '1 wallet' : `${left.length} wallets`} will not come back</strong>
-      <div style={{ fontSize: 14, fontWeight: 600, marginTop: 4 }}>Try your password first.</div>
+      <div style={{ fontSize: 14, fontWeight: 600, marginTop: 4 }}>
+        {codeMade ? 'Try your password or your recovery code first.' : 'Try your password first.'}
+      </div>
       <ul style={{ margin: '6px 0 0', paddingLeft: 18, overflowWrap: 'anywhere' }}>
         {left.map((w) => (
           <LeftWallet key={w.id} wallet={w} twin={names.filter((name) => name === w.name).length > 1} />
@@ -59,7 +62,8 @@ export function WontComeBack({ left, names, unread }: { left: WalletSummary[]; n
       <p style={PARA}>
         The app password locks {them}, and{' '}
         {unread ? `${one ? 'it is' : 'they are'} not among the old version's wallets that could be read` : `the old version does not have ${them}`}
-        . After this {one ? 'it is' : 'they are'} not in the app any more, not even if you remember the password later.
+        . After this {one ? 'it is' : 'they are'} not in the app any more, not even if you remember the password{' '}
+        {codeMade ? 'or find the recovery code later' : 'later'}.
       </p>
       <p style={PARA}>
         {one ? `Its ${backupNoun(left)} brings it back.` : `Their ${restoredFrom(left)} bring them back.`} A backup file does too, but one

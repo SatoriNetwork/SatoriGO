@@ -87,11 +87,13 @@ const until = (check: () => unknown) => vi.waitFor(check, { timeout: 60_000, int
 const found: MagicKeysAnswer = { status: 'found', values: VALUES, unreadable: [] };
 
 type Kept = [string, unknown][];
-/** A phone as the move left it, the app password set; and one with wallets made here since. */
+/** A phone as the move left it, the app password set; and one with wallets made here since. Neither has a
+ *  recovery code: `withCode` is the same phone with one made. */
 let moved: Kept;
 let since: Kept;
 let phone: Phone;
 let code: string;
+let coded: LiveWalletsStore['appKey'];
 /** Has the move been marked over? */
 let over: boolean;
 
@@ -105,9 +107,6 @@ beforeAll(async () => {
   await runMagicImport(svc, planMagicImport(VALUES).items);
   expect(await svc.setAppPassword(PASSWORD)).toBe(true);
   await svc.migratePasswordlessWallets();
-  const made = await svc.createRecoveryCode(PASSWORD);
-  if (!made.ok) throw new Error('no recovery code');
-  code = made.code;
   await first.set('magicImport', { in: ['words-0', 'words-1'], told: 'told before' });
   moved = await snapshot(first);
   // A wallet made since, a second one that shares a name with a moved one, and a network added since.
@@ -116,8 +115,15 @@ beforeAll(async () => {
   await svc.import(LETTER, '', 'bitcoin-mainnet', 'Wallet 1 (Bitcoin)');
   await svc.migratePasswordlessWallets();
   since = await snapshot(first);
+  const made = await svc.createRecoveryCode(PASSWORD);
+  if (!made.ok) throw new Error('no recovery code');
+  code = made.code;
+  coded = (await first.get<LiveWalletsStore>('liveWallets'))!.appKey;
   svc.lockApp();
 }, 300_000);
+
+const withCode = (kept: Kept): Kept =>
+  kept.map(([key, value]) => [key, key === 'liveWallets' ? { ...(value as LiveWalletsStore), appKey: coded } : value]);
 
 /** `kept`, the wallets of these names never on the phone. */
 const lacking = (kept: Kept, ...names: string[]): Kept =>
@@ -446,6 +452,32 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await toPage();
     expect(screen.queryByTestId('live-magic-way-back-left')).toBeNull();
     expect(screen.getByTestId('live-magic-import-ask')).not.toHaveTextContent(/will not come back|Try your password/);
+  }, 180_000);
+
+  // The press takes the app password's record, and the recovery code lies in it.
+  const STOPS = 'Your recovery code stops working then.';
+
+  it('with a code made, says beside the password that the recovery code goes too', async () => {
+    await boot(withCode(since));
+    await toPage();
+    const left = screen.getByTestId('live-magic-way-back-left');
+    expect.soft(left).toHaveTextContent('Try your password or your recovery code first.');
+    expect.soft(left).toHaveTextContent('not even if you remember the password or find the recovery code later.');
+    expect.soft(screen.getByTestId('live-magic-import-ask')).toHaveTextContent(`the app offers to set a new one. ${STOPS}`);
+  }, 180_000);
+
+  it('with no code made, says nothing of one', async () => {
+    await boot();
+    await toPage();
+    expect(screen.getByTestId('live-magic-way-back-left')).toBeInTheDocument();
+    expect(screen.getByTestId('live-magic-import-ask')).not.toHaveTextContent(/recovery code/i);
+  }, 180_000);
+
+  it('with a code made and every wallet back, still says the code stops working', async () => {
+    await boot(withCode(moved));
+    await toPage();
+    expect(screen.queryByTestId('live-magic-way-back-left')).toBeNull();
+    expect(screen.getByTestId('live-magic-import-ask')).toHaveTextContent(STOPS);
   }, 180_000);
 
   /** `kept`, the old version's second wallet there as one the person typed in, under a password of its own. */
@@ -940,7 +972,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
   }, 180_000);
 
   it('cannot be pressed under a recovery code that is still at work', async () => {
-    await boot();
+    await boot(withCode(since));
     let answer!: () => void;
     vi.spyOn(liveService(), 'unlockWithRecoveryCode').mockImplementation(
       () => new Promise((done) => (answer = () => done({ ok: false, reason: 'wrong-code' }))),

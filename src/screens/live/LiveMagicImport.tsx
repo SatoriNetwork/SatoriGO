@@ -39,7 +39,7 @@ import {
 import type { LiveWalletService, WalletSummary } from '../../services/chain/liveWallet';
 import { bringBackPastPassword, canBeAddedAgain, leftBehind, type AddAgain } from '../../services/magicWayBack';
 import { forgetPhoneLock, passPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
-import { liveService } from '../../store/liveStore';
+import { liveService, useLiveStore } from '../../store/liveStore';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { useBiometricUnlock, type Opened } from './useBiometricUnlock';
 import { BRING_AGAIN } from './useOldVersionKept';
@@ -208,6 +208,8 @@ interface LiveMagicImportProps {
 export function LiveMagicImport({ keys, onDone, service, again: askedAgain = false, pastPassword = false }: LiveMagicImportProps) {
   /** Past the password they asked for them once more too. */
   const again = askedAgain || pastPassword;
+  /** A recovery code was made. It lies in the app password's record, which the way back takes away. */
+  const codeMade = useLiveStore((s) => s.recoveryCodeSet);
   const [view, setView] = useState<View>({ kind: 'reading', again: pastPassword });
   const [busy, setBusy] = useState(false);
   /** The effect below starts `move` once: in development React runs an effect twice. */
@@ -494,8 +496,9 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                 <p style={{ marginBottom: 14 }}>
                   {comes}
                   {coming.length > 0 && ' After that, the app offers to set a new one.'}
+                  {codeMade && ' Your recovery code stops working then.'}
                 </p>
-                {view.left.length > 0 && <WontComeBack left={view.left} names={names} unread={unread} />}
+                {view.left.length > 0 && <WontComeBack left={view.left} names={names} unread={unread} codeMade={codeMade} />}
                 {view.again.length > 0 && <AddAgainLater again={view.again} names={names} namesakes={view.namesakes} />}
                 {unread && (
                   <div className="banner warning" style={{ marginBottom: 14, textAlign: 'left', flexShrink: 0 }}>
