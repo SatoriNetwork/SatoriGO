@@ -13,6 +13,7 @@ import { AlertTriangle, History, Settings, Wallet } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
 import { backHeld } from '../../services/phoneGestures';
 import { useLiveStore } from '../../store/liveStore';
+import { useShownUnread } from './foldedActivity';
 
 /** Which of the home screen's inner tabs is showing. */
 export type HomeTab = 'assets' | 'network' | 'activity';
@@ -40,7 +41,7 @@ export function useNav(): NavContextValue {
 
 export function LiveNav() {
   const { tab, section, openTab, openSettings } = useNav();
-  const unreadActivity = useLiveStore((s) => s.unreadActivity);
+  const unreadActivity = useShownUnread();
   // A server that ANSWERED and refused one of this wallet's addresses ("history
   // too large"). It has to be said out loud somewhere: the wallet is online, the
   // balance is right, and Activity is silently and permanently incomplete —

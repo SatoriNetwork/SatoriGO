@@ -1,13 +1,13 @@
-// Which Activity rows are folded away, said once for Home's Activity, an asset's
-// own list, a row's page and Send. Anyone can make a token log a transfer from the
-// person's address (address poisoning): such a row carries a stranger's address
-// into their history as if they had paid it.
+// Which Activity rows are folded away, said once for Home's Activity, the tab's
+// badge, an asset's own list, a row's page and Send. Anyone can make a token log
+// a transfer from the person's address (address poisoning): such a row carries a
+// stranger's address into their history as if they had paid it.
 //
 // EVM only, and never the chain's own coin or a staking row: on every other
 // chain each row reads as it always did.
 
 import { useMemo } from 'react';
-import { activeEvmChain, activeFamily, nativeTickerFor, useLiveStore } from '../../store/liveStore';
+import { activeEvmChain, activeFamily, countUnread, nativeTickerFor, useLiveStore } from '../../store/liveStore';
 import type { LiveTransaction } from '../../services/chain/electrumProvider';
 
 /** 'unlisted': an unlisted token's arrival. 'empty': a token row that moved
@@ -35,8 +35,9 @@ function foldRule(
   evm: boolean,
   nativeTicker: string,
   tokens: { tracked: readonly Token[]; discovered: readonly Token[] },
-  own: readonly { symbol?: string }[],
+  open: Parameters<typeof activeEvmChain>[0],
 ): FoldRule {
+  const own: readonly { symbol?: string }[] = activeEvmChain(open)?.defaultTokens ?? [];
   const all = [...tokens.tracked, ...tokens.discovered];
   const notVouched = (list: readonly Token[]) => new Set(list.filter((t) => t.trusted === false).map((t) => key(t.symbol)));
   // A listed verdict wins for a shared symbol, as in the token registry, and so
@@ -57,10 +58,7 @@ export function useFoldRule(): FoldRule {
   const evm = useLiveStore((s) => s.evm);
   const isEvm = activeFamily() === 'evm';
   const native = nativeTickerFor();
-  return useMemo(
-    () => foldRule(isEvm, native, tokens, activeEvmChain({ evm })?.defaultTokens ?? []),
-    [isEvm, native, tokens, evm],
-  );
+  return useMemo(() => foldRule(isEvm, native, tokens, { evm }), [isEvm, native, tokens, evm]);
 }
 
 const isTokenRow = (tx: LiveTransaction, rule: FoldRule) => rule.evm && !tx.staking && key(tx.asset) !== rule.nativeTicker;
@@ -102,6 +100,25 @@ export function usePaidAddresses(): string[] {
 export function foldReason(tx: LiveTransaction, rule: FoldRule): Folded | null {
   if (isTokenRow(tx, rule) && tx.direction === 'in' && rule.unlistedIn.has(key(tx.asset))) return 'unlisted';
   return notAPayment(tx, rule);
+}
+
+/** What the Activity tab's badge says: the store's count less the rows the list
+ *  folds away, read again when a token is judged. With one folded it is the
+ *  smaller of that count and the listed rows', so a send of the person's own,
+ *  which the store leaves out until it is reported, does not light it. */
+export function useShownUnread(): number {
+  const unread = useLiveStore((s) => s.unreadActivity);
+  const txs = useLiveStore((s) => s.txs);
+  const seen = useLiveStore((s) => s.activitySeen);
+  const tokens = useLiveStore((s) => s.evmTokens);
+  const evm = useLiveStore((s) => s.evm);
+  return useMemo(() => {
+    // Nothing new: the nav is on every screen, so no rule is asked for and no row walked.
+    if (!unread) return 0;
+    const rule = foldRule(activeFamily() === 'evm', nativeTickerFor(), tokens, { evm });
+    const listed = txs.filter((tx) => !foldReason(tx, rule));
+    return listed.length === txs.length ? unread : Math.min(unread, countUnread(listed, seen));
+  }, [unread, txs, seen, tokens, evm]);
 }
 
 function foldSentence(folded: readonly Folded[], showing: boolean): string {

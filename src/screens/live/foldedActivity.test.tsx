@@ -11,7 +11,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 
 vi.mock('../../services/chain/engine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/chain/engine')>();
@@ -29,7 +29,7 @@ vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import type { LiveTransaction } from '../../services/chain/electrumProvider';
-import { NavProvider } from './LiveNav';
+import { LiveNav, NavProvider } from './LiveNav';
 
 class NoNetWebSocket {
   static readonly OPEN = 1;
@@ -225,6 +225,46 @@ describe("Home's Activity", () => {
     renderHome();
     expect(shows('a7')).toBe(true);
     expect(note()).toBeNull();
+  }, 60_000);
+});
+
+describe("the Activity tab's badge", () => {
+  const badge = () => screen.queryByTestId('live-activity-badge')?.textContent ?? null;
+  /** Rows as a history read leaves them: held, and counted as the store counts them. */
+  async function read(txs: LiveTransaction[], tokens: Parameters<typeof onChain>[2]) {
+    await onBase(txs, tokens);
+    storeMod.useLiveStore.setState({ unreadActivity: storeMod.countUnread(txs, state().activitySeen) });
+    inNav(<LiveNav />);
+  }
+  const SPAM = token('SPAM', false, 'c');
+  const spam = () => row('c4', { asset: 'SPAM', direction: 'in', amount: 9999 });
+
+  it('is not lit by rows the list hides', async () => {
+    await read([spam(), row('c1', {}), row('c3', { asset: FAKE, amount: 250 })], { discovered: [USDC, FAKE_TOKEN, SPAM] });
+    expect(badge()).toBeNull();
+  }, 60_000);
+
+  it('is still lit by a real payment in', async () => {
+    await read([row('c6', { direction: 'in', amount: 6 }), spam()], { discovered: [USDC, SPAM] });
+    expect(badge()).toBe('1');
+  }, 60_000);
+
+  it('goes out when a row already held is judged unlisted, with no new read', async () => {
+    await read([spam()], {});
+    expect(badge()).toBe('1');
+    act(() => storeMod.useLiveStore.setState({ evmTokens: { tracked: [], discovered: [SPAM] } }));
+    expect(badge()).toBeNull();
+  }, 60_000);
+
+  it('does not count the person\'s own payment, not yet reported, on top of what the store counts', async () => {
+    const readBefore = spam();
+    const paidIn = row('c6', { direction: 'in', amount: 6, blockHeight: 900_001 });
+    const own = row('d1', { amount: 5, feeEvr: 0.00001, status: 'pending', blockHeight: undefined });
+    await onBase([own, paidIn, readBefore], { discovered: [USDC, SPAM] });
+    const seen = { height: 900_000, txids: [] };
+    storeMod.useLiveStore.setState({ activitySeen: seen, unreadActivity: storeMod.countUnread([paidIn, readBefore], seen) });
+    inNav(<LiveNav />);
+    expect(badge()).toBe('1');
   }, 60_000);
 });
 
