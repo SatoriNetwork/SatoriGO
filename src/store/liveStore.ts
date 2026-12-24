@@ -103,7 +103,7 @@ import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../services/gateway';
 import { clearBalanceCaches, loadBalanceCache, mergeBalanceRows, saveBalanceCache } from './balanceCache';
 import { setTokenLogos } from './tokenLogoRegistry';
 import { loadOlderEvmHistory, refreshEvmHistory } from './evmHistory';
-import { EVM_HISTORY_IN_MEMORY_MAX_ROWS, loadEvmHistoryCache, mergeEvmHistory } from './evmHistoryCache';
+import { loadEvmHistoryCache, mergeEvmHistory } from './evmHistoryCache';
 import {
   evmChainKeyOf,
   evmChainTarget,
@@ -5449,15 +5449,13 @@ export const useLiveStore = create<LiveState>((set, get) => ({
               : null,
           };
           if (history.txs !== null) {
-            // Older pages the user asked for live in memory only, so a refresh
-            // that replaced `txs` outright would silently undo every "Load
-            // older" click. Once any has been made, the fresh newest page is
-            // MERGED over what is on screen instead (fresh wins on identity,
-            // exactly as it does over the saved cache).
-            const pagedBack = get().olderHistory.cursor !== null;
-            const rows = pagedBack
-              ? mergeEvmHistory(get().txs, history.txs, EVM_HISTORY_IN_MEMORY_MAX_ROWS)
-              : history.txs;
+            // The list on screen can hold more than the saved file does (a long
+            // first read, older pages loaded by hand), so the read is MERGED
+            // over it (fresh wins on identity, exactly as over the file): a row
+            // once listed does not leave. A just-sent row is left out here, and
+            // put back or retired by withLocalPending.
+            const listed = get().txs.filter((t) => t.status !== 'pending');
+            const rows = mergeEvmHistory(listed, history.txs, Infinity);
             next.txs = withLocalPending(address, rows);
             next.unreadActivity = countUnread(rows, get().activitySeen);
             // Can this account go further back than the page just read? The
@@ -5759,7 +5757,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // the source's own cursor is obtained). They are NOT written to the
     // history cache: paging back through years of transfers must not grow the
     // extension's stored footprint, so they last for the session.
-    const merged = mergeEvmHistory(get().txs, result.rows, EVM_HISTORY_IN_MEMORY_MAX_ROWS);
+    const merged = mergeEvmHistory(get().txs, result.rows, Infinity);
     set({
       txs: withLocalPending(address, merged),
       olderHistory: { canLoadOlder: result.hasMore, cursor: result.cursor, loading: false, error: null },

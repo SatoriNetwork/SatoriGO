@@ -144,11 +144,11 @@ export function sinceBlockFor(cache: EvmHistoryCacheEntry | null): bigint | unde
 export function mergeEvmHistory(
   cached: readonly LiveTransaction[],
   fresh: readonly LiveTransaction[],
-  /** Row cap. The default is what gets SAVED, and it is deliberately modest.
-   *  The "Load older" path passes a larger one because those pages live in
-   *  memory for the session only and are never written here: a user paging back
-   *  through years of history must not turn into an ever-growing entry in the
-   *  extension's shared storage quota. */
+  /** Row cap. The default is what gets SAVED, and it is deliberately modest:
+   *  a user paging back through years of history must not turn into an
+   *  ever-growing entry in the extension's shared storage quota. The list held
+   *  on screen is merged without one (Infinity): a row once listed stays, and
+   *  Activity may only call it whole if nothing was cut from it. */
   max: number = EVM_HISTORY_CACHE_MAX_ROWS,
 ): LiveTransaction[] {
   const freshTxids = new Set(fresh.map((t) => t.txid));
@@ -206,9 +206,3 @@ export function mergeEvmHistory(
     })
     .slice(0, max);
 }
-
-/** Row cap for the list HELD ON SCREEN once the user has paged back through
- *  older history. Ten pages of 100 is far past what anyone scrolls in one
- *  session, and it bounds the memory a single account can take. Nothing past
- *  EVM_HISTORY_CACHE_MAX_ROWS is ever written to storage. */
-export const EVM_HISTORY_IN_MEMORY_MAX_ROWS = 1000;

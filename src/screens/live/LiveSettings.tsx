@@ -110,6 +110,7 @@ import { MIN_PASSWORD_LENGTH, getAppVersion } from '../../services/constants';
 import type { Currency, ThemeMode } from '../../services/settings';
 import type { LiveTransaction } from '../../services/chain/electrumProvider';
 import { LiveNav } from './LiveNav';
+import { exportNote } from './exportNote';
 import { RevealSecretModal, type RevealKind } from './RevealSecretModal';
 import { liveService } from '../../store/liveStore';
 import { inApp } from '../../platform/shell';
@@ -532,6 +533,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const serverStatus = useLiveStore((s) => s.serverStatus);
   const checkServers = useLiveStore((s) => s.checkServers);
   const txs = useLiveStore((s) => s.txs);
+  const canLoadOlder = useLiveStore((s) => s.olderHistory.canLoadOlder);
   const changePassword = useLiveStore((s) => s.changePassword);
   const appPasswordSet = useLiveStore((s) => s.appPasswordSet);
   // Shown on the Recovery row so the state is readable without opening it: the
@@ -2832,10 +2834,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               Saved{csvSaved.name && <> as <strong>{csvSaved.name}</strong></>}.
             </p>
           )}
-          <p className="text-faint" style={{ fontSize: 11, margin: '8px 2px 4px', lineHeight: 1.5 }}>
-            {txs.length > 0
-              ? `Download all ${txs.length} transaction${txs.length === 1 ? '' : 's'} as a CSV file.`
-              : 'No transactions yet. Exports a header-only CSV file.'}
+          <p className="text-faint" style={{ fontSize: 11, margin: '8px 2px 4px', lineHeight: 1.5 }} data-testid="live-export-note">
+            {exportNote(txs.length, activeWallet?.family === 'evm', canLoadOlder)}
           </p>
         </>
       )}

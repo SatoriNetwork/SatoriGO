@@ -17,6 +17,7 @@ import type { StakingCallInfo } from '../services/chain/evm/cosmosStaking';
 import type { LiveTransaction } from '../services/chain/electrumProvider';
 import type { EvmChainInfo } from './evmChains';
 import {
+  EVM_HISTORY_CACHE_MAX_ROWS,
   highestBlockOf,
   loadEvmHistoryCache,
   mergeEvmHistory,
@@ -351,8 +352,10 @@ export async function refreshEvmHistory(
     });
     const merged = cache ? mergeEvmHistory(cache.rows, freshRows) : freshRows;
     const rows = await labelSatoriClaims(evm, chain, await labelStakingRows(evm, chain, merged, address));
+    // A first read can answer more than the file keeps: the screen gets all of
+    // it, the file its share.
     void saveEvmHistoryCache(chain.key, address, {
-      rows,
+      rows: rows.slice(0, EVM_HISTORY_CACHE_MAX_ROWS),
       highestBlock: Math.max(cache?.highestBlock ?? 0, highestBlockOf(rows)),
       fetchedAt: Date.now(),
     });
