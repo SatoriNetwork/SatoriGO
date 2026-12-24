@@ -157,7 +157,8 @@ describe.each([
     expect(phone.saved.size).toBe(2);
     expect(button()).toBeTruthy();
     expect(note()).toBeNull();
-    expect(screen.getByText('Incorrect password. Try again.')).toBeTruthy();
+    expect(screen.getByText('Could not open this wallet. Try again.')).toBeTruthy();
+    expect(screen.queryByText('Incorrect password. Try again.')).toBeNull();
     // The next try can work.
     fireEvent.click(button()!);
     await waitFor(() => expect(phone.asked).toBe(2));

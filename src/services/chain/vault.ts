@@ -21,6 +21,7 @@
 import { scryptAsync } from '@noble/hashes/scrypt';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import {
+  asRefusal,
   bytesEqual,
   generateWalletKey,
   unwrapWalletKey,
@@ -224,9 +225,9 @@ export async function unlockVault(record: VaultRecord, password: string): Promis
   try {
     const plainBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
     return new Uint8Array(plainBuffer);
-  } catch {
-    // Do not leak which check failed or any key material — just a clear message.
-    throw new Error('Failed to unlock vault: wrong password or corrupted data.');
+  } catch (err) {
+    // Do not leak which check failed or any key material, just a clear message.
+    throw asRefusal(err, 'Failed to unlock vault: wrong password or corrupted data.');
   }
 }
 

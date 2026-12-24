@@ -191,7 +191,7 @@ export function LiveLock(_props: LiveLockProps) {
   const open = async (entered: string) => {
     const opened = await storeOpened(unlock(entered, { migrate: !keepOwnPassword }));
     if (opened !== 'opened') {
-      setLocalError('Incorrect password. Try again.');
+      setLocalError(opened === 'wrong' ? 'Incorrect password. Try again.' : 'Could not open this wallet. Try again.');
       setPassword('');
       triggerShake();
     }

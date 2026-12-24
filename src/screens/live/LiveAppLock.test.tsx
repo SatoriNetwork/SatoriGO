@@ -58,7 +58,7 @@ vi.mock('../../services/prices', () => ({
 
 import { LiveAppLock } from './LiveAppLock';
 import { LiveLock } from './LiveLock';
-import { useLiveStore } from '../../store/liveStore';
+import { useLiveStore, WRONG_PASSWORD } from '../../store/liveStore';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
@@ -152,7 +152,12 @@ describe('LiveAppLock', () => {
   });
 
   it('keeps the existing failure copy on a wrong password and clears the field', async () => {
-    seed({ appPasswordSet: true, unlockApp: vi.fn(async () => false) });
+    // As the store answers a refused password: false, and `error` says which refusal it was.
+    const refused = vi.fn(async () => {
+      useLiveStore.setState({ error: WRONG_PASSWORD });
+      return false;
+    });
+    seed({ appPasswordSet: true, unlockApp: refused });
     render(<LiveAppLock />);
     const field = screen.getByTestId('live-app-unlock') as HTMLInputElement;
     fireEvent.change(field, { target: { value: 'nope' } });

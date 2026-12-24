@@ -304,6 +304,15 @@ async function scryptMaster(
   }
 }
 
+/** A password was tried and the cipher refused it; nothing else throws this. A lock screen may delete a
+ *  saved password on it (screens/live/useBiometricUnlock.ts), so every other failure stays what it was. */
+export class PasswordRefused extends Error {}
+
+/** `err` as it was, or PasswordRefused saying `message` where it is AES-GCM's answer to a key that is not the one. */
+export function asRefusal(err: unknown, message: string): unknown {
+  return (err as { name?: unknown } | null)?.name === 'OperationError' ? new PasswordRefused(message) : err;
+}
+
 // ---------------------------------------------------------------------------
 // public API
 // ---------------------------------------------------------------------------
@@ -428,7 +437,7 @@ async function unwrapMaster(
  * Re-derive the master key for `password` and PROVE it is the right one by
  * decrypting the record's check blob.
  *
- * THROWS on a wrong password (the GCM auth tag fails) or a malformed record.
+ * THROWS PasswordRefused on a wrong password (the GCM auth tag fails), and anything else as itself.
  * The returned buffer belongs to the caller, who must zero it on lock.
  */
 export async function deriveMasterKey(record: AppKeyRecord, password: string): Promise<Uint8Array> {
@@ -437,8 +446,8 @@ export async function deriveMasterKey(record: AppKeyRecord, password: string): P
     // v2: the password does not BECOME the key, it opens the wrap around it.
     try {
       return await unwrapMaster(record, record, record.wrappedMaster, password);
-    } catch {
-      throw new Error('Wrong app password.');
+    } catch (err) {
+      throw asRefusal(err, 'Wrong app password.');
     }
   }
   const salt = base64ToBytes(record.salt);
@@ -455,10 +464,10 @@ export async function deriveMasterKey(record: AppKeyRecord, password: string): P
     expected.fill(0);
     if (!ok) throw new Error('check-mismatch');
     return masterKey;
-  } catch {
+  } catch (err) {
     zeroKey(masterKey);
-    // Do not leak which check failed or any key material.
-    throw new Error('Wrong app password.');
+    // Do not leak any key material.
+    throw asRefusal(err, 'Wrong app password.');
   }
 }
 

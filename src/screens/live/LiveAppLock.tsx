@@ -84,8 +84,8 @@ export function LiveAppLock() {
   const open = async (entered: string) => {
     const opened = await storeOpened(unlockApp(entered));
     if (opened !== 'opened') {
-      // The SAME failure copy the per-wallet lock screen uses.
-      setLocalError('Incorrect password. Try again.');
+      // The SAME words the per-wallet lock screen uses.
+      setLocalError(opened === 'wrong' ? 'Incorrect password. Try again.' : 'Could not open this wallet. Try again.');
       setPassword('');
       triggerShake();
     }

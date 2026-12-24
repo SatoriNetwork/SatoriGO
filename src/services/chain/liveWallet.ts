@@ -83,6 +83,7 @@ import {
   isAppKeyRecordV2,
   masterKeyMatchesRecord,
   normalizeRecoveryCode,
+  PasswordRefused,
   recordHasRecovery,
   rewrapAppKeyRecord,
   sealRecoveryBlock,
@@ -537,6 +538,10 @@ export interface DiscoverAddressesOptions {
  *  storage format uniform (still AES-GCM, never literal plaintext) while requiring
  *  no user secret. This is convenience, not protection — documented to the user. */
 const NO_PASSWORD = '';
+
+/** Thrown by unlock() and unlockApp() for what is no refused password. A wallet with no password has no
+ *  form, and its lock screen shows these words as they stand. */
+const COULD_NOT_OPEN = 'Could not open this wallet. Try again.';
 
 /**
  * What a SEED wallet's vault decrypts to.
@@ -2274,18 +2279,19 @@ export class LiveWalletService implements WalletEngine {
     return true;
   }
 
-  /** Derive and hold the master key. False on a wrong password or no app record. */
+  /** Derive and hold the master key. False where the password is refused; anything else is thrown. */
   async unlockApp(password: string): Promise<boolean> {
     const edits = this.edits;
     const store = await this.loadStore();
-    if (!store.appKey) return false;
+    if (!store.appKey) throw new Error(COULD_NOT_OPEN);
     try {
       this.setMasterKey(await deriveMasterKey(store.appKey, password), store.appKey.salt);
       if (this.dropIfEdited(edits)) return false;
       this.fillSeedIds();
       return true;
-    } catch {
-      return false;
+    } catch (err) {
+      if (err instanceof PasswordRefused) return false;
+      throw err;
     }
   }
 
@@ -2901,17 +2907,13 @@ export class LiveWalletService implements WalletEngine {
    * cached key is now validated against the record first, and a key that fails
    * that check is simply not there.
    */
-  private async masterKeyFor(store: LiveWalletsStore, password: string): Promise<Uint8Array | null> {
+  private async masterKeyFor(store: LiveWalletsStore, password: string): Promise<Uint8Array> {
     const cached = await this.cachedMasterKeyFor(store);
     if (cached) return cached;
-    if (!store.appKey) return null;
-    try {
-      const key = await deriveMasterKey(store.appKey, password);
-      this.setMasterKey(key, store.appKey.salt);
-      return key;
-    } catch {
-      return null;
-    }
+    if (!store.appKey) throw new Error('No app password record.');
+    const key = await deriveMasterKey(store.appKey, password);
+    this.setMasterKey(key, store.appKey.salt);
+    return key;
   }
 
   /**
@@ -2925,19 +2927,20 @@ export class LiveWalletService implements WalletEngine {
     entry: WalletEntry,
     password: string,
   ): Promise<string | null> {
-    if (isVaultRecordV2(entry.vault)) {
-      const master = await this.masterKeyFor(store, password);
-      if (!master) return null;
-      try {
-        return await unlockVaultV2String(entry.vault, master);
-      } catch {
-        return null;
-      }
-    }
+    return this.openEntrySecret(store, entry, password).catch(() => null);
+  }
+
+  /** The same for unlock(), which has to tell a refused password (null) from anything else that kept the
+   *  secret shut (thrown). */
+  private async openEntrySecret(store: LiveWalletsStore, entry: WalletEntry, password: string): Promise<string | null> {
     try {
+      if (isVaultRecordV2(entry.vault)) {
+        return await unlockVaultV2String(entry.vault, await this.masterKeyFor(store, password));
+      }
       return await unlockVaultString(entry.vault, entry.passwordless ? NO_PASSWORD : password);
-    } catch {
-      return null;
+    } catch (err) {
+      if (err instanceof PasswordRefused) return null;
+      throw new Error(COULD_NOT_OPEN);
     }
   }
 
@@ -3225,9 +3228,9 @@ export class LiveWalletService implements WalletEngine {
     const edits = this.edits;
     const store = await this.loadStore();
     const entry = this.sessionEntry(store);
-    if (!entry) return false;
+    if (!entry) throw new Error(COULD_NOT_OPEN);
     const wasV1 = !isVaultRecordV2(entry.vault);
-    const secret = await this.decryptEntrySecret(store, entry, password);
+    const secret = await this.openEntrySecret(store, entry, password);
     if (secret === null) return false;
     // An EVM wallet needs the engine to derive anything: load it first so a
     // build without it refuses the unlock instead of activating a wallet it
