@@ -11,7 +11,7 @@ import { useLiveStore } from '../../../store/liveStore';
 import { useGroupList, type GroupRow } from '../../../store/groupList';
 import type { ChainToolProps } from '../chainTools';
 import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
-import { Banner, Frame } from '../safe/parts';
+import { Banner, Frame, OPEN } from '../safe/parts';
 import { leftOutWords } from '../leftOut';
 import { shortKey } from '../channelWords';
 import { OldVersionCards, type OldKind } from '../oldVersion';
@@ -211,19 +211,6 @@ export function LiveGroups({ onBack }: ChainToolProps) {
 // Rows. None shows an address: the only one to receive at is on a shared wallet's own page. One with no name is
 // told from the next by the ends of its address.
 // ---------------------------------------------------------------------------
-
-/** The part of a row that opens it. */
-const OPEN = {
-  flex: 1,
-  minWidth: 0,
-  padding: 0,
-  border: 0,
-  background: 'none',
-  color: 'inherit',
-  font: 'inherit',
-  textAlign: 'left',
-  cursor: 'pointer',
-} as const;
 
 function OwnRow({ row, loading, onOpen }: { row: GroupRow; loading: boolean; onOpen(): void }) {
   const title = nameOf(row);

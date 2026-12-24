@@ -17,7 +17,7 @@ import { PULL_TRIGGER, usePullToRefresh } from '../usePullToRefresh';
 import { shortAccountAddress } from '../walletGroups';
 import { LiveNewSharedWallet } from './LiveNewSharedWallet';
 import { LiveSharedWallet } from './LiveSharedWallet';
-import { Banner, Frame, onlyOn, useNameOf } from './parts';
+import { Banner, Frame, onlyOn, OPEN, useNameOf } from './parts';
 
 interface Props {
   onBack(): void;
@@ -390,19 +390,6 @@ function OwnRow({ row, loading, onOpen }: { row: SafeRow; loading: boolean; onOp
     </div>
   );
 }
-
-/** The part of a row that opens it: all of it but its small buttons. */
-const OPEN = {
-  flex: 1,
-  minWidth: 0,
-  padding: 0,
-  border: 0,
-  background: 'none',
-  color: 'inherit',
-  font: 'inherit',
-  textAlign: 'left',
-  cursor: 'pointer',
-} as const;
 
 function FoundRow({ row, loading, onOpen }: { row: SafeRow; loading: boolean; onOpen(): void }) {
   const keep = useSafeList((s) => s.keep);

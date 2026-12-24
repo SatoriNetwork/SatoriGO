@@ -14,6 +14,19 @@ import type { useSending } from '../useSending';
 export const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 export const ZERO_RE = /^0x0{40}$/i;
 
+/** The part of a row that opens it, its small buttons apart: a button with none of a button's own look. */
+export const OPEN = {
+  flex: 1,
+  minWidth: 0,
+  padding: 0,
+  border: 0,
+  background: 'none',
+  color: 'inherit',
+  font: 'inherit',
+  textAlign: 'left',
+  cursor: 'pointer',
+} as const;
+
 /** What an address is called in this wallet, or null. */
 export function useNameOf() {
   const wallets = useLiveStore((s) => s.wallets);
