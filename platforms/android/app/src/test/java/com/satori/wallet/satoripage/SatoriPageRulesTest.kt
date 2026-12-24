@@ -164,15 +164,41 @@ class SatoriPageRulesTest {
         assertTrue(seen.copy(tab = false).copy(tab = true).secure)
     }
 
+    // A load can end with the old page still there: an answer with no content, a file handed out.
     @Test
-    fun aPageStartedAnewShowsNoSecretUntilItSaysSo() {
+    fun aLoadThatLeavesTheOldPageThereIsSecureAgainAsItShows() {
         val seen = Sight(tab = true, front = true, covered = false, load = Load.SHOWN, secret = true)
-        assertFalse(seen.after(Event.STARTED).secret)
-        assertFalse(seen.after(Event.ASKED).secret)
-        assertFalse(seen.copy(load = Load.FAILED).after(Event.STARTED).secret)
-        // It arriving says nothing of what it shows.
-        assertTrue(seen.after(Event.ARRIVED).secret)
-        assertEquals(Load.LOADING, seen.after(Event.STARTED).load)
+        for (before in listOf(seen, seen.after(Event.ASKED))) {
+            val loading = before.after(Event.STARTED)
+            assertEquals(Load.LOADING, loading.load)
+            assertFalse(loading.secure)
+            assertTrue(loading.after(Event.ARRIVED).secure)
+        }
+    }
+
+    @Test
+    fun aNewPageOnTheScreenShowsNoSecretUntilItSaysSo() {
+        val seen = Sight(tab = true, front = true, covered = false, load = Load.SHOWN).hears(true)
+        for (before in listOf(seen, seen.after(Event.ASKED), seen.after(Event.FAILED).after(Event.ASKED))) {
+            val there = before.after(Event.STARTED).after(Event.COMMITTED)
+            // Gone before the page is on the view again.
+            assertFalse(there.secret)
+            assertFalse(there.after(Event.ARRIVED).secure)
+            assertTrue(there.after(Event.ARRIVED).hears(true).secure)
+        }
+        // Asked for by the app, with no start told of it.
+        assertFalse(seen.after(Event.ASKED).after(Event.COMMITTED).secret)
+    }
+
+    // The web view tells of the new page on the screen when it has drawn it: its script may have spoken by then.
+    @Test
+    fun whatTheNewPageSaidBeforeItWasToldToBeOnTheScreenStands() {
+        val seen = Sight(tab = true, front = true, covered = false, load = Load.SHOWN)
+        val spoke = seen.after(Event.STARTED).hears(true)
+        assertTrue(spoke.after(Event.COMMITTED).secret)
+        assertTrue(spoke.after(Event.ARRIVED).after(Event.COMMITTED).secure)
+        // The next load is another page: its arrival forgets that word too.
+        assertFalse(spoke.after(Event.COMMITTED).after(Event.STARTED).after(Event.COMMITTED).secret)
     }
 
     @Test

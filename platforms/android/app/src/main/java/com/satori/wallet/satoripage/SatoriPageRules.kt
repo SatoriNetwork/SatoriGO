@@ -62,7 +62,7 @@ object SatoriPageRules {
     enum class Load { LOADING, SHOWN, FAILED, STOPPED }
 
     /** What happens to the page: asked for again, then the web view's own telling of it. */
-    enum class Event { ASKED, STARTED, ARRIVED, FAILED }
+    enum class Event { ASKED, STARTED, COMMITTED, ARRIVED, FAILED }
 
     /**
      * A page that failed stays failed until it is asked for again: the web view tells of an HTTP
@@ -71,6 +71,7 @@ object SatoriPageRules {
     fun after(load: Load, event: Event) = when (event) {
         Event.ASKED -> Load.LOADING
         Event.STARTED -> if (load == Load.FAILED) load else Load.LOADING
+        Event.COMMITTED -> load
         Event.ARRIVED -> if (load == Load.LOADING) Load.SHOWN else load
         Event.FAILED -> Load.FAILED
     }
@@ -88,7 +89,8 @@ object SatoriPageRules {
     /**
      * Whether the page is on the screen and whether it goes on. [tab]: the app is on its tab;
      * [front]: the app is the one in use; [covered]: the wallet asks the person something over it;
-     * [secret]: the page last said a secret is on its screen.
+     * [secret]: the page last said a secret is on its screen; [heard]: it has said so, or that none is, since
+     * the last load started.
      */
     data class Sight(
         val tab: Boolean = false,
@@ -96,6 +98,7 @@ object SatoriPageRules {
         val covered: Boolean = false,
         val load: Load = Load.LOADING,
         val secret: Boolean = false,
+        val heard: Boolean = false,
     ) {
         val visible get() = tab && !covered && load == Load.SHOWN
         val running get() = tab && front
@@ -103,10 +106,18 @@ object SatoriPageRules {
         /** Whether the window is to be secure for the page. One not seen asks nothing, and its word is kept. */
         val secure get() = secret && visible
 
-        /** A page started anew shows no secret until it says so. */
+        /** The page's word: a secret came on its screen, or left it. */
+        fun hears(secret: Boolean) = copy(secret = secret, heard = true)
+
+        /**
+         * The word goes when a new page takes the screen (COMMITTED), not when a load starts: one that ends
+         * with the old page still there shows it as it was. A word [heard] since the load started is the new
+         * page's own, said before the web view told of the page, and stays.
+         */
         fun after(event: Event) = copy(
             load = SatoriPageRules.after(load, event),
-            secret = secret && event != Event.STARTED && event != Event.ASKED,
+            secret = secret && (event != Event.COMMITTED || heard),
+            heard = heard && event != Event.ASKED && event != Event.STARTED,
         )
     }
 

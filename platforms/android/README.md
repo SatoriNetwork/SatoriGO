@@ -131,7 +131,7 @@ states listed there).
   `useSecureWindow` (`src/services/secureWindow.ts`), which a new one has to call too. The Satori
   site's screens in its own web view say so themselves (`secret:on`, `secret:off`, over the object
   the view gives the site), which counts only while that view is on the screen and is forgotten
-  when its page starts anew.
+  when a new page takes the screen: a load that leaves the old page there leaves what it said.
   `MainActivity` sets the one flag for these and for Recents by one rule (`SecureWindow`).
 - Back and the return to the app reach the page straight from `MainActivity` (`satori-back`,
   `satori-resume`), not through a plugin listener, which Capacitor wipes at every page start. A Back

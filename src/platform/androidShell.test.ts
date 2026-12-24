@@ -114,9 +114,9 @@ describe("A secret on the Satori page's screen on Android", () => {
 
   it('is heard from the site alone, and never passed to the wallet', () => {
     expect(view()).toMatch(
-      /if \(text != null && SatoriPageRules\.reachesWallet\(origin, isMainFrame\)\) \{\s*val secret = SatoriPageRules\.secretSaid\(text\)\s*if \(secret != null\) \{\s*see\(sight\.copy\(secret = secret\)\)\s*\} else \{\s*reply = proxy\s*app\.said\(/,
+      /if \(text != null && SatoriPageRules\.reachesWallet\(origin, isMainFrame\)\) \{\s*val secret = SatoriPageRules\.secretSaid\(text\)\s*if \(secret != null\) \{\s*see\(sight\.hears\(secret\)\)\s*\} else \{\s*reply = proxy\s*app\.said\(/,
     );
-    expect(view().match(/secret = /g)).toHaveLength(2); // the word heard, and its name
+    expect(view().match(/secret = |hears\(/g)).toEqual(['secret = ', 'hears(']); // the word read, and heard once
   });
 
   it('is told to the window before the page is put on the screen, and let go with the view', () => {
@@ -124,6 +124,12 @@ describe("A secret on the Satori page's screen on Android", () => {
     expect(view()).toMatch(/fun destroy\(\) \{\s*app\.secret\(false\)/);
     expect(view()).toMatch(/fun happened\(event: Event\) \{\s*val next = sight\.after\(event\)/); // a page anew has none
     expect(satoriPlugin).toMatch(/override fun secret\(shown: Boolean\) = \(activity as MainActivity\)\.secretOnPage\(shown\)/);
+  });
+
+  // A load can end with the old page still there, so its start forgets nothing: the page before is gone
+  // when the web view says it is drawn no more. What that does to the word is SatoriPageRulesTest's.
+  it('tells the rules when a new page has taken the screen, before it is put on the view', () => {
+    expect(view()).toMatch(/fun onPageCommitVisible\(view: WebView, url: String\) \{\s*happened\(Event\.COMMITTED\)\s*arrived\(\)\s*\}/);
   });
 
   // The frame the words were taken out of is still shown for a moment.

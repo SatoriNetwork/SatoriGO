@@ -114,7 +114,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
                 if (text != null && SatoriPageRules.reachesWallet(origin, isMainFrame)) {
                     val secret = SatoriPageRules.secretSaid(text)
                     if (secret != null) {
-                        see(sight.copy(secret = secret))
+                        see(sight.hears(secret))
                     } else {
                         reply = proxy
                         app.said(text, SatoriPageRules.origin(origin))
@@ -210,8 +210,12 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = happened(Event.STARTED)
 
-        // Whichever comes first: a view not yet on the screen may draw nothing until it is.
-        override fun onPageCommitVisible(view: WebView, url: String) = arrived()
+        // Arrived at whichever comes first: a view not yet on the screen may draw nothing until it is. The
+        // first also says the page before is drawn no more, and its word of a secret goes with it.
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            happened(Event.COMMITTED)
+            arrived()
+        }
 
         override fun onPageFinished(view: WebView, url: String) = arrived()
 
