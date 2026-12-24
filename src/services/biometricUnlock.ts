@@ -114,11 +114,14 @@ export async function readSavedPassword(
 }
 
 /** Deletes the saved passwords of wallets that have none of their own among `wallets`, the whole wallet list:
- *  gone, moved to the app password, or with no password. The app's and every other wallet's stay. Never throws. */
+ *  gone, moved to the app password, or with no password. The app's and every other wallet's stay. A list with no
+ *  wallet is also what a record that answered nothing gives, so it drops none, unless `emptied`: a removal took
+ *  the last wallet. Never throws. */
 export async function forgetLeftPasswords(
   wallets: readonly { id: string; passwordless: boolean; appProtected?: boolean }[],
+  emptied = false,
 ): Promise<void> {
-  if (!__NATIVE__) return;
+  if (!__NATIVE__ || (wallets.length === 0 && !emptied)) return;
   try {
     const own = wallets.filter((w) => !w.passwordless && !w.appProtected);
     await nativeBiometric.keepWallets(own.map((w) => passwordSlot({ walletId: w.id })));

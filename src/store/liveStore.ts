@@ -4752,7 +4752,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // unlocked, which is exactly the case when it is the active one. Read from
     // the service rather than from state so a stale store list cannot make the
     // cleanup silently skip.
-    const doomed = (await svc.listWallets().catch(() => [])).find((w) => w.id === id);
+    const listed = await svc.listWallets().catch(() => []);
+    const doomed = listed.find((w) => w.id === id);
     const doomedAddresses = new Set<string>();
     if (doomed?.address) doomedAddresses.add(doomed.address);
     if (wasActive) for (const a of get().addresses) doomedAddresses.add(a.address);
@@ -4777,7 +4778,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     }
 
     const wallets = await svc.listWallets();
-    await forgetLeftPasswords(wallets);
+    await forgetLeftPasswords(wallets, !!doomed && listed.length === 1);
 
     // Reclaim the removed wallet's transaction caches. These are by far the
     // biggest values the extension writes (thousands of classified txs per

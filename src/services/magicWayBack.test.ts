@@ -583,6 +583,22 @@ describe('the way back past a forgotten app password', () => {
       await opensAll(await phone.record(), FORGOTTEN);
     }, 180_000);
 
+    it.each([
+      ['is done', false],
+      ['is undone', true],
+    ] as const)('never writes a record without the wallet with a password of its own, where it %s', async (_what, undone) => {
+      if (undone) spoilt(undefined, 'shut');
+      const spoil = phone.hook;
+      const lists: boolean[] = [];
+      phone.hook = (op, key, value) => {
+        const other = spoil(op, key, value);
+        if (op === 'set' && key === 'liveWallets') lists.push(((other ?? value) as LiveWalletsStore).wallets.some((w) => w.id === ids.Typed));
+        return other;
+      };
+      expect((await run()).end).toBe(undone ? 'undone' : 'done');
+      expect(lists).toEqual(undone ? [true, true] : [true]);
+    }, 180_000);
+
     it('keeps an earlier element where it was', async () => {
       const record = await phone.record();
       record.setAside = [{ wallets: [], appKey: record.appKey }];
