@@ -39,6 +39,8 @@ class LaunchView(context: Context) : View(context) {
 
     fun onGone(done: Runnable) = run.onGone(done)
 
+    fun ask(prompt: Runnable) = run.ask(prompt)
+
     override fun onDraw(canvas: Canvas) {
         val window = rootView
         if (window.width == 0 || window.height == 0) return

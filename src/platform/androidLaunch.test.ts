@@ -3,7 +3,7 @@
  * its numbers have one home, that file: the Kotlin reads a file written from it, checked here.
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { launchDrawing } from '../../scripts/generate-android-launch.mjs';
 
@@ -57,4 +57,37 @@ describe('the launch view', () => {
   });
   it('takes every touch on it', () => expect(view()).toContain('setOnClickListener { run.tap() }'));
   it('stands still with animations removed', () => expect(view()).toContain('!ValueAnimator.areAnimatorsEnabled()'));
+});
+
+describe('the Android app opens on it', () => {
+  const activity = () => kotlin('MainActivity.java');
+  it('answers the calls the page makes of the iPhone, by the same names', () => {
+    const plugin = kotlin('launch/LaunchPlugin.kt');
+    expect(plugin).toContain('@CapacitorPlugin(name = "Launch")');
+    for (const method of ['ready', 'settled']) {
+      expect(read('src/platform/native.ts')).toContain(`Launch.${method}()`);
+      expect(plugin).toMatch(new RegExp(`@PluginMethod\\s+fun ${method}\\(call: PluginCall\\)`));
+    }
+    expect(activity()).toContain('registerPlugin(LaunchPlugin.class);');
+  });
+  it('lays it under the cover, and over the page of the Satori tab', () => {
+    const onCreate = activity().slice(activity().indexOf('void onCreate'));
+    expect(onCreate.indexOf('addContentView(launch')).toBeGreaterThan(0);
+    expect(onCreate.indexOf('addContentView(launch')).toBeLessThan(onCreate.indexOf('addContentView(cover'));
+    expect(activity()).toContain('screen.indexOfChild(launch != null ? launch : cover)');
+  });
+  it('sends Back to the home screen while it shows, as for a page still loading', () => {
+    expect(activity()).toMatch(/if \(page == null \|\| launch != null\) \{\s*moveTaskToBack\(true\);/);
+  });
+  it("asks the phone's own lock only once it is gone", () => {
+    expect(kotlin('SecureVaultPlugin.kt')).toContain('if (launch == null) prompt.run() else launch.ask(prompt)');
+  });
+  it('leaves the splash screen the canvas colour alone', () => {
+    expect(read('platforms/android/app/src/main/res/values/styles.xml')).toContain(
+      '<item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>',
+    );
+    const icon = new URL('../../platforms/android/app/src/main/res/drawable-xxhdpi/splash_icon.png', import.meta.url);
+    expect(existsSync(icon)).toBe(false);
+    expect(read('scripts/generate-android-icons.mjs')).not.toMatch(/splash/i);
+  });
 });

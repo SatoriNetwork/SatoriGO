@@ -134,6 +134,10 @@ states listed there).
   the page does not take (no Back control on the screen, page still loading) sends the app to the
   background. On the way back the cover stays until the page has drawn, so a wallet due to lock is
   not seen first.
-- The launch animation is drawn natively on the iPhone (`LaunchView.swift`) and is not ported: the
-  Android 12 splash screen shows the mark still, then the app. `Launch` is not registered here, so
-  the web side's calls to it fail quietly.
+- The launch animation is the iPhone's (`LaunchView.swift`), drawn natively over the web view from the
+  app's first frame (`launch/`), under the cover, and `Launch` is registered here too. Its numbers are
+  written from the Swift file (`npm run launch:android`; a test fails when the two differ). The splash
+  screen before it is the plain dark colour, which is all it can paint, so the light behind the mark
+  fades in over 0.3 s: the one place it differs from the iPhone's first frame. With animations turned
+  off on the phone the mark stands still. The glow round the ink is drawn from Android 12. The phone's
+  lock, asked for a wallet with no password, comes once the animation is gone.

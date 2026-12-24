@@ -14,10 +14,22 @@ import androidx.activity.SystemBarStyle;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 import com.satori.wallet.alerts.AlertsPlugin;
+import com.satori.wallet.launch.LaunchOnce;
+import com.satori.wallet.launch.LaunchPlugin;
+import com.satori.wallet.launch.LaunchView;
 import com.satori.wallet.phonedata.PhoneDataPlugin;
 import com.satori.wallet.satoripage.SatoriPagePlugin;
 
 public class MainActivity extends BridgeActivity {
+
+    private static final LaunchOnce launchOnce = new LaunchOnce();
+
+    // The launch animation over the page, under the cover, from the first frame until it has left.
+    private LaunchView launch;
+
+    public LaunchView launch() {
+        return launch;
+    }
 
     // Over the whole app, shown while it is not the one in front and, on the way back, until the
     // page has drawn what coming back changed.
@@ -57,7 +69,7 @@ public class MainActivity extends BridgeActivity {
     /** A view of the app's own over its page (the Satori site's), still under the cover. */
     public void addUnderCover(View view) {
         ViewGroup screen = (ViewGroup) cover.getParent();
-        screen.addView(view, screen.indexOfChild(cover));
+        screen.addView(view, screen.indexOfChild(launch != null ? launch : cover));
     }
 
     @Override
@@ -75,6 +87,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PhoneHttpPlugin.class);
         registerPlugin(SatoriPagePlugin.class);
         registerPlugin(SecureWindowPlugin.class);
+        registerPlugin(LaunchPlugin.class);
         // A page that reloads or dies says nothing of its secret any more. Over only once the old page
         // is no longer what is shown. Told to the builder: Capacitor drops a listener that a plugin
         // adds as it loads.
@@ -110,18 +123,24 @@ public class MainActivity extends BridgeActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             setRecentsScreenshotEnabled(false);
         }
+        if (launchOnce.wanted(savedInstanceState != null)) {
+            launch = new LaunchView(this);
+            launch.onGone(() -> launch = null);
+            addContentView(launch, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         cover = new View(this);
         cover.setBackgroundColor(getColor(R.color.satori_canvas));
         cover.setVisibility(View.GONE);
         addContentView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // Back (the button, or the swipe in from either edge) is asked of the page each time
         // (phoneGestures.ts). Any answer but that it pressed a Back of its own, the page still
-        // loading included, sends the app to the background.
+        // loading included, sends the app to the background. So does one while the launch animation
+        // shows: the page under it is not seen.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 WebView page = page();
-                if (page == null) {
+                if (page == null || launch != null) {
                     moveTaskToBack(true);
                     return;
                 }

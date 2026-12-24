@@ -56,6 +56,15 @@ class LaunchRun(
         if (over) done.run() else waiting.add(done)
     }
 
+    /**
+     * The page waits on a prompt of the phone's before it can draw on (a wallet with no password asking
+     * its lock as the app opens): the view goes as for a page that said it was ready, then [prompt] runs.
+     */
+    fun ask(prompt: Runnable) {
+        onGone(prompt)
+        pageReady()
+    }
+
     /** The view left its window with its activity: nothing of it runs on, and its page is gone too. */
     fun dropped() {
         if (over) return

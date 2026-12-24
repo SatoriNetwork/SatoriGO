@@ -182,9 +182,15 @@ class SecureVaultPlugin : Plugin() {
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
                 .setConfirmationRequired(false)
                 .build()
-            BiometricAnswers.ask(host.supportFragmentManager.isStateSaved, { answer("failed") }) {
-                BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback).authenticate(info)
+            val prompt = Runnable {
+                BiometricAnswers.ask(host.supportFragmentManager.isStateSaved, { answer("failed") }) {
+                    BiometricPrompt(host, ContextCompat.getMainExecutor(host), callback).authenticate(info)
+                }
             }
+            // Not over the launch animation, as the iPhone's Face ID is not. The page asks this before it has
+            // drawn, so it cannot wait for the animation itself (`Launch.settled`): it is held here.
+            val launch = (host as? MainActivity)?.launch()
+            if (launch == null) prompt.run() else launch.ask(prompt)
         }
     }
 

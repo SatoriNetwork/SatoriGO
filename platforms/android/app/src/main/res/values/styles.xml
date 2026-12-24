@@ -16,10 +16,11 @@
         <item name="android:background">@null</item>
     </style>
 
-    <!-- The launch screen: the Satori mark on the canvas colour, then the app. -->
+    <!-- The launch screen: the canvas colour alone. The launch animation is on the app's first frame
+         (LaunchView), and brushes the mark there. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/satori_canvas</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

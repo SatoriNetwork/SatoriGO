@@ -183,4 +183,97 @@ class LaunchRunTest {
         assertEquals(0, told)
         assertNull(run.frame())
     }
+
+    // A wallet with no password asks the phone's lock as the app opens, before its page has drawn: the
+    // prompt is held until the view is gone, and the view goes as for a page that said it was ready.
+    @Test
+    fun aPromptAskedWhileItShowsComesOnceItIsGoneAtItsFloor() {
+        val run = run()
+        var asked = 0
+        run.frame()
+        pass(200)
+        run.ask { asked++ }
+        pass(floor + fade - 201)
+        assertEquals(0, asked)
+        pass(1)
+        assertEquals(1, taken)
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aHeldPromptComesWhenATapSendsTheViewAway() {
+        val run = run()
+        var asked = 0
+        run.frame()
+        run.ask { asked++ }
+        pass(500)
+        run.tap()
+        pass(fade - 1)
+        assertEquals(0, asked)
+        pass(1)
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun askedAsTheLongestWaitEndsItComesOnceItHasFaded() {
+        val run = run()
+        var asked = 0
+        run.frame()
+        pass(most + 100)
+        run.ask { asked++ }
+        pass(fade - 101)
+        assertEquals(0, asked)
+        pass(1)
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun askedBeforeTheFirstFrameItStillWaitsForTheWholeView() {
+        val run = run()
+        var asked = 0
+        run.ask { asked++ }
+        pass(900)
+        assertEquals(0, asked)
+        run.frame()
+        pass(floor + fade - 1)
+        assertEquals(0, asked)
+        pass(1)
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun withAnimationsOffAHeldPromptComesAfterTheShorterFloor() {
+        val run = run(still = true)
+        var asked = 0
+        run.frame()
+        run.ask { asked++ }
+        pass(ms(D.SHORTEST_STILL) + fade - 1)
+        assertEquals(0, asked)
+        pass(1)
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun askedOnceItIsGoneThePromptComesAtOnce() {
+        val run = run()
+        var asked = 0
+        run.frame()
+        pass(most + fade)
+        run.ask { asked++ }
+        assertEquals(1, asked)
+    }
+
+    // The activity torn down under it: its page is gone too, and nothing is left to ask or to run.
+    @Test
+    fun droppedWithItsActivityAHeldPromptIsNotLeftWaiting() {
+        val run = run()
+        var asked = 0
+        run.frame()
+        run.ask { asked++ }
+        run.dropped()
+        assertTrue(posted.isEmpty())
+        pass(most + fade)
+        assertEquals(0, asked)
+    }
 }
+
