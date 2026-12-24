@@ -84,7 +84,7 @@ import { LiveAppLock } from './LiveAppLock';
 import { LiveLock } from './LiveLock';
 import { LiveMagicImport } from './LiveMagicImport';
 import { useLiveStore } from '../../store/liveStore';
-import type { WalletSummary } from '../../services/chain/liveWallet';
+import type { LiveWalletService, WalletSummary } from '../../services/chain/liveWallet';
 import type { MagicTarget } from '../../services/magicImport';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 
@@ -99,18 +99,20 @@ const wrongPassword = async () => false;
 function magic() {
   const keys = {
     read: async () => ({ status: 'found' as const, values: { mnemonics: JSON.stringify([WORDS]) }, unreadable: [] }),
+    kept: async () => ({ status: 'kept' as const }),
     finish: async () => undefined,
   };
   const service = {
     hasAppPassword: async () => true,
     appUnlocked: () => false,
     listWallets: async () => [],
+    lockApp: () => undefined,
     unlockApp: () => {
       phone.asked++;
       return phone.unlock();
     },
   };
-  return <LiveMagicImport keys={keys} onDone={() => undefined} service={service as unknown as MagicTarget} />;
+  return <LiveMagicImport keys={keys} onDone={() => undefined} service={service as unknown as MagicTarget & Pick<LiveWalletService, 'lockApp'>} />;
 }
 
 const appLock = () => <LiveAppLock />;
