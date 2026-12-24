@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils';
 import { channelScript, timeoutOfDays, timeoutLength } from '../chain/channel';
-import { claimSoonFrom } from '../chain/channelClock';
+import { claimLastFrom, claimSoonFrom } from '../chain/channelClock';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import type { ElectrumClient } from '../chain/electrumTypes';
 import { addressToElectrumScripthash, addressToScript, privateKeyToDerived } from '../chain/keys';
@@ -60,8 +60,7 @@ const servers = (electrum: (a: WatchAccount) => ElectrumClient, extra: Partial<S
 
 /** A phone: keeps the state as strings, as the shell does, and beside it what
  *  the open app wrote of each account it showed (`shown`), which no run changes. */
-function phone(watch: Watch, from: Servers, shown: Record<string, string> = {}) {
-  const kept: Record<string, string> = {};
+function phone(watch: Watch, from: Servers, shown: Record<string, string> = {}, kept: Record<string, string> = {}) {
   const read = (strings: Record<string, string>) => Object.fromEntries(Object.entries(strings).map(([k, v]) => [k, JSON.parse(v)]));
   return async (opts: { accountMs?: number } = {}) => {
     const told: Alert[] = [];
@@ -1165,7 +1164,7 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
   afterEach(() => vi.useRealTimers());
 
   /** A channel of 30 days (or a lock of so many blocks) with a coin in block 900, the server and the phone. */
-  function channel({ timeout = timeoutOfDays(30), height = 900, claim = {} as Partial<WatchClaim>, name = 'Savings', s = new Server() } = {}) {
+  function channel({ timeout = timeoutOfDays(30), height = 900, claim = {} as Partial<WatchClaim>, name = 'Savings', s = new Server(), before = undefined as object | undefined } = {}) {
     const script = scriptOf(timeout);
     const address = addressFor(script);
     const lock = p2shOutputScript(hexToBytes(script));
@@ -1183,7 +1182,7 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     };
     let asked: string[] = [];
     s.onAsk = (method) => asked.push(method);
-    const run = phone(watchOf([account]), servers(() => s.client(), { notes: readNotes }));
+    const run = phone(watchOf([account]), servers(() => s.client(), { notes: readNotes }), {}, before ? { [account.key]: JSON.stringify(before) } : {});
     const look = async () => {
       asked = [];
       const result = await run();
@@ -1196,8 +1195,10 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     };
     /** From when the list calls for a claim of a coin mined in `mined`: the lock counts from the median time of the block before it. */
     const soon = (mined = height, days = 30) => claimSoonFrom({ seconds: lockOf(days) }, s.timeOf(mined - 1 - 5) + lockOf(days));
+    /** From when the last stretch of that coin's lock runs. */
+    const last = (mined = height, days = 30) => claimLastFrom({ seconds: lockOf(days) }, s.timeOf(mined - 1 - 5) + lockOf(days));
     const pays = (at: number) => publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, to: A.hex, name: address, content: '{}', at }, B.privateKey)]);
-    return { s, lock, coin, fund, account, look, at, soon, pays, spends: [`${coin.id}:0`] };
+    return { s, lock, coin, fund, account, look, at, soon, last, pays, spends: [`${coin.id}:0`] };
   }
   const CHECK = 'Check a payment channel';
 
@@ -1268,6 +1269,115 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     expect((await c.look()).told).toEqual([]);
     await c.pays(c.soon() + HOUR + MINUTE);
     expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  /** A channel of 30 days with a payment kept, told once of its claim. */
+  async function toldOnce() {
+    const c = channel();
+    c.account.claim!.spends = c.spends;
+    c.at(c.soon() + HOUR);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    return c;
+  }
+
+  it('last stretch: one more notice once it is reached with money unclaimed, not before, and one that sounds', async () => {
+    const c = await toldOnce();
+    c.at(c.last() - 2 * MINUTE);
+    expect((await c.look()).told).toEqual([]);
+    c.at(c.last() + MINUTE);
+    const { told } = await c.look();
+    expect(told.map((a) => a.title)).toEqual([CHECK]);
+    // Under the first one's id it would take that one's place without a sound, where it is still there.
+    expect(told[0].id).toBe(`${c.account.key}|last`);
+  });
+
+  it('last stretch: never a third, but again when the payer has written since', async () => {
+    const c = await toldOnce();
+    c.at(c.last() + MINUTE);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    for (const later of [HOUR, DAY, 5 * DAY]) {
+      c.at(c.last() + later);
+      expect((await c.look()).told).toEqual([]);
+    }
+    await c.pays(c.last() + 5 * DAY);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('last stretch: its notice still comes after the payer wrote between the first and it', async () => {
+    const c = await toldOnce();
+    c.at(c.soon() + DAY);
+    await c.pays(c.soon() + DAY);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    c.at(c.last() + MINUTE);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('last stretch: a channel first looked at inside it is told once', async () => {
+    const c = channel();
+    c.account.claim!.spends = c.spends;
+    await c.pays(c.s.timeOf(950));
+    c.at(c.last() + HOUR);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('last stretch: claimed after the first notice, there is no second', async () => {
+    const c = await toldOnce();
+    // What is left stays on the channel, in a block of its own.
+    c.s.add(makeTx([{ txid: c.coin.id, vout: 0 }], [{ lock: c.lock, value: 1_00000000n }], 7), 1100);
+    c.at(c.last(1100) + HOUR);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('last stretch: of a lock in blocks, the last 3 x 1440 of them', async () => {
+    const c = channel({ timeout: 40_000 });
+    c.account.claim!.spends = c.spends;
+    const takeBack = 900 + 40_000 - 1;
+    c.s.tip = claimSoonFrom({ blocks: 40_000 }, takeBack);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    c.s.tip = takeBack - 3 * 1440 - 1;
+    expect((await c.look()).told).toEqual([]);
+    c.s.tip = takeBack - 3 * 1440;
+    expect((await c.look()).titles).toEqual([CHECK]);
+  });
+
+  it.each([
+    ['is the last stretch: one notice', 4 * 4320, 0],
+    ['is one block more: two', 4 * 4320 + 4, 1],
+  ])('last stretch: a lock whose quarter %s', async (_name, blocks, more) => {
+    const c = channel({ timeout: blocks });
+    c.account.claim!.spends = c.spends;
+    const due = claimSoonFrom({ blocks }, 900 + blocks - 1);
+    c.s.tip = due;
+    expect((await c.look()).titles).toEqual([CHECK]);
+    c.s.tip = due + 1;
+    expect((await c.look()).told).toHaveLength(more);
+    c.s.tip = 900 + blocks + 100;
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  /** As the app before this one kept a channel it had told of. */
+  const toldBefore = { kind: 'claim', from: START, told: START - DAY };
+
+  it('last stretch: a channel told once by the app before is told once more in it, not twice', async () => {
+    const c = channel({ before: toldBefore });
+    c.account.claim!.spends = c.spends;
+    c.at(c.last() - HOUR);
+    expect((await c.look()).told).toEqual([]);
+    c.at(c.last() + HOUR);
+    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).told).toEqual([]);
+  });
+
+  it('last stretch: a short lock told once by the app before was told in it, and is not told again', async () => {
+    const c = channel({ timeout: 4 * 4320, before: toldBefore });
+    c.account.claim!.spends = c.spends;
+    c.s.tip = 900 + 4 * 4320 - 100;
+    const { told, reported } = await c.look();
+    expect(told).toEqual([]);
+    expect(reported).toEqual([c.account.key]);
   });
 
   it.each([

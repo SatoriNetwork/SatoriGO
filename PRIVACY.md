@@ -519,11 +519,11 @@ Evrmore your public keys that are in one and the other members', for payment
 channels that pay you your public keys they pay and the payers', each one's
 script (both sides' public keys and the lock), which of its coins the payment
 kept on the phone spends and from when it is to be claimed, and whether balances
-are hidden); what has already been seen, so that each thing is told once
+are hidden); what has already been seen, so that nothing is told over and over
 (transaction ids, balances, a short fingerprint of each signature, of each
-channel note with its time, and when you were last told to claim a channel); and
-when it last looked. Never your recovery phrase,
-private keys or password. Cloud backup of the app is off.
+channel note with its time, when you were last told to claim a channel, and
+whether the lock was then in its last days); and when it last looked. Never your
+recovery phrase, private keys or password. Cloud backup of the app is off.
 
 **Turning it off.** Turn the switch off: the looking stops and all of the above is
 deleted. Notices already shown stay until you clear them. If you block Satori's

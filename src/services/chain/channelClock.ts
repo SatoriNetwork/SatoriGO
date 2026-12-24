@@ -6,16 +6,21 @@ import { eachAtOnce } from '../eachAtOnce';
 import type { ElectrumClient } from './electrumTypes';
 import { ELECTRUM_METHODS } from './network';
 
-/** The receiver is told to claim from this long before the payer can take the money back, or from a
- *  quarter of the lock before when that is longer. */
-const CLAIM_SOON_SECONDS = 3 * 86_400;
-const CLAIM_SOON_BLOCKS = 3 * 1440;
+/** The last stretch of a lock: this long before the payer can take the money back. */
+const CLAIM_LAST_SECONDS = 3 * 86_400;
+const CLAIM_LAST_BLOCKS = 3 * 1440;
 /** Of the eleven headers of one median time, how many are asked for at once. */
 const HEADERS_AT_ONCE = 4;
 
-/** From when a claim is due soon, in what the lock counts, where the payer can first take money back at `takeBackFrom`. */
+/** From when the last stretch runs, in what the lock counts, where the payer can first take money back at `takeBackFrom`. */
+export function claimLastFrom(lock: { seconds: number } | { blocks: number }, takeBackFrom: number): number {
+  return takeBackFrom - ('seconds' in lock ? CLAIM_LAST_SECONDS : CLAIM_LAST_BLOCKS);
+}
+
+/** From when a claim is due soon, counted the same way: a quarter of the lock before the payer can take the money
+ *  back, or the whole last stretch where that is longer. */
 export function claimSoonFrom(lock: { seconds: number } | { blocks: number }, takeBackFrom: number): number {
-  return takeBackFrom - ('seconds' in lock ? Math.max(CLAIM_SOON_SECONDS, lock.seconds / 4) : Math.max(CLAIM_SOON_BLOCKS, lock.blocks / 4));
+  return Math.min(takeBackFrom - ('seconds' in lock ? lock.seconds : lock.blocks) / 4, claimLastFrom(lock, takeBackFrom));
 }
 
 /** The chain's own clock, by which a lock in time is counted: a block's median time is that of the

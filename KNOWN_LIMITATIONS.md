@@ -721,14 +721,16 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       the lock ends: from then on the payer can take back all that is still in the
       channel, what they paid you included. With notifications on, the Android app
       tells you to check a channel once the list in Payment channels would call for
-      the claim. That comes one time, and again only after a new message from the
+      the claim. That comes one time, once more 3 days before the lock ends (3 x
+      1440 blocks for a lock counted in blocks) where the first came earlier and
+      something is still to be claimed, and again only after a new message from the
       payer. Do not count on it. The phone looks about every 15 minutes at best,
       and a phone asleep for days is promised nothing. A channel is watched only
       once Payment channels has listed it on this phone and, where somebody else
-      opened it, once you keep it there. Of a payment the phone has
-      not taken in yet it goes by when the payer's phone says it was written, so one
-      whose clock is more than an hour slow can be missed. And the notice can come
-      with nothing left to claim.
+      opened it, once you keep it there. A channel you have hidden is not watched.
+      Of a payment the phone has not taken in yet it goes by when the payer's phone
+      says it was written, so one whose clock is more than an hour slow can be
+      missed. And the notice can come with nothing left to claim.
     - Anyone who has your key can open a channel to you. The list shows those apart,
       under your own, until you tap Keep on my list or claim from one. Until then
       no notice comes of one, not even when to claim. What is paid to you there is

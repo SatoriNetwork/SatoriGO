@@ -5,7 +5,7 @@
 
 import { hexToBytes } from '@noble/hashes/utils';
 import { claimDeadline, readChannelScript, timeoutLength } from '../../chain/channel';
-import { chainClock, claimSoonFrom } from '../../chain/channelClock';
+import { chainClock, claimLastFrom, claimSoonFrom } from '../../chain/channelClock';
 import { networkFor, type ChainId } from '../../chain/chainParams';
 import type { ElectrumClient } from '../../chain/electrumTypes';
 import { listP2shUnspent } from '../../chain/p2sh';
@@ -54,8 +54,11 @@ export async function readClaim(
   const oldest = heights.length ? Math.min(...heights) : null;
   // Where the oldest coin's lock counts from. With none in a block, as if one were mined now.
   const since = oldest === null ? now : inTime ? await clock.medianTime(oldest - 1) : oldest;
-  const from = claimSoonFrom(lock, claimDeadline({ script, net }, [since])!);
-  const reading: ClaimReading = { kind: 'claim', from, due: false, now: Math.floor(Date.now() / 1000) };
+  const takeBackFrom = claimDeadline({ script, net }, [since])!;
+  const from = claimSoonFrom(lock, takeBackFrom);
+  // A lock whose quarter is its last stretch or less is first due in it: there is no time before, and no second notice.
+  const lastFrom = claimLastFrom(lock, takeBackFrom);
+  const reading: ClaimReading = { kind: 'claim', from, due: false, last: from < lastFrom && now >= lastFrom, now: Math.floor(Date.now() / 1000) };
 
   if (oldest !== null && now >= from) {
     // The phone's own record does not wait for the relays: with none answering, it alone is gone by.

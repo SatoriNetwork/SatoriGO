@@ -329,6 +329,16 @@ describe('balances', () => {
   });
 });
 
+describe('a claim to be made on a channel', () => {
+  it('told again in the last stretch on an older note: a note from before the first telling is still no news', () => {
+    const due = (note: number, last: boolean) => ({ kind: 'claim', from: 10, due: true, last, note, now: 200 }) as const;
+    const first: AccountState = { kind: 'claim', from: 10, told: 100 };
+    const second = advance(first, due(50, true));
+    expect(second.news).toHaveLength(1);
+    expect(advance(second.state, due(80, true)).news).toEqual([]);
+  });
+});
+
 describe('what the open app showed, handed to every run until the app writes another', () => {
   const shownAt = (block: number, base: string) => ({ block, balances: [{ asset: '', base }] });
 

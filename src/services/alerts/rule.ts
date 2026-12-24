@@ -90,6 +90,8 @@ export interface ClaimReading {
   from: number;
   /** That time has come and there is money to claim. */
   due: boolean;
+  /** The lock's last stretch has come, and `from` was before it: a claim told of till now is told of once more. */
+  last: boolean;
   /** When the payer last wrote of the channel, by their clock, in seconds. Absent where no note was read. */
   note?: number;
   /** The phone's time, in seconds. */
@@ -137,8 +139,8 @@ export type AccountState =
   | { kind: 'balances'; block: number; floor: number; seen: string[]; assets: Record<string, AssetState> }
   | { kind: 'waiting'; seen: string[] }
   /** `from`: of the coins last seen on the channel. `told`: the time of the payer's latest note when its claim was
-   *  told of, absent until it was. */
-  | { kind: 'claim'; from: number; told?: number };
+   *  told of, absent until it was. `toldLast`: it was last told of in the lock's last stretch. */
+  | { kind: 'claim'; from: number; told?: number; toldLast?: true };
 
 /** Blocks under the last look that an unseen payment is still new: a server can
  *  answer a few blocks behind the one asked before. */
@@ -343,12 +345,20 @@ function advanceWaiting(state: AccountState | undefined, reading: WaitingReading
   return { state: { kind: 'waiting', seen: remember(state.seen, ids) }, news };
 }
 
-/** A channel's claim is told once, and again only when its payer has written since: of more, paid after it. */
-function advanceClaim(state: AccountState | undefined, { from, due, note, now }: ClaimReading): { state: AccountState; news: Told[] } {
-  let told = state?.kind === 'claim' ? state.told : undefined;
-  const tell = due && (told === undefined || (note ?? 0) > told);
-  if (tell) told = note ?? now;
-  return { state: { kind: 'claim', from, ...(told === undefined ? {} : { told }) }, news: tell ? [{ ref: 'claim', waits: true }] : [] };
+/** A channel's claim is told once, once more when its lock's last stretch comes after that, and again when its payer
+ *  has written since: of more, paid after it. What is told in the last stretch has the ref `last`. */
+function advanceClaim(state: AccountState | undefined, { from, due, last, note, now }: ClaimReading): { state: AccountState; news: Told[] } {
+  let { told, toldLast } = state?.kind === 'claim' ? state : ({} as { told?: number; toldLast?: true });
+  const tell = due && (told === undefined || (note ?? 0) > told || (last && !toldLast));
+  if (tell) {
+    // Never back: the relays may answer now with an older note than the one gone by before.
+    told = Math.max(told ?? 0, note ?? now);
+    toldLast = last || undefined;
+  }
+  return {
+    state: { kind: 'claim', from, ...(told === undefined ? {} : { told }), ...(toldLast ? { toldLast } : {}) },
+    news: tell ? [{ ref: last ? 'last' : 'claim', waits: true }] : [],
+  };
 }
 
 export function advance(state: AccountState | undefined, reading: PaymentsReading | BalancesReading): { state: AccountState; news: News[] };

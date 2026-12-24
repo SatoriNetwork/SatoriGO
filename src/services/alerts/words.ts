@@ -77,9 +77,10 @@ export function alertsFor(account: WatchAccount, news: readonly Told[], words: C
   // Assets the person never chose: one notice for all of them, however many came.
   const strange: string[] = [];
   for (const n of news) {
-    // A notice posted again under its id takes its own place: for a channel every later note of it does, and every
-    // later word that its money is to be claimed.
-    const id = account.claim ? account.key : `${account.key}|${account.channel ? channelIn(n.ref) : n.ref}`;
+    // A notice posted again under its id takes its own place, without a second sound: for a channel every later note of
+    // it does. Its money to be claimed has two places, so that the word in the lock's last stretch sounds too.
+    const claimed = n.ref === 'last' ? `${account.key}|last` : account.key;
+    const id = account.claim ? claimed : `${account.key}|${account.channel ? channelIn(n.ref) : n.ref}`;
     // No amount: the payment is to be read in the wallet before it is signed.
     if ('waits' in n) {
       const said = account.claim
