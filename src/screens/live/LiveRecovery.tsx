@@ -26,7 +26,7 @@ import { useLiveStore, chainDisplayName, headerWalletName } from '../../store/li
 import { EVM_NETWORK } from '../../services/chain/engine';
 import type { BackupPreview, WalletSummary } from '../../services/chain/liveWallet';
 import type { RestoreKey } from '../../services/chain/restoreKey';
-import { isAndroid } from '#platform-native';
+import { isAndroid, nativeMagicKeys } from '#platform-native';
 import { inApp } from '../../platform/shell';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
@@ -1101,7 +1101,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
       >
         I have a backup file
       </Button>
-      {threeWays && <BringAgainPastPassword />}
+      {nativeMagicKeys && threeWays && <BringAgainPastPassword />}
       {/* The honest floor: what is left when nothing above can be used. */}
       <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }} data-testid="live-recover-floor">
         With {threeWays ? 'none of these' : 'neither'}, your wallets can only be brought back from their {restoredFrom(wallets)}, on{' '}

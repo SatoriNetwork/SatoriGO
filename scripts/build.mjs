@@ -337,9 +337,10 @@ const CANNOT_OPEN = 'cannot-open.html';
 
 /** What only the Android app has (Settings > Phone data, the move of Magic's keys, home's two lines
  *  after it, their plugins, "Not now" on the app password and the phone's own lock that then opens the
- *  wallet, the secure window, the theme told to the shell),
- *  by words only its code carries. The Android build holds them all and every other build none: in
- *  the iPhone app they would be dormant features, which Apple does not allow. */
+ *  wallet, the secure window, the theme told to the shell, the way back to the old version's wallets,
+ *  the page for a screen that cannot be drawn, and the one for a web view too old), by words only its
+ *  code carries and by that last page's file. The Android build holds them all and every other build
+ *  none: in the iPhone app they would be dormant features, which Apple does not allow. */
 const ANDROID_ONLY_MARKERS = [
   'Phone data',
   'your location',
@@ -355,6 +356,8 @@ const ANDROID_ONLY_MARKERS = [
   "asks your phone's lock first", 'live-rec-code-needs-password',
   'SecureWindow',
   'PageTheme',
+  'Bring in the old version', 'live-recover-old-version',
+  'could-not-show',
 ];
 
 function assertAndroidOnly(dist, android) {
@@ -364,6 +367,7 @@ function assertAndroidOnly(dist, android) {
     for (const marker of ANDROID_ONLY_MARKERS) if (text.includes(marker)) present.add(marker);
   }
   const wrong = ANDROID_ONLY_MARKERS.filter((m) => present.has(m) !== android);
+  if (existsSync(path.join(dist, CANNOT_OPEN)) !== android) wrong.push(CANNOT_OPEN);
   if (wrong.length > 0) {
     console.error(android ? 'MISSING from the Android build:' : 'Android-only code found in a build that must not carry it:');
     for (const m of wrong) console.error(`  ${m}`);

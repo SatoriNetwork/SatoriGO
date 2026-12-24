@@ -26,6 +26,7 @@ import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
 import { NEB_TARGET } from '../../store/nebChain';
 import { RestorePanel } from './LiveRecovery';
+import { nativeMagicKeys } from '#platform-native';
 import { BRING_AGAIN, useOldVersionKept } from './useOldVersionKept';
 import { askOldVersionAgain } from '../../store/oldVersionAgain';
 
@@ -1510,7 +1511,7 @@ export function LiveOnboarding() {
               )}
 
               {/* The way back to a wallet the move made and the person has no more. */}
-              {oldVersionKept && (
+              {nativeMagicKeys && oldVersionKept && (
                 <Button
                   block
                   variant="ghost"
