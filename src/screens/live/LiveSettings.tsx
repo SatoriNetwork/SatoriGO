@@ -67,6 +67,7 @@ import { AccountAvatar } from '../../components/AccountAvatar';
 import { EmptyState } from '../../components/EmptyState';
 import { AccentSwatches } from '../settings/AppearanceSettings';
 import { RecoverySettings } from './LiveRecovery';
+import { useWalletEdits } from './useWalletEdits';
 import { walletsBySecret } from './walletsBySecret';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -550,8 +551,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const walletTotal = useMemo(() => walletsBySecret(wallets).length, [wallets]);
   const activeWalletId = useLiveStore((s) => s.activeWalletId);
   const loadWallets = useLiveStore((s) => s.loadWallets);
-  const renameWallet = useLiveStore((s) => s.renameWallet);
-  const removeWallet = useLiveStore((s) => s.removeWallet);
+  const { renameWallet, removeWallet, notDone } = useWalletEdits();
   const revealMnemonic = useLiveStore((s) => s.revealMnemonic);
   const revealPrivateKey = useLiveStore((s) => s.revealPrivateKey);
   const revealNebSecret = useLiveStore((s) => s.revealNebSecret);
@@ -1007,6 +1007,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   // Modals live outside the section switch so they survive navigation.
   const modals = (
     <>
+
+      {notDone}
 
       {removeTarget && (
         <ConfirmModal

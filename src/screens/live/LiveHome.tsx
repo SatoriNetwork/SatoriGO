@@ -12,6 +12,7 @@ import { SwapStatusBar } from './SwapStatusBar';
 import { ScrollMoreCue, useMoreBelow } from '../../components/ScrollMoreCue';
 import { useFitText } from '../../components/useFitText';
 import { ImmatureRewardsNote } from './ImmatureRewardsNote';
+import { useWalletEdits } from './useWalletEdits';
 import { WatchedCoinsNote } from './WatchedCoinsNote';
 import { MagicSatoriLine } from './MagicSatoriLine';
 import { MagicUsedLine } from './MagicUsedLine';
@@ -822,7 +823,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const wallets = useLiveStore((s) => s.wallets);
   const activeWalletId = useLiveStore((s) => s.activeWalletId);
   const switchWallet = useLiveStore((s) => s.switchWallet);
-  const removeWallet = useLiveStore((s) => s.removeWallet);
+  const { removeWallet, renameWallet, notDone } = useWalletEdits();
   const addWalletStart = useLiveStore((s) => s.addWalletStart);
   // EVM accounts on one seed (the EVM accounts design notes): adding the next
   // BIP44 index of the active seed, and scanning the chain for indexes that are
@@ -867,7 +868,6 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // renamed right in the list, simply). One row at a time; Enter or
   // the check saves, Escape or the X cancels; an empty name is ignored (keeps
   // the old one), same as Settings.
-  const renameWallet = useLiveStore((s) => s.renameWallet);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const startRename = (id: string, current: string) => {
@@ -3356,6 +3356,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
       <LiveNav />
 
       {showAddAsset && <LiveAddAsset onClose={() => setShowAddAsset(false)} />}
+
+      {notDone}
 
       {deleteTarget && (
         <ConfirmModal

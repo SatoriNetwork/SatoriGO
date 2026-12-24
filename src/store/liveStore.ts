@@ -2679,8 +2679,9 @@ interface LiveState {
 
   addWalletStart(): void;
   cancelAddWallet(): void;
-  renameWallet(id: string, name: string): Promise<void>;
-  removeWallet(id: string): Promise<void>;
+  /** Both answer the line to say where the change did not happen, and nothing otherwise. */
+  renameWallet(id: string, name: string): Promise<string | undefined>;
+  removeWallet(id: string): Promise<string | undefined>;
   /** Open the ACTIVE Monero wallet in this page's worker (no-op when it is
    *  already open, when the active wallet is another family, or when this
    *  build has no Monero engine). Every Monero refresh starts here. */
@@ -4731,16 +4732,19 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async renameWallet(id: string, name: string) {
+    let failed: string | undefined;
     try {
       await svc.renameWallet(id, name);
     } catch (err) {
-      // An invalid id or an empty name genuinely keeps the old name, and saying
-      // so would be noise. A write that could not land is different: the rename
-      // did not happen, and this used to report it as done.
-      if (isStoreWriteFailed(err)) set({ error: err.message });
-      // else ignore — invalid id / empty name keeps the old name
+      // An unknown id keeps the old name, and saying so would be noise. Anything else is a rename that did
+      // not happen: a write that lost to another, or on a phone the key store or the disk refusing it.
+      if (!(err instanceof Error && err.message === 'unknown-wallet')) {
+        failed = isStoreWriteFailed(err) ? err.message : 'The new name was not saved. Nothing was changed, please try again.';
+        set({ error: failed });
+      }
     }
     await get().loadWallets();
+    return failed;
   },
 
   async removeWallet(id: string) {
@@ -4759,22 +4763,20 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (wasActive) for (const a of get().addresses) doomedAddresses.add(a.address);
     // A Monero wallet open in this page is closed (worker terminated) BEFORE
     // its record and its cache go; the service deletes the cache itself.
-    if (get().monero.host?.walletId === id) await get().closeMoneroHost();
+    const closedMonero = get().monero.host?.walletId === id;
+    if (closedMonero) await get().closeMoneroHost();
 
     try {
       await svc.removeWallet(id);
     } catch (err) {
-      // An unknown id is a no-op and there is nothing to say. A write that could
-      // not land means THE WALLET IS STILL THERE, so everything below is wrong
-      // for it: it reported the removal as done and then reclaimed the caches of
-      // a wallet that still exists (caches only, rebuilt on the next sync, but
-      // it is still work thrown away for something that did not happen).
-      if (isStoreWriteFailed(err)) {
-        set({ error: err.message });
-        await get().loadWallets();
-        return;
-      }
-      // else ignore — unknown id is a no-op
+      // The service returns for an unknown id, so whatever it throws is a removal that did not happen (a
+      // write that lost to another, or on a phone the key store or the disk refusing it): THE WALLET IS
+      // STILL THERE, and nothing below is true of it.
+      const failed = isStoreWriteFailed(err) ? err.message : 'The wallet was not removed. Nothing was changed, please try again.';
+      set({ error: failed });
+      await get().loadWallets();
+      if (closedMonero) void get().refresh({ silent: true });
+      return failed;
     }
 
     const wallets = await svc.listWallets();
@@ -4842,7 +4844,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         staking: emptyStaking(),
         addressScan: emptyAddressScan(),
       });
-      return;
+      return undefined;
     }
 
     // Removing the ACTIVE wallet: the service promoted a new active one and
@@ -4875,6 +4877,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       });
     }
     set({ wallets, activeWalletId: svc.activeWalletId() });
+    return undefined;
   },
 
   // --- Monero host lifecycle (the Monero engine design notes §6.3, §6.5) ------
