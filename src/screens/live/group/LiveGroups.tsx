@@ -105,7 +105,7 @@ export function LiveGroups({ onBack }: ChainToolProps) {
         {relay === 'unreachable' && (
           <Banner tone="warning" testId="live-groups-relay">
             The relays could not be asked just now, so this is only what this phone keeps. A shared wallet somebody
-            made with you since may be missing.
+            made with you may be missing if you have not kept it.
             <span style={{ display: 'block', marginTop: 8 }}>
               <Button size="sm" variant="secondary" onClick={() => void refresh()} disabled={loading} data-testid="live-groups-relay-again">
                 Ask again

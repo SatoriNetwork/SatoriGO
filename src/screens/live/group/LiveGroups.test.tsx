@@ -457,8 +457,10 @@ describe('the list', () => {
     expect(q('live-groups-relay')).toBeNull();
     relay.fault = 'down';
     await act(() => useGroupList.getState().refresh());
-    expect(t('live-groups-relay').textContent).toContain('The relays could not be asked just now');
-    expect(t('live-groups-relay').textContent).toContain('may be missing');
+    expect(t('live-groups-relay').textContent).toContain(
+      'The relays could not be asked just now, so this is only what this phone keeps. ' +
+        'A shared wallet somebody made with you may be missing if you have not kept it.',
+    );
     expect(t('live-groups-row').textContent).toContain('Family');
     relay.fault = null;
     fireEvent.click(t('live-groups-relay-again'));
