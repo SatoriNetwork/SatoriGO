@@ -250,6 +250,9 @@ function say(error: unknown, otherwise: string): Failed {
   return no(WORDS[text] ?? otherwise);
 }
 
+/** Why nothing was drawn, with how much it takes and how much there is where the engine says it. */
+const sayShort = (error: unknown): Failed => ({ ...say(error, CHAIN_UNREAD), ...(error instanceof NotEnoughError ? { short: error.short } : {}) });
+
 // ---------------------------------------------------------------------------
 // Who is asking
 // ---------------------------------------------------------------------------
@@ -465,6 +468,9 @@ async function assetSteps(me: Me, names: readonly string[]): Promise<Record<stri
   }
   return steps;
 }
+
+/** Whether the step of every asset among these coins was ever learnt. */
+const stepsKnown = (k: Known, coins: readonly ChannelCoin[]) => assetNames(coins).every((name) => Object.hasOwn(k.channel.steps ?? {}, name));
 
 /** Keeps the steps just read for the assets the row has held. */
 function takeSteps(row: Row, steps: Record<string, string>): void {
@@ -685,13 +691,16 @@ export interface ChannelView {
   canTakeBack: boolean;
   /** The receiver: there is a payment to claim. */
   canClaim: boolean;
+  /** The receiver: coin of this wallet's own that the claim costs, where the payment leaves none for the fee. */
+  needsCoin: bigint;
   /** The receiver: there is a payment to claim and the payer can soon take the money back. */
   claimSoon: boolean;
   /** The payer: the best payment is signed and kept, and the relays are not known to have it. */
   unpublished: boolean;
   /** The payer: why no further payment can be made on it, or null. */
   noMore: string | null;
-  /** False when the chain was not read just now: the rest is as the phone last saw it. */
+  /** False when the chain was not read just now: the rest is as the phone last saw it. Nor is it where the server did not
+   *  say how an asset in it divides: no payment in that asset can be read then. */
   fresh: boolean;
 }
 
@@ -776,6 +785,7 @@ function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelVie
     lockEnded: ready.length > 0 && !byRest,
     canTakeBack,
     canClaim,
+    needsCoin: canClaim ? payment!.read.needsCoin : 0n,
     claimSoon: canClaim && now !== null && takeBackFrom !== null && now >= claimSoonFrom(lock, takeBackFrom),
     unpublished: k.role === 'payer' && !!row.unpublished,
     noMore: k.role === 'payer' && row.noMore ? NO_MORE : null,
@@ -865,7 +875,7 @@ export async function loadChannels(ask = true): Promise<ChannelsLoaded> {
   for (const row of rows) {
     const k = known(me, row);
     if (!k) continue;
-    const fresh = read.has(row.script) && tip !== null;
+    const fresh = read.has(row.script) && tip !== null && stepsKnown(k, unspent(row));
     stale ||= ask && !fresh;
     channels.push(viewOf(k, row, tip, fresh));
   }
@@ -964,8 +974,8 @@ async function quoteFunding(me: Me, script: Uint8Array, pay: Amounts): Promise<Q
     const assets: SignableUtxo[] = [];
     for (const [name, amount] of Object.entries(pay.assets)) assets.push(...(await assetCoins(me, name, amount)));
     const plain = [...(await me.ownCoins())].sort(largestFirst);
-    // The funding spends all it is given: one coin more until they carry it.
-    for (let count = 1; count <= plain.length; count++) {
+    // The funding spends all it is given: one coin more until they carry it. With none it is refused with what it takes.
+    for (let count = Math.min(1, plain.length); ; count++) {
       const own = plain.slice(0, count);
       let built;
       try {
@@ -981,11 +991,8 @@ async function quoteFunding(me: Me, script: Uint8Array, pay: Amounts): Promise<Q
       const said = { receiverKey: bytesToHex(terms.receiverPubkey), lock: timeoutLength(terms.timeout) };
       return { ok: true, draft: { ...reviewed(me), script: bytesToHex(script), address: p2shAddress(script, me.net), ...said, pay, fee, rawHex, txid } };
     }
-    // With no coin at all the fee is not known.
-    throw pay.coin > 0n ? new NotEnoughError({ needs: pay.coin, have: 0n }) : new Error('need-coin');
   } catch (e) {
-    const refused = say(e, CHAIN_UNREAD);
-    return e instanceof NotEnoughError ? { ...refused, short: e.short } : refused;
+    return sayShort(e);
   }
 }
 
@@ -1154,6 +1161,8 @@ export async function quotePay(address: string, add: Amounts): Promise<PayQuoted
     }
     return { ok: true, draft: { ...reviewed(me), address, add, total, gives, fee } };
   } catch (e) {
+    // The engine takes an asset whose step is not known for one that cannot be split so.
+    if (now && e instanceof Error && e.message === 'bad-amount' && !stepsKnown(now.known, now.coins)) return no(CHAIN_UNREAD);
     const refused = say(e, CHAIN_UNREAD);
     if (!now || !(e instanceof NotEnoughError)) return refused;
     // The engine counts all that was ever paid on the channel, and the whole fee: the payer is told of this payment,
@@ -1394,7 +1403,7 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
     const note = whole ? null : NOT_ALL_ANSWERED;
     return { ok: true, draft: { ...reviewed(me), address, paid, paidConfirmed: read.confirmed, needsCoin: read.needsCoin, fee, note, rawHex, txid } };
   } catch (e) {
-    return say(e, CHAIN_UNREAD);
+    return sayShort(e);
   }
 }
 
@@ -1469,7 +1478,7 @@ export async function quoteTakeBack(address: string): Promise<Quoted<TakeBackDra
     const arrives = neverBelowZero({ coin: net, assets: back.assets });
     return { ok: true, draft: { ...reviewed(me), address, back, arrives, needsCoin: net < 0n ? -net : 0n, more: next.more, fee, rawHex, txid } };
   } catch (e) {
-    return say(e, CHAIN_UNREAD);
+    return sayShort(e);
   }
 }
 

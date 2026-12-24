@@ -13,11 +13,12 @@ import {
   type ChannelView,
   type ClaimDraft,
   type Done,
+  type Failed,
   type TakeBackDraft,
 } from '../../store/channels';
 import { Figures, Outcome, Review, Warning, type ReviewRow } from './channelParts';
 import { Header } from './pageParts';
-import { UNCONFIRMED, amountWords, coinWords, isNothing, noMoreWords } from './channelWords';
+import { UNCONFIRMED, amountWords, coinWords, isNothing, noMoreWords, shortWords } from './channelWords';
 import { LiveChannelFund } from './LiveChannelFund';
 import { LiveChannelPay } from './LiveChannelPay';
 import { LiveNav } from './LiveNav';
@@ -46,14 +47,16 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
   const [sent, setSent] = useState<{ txid: string } | null>(null);
   useSuccessHaptic(sent !== null);
 
+  const words = (no: Failed) => (no.short ? shortWords(no.short, ticker, 'wallet') : no.message);
+
   /** One question to the store at a time; what it says no to is shown on the page. */
-  const ask = async (what: NonNullable<typeof asking>, run: () => Promise<{ message: string } | null>) => {
+  const ask = async (what: NonNullable<typeof asking>, run: () => Promise<Failed | null>) => {
     if (asking) return;
     setAsking(what);
     setProblem('');
     try {
       const stopped = await run();
-      if (stopped) setProblem(stopped.message);
+      if (stopped) setProblem(words(stopped));
     } finally {
       setAsking(null);
     }
@@ -111,7 +114,7 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
             setSent({ txid: answer.txid });
             return null;
           }
-          if (!answer.changed) return answer.message;
+          if (!answer.changed) return words(answer);
           // What was reviewed is no longer so: it is asked for again from the page.
           setDrawn(null);
           setProblem(answer.message);
@@ -223,6 +226,8 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
         </div>
         <p className="text-faint" style={{ fontSize: 11.5, lineHeight: 1.5, margin: '6px 2px 0', textAlign: 'center' }} data-testid="live-channel-hide-note">
           {view.hidden ? 'It is hidden, and still on this phone.' : 'Hidden, it stays on this phone, and new money in it shows it again.'}
+          {/* Of a channel this wallet pays into there never is one. */}
+          {!pays && ' You get no notice of it while it is hidden.'}
         </p>
       </div>
       <LiveNav />

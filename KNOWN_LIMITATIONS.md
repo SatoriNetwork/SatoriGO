@@ -712,6 +712,14 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       after its lock ends, what was sent to the channel later is left out.
     - On Ravencoin a channel holds RVN only. An asset sent to a channel's address
       there is lost.
+    - Pay from one phone at a time. Where two phones with the same recovery phrase
+      pay on one channel while the relays are out of reach, only the larger payment
+      counts, and nothing tells you that the other did not arrive.
+    - A claim made while not every relay answered can take less than the last
+      payment made on the channel. The rest is not lost. It is back in the channel,
+      under Left to pay, but nobody is told, and it has to be paid again. On a
+      channel that takes no more payments it is under Left in the channel, and paying
+      it again takes a new channel.
 
 52. **Safe's service takes only so many requests from one internet address
     (shared wallets on EVM networks).**

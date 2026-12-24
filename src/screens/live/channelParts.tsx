@@ -67,6 +67,11 @@ export function Figures({ view, ticker, opens }: { view: ChannelView; ticker: st
           {coinWords(view.heldBack, ticker)} more is held back for the fee of closing it.
         </p>
       )}
+      {view.needsCoin > 0n && (
+        <p className="text-dim" style={NOTE} data-testid="live-channels-claim-cost">
+          Claiming it takes {coinWords(view.needsCoin, ticker)} from this wallet for the network fee.
+        </p>
+      )}
       {leftOut && <p style={{ ...NOTE, color: 'var(--warning)' }} data-testid="live-channels-left-out">{leftOut}</p>}
       {view.canClaim && !view.paidConfirmed && (
         <p style={{ ...NOTE, color: 'var(--warning)' }} data-testid="live-channels-unconfirmed">{UNCONFIRMED}</p>

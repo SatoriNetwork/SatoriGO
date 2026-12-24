@@ -548,7 +548,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     const { address } = await A.open(B.key, 30, money(0n, of(6n * EVR)));
     expect(await A.pay(address, money(0n, of(2n * EVR)))).toEqual(SENT);
     expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(2n * EVR)), canClaim: true });
-    expect(await B.store.quoteClaim(address)).toEqual({ ok: false, message: 'This wallet needs a little coin of its own for the fee.' });
+    expect(await B.store.quoteClaim(address)).toEqual({ ok: false, message: 'This wallet needs a little coin of its own for the fee.', short: { needs: 0n, fee: (await B.channel(address)).needsCoin, have: 0n } });
     give(B.address, 5);
     expect(await B.store.quoteClaim(address)).toEqual({ ok: false, message: expect.stringMatching(/^The EVR of this wallet cannot pay for this claim from the address it is on/) });
 

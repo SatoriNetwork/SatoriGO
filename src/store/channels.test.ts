@@ -478,11 +478,20 @@ describe('rule 3: a person says what to pay now, and the channel pays the total'
       expect(await short(quoteFund(address, money(60n * COIN)))).toMatchObject({ needs: 60n * COIN, have: left });
     });
 
-    it('with no coin at all the fee is not known, and for an asset alone it is said that the fee is what is wanted', async () => {
+    it('with no coin at all, and for an asset alone, with the fee it takes: that much is enough, and one less is not', async () => {
       chain.unspent(lockOf(payer)).forEach((coin) => (coin.spent = true));
-      expect(await short(quoteOpen(keyOf(receiver), 30, money(5n * COIN)))).toEqual({ needs: 5n * COIN, have: 0n });
+      const coin = await short(quoteOpen(keyOf(receiver), 30, money(5n * COIN)));
+      expect(coin).toEqual({ needs: 5n * COIN, fee: expect.any(BigInt), have: 0n });
       chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(payer.deriveKey(0).address).hash, 'SATORI', 5n * COIN)), 0n);
-      expect(await quoteOpen(keyOf(receiver), 30, money(0n, { SATORI: COIN }))).toEqual({ ok: false, message: 'This wallet needs a little coin of its own for the fee.' });
+      const asset = await short(quoteOpen(keyOf(receiver), 30, money(0n, { SATORI: COIN })));
+      expect(asset).toEqual({ needs: 0n, fee: expect.any(BigInt), have: 0n });
+      for (const [asked, { needs, fee }] of [[money(5n * COIN), coin!], [money(0n, { SATORI: COIN }), asset!]] as const) {
+        for (const less of [1n, 0n]) {
+          const own = chain.give(lockOf(payer), needs + fee! - less);
+          expect((await quoteOpen(keyOf(receiver), 30, asked)).ok).toBe(less === 0n);
+          own.spent = true;
+        }
+      }
     });
 
     it('of an asset, by its name', async () => {
@@ -2930,11 +2939,36 @@ describe('an asset in a channel', () => {
     expect(await quotePay(address, money(0n, { WHOLE: COIN / 2n }))).toMatchObject({ ok: false, message: expect.stringMatching(/split/) });
     expect(await paid(address, 0n, { WHOLE: 2n * COIN })).toMatchObject({ ok: true, published: true });
 
-    // The receiver's server does not say how the asset divides: nothing is read as paid in it.
+    // The receiver's server does not say how the asset divides: nothing is read as paid in it, and that is not said to be so.
+    const UNREAD = 'The network did not answer just now. This is what the phone last saw.';
+    const looked = async () => {
+      as(receiver);
+      const loaded = await loadChannels();
+      if (!loaded.ok) throw new Error(loaded.message);
+      return { paid: loaded.channels[0].paid, fresh: loaded.channels[0].fresh, note: loaded.chainNote };
+    };
     chain.divisions.WHOLE = 99;
-    expect((await view(receiver, address)).paid).toEqual(money(0n));
+    expect(await looked()).toEqual({ paid: money(0n), fresh: false, note: UNREAD });
     chain.divisions.WHOLE = 0;
-    expect((await view(receiver, address)).paid).toEqual(money(0n, { WHOLE: 2n * COIN }));
+    expect(await looked()).toEqual({ paid: money(0n, { WHOLE: 2n * COIN }), fresh: true, note: null });
+    // Once learnt it is kept.
+    chain.divisions.WHOLE = 99;
+    expect(await looked()).toEqual({ paid: money(0n, { WHOLE: 2n * COIN }), fresh: true, note: null });
+  });
+
+  it('a payment in one whose step is not known is not told that it cannot be split so, but that the network did not answer', async () => {
+    chain.divisions.WHOLE = 0;
+    chain.give(whole(payer, 10n * COIN), 0n);
+    const address = await opened(30, money(COIN, { WHOLE: 6n * COIN }));
+    const rows = await kept(payer);
+    delete rows[0].steps;
+    await storage.set(nameOf(payer), rows);
+    chain.divisions.WHOLE = 99;
+    as(payer);
+    expect(await quotePay(address, money(0n, { WHOLE: 2n * COIN }))).toEqual({ ok: false, message: 'The network did not answer. Try again.' });
+    chain.divisions.WHOLE = 0;
+    expect(await quotePay(address, money(0n, { WHOLE: COIN / 2n }))).toEqual({ ok: false, message: 'That asset cannot be split that small.' });
+    expect((await quotePay(address, money(0n, { WHOLE: 2n * COIN }))).ok).toBe(true);
   });
 });
 
@@ -3086,6 +3120,7 @@ describe('claiming', () => {
     await channelsOf(receiver);
     const draft = await claimDrawn(address);
     expect(draft).toMatchObject({ paid: money(3n * COIN), needsCoin: 0n });
+    expect((await view(receiver, address)).needsCoin).toBe(0n);
     expect(chain.sent).toHaveLength(1);
     receiver.allowBroadcast = true;
     expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
@@ -3859,8 +3894,15 @@ describe('a channel that holds an asset and no coin', () => {
     await paid(address, 0n, { WHOLE: 2n * COIN });
     const theirs = await view(receiver, address);
     expect(theirs.paid).toEqual(money(0n, { WHOLE: 2n * COIN }));
+    expect(theirs.needsCoin).toBeGreaterThan(0n);
+    expect((await view(payer, address)).needsCoin).toBe(0n);
+    as(receiver);
 
-    expect(await quoteClaim(address)).toMatchObject({ ok: false, message: expect.stringMatching(/coin of its own/) });
+    expect(await quoteClaim(address)).toMatchObject({ ok: false, message: expect.stringMatching(/coin of its own/), short: { needs: 0n, fee: theirs.needsCoin, have: 0n } });
+    // What was said is enough.
+    const enough = chain.give(lockOf(receiver), theirs.needsCoin);
+    expect(await quoteClaim(address)).toMatchObject({ ok: true, draft: { needsCoin: theirs.needsCoin } });
+    enough.spent = true;
     chain.give(lockOf(receiver), COIN);
     // A coin the server calls smaller than it is would leave the rest to the miners: it is not spent.
     const honest = chain.client.request;
@@ -3888,6 +3930,14 @@ describe('a channel that holds an asset and no coin', () => {
     expect(left.takeBackFrom).toBe(chain.medianTime(chain.height - 1) + lockOfDays(30));
     clockTo(left.takeBackFrom!);
     as(payer);
+    const own = chain.unspent(lockOf(payer)).filter((coin) => coin.value > 0n);
+    own.forEach((coin) => (coin.spent = true));
+    const refused = await quoteTakeBack(address);
+    expect(refused).toMatchObject({ ok: false, message: expect.stringMatching(/coin of its own/), short: { needs: 0n, have: 0n } });
+    const theirFee = chain.give(lockOf(payer), (!refused.ok && refused.short?.fee) || 0n);
+    expect((await quoteTakeBack(address)).ok).toBe(true);
+    theirFee.spent = true;
+    own.forEach((coin) => (coin.spent = false));
     const quoted = await quoteTakeBack(address);
     if (!quoted.ok) throw new Error(quoted.message);
     expect(quoted.draft.back).toEqual(money(0n, { WHOLE: 4n * COIN }));

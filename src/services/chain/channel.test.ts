@@ -555,6 +555,20 @@ describe('the claim', () => {
     expect(paid).toEqual(money(-needsCoin, { SATORI: 10n * COIN }));
     expect(() => claimOf(assetOnly, held)).toThrow('need-coin');
     expect(() => claimOf(assetOnly, held, [own(1000n)])).toThrow('need-coin');
+    // What it takes is said with it, and is always more than there is: many small coins cost more to spend than they bring.
+    const short = (added: SignableUtxo[]) => {
+      try {
+        claimOf(assetOnly, held, added);
+      } catch (e) {
+        if (e instanceof NotEnoughError) return e.short;
+      }
+      throw new Error('there was enough');
+    };
+    expect(short([])).toEqual({ needs: 0n, fee: needsCoin, have: 0n });
+    expect(short([own(1000n)])).toEqual({ needs: 0n, fee: needsCoin, have: 1000n });
+    const many = short(Array.from({ length: 6 }, () => own(needsCoin / 5n)));
+    expect(many.have).toBeGreaterThan(needsCoin);
+    expect(many.fee).toBeGreaterThan(many.have);
 
     const claim = claimOf(assetOnly, held, [own(COIN)]);
     const tx = txFromHex(claim.rawHex);

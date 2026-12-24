@@ -30,9 +30,7 @@ export function shortWords({ asset, needs, fee, have }: Short, ticker: string, o
     if (fee !== undefined) needed = `${so(needs + fee)}: ${needed} to pay and ${so(fee)} held back for the fee of closing`;
     return `Not enough ${name}. This needs ${needed}. ${so(have)} is left to pay.`;
   }
-  if (fee !== undefined) {
-    needed = needs > 0n ? `${so(needs + fee)}: ${needed} for the channel and a network fee of ${so(fee)}` : `${so(fee)} for the network fee`;
-  } else if (asset === undefined) needed += ' and a network fee';
+  if (fee !== undefined) needed = needs > 0n ? `${so(needs + fee)}: ${needed} for the channel and a network fee of ${so(fee)}` : `${so(fee)} for the network fee`;
   return `Not enough ${name}. This needs ${needed}. You have ${so(have)}.`;
 }
 

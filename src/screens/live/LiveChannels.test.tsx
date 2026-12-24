@@ -87,6 +87,7 @@ vi.mock('../../store/channels', async (importOriginal) => {
   };
 });
 
+import { buildTransferAssetScriptFromHash160 } from '../../services/chain/assetScript';
 import { channelScript, timeoutOfDays } from '../../services/chain/channel';
 import { addressToHash160, p2pkhScript } from '../../services/chain/keys';
 import { p2shAddress, p2shOutputScript } from '../../services/chain/p2sh';
@@ -98,7 +99,7 @@ import { KIND } from '../../services/nostr/kinds';
 import { flood } from '../../test/fakeGroups';
 import { fakeRelays } from '../../test/fakeRelays';
 import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../test/pressBack';
-import { amountWords, backDay, backWords, lockWords, shortWords } from './channelWords';
+import { amountWords, backDay, backWords, coinWords, lockWords, shortWords } from './channelWords';
 import { keyProblem } from './group/groups';
 import { NavProvider } from './LiveNav';
 
@@ -591,6 +592,14 @@ describe('the figures of a channel, in the list and on its page', () => {
     expect(await both(address, 'live-channels-unconfirmed')).toEqual([null, null]);
   });
 
+  it('the one who is paid reads beforehand what a claim costs this wallet, where the payment leaves no coin for it, and no one else', async () => {
+    const address = await paidByOther();
+    expect(await both(address, 'live-channels-claim-cost')).toEqual([null, null]);
+    altered({ needsCoin: 321_000n });
+    const words = 'Claiming it takes 0.00321 EVR from this wallet for the network fee.';
+    expect(await both(address, 'live-channels-claim-cost')).toEqual([words, words]);
+  });
+
   it('nothing is said of a block where there is nothing to claim, nor to the one who pays', async () => {
     const unpaid = await paidByOther(0n, 30, false);
     expect(await both(unpaid, 'live-channels-unconfirmed')).toEqual([null, null]);
@@ -1052,10 +1061,24 @@ describe('a channel page', () => {
     }
   });
 
-  it('hides the channel, saying that it stays on the phone, and goes back to the list', async () => {
+  it('hides the channel, saying that it stays on the phone, and to the one who is paid that no notice comes of it, and goes back to the list', async () => {
     const { address } = await opened();
+    const paid = await paidByOther();
+    await openPage(paid);
+    expect(screen.getByTestId('live-channel-hide-note').textContent).toBe(
+      'Hidden, it stays on this phone, and new money in it shows it again. You get no notice of it while it is hidden.',
+    );
+    cleanup();
+    altered({ hidden: true });
+    renderList();
+    await settled();
+    tap('live-channels-hidden');
+    fireEvent.click(card(paid));
+    expect((await screen.findByTestId('live-channel-hide-note')).textContent).toBe('It is hidden, and still on this phone. You get no notice of it while it is hidden.');
+    cleanup();
+    store.loaded = null;
     await openPage(address);
-    expect(screen.getByTestId('live-channel-hide-note')).toHaveTextContent('Hidden, it stays on this phone, and new money in it shows it again.');
+    expect(screen.getByTestId('live-channel-hide-note').textContent).toBe('Hidden, it stays on this phone, and new money in it shows it again.');
     tap('live-channel-hide');
     await waitFor(() => expect(screen.queryByTestId('live-channel')).toBeNull());
     await settled();
@@ -1478,7 +1501,6 @@ describe('more than there is, in words', () => {
   it.each([
     ['wallet', { needs: 5n * COIN, fee: 220_000n, have: 3n * COIN }, 'Not enough EVR. This needs 5.0022 EVR: 5 EVR for the channel and a network fee of 0.0022 EVR. You have 3 EVR.'],
     ['wallet', { needs: 0n, fee: 220_000n, have: 1n }, 'Not enough EVR. This needs 0.0022 EVR for the network fee. You have 0.00000001 EVR.'],
-    ['wallet', { needs: 5n * COIN, have: 0n }, 'Not enough EVR. This needs 5 EVR and a network fee. You have 0 EVR.'],
     ['wallet', ASSET, 'Not enough SATORI. This needs 101 SATORI. You have 100 SATORI.'],
     ['channel', { needs: 11n * COIN, have: 10n * COIN }, 'Not enough EVR. This needs 11 EVR. 10 EVR is left to pay.'],
     ['channel', { needs: 7n * COIN, fee: 385_000n, have: 7n * COIN }, 'Not enough EVR. This needs 7.00385 EVR: 7 EVR to pay and 0.00385 EVR held back for the fee of closing. 7 EVR is left to pay.'],
@@ -1713,6 +1735,30 @@ describe('claiming and taking back', () => {
     await confirm();
     expect(await screen.findByTestId('live-channel-claim-sent')).toHaveTextContent('5 EVR is going to this wallet.');
     expect(world.chain.sent).toHaveLength(before + 1);
+  });
+
+  it('where the wallet has no coin for the fee, a claim of an asset is refused with the coin by its name, how much and what there is', async () => {
+    const key = myKey();
+    await open(other);
+    world.chain.give(myLock(), 20n * COIN);
+    world.chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(svc().deriveKey(0).address).hash, 'SATORI', 6n * COIN)), 0n);
+    const funding = await channels.quoteOpen(key, 30, { coin: 0n, assets: { SATORI: 6n * COIN } });
+    if (!funding.ok) throw new Error(funding.message);
+    state().arm(true);
+    expect(await channels.fund(funding.draft)).toMatchObject({ ok: true });
+    world.chain.mine();
+    const quoted = await channels.quotePay(funding.draft.address, { coin: 0n, assets: { SATORI: 2n * COIN } });
+    if (!quoted.ok) throw new Error(quoted.message);
+    state().arm(true);
+    expect(await channels.pay(quoted.draft)).toMatchObject({ ok: true });
+    await open(mine);
+    world.chain.unspent(myLock()).forEach((coin) => (coin.spent = true));
+    const cost = coinWords((await viewOf(funding.draft.address)).needsCoin, 'EVR');
+    await openPage(funding.draft.address);
+    expect(screen.getByTestId('live-channels-claim-cost').textContent).toBe(`Claiming it takes ${cost} from this wallet for the network fee.`);
+    tap('live-channel-claim');
+    expect((await screen.findByTestId('live-channel-problem')).textContent).toBe(`Not enough EVR. This needs ${cost} for the network fee. You have 0 EVR.`);
+    expect(screen.queryByTestId('live-channel-review')).toBeNull();
   });
 
   /** A channel that can be claimed, then one whose lock has ended, each with its button. */

@@ -55,6 +55,8 @@ const MAX_TX_BYTES = 99_999;
 const FINAL = 0xffffffff;
 const EMPTY = new Uint8Array(0);
 const OWN_INPUT_PLACEHOLDER = concatBytes(pushData(SIGNATURE_PLACEHOLDER), pushData(new Uint8Array(33)));
+/** What the input of one plain coin adds to a transaction's fee. */
+const OWN_INPUT_FEE = CHANNEL_FEE_RATE * BigInt(41 + OWN_INPUT_PLACEHOLDER.length);
 
 export interface Channel {
   /** The redeem script. */
@@ -554,8 +556,9 @@ export interface Short {
 }
 
 export class NotEnoughError extends Error {
-  constructor(readonly short: Short) {
-    super('not-enough');
+  /** `reason` is 'need-coin' where the coin that is short is the wallet's own, for a fee. */
+  constructor(readonly short: Short, reason: 'not-enough' | 'need-coin' = 'not-enough') {
+    super(reason);
   }
 }
 
@@ -774,7 +777,9 @@ function topUp(
     if (have - withChange >= DUST) return { added, fee: withChange, change: have - withChange };
     if (have >= feeWith(count, false)) return { added, fee: have, change: 0n };
   }
-  throw new Error('need-coin');
+  // With all of them in it; with none, with the one it takes at least.
+  const fee = feeWith(sorted.length, true) - excess + (sorted.length > 0 ? 0n : OWN_INPUT_FEE);
+  throw new NotEnoughError({ needs: 0n, fee, have: sum(sorted.map((u) => u.valueSats)) }, 'need-coin');
 }
 
 function signOwn(tx: Tx, from: number, added: readonly SignableUtxo[]) {
@@ -944,7 +949,7 @@ export function buildFunding(
   if (change >= DUST) outs.push(paysTo(senderPubkey, channel, change));
   else {
     fee = have.coin - pay.coin;
-    if (fee < feeOf(outs)) throw new NotEnoughError({ needs: pay.coin, fee: feeOf(outs), have: have.coin });
+    if (fee < feeOf(outs)) throw new NotEnoughError({ needs: pay.coin, fee: feeOf(outs) + (have.coin > 0n ? 0n : OWN_INPUT_FEE), have: have.coin });
   }
   const tx = unsignedTx(funding.own, outs);
   signOwn(tx, 0, funding.own);
