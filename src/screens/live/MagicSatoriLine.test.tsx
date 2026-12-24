@@ -49,16 +49,19 @@ vi.mock('../../services/chain/electrumClient', async (original) => {
   };
 });
 
-vi.mock('#platform-native', async (original) => ({
-  ...(await original<typeof import('#platform-native')>()),
-  // The read of the Evrmore addresses, which Rewards shows, is the Android app's alone (liveStore.ts).
-  isAndroid: true,
-  nativePhoneLock: async () => 'passed' as const,
-  // Home draws its two lines about the move where the old app's keys can be read (LiveHome.tsx).
-  get nativeMagicKeys() {
-    return hoisted.elsewhere ? null : { read: async () => ({ status: 'none' as const }), finish: async () => {} };
-  },
-}));
+vi.mock('#platform-native', async (original) => {
+  const { noMagicKeys } = await import('../../test/noMagicKeys');
+  return {
+    ...(await original<typeof import('#platform-native')>()),
+    // The read of the Evrmore addresses, which Rewards shows, is the Android app's alone (liveStore.ts).
+    isAndroid: true,
+    nativePhoneLock: async () => 'passed' as const,
+    // Home draws its two lines about the move where the old app's keys can be read (LiveHome.tsx).
+    get nativeMagicKeys() {
+      return hoisted.elsewhere ? null : noMagicKeys;
+    },
+  };
+});
 vi.mock('../../services/phoneLock', async (original) => ({
   ...(await original<typeof import('../../services/phoneLock')>()),
   get opensByPhoneLock() {
