@@ -6,7 +6,7 @@ import { Pencil } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { CopyButton } from '../../../components/CopyButton';
 import { TextField } from '../../../components/TextField';
-import { MAX_NAME, useGroupList, type GroupRow } from '../../../store/groupList';
+import { MAX_NAME, neverPayInto as neverPayOf, useGroupList, type GroupRow } from '../../../store/groupList';
 import { Banner, Frame, Row } from '../safe/parts';
 import { leftOutWords } from '../leftOut';
 import { holdsWords, nameOf, NEVER_PAY, NOT_KEPT, NOT_TOLD, MONO } from './groups';
@@ -22,7 +22,7 @@ export function LiveGroup({ row, onBack }: Props) {
   const rename = useGroupList((s) => s.rename);
   const hide = useGroupList((s) => s.hide);
   const loading = useGroupList((s) => s.loading);
-  const neverPayInto = useGroupList((s) => [...s.rows, ...s.added, ...s.hidden].filter((r) => r.unpayable).map((r) => r.address).join(' '));
+  const neverPayInto = useGroupList((s) => neverPayOf(s).join(' '));
   const [mode, setMode] = useState<'shown' | 'naming' | 'hiding'>('shown');
   const [name, setName] = useState('');
   const title = row.mine ? nameOf(row) : 'Not on your list';

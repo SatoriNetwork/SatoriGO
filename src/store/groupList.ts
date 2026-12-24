@@ -25,6 +25,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { eachAtOnce } from '../services/eachAtOnce';
 import type { ChainNetwork } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
+import { isSpendableAddress } from '../services/chain/keys';
 import {
   groupRecord,
   makeGroup,
@@ -37,7 +38,7 @@ import {
 import { readP2shCoins, sumCoins, type CoinSums, type P2shCoins } from '../services/chain/p2sh';
 import { groupsFor, publishGroup } from '../services/nostr/groupRelay';
 import type { Mine } from '../services/nostr/note';
-import { readMagicRecords } from '../services/magicRecords';
+import { readMagicRecords, type MagicRecords } from '../services/magicRecords';
 import { liveService } from './liveStore';
 import { otherWallets, type MagicNotShown } from './oldVersion';
 import { changeStoredRows, readStoredRows, storedLists, writeQueue } from './writeAndFollow';
@@ -180,6 +181,42 @@ const inTurn = writeQueue();
 const readList = (key: string) => readStoredRows(key, isRow);
 
 const changeRows = (key: string, change: (rows: Kept[]) => Kept[]) => changeStoredRows(inTurn, key, readList, change);
+
+/** Said in place of paying into a shared wallet of one's own that can never pay out. */
+export const NEVER_PAY_INTO = 'This is a shared wallet of yours that can never pay out. Nothing sent to it could be spent again.';
+
+/** The shared wallets listed that can never pay out, by address. */
+export const neverPayInto = ({ rows, added, hidden }: Pick<GroupListView, 'rows' | 'added' | 'hidden'>): string[] =>
+  [...rows, ...added, ...hidden].filter((r) => r.unpayable).map((r) => r.address);
+
+/** Whether `address` is one of those, asked where the list is not open. Its script's size does not show in an
+ *  address, so what the phone keeps is read, every list and the old version's records: no server, no relay. Rejects
+ *  when either cannot be read at all: it is then not known. */
+export async function canNeverPayOut(address: string, net: ChainNetwork): Promise<boolean> {
+  if (isSpendableAddress(address, net)) return false; // an ordinary address is no shared wallet's
+  const listed = (await keptLists()).flatMap((list) => list.rows.map((row) => row.record));
+  const old = magicGroups(await readMagicRecords(), net).map((m) => m.record);
+  return [...listed, ...old].some((record) => {
+    const read = readGroupRecord(record, record.participantPubkeys, net);
+    return read?.kind === 'unpayable' && read.address === address;
+  });
+}
+
+/** The shared wallets of `net` the old version kept, each with its record as this one writes it. */
+const magicGroups = (magic: MagicRecords | null, net: ChainNetwork) =>
+  (magic?.multisigs ?? [])
+    .filter((m) => m.chainId === net.chainId)
+    .map((m) => ({
+      ...m,
+      record: {
+        blockchain: relayChain(net),
+        p2shAddress: m.address,
+        threshold: m.threshold,
+        participantPubkeys: m.participantPubkeys,
+        proposerPubkey: '',
+        createdAt: m.createdAt,
+      } as GroupRecord,
+    }));
 
 const at = (rows: Kept[], address: string) => rows.find((r) => r.record.p2shAddress === address);
 
@@ -337,19 +374,7 @@ export const useGroupList = create<GroupListState>((set, get) => {
    *  time it is written; after that the phone's own stand. */
   async function takeMagic(list: Open, access: GroupAccess, mine: number) {
     const magic = await readMagicRecords().catch(() => null);
-    const records = (magic?.multisigs ?? [])
-      .filter((m) => m.chainId === list.net.chainId)
-      .map((m) => ({
-        ...m,
-        record: {
-          blockchain: relayChain(list.net),
-          p2shAddress: m.address,
-          threshold: m.threshold,
-          participantPubkeys: m.participantPubkeys,
-          proposerPubkey: '',
-          createdAt: m.createdAt,
-        } as GroupRecord,
-      }));
+    const records = magicGroups(magic, list.net);
     // The rows too: a backup may bring one of mine to a wallet that has fewer addresses here than where it was made.
     const own = (await readList(list.key)).filter(isMine);
     const looked = await reachKeys(list, access, [...own, ...records].map((r) => r.record));

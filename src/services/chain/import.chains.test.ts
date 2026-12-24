@@ -672,7 +672,7 @@ describe('D) addressToScript / addressToElectrumScripthash round trip', () => {
   // and emit a P2PKH script from its payload, with no P2SH check, so a '3…'
   // Bitcoin P2SH address became `76a914<SCRIPT hash>88ac` — a P2PKH script over
   // a hash that is nobody's key hash, i.e. an output that could never be spent.
-  // It was unreachable (the send path gates on isSpendableAddress, which refuses
+  // It was unreachable (the send path gated on isSpendableAddress, which refuses
   // P2SH on every chain), but a function whose job is deciding output bytes must
   // not be correct only because of who calls it. Full coverage of the refusal,
   // including every chain's prefix, is in keys.importGuards.test.ts.

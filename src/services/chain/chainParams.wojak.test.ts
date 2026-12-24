@@ -340,9 +340,9 @@ describe('isSpendableAddress on WojakCoin (send-path safety gate)', () => {
     // The canonical Bitcoin P2SH example address must not validate either.
     expect(isValidAddress('3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy', WOJAKCOIN_MAINNET)).toBe(false);
 
-    // The SEND path uses isSpendableAddress, which refuses every P2SH form on
-    // every chain — the builder cannot construct a P2SH output — so the omitted
-    // prefix can only refuse an address, never burn funds.
+    // The SEND path gates on canPay() (p2sh.ts), which pays a P2SH address on
+    // Evrmore alone. Here it takes what isSpendableAddress takes, no P2SH form, so
+    // the omitted prefix can only refuse an address, never burn funds.
     expect(isSpendableAddress(ownP2sh, WOJAKCOIN_MAINNET)).toBe(false);
     expect(isSpendableAddress('3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy', WOJAKCOIN_MAINNET)).toBe(false);
     // Litecoin's existing behaviour is untouched: it still accepts its 'M…' form.

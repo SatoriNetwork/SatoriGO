@@ -14,6 +14,7 @@ import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
 import { isValidAddress } from '../../services/chain/keys';
 import { canPay, holdsAssets } from '../../services/chain/p2sh';
+import { canNeverPayOut, NEVER_PAY_INTO } from '../../store/groupList';
 import { assessRecipient, type RecipientRisk } from '../../services/recipientRisk';
 import {
   parseAmount,
@@ -145,6 +146,8 @@ function friendlyError(msg: string, rawAssetId: string, native: NativeTicker, ne
   }
 }
 
+const NOT_CHECKED = 'This address could not be checked on this phone, so nothing was sent. Try again.';
+
 export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const buildSend = useLiveStore((s) => s.buildSend);
   const clearSendPlan = useLiveStore((s) => s.clearSendPlan);
@@ -154,7 +157,6 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const verifyPassword = useLiveStore((s) => s.verifyPassword);
   const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
   const storeError = useLiveStore((s) => s.error);
-  const loadingSend = useLiveStore((s) => s.loadingSend);
   const wallets = useLiveStore((s) => s.wallets);
   const activeWalletId = useLiveStore((s) => s.activeWalletId);
   const addressBook = useLiveStore((s) => s.addressBook);
@@ -245,6 +247,8 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const { sending, send } = useSending();
+  /** From the tap on Review to its answer, what the phone is asked of the address included. */
+  const { sending: building, send: build } = useSending();
   const [broadcastError, setBroadcastError] = useState('');
   const [successTxid, setSuccessTxid] = useState('');
 
@@ -507,7 +511,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   // The store keeps raw error codes; map them for display on this screen.
   const mappedStoreError = storeError ? friendlyError(storeError, assetId, nativeTicker, activeNet) : null;
 
-  const handleBuild = async (e: React.FormEvent) => {
+  const handleBuild = (e: React.FormEvent) => {
     e.preventDefault();
     setFieldError('');
 
@@ -550,14 +554,27 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
       return;
     }
 
-    const result = await buildSend(amount, to.trim(), assetId, effectiveRate);
-    if (result) {
-      setPlan(result);
-      // Snapshot alongside the plan: the review repeats these warnings, it
-      // never re-derives them.
-      setPlanRisk(recipientRisk);
-      setStep('review');
-    }
+    void build(async () => {
+      // One shared wallet's address can be paid to and never spent from. Only what this phone keeps tells which, and
+      // while that cannot be read it is not paid: the loss would be for good, and a second try costs nothing.
+      try {
+        if (await canNeverPayOut(to.trim(), activeNet)) {
+          setFieldError(NEVER_PAY_INTO);
+          return;
+        }
+      } catch {
+        setFieldError(NOT_CHECKED);
+        return;
+      }
+      const result = await buildSend(amount, to.trim(), assetId, effectiveRate);
+      if (result) {
+        setPlan(result);
+        // Snapshot alongside the plan: the review repeats these warnings, it
+        // never re-derives them.
+        setPlanRisk(recipientRisk);
+        setStep('review');
+      }
+    });
   };
 
   const handleBack = () => {
@@ -1123,7 +1140,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
               </div>
             )}
 
-            <Button type="submit" block loading={loadingSend} disabled={noEvrForGas}>
+            <Button type="submit" block loading={building} disabled={noEvrForGas}>
               Review transaction
             </Button>
           </div>

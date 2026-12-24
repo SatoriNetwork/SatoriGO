@@ -60,7 +60,7 @@ import { eachAtOnce } from '../services/eachAtOnce';
 import { readMagicRecords } from '../services/magicRecords';
 import { NostrError } from '../services/nostr/errors';
 import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
-import { NO_WALLET, publicKeysOf, useGroupList, walletAccess, type GroupAccess, type GroupBalance } from './groupList';
+import { NEVER_PAY_INTO, NO_WALLET, publicKeysOf, useGroupList, walletAccess, type GroupAccess, type GroupBalance } from './groupList';
 import { liveService } from './liveStore';
 import { CHANGED, changeStoredRows, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, UNREAD, writeQueue } from './writeAndFollow';
 
@@ -196,7 +196,6 @@ const EMPTY: GroupPaymentsView = {
 
 const NOT_ARMED = 'Confirm first.';
 const NOT_MEMBER = 'This wallet is not a member of this shared wallet.';
-const NEVER_PAY = 'This is a shared wallet of yours that can never pay out. Nothing sent to it could be spent again.';
 const MAYBE_SENT = 'The network did not answer, so it is not known yet whether this was sent. It is looked for here, and it cannot be paid twice.';
 const NOT_SHARED: Record<'unreachable' | 'refused' | 'other', string> = {
   unreachable: 'The relays could not be reached, so the others do not see it yet. It is safe on this phone and is given again when you open this.',
@@ -886,7 +885,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
       return proposed(
         async (now, ref, from) => {
           const target = to.trim();
-          if (ref.neverPayInto.includes(target)) return NEVER_PAY;
+          if (ref.neverPayInto.includes(target)) return NEVER_PAY_INTO;
           if (asset !== undefined && amount !== 'all') {
             // An asset moves in steps of its own, as the wallet's own send holds it to.
             const units = (await assetOnChain(now.chain, asset))?.units;

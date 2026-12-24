@@ -224,8 +224,8 @@ describe('isSpendableAddress on Litecoin (send-path safety gate)', () => {
     // Failing closed is stricter than consensus, never more permissive.
     expect(isValidAddress(p2shLegacy, LITECOIN_MAINNET)).toBe(false);
 
-    // The SEND path uses isSpendableAddress, which refuses BOTH — the builder
-    // cannot construct a P2SH output, so neither form can ever be paid to.
+    // The SEND path gates on canPay() (p2sh.ts), which pays a P2SH address on
+    // Evrmore alone. Here it takes what isSpendableAddress takes: NEITHER form.
     expect(isSpendableAddress(p2shCurrent, LITECOIN_MAINNET)).toBe(false);
     expect(isSpendableAddress(p2shLegacy, LITECOIN_MAINNET)).toBe(false);
   });

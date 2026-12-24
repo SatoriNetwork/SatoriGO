@@ -443,8 +443,8 @@ describe('isSpendableAddress on Neoxa (send-path safety gate)', () => {
     expect(isSpendableAddress(p2sh122, RAVENCOIN_MAINNET)).toBe(false);
 
     // What keeps the overlap harmless either way: the SEND path gates on
-    // isSpendableAddress, which rejects EVERY P2SH form on EVERY chain — the
-    // builder cannot construct a P2SH output at all.
+    // canPay() (p2sh.ts), which pays a P2SH address on Evrmore alone and anywhere
+    // else only what isSpendableAddress takes, which is no P2SH form.
     expect(isSpendableAddress(p2sh122, NEOXA_MAINNET)).toBe(false);
   });
 });

@@ -18,7 +18,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 // Shared mutable config for the mocked service (vi.mock factories are hoisted
 // above imports, so this must be created via vi.hoisted).
@@ -33,6 +33,20 @@ const h = vi.hoisted(() => ({
   builds: [] as { to: string; amountSats: bigint; opts?: { feeRateSatPerByte?: bigint } }[],
   /** The asset name of every buildAssetSend call. */
   assetSends: [] as string[],
+  /** What the old version left on the phone. */
+  old: {} as Record<string, string>,
+  /** The phone does not answer when asked for that. */
+  oldReject: false,
+}));
+
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  nativeMagicRecords: {
+    read: async () => {
+      if (h.oldReject) throw new Error('Could not read what Magic kept');
+      return { values: h.old, unreadable: [] };
+    },
+  },
 }));
 
 vi.mock('../../services/chain/liveWallet', () => {
@@ -80,6 +94,10 @@ vi.mock('../../services/chain/liveWallet', () => {
     async estimateMaxEvr() {
       return { maxSats: 0n, feeSats: 0n, totalSats: 0n };
     }
+    // Asked by nobody here: the list of shared wallets is never opened from this screen.
+    async channelAccess() {
+      throw new Error('not-asked');
+    }
     lock() {}
   }
   return { LiveWalletService, BroadcastGatedError };
@@ -90,9 +108,12 @@ vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveSend } from './LiveSend';
 import { sha256 } from '@noble/hashes/sha256';
-import { concatBytes } from '@noble/hashes/utils';
+import { bytesToHex, concatBytes } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
+import * as secp256k1 from '@noble/secp256k1';
+import { recordOfSixteen } from '../../test/fakeGroups';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
+import { groupRecord, makeGroup } from '../../services/chain/multisig';
 import { useLiveStore } from '../../store/liveStore';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
@@ -160,6 +181,8 @@ beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
   h.builds = [];
   h.feeReject = false;
+  h.old = {};
+  h.oldReject = false;
 });
 
 afterEach(cleanup);
@@ -650,5 +673,127 @@ describe("LiveSend and a shared wallet's address", () => {
     fillAndSubmit(BTC_RECIPIENT);
     expect(screen.getByText('Enter an Evrmore address. Addresses of other networks are rejected.')).toBeTruthy();
     expect(h.builds).toEqual([]);
+  });
+
+  describe('one that can never pay out (16 keys), which only this phone can tell by its address', () => {
+    const keys = Array.from({ length: 16 }, (_, i) => bytesToHex(secp256k1.getPublicKey(new Uint8Array(32).fill(i + 1), true)));
+    const sixteen = recordOfSixteen(keys);
+    const twoOfThree = groupRecord(makeGroup(2, keys.slice(0, 3), EVRMORE_MAINNET), keys[0], new Date(0), EVRMORE_MAINNET);
+    const never = 'This is a shared wallet of yours that can never pay out. Nothing sent to it could be spent again.';
+
+    /** `records` in the list of shared wallets the phone keeps, the list not open. */
+    async function listed(row: object, ...records: (typeof sixteen)[]) {
+      const storage = new MemoryStorageAdapter();
+      setStorageForTests(storage);
+      await storage.set(`groupList:evrmore-mainnet:${keys[0]}`, records.map((record) => ({ record, ...row })));
+    }
+
+    /** `records` as the old version kept them. */
+    function oldVersionHas(...records: (typeof sixteen)[]) {
+      const rows = records.map(({ p2shAddress, participantPubkeys, threshold, createdAt }) => [
+        p2shAddress,
+        { blockchain: 'evrmore_mainnet', participantPubkeys, threshold, label: 'Old', utxos: [], createdAt },
+      ]);
+      h.old = { 'multisigs:evrmore_mainnet': JSON.stringify(Object.fromEntries(rows)) };
+    }
+
+    async function refused() {
+      expect(await screen.findByText(never)).toBeTruthy();
+      expect(screen.queryByTestId('live-send-review')).toBeNull();
+      expect(h.builds).toEqual([]);
+    }
+
+    it.each([
+      ['mine', { from: 'here' }],
+      ['hidden', { from: 'here', hidden: true }],
+      ['one somebody else added', { from: 'relay' }],
+    ])('is refused when the list has it as %s', async (_, row) => {
+      await listed(row, sixteen);
+      open('mainnet', 'EVR', EVR_SHARED);
+      fillAndSubmit(sixteen.p2shAddress);
+      await refused();
+    });
+
+    it('meets the same refusal when it is chosen from the address book', async () => {
+      await listed({ from: 'here' }, sixteen);
+      open('mainnet', 'EVR', sixteen.p2shAddress);
+      fireEvent.change(screen.getByTestId('live-send-contacts'), { target: { value: sixteen.p2shAddress } });
+      fillAndSubmit((screen.getByTestId('live-send-to') as HTMLInputElement).value);
+      await refused();
+    });
+
+    it('is refused when only the old version of the app has it, the list never opened', async () => {
+      oldVersionHas(sixteen);
+      open('mainnet', 'EVR', EVR_SHARED);
+      fillAndSubmit(sixteen.p2shAddress);
+      await refused();
+    });
+
+    it.each([
+      ['the list', () => listed({ from: 'here' }, sixteen, twoOfThree)],
+      ["the old version's records", async () => oldVersionHas(sixteen, twoOfThree)],
+    ])('pays a 2 of 3 of mine that is beside it in %s', async (_, kept) => {
+      await kept();
+      open('mainnet', 'EVR', EVR_SHARED);
+      fillAndSubmit(twoOfThree.p2shAddress);
+      expect((await screen.findByTestId('live-send-review')).textContent).toContain(twoOfThree.p2shAddress);
+      expect(h.builds.map((b) => b.to)).toEqual([twoOfThree.p2shAddress]);
+    });
+
+    describe('while what the phone keeps is not read', () => {
+      const notChecked = 'This address could not be checked on this phone, so nothing was sent. Try again.';
+      const review = () => screen.getByRole('button', { name: /Review transaction/i }) as HTMLButtonElement;
+
+      /** The phone's storage, its list of keys given by `keys`. */
+      const storageWhose = (keys: () => Promise<string[]>) => setStorageForTests(Object.assign(new MemoryStorageAdapter(), { keys }));
+
+      it.each([
+        ['the lists cannot be read', () => storageWhose(() => Promise.reject(new Error('no storage'))), () => setStorageForTests(new MemoryStorageAdapter())],
+        ['the phone cannot be asked what the old version kept', () => void (h.oldReject = true), () => void (h.oldReject = false)],
+      ])('pays no shared wallet and says so when %s, and goes on when pressed again once it can be', async (_, fail, mend) => {
+        open('mainnet', 'EVR', EVR_SHARED);
+        fail();
+        fillAndSubmit(EVR_SHARED);
+        expect(await screen.findByText(notChecked)).toBeTruthy();
+        expect(h.builds).toEqual([]);
+
+        mend();
+        fireEvent.click(review());
+        expect(await screen.findByTestId('live-send-review')).toBeTruthy();
+        expect(h.builds.map((b) => b.to)).toEqual([EVR_SHARED]);
+      });
+
+      it('pays an ordinary address all the same: nothing is read for it', async () => {
+        open('mainnet', 'EVR', EVR_SHARED);
+        storageWhose(() => Promise.reject(new Error('no storage')));
+        h.oldReject = true;
+        fillAndSubmit(EVR_RECIPIENT);
+        expect(await screen.findByTestId('live-send-review')).toBeTruthy();
+        expect(h.builds.map((b) => b.to)).toEqual([EVR_RECIPIENT]);
+      });
+
+      it('is busy from the tap, builds once for a double tap, and reviews the address that was tapped, whatever is typed meanwhile', async () => {
+        const read = unanswered<string[]>();
+        open('mainnet', 'EVR', EVR_SHARED);
+        storageWhose(() => read.answer);
+        fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: EVR_SHARED } });
+        fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '1' } });
+        act(() => {
+          // Both before the screen is drawn again: a double tap.
+          const button = review();
+          button.click();
+          button.click();
+        });
+        expect(review().disabled).toBe(true);
+        expect(h.builds).toEqual([]);
+
+        fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: EVR_RECIPIENT } });
+        await act(async () => read.sent([]));
+        const shown = await screen.findByTestId('live-send-review');
+        expect(shown.textContent).toContain(EVR_SHARED);
+        expect(shown.textContent).not.toContain(EVR_RECIPIENT);
+        expect(h.builds.map((b) => b.to)).toEqual([EVR_SHARED]);
+      });
+    });
   });
 });

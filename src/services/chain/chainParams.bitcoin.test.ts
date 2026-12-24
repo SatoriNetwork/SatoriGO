@@ -311,8 +311,8 @@ describe('isSpendableAddress on Bitcoin (send-path safety gate)', () => {
 
     // ...and accepting it changes NOTHING about safety. isValidAddress is the
     // lenient "does this look like an address on this chain?" check; the SEND path
-    // gates on isSpendableAddress, which rejects every P2SH form on every chain
-    // because the builder cannot construct a P2SH output at all.
+    // gates on canPay() (p2sh.ts), which pays a P2SH address on Evrmore alone and
+    // anywhere else only what isSpendableAddress takes, which is no P2SH form.
     expect(isSpendableAddress(p2sh, BITCOIN_MAINNET)).toBe(false);
     expect(isSpendableAddress('3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy', BITCOIN_MAINNET)).toBe(false);
   });
