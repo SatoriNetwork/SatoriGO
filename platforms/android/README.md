@@ -115,8 +115,8 @@ states listed there).
   prompt (BiometricPrompt, class 3 biometrics) and is destroyed when a finger or face is enrolled,
   as the iPhone's Keychain item is. Saving needs no prompt, reading does. A read deletes the saved
   passwords only for what can never work again: a key store that does not answer is "failed", and no
-  new key is made over one that wraps a password. A phone whose only
-  biometric is class 2 (many face unlocks) answers `none`, and the app offers nothing.
+  new key is made over one that wraps a password, but for the one a save is writing anew. A phone
+  whose only biometric is class 2 (many face unlocks) answers `none`, and the app offers nothing.
 - Recents shows no picture of the app. The saved picture of an app that was left is turned off
   (`setRecentsScreenshotEnabled(false)` from Android 13; before it the window is secure,
   `FLAG_SECURE`, while the app is paused). Opened over the app, Recents draws its live window

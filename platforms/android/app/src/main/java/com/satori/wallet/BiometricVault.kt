@@ -26,10 +26,10 @@ import javax.crypto.spec.SecretKeySpec
  *
  * File: two bytes (the wrapped key's length), the wrapped key, the sealed password.
  */
-class BiometricVault(private val blobs: BlobFiles, private val publicKey: () -> PublicKey) {
+class BiometricVault(private val blobs: BlobFiles, private val publicKey: (slot: String) -> PublicKey) {
     fun save(name: String, password: String) {
         val dataKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-        val wrapper = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, publicKey(), OAEP) }
+        val wrapper = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, publicKey(name), OAEP) }
         val wrapped = wrapper.doFinal(dataKey.encoded)
         val sealed = VaultCrypto { dataKey }.seal(name, password.toByteArray(Charsets.UTF_8))
         blobs.write(name, ByteBuffer.allocate(2 + wrapped.size + sealed.size).putShort(wrapped.size.toShort()).put(wrapped).put(sealed).array())

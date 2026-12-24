@@ -195,7 +195,7 @@ class BiometricVaultTest {
     private val phone = Phone()
 
     /** As the plugin has it. */
-    private fun onPhone() = BlobFiles(folder()).let { saved -> BiometricVault(saved) { BiometricKey.publicKey(saved, phone.store, phone.make) } }
+    private fun onPhone() = BlobFiles(folder()).let { saved -> BiometricVault(saved) { slot -> BiometricKey.publicKey(saved, slot, phone.store, phone.make) } }
 
     /** A read as the plugin makes it, the prompt accepted: the password, or the word the page is told. */
     private fun ask(name: String): String? {
@@ -261,12 +261,50 @@ class BiometricVaultTest {
     fun aKeyStoreThatDoesNotAnswerMakesNoPairOverASavedPassword() {
         onPhone().save("app", "pw")
         phone.answers = false
-        assertThrows(Exception::class.java) { onPhone().save("app", "pw") }
         assertThrows(Exception::class.java) { onPhone().save("wallet:7", "two") }
         assertEquals(1, phone.made)
         assertFalse(onPhone().has("wallet:7"))
         phone.answers = true
         assertEquals("pw", ask("app"))
+    }
+
+    @Test
+    fun aPairThatCannotBeHadIsMadeAnewForTheOnlySlotThatIsSaved() {
+        onPhone().save("app", "old")
+        // Deleted by Android, as 12 and up does when the screen lock is removed: no pair is given.
+        phone.pair = null
+        assertEquals("failed", ask("app"))
+        onPhone().save("app", "new")
+        assertEquals("new", ask("app"))
+        // Held and not handed out.
+        phone.refusal = UnrecoverableKeyException("Failed to obtain information about key")
+        onPhone().save("app", "newer")
+        assertEquals("newer", ask("app"))
+        assertEquals(3, phone.made)
+    }
+
+    @Test
+    fun aPairThatCannotBeHadIsNotMadeWhereAnotherSlotIsSaved() {
+        onPhone().save("app", "one")
+        onPhone().save("wallet:7", "two")
+        fun kept() = listOf("app", "wallet:7").map { onPhone().blob(it)!!.toList() }
+        val before = kept()
+        fun neitherSlotMakesAPair() {
+            assertThrows(Exception::class.java) { onPhone().save("app", "new") }
+            assertThrows(Exception::class.java) { onPhone().save("wallet:7", "new") }
+            assertEquals(1, phone.made)
+            assertEquals(before, kept())
+        }
+        phone.answers = false
+        neitherSlotMakesAPair()
+        phone.answers = true
+        phone.refusal = UnrecoverableKeyException("Failed to obtain information about key")
+        neitherSlotMakesAPair()
+        phone.refusal = null
+        assertEquals("one", ask("app"))
+        assertEquals("two", ask("wallet:7"))
+        phone.pair = null
+        neitherSlotMakesAPair()
     }
 
     @Test

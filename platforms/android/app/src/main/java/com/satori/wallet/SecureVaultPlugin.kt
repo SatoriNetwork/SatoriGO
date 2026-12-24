@@ -32,7 +32,7 @@ import java.io.File
 class SecureVaultPlugin : Plugin() {
     private val files by lazy { VaultFiles(File(context.filesDir, "vault"), VaultCrypto(KeystoreKey::get)) }
     private val saved by lazy { BlobFiles(File(context.filesDir, "biometric")) }
-    private val passwords by lazy { BiometricVault(saved) { BiometricKey.publicKey(saved) } }
+    private val passwords by lazy { BiometricVault(saved) { slot -> BiometricKey.publicKey(saved, slot) } }
 
     @PluginMethod
     fun get(call: PluginCall) {
