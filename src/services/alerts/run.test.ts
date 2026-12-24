@@ -1068,11 +1068,10 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
   afterEach(() => vi.useRealTimers());
 
   /** A channel of 30 days (or a lock of so many blocks) with a coin in block 900, the server and the phone. */
-  function channel({ timeout = timeoutOfDays(30), height = 900, claim = {} as Partial<WatchClaim>, name = 'Savings' } = {}) {
+  function channel({ timeout = timeoutOfDays(30), height = 900, claim = {} as Partial<WatchClaim>, name = 'Savings', s = new Server() } = {}) {
     const script = scriptOf(timeout);
     const address = addressFor(script);
     const lock = p2shOutputScript(hexToBytes(script));
-    const s = new Server();
     s.listsCoins = true;
     const fund = (at: number, value = 5_00000000n, salt = 0) => s.add(makeTx([{ txid: 'ab'.repeat(32), vout: salt }], [{ lock, value }], salt), at);
     const coin = fund(height);
@@ -1249,7 +1248,6 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
 
   it('far from the end nothing at all is asked of it, and never for more than a day', async () => {
     const c = channel();
-    c.account.claim!.from = c.soon();
     c.at(c.soon() - 10 * DAY);
     const first = await c.look();
     expect(first.reported).toEqual([c.account.key]);
@@ -1263,6 +1261,20 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     expect((await c.look()).reported).toEqual([c.account.key]);
   });
 
+  it('a channel left unread, far from its end, holds no other channel of the chain up', async () => {
+    const s = new Server();
+    const far = channel({ s, timeout: timeoutOfDays(60) });
+    const near = channel({ s });
+    near.account.claim!.spends = near.spends;
+    const run = phone(watchOf([far.account, near.account]), servers(() => s.client(), { notes: readNotes }));
+    near.at(near.soon() - HOUR);
+    expect((await run()).reported).toEqual([far.account.key, near.account.key]);
+    near.at(near.soon() + HOUR);
+    const { titles, reported } = await run();
+    expect(reported).toEqual([near.account.key]);
+    expect(titles).toEqual([CHECK]);
+  });
+
   it('a phone clock set back does not keep it quiet', async () => {
     const c = channel();
     await c.look();
@@ -1273,7 +1285,6 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
   it('an empty answer, from a server behind or half up, and the money there again later: warned in time', async () => {
     const c = channel();
     c.account.claim!.spends = c.spends;
-    c.account.claim!.from = c.soon();
     c.at(c.soon() - HOUR);
     c.s.broken['blockchain.scripthash.listunspent'] = [];
     expect((await c.look()).told).toEqual([]);

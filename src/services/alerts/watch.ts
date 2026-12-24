@@ -44,9 +44,6 @@ export interface WatchClaim {
   /** What the best payment kept on this phone spends of the coins not known to be spent (`txid:vout`). None where no
    *  payment kept pays. */
   spends: string[];
-  /** From when a claim is due soon, by the coins as the phone last saw them, in what the lock counts (seconds since
-   *  1970, or a block height). Absent where none of them was ever seen in a block. */
-  from?: number;
 }
 
 export type ClaimSource = WatchClaim & { address: string };

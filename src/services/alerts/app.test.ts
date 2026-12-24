@@ -16,8 +16,7 @@ import { fakeKeys, recordOf } from '../../test/fakeGroups';
 import { publish, readNotes, fakeRelays } from '../../test/fakeRelays';
 import { fakeSafe, signSafeTx, K1, K2, O1, O2, O3, PAYEE, SAFE } from '../../test/fakeSafe';
 import { EVRMORE_MAINNET, networkFor, RAVENCOIN_MAINNET } from '../chain/chainParams';
-import { channelScript, signCommitment, timeoutLength, timeoutOfDays } from '../chain/channel';
-import { claimSoonFrom } from '../chain/channelClock';
+import { channelScript, signCommitment, timeoutOfDays } from '../chain/channel';
 import { p2shAddress } from '../chain/p2sh';
 import type { LiveTransaction } from '../chain/electrumProvider';
 import type { ProposalToPublish } from '../nostr/groupShapes';
@@ -1137,34 +1136,28 @@ describe('writeWatch: the payment channels that pay each wallet', () => {
     noSecrets(p.kept.watch!);
   });
 
-  it('to claim: what the best payment kept spends of the coins left, and from when the list calls for it, by the oldest of them', async () => {
+  it('to claim: the channel, and what the best payment kept spends of the coins left', async () => {
     const p = phone();
     const payer = fakeKeys('alerts bob')[0];
     const script = bytesToHex(channelScript({ senderPubkey: payer.publicKey, receiverPubkey: S.publicKey, timeout: timeoutOfDays(30) }));
-    const { seconds } = timeoutLength(timeoutOfDays(30)) as { seconds: number };
-    const [OLD, NEW] = [1_700_000_000, 1_700_500_000];
-    const coin = (n: number, since: number) => ({ txid: id(n), vout: 0, value: '500000000', height: n * 100, since });
+    const coin = (n: number) => ({ txid: id(n), vout: 0, value: '500000000', height: n * 100, since: 1_700_000_000 + n * 500_000 });
     const channel = { script: hexToBytes(script), net: EVRMORE_MAINNET };
     const offer = (coins: ReturnType<typeof coin>[]) =>
       signCommitment(channel, { coins: coins.map((c) => ({ ...c, valueSats: BigInt(c.value) })), known: [], pay: { coin: 100_000_000n, assets: {} }, senderKey: payer.privateKey }).commitment;
-    const both = [coin(1, OLD), coin(2, NEW)];
+    const both = [coin(1), coin(2)];
     const kept = (coins: ChannelRow['coins'], commitments = [offer(both)]) => keep(S, row(B, S, { script, coins, commitments }));
     at(named('Coins'));
     const claim = async () => {
       await app.writeWatch();
       return claimsIn(p)[0].claim!;
     };
-    const soon = (since: number) => claimSoonFrom({ seconds }, since + seconds);
 
     await kept(both);
-    expect(await claim()).toMatchObject({ spends: [`${id(1)}:0`, `${id(2)}:0`], from: soon(OLD) });
-    // The older one is gone from the chain: the payment cannot be claimed, and the newer one's lock is what runs.
+    expect(await claim()).toMatchObject({ spends: [`${id(1)}:0`, `${id(2)}:0`] });
+    // One of them is gone from the chain: the payment cannot be claimed.
     await kept([{ ...both[0], spent: true }, both[1]]);
-    expect(await claim()).toMatchObject({ spends: [], from: soon(NEW) });
-    // All gone: nothing to look at before a whole lock has run on the newest ever seen.
-    await kept(both.map((c) => ({ ...c, spent: true as const })));
-    expect(await claim()).toMatchObject({ spends: [], from: soon(NEW) });
-    // None in a block yet: no time to count from. The payment over them is kept all the same.
+    expect(await claim()).toMatchObject({ spends: [] });
+    // None in a block yet: the payment over them is kept all the same.
     await kept(both.map(({ height: _h, since: _s, ...c }) => c));
     expect(await claim()).toEqual({ myKey: hex(S), payer: hex(payer), script, spends: [`${id(1)}:0`, `${id(2)}:0`] });
     // Nothing kept to claim with.

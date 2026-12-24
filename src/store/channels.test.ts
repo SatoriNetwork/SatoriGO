@@ -2272,7 +2272,7 @@ describe('MONEY: coins read earlier are never written over coins read later', ()
     expect((await first.end())[0]).toMatchObject({ holds: money(15n * COIN), paid: money(13n * COIN) });
     expect(await kept(receiver)).toEqual(later);
     // What the check of the closed app goes by.
-    expect(unclaimed(EVRMORE_MAINNET, later[0] as unknown as Row)).toMatchObject({ since: [expect.any(Number), expect.any(Number)], spends: [expect.any(String), expect.any(String)] });
+    expect(unclaimed(EVRMORE_MAINNET, later[0] as unknown as Row)).toEqual({ spends: [expect.any(String), expect.any(String)] });
   });
 
   it.each(['payer', 'receiver'])('a claim sent in between: the coins it spent do not come back for the %s', async (which) => {

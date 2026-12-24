@@ -737,7 +737,7 @@ export type ChannelsLoaded =
 const neverBelowZero = ({ coin, assets }: Amounts = { coin: 0n, assets: {} }): Amounts => ({ coin: coin > 0n ? coin : 0n, assets });
 
 /** Where the lock of each of these coins counts from, of those in a block. */
-export const lockStarts = (coins: readonly Pick<Coin, 'since'>[]): number[] => coins.flatMap((c) => (c.since === undefined ? [] : [c.since]));
+const lockStarts = (coins: readonly Pick<Coin, 'since'>[]): number[] => coins.flatMap((c) => (c.since === undefined ? [] : [c.since]));
 
 const best = (k: Known, row: Row, coins: readonly ChannelCoin[]) =>
   bestCommitment(k.channel, row.commitments, { address: k.address, receiverPubkey: k.terms.receiverPubkey, coins });
@@ -754,20 +754,16 @@ function unreadFor(k: Known, row: Row, coins: readonly ChannelCoin[]): string[] 
 }
 
 /** What a kept channel still has for its receiver to claim, from its row alone, for a reader with no wallet open
- *  (services/alerts): where the lock of each coin not known to be spent counts from, of those in a block, and what the
- *  best payment kept spends of them (`txid:vout`), none where no payment kept pays. */
-export function unclaimed(net: ChainNetwork, row: Row): { since: number[]; spends: string[] } {
+ *  (services/alerts): what the best payment kept spends of the coins not known to be spent (`txid:vout`), none where no
+ *  payment kept pays. */
+export function unclaimed(net: ChainNetwork, row: Row): { spends: string[] } {
   const script = hexToBytes(row.script);
-  const coins = unspent(row);
   const payment = bestCommitment({ script, net, steps: satsOf(row.steps) }, row.commitments, {
     address: p2shAddress(script, net),
     receiverPubkey: readChannelScript(script)!.receiverPubkey,
-    coins,
+    coins: unspent(row),
   });
-  return {
-    since: lockStarts(coins),
-    spends: payment ? txFromHex(payment.commitment.partialTxHex).inputs.map(outpoint) : [],
-  };
+  return { spends: payment ? txFromHex(payment.commitment.partialTxHex).inputs.map(outpoint) : [] };
 }
 
 function viewOf(k: Known, row: Row, tip: Tip | null, fresh: boolean): ChannelView {

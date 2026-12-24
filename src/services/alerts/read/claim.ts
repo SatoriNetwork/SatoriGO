@@ -38,7 +38,7 @@ export async function readClaim(
   const lock = timeoutLength(readChannelScript(script)!.timeout);
   const inTime = 'seconds' in lock;
   const ago = Date.now() - (lastRead ?? 0);
-  const quietUntil = state?.kind === 'claim' && ago >= 0 && ago < READ_EVERY_MS ? Math.max(claim.from ?? 0, state.from) : 0;
+  const quietUntil = state?.kind === 'claim' && ago >= 0 && ago < READ_EVERY_MS ? state.from : 0;
   // A lock in time is judged by the phone's clock with nothing asked; one in blocks needs the chain's height.
   if (inTime && Date.now() / 1000 < quietUntil) return null;
 

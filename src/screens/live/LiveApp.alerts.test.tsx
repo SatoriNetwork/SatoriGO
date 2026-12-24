@@ -44,7 +44,21 @@ vi.mock('#platform-native', async (original) => ({
     },
   },
 }));
-vi.mock('./LiveChainTools', () => ({ LiveChainTools: ({ open }: { open?: string }) => <p>tools: {open ?? 'the list'}</p> }));
+// As the real one: it opens at the tool it is given, and keeps for itself that it was closed to the list.
+vi.mock('./LiveChainTools', async () => {
+  const { useState } = await import('react');
+  return {
+    LiveChainTools: ({ open: first }: { open?: string }) => {
+      const [open, setOpen] = useState(first);
+      return (
+        <>
+          <p>tools: {open ?? 'the list'}</p>
+          <button onClick={() => setOpen(undefined)}>close tool</button>
+        </>
+      );
+    },
+  };
+});
 vi.mock('./LiveSettings', () => ({ LiveSettings: ({ onBack }: { onBack: () => void }) => <button onClick={onBack}>back</button> }));
 
 import { LiveApp } from './LiveApp';
@@ -59,7 +73,21 @@ beforeEach(() => {
 afterEach(() => {
   useLiveStore.getState().stopAutoRefresh();
   cleanup();
+  vi.useRealTimers();
 });
+
+/** The app open on Home with one wallet, and a way to tap a notice of that wallet. */
+async function openApp() {
+  const switchWallet = vi.fn(async () => undefined);
+  render(<LiveApp />);
+  await waitFor(() => expect(useLiveStore.getState().phase).not.toBe('boot'));
+  act(() => useLiveStore.setState({ phase: 'ready', syncing: 'idle', wallets: [{ id: 'w1' }] as never, activeWalletId: null, address: '', switchWallet }));
+  const tapped = async (to?: 'channels' | 'groups') => {
+    tap.notice = { walletId: 'w1', to };
+    await act(async () => void window.dispatchEvent(new Event('satori-resume')));
+  };
+  return { switchWallet, tapped };
+}
 
 describe('LiveApp and the alerts', () => {
   it('joins them once, and says which screen is in front as it changes', async () => {
@@ -79,18 +107,25 @@ describe('LiveApp and the alerts', () => {
   });
 
   it.each(['channels', 'groups'] as const)("opens a notice at the wallet's tool it names (%s), and again at the next tap", async (tool) => {
-    const switchWallet = vi.fn(async () => undefined);
-    render(<LiveApp />);
-    await waitFor(() => expect(useLiveStore.getState().phase).not.toBe('boot'));
-    act(() => useLiveStore.setState({ phase: 'ready', syncing: 'idle', wallets: [{ id: 'w1' }] as never, activeWalletId: null, address: '', switchWallet }));
-    const tapped = async () => {
-      tap.notice = { walletId: 'w1', to: tool };
-      await act(async () => void window.dispatchEvent(new Event('satori-resume')));
-    };
-    await tapped();
+    // Two taps of a person are never in the same millisecond.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { switchWallet, tapped } = await openApp();
+    await tapped(tool);
     expect(screen.getByText(`tools: ${tool}`)).toBeTruthy();
     expect(switchWallet.mock.calls).toEqual([['w1']]);
-    await tapped();
+    // Closed to the list: the next tap opens it once more.
+    fireEvent.click(screen.getByText('close tool'));
+    expect(screen.getByText('tools: the list')).toBeTruthy();
+    vi.setSystemTime(Date.now() + 1000);
+    await tapped(tool);
     expect(screen.getByText(`tools: ${tool}`)).toBeTruthy();
+  });
+
+  it('opens a notice of money at Home, from another screen', async () => {
+    const { switchWallet, tapped } = await openApp();
+    fireEvent.click(screen.getByText('settings'));
+    await tapped();
+    expect(screen.getByText('settings')).toBeTruthy();
+    expect(switchWallet.mock.calls).toEqual([['w1']]);
   });
 });

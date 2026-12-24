@@ -3,12 +3,11 @@
 // it is not part of the folder's index.
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import { claimDeadline, readChannelScript, timeoutLength } from '../chain/channel';
-import { claimSoonFrom } from '../chain/channelClock';
+import { readChannelScript } from '../chain/channel';
 import type { ChainNetwork } from '../chain/chainParams';
 import { isPubkey } from '../chain/multisig';
 import { p2shAddress } from '../chain/p2sh';
-import { keptChannelLists, lockStarts, unclaimed, type Row } from '../../store/channels';
+import { keptChannelLists, unclaimed, type Row } from '../../store/channels';
 import { walletKeys } from './groups';
 import type { ClaimSource, WatchChannel, WatchSources } from './watch';
 
@@ -39,15 +38,10 @@ export function watchChannel(rows: readonly Row[], myKey: string, ownKeys: reado
   return payers.size ? { myKey: myKey.toLowerCase(), payers: [...payers].sort() } : null;
 }
 
-/** One channel, for when its money is to be claimed: from when that is soon is the list's own rule, by the oldest coin
- *  left in a block. With none left, by the newest ever seen: there is nothing to look at before a lock has run on it. */
+/** One channel, for when its money is to be claimed. */
 function watchClaim(row: Row, net: ChainNetwork, myKey: string, payer: string): ClaimSource {
-  const script = hexToBytes(row.script);
-  const { since, spends } = unclaimed(net, row);
-  const seen = lockStarts(row.coins);
-  const takeBackFrom = claimDeadline({ script, net }, since.length || !seen.length ? since : [Math.max(...seen)]);
-  const from = takeBackFrom === null ? {} : { from: claimSoonFrom(timeoutLength(readChannelScript(script)!.timeout), takeBackFrom) };
-  return { address: p2shAddress(script, net), myKey, payer, script: row.script, spends, ...from };
+  const address = p2shAddress(hexToBytes(row.script), net);
+  return { address, myKey, payer, script: row.script, spends: unclaimed(net, row).spends };
 }
 
 /** Per wallet id, what the check is to look at of the channels that pay it on its chain: whose notes, key by key, and
