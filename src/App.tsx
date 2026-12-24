@@ -4,7 +4,7 @@ import { useBrandingStore } from './store/brandingStore';
 import { Toasts } from './components/Toasts';
 import { LiveApp } from './screens/live/LiveApp';
 import { LiveMagicImport } from './screens/live/LiveMagicImport';
-import { nativeMagicKeys } from '#platform-native';
+import { isAndroid, nativeMagicKeys } from '#platform-native';
 import { DappApproval, type DappHostSession } from './screens/dapp/DappApproval';
 import { SatoriPage } from './screens/satoriPage/SatoriPage';
 import { liveService, useLiveStore } from './store/liveStore';
@@ -148,18 +148,14 @@ function MainApp() {
   // settings (theme/accent) and branding (logos) before mounting it; LiveApp's
   // own init() drives the wallet phase (onboarding / locked / ready).
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      await Promise.all([
-        useSettingsStore.getState().load(),
-        useBrandingStore.getState().load(),
-      ]);
-      if (!cancelled) setBooted(true);
-    })();
-    return () => {
-      cancelled = true;
-    };
+    void Promise.all([useSettingsStore.getState().load(), useBrandingStore.getState().load()]).then(
+      () => setBooted(true),
+      isAndroid ? () => useLiveStore.setState({ phase: 'unread' }) : undefined,
+    );
   }, []);
+
+  // A read refused at the start: main.tsx's page for a screen that cannot be drawn, which loads the app anew.
+  if (phase === 'unread') throw new Error("The phone's store refused a read at the start.");
 
   if (!booted) {
     return (

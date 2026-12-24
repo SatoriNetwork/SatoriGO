@@ -841,6 +841,7 @@ function cacheProvider(): TransactionCacheProvider {
  */
 export type LivePhase =
   | 'boot'
+  | 'unread' // Android alone: the phone's store refused a read at the start (App.tsx)
   | 'onboarding'
   | 'force-app-password'
   | 'app-locked'
@@ -3437,7 +3438,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         await landWithNoAppPassword();
       }
     } catch (err) {
-      set({ phase: 'onboarding', error: String(err) });
+      set({ phase: isAndroid ? 'unread' : 'onboarding', error: String(err) });
     }
   },
 
@@ -3909,8 +3910,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         explorerUrlTemplate:
           typeof explorer === 'string' && explorer.trim() ? explorer : defaultExplorerFor(explorerChain),
       });
-    } catch {
-      // ignore — listing is best-effort
+    } catch (err) {
+      // Best-effort, but at the Android app's start: no screen is drawn from a list that was not read.
+      if (isAndroid && get().phase === 'boot') throw err;
     }
   },
 
