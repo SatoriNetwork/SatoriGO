@@ -46,6 +46,7 @@ import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { Toggle } from '../../components/Toggle';
 import { saveTextFile } from '../../services/saveFile';
 import { figureText } from '../../services/chain/coinFigures';
+import { exportedRows } from '../../services/chain/madeRow';
 import { notNothing, shownAmount } from './rowFigure';
 import type { SavedFile } from '../../platform/types';
 import {
@@ -291,14 +292,14 @@ function csvEscape(field: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
-/** Build a CSV document (header + one row per tx) from the live transactions.
+/** Build a CSV document (header + one row per tx, two for a making) from the live transactions.
  *  `noteOf` says what the list marks a row with, or ''. */
 export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: string, places = nativeDecimalsFor(), noteOf: (tx: LiveTransaction) => string = () => '', family = activeFamily()): string {
   // Where a token moved, its contract: a copy of a name has the name alone in common.
   const tokens = txs.some((t) => t.contractAddress);
   const notes = txs.some(noteOf);
   const figure = (amount: number) => notNothing(amount, figureText(amount, places));
-  const rows = txs.map((t) => [
+  const rows = txs.flatMap((t) => exportedRows(t, nativeTicker)).map((t) => [
     new Date(t.timestamp).toISOString(),
     t.direction,
     t.asset,

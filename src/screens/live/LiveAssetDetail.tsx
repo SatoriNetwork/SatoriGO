@@ -90,6 +90,9 @@ export function AssetTxRow({
   const destroyed = tx.destroyedNative;
   const positiveTone = staking || quiet || destroyed ? false : isIn;
   const arrowIn = staking ? staking.incoming : isIn;
+  // A making's row names the asset twice, in its title and its amount, and says two facts under the title: the
+  // name and the amount give way, as on Home's Activity, so that what was destroyed is never cut.
+  const gives = destroyed ? ({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const) : {};
   return (
     <div
       role="button"
@@ -132,7 +135,7 @@ export function AssetTxRow({
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span {...(staking ? { 'data-testid': `live-tx-staking-${tx.txid}` } : {})}>
+          <span style={gives} {...(staking ? { 'data-testid': `live-tx-staking-${tx.txid}` } : {})}>
             {staking ? staking.title : satoriClaimRowTitle(tx) ?? (destroyed ? `Made ${shownAsset}` : isIn ? 'Received' : 'Sent')}
           </span>
           {tx.status === 'pending' && (
@@ -142,13 +145,11 @@ export function AssetTxRow({
         </div>
         <div
           className="text-dim"
-          style={{ fontSize: 10.5, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          style={{ fontSize: 10.5, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: destroyed ? 'normal' : 'nowrap' }}
         >
           {staking
             ? staking.subtitle
-            : destroyed
-              ? `${fmtWithDecimals(destroyed, nativeDecimalsFor())} ${nativeTickerFor()} destroyed`
-              : new Date(tx.timestamp).toLocaleDateString()}
+            : `${new Date(tx.timestamp).toLocaleDateString()}${destroyed ? ` · ${fmtWithDecimals(destroyed, nativeDecimalsFor())} ${nativeTickerFor()} destroyed` : ''}`}
         </div>
       </div>
       <div
@@ -160,6 +161,8 @@ export function AssetTxRow({
           minWidth: 'min-content',
           maxWidth: '50%',
           color: positiveTone ? 'var(--success)' : 'var(--text)',
+          ...gives,
+          ...(destroyed ? { maxWidth: '40%' } : {}),
         }}
       >
         {staking

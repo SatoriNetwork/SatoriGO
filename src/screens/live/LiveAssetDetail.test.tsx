@@ -263,6 +263,13 @@ describe("a coin's page: an asset this wallet made", () => {
     expect(row).toHaveTextContent('+100 USDT');
     expect(row).not.toHaveTextContent('Received');
   });
+
+  it('has its date too, on the line of the coin destroyed', () => {
+    useLiveStore.setState({ txs: [{ ...tx(2), asset: 'USDT', amount: 100, destroyedNative: 500 }] });
+    renderDetail();
+    const date = new Date(tx(2).timestamp).toLocaleDateString();
+    expect(screen.getByText(`${date} · 500 EVR destroyed`)).toBeInTheDocument();
+  });
 });
 
 describe("a coin's page: a balance under the last place its figure writes", () => {
