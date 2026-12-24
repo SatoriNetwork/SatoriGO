@@ -295,6 +295,17 @@ describe('balances', () => {
     expect(out[2]).toEqual([]);
   });
 
+  it('money as large as what was sent is told once a second look showed the balance without it', () => {
+    const out = runBal(bal(100, 100n, undefined, 0), bal(101, 0n, undefined, 0), bal(102, 0n, undefined, 0), bal(9000, 100n, undefined, 0));
+    expect(out.map((n) => n.map((x) => x.base))).toEqual([[], [], [], [100n]]);
+  });
+
+  it('the same from a state kept with the balance of long ago still in it', () => {
+    const kept: AccountState = { kind: 'balances', block: 200, floor: 100, seen: [], assets: { '': { bal: '0', told: '0', waits: 0, floor: 100, was: '100' } } };
+    const out = runFrom(kept, bal(201, 0n, undefined, 0), bal(9000, 100n, undefined, 0));
+    expect(out.map((n) => n.map((x) => x.base))).toEqual([[], [100n]]);
+  });
+
   it('an asset with no answer keeps what was known; a new one is noted, not told', () => {
     let state = advance(undefined, bal(100, 5n)).state;
     state = advance(state, { kind: 'balances', block: 101, patience: 0, balances: [{ asset: '0xt', base: 9n, decimals: 6 }] }).state;

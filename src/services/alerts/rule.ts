@@ -117,7 +117,8 @@ interface AssetState {
   waits: number;
   /** Listed payments at or below this block are old. */
   floor: number;
-  /** What `bal` was before it last changed. */
+  /** What `bal` was before it last changed, until a second look shows the same
+   *  balance as the last one. */
   was?: string;
 }
 
@@ -309,7 +310,9 @@ function advanceBalances(state: AccountState | undefined, reading: BalancesReadi
     }
     const sinceBal = BigInt(a.told) + (told[b.asset] ?? 0n);
     const unnamed = b.base - BigInt(a.bal) - sinceBal;
-    const moved = { ...fresh(b, a.floor), was: a.bal === b.base.toString() ? a.was : a.bal };
+    // `was` is for one short answer of a server, and is gone at the next look
+    // that agrees: kept longer, that much money coming in again is never told.
+    const moved = { ...fresh(b, a.floor), was: a.bal === b.base.toString() ? undefined : a.bal };
     if (unnamed <= 0n || b.base.toString() === a.was || (called && b.asset === '')) {
       // Named, spent, back to what it was before a short answer, or the
       // person's own doing: nothing to add.
