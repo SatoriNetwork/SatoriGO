@@ -132,6 +132,12 @@ describe('what the forms say', () => {
     expect(boxSays()).toBe('Import without a password (less secure)');
   });
 
+  it('the new wallet form is headed by what it does', () => {
+    render(<LiveOnboarding />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create new wallet' }));
+    expect(byId('live-create').querySelector('h3')!.textContent).toBe('Create a wallet');
+  });
+
   it('the new wallet form says the phrase comes next, not that it is shown once', () => {
     render(<LiveOnboarding />);
     fireEvent.click(screen.getByRole('button', { name: 'Create new wallet' }));

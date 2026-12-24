@@ -559,7 +559,7 @@ function CreateForm({ onBack }: { onBack(): void }) {
 
   return (
     <form onSubmit={handleSubmit} data-testid="live-create" data-back-held={loading} style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-      <h3 style={{ marginBottom: 4 }}>{addingWallet ? 'Add a wallet' : 'Create live wallet'}</h3>
+      <h3 style={{ marginBottom: 4 }}>{addingWallet ? 'Add a wallet' : 'Create a wallet'}</h3>
       <p className="text-dim" style={{ fontSize: 12, marginBottom: 18 }}>
         {`A new wallet will be created on the real ${chainDisplayName(network)} mainnet. You will see your recovery phrase next. Write it down.`}
       </p>
