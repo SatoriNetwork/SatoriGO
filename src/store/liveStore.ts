@@ -5,6 +5,7 @@
 import { create, type StoreApi } from 'zustand';
 import { parseAmount, formatAmount, formatListAmount, amountToNumber } from '../services/chain/amounts';
 import { addCoins } from '../services/chain/coinFigures';
+import { asMaking } from '../services/chain/madeRow';
 import {
   LiveWalletService,
   BroadcastGatedError,
@@ -1913,7 +1914,7 @@ export function mergeTransactions(lists: LiveTransaction[][]): LiveTransaction[]
   for (const entries of groups.values()) {
     // One address, nothing to aggregate: the classifier's view IS the wallet's.
     if (entries.length === 1) {
-      merged.push(entries[0]);
+      merged.push(asMaking(entries[0], entries));
       continue;
     }
 
@@ -1951,13 +1952,14 @@ export function mergeTransactions(lists: LiveTransaction[][]): LiveTransaction[]
     // Keep the sender's view for the descriptive fields: its counterparty is the
     // external recipient, which is the useful one to show.
     const representative = entries.find((e) => e.direction === 'out') ?? entries[0];
-    merged.push({
+    const row: LiveTransaction = {
       ...representative,
       asset,
       amount: Math.abs(net),
       direction: net >= 0 ? 'in' : 'out',
       feeEvr,
-    });
+    };
+    merged.push(asMaking(row, entries));
   }
 
   return merged.sort(compareLiveTx);

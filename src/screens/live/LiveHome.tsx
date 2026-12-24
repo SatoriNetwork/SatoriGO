@@ -343,11 +343,13 @@ function TxRow({
   // A NATIVE STAKING row (Epix and any future cosmos/evm chain). Absent on every
   // other row, and everything below then reads exactly as it did before.
   const staking = tx.staking && stakingCtx ? stakingRowLabel(tx.staking, stakingCtx) : null;
+  // An asset this wallet made: nobody sent it, and coin was destroyed for it.
+  const destroyed = tx.destroyedNative;
   // Green is reserved for coins that actually arrived from someone else. A
   // stake leaves for the staking module and a claim comes back from it: both
   // are the user's own bookkeeping, so both stay in the neutral tone, with the
   // arrow the only thing that says which way it went.
-  const positiveTone = staking || unlisted ? false : isIn;
+  const positiveTone = staking || unlisted || destroyed ? false : isIn;
   const arrowIn = staking ? staking.incoming : isIn;
   // WHO it came from or went to, by name when the user has one for the address.
   // The txid is the fallback where a chain shows no counterparty (Monero).
@@ -401,7 +403,7 @@ function TxRow({
             style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
             {...(staking ? { 'data-testid': `live-tx-staking-${openId}` } : {})}
           >
-            {staking ? staking.title : satoriClaimRowTitle(tx) ?? `${isIn ? 'Received' : 'Sent'} ${shownAsset}`}
+            {staking ? staking.title : satoriClaimRowTitle(tx) ?? `${destroyed ? 'Made' : isIn ? 'Received' : 'Sent'} ${shownAsset}`}
           </span>
           {tx.status === 'pending' && (
             <span className="chip warning" style={{ fontSize: 9, padding: '1px 5px', flexShrink: 0 }}>pending</span>
@@ -416,11 +418,15 @@ function TxRow({
             chain gave us one. The txid stays the second line everywhere else. */}
         <div
           className="text-dim"
-          title={staking || !tx.counterparty ? undefined : tx.counterparty}
+          title={staking || destroyed || !tx.counterparty ? undefined : tx.counterparty}
           data-testid={`live-tx-party-${openId.slice(0, 8)}`}
           style={{ fontSize: 10.5, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
-          {staking ? staking.subtitle : party ?? (tx.txid ? `${tx.txid.slice(0, 10)}...` : 'n/a')}
+          {staking
+            ? staking.subtitle
+            : destroyed
+              ? `${masked ? MASKED : fmtAmount(destroyed, nativeDecimalsFor())} ${nativeTickerFor()} destroyed`
+              : party ?? (tx.txid ? `${tx.txid.slice(0, 10)}...` : 'n/a')}
         </div>
       </div>
       {/* Right-aligned amount: cap its width and single-line ellipsis so a long

@@ -118,12 +118,14 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
   }
 
   const incoming = tx.direction === 'in';
+  // An asset this wallet made: nobody sent it, coin was destroyed for it, and the fee was ours.
+  const destroyed = tx.destroyedNative;
   // A staking transaction is the user's own bookkeeping, never a payment from a
   // stranger: neutral tone both ways, with the arrow saying which direction the
   // coins moved (out to the module, back for a claim).
   const arrowIn = staking ? staking.incoming : incoming;
   const statusChip = tx.status === 'confirmed' ? 'success' : 'warning';
-  const heroTone = statusChip === 'success' ? (staking ? 'neutral' : incoming ? 'success' : 'neutral') : statusChip;
+  const heroTone = statusChip === 'success' ? (staking || destroyed ? 'neutral' : incoming ? 'success' : 'neutral') : statusChip;
   const icon =
     tx.status === 'pending' ? (
       <Clock size={26} />
@@ -167,9 +169,9 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
         <div className="card">
           <div className="summary-table">
             <div className="sum-row">
-              <span className="sum-key">{staking || claimTitle ? 'Action' : 'Direction'}</span>
+              <span className="sum-key">{staking || claimTitle || destroyed ? 'Action' : 'Direction'}</span>
               <span className="sum-val" data-testid={staking ? `live-tx-staking-${tx.txid}` : undefined}>
-                {staking ? staking.title : claimTitle ?? (incoming ? 'Received' : 'Sent')}
+                {staking ? staking.title : claimTitle ?? (destroyed ? 'Made' : incoming ? 'Received' : 'Sent')}
               </span>
             </div>
             <div className="sum-row">
@@ -226,24 +228,31 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
                 })}
               </span>
             </div>
-            <div className="sum-row">
-              <span className="sum-key">{incoming ? 'From' : 'To'}</span>
-              {tx.counterparty ? (
-                <span className="sum-val mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-                  {`${tx.counterparty.slice(0, 10)}…${tx.counterparty.slice(-6)}`}
-                  <CopyButton value={tx.counterparty} label="Copy address" size={12} />
-                </span>
-              ) : isMonero ? (
-                // Readable, not truncated, and NOT copyable: there is no
-                // address behind it.
-                <span className="sum-val text-dim" data-testid="live-tx-counterparty-private" style={{ fontSize: 11, textAlign: 'right' }}>
-                  {MONERO_COUNTERPARTY_NOTE}
-                </span>
-              ) : (
-                <span className="sum-val mono" style={{ fontSize: 11 }}>n/a</span>
-              )}
-            </div>
-            {!incoming && tx.feeEvr > 0 && (
+            {destroyed ? (
+              <div className="sum-row">
+                <span className="sum-key">Destroyed for good</span>
+                <span className="sum-val tnum">{fmtAmount(destroyed, nativeDecimalsFor())} {nativeTicker}</span>
+              </div>
+            ) : (
+              <div className="sum-row">
+                <span className="sum-key">{incoming ? 'From' : 'To'}</span>
+                {tx.counterparty ? (
+                  <span className="sum-val mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                    {`${tx.counterparty.slice(0, 10)}…${tx.counterparty.slice(-6)}`}
+                    <CopyButton value={tx.counterparty} label="Copy address" size={12} />
+                  </span>
+                ) : isMonero ? (
+                  // Readable, not truncated, and NOT copyable: there is no
+                  // address behind it.
+                  <span className="sum-val text-dim" data-testid="live-tx-counterparty-private" style={{ fontSize: 11, textAlign: 'right' }}>
+                    {MONERO_COUNTERPARTY_NOTE}
+                  </span>
+                ) : (
+                  <span className="sum-val mono" style={{ fontSize: 11 }}>n/a</span>
+                )}
+              </div>
+            )}
+            {(!incoming || destroyed) && tx.feeEvr > 0 && (
               <div className="sum-row">
                 <span className="sum-key">Network fee</span>
                 <span className="sum-val tnum">{fmtAmount(tx.feeEvr, nativeDecimalsFor())} {nativeTicker}</span>

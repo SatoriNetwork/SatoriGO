@@ -196,4 +196,20 @@ describe('LiveTxDetail', () => {
       expect(screen.queryByTestId('live-tx-explorer')).toBeNull();
     });
   });
+
+  it('says an asset was made and what was destroyed for it, not who it came from', () => {
+    hoisted.family = 'utxo';
+    hoisted.ticker = 'EVR';
+    hoisted.decimals = 8;
+    hoisted.state.txs = [
+      tx({ asset: 'WALKNINE', amount: 100, feeEvr: 0.00339, destroyedNative: 500, counterparty: 'EXissueAssetXXXXXXXXXXXXXXXXYiYRBD' }),
+    ];
+    renderDetail();
+    const rows = [...document.querySelectorAll('.sum-row')].map((row) => [...row.children].map((c) => c.textContent).join(': '));
+    expect(rows).toEqual(
+      expect.arrayContaining(['Action: Made', 'Amount: 100 WALKNINE', 'Destroyed for good: 500 EVR', 'Network fee: 0.00339 EVR']),
+    );
+    expect(rows.filter((row) => /^(From|To|Direction):/.test(row))).toEqual([]);
+    expect(screen.getByTestId('live-tx-amount').textContent).toBe('+100 WALKNINE');
+  });
 });

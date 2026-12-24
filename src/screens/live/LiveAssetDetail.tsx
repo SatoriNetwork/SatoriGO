@@ -10,7 +10,7 @@ import { UntrustedTokenBanner } from '../../components/UntrustedTokenBadge';
 import { SyncStatusPill } from '../../components/SyncStatusPill';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
 import { EmptyState } from '../../components/EmptyState';
-import { useLiveStore, activeFamily, isRemovableAsset, nativeTickerFor, chainDisplayName } from '../../store/liveStore';
+import { useLiveStore, activeFamily, isRemovableAsset, nativeTickerFor, nativeDecimalsFor, chainDisplayName } from '../../store/liveStore';
 import { allPendingSatoriRewards, satoriClaimRowTitle, SATORI_CLAIM_TITLE } from '../../store/satoriRewards';
 import { satoriLockText } from '../../store/evmSend';
 import { isLegacyAsset, getAssetNote } from '../../services/assetNotes';
@@ -79,7 +79,9 @@ function AssetTxRow({
   // Native staking: this asset's own list would otherwise show a delegation as
   // "Sent 0 EPIX", which is the one reading that is actively wrong.
   const staking = tx.staking ? stakingRowLabel(tx.staking, { ticker: shownAsset, decimals, monikerOf }) : null;
-  const positiveTone = staking ? false : isIn;
+  // An asset this wallet made: nobody sent it, and coin was destroyed for it.
+  const destroyed = tx.destroyedNative;
+  const positiveTone = staking || destroyed ? false : isIn;
   const arrowIn = staking ? staking.incoming : isIn;
   return (
     <div
@@ -123,7 +125,7 @@ function AssetTxRow({
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
           <span {...(staking ? { 'data-testid': `live-tx-staking-${tx.txid}` } : {})}>
-            {staking ? staking.title : satoriClaimRowTitle(tx) ?? (isIn ? 'Received' : 'Sent')}
+            {staking ? staking.title : satoriClaimRowTitle(tx) ?? (destroyed ? `Made ${shownAsset}` : isIn ? 'Received' : 'Sent')}
           </span>
           {tx.status === 'pending' && (
             <span className="chip warning" style={{ fontSize: 9, padding: '1px 5px' }}>pending</span>
@@ -133,7 +135,11 @@ function AssetTxRow({
           className="text-dim"
           style={{ fontSize: 10.5, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
-          {staking ? staking.subtitle : new Date(tx.timestamp).toLocaleDateString()}
+          {staking
+            ? staking.subtitle
+            : destroyed
+              ? `${fmtWithDecimals(destroyed, nativeDecimalsFor())} ${nativeTickerFor()} destroyed`
+              : new Date(tx.timestamp).toLocaleDateString()}
         </div>
       </div>
       <div

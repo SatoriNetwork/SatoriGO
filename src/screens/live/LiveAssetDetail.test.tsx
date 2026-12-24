@@ -252,3 +252,15 @@ describe("an EVM token's page", () => {
     family.mockRestore();
   });
 });
+
+describe("a coin's page: an asset this wallet made", () => {
+  it('says so, and what was destroyed for it', () => {
+    useLiveStore.setState({ txs: [{ ...tx(2), asset: 'USDT', amount: 100, destroyedNative: 500 }] });
+    renderDetail();
+    const row = screen.getByTestId(/^live-tx-row-/);
+    expect(row).toHaveTextContent('Made USDT');
+    expect(row).toHaveTextContent('500 EVR destroyed');
+    expect(row).toHaveTextContent('+100 USDT');
+    expect(row).not.toHaveTextContent('Received');
+  });
+});

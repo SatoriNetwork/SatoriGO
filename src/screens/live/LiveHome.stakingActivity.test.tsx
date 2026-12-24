@@ -357,4 +357,34 @@ describe('Activity: unlisted arrivals and the counterparty line (1.6.3)', () => 
     // No counterparty (a chain that shows none): the txid, as before.
     expect(screen.getByTestId(`live-tx-party-${H('e4').slice(0, 8)}`)).toHaveTextContent(`${H('e4').slice(0, 10)}...`);
   }, 60_000);
+
+  it('says an asset was made and what was destroyed for it, not who it came from', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'My coins', 'mainnet');
+    await state().loadWallets();
+    storeMod.useLiveStore.setState({
+      historyLoading: false,
+      txs: [row({ txid: H('f1'), asset: 'WALKNINE', amount: 100, destroyedNative: 500 })],
+    });
+    renderActivity();
+    const made = screen.getByTestId(`live-tx-row-${H('f1').slice(0, 8)}`);
+    expect(made).toHaveTextContent('Made WALKNINE');
+    expect(made).toHaveTextContent('+100 WALKNINE');
+    expect(screen.getByTestId(`live-tx-party-${H('f1').slice(0, 8)}`)).toHaveTextContent(/^500 EVR destroyed$/);
+    expect(made).not.toHaveTextContent('From');
+  }, 60_000);
+
+  it('keeps the coin destroyed off an Activity row while balances are hidden', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'My coins', 'mainnet');
+    await state().loadWallets();
+    storeMod.useLiveStore.setState({
+      hideBalances: true,
+      historyLoading: false,
+      txs: [row({ txid: H('f1'), asset: 'WALKNINE', amount: 100, destroyedNative: 500 })],
+    });
+    renderActivity();
+    const made = screen.getByTestId(`live-tx-row-${H('f1').slice(0, 8)}`);
+    expect(made).toHaveTextContent('EVR destroyed');
+    expect(made).not.toHaveTextContent(/500|100/);
+    storeMod.useLiveStore.setState({ hideBalances: false });
+  }, 60_000);
 });

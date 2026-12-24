@@ -28,6 +28,7 @@ import type {
   ElectrumHistoryItem,
   ElectrumUtxo,
 } from './electrumTypes';
+import { issueChainFor } from './assetIssue';
 import { addCoins } from './coinFigures';
 import { electrumListUnspent } from './electrumClient';
 import { addressToElectrumScripthash, p2pkScript, scriptToElectrumScripthash } from './keys';
@@ -207,6 +208,14 @@ export interface LiveTransaction {
   /** Total native output value of the WHOLE transaction, in whole coins. Equal
    *  on every entry for the same txid, so a merge can take it from any of them. */
   totalOutNative?: number;
+  /** Coin this transaction destroyed to make an asset or more of one (paid to the chain's burn addresses,
+   *  assetIssue.ts), in whole coins, where this wallet's coin went in. Equal on every entry for the txid. On a
+   *  row of the wallet (mergeTransactions) it is there only when what was made came to it, and the row then
+   *  reads as a making. OPTIONAL: a row kept by an older build has none and reads as before. */
+  destroyedNative?: number;
+  /** What such a transaction brought THIS address of the asset it made: never the owner token (NAME!) that comes
+   *  with it or goes back, which the figures above may be of. For the merge alone (asMaking), and on no row. */
+  made?: { asset: string; amount: number };
   status: 'confirmed' | 'pending';
   blockHeight?: number;
   timestamp: number;
@@ -1114,12 +1123,18 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
     const receivedByAsset = new Map<string, number>();
     // Total EVR out across ALL outputs (for fee when we are the sender).
     let totalEvrOut = 0;
+    // What of it went to the chain's burn addresses, which nobody can spend from.
+    let destroyedEvr = 0;
+    const burns = Object.values(issueChainFor(this.net)?.burn ?? {});
 
     for (const vout of tx.vout) {
       // A chain with no asset protocol has no asset outputs, so any `asset`
       // field is noise — ignoring it keeps every tx classified as native.
       const asset = this.hasAssets ? vout.scriptPubKey.asset : undefined;
-      if (!asset) totalEvrOut = addCoins(totalEvrOut, vout.value);
+      if (!asset) {
+        totalEvrOut = addCoins(totalEvrOut, vout.value);
+        if (burns.some((b) => voutPaysTo(vout.scriptPubKey, b.address))) destroyedEvr = addCoins(destroyedEvr, vout.value);
+      }
       if (!voutPaysTo(vout.scriptPubKey, address)) continue;
       if (asset) {
         receivedByAsset.set(asset.name, addCoins(receivedByAsset.get(asset.name) ?? 0, asset.amount));
@@ -1154,8 +1169,10 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
     let dominantAsset = '';
     let dominantNet = 0;
     const names = new Set<string>([...receivedByAsset.keys(), ...spentByAsset.keys()]);
+    let made: LiveTransaction['made'];
     for (const name of names) {
       const net = addCoins(receivedByAsset.get(name) ?? 0, -(spentByAsset.get(name) ?? 0));
+      if (destroyedEvr > 0 && net > EPS && !name.endsWith('!')) made = { asset: name, amount: net };
       if (Math.abs(net) > EPS && Math.abs(net) > Math.abs(dominantNet)) {
         dominantAsset = name;
         dominantNet = net;
@@ -1200,6 +1217,8 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       feeEvr,
       spentNative: spentEvr,
       totalOutNative: totalEvrOut,
+      ...(destroyedEvr > 0 && spentEvr > 0 ? { destroyedNative: destroyedEvr } : {}),
+      ...(made ? { made } : {}),
       status,
       blockHeight,
       timestamp,
