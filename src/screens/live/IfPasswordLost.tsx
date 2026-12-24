@@ -1,11 +1,10 @@
 // What losing the app password costs, said before one is set (the offer, and Settings). On a phone that can
 // still bring the old version's keys in, not every wallet is lost with it.
 
-import type { WalletSummary } from '../../services/chain/liveWallet';
 import { useOldVersionKept } from './useOldVersionKept';
 import { backupNoun, restoredFrom } from './walletKindTag';
 
-export function IfPasswordLost({ wallets }: { wallets: WalletSummary[] }) {
+export function IfPasswordLost({ wallets }: { wallets: Parameters<typeof restoredFrom>[0] }) {
   const oldVersionKept = useOldVersionKept({ sure: true });
   return (
     <>

@@ -22,7 +22,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type ChainNetwork } from './chain/chainParams';
-import { EVM_NETWORK } from './chain/engine';
+import { EVM_NETWORK, type WalletFamily } from './chain/engine';
 import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
 import { siblingName } from './chain/siblings';
 import { recordMagicUsed } from './magicUsed';
@@ -53,7 +53,7 @@ const RAVENCOIN_P2PKH = 0x3c;
 const b58c = base58check(sha256);
 
 const isEvm = (kind: MagicItemKind) => kind === 'daily-words' || kind === 'daily-key';
-const familyOf = (kind: MagicItemKind) => (isEvm(kind) ? 'evm' : 'utxo');
+const familyOf = (kind: MagicItemKind): WalletFamily => (isEvm(kind) ? 'evm' : 'utxo');
 const squash = (words: string) => words.trim().replace(/\s+/g, ' ');
 
 function hash160Address(publicKey: Uint8Array): string {
