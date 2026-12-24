@@ -13,11 +13,12 @@ const wallet = vi.hoisted(() => ({
   client: null as null | { request(method: string, params: unknown[]): Promise<unknown> },
   held: null as string | null,
 }));
+const magic = vi.hoisted(() => ({ unreadable: [] as string[] }));
 
 vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  nativeMagicRecords: { read: async () => ({ values: {}, unreadable: [] }) },
+  nativeMagicRecords: { read: async () => ({ values: {}, unreadable: magic.unreadable }) },
 }));
 vi.mock('../../../services/chain/liveWallet', async () => (await import('../../../test/fakeGroupPayments')).fakeLiveWallet(wallet));
 
@@ -32,6 +33,7 @@ import {
   type SpendRequest,
 } from '../../../services/chain/multisig';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../../services/storage';
+import { BROUGHT_COPIES } from '../../../services/magicRecords';
 import { useGroupPayments, type GroupPayment } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { fakeKeys, type FakeKey } from '../../../test/fakeGroups';
@@ -72,6 +74,9 @@ const said = () => t('live-grouppay').textContent ?? '';
 const loaded = () => waitFor(() => expect(useGroupPayments.getState().loading).toBe(false));
 /** The store reports this; the screen is asked to say it. */
 const reports = (what: Partial<ReturnType<typeof useGroupPayments.getState>>) => act(() => useGroupPayments.setState(what));
+const ONE_UNREAD = 'One payment the old version kept on this phone could not be read, and is not shown. It may be of this shared wallet.';
+const TWO_UNREAD = '2 payments the old version kept on this phone could not be read, and are not shown. They may be of this shared wallet.';
+const NOT_ALL_READ = 'What the old version kept on this phone could not all be read. A payment of this shared wallet may be missing.';
 
 async function show(neverPayInto: string[] = []) {
   const made = render(<LiveGroupPayments group={group} neverPayInto={neverPayInto} />);
@@ -84,6 +89,7 @@ beforeEach(() => {
   chain = fakeSpendingChain();
   relay = fakeProposalRelay();
   net = NET;
+  magic.unreadable = [];
   vi.stubGlobal('fetch', relay.fetch);
   chain.pay(group.script, 5n * EVR);
   chain.pay(second.script, 5n * EVR);
@@ -285,12 +291,33 @@ describe('what cannot be shown whole is said', () => {
 
   it('what Magic kept and could not be read', async () => {
     await show();
+    reports({ magicUnread: 1 });
+    expect(t('live-grouppay-magic-unread').textContent).toBe(ONE_UNREAD);
+    expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
     reports({ magicUnread: 2 });
-    expect(t('live-grouppay-magic-unread').textContent).toContain('2 payments the old version kept on this phone could not be read');
+    expect(t('live-grouppay-magic-unread').textContent).toBe(TWO_UNREAD);
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
     reports({ magicUnread: 0, magicFailed: true });
-    expect(t('live-grouppay-magic-failed').textContent).toContain('could not be asked for');
+    expect(t('live-grouppay-magic-failed').textContent).toBe(NOT_ALL_READ);
+    expect(q('live-grouppay-magic-unread')).toBeNull();
     expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
+  });
+
+  it('a whole list of it that could not be read is not told as a payment', async () => {
+    magic.unreadable = ['multisigTransactions:evrmore_mainnet'];
+    await show();
+    expect(t('live-grouppay-magic-failed').textContent).toBe(NOT_ALL_READ);
+    expect(q('live-grouppay-magic-unread')).toBeNull();
+    expect(said()).not.toMatch(/one payment/i);
+    expect(t('live-grouppay-none').textContent).toContain('among those that could be read');
+  });
+
+  it('a whole list unread and payments unread beside it: both are said', async () => {
+    magic.unreadable = ['multisigTransactions:evrmore_mainnet'];
+    await getStorage().set(BROUGHT_COPIES, [{ 'multisigTransactions:evrmore_mainnet': JSON.stringify({ one: { id: 1 }, two: { id: 2 } }) }]);
+    await show();
+    expect(t('live-grouppay-magic-unread').textContent).toBe(TWO_UNREAD);
+    expect(t('live-grouppay-magic-failed').textContent).toBe(NOT_ALL_READ);
   });
 
   it('no words of it name the version before by a name nobody saw', async () => {

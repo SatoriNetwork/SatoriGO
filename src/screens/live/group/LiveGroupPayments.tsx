@@ -91,7 +91,7 @@ function Payments({ group, neverPayInto }: GroupRef) {
       )}
       {magicFailed && (
         <Banner tone="warning" testId="live-grouppay-magic-failed">
-          The payments the old version kept on this phone could not be asked for. One of them may be missing.
+          What the old version kept on this phone could not all be read. A payment of this shared wallet may be missing.
         </Banner>
       )}
 

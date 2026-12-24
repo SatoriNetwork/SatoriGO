@@ -361,6 +361,7 @@ describe("the old version's shared wallets in a backup", () => {
     await openWallet(phone, 'Wallet A');
     expect((await openList(phone)).rows).toMatchObject([{ address: was.family.p2shAddress, name: 'Family' }]);
     expect(list()).toMatchObject({ magicFailed: false, magicUnread: [{ name: null, why: 'damaged' }] });
-    expect((await openPayments(phone, [was.a, ANN.hex])).magicUnread).toBe(1);
+    // A whole list, so no number of payments is known.
+    expect(await openPayments(phone, [was.a, ANN.hex])).toMatchObject({ magicUnread: 0, magicFailed: true });
   });
 });

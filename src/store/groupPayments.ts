@@ -156,7 +156,7 @@ interface GroupPaymentsView {
   relayLeftOut: number;
   /** Magic's waiting payments on this chain that could not be read; they may be this shared wallet's. */
   magicUnread: number;
-  /** The phone could not be asked for Magic's records. */
+  /** The phone could not be asked for Magic's records, or a whole list of its payments here could not be read. */
   magicFailed: boolean;
 }
 
@@ -779,7 +779,9 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
           participantPubkeys: [],
         }));
       const unread = records.unread.filter((u) => u.kind === 'transaction' && u.chainId === now.chainId);
-      set({ magicUnread: unread.length, magicFailed: false });
+      // With no name it is a whole list, of none, one or many payments: not counted as one.
+      const named = unread.filter((u) => u.name !== null).length;
+      set({ magicUnread: named, magicFailed: named < unread.length });
     } catch {
       if (turn === mine) set({ magicFailed: true });
     }

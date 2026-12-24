@@ -47,6 +47,7 @@ import {
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shOutputScript, readP2shUtxos, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../services/storage';
+import { BROUGHT_COPIES } from '../services/magicRecords';
 import { fakeKeys, recordOfSixteen, writtenBy, type FakeKey } from '../test/fakeGroups';
 import { asMember, fakeProposalRelay, fakeSpendingChain, memberProposal, type FakeProposalRelay, type FakeSpendingChain } from '../test/fakeGroupPayments';
 import { RELAY_PAYMENTS_READ, useGroupPayments, type GroupRef } from './groupPayments';
@@ -255,6 +256,29 @@ describe('what is shown is what the engine read (rule 1)', () => {
     magic.fail = true;
     await state().refresh();
     expect(state().magicFailed).toBe(true);
+  });
+
+  it.each([
+    ['a list the phone cannot open', { unreadable: ['multisigTransactions:evrmore_mainnet'] }],
+    ['a list that is not what the old version writes', { values: { 'multisigTransactions:evrmore_mainnet': '{{' } }],
+  ])('counts no payment for %s, and says that not all was read', async (_what, kept) => {
+    Object.assign(magic, kept);
+    await state().open(ref);
+    expect(state()).toMatchObject({ magicUnread: 0, magicFailed: true });
+  });
+
+  it('counts the payments it can tell apart beside a list it cannot read', async () => {
+    magic.unreadable = ['multisigTransactions:evrmore_mainnet'];
+    // A backup restored here brought a list with two records that cannot be read.
+    await storage.set(BROUGHT_COPIES, [{ 'multisigTransactions:evrmore_mainnet': JSON.stringify({ one: { id: 1 }, two: { id: 2 } }) }]);
+    await state().open(ref);
+    expect(state()).toMatchObject({ magicUnread: 2, magicFailed: true });
+  });
+
+  it('says nothing here of a list of another chain', async () => {
+    magic.unreadable = ['multisigTransactions:ravencoin_mainnet', 'multisigTransactions:evrmore_testnet'];
+    await state().open(ref);
+    expect(state()).toMatchObject({ magicUnread: 0, magicFailed: false });
   });
 });
 
