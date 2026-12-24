@@ -3,11 +3,12 @@
 // true only of a payment. Every figure is the engine's reading of the payment's own bytes, but for what the asset is
 // today, which is the chain's (store/groupPayments.ts GroupAsset).
 
+import { figure } from '../../../services/chain/amounts';
 import { ipfsText } from '../../../services/chain/assetIssue';
 import type { Review } from '../../../services/chain/multisig';
 import type { ReadIssue } from '../../../services/chain/multisigIssue';
 import type { GroupAsset, GroupPayment } from '../../../store/groupPayments';
-import { assetName, assetRows, count, lockSentence } from '../assetRows';
+import { assetName, assetRows, lockSentence } from '../assetRows';
 import type { ReviewRow } from '../channelParts';
 
 export const SIGN_FINAL = 'Once you sign, your signature cannot be taken back.';
@@ -15,7 +16,7 @@ export const SEND_FINAL = 'What is sent cannot be taken back.';
 export const SIGNING = 'Signing, and telling the other members. Keep this open.';
 
 /** Exact, and the asset's whole name. */
-export const amountWords = (sats: bigint, asset?: string) => `${count(sats)} ${asset ? assetName(asset) : 'EVR'}`;
+export const amountWords = (sats: bigint, asset?: string) => `${figure(sats)} ${asset ? assetName(asset) : 'EVR'}`;
 
 /** The title of one that makes or changes an asset, on its row and its page; null for a payment, which keeps its own. */
 export function titleWords({ issue }: Review): string | null {

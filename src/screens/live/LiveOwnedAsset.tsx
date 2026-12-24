@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, Gem, ListTree, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { liveService } from '../../store/liveStore';
-import { formatAmount } from '../../services/chain/amounts';
+import { figure } from '../../services/chain/amounts';
 import { EVRMORE_ISSUE } from '../../services/chain/assetIssue';
 import type { AssetOnChain } from '../../services/chain/assetIssuePlan';
 import { LiveChangeAsset } from './LiveChangeAsset';
@@ -103,7 +103,7 @@ export function LiveOwnedAsset({ name, forGroup, onBack, onDone }: {
           <>
             <div className="card solid" style={{ marginBottom: 14 }}>
               <div className="summary-table" data-testid="live-owned-facts">
-                <SumRow label="How many there are">{formatAmount(settled.supplySats, 8, { grouping: true })}</SumRow>
+                <SumRow label="How many there are">{figure(settled.supplySats)}</SumRow>
                 <SumRow label="Decimal places">{settled.units === 0 ? 'None: whole ones only' : settled.units}</SumRow>
                 <SumRow label="Can be changed">{changeableWords(settled.reissuable)}</SumRow>
               </div>

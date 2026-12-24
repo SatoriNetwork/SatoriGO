@@ -7,7 +7,7 @@ import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
 import { Toggle } from '../../components/Toggle';
 import { useLiveStore } from '../../store/liveStore';
-import { formatAmount } from '../../services/chain/amounts';
+import { figure, formatAmount } from '../../services/chain/amounts';
 import { ipfsBytes, IssueProblemError } from '../../services/chain/assetIssue';
 import { assetStep } from '../../services/chain/channel';
 import {
@@ -20,7 +20,7 @@ import { sendReviewed, type IssueOutcome, type Reviewed } from './mintAsset';
 import { Header, ReviewPage } from './pageParts';
 import { useSuccessHaptic } from './useSuccessHaptic';
 
-export const evr = (sats: bigint) => `${formatAmount(sats, 8, { grouping: true })} EVR`;
+export const evr = (sats: bigint) => `${figure(sats)} EVR`;
 
 /** Why no review could be opened, in words. `changing` is the asset being changed, when one is. */
 export function buildProblem(err: unknown, changing?: string): string {

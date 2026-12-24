@@ -4,11 +4,11 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
-import { digitsAfterPoint, readAmount } from '../../services/chain/amounts';
+import { digitsAfterPoint, figure, readAmount } from '../../services/chain/amounts';
 import { EVRMORE_ISSUE, MAX_ASSET_SATS } from '../../services/chain/assetIssue';
 import { changesNothing, type AssetOnChain, type IssueRequest } from '../../services/chain/assetIssuePlan';
 import { assetStep } from '../../services/chain/channel';
-import { assetRows, count, lockSentence } from './assetRows';
+import { assetRows, lockSentence } from './assetRows';
 import { useAssetDraft } from './group/useAssetDraft';
 import { LiveNav } from './LiveNav';
 import { buildForReview, type IssueOutcome, type Reviewed } from './mintAsset';
@@ -42,7 +42,7 @@ function readMore(text: string, name: string, now: AssetOnChain, units: number):
   const sats = read.sats * assetStep(now.units);
   if (now.supplySats + sats > MAX_ASSET_SATS) {
     return {
-      problem: `There can be ${count(MAX_ASSET_SATS)} in all: at most ${count(MAX_ASSET_SATS - now.supplySats)} more can be made.`,
+      problem: `There can be ${figure(MAX_ASSET_SATS)} in all: at most ${figure(MAX_ASSET_SATS - now.supplySats)} more can be made.`,
     };
   }
   return { sats };
@@ -104,7 +104,7 @@ export function LiveChangeAsset({ name, now, forGroup, onBack, onDone }: {
   const issue = reviewed?.plan.issue;
   if (reviewed && issue?.type === 'reissue') {
     const { burnSats, feeSats } = reviewed.plan;
-    const after = count(issue.supplySats + issue.addSats);
+    const after = figure(issue.supplySats + issue.addSats);
     if (outcome) {
       return (
         <IssueResult
@@ -187,7 +187,7 @@ export function LiveChangeAsset({ name, now, forGroup, onBack, onDone }: {
               onChange={(e) => set(setMoreText)(e.target.value)}
               testId="live-mint-amount"
               error={'problem' in more ? more.problem : undefined}
-              hint={`There are ${count(now.supplySats)} now.`}
+              hint={`There are ${figure(now.supplySats)} now.`}
             />
             <DecimalPlaces units={units} least={now.units} onChange={set(setUnits)} />
             <ChangeableRow checked={reissuable} onChange={set(setReissuable)} />

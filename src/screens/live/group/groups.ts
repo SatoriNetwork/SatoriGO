@@ -3,7 +3,7 @@
 // (the list), LiveGroup.tsx (one) and LiveNewGroup.tsx (making one).
 
 import { isAndroid } from '#platform-native';
-import { formatAmount } from '../../../services/chain/amounts';
+import { figure } from '../../../services/chain/amounts';
 import type { ChainId } from '../../../services/chain/chainParams';
 import { isPubkey, MAX_GROUP_KEYS } from '../../../services/chain/multisig';
 import type { GroupBalance } from '../../../store/groupList';
@@ -69,13 +69,11 @@ export function groupProblem(mustSign: number, keys: readonly string[]): string 
 // Words
 // ---------------------------------------------------------------------------
 
-const amount = (sats: bigint) => formatAmount(sats, 8, { grouping: true });
-
 /** What a shared wallet holds, in a line. Not known is said, never shown as nothing. */
 export function holdsWords(balance: GroupBalance | null, loading: boolean): string {
   if (!balance) return loading ? 'Reading what it holds…' : 'What it holds could not be read just now.';
   const assets = Object.entries(balance.assets).sort(([a], [b]) => a.localeCompare(b));
-  return [`${amount(balance.coin)} EVR`, ...assets.map(([name, sats]) => `${amount(sats)} ${name}`)].join(', ');
+  return [`${figure(balance.coin)} EVR`, ...assets.map(([name, sats]) => `${figure(sats)} ${name}`)].join(', ');
 }
 
 /** What one of the person's own is called: its name, or the ends of its address where it has none. */

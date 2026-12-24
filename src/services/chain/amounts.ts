@@ -108,6 +108,9 @@ export function formatAmount(
   return `${negative ? '-' : ''}${whole}${fraction ? '.' + fraction : ''}`;
 }
 
+/** A figure of the coin or of an asset, as the screens of assets, channels and shared wallets write it. */
+export const figure = (sats: bigint) => formatAmount(sats, 8, { grouping: true });
+
 /**
  * LIST-ROW text for a balance: the digits a one-line row can carry, so the
  * fiat value and the 24h chip beside it never get squeezed or overlapped by an

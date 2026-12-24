@@ -20,7 +20,7 @@
 import { create } from 'zustand';
 import { bytesToHex } from '@noble/hashes/utils';
 import { getStorage } from '../services/storage';
-import { formatAmount } from '../services/chain/amounts';
+import { figure } from '../services/chain/amounts';
 import { issueBurnSats, issueChainFor, issueProblem, IssueProblemError, ownerTokenSpent } from '../services/chain/assetIssue';
 import {
   AssetLockedError,
@@ -932,7 +932,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
               return `${token.slice(0, -1)} is not this shared wallet's to change: it does not hold ${token}, the token for that.`;
             }
             if (why === 'insufficient-evr-for-burn') {
-              const burn = formatAmount(issueBurnSats(chain, issue), 8, { grouping: true });
+              const burn = figure(issueBurnSats(chain, issue));
               return `The shared wallet does not hold enough EVR. This destroys ${burn} EVR for good and pays a network fee on top.`;
             }
             if (why.startsWith('fee-too-high')) return `${FEE_TOO_HIGH} ${LARGER_FIRST}`;

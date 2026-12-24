@@ -2,14 +2,12 @@
 // reviews (LiveNewAsset.tsx, LiveChangeAsset.tsx) write them of their plan, a shared wallet's (group/paymentWords.ts)
 // of the payment's bytes.
 
-import { formatAmount } from '../../services/chain/amounts';
+import { figure } from '../../services/chain/amounts';
 import { issueKindOf } from '../../services/chain/assetIssue';
 import type { AssetOnChain } from '../../services/chain/assetIssuePlan';
 import type { ReadIssue } from '../../services/chain/multisigIssue';
 import { displaySymbol, MAX_DISPLAY_ASSET_NAME_LENGTH } from '../../services/displaySymbol';
 import type { ReviewRow } from './channelParts';
-
-export const count = (sats: bigint) => formatAmount(sats, 8, { grouping: true });
 
 /** The asset's whole name: cut short, two assets could read the same. */
 export const assetName = (name: string) => displaySymbol(name, MAX_DISPLAY_ASSET_NAME_LENGTH);
@@ -34,7 +32,7 @@ function newRows(issue: Extract<ReadIssue, { type: 'new' }>): ReviewRow[] {
   const unique = issueKindOf(issue.name) === 'unique';
   return [
     { id: 'makes', name: 'Makes', value: assetName(issue.name) },
-    { id: 'how-many', name: 'How many', value: unique ? 'Exactly one, for good' : count(issue.amountSats) },
+    { id: 'how-many', name: 'How many', value: unique ? 'Exactly one, for good' : figure(issue.amountSats) },
     ...(unique
       ? []
       : [
@@ -51,9 +49,9 @@ function changeRows(issue: Extract<ReadIssue, { type: 'reissue' }>, today: Today
   const was = today && today.units !== units ? ` (was ${today.units || 'none'})` : '';
   return [
     { id: 'changes', name: 'Changes', value: assetName(issue.name) },
-    ...(today ? [{ id: 'now', name: 'There are now', value: count(today.supplySats) }] : []),
-    { id: 'more', name: 'How many more', value: issue.addSats === 0n ? 'None' : count(issue.addSats) },
-    ...(today ? [{ id: 'after', name: 'After this', value: count(today.supplySats + issue.addSats) }] : []),
+    ...(today ? [{ id: 'now', name: 'There are now', value: figure(today.supplySats) }] : []),
+    { id: 'more', name: 'How many more', value: issue.addSats === 0n ? 'None' : figure(issue.addSats) },
+    ...(today ? [{ id: 'after', name: 'After this', value: figure(today.supplySats + issue.addSats) }] : []),
     { id: 'units', name: 'Decimal places', value: units === undefined ? 'As they are' : `${units || 'None'}${was}` },
     // Only one that is open to change can be changed, so a lock can say that it was.
     { id: 'changeable', name: 'Can be changed later', value: issue.reissuable ? 'Yes' : 'No (was yes)' },
@@ -75,8 +73,8 @@ export function assetRows({ issue, today, ipfs, burnSats, feeSats, arrivesIn }: 
   return [
     ...(issue.type === 'new' ? newRows(issue) : changeRows(issue, today)),
     ...(ipfs ? [{ id: 'ipfs', name: issue.type === 'new' ? 'IPFS' : 'New IPFS', value: ipfs, code: true }] : []),
-    { id: 'burn', name: 'Destroyed for good', value: `${count(burnSats)} EVR` },
-    { id: 'fee', name: 'Network fee', value: `${count(feeSats)} EVR` },
+    { id: 'burn', name: 'Destroyed for good', value: `${figure(burnSats)} EVR` },
+    { id: 'fee', name: 'Network fee', value: `${figure(feeSats)} EVR` },
     ...(issue.type === 'new' || issue.addSats > 0n ? [{ id: 'arrives', name: 'Arrives in', value: arrivesIn }] : []),
   ];
 }

@@ -2,12 +2,10 @@
 // read. Every figure worded here is one the store gave (store/channels.ts): nothing is added up or
 // taken away on the way.
 
-import { formatAmount, readAmount, type ReadAmount } from '../../services/chain/amounts';
+import { figure, readAmount, type ReadAmount } from '../../services/chain/amounts';
 import type { Amounts, Short } from '../../services/chain/channel';
 import { displaySymbol } from '../../services/displaySymbol';
 import type { ChannelView } from '../../store/channels';
-
-const figure = (sats: bigint) => formatAmount(sats, 8, { grouping: true });
 
 export const coinWords = (sats: bigint, ticker: string) => `${figure(sats)} ${ticker}`;
 
