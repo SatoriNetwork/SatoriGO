@@ -13,7 +13,7 @@ import java.io.File
 internal fun Context.magicDataDir(): File = filesDir.parentFile ?: filesDir
 
 /**
- * `MagicKeys` in src/platform/native.ts: Magic's keys, for the page to move into the wallet once
+ * `MagicKeys` in src/platform/native.ts: Magic's keys, for the page to move into the wallet
  * ([MagicKeys]). Magic's own files and lock key are only ever read.
  */
 @CapacitorPlugin(name = "MagicKeys")

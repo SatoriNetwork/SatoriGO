@@ -14,7 +14,7 @@ class MagicAnswer(
 )
 
 /**
- * Magic's keys, for the page to move into the wallet once. Magic was the app on this id before the
+ * Magic's keys, for the page to move into the wallet. Magic was the app on this id before the
  * update, so its files are in this app's own data folder ([dataDir]). Nothing there is ever written,
  * moved or deleted: [MagicSecrets] reads the secure storage and [MagicPrefs] the plain preferences,
  * both only to read.

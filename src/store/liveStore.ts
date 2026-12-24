@@ -2898,8 +2898,8 @@ function emptyAddressScan(): AddressScanState {
   return { scanning: false, scanned: 0, result: null, error: null };
 }
 
-/** What the screens of one wallet had read and planned, emptied: the next one's start without it (a switch,
- *  and a restore that replaces the wallets here). Made at each call: emptyAddressScan disowns a scan. */
+/** What the screens of one wallet had read and planned, emptied: the next one's start without it. Made at
+ *  each call: emptyAddressScan disowns a scan. */
 function emptiedOfWallet() {
   latestClaim = null; // and a scan an unlock still owes is not started
   return {

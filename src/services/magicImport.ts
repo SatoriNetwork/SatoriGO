@@ -1,4 +1,4 @@
-// Magic's keys, moved into the wallet once (the Android app is an update of Magic: its keys are in
+// Magic's keys, moved into the wallet (the Android app is an update of Magic: its keys are in
 // this app's own storage, read by platforms/android/.../MagicKeysPlugin.kt).
 //
 // It is over only when everything Magic held is in, or was in and has been removed since (magicIsOver);
@@ -202,8 +202,8 @@ export const magicTold = (items: MagicItem[], results: Record<string, MagicResul
   ]);
 
 /** Kept beside the wallets while it is not over. `told`: what the person was last shown and went on from.
- *  `in`: the keys that got in, never made again (a wallet since removed stays removed). `owed`: those of
- *  them whose Ravencoin wallet could not be made yet. */
+ *  `in`: the keys that got in, not made again by a later open (a removed wallet stays removed unless all
+ *  is asked for again). `owed`: those of them whose Ravencoin wallet could not be made yet. */
 export interface MagicNote {
   in: string[];
   told: string;

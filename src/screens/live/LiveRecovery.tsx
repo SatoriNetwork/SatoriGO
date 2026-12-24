@@ -936,10 +936,10 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
 // ---------------------------------------------------------------------------
 
 /**
- * "Forgot password?" — the code, or a backup file.
+ * "Forgot password?": the code, a backup file, or the old version's wallets again.
  *
  * Reachable with nothing unlocked, which is the whole point, and therefore
- * deliberately offers only the two routes that do not need the password. There
+ * deliberately offers only routes that do not need the password. There
  * is no destructive "reset the wallet" here: a one-click irreversible wipe on a
  * screen anyone can reach needs its own design pass, not an afterthought
  * (§13.10).
@@ -1102,8 +1102,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
         I have a backup file
       </Button>
       {threeWays && <BringAgainPastPassword />}
-      {/* The honest floor. Everything above needs something the user made in
-          advance; this is what is left when they did not. */}
+      {/* The honest floor: what is left when nothing above can be used. */}
       <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }} data-testid="live-recover-floor">
         With {threeWays ? 'none of these' : 'neither'}, your wallets can only be brought back from their {restoredFrom(wallets)}, on{' '}
         {oldVersionKept ? 'another phone' : 'a fresh install'}. Your password is not stored anywhere but this

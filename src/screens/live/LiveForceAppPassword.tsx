@@ -11,7 +11,8 @@
 //
 // WHAT MAKES FORCING DEFENSIBLE, and it is not optional. Forcing a password on
 // someone who then forgets it costs them the wallet, and the recovery phrase
-// becomes the only way back. On exactly these wallets that phrase is readable
+// becomes the only way back, but for keys of the old version still on the
+// phone. On exactly these wallets that phrase is readable
 // RIGHT NOW with nothing typed, and this screen is what takes that away. So it
 // offers the backup BEFORE it does: "Show my recovery phrase first" works here
 // because no password is needed yet, it opens the SAME reveal screen (and the
