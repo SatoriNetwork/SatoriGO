@@ -45,8 +45,8 @@ describe('past a forgotten app password, what the page says can be added again',
     const split = await canBeAddedAgain(leftBehind(items, wallets), items, wallets);
     expect(split.lost).toEqual([]);
     expect(split.again.map(({ wallet, of }) => [wallet.id, of])).toEqual([
-      [base.id, first.name],
-      [second.id, first.name],
+      [base.id, { name: first.name, address: first.address }],
+      [second.id, { name: first.name, address: first.address }],
     ]);
     expect((await bringBackPastPassword(liveService(), items)).end).toBe('done');
 
