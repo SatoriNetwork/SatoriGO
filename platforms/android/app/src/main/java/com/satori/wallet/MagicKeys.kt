@@ -4,7 +4,8 @@ import java.io.File
 import javax.crypto.SecretKey
 
 /** What [MagicKeys.read] tells the page: [status] is none, done, found, lost or failed. [copied] is false
- *  while the copies of Magic's channels and multisigs are not all made. */
+ *  while the copies of Magic's channels and multisigs are not all made. [MagicKeys.kept] answers none, kept,
+ *  lost or failed, and nothing else. */
 class MagicAnswer(
     val status: String,
     val values: Map<String, String> = emptyMap(),
@@ -22,22 +23,31 @@ class MagicAnswer(
  * the vault's key, into a folder of their own ([copies]), where [MagicRecords] reads them; a copy
  * that exists is never replaced. The keys do not wait for that copy: one that cannot be made is tried
  * again at the next [read], and until it is made [MagicRecords] names its list as one it cannot give. The page asks for the keys in [read] and says it is finished with
- * [finish], which leaves a marker so the question is not asked again (no Keystore access after it),
- * until the person asks for the keys once more.
+ * [finish], which leaves a marker so the question is not asked again (no Keystore access in [read] after it),
+ * until the person asks for the keys once more. A page that only asks whether there are keys asks [kept].
  */
 class MagicKeys(
     private val dataDir: File,
     private val copies: BlobFiles,
     private val crypto: VaultCrypto,
     private val unwrap: (ByteArray) -> SecretKey,
+    private val askLockKey: () -> Unit,
 ) {
     /** [again]: the person asked for them once more, so the marker does not end it. It stays. */
     fun read(again: Boolean = false): MagicAnswer {
         if (!again && copies.has(DONE)) return MagicAnswer("done")
         val copied = runCatching { copyPlainData() }.getOrDefault(false)
-        val keys = MagicSecrets(File(dataDir, "shared_prefs"), unwrap).read()
+        val keys = secrets().read()
         return MagicAnswer(keys.status, keys.values, keys.unreadable, copied)
     }
+
+    /**
+     * Whether Magic's keys are on this phone and can be opened: [MagicSecrets.kept]. Nothing is opened, copied or written.
+     * The marker is not looked at: it says the move is over, not that there was ever anything to move.
+     */
+    fun kept(): MagicAnswer = secrets().kept(askLockKey)
+
+    private fun secrets() = MagicSecrets(File(dataDir, "shared_prefs"), unwrap)
 
     /** Everything Magic held is in, whether or not the page had anything to show: do not offer the move again. */
     fun finish() = copies.write(DONE, "1".toByteArray())

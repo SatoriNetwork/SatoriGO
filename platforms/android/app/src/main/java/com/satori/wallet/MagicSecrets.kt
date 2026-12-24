@@ -31,30 +31,12 @@ import org.w3c.dom.Element
  * only of two things: the lock key is not on this phone (as after a restore, which brings the files and
  * not the key), or the AES key it opened opens none of the secrets. Anything else that stops the reading
  * is `failed`: a key store that did not answer may well do so next time.
+ *
+ * [kept] answers `none`, `kept`, `lost` or `failed` for a page that only asks whether there are keys: by the
+ * same looks, up to the lock key, and there it only asks whether that key is on the phone.
  */
 class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray) -> SecretKey) {
-    fun read(): MagicAnswer {
-        val stored = try {
-            entriesOf(File(prefsFolder, VALUES_FILE)) ?: return MagicAnswer("none")
-        } catch (e: Exception) {
-            return MagicAnswer("failed")
-        }
-        // Nothing of the wallets to read: no Keystore access at all (a phone that never had Magic).
-        if (SECRET_KEYS.none { (ENTRY_PREFIX + it) in stored }) return MagicAnswer("none")
-        // A cipher other than the defaults would need a different reading: say it cannot be read, never guess.
-        if (stored[ALGORITHM_KEY].let { it != null && it != DEFAULT_KEY_ALGORITHM } ||
-            stored[ALGORITHM_STORAGE].let { it != null && it != DEFAULT_STORAGE_ALGORITHM }
-        ) return MagicAnswer("failed")
-
-        val aes = try {
-            val wrapped = entriesOf(File(prefsFolder, KEY_FILE))?.get(AES_KEY_ENTRY) ?: return MagicAnswer("failed")
-            unwrap(Base64.getMimeDecoder().decode(wrapped))
-        } catch (e: NoLockKey) {
-            return MagicAnswer("lost")
-        } catch (e: Exception) {
-            return MagicAnswer("failed")
-        }
-
+    fun read(): MagicAnswer = upToTheLockKey(unwrap) { stored, aes ->
         val values = LinkedHashMap<String, String>()
         val unreadable = ArrayList<String>()
         for (name in WANTED_KEYS) {
@@ -70,7 +52,40 @@ class MagicSecrets(private val prefsFolder: File, private val unwrap: (ByteArray
             if (plain != null) values[name] = plain else if (name in SECRET_KEYS) unreadable.add(name)
         }
         // A key that opens none of the secrets is not Magic's key (or not one that fits its data).
-        return if (SECRET_KEYS.none { it in values }) MagicAnswer("lost") else MagicAnswer("found", values, unreadable)
+        if (SECRET_KEYS.none { it in values }) MagicAnswer("lost") else MagicAnswer("found", values, unreadable)
+    }
+
+    /** Opens nothing. [askLockKey] only looks for the lock key: [NoLockKey] where it is not there, as [unwrap] throws it. */
+    fun kept(askLockKey: () -> Unit): MagicAnswer =
+        // A lock key that is there may open none of the entries: [read] says `lost` then, and only opening them would tell.
+        upToTheLockKey({ askLockKey() }) { _, _ -> MagicAnswer("kept") }
+
+    /**
+     * What [read] and [kept] both look at, in this order: the entries, their cipher, the wrapped AES key, and then [ask]
+     * with that key. `none`, `lost` or `failed` where it ends there, else what [then] makes of the entries and [ask]'s answer.
+     */
+    private fun <T> upToTheLockKey(ask: (ByteArray) -> T, then: (Map<String, String>, T) -> MagicAnswer): MagicAnswer {
+        val stored = try {
+            entriesOf(File(prefsFolder, VALUES_FILE)) ?: return MagicAnswer("none")
+        } catch (e: Exception) {
+            return MagicAnswer("failed")
+        }
+        // Nothing of the wallets to read: no Keystore access at all (a phone that never had Magic).
+        if (SECRET_KEYS.none { (ENTRY_PREFIX + it) in stored }) return MagicAnswer("none")
+        // A cipher other than the defaults would need a different reading: say it cannot be read, never guess.
+        if (stored[ALGORITHM_KEY].let { it != null && it != DEFAULT_KEY_ALGORITHM } ||
+            stored[ALGORITHM_STORAGE].let { it != null && it != DEFAULT_STORAGE_ALGORITHM }
+        ) return MagicAnswer("failed")
+
+        val asked = try {
+            val wrapped = entriesOf(File(prefsFolder, KEY_FILE))?.get(AES_KEY_ENTRY) ?: return MagicAnswer("failed")
+            ask(Base64.getMimeDecoder().decode(wrapped))
+        } catch (e: NoLockKey) {
+            return MagicAnswer("lost")
+        } catch (e: Exception) {
+            return MagicAnswer("failed")
+        }
+        return then(stored, asked)
     }
 
     private fun decrypt(key: SecretKey, text: String): String {
@@ -138,17 +153,21 @@ class NoLockKey : GeneralSecurityException("the key Magic locked its data with i
  * key store that did not answer, where getKey throws, and that is `failed`, to be tried again.
  */
 object MagicKeystore {
-    fun unwrapper(
-        applicationId: String,
-        keystore: () -> KeyStore = { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } },
-    ): (ByteArray) -> SecretKey = { wrapped ->
-        val store = keystore()
-        val alias = "$applicationId.FlutterSecureStoragePluginKey"
-        val entry = store.getKey(alias, null) ?: throw NoLockKey()
-        val key = entry as? PrivateKey ?: throw GeneralSecurityException("the key under Magic's alias is not a private key")
+    private val androidKeystore = { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
+
+    fun unwrapper(applicationId: String, keystore: () -> KeyStore = androidKeystore): (ByteArray) -> SecretKey = { wrapped ->
+        val key = lockKey(applicationId, keystore())
         // The same call as the plugin's (RSACipher18Implementation.unwrap).
         val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding", "AndroidKeyStoreBCWorkaround")
         cipher.init(Cipher.UNWRAP_MODE, key)
         cipher.unwrap(wrapped, "AES", Cipher.SECRET_KEY) as? SecretKey ?: throw GeneralSecurityException("not an AES key")
+    }
+
+    /** Looks for the lock key and does nothing with it: throws as [unwrapper] does where getKey gives no private key. */
+    fun lockKeyAsker(applicationId: String, keystore: () -> KeyStore = androidKeystore): () -> Unit = { lockKey(applicationId, keystore()) }
+
+    private fun lockKey(applicationId: String, store: KeyStore): PrivateKey {
+        val entry = store.getKey("$applicationId.FlutterSecureStoragePluginKey", null) ?: throw NoLockKey()
+        return entry as? PrivateKey ?: throw GeneralSecurityException("the key under Magic's alias is not a private key")
     }
 }

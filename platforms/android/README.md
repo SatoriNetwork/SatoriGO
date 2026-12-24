@@ -106,7 +106,8 @@ states listed there).
   channels and multisigs are kept sealed in `filesDir/magic-copy`, where a `.done` marker says the
   moving is over. It is written only once everything Magic held is in; until then each open looks
   again, and speaks only when there is something new. The test build installs beside Magic and finds
-  nothing (`none`).
+  nothing (`none`). A screen that only has to know whether Magic kept keys asks `kept`, which opens
+  nothing and hands over no value.
 - Magic's channels, multisigs and waiting transactions (`MagicRecords`, `src/services/magicRecords.ts`)
   are read back from those copies, before and after the move, and nothing of them is changed. A copy
   that will not open, and a record with a field of the wrong shape, is named to the page.

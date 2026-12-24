@@ -12,6 +12,7 @@ import java.security.UnrecoverableKeyException
 import java.security.cert.Certificate
 import java.util.Collections
 import javax.crypto.BadPaddingException
+import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -53,6 +54,9 @@ class MagicLockKeyTest {
 
     private fun status(store: KeyStore) = MagicSecrets(prefs, MagicKeystore.unwrapper("com.satori.wallet") { store }).read().status
 
+    private fun kept(store: () -> KeyStore) =
+        MagicSecrets(prefs) { throw AssertionError("nothing is unwrapped") }.kept(MagicKeystore.lockKeyAsker("com.satori.wallet", store)).status
+
     @Test
     fun lostIsWhenGetKeyGivesNothingUnderMagicsAlias() {
         MagicFixture(prefs).write(secrets)
@@ -85,5 +89,32 @@ class MagicLockKeyTest {
         for (e in trouble) {
             assertEquals(e.javaClass.simpleName, "failed", MagicSecrets(prefs) { throw e }.read().status)
         }
+    }
+
+    @Test
+    fun keptIsLostWhereGetKeyGivesNothingAndKeptWhereItGivesTheKey() {
+        val fixture = MagicFixture(prefs)
+        fixture.write(secrets)
+        assertEquals("lost", kept { keystore(emptySet()) { null } })
+        assertEquals("lost", kept { keystore(there) { null } })
+        // The key is given and nothing is done with it: this JVM has no cipher to unwrap with.
+        assertEquals("kept", kept { keystore(there) { fixture.rsa.private } })
+    }
+
+    @Test
+    fun aKeyStoreThatThrowsIsFailedNotLostToKeptToo() {
+        MagicFixture(prefs).write(secrets)
+        assertEquals("failed", kept { keystore(there) { throw UnrecoverableKeyException("busy") } })
+        assertEquals("failed", kept { keystore(there, contains = { false }) { throw UnrecoverableKeyException("busy") } })
+        assertEquals("failed", kept { throw IllegalStateException("no provider") })
+    }
+
+    /** What [MagicSecrets.read] would not unwrap with, [MagicSecrets.kept] does not call kept. */
+    @Test
+    fun anEntryUnderTheAliasThatIsNotAPrivateKeyIsFailed() {
+        MagicFixture(prefs).write(secrets)
+        val notPrivate = { keystore(there) { SecretKeySpec(ByteArray(16), "AES") } }
+        assertEquals("failed", status(notPrivate()))
+        assertEquals("failed", kept(notPrivate))
     }
 }

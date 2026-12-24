@@ -7,12 +7,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { MagicKeysAnswer } from '../../platform/types';
+import type { MagicKeptAnswer } from '../../platform/types';
 
-const phone = vi.hoisted(() => ({ answer: { status: 'done' } as MagicKeysAnswer }));
+const phone = vi.hoisted(() => ({ answer: { status: 'kept' } as MagicKeptAnswer, read: vi.fn(async () => ({ status: 'done' as const })) }));
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
-  nativeMagicKeys: { read: async () => phone.answer, finish: async () => {} },
+  nativeMagicKeys: { kept: async () => phone.answer, read: phone.read, finish: async () => {} },
 }));
 vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
@@ -49,13 +49,15 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // None of these screens has the keys read to ask whether there are any.
+  expect(phone.read).not.toHaveBeenCalled();
   useLiveStore.setState(useLiveStore.getInitialState(), true);
 });
 
-/** The phones that can bring the old version's keys in: moved, or still to move. */
-const HAS: MagicKeysAnswer[] = [{ status: 'done' }, { status: 'found', values: {}, unreadable: [] }];
+/** The phone that can bring the old version's keys in, moved or still to move. */
+const HAS: MagicKeptAnswer[] = [{ status: 'kept' }];
 /** Those that cannot, or do not say: no old version, keys that can never be opened, an answer that failed. */
-const HAS_NOT: MagicKeysAnswer[] = [{ status: 'none' }, { status: 'lost' }, { status: 'failed' }];
+const HAS_NOT: MagicKeptAnswer[] = [{ status: 'none' }, { status: 'lost' }, { status: 'failed' }];
 
 const FIXES_OLD = 'An app password fixes that. It encrypts it on this device, and Satori GO asks for it when it opens.';
 const FIXES_NEW =

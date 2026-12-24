@@ -41,6 +41,7 @@ function keysAnswering(...answers: MagicKeysAnswer[]) {
   let i = 0;
   return {
     read: vi.fn(async () => answers[Math.min(i++, answers.length - 1)]),
+    kept: vi.fn(async () => ({ status: 'kept' as const })),
     finish: vi.fn(async () => undefined),
   };
 }
@@ -914,6 +915,7 @@ describe('asked for again (the button where a wallet is added)', () => {
     let over = false;
     return {
       read: vi.fn(async (again?: boolean): Promise<MagicKeysAnswer> => (over && !again ? { status: 'done' } : read())),
+      kept: keys.kept,
       finish: vi.fn(async () => {
         over = true;
       }),

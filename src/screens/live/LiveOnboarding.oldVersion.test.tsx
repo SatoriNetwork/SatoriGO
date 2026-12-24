@@ -8,13 +8,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-/** `read` null: no plugin, as in a browser or an extension. */
-const phone = vi.hoisted(() => ({ read: null as null | (() => Promise<{ status: string }>) }));
+/** `kept` null: no plugin, as in a browser or an extension. */
+const phone = vi.hoisted(() => ({
+  kept: null as null | (() => Promise<{ status: string }>),
+  read: vi.fn(async () => ({ status: 'done' })),
+}));
 
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
   get nativeMagicKeys() {
-    return phone.read && { read: phone.read, finish: async () => {} };
+    return phone.kept && { kept: phone.kept, read: phone.read, finish: async () => {} };
   },
 }));
 
@@ -26,7 +29,11 @@ import { pressPhoneBack } from '../../test/pressBack';
 const BUTTON = "Bring in the old version's wallets again";
 
 beforeEach(() => setStorageForTests(new MemoryStorageAdapter()));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // The keys are not read to ask whether there are any.
+  expect(phone.read).not.toHaveBeenCalled();
+});
 
 async function choose(addingWallet: boolean) {
   useLiveStore.setState({ pendingMnemonic: null, addingWallet });
@@ -40,28 +47,28 @@ describe.each([
   ['a person adding a wallet', true],
   ['one who has none left, on the first screen', false],
 ])('for %s', (_who, adding) => {
-  it.each(['done', 'found', 'lost', 'failed'])('is there where the old version kept something (%s)', async (status) => {
-    phone.read = async () => ({ status });
+  it.each(['kept', 'lost', 'failed'])('is there where the old version kept something (%s)', async (status) => {
+    phone.kept = async () => ({ status });
     expect(await choose(adding)).not.toBeNull();
   });
 
   it('is there where the phone could not be asked', async () => {
-    phone.read = async () => Promise.reject(new Error('no answer'));
+    phone.kept = async () => Promise.reject(new Error('no answer'));
     expect(await choose(adding)).not.toBeNull();
   });
 
   it('is not there on a phone that never had it', async () => {
-    phone.read = async () => ({ status: 'none' });
+    phone.kept = async () => ({ status: 'none' });
     expect(await choose(adding)).toBeNull();
   });
 
   it('is not there before the phone has answered', async () => {
-    phone.read = () => new Promise(() => {});
+    phone.kept = () => new Promise(() => {});
     expect(await choose(adding)).toBeNull();
   });
 
   it('is not there in a browser or an extension', async () => {
-    phone.read = null;
+    phone.kept = null;
     expect(await choose(adding)).toBeNull();
   });
 });
@@ -79,7 +86,7 @@ describe('a form is not left while its wallet is being written', () => {
     ['importWallet', 'Import recovery phrase', 'live-import', () => type('live-import-input', 'abandon '.repeat(11) + 'about')],
     ['importPrivateKeyWallet', 'Import private key (Satori)', 'live-pk-import', () => type('live-pk-input', '07'.repeat(32))],
   ] as const)('%s: its Back is off and the phone\'s does nothing', async (action, row, form, fill) => {
-    phone.read = null;
+    phone.kept = null;
     let written = () => {};
     const writing = new Promise<void>((done) => (written = done));
     useLiveStore.setState({ [action]: vi.fn(() => writing) });

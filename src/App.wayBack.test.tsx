@@ -8,17 +8,18 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { MagicKeysAnswer, PhoneLockAnswer } from './platform/types';
+import type { MagicKeptAnswer, MagicKeysAnswer, PhoneLockAnswer } from './platform/types';
 
 const hoisted = vi.hoisted(() => ({
   read: vi.fn<(again?: boolean) => Promise<MagicKeysAnswer>>(),
+  kept: vi.fn<() => Promise<MagicKeptAnswer>>(),
   finish: vi.fn<() => Promise<void>>(),
   lock: vi.fn<() => Promise<PhoneLockAnswer>>(),
 }));
 
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
-  nativeMagicKeys: { read: hoisted.read, finish: hoisted.finish },
+  nativeMagicKeys: { read: hoisted.read, kept: hoisted.kept, finish: hoisted.finish },
   nativePhoneLock: hoisted.lock,
 }));
 
@@ -131,6 +132,8 @@ beforeEach(() => {
   over = true;
   hoisted.read.mockReset();
   hoisted.read.mockImplementation(async (again) => (again || !over ? found : { status: 'done' }));
+  hoisted.kept.mockReset();
+  hoisted.kept.mockResolvedValue({ status: 'kept' });
   hoisted.finish.mockReset();
   hoisted.finish.mockImplementation(async () => {
     over = true;
@@ -203,22 +206,22 @@ const note = () => phone.get('magicImport');
 describe('the way back past a forgotten app password, from the locked screen', () => {
   it('is offered only on a phone that answers it has the old version\'s keys', async () => {
     await boot();
-    const answers: (() => Promise<MagicKeysAnswer>)[] = [
+    const answers: (() => Promise<MagicKeptAnswer>)[] = [
       async () => ({ status: 'none' }),
       async () => ({ status: 'failed' }),
       // Kept, and never to be opened again: nothing can be brought in.
       async () => ({ status: 'lost' }),
       async () => Promise.reject(new Error('no plugin')),
-      () => new Promise<MagicKeysAnswer>(() => undefined),
+      () => new Promise<MagicKeptAnswer>(() => undefined),
     ];
     for (const answer of answers) {
-      hoisted.read.mockImplementation(answer);
+      hoisted.kept.mockImplementation(answer);
       await forgot();
       await tick();
       expect(row()).toBeNull();
       await press('Back to the password');
     }
-    hoisted.read.mockImplementation(async () => ({ status: 'done' }));
+    hoisted.kept.mockImplementation(async () => ({ status: 'kept' }));
     await forgot();
     await until(() => expect(row()).toBeInTheDocument());
   }, 180_000);

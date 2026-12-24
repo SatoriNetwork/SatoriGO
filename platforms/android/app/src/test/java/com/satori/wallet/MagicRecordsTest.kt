@@ -31,7 +31,7 @@ class MagicRecordsTest {
     /** The first start of the app: [MagicKeys] copies what Magic left. */
     private fun firstStart(preferences: Map<String, String>): MagicKeys {
         MagicFixture.writeDataStore(magicDir, preferences)
-        val keys = MagicKeys(magicDir, BlobFiles(copyFolder), VaultCrypto { vaultKey }, noKeystore)
+        val keys = MagicKeys(magicDir, BlobFiles(copyFolder), VaultCrypto { vaultKey }, noKeystore) { fail("the Keystore must not be touched") }
         assertEquals("none", keys.read().status)
         return keys
     }

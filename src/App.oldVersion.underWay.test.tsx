@@ -22,7 +22,7 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
-  nativeMagicKeys: { read: hoisted.read, finish: async () => {} },
+  nativeMagicKeys: { read: hoisted.read, kept: async () => ({ status: 'kept' }), finish: async () => {} },
 }));
 
 vi.mock('./services/chain/electrumClient', async (original) => ({

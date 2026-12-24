@@ -90,9 +90,18 @@ export type MagicKeysAnswer =
   | { status: 'none' | 'done' | 'lost' | 'failed' }
   | { status: 'found'; values: Record<string, string>; unreadable: string[]; copied?: boolean };
 
+/** What [NativeMagicKeys.kept] answers, from Magic's files and from whether its lock key is on this phone, with nothing
+ *  opened. `none`: no keys of Magic's; `kept`: keys, and the lock key is there; `lost`: keys, and no lock key;
+ *  `failed`: could not be told. */
+export interface MagicKeptAnswer {
+  status: 'none' | 'kept' | 'lost' | 'failed';
+}
+
 export interface NativeMagicKeys {
   /** `again`: the person asked for them once more, so they are read though the move is over. */
   read(again?: boolean): Promise<MagicKeysAnswer>;
+  /** Are there keys of Magic's here at all? For a screen that only has to know: no value comes with the answer. */
+  kept(): Promise<MagicKeptAnswer>;
   /** The moving is over: do not offer it again. */
   finish(): Promise<void>;
 }

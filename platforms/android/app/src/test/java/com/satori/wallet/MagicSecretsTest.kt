@@ -148,4 +148,29 @@ class MagicSecretsTest {
         File(prefs, MagicSecrets.VALUES_FILE).writeText("not xml at all")
         assertEquals("failed", read().status)
     }
+
+    /** Whatever the two files end the reading with, [MagicSecrets.kept] ends with too, and asks for no lock key. */
+    @Test
+    fun keptAndReadEndAlikeWhereTheFilesAloneDoSo() {
+        val notAsked: () -> Unit = { fail("the Keystore must not be touched") }
+        fun both() = read(noKeystore).status to MagicSecrets(prefs, noKeystore).kept(notAsked).status
+        fun afresh(change: () -> Unit) {
+            prefs.deleteRecursively()
+            fixture.write(secrets)
+            change()
+        }
+        assertEquals("none" to "none", both())
+        afresh { fixture.write(mapOf("authed" to "true")) }
+        assertEquals("none" to "none", both())
+        afresh { fixture.write(secrets, mapOf("FlutterSecureSAlgorithmStorage" to "AES_GCM_NoPadding")) }
+        assertEquals("failed" to "failed", both())
+        afresh { fixture.write(secrets, mapOf("FlutterSecureSAlgorithmKey" to "RSA_ECB_OAEPwithSHA_256andMGF1Padding")) }
+        assertEquals("failed" to "failed", both())
+        afresh { File(prefs, MagicSecrets.VALUES_FILE).writeText("not xml at all") }
+        assertEquals("failed" to "failed", both())
+        afresh { File(prefs, MagicSecrets.KEY_FILE).delete() }
+        assertEquals("failed" to "failed", both())
+        afresh { File(prefs, MagicSecrets.KEY_FILE).writeText("not xml at all") }
+        assertEquals("failed" to "failed", both())
+    }
 }

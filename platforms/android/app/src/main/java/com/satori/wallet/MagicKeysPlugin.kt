@@ -24,6 +24,7 @@ class MagicKeysPlugin : Plugin() {
             BlobFiles(context.magicCopiesFolder()),
             context.vaultCrypto(),
             MagicKeystore.unwrapper(context.packageName),
+            MagicKeystore.lockKeyAsker(context.packageName),
         )
     }
 
@@ -42,6 +43,17 @@ class MagicKeysPlugin : Plugin() {
             result.put("values", values).put("unreadable", JSArray(answer.unreadable)).put("copied", answer.copied)
         }
         call.resolve(result)
+    }
+
+    /** `{status: none | kept | lost | failed}` out: the status and never a value. */
+    @PluginMethod
+    fun kept(call: PluginCall) {
+        val status = try {
+            keys.kept().status
+        } catch (e: Exception) {
+            "failed"
+        }
+        call.resolve(JSObject().put("status", status))
     }
 
     @PluginMethod

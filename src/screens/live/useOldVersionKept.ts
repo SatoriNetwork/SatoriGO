@@ -12,8 +12,9 @@ export const BRING_AGAIN = "Bring in the old version's wallets again";
 export function useOldVersionKept({ sure = false } = {}): boolean | null {
   const [kept, setKept] = useState<boolean | null>(nativeMagicKeys ? null : false);
   useEffect(() => {
-    nativeMagicKeys?.read().then(
-      (answer) => setKept(answer.status !== 'none' && !(sure && (answer.status === 'failed' || answer.status === 'lost'))),
+    // `kept`, never `read`: that one hands every key to the page.
+    nativeMagicKeys?.kept().then(
+      ({ status }) => setKept(sure ? status === 'kept' : status !== 'none'),
       () => setKept(!sure),
     );
   }, [sure]);

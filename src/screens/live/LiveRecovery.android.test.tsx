@@ -10,7 +10,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 /** What the shell answers about the old version's files on this phone. */
-const magic = vi.hoisted(() => ({ read: vi.fn<() => Promise<{ status: string }>>(async () => ({ status: 'none' })) }));
+const magic = vi.hoisted(() => ({
+  kept: vi.fn<() => Promise<{ status: string }>>(async () => ({ status: 'none' })),
+  read: vi.fn(async () => ({ status: 'done' })),
+}));
 
 /** What the phone's save answers (saveFile.ts). */
 const share = vi.hoisted(() => vi.fn<() => Promise<false | { name: string | null }>>());
@@ -20,7 +23,7 @@ vi.mock('#platform-native', async (importOriginal) => ({
   isAndroid: true,
   nativeShareFile: share,
   nativePhoneLock: async () => 'passed',
-  nativeMagicKeys: { read: magic.read, finish: async () => {} },
+  nativeMagicKeys: { kept: magic.kept, read: magic.read, finish: async () => {} },
 }));
 
 import { AppRecoverPanel, RecoverySettings } from './LiveRecovery';
@@ -29,6 +32,8 @@ import { useLiveStore } from '../../store/liveStore';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  // Neither panel has the keys read to ask whether there are any.
+  expect(magic.read).not.toHaveBeenCalled();
 });
 
 describe('recovery with no app password', () => {
@@ -121,8 +126,8 @@ describe('forgot the password, on a phone that may have had the old version', ()
     });
   };
 
-  it.each(['done', 'found', 'lost', 'failed'])('says first not to uninstall it, and sends nobody to a fresh install (%s)', async (status) => {
-    magic.read.mockResolvedValue({ status });
+  it.each(['kept', 'lost', 'failed'])('says first not to uninstall it, and sends nobody to a fresh install (%s)', async (status) => {
+    magic.kept.mockResolvedValue({ status });
     await forgot();
     const menu = screen.getByTestId('live-recover-menu');
     expect(screen.getByTestId('live-recover-keep').textContent).toBe(KEPT);
@@ -133,7 +138,7 @@ describe('forgot the password, on a phone that may have had the old version', ()
 
   // Not knowing yet is not knowing that it had none: a fresh install would take the old version's keys.
   it('says it already while the phone has not answered', async () => {
-    magic.read.mockReturnValue(new Promise(() => {}));
+    magic.kept.mockReturnValue(new Promise(() => {}));
     await forgot();
     expect(screen.getByTestId('live-recover-keep').textContent).toBe(KEPT);
     expect(floor()).toContain('on another phone.');
@@ -141,14 +146,14 @@ describe('forgot the password, on a phone that may have had the old version', ()
   });
 
   it('says it where the phone could not be asked', async () => {
-    magic.read.mockRejectedValue(new Error('no answer'));
+    magic.kept.mockRejectedValue(new Error('no answer'));
     await forgot();
     expect(screen.getByTestId('live-recover-keep')).toBeTruthy();
     expect(floor()).toContain('on another phone.');
   });
 
   it('says what it said before on a phone that never had it', async () => {
-    magic.read.mockResolvedValue({ status: 'none' });
+    magic.kept.mockResolvedValue({ status: 'none' });
     await forgot();
     expect(screen.queryByTestId('live-recover-keep')).toBeNull();
     expect(floor()).toContain('on a fresh install.');

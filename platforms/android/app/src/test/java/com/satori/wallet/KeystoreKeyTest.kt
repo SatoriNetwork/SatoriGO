@@ -79,7 +79,7 @@ class KeystoreKeyTest {
     private fun disk() = MagicFixture.snapshot(tmp.root)
 
     private fun magicKeys() =
-        MagicKeys(magicDir, copies, crypto()) { throw AssertionError("no keys of Magic's here") }
+        MagicKeys(magicDir, copies, crypto(), { throw AssertionError("no keys of Magic's here") }) { throw AssertionError("nor a lock key") }
 
     private fun aList() {
         MagicFixture.writeDataStore(magicDir, mapOf("channels:evrmore_mainnet" to """{"a":1}"""))

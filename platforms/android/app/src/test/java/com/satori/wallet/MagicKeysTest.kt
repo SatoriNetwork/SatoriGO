@@ -24,7 +24,14 @@ class MagicKeysTest {
 
     private val secrets = mapOf("mnemonics" to """["a b c"]""", "wifs" to "[]")
 
-    private fun keys(unwrap: (ByteArray) -> SecretKey = fixture.unwrap) = MagicKeys(magicDir, BlobFiles(copyFolder), crypto, unwrap)
+    private val lockKeyThere: () -> Unit = {}
+    private val lockKeyGone: () -> Unit = { throw NoLockKey() }
+
+    private fun keys(unwrap: (ByteArray) -> SecretKey = fixture.unwrap, askLockKey: () -> Unit = lockKeyThere) =
+        MagicKeys(magicDir, BlobFiles(copyFolder), crypto, unwrap, askLockKey)
+
+    /** [MagicKeys.kept] with an unwrap that fails the test if it is called: nothing is opened to answer it. */
+    private fun kept(askLockKey: () -> Unit = lockKeyThere) = keys(noKeystore, askLockKey).kept()
 
     private fun writeDataStore(entries: Map<String, String>) = MagicFixture.writeDataStore(magicDir, entries)
 
@@ -163,5 +170,42 @@ class MagicKeysTest {
         assertEquals(before, MagicFixture.snapshot(magicDir))
         // Still over: an ordinary read touches no Keystore.
         assertEquals("done", keys(noKeystore).read().status)
+    }
+
+    @Test
+    fun keptOpensNothingGivesNoValueAndMakesNoCopy() {
+        fixture.write(secrets)
+        writeDataStore(mapOf("channels:evrmore" to "[]"))
+        val before = MagicFixture.snapshot(magicDir)
+        val answer = kept()
+        assertEquals("kept", answer.status)
+        assertEquals(emptyMap<String, String>(), answer.values)
+        assertEquals(emptyList<String>(), answer.unreadable)
+        assertFalse(copyFolder.exists())
+        assertEquals(before, MagicFixture.snapshot(magicDir))
+    }
+
+    @Test
+    fun keptGivesNoValueWhereTheLockKeyWouldOpenThem() {
+        fixture.write(secrets)
+        assertEquals(emptyMap<String, String>(), keys().kept().values)
+    }
+
+    /** The marker says the move is over, not that there was ever anything to move. */
+    @Test
+    fun keptAnswersNoneAfterTheMarkerWhereNothingIsKept() {
+        keys().finish()
+        assertEquals("none", kept { fail("the Keystore must not be touched") }.status)
+        fixture.write(mapOf("authed" to "true"))
+        assertEquals("none", kept { fail("the Keystore must not be touched") }.status)
+    }
+
+    @Test
+    fun keptAnswersLostWhereTheLockKeyIsNotThereBeforeAndAfterTheMarker() {
+        fixture.write(secrets)
+        assertEquals("lost", kept(lockKeyGone).status)
+        keys().finish()
+        assertEquals("lost", kept(lockKeyGone).status)
+        assertEquals("kept", kept().status)
     }
 }
