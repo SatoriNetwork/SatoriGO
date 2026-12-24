@@ -36,6 +36,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { isAndroid, nativeAlerts, nativePhoneData } from '#platform-native';
+import { ExplorerUrlField } from './ExplorerUrlField';
 import { LiveAlerts } from './LiveAlerts';
 import { isSetUp, LivePhoneData, STOPS_AND_DELETES } from './LivePhoneData';
 import { Button } from '../../components/Button';
@@ -526,8 +527,6 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const setNotifyDeposits = useLiveStore((s) => s.setNotifyDeposits);
   const evmDefaultWallet = useLiveStore((s) => s.evmDefaultWallet);
   const setEvmDefaultWallet = useLiveStore((s) => s.setEvmDefaultWallet);
-  const explorerUrlTemplate = useLiveStore((s) => s.explorerUrlTemplate);
-  const setExplorerUrlTemplate = useLiveStore((s) => s.setExplorerUrlTemplate);
   const electrumServers = useLiveStore((s) => s.electrumServers);
   const addElectrumServer = useLiveStore((s) => s.addElectrumServer);
   const removeElectrumServer = useLiveStore((s) => s.removeElectrumServer);
@@ -774,16 +773,19 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const [serverInput, setServerInput] = useState('');
   const [serverError, setServerError] = useState('');
   const [serverBusy, setServerBusy] = useState(false);
+  const [unansweredServer, setUnansweredServer] = useState('');
   const handleAddServer = async () => {
     if (serverBusy) return;
     setServerBusy(true);
     setServerError('');
+    setUnansweredServer('');
     // The server is asked which chain it is on before it is listed.
     const res = await addElectrumServer(serverInput);
     setServerBusy(false);
     if (res.ok) {
       setServerInput('');
       setServerError('');
+      setUnansweredServer(res.unanswered ?? '');
     } else {
       setServerError(res.error);
     }
@@ -2346,14 +2348,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           >
             Servers for: {activeEvmChain.displayName}
           </p>
-          <TextField
-            label="Block explorer URL"
-            placeholder="https://example.com/tx/{txid}"
-            value={explorerUrlTemplate}
-            onChange={(e) => setExplorerUrlTemplate(e.target.value)}
-            testId="live-explorer-input"
-            hint="Use {txid} where the transaction id should go."
-          />
+          <ExplorerUrlField />
           <div className="card solid" style={{ marginTop: 8 }}>
             <div className="summary-table">
               <div className="sum-row">
@@ -2421,14 +2416,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           >
             Servers for: {moneroChain.displayName}
           </p>
-          <TextField
-            label="Block explorer URL"
-            placeholder="https://example.com/tx/{txid}"
-            value={explorerUrlTemplate}
-            onChange={(e) => setExplorerUrlTemplate(e.target.value)}
-            testId="live-explorer-input"
-            hint="Use {txid} where the transaction id should go."
-          />
+          <ExplorerUrlField />
           <div className="card solid" style={{ marginTop: 8 }} data-testid="live-network-monero">
             <div className="summary-table">
               <div className="sum-row">
@@ -2479,14 +2467,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           >
             Servers for: {engineChainRow.displayName}
           </p>
-          <TextField
-            label="Block explorer URL"
-            placeholder="https://example.com/tx/{txid}"
-            value={explorerUrlTemplate}
-            onChange={(e) => setExplorerUrlTemplate(e.target.value)}
-            testId="live-explorer-input"
-            hint="Use {txid} where the transaction id should go."
-          />
+          <ExplorerUrlField />
           <div className="card solid" style={{ marginTop: 8 }} data-testid={`live-network-${engineChainRow.route}`}>
             <div className="summary-table">
               <div className="sum-row">
@@ -2529,14 +2510,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           >
             Servers for: {networkFor(activeChainId()).displayName}
           </p>
-          <TextField
-            label="Block explorer URL"
-            placeholder="https://example.com/tx/{txid}"
-            value={explorerUrlTemplate}
-            onChange={(e) => setExplorerUrlTemplate(e.target.value)}
-            testId="live-explorer-input"
-            hint="Use {txid} where the transaction id should go."
-          />
+          <ExplorerUrlField />
           <div className="card solid" style={{ marginTop: 8 }}>
             <div className="summary-table">
               <div className="sum-row">
@@ -2704,6 +2678,15 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               style={{ fontSize: 11.5, color: 'var(--danger)', display: 'block', marginTop: 4 }}
             >
               {serverError}
+            </span>
+          )}
+          {electrumServers.includes(unansweredServer) && serverStatus[unansweredServer]?.status !== 'online' && (
+            <span
+              role="status"
+              data-testid="live-server-unanswered"
+              style={{ fontSize: 11.5, color: 'var(--warning)', display: 'block', marginTop: 4 }}
+            >
+              Added, but that server did not answer, so it is not used until it does.
             </span>
           )}
 

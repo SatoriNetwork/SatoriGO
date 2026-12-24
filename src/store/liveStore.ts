@@ -2859,7 +2859,9 @@ interface LiveState {
     newPassword: string,
   ): Promise<{ ok: boolean; error?: string }>;
   setRequirePasswordToSend(on: boolean): void;
-  setExplorerUrlTemplate(url: string): void;
+  /** Empty is the chain's own explorer. False, and nothing changed, for any other text that is no https://
+   *  address with {txid} in it. */
+  setExplorerUrlTemplate(url: string): boolean;
   setAutoLockMinutes(minutes: number): void;
   setSettingsMode(mode: SettingsMode): void;
   /** Hide (or show again) the zero-balance rows on Home. Persisted globally. */
@@ -2871,7 +2873,8 @@ interface LiveState {
   setNotifyDeposits(on: boolean): void;
   setEvmDefaultWallet(on: boolean): void;
   // --- Electrum server pool (user-managed) ----------------------------------
-  addElectrumServer(url: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** `unanswered` is the address as listed, when the server did not answer. */
+  addElectrumServer(url: string): Promise<{ ok: true; unanswered?: string } | { ok: false; error: string }>;
   removeElectrumServer(url: string): void;
   resetElectrumServers(): void;
   /** Ping every configured server (wss connect + block height) and set the dots. */
@@ -8064,13 +8067,17 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   setExplorerUrlTemplate(url: string) {
+    const template = url.trim();
+    if (template && !/^https:\/\/\S*\{txid\}\S*$/i.test(template)) return false;
     // Persist under the ACTIVE TARGET's key (Evrmore uses the legacy bare
     // key). The target, not activeChainId(): for an EVM, Monero, Zcash or
     // Bittensor wallet activeChainId() still names the idle UTXO chain, and
     // a Zcash explorer typed there landed under Evrmore's key, so every
     // Evrmore link opened the Zcash explorer with an Evrmore txid.
-    persistValue(explorerKeyForChain(activeChainTarget()), url);
-    set({ explorerUrlTemplate: url });
+    persistValue(explorerKeyForChain(activeChainTarget()), template);
+    // Emptied, the chain's own is in use at once, as it is at the next open.
+    set({ explorerUrlTemplate: template || defaultExplorerFor(activeChainTarget()) });
+    return true;
   },
 
   setChainHidden(chainId: string, hidden: boolean) {
@@ -8132,6 +8139,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   async addElectrumServer(url: string) {
     // Operate on the ACTIVE chain's pool (its own per-chain storage key).
     const chainId = activeChainId();
+    // The parser would turn it into wss:// without a word.
+    if (/^\s*ws:\/\//i.test(url)) {
+      return { ok: false, error: 'This app connects only over wss://, so a ws:// server was not added.' } as const;
+    }
     const parsed = parseServerUrl(url);
     if (!parsed) {
       return {
@@ -8144,7 +8155,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (get().electrumServers.includes(normalized)) return listed;
     // One that answers as another chain's is not listed. One that does not answer is, and is not read from
     // until it has shown it holds this chain (electrumClient.ts).
-    if ((await checkElectrumServer(normalized, { chainId })).otherChain) {
+    const answer = await checkElectrumServer(normalized, { chainId });
+    if (answer.otherChain) {
       const name = networkFor(chainId as LiveNetworkId).displayName;
       return { ok: false, error: `That server is not on the ${name} network, so it was not added.` } as const;
     }
@@ -8160,7 +8172,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     svc.reconnect();
     set({ electrumServers: next });
     void get().refresh({ silent: true });
-    return { ok: true } as const;
+    return answer.online ? ({ ok: true } as const) : ({ ok: true, unanswered: normalized } as const);
   },
 
   removeElectrumServer(url: string) {

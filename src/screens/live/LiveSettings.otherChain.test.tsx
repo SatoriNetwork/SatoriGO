@@ -1,11 +1,13 @@
 /**
  * @vitest-environment jsdom
  *
- * Settings > Network with a server of another chain: refused at Add, never marked Online, and one saved
- * before is listed with the reason. Real store and LiveWalletService; the servers answer by their host.
+ * Settings > Network, what is typed in: a server of another chain is refused at Add, never marked Online, and
+ * one saved before is listed with the reason; a server that does not answer is listed with a sentence that says
+ * so; a ws:// one is not added; an explorer address that is none is not saved. Real store and
+ * LiveWalletService; the servers answer by their host, and a host not named here never does.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
@@ -62,6 +64,7 @@ const PW = 'password123';
 type StoreModule = typeof import('../../store/liveStore');
 let storeMod: StoreModule;
 let LiveSettings: (typeof import('./LiveSettings'))['LiveSettings'];
+let LiveTxDetail: (typeof import('./LiveTxDetail'))['LiveTxDetail'];
 const state = () => storeMod.useLiveStore.getState();
 
 async function openNetwork(network: 'mainnet' | 'ravencoin-mainnet' | 'bitcoin-mainnet' | 'neoxa-mainnet') {
@@ -93,6 +96,7 @@ beforeAll(async () => {
   (globalThis as { WebSocket?: unknown }).WebSocket = Servers;
   storeMod = await import('../../store/liveStore');
   LiveSettings = (await import('./LiveSettings')).LiveSettings;
+  LiveTxDetail = (await import('./LiveTxDetail')).LiveTxDetail;
 });
 
 beforeEach(async () => {
@@ -132,7 +136,117 @@ describe('a server of another chain', () => {
     add('wss://rvn.test:50004');
     await waitFor(() => expect(rowOf('rvn.test')?.textContent).toContain('Online'));
     expect(screen.queryByTestId('live-server-error')).toBeNull();
+    expect(screen.queryByTestId('live-server-unanswered')).toBeNull();
     expect(screen.getByTestId<HTMLInputElement>('live-server-input').value).toBe('');
+  }, 30_000);
+});
+
+const UNANSWERED = 'Added, but that server did not answer, so it is not used until it does.';
+const unanswered = () => screen.queryByTestId('live-server-unanswered')?.textContent ?? null;
+
+describe('a server that does not answer at Add', () => {
+  afterEach(() => {
+    delete HOSTS['late.test'];
+  });
+
+  it('is listed and saved, and the page says in a sentence that it is not used until it answers', async () => {
+    await openNetwork('ravencoin-mainnet');
+    add('hello');
+    await waitFor(() => expect(unanswered()).toBe(UNANSWERED));
+    expect(state().electrumServers).toContain('wss://hello:50004');
+    expect(await getStorage().get('electrumServers:ravencoin-mainnet')).toContain('wss://hello:50004');
+    expect(screen.getByTestId<HTMLInputElement>('live-server-input').value).toBe('');
+    expect(screen.queryByTestId('live-server-error')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Remove wss://hello:50004'));
+    expect(unanswered()).toBeNull();
+  }, 30_000);
+
+  it('the sentence goes when the server answers after all', async () => {
+    await openNetwork('ravencoin-mainnet');
+    add('wss://late.test:50004');
+    await waitFor(() => expect(unanswered()).toBe(UNANSWERED));
+    HOSTS['late.test'] = 'ravencoin-mainnet';
+    fireEvent.click(screen.getByTestId('live-server-check'));
+    await waitFor(() => expect(rowOf('late.test').textContent).toContain('Online'));
+    expect(unanswered()).toBeNull();
+  }, 30_000);
+});
+
+describe('a ws:// server', () => {
+  it('is not turned into wss://: a sentence says so, and nothing is asked, listed or saved', async () => {
+    await openNetwork('ravencoin-mainnet');
+    const before = state().electrumServers;
+    add(' WS://rvn.test:50004');
+    expect(await refusal()).toBe('This app connects only over wss://, so a ws:// server was not added.');
+    expect(state().electrumServers).toEqual(before);
+    expect(await getStorage().get('electrumServers:ravencoin-mainnet')).toBeFalsy();
+    expect(asked['rvn.test'] ?? []).not.toContain('server.version');
+    expect(screen.getByTestId<HTMLInputElement>('live-server-input').value).toBe(' WS://rvn.test:50004');
+  }, 30_000);
+});
+
+describe('the block explorer address', () => {
+  const NOT_SAVED = 'Not saved: it needs to start with https:// and have {txid} in it.';
+  const field = () => screen.getByTestId<HTMLInputElement>('live-explorer-input');
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+  const kept = () => getStorage().get('explorerUrlTemplate:ravencoin-mainnet');
+
+  it.each([
+    'hello',
+    'http://example.com/tx/{txid}',
+    'https://example.com/tx/',
+    'example.com/tx/{txid}',
+    'https://example.com/a b/{txid}',
+  ])('%j is not saved: a sentence says why, and the old one stays', async (bad) => {
+    await openNetwork('ravencoin-mainnet');
+    const old = state().explorerUrlTemplate;
+    type(bad);
+    expect(field().value).toBe(bad);
+    expect(screen.getByRole('alert').textContent).toBe(NOT_SAVED);
+    expect(state().explorerUrlTemplate).toBe(old);
+    expect(await kept()).toBeFalsy();
+  }, 30_000);
+
+  it('an https:// one with {txid} is saved, and the sentence goes', async () => {
+    await openNetwork('ravencoin-mainnet');
+    type('https://example.com/tx/');
+    type(' https://example.com/tx/{txid} ');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(field().value).toBe('https://example.com/tx/{txid}');
+    expect(state().explorerUrlTemplate).toBe('https://example.com/tx/{txid}');
+    await waitFor(async () => expect(await kept()).toBe('https://example.com/tx/{txid}'));
+  }, 30_000);
+
+  /** Where a transaction's own page sends "View on explorer". */
+  const linkOfATransaction = () => {
+    act(() =>
+      storeMod.useLiveStore.setState({
+        txs: [{ txid: 'abc123', direction: 'in', asset: 'RVN', amount: 1, feeEvr: 0, counterparty: '', timestamp: 0, status: 'confirmed', blockHeight: 1 }],
+      }),
+    );
+    const page = render(
+      <NavProvider value={{ tab: 'activity', section: 'settings', openTab: () => {}, openSettings: () => {} }}>
+        <LiveTxDetail txid="abc123" onBack={() => {}} />
+      </NavProvider>,
+    );
+    const href = page.getByTestId('live-tx-explorer').getAttribute('href');
+    page.unmount();
+    return href;
+  };
+
+  it("emptied, it is the chain's own explorer again, at once and when opened again", async () => {
+    await openNetwork('ravencoin-mainnet');
+    const own = storeMod.DEFAULT_EXPLORER_URL_RVN.replace('{txid}', 'abc123');
+    type('https://example.com/tx/{txid}');
+    expect(linkOfATransaction()).toBe('https://example.com/tx/abc123');
+    type('');
+    // The box stays empty: refilled under the finger, a paste would join the two addresses.
+    expect(field().value).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(linkOfATransaction()).toBe(own);
+    await waitFor(async () => expect(await kept()).toBe(''));
+    await state().loadWallets();
+    expect(linkOfATransaction()).toBe(own);
   }, 30_000);
 });
 
