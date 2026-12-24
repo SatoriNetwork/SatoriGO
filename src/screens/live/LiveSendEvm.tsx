@@ -539,8 +539,10 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
   const isNativeAsset = !assetUpper || assetUpper === chain.nativeTicker.toUpperCase();
   // The universe of tokens this account can send: the chain's defaults plus
   // everything the user added, imported or the wallet discovered (all keyed by
-  // contract; the symbol only picks the row the user tapped).
-  const knownTokens = [...chain.defaultTokens, ...evmTokens.tracked, ...evmTokens.discovered];
+  // contract; the symbol only picks the row the user tapped). Of the found ones
+  // only those vouched for have a row: a stranger's copy of a name must not be
+  // the one picked by it.
+  const knownTokens = [...chain.defaultTokens, ...evmTokens.tracked, ...evmTokens.discovered.filter((t) => t.trusted === true)];
   const token = !isNativeAsset && assetUpper
     ? knownTokens.find((t) => t.symbol?.toUpperCase() === assetUpper) ?? null
     : null;

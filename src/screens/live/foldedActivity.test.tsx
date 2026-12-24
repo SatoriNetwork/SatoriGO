@@ -454,6 +454,22 @@ describe("an EVM Send's warnings", () => {
     expect(screen.getByTestId('live-send-first-time')).toBeInTheDocument();
   });
 
+  it('sends the token the wallet vouches for, not a stranger\'s copy of its name', async () => {
+    const degen = token('DEGEN', true, '6');
+    const copy = token('DEGEN', false, '5');
+    await onBase([], { discovered: [copy, degen] });
+    const quote = vi.fn(async () => null);
+    storeMod.useLiveStore.setState({
+      assets: [{ name: 'DEGEN', amountBase: 5_000_000n, scale: 6, decimals: 6, isNative: false }],
+      quoteEvmSend: quote,
+    });
+    inNav(<LiveSendEvm asset="DEGEN" onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: CONTACT } });
+    fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '1' } });
+    fireEvent.submit(screen.getByTestId('live-send-amount').closest('form')!);
+    expect(quote).toHaveBeenCalledWith(expect.objectContaining({ assetId: degen.address }));
+  });
+
   it('a send with no fee of a vouched token is one paid, whatever copies of its name there are', async () => {
     await onBase([row('f3', { amount: 40, counterparty: PAID })], { discovered: [USDC, USDC_COPY] });
     inNav(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
