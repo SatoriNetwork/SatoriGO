@@ -11,11 +11,11 @@
 //
 // WHAT IT REFUSES TO ASSUME:
 //
-//   * That the server is on the chain it was advertised as. It compares
-//     `server.features.genesis_hash` against the genesis this repo recorded from
-//     the chain's own source. A DNS wildcard once answered for a coin that does
-//     not exist and served Bitcoin's genesis (see the NEOX block in network.ts),
-//     which is exactly the trap this check exists for.
+//   * That the server is on the chain it was advertised as. It reads the block
+//     the server's own headers name and compares it with the chain's hash in
+//     chainParams.ts, as the wallet does. A DNS wildcard once answered for a coin
+//     that does not exist and served Bitcoin's genesis (see the NEOX block in
+//     network.ts), which is exactly the trap this check exists for.
 //   * That an asset chain's server speaks the asset dialect. `blockchain.asset.
 //     get_meta` for a name nobody has issued must answer "no such asset", NOT
 //     "unknown method": the first is a server that understands assets, the
@@ -44,38 +44,6 @@ import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed } from '../s
  *  it is here to produce a well-formed address of the right chain, nothing more. */
 const VECTOR_MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-
-/**
- * Genesis hash per chain, copied from the header blocks in chainParams.ts, which
- * in turn took each one from that chain's own `chainparams.cpp` assert.
- *
- * A LITERAL, never a computation: several of these chains hash their block
- * header with something other than sha256d (Neoxa uses X16R, Epix is not a UTXO
- * chain at all), so "verify by hashing block 0" would be wrong in a way that
- * looks right. The source of truth is the chain's own assert.
- */
-const GENESIS: Record<string, string> = {
-  // Bitcoin BLAKE2b shares Bitcoin's history: its servers report BITCOIN'S
-  // genesis, and that is the correct answer (verified 2026-09-07 on
-  // electrum.bitcoinxor.org, Fulcrum 2.1.2). The chain is told apart by its tip:
-  // a 164-byte v2 header above height 961640, never by block 0.
-  'bitcoinblake2b-mainnet': '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
-  'neoxa-mainnet': '0000000a50fdaaf22f1c98b8c61559e15ab2269249aa1fb20683180703cdbf07',
-  // X Coin: NiftyRaven/x-coin chainparams.cpp, matched against a running node.
-  'xfer-mainnet': '7c790cdb7a233c020cb71346082709a185eb6577643a327349112d425a712beb',
-  // Block Zero: Rexemre/blockzero-core chainparams.cpp at v1.0.0-rc40.
-  'blockzero-mainnet': '44c1a8c852b3eda21966e1ddb6b0807e22488dffe8a270bf24bf1fa2d66c13bd',
-  'wojakcoin-mainnet': '000000004536a4f8fa9d88f0001ca9f9825f8d9fd3ba6383a2f030c0427bf085',
-  'bitcoingold-mainnet': '0000000d1c5a497963a46c0348cb4346779c52d9e1d7cc8b5efb1be0a4a0f964',
-  'litecoin-mainnet': '12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2',
-  'dogecoin-mainnet': '1a91e3dace36e2be3bf030a65679fe821aa1d6ef92e7c9902eb318182c355691',
-  'bitcoin-mainnet': '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
-  // Evrmore and Ravencoin are ABSENT ON PURPOSE. This repo records no sourced
-  // genesis for either, and an earlier version of this file carried a guess for
-  // both that was actually BitcoinGold's: it would have reported a healthy
-  // Evrmore server as the wrong chain. Add them only from the chain's own
-  // chainparams.cpp assert, the way every value above was taken.
-};
 
 interface Rpc {
   call<T>(method: string, params: unknown[]): Promise<T>;
@@ -175,21 +143,20 @@ async function main() {
     check(Array.isArray(version) && version.length === 2, `server.version -> ${JSON.stringify(version)}`);
 
     // 2. IS IT EVEN THE RIGHT CHAIN? Everything else is meaningless if not.
-    const expected = GENESIS[chainId];
-    let features: { genesis_hash?: string; hosts?: unknown; server_version?: string } = {};
     try {
-      features = await rpc.call('server.features', []);
+      await rpc.call('server.features', []);
     } catch (err) {
       check(false, `server.features -> ${(err as Error).message}`);
     }
-    if (expected) {
-      check(
-        typeof features.genesis_hash === 'string' &&
-          features.genesis_hash.toLowerCase() === expected.toLowerCase(),
-        `genesis_hash is ${net.displayName}'s -> ${features.genesis_hash ?? '(none)'}`,
-      );
-    } else {
-      console.log(`SKIP  genesis check: no recorded genesis for ${chainId}`);
+    // As the wallet asks it (electrumClient.ts, checkChain): the header after the chain's own block names it.
+    for (const { height, hash } of [{ height: 0, hash: net.genesisHash }, ...(net.splitBlock ? [net.splitBlock] : [])]) {
+      try {
+        const header = await rpc.call<string>('blockchain.block.header', [height + 1]);
+        const before = header.slice(8, 72).match(/../g)?.reverse().join('');
+        check(before === hash, `block ${height} is ${net.displayName}'s -> ${before ?? '(none)'}`);
+      } catch (err) {
+        check(false, `blockchain.block.header ${height + 1} -> ${(err as Error).message}`);
+      }
     }
 
     // 3. Is it synced, and how far?

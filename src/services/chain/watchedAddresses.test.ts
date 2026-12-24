@@ -13,6 +13,7 @@ import { BITCOIN_MAINNET, EVRMORE_MAINNET, LITECOIN_MAINNET, RAVENCOIN_MAINNET, 
 import type { ElectrumClient } from './electrumTypes';
 import { addressToElectrumScripthash, deriveAddress, mnemonicToSeed, p2pkScript, publicChain, scriptToElectrumScripthash } from './keys';
 import { LiveWalletService, type LiveNetworkId, type WalletEntry } from './liveWallet';
+import { answeredChain } from '../../test/electrumChain';
 
 /** Every seed the public chains were made from. */
 const seeds = vi.hoisted(() => [] as Uint8Array[]);
@@ -368,6 +369,7 @@ const silent = (opens: boolean, greets: boolean) =>
       if (opens) setTimeout(() => ((this.readyState = 1), this.onopen?.()), 100);
     }
     send(data: string) {
+      if (greets && answeredChain(data, (frame) => this.onmessage?.({ data: frame }))) return;
       const { id, method } = JSON.parse(data) as { id: number; method: string };
       if (greets && method === 'server.version') setTimeout(() => this.onmessage?.({ data: JSON.stringify({ id, result: ['ElectrumX', '1.10'] }) }), 100);
     }

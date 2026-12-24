@@ -532,6 +532,13 @@ export interface EvrmoreNetwork {
   id: 'mainnet' | 'testnet';
   /** Canonical cross-chain identity (chain + network). */
   chainId: ChainId;
+  /** The hash of the chain's first block, from its own chainparams.cpp (Evrmore's, Evrmore testnet's and
+   *  Ravencoin's: src/chainparams.cpp of EvrmoreOrg/Evrmore and RavenProject/Ravencoin; the others: the
+   *  header blocks above). An Electrum server is used only once it has shown it holds this block
+   *  (electrumClient.ts). */
+  genesisHash: string;
+  /** A later block the chain is told by, where its first is another chain's too. */
+  splitBlock?: { height: number; hash: string };
   /** BIP32 version bytes. */
   bip32: { public: number; private: number };
   /** base58check version byte for P2PKH addresses. */
@@ -722,6 +729,7 @@ export type ChainNetwork = EvrmoreNetwork;
 export const EVRMORE_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'evrmore-mainnet',
+  genesisHash: '0000007b11d0481b2420a7c656ef76775d54ab5b29ee7ea250bc768535693b05',
   bip32: { public: 0x0488b21e, private: 0x0488ade4 },
   pubKeyHash: 33,
   scriptHash: 92,
@@ -741,6 +749,7 @@ export const EVRMORE_MAINNET: EvrmoreNetwork = {
 export const EVRMORE_TESTNET: EvrmoreNetwork = {
   id: 'testnet',
   chainId: 'evrmore-testnet',
+  genesisHash: '00000044bc03f8460e64bc07b080f4929b1cb96fda46b8bd806e57bfb9db82f4',
   bip32: { public: 0x043587cf, private: 0x04358394 },
   pubKeyHash: 111,
   scriptHash: 196,
@@ -764,6 +773,7 @@ export const EVRMORE_TESTNET: EvrmoreNetwork = {
 export const RAVENCOIN_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'ravencoin-mainnet',
+  genesisHash: '0000006b444bc2f2ffe627be9d9e7e7a0730000870ef6eb6da46c8eae389df90',
   bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // chainparams.cpp:198/199
   pubKeyHash: 60, // chainparams.cpp:195 -> 'R'
   scriptHash: 122, // chainparams.cpp:196
@@ -789,6 +799,7 @@ export const RAVENCOIN_MAINNET: EvrmoreNetwork = {
 export const BITCOINGOLD_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'bitcoingold-mainnet',
+  genesisHash: '0000000d1c5a497963a46c0348cb4346779c52d9e1d7cc8b5efb1be0a4a0f964',
   bip32: { public: 0x0488b21f, private: 0x0488ade5 }, // NON-STANDARD, see header
   pubKeyHash: 38, // -> 'G'
   // BORROWED PREFIX, SO IT FAILS CLOSED. chainparams.cpp really does say
@@ -837,6 +848,7 @@ export const BITCOINGOLD_MAINNET: EvrmoreNetwork = {
 export const LITECOIN_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'litecoin-mainnet',
+  genesisHash: '12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2',
   bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // STANDARD, not BTGS's 1F/E5
   pubKeyHash: 48, // -> 'L'
   scriptHash: 50, // SCRIPT_ADDRESS2 -> 'M' (current P2SH form)
@@ -869,6 +881,7 @@ export const LITECOIN_MAINNET: EvrmoreNetwork = {
 export const WOJAKCOIN_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'wojakcoin-mainnet',
+  genesisHash: '000000004536a4f8fa9d88f0001ca9f9825f8d9fd3ba6383a2f030c0427bf085',
   bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // STANDARD, not BTGS's 1F/E5
   pubKeyHash: 73, // PUBKEY_ADDRESS -> 'W'
   // SCRIPT_ADDRESS is 5, i.e. BITCOIN'S OWN '3…' P2SH prefix. Accepting it would
@@ -913,6 +926,8 @@ export const WOJAKCOIN_MAINNET: EvrmoreNetwork = {
 export const BITCOIN_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'bitcoin-mainnet',
+  genesisHash: '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
+  splitBlock: { height: 961632, hash: '00000000000000000000d1e01392faa65ceeaed307f0a3159144b84146ff24ba' }, // the first block Bitcoin and BLAKE2b do not share
   bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // THE canonical xpub/xprv bytes
   pubKeyHash: 0, // PUBKEY_ADDRESS -> '1'
   // SCRIPT_ADDRESS 5 -> '3'. Kept as a REAL accepted prefix (no NO_ACCEPTED_P2SH):
@@ -971,6 +986,8 @@ export const BITCOIN_MAINNET: EvrmoreNetwork = {
 export const BITCOIN_BLAKE2B_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'bitcoinblake2b-mainnet',
+  genesisHash: '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
+  splitBlock: { height: 961632, hash: '0000000000000000000169eb6f811ddbd0daf343af7b62180cdb13e7c78dbc16' }, // the first block Bitcoin and BLAKE2b do not share
   bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // Bitcoin's, unchanged by the fork
   pubKeyHash: 0, // '1…', Bitcoin's
   scriptHash: 5, // '3…', Bitcoin's (accepted as a real prefix, like BITCOIN_MAINNET)
@@ -1004,6 +1021,7 @@ export const BITCOIN_BLAKE2B_MAINNET: EvrmoreNetwork = {
 export const DOGECOIN_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'dogecoin-mainnet',
+  genesisHash: '1a91e3dace36e2be3bf030a65679fe821aa1d6ef92e7c9902eb318182c355691',
   bip32: { public: 0x02facafd, private: 0x02fac398 }, // NON-STANDARD "dgub"/"dgpv", see header
   pubKeyHash: 30, // PUBKEY_ADDRESS -> 'D'
   // SCRIPT_ADDRESS 22 -> '9…'/'A…'. Kept as a REAL accepted prefix: 22 is
@@ -1045,6 +1063,7 @@ export const DOGECOIN_MAINNET: EvrmoreNetwork = {
 export const NEOXA_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'neoxa-mainnet',
+  genesisHash: '0000000a50fdaaf22f1c98b8c61559e15ab2269249aa1fb20683180703cdbf07',
   bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // chainparams.cpp:457/458 — STANDARD
   pubKeyHash: 38, // chainparams.cpp:454 -> 'G'. SAME BYTE AS BTGS; see the header block.
   // SCRIPT_ADDRESS is 122, i.e. RAVENCOIN'S OWN P2SH prefix. Neoxa is the later
@@ -1083,6 +1102,7 @@ export const NEOXA_MAINNET: EvrmoreNetwork = {
 export const XFER_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'xfer-mainnet',
+  genesisHash: '7c790cdb7a233c020cb71346082709a185eb6577643a327349112d425a712beb',
   bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // chainparams.cpp:222/223 — STANDARD
   pubKeyHash: 76, // chainparams.cpp:219 -> 'X'
   scriptHash: 139, // chainparams.cpp:220 -> 'x'/'y'. Unique here, so accepted as a real prefix.
@@ -1117,6 +1137,7 @@ export const XFER_MAINNET: EvrmoreNetwork = {
 export const BLOCKZERO_MAINNET: EvrmoreNetwork = {
   id: 'mainnet',
   chainId: 'blockzero-mainnet',
+  genesisHash: '44c1a8c852b3eda21966e1ddb6b0807e22488dffe8a270bf24bf1fa2d66c13bd',
   bip32: { public: 0x0488b21e, private: 0x0488ade4 }, // STANDARD
   pubKeyHash: 25, // PUBKEY_ADDRESS -> 'B'
   scriptHash: 85, // SCRIPT_ADDRESS -> 'b'. Unique here, so accepted as a real prefix.

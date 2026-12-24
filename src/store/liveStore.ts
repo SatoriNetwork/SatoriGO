@@ -173,6 +173,7 @@ import {
   DEFAULT_ELECTRUM_SERVER_URLS,
   ELECTRUM_SERVERS_STORAGE_KEY,
   electrumServersStorageKey,
+  exampleServerUrl,
   defaultServerUrlsFor,
   isGatewayElectrumUrl,
   parseServerUrl,
@@ -1362,6 +1363,8 @@ export interface ServerStatus {
   status: 'checking' | 'online' | 'offline';
   height?: number;
   latencyMs?: number;
+  /** It answered, and holds another chain than the one it is listed for. */
+  otherChain?: true;
 }
 
 /** Per-address Satori lender status: which pool (if any) this Base
@@ -2865,7 +2868,7 @@ interface LiveState {
   setNotifyDeposits(on: boolean): void;
   setEvmDefaultWallet(on: boolean): void;
   // --- Electrum server pool (user-managed) ----------------------------------
-  addElectrumServer(url: string): { ok: true } | { ok: false; error: string };
+  addElectrumServer(url: string): Promise<{ ok: true } | { ok: false; error: string }>;
   removeElectrumServer(url: string): void;
   resetElectrumServers(): void;
   /** Ping every configured server (wss connect + block height) and set the dots. */
@@ -8118,21 +8121,31 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // next request reconnects using the new pool, and kicks a silent refresh. The
   // new server is only actually reached on that reconnect — if it can't connect
   // the client just fails over to the next entry, so these never throw.
-  addElectrumServer(url: string) {
+  async addElectrumServer(url: string) {
+    // Operate on the ACTIVE chain's pool (its own per-chain storage key).
+    const chainId = activeChainId();
     const parsed = parseServerUrl(url);
     if (!parsed) {
       return {
         ok: false,
-        error: 'Enter a valid wss:// server, e.g. wss://electrumx1.satorinet.io:50004',
+        error: `Enter a valid wss:// server, e.g. ${exampleServerUrl(chainId)}`,
       } as const;
     }
     const normalized = serverToUrl(parsed);
-    const current = get().electrumServers;
-    if (current.includes(normalized)) {
-      return { ok: false, error: 'That server is already in the list.' } as const;
+    const listed = { ok: false, error: 'That server is already in the list.' } as const;
+    if (get().electrumServers.includes(normalized)) return listed;
+    // One that answers as another chain's is not listed. One that does not answer is, and is not read from
+    // until it has shown it holds this chain (electrumClient.ts).
+    if ((await checkElectrumServer(normalized, { chainId })).otherChain) {
+      const name = networkFor(chainId as LiveNetworkId).displayName;
+      return { ok: false, error: `That server is not on the ${name} network, so it was not added.` } as const;
     }
-    // Operate on the ACTIVE chain's pool (its own per-chain storage key).
-    const chainId = activeChainId();
+    // The list on screen is another chain's if the wallet moved while the server was asked.
+    if (activeChainId() !== chainId) {
+      return { ok: false, error: 'The network changed meanwhile. Add the server again.' } as const;
+    }
+    const current = get().electrumServers;
+    if (current.includes(normalized)) return listed;
     const next = [...current, normalized];
     persistList(electrumServersStorageKey(chainId), next);
     activateServerUrls(next, chainId);
@@ -8173,15 +8186,16 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   async checkServers() {
     const urls = get().electrumServers;
+    const chainId = activeChainId();
     // Mark all as 'checking' up-front so the dots show progress.
     set({ serverStatus: Object.fromEntries(urls.map((u) => [u, { status: 'checking' }])) });
     await Promise.all(
       urls.map(async (u) => {
-        const r = await checkElectrumServer(u);
+        const { online, ...rest } = await checkElectrumServer(u, { chainId });
         set({
           serverStatus: {
             ...get().serverStatus,
-            [u]: { status: r.online ? 'online' : 'offline', height: r.height, latencyMs: r.latencyMs },
+            [u]: { status: online ? 'online' : 'offline', ...rest },
           },
         });
       }),

@@ -773,8 +773,14 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   // --- Network (Electrum server pool) local state ---
   const [serverInput, setServerInput] = useState('');
   const [serverError, setServerError] = useState('');
-  const handleAddServer = () => {
-    const res = addElectrumServer(serverInput);
+  const [serverBusy, setServerBusy] = useState(false);
+  const handleAddServer = async () => {
+    if (serverBusy) return;
+    setServerBusy(true);
+    setServerError('');
+    // The server is asked which chain it is on before it is listed.
+    const res = await addElectrumServer(serverInput);
+    setServerBusy(false);
     if (res.ok) {
       setServerInput('');
       setServerError('');
@@ -2580,6 +2586,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               const statusText =
                 st?.status === 'online'
                   ? `Online${st.height ? ` · block ${st.height.toLocaleString('en-US')}` : ''}${st.latencyMs != null ? ` · ${st.latencyMs}ms` : ''}`
+                  : st?.otherChain
+                  ? `Not on the ${networkFor(activeChainId()).displayName} network. Not used.`
                   : st?.status === 'offline'
                   ? 'Offline / unreachable'
                   : st?.status === 'checking'
@@ -2670,7 +2678,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    handleAddServer();
+                    void handleAddServer();
                   }
                 }}
                 testId="live-server-input"
@@ -2681,11 +2689,12 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               variant="secondary"
               size="sm"
               icon={<Plus size={14} />}
-              onClick={handleAddServer}
+              onClick={() => void handleAddServer()}
+              disabled={serverBusy}
               data-testid="live-server-add"
               style={{ flexShrink: 0, marginBottom: 2 }}
             >
-              Add
+              {serverBusy ? 'Checking…' : 'Add'}
             </Button>
           </div>
           {serverError && (

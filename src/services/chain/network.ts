@@ -520,10 +520,10 @@ export const PUBLIC_DOGE_ELECTRUM_SERVERS: ElectrumEndpoint[] = buildDogeElectru
  *     000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f. cipig
  *     does not run Neoxa.
  *
- *  VERIFYING A NODE: check server.features.genesis_hash against
- *  0000000a50fdaaf22f1c98b8c61559e15ab2269249aa1fb20683180703cdbf07, and do NOT
- *  try to derive it with sha256d of blockchain.block.header(0) the way the
- *  LTC/BTC/DOGE checks do. Neoxa's block id is a PoW hash (X16R before nTime
+ *  VERIFYING A NODE: scripts/electrumx-probe.ts, which holds it to NEOXA_MAINNET's
+ *  genesisHash by the header after the first block, as the wallet does. Do NOT
+ *  try to derive the hash with sha256d of blockchain.block.header(0) the way the
+ *  LTC/BTC/DOGE checks did: Neoxa's block id is a PoW hash (X16R before nTime
  *  1651444217, KawPoW after) over a header that changes length at that time, so
  *  sha256d of the header is not the block hash on this chain. Then confirm the
  *  dialect: blockchain.asset.get_meta must ANSWER, not error.
@@ -842,6 +842,26 @@ function defaultPoolFor(key: PoolKey): ElectrumEndpoint[] {
   return PUBLIC_ELECTRUM_SERVERS;
 }
 
+/** A server of the chain, to show what to type: its first one that needs no gateway, or the form alone for a
+ *  chain that has no public server. Never another chain's. */
+export function exampleServerUrl(chainId?: string): string {
+  const pools: Record<PoolKey, (gateway: string) => ElectrumEndpoint[]> = {
+    evrmore: buildEvrElectrumPool,
+    'ravencoin-mainnet': buildRvnElectrumPool,
+    'bitcoingold-mainnet': buildBtgsElectrumPool,
+    'litecoin-mainnet': buildLtcElectrumPool,
+    'wojakcoin-mainnet': buildWjkElectrumPool,
+    'bitcoin-mainnet': buildBtcElectrumPool,
+    'dogecoin-mainnet': buildDogeElectrumPool,
+    'neoxa-mainnet': buildNeoxElectrumPool,
+    'bitcoinblake2b-mainnet': buildBtcb2ElectrumPool,
+    'xfer-mainnet': buildXferElectrumPool,
+    'blockzero-mainnet': buildBlozElectrumPool,
+  };
+  const [first] = pools[poolKey(chainId)]('');
+  return first ? electrumWssUrl(first) : 'wss://host:50004';
+}
+
 /** The built-in default pool URLs for a chain (UI/reset). */
 export function defaultServerUrlsFor(chainId?: string): string[] {
   return defaultPoolFor(poolKey(chainId)).map(electrumWssUrl);
@@ -1064,6 +1084,8 @@ export const ELECTRUM_METHODS = {
   // Transaction get / broadcast.
   txGet: 'blockchain.transaction.get',
   txBroadcast: 'blockchain.transaction.broadcast',
+  // The raw header at a height; bytes 4..36 are the hash of the block before it.
+  blockHeader: 'blockchain.block.header',
 } as const;
 
 /** Second arg to get_balance/listunspent to fetch a specific asset's balance. */

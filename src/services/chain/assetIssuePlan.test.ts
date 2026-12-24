@@ -21,6 +21,7 @@ import { signOwnOutputs, txid as computeTxid, type SignableUtxo } from './txBuil
 import { parseTx, parseTxOutputs } from './verifyUtxo';
 import type { ElectrumClient } from './electrumTypes';
 import { coherentUtxos, makePrevoutRaw } from '../../test/prevout';
+import { answeredChain } from '../../test/electrumChain';
 
 const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const EVR = 100_000_000;
@@ -589,6 +590,7 @@ async function overTheWire(server: ElectrumClient, raw: Record<string, string>):
       queueMicrotask(() => this.onopen?.());
     }
     send(line: string) {
+      if (answeredChain(line, (data) => this.onmessage?.({ data }))) return;
       const { id, method, params } = JSON.parse(line) as { id: number; method: string; params: unknown[] };
       void (async () => {
         const result = method === ELECTRUM_METHODS.version

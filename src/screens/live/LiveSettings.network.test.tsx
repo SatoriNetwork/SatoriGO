@@ -135,18 +135,23 @@ describe('Settings > Network with the gateway Electrum bridge', () => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'EVR', 'mainnet');
     await state().loadWallets();
     openNetworkSection();
+    // Opening Settings reloads the wallets and their lists: that ends before anything is typed.
+    await state().loadWallets();
 
     fireEvent.change(screen.getByTestId('live-server-input'), {
       target: { value: 'wss://mine.test:50004' },
     });
     fireEvent.click(screen.getByTestId('live-server-add'));
 
-    expect(state().electrumServers).toEqual([
-      EVR_BRIDGE,
-      'wss://electrum1-mainnet.evrmorecoin.org:50004',
-      'wss://electrum2-mainnet.evrmorecoin.org:50004',
-      'wss://mine.test:50004',
-    ]);
+    // The server is asked which chain it is on first; this one cannot be reached, so it is listed.
+    await vi.waitFor(() =>
+      expect(state().electrumServers).toEqual([
+        EVR_BRIDGE,
+        'wss://electrum1-mainnet.evrmorecoin.org:50004',
+        'wss://electrum2-mainnet.evrmorecoin.org:50004',
+        'wss://mine.test:50004',
+      ]),
+    );
     const added = serverRows()[3];
     expect(added.getAttribute('data-gateway')).toBe('false');
     expect(added.textContent).toContain('mine.test');

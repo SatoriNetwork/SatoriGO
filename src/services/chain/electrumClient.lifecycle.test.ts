@@ -8,6 +8,7 @@ import {
 } from './electrumClient';
 import { ElectrumWalletDataProvider } from './electrumProvider';
 import { buildEvrElectrumPool, ELECTRUM_METHODS, type ElectrumEndpoint } from './network';
+import { answeredChain } from '../../test/electrumChain';
 
 // Connection lifecycle of the wss client: reconnect backoff after refused
 // attempts, idle release with reconnect on demand, one socket per client,
@@ -36,6 +37,7 @@ class MockWebSocket {
     MockWebSocket.instances.push(this);
   }
   send(data: string): void {
+    if (answeredChain(data, (frame) => this.onmessage?.({ data: frame }))) return;
     this.sent.push(data);
   }
   close(): void {

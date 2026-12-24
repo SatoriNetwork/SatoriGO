@@ -16,7 +16,6 @@ import {
   type ElectrumBalance,
   type ElectrumHistoryItem,
   type ElectrumUtxo,
-  type ElectrumServerVersion,
 } from './electrumTypes';
 import {
   getElectrumServerPool,
@@ -25,6 +24,7 @@ import {
   ELECTRUM_METHODS,
   type ElectrumEndpoint,
 } from './network';
+import { networkFor, type ChainId } from './chainParams';
 
 // Identifiers advertised in the server.version handshake.
 const CLIENT_NAME = 'Satori-GO-Wallet';
@@ -50,6 +50,8 @@ const CLIENT_NAME = 'Satori-GO-Wallet';
  *  instead of a copied literal that can drift out of sync. */
 export const ELECTRUM_CLOSED = 'electrum-closed';
 export const ELECTRUM_NOT_CONNECTED = 'electrum-not-connected';
+/** A server that holds another chain than the one it was connected for. */
+const OTHER_CHAIN = 'electrum-other-chain';
 /** A request whose connection the server closed, once nothing more is tried. */
 const DROPPED = 'WebSocket closed with request pending';
 
@@ -178,6 +180,8 @@ export class WssElectrumClient implements ElectrumClient {
   private readonly sides = new Map<string, WssElectrumClient>();
 
   private ws: WebSocket | null = null;
+  /** The socket whose server has passed the handshake, the only one a request goes out on. */
+  private verified: WebSocket | null = null;
   /** What ends each message on the socket being used. The gateway's bridge hands
    *  a message to its server as one line and ends it itself: a newline of ours
    *  would be a second, empty line there, which the server takes as a bad
@@ -296,7 +300,7 @@ export class WssElectrumClient implements ElectrumClient {
     throw new Error(`All Electrum servers failed. ${errors.join('; ')}`);
   }
 
-  /** Open one socket, wire handlers, run the server.version handshake.
+  /** Open one socket, wire handlers, run the handshake.
    *
    *  `protocols` is passed to the WebSocket constructor ONLY when the endpoint
    *  carries some, which today means only the Satori GO gateway bridge (its
@@ -369,6 +373,7 @@ export class WssElectrumClient implements ElectrumClient {
             if (settled) return;
             settled = true;
             clearTimeout(connectTimer);
+            this.verified = ws;
             resolve();
           })
           .catch((err: Error) => {
@@ -386,8 +391,8 @@ export class WssElectrumClient implements ElectrumClient {
     });
   }
 
-  private async handshake(): Promise<ElectrumServerVersion> {
-    const reply = await this.request<[string, string]>(ELECTRUM_METHODS.version, [
+  private async handshake(): Promise<void> {
+    const reply = await this.ask<[string, string]>(ELECTRUM_METHODS.version, [
       CLIENT_NAME,
       [PROTOCOL_MIN, PROTOCOL_MAX],
     ]);
@@ -396,7 +401,22 @@ export class WssElectrumClient implements ElectrumClient {
     if (!Array.isArray(reply) || reply.length < 2) {
       throw new Error(`unexpected server.version reply: ${JSON.stringify(reply)}`);
     }
-    return { server: reply[0], protocol: reply[1] };
+    await this.checkChain();
+  }
+
+  /** Nothing is read from a server, or sent through it, before it has shown that it holds the client's chain: the
+   *  header after the chain's first block names that block, and Bitcoin's and BLAKE2b's must name their split
+   *  too. As Electrum does with its own chain, a server that does not answer is not used. The header is asked and
+   *  not server.features: Evrmore's servers give a genesis hash of all zeros there, and BLAKE2b's give Bitcoin's. */
+  private async checkChain(): Promise<void> {
+    const net = networkFor((this.poolChainId ?? 'mainnet') as ChainId);
+    const blocks = [{ height: 0, hash: net.genesisHash }, ...(net.splitBlock ? [net.splitBlock] : [])];
+    for (const { height, hash } of blocks) {
+      const header = await this.ask<string>(ELECTRUM_METHODS.blockHeader, [height + 1]);
+      // Bytes 4..36 of a header, on every one of these chains, are the hash of the block before, backwards.
+      const before = header.slice(8, 72).match(/../g)?.reverse().join('');
+      if (before !== hash) throw new Error(OTHER_CHAIN);
+    }
   }
 
   /** JSON-RPC call. Correlates the reply by id; rejects on error/timeout/close. */
@@ -417,6 +437,13 @@ export class WssElectrumClient implements ElectrumClient {
         },
       );
     }
+    // An open socket is not yet one to ask: the handshake may still be out.
+    if (!this.closed && !this.isConnected()) return Promise.reject(new Error(ELECTRUM_NOT_CONNECTED));
+    return this.ask<T>(method, params);
+  }
+
+  /** Put one request on the socket. Only request() and the handshake call this. */
+  private ask<T>(method: string, params: unknown[]): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       if (this.closed) {
         reject(new Error(ELECTRUM_CLOSED));
@@ -606,7 +633,7 @@ export class WssElectrumClient implements ElectrumClient {
     let side = this.sides.get(key);
     if (!side) {
       // Kept, so that a server refusing connections is backed off from.
-      side = new WssElectrumClient(servers, { ...this.options, askAgain: false });
+      side = new WssElectrumClient(servers, { ...this.options, chainId: this.poolChainId, askAgain: false });
       this.sides.set(key, side);
     }
     await side.connect().catch(() => {
@@ -673,6 +700,7 @@ export class WssElectrumClient implements ElectrumClient {
     return (
       !this.closed &&
       this.ws != null &&
+      this.ws === this.verified &&
       this.ws.readyState === this.WebSocketImpl.OPEN
     );
   }
@@ -718,24 +746,25 @@ export function createElectrumClient(
   return new WssElectrumClient(servers, opts);
 }
 
-/** Health-check ONE server: connect over wss + fetch the block height. Returns
+/** Health-check ONE server of a chain: connect over wss + fetch the block height. Returns
  *  online/offline plus the height and round-trip latency. Never throws — a bad
- *  URL, self-signed cert, timeout etc. all resolve to `{ online: false }`. */
+ *  URL, self-signed cert, timeout etc. all resolve to `{ online: false }`, and a
+ *  server of another chain says so too. */
 export async function checkElectrumServer(
   url: string,
-  opts?: { timeoutMs?: number },
-): Promise<{ online: boolean; height?: number; latencyMs?: number }> {
+  opts?: { chainId?: string; timeoutMs?: number },
+): Promise<{ online: boolean; height?: number; latencyMs?: number; otherChain?: true }> {
   const ep = parseServerUrl(url);
   if (!ep) return { online: false };
   const t = opts?.timeoutMs ?? 6000;
-  const client = new WssElectrumClient([ep], { connectTimeoutMs: t, requestTimeoutMs: t });
+  const client = new WssElectrumClient([ep], { chainId: opts?.chainId, connectTimeoutMs: t, requestTimeoutMs: t });
   const start = Date.now();
   try {
     await client.connect();
     const header = await client.request<{ height: number }>(ELECTRUM_METHODS.headersSubscribe, []);
     return { online: true, height: header?.height, latencyMs: Date.now() - start };
-  } catch {
-    return { online: false };
+  } catch (err) {
+    return (err as Error).message.includes(OTHER_CHAIN) ? { online: false, otherChain: true } : { online: false };
   } finally {
     client.close();
   }

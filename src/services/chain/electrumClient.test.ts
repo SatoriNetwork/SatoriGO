@@ -20,6 +20,7 @@ import {
   electrumWssUrl,
   ELECTRUM_METHODS,
 } from './network';
+import { answeredChain } from '../../test/electrumChain';
 
 /** A stand-in gateway build: the pool builders take the gateway and token as
  *  arguments, so the gateway shape is exercised here without a rebuild and
@@ -73,6 +74,7 @@ class MockWebSocket {
   }
 
   send(data: string): void {
+    if (answeredChain(data, (frame) => this.onmessage?.({ data: frame } as MessageEvent))) return;
     this.sent.push(data);
   }
 

@@ -62,6 +62,7 @@ const net = vi.hoisted(() => {
       let result: unknown = null;
       let error: unknown;
       if (method === 'server.version') result = ['ElectrumX', '1.10'];
+      else if (method === 'blockchain.block.header') result = chainHeader(this.chain === 'rvn' ? 'ravencoin-mainnet' : 'mainnet', params[0] as number);
       else if (method === 'blockchain.scripthash.get_history') result = held.map((c) => ({ tx_hash: c.tx_hash, height: c.height }));
       else if (method === 'blockchain.scripthash.get_balance') result = { confirmed: asset ? 0 : held.reduce((n, c) => n + c.value, 0), unconfirmed: 0 };
       else if (method === 'blockchain.scripthash.listunspent') result = typeof asset === 'string' ? [] : held;
@@ -78,7 +79,7 @@ const net = vi.hoisted(() => {
         this.out--;
         this.onmessage?.({ data: JSON.stringify(error ? { id, error } : { id, result }) });
       };
-      if (method !== 'server.version' && s.hold?.(method, this.chain)) s.held.push(reply);
+      if (method !== 'server.version' && method !== 'blockchain.block.header' && s.hold?.(method, this.chain)) s.held.push(reply);
       else setTimeout(reply, 1);
     }
   }
@@ -119,6 +120,7 @@ import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type ChainNetwork } from '../../ser
 import { addressToScript, deriveAddress, mnemonicToSeed, scriptToElectrumScripthash } from '../../services/chain/keys';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { coherentUtxos } from '../../test/prevout';
+import { chainHeader } from '../../test/electrumChain';
 import { bytesToHex } from '@noble/hashes/utils';
 
 /** Phrases BIP39 publishes among its test vectors, never to be funded. */
