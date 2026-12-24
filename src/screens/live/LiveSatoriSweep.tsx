@@ -10,7 +10,6 @@ import { AlertTriangle, CheckCircle, Info } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { PasswordField } from '../../components/TextField';
-import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { formatAmount, formatListAmount } from '../../services/chain/amounts';
 import { EVRMORE_MAINNET } from '../../services/chain/chainParams';
 import { activeEvmChain, useLiveStore, walletsOnChain } from '../../store/liveStore';
@@ -18,7 +17,7 @@ import type { SatoriAllotments } from '../../store/satoriAllotments';
 import { magicSatoriRead } from '../../services/magicUsed';
 import { NO_SATORI_LEFT, formatFeeUp } from '../../store/satoriSweep';
 import { LiveNav } from './LiveNav';
-import { Header } from './pageParts';
+import { AgreeCard, Header } from './pageParts';
 import { useSending } from './useSending';
 import { apartFromNamesake, nameList } from './walletGroups';
 
@@ -132,6 +131,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
   }, [review, clearSatoriSweep]);
 
   const isPasswordless = wallets.find((w) => w.id === activeWalletId)?.passwordless ?? false;
+  // Not useSendAsks: as a claim does (LiveRewards.tsx), this asks a `noSendPassword` wallet for its password too.
   const requirePassword = requirePasswordToSend && !isPasswordless;
   const network = chain?.displayName ?? 'Base';
   const ticker = chain?.nativeTicker ?? 'ETH';
@@ -347,24 +347,14 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
       {!plan.shortfall && (
         <>
           <div className="section-label">Confirm</div>
-          <div className="card" style={{ marginBottom: 14 }}>
-            {requirePasswordToSend ? (
-              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={armed}
-                  onChange={(e) => setArmed(e.target.checked)}
-                  data-testid="live-sweep-arm"
-                  style={{ marginTop: 2 }}
-                />
-                <span style={{ fontSize: 12, lineHeight: 1.5 }}>
-                  I understand this sends real transactions on {network} and cannot be undone.
-                </span>
-              </label>
-            ) : (
-              <SendFinalNotice>This sends real transactions on {network} and cannot be undone.</SendFinalNotice>
-            )}
-          </div>
+          <AgreeCard
+            ask={requirePasswordToSend}
+            ticked={armed}
+            onTick={setArmed}
+            agree={`I understand this sends real transactions on ${network} and cannot be undone.`}
+            notice={`This sends real transactions on ${network} and cannot be undone.`}
+            testId="live-sweep-arm"
+          />
 
           {requirePassword && (
             <div style={{ marginBottom: 14 }}>
