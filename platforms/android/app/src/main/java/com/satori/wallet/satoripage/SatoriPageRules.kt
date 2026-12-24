@@ -24,6 +24,16 @@ object SatoriPageRules {
     fun reachesWallet(sourceOrigin: String, isMainFrame: Boolean) =
         isMainFrame && (sourceOrigin == ORIGIN || sourceOrigin == START)
 
+    /**
+     * What the site's page says besides what it asks of the wallet (the site's src/ui/secretshown.js):
+     * that a secret came on its screen, or left it. Null: [text] is not that.
+     */
+    fun secretSaid(text: String): Boolean? = when (text) {
+        "secret:on" -> true
+        "secret:off" -> false
+        else -> null
+    }
+
     /** The site as the wallet knows it: the origin as a browser writes one, with no root. */
     fun origin(sourceOrigin: String) = sourceOrigin.removeSuffix("/")
 
@@ -77,16 +87,27 @@ object SatoriPageRules {
 
     /**
      * Whether the page is on the screen and whether it goes on. [tab]: the app is on its tab;
-     * [front]: the app is the one in use; [covered]: the wallet asks the person something over it.
+     * [front]: the app is the one in use; [covered]: the wallet asks the person something over it;
+     * [secret]: the page last said a secret is on its screen.
      */
     data class Sight(
         val tab: Boolean = false,
         val front: Boolean = true,
         val covered: Boolean = false,
         val load: Load = Load.LOADING,
+        val secret: Boolean = false,
     ) {
         val visible get() = tab && !covered && load == Load.SHOWN
         val running get() = tab && front
+
+        /** Whether the window is to be secure for the page. One not seen asks nothing, and its word is kept. */
+        val secure get() = secret && visible
+
+        /** A page started anew shows no secret until it says so. */
+        fun after(event: Event) = copy(
+            load = SatoriPageRules.after(load, event),
+            secret = secret && event != Event.STARTED && event != Event.ASKED,
+        )
     }
 
     /**

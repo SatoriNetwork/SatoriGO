@@ -141,6 +141,41 @@ class SatoriPageRulesTest {
     }
 
     @Test
+    fun thePageSaysOfASecretThatItIsThereOrGoneAndNothingElse() {
+        assertEquals(true, SatoriPageRules.secretSaid("secret:on"))
+        assertEquals(false, SatoriPageRules.secretSaid("secret:off"))
+        for (other in listOf("secret", "secret:", "SECRET:ON", "secret:on ", "{\"id\":\"1\",\"method\":\"secret:on\"}", "")) {
+            assertEquals(other, null, SatoriPageRules.secretSaid(other))
+        }
+    }
+
+    @Test
+    fun theWindowIsSecureForThePagesSecretOnlyWhileThePageIsSeenAndAgainWhenItIsSeenAgain() {
+        val seen = Sight(tab = true, front = true, covered = false, load = Load.SHOWN, secret = true)
+        assertTrue(seen.secure)
+        assertFalse(seen.copy(secret = false).secure)
+        assertFalse(seen.copy(tab = false).secure)
+        assertFalse(seen.copy(covered = true).secure)
+        assertFalse(seen.copy(load = Load.LOADING).secure)
+        assertFalse(seen.copy(load = Load.FAILED).secure)
+        // The app left, the page still on the screen: Recents and a screenshot take what is there.
+        assertTrue(seen.copy(front = false).secure)
+        // Left and come back to, the page says nothing again: its word stands.
+        assertTrue(seen.copy(tab = false).copy(tab = true).secure)
+    }
+
+    @Test
+    fun aPageStartedAnewShowsNoSecretUntilItSaysSo() {
+        val seen = Sight(tab = true, front = true, covered = false, load = Load.SHOWN, secret = true)
+        assertFalse(seen.after(Event.STARTED).secret)
+        assertFalse(seen.after(Event.ASKED).secret)
+        assertFalse(seen.copy(load = Load.FAILED).after(Event.STARTED).secret)
+        // It arriving says nothing of what it shows.
+        assertTrue(seen.after(Event.ARRIVED).secret)
+        assertEquals(Load.LOADING, seen.after(Event.STARTED).load)
+    }
+
+    @Test
     fun aFrameInsideThePageLoadsWhereItIs() {
         assertEquals(Where.IN_VIEW, where("https://www.youtube.com/embed/x", mainFrame = false))
         assertEquals(Where.IN_VIEW, where("https://app.satorinet.io/frame", mainFrame = false))

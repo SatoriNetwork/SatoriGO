@@ -47,6 +47,8 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     interface Events {
         /** A message of the site's own page, and the web view's word on its origin. */
         fun said(text: String, origin: String)
+        /** Whether the window is to be secure for what the page shows. */
+        fun secret(shown: Boolean)
         fun stands(load: Load)
         /** A finger on the page: the app is in use. */
         fun touched()
@@ -110,8 +112,13 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
                 val origin = source.toString()
                 val text = message.data
                 if (text != null && SatoriPageRules.reachesWallet(origin, isMainFrame)) {
-                    reply = proxy
-                    app.said(text, SatoriPageRules.origin(origin))
+                    val secret = SatoriPageRules.secretSaid(text)
+                    if (secret != null) {
+                        see(sight.copy(secret = secret))
+                    } else {
+                        reply = proxy
+                        app.said(text, SatoriPageRules.origin(origin))
+                    }
                 }
             }
         }
@@ -155,6 +162,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     }
 
     fun destroy() {
+        app.secret(false)
         choosing?.onReceiveValue(null)
         files.unregister()
         cameraAnswer.unregister()
@@ -165,18 +173,20 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
 
     // The view's own pause, never pauseTimers: that would stop the app's page too.
     private fun see(next: Sight) {
-        val ran = sight.running
+        val was = sight
         sight = next
+        if (next.secure != was.secure) app.secret(next.secure)
         view.visibility = if (next.visible) View.VISIBLE else View.GONE
-        if (next.running != ran) if (next.running) view.onResume() else view.onPause()
+        if (next.running != was.running) if (next.running) view.onResume() else view.onPause()
         back.isEnabled = next.visible && view.canGoBack()
     }
 
     private fun happened(event: Event) {
-        val load = SatoriPageRules.after(sight.load, event)
-        if (load == sight.load) return
-        see(sight.copy(load = load))
-        app.stands(load)
+        val next = sight.after(event)
+        if (next == sight) return
+        val moved = next.load != sight.load
+        see(next)
+        if (moved) app.stands(next.load)
     }
 
     private inner class Client : WebViewClient() {

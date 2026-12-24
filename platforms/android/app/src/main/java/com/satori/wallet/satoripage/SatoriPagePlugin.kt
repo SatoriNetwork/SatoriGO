@@ -59,6 +59,8 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     override fun said(text: String, origin: String) =
         notifyListeners("message", JSObject().put("text", text).put("origin", origin), true)
 
+    override fun secret(shown: Boolean) = (activity as MainActivity).secretOnPage(shown)
+
     override fun stands(load: SatoriPageRules.Load) =
         notifyListeners("load", JSObject().put("state", load.name.lowercase()))
 

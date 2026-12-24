@@ -127,8 +127,11 @@ states listed there).
 - Screenshots of the open wallet are allowed, as on the iPhone, except while a recovery phrase, a
   private key or the recovery code is on the screen, shown or being typed: then the window is secure
   (`FLAG_SECURE`), and no screenshot or screen recording takes it. Such a screen asks through
-  `useSecureWindow` (`src/services/secureWindow.ts`), which a new one has to call too.
-  `MainActivity` sets the one flag for this and for Recents by one rule (`SecureWindow`).
+  `useSecureWindow` (`src/services/secureWindow.ts`), which a new one has to call too. The Satori
+  site's screens in its own web view say so themselves (`secret:on`, `secret:off`, over the object
+  the view gives the site), which counts only while that view is on the screen and is forgotten
+  when its page starts anew.
+  `MainActivity` sets the one flag for these and for Recents by one rule (`SecureWindow`).
 - Back and the return to the app reach the page straight from `MainActivity` (`satori-back`,
   `satori-resume`), not through a plugin listener, which Capacitor wipes at every page start. A Back
   the page does not take (no Back control on the screen, page still loading) sends the app to the

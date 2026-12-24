@@ -65,7 +65,7 @@ describe('Recents on Android', () => {
     expect(activity).toMatch(/void onPause\(\) \{\s*paused = true;\s*secureWindow\(\);/);
     expect(activity).toMatch(/void onResume\(\) \{\s*super\.onResume\(\);\s*paused = false;\s*secureWindow\(\);/);
     expect(activity).toMatch(
-      /void secureWindow\(\) \{\s*if \(SecureWindow\.wanted\(secretOnScreen, paused, Build\.VERSION\.SDK_INT\)\) \{\s*getWindow\(\)\.addFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);\s*\} else \{\s*getWindow\(\)\.clearFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);/,
+      /void secureWindow\(\) \{\s*if \(SecureWindow\.wanted\(secretOnScreen, secretOnPage, paused, Build\.VERSION\.SDK_INT\)\) \{\s*getWindow\(\)\.addFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);\s*\} else \{\s*getWindow\(\)\.clearFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);/,
     );
   });
 
@@ -83,7 +83,7 @@ describe('A secret on the screen on Android', () => {
   const plugin = () =>
     readFileSync(new URL('../../platforms/android/app/src/main/java/com/satori/wallet/SecureWindowPlugin.kt', import.meta.url), 'utf8');
 
-  // Set or cleared in a second place, one of the two that ask for the flag would undo the other.
+  // Set or cleared in a second place, one of those that ask for the flag would undo the other.
   it('sets the flag that Recents sets, in the one method and nowhere else', () => {
     expect(activity.match(/(add|clear|set)Flags\(/g)).toEqual(['addFlags(', 'clearFlags(']);
     expect(activity).toMatch(/void secretOnScreen\(boolean \w+\) \{\s*secretOnScreen = \w+;\s*secureWindow\(\);/);
@@ -102,6 +102,35 @@ describe('A secret on the screen on Android', () => {
     expect(activity).toMatch(/bridgeBuilder\.addWebViewListener\(new WebViewListener\(\)[\s\S]*super\.onCreate\(savedInstanceState\);/);
     expect(activity).toMatch(/void onPageCommitVisible\([^)]*\) \{\s*secretOnScreen\(false\);/);
     expect(activity).toMatch(/boolean onRenderProcessGone\([^)]*\) \{\s*secretOnScreen\(false\);/);
+  });
+});
+
+// The Satori site's own screens show its wallet's words and keys in a web view beside the app's page: it
+// says so by the object that view gives it, and what takes its page away is the view's to see. What the
+// words are and when they count is SatoriPageRulesTest's: here, that the view and the activity ask.
+describe("A secret on the Satori page's screen on Android", () => {
+  const view = () =>
+    readFileSync(new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPageView.kt', import.meta.url), 'utf8');
+
+  it('is heard from the site alone, and never passed to the wallet', () => {
+    expect(view()).toMatch(
+      /if \(text != null && SatoriPageRules\.reachesWallet\(origin, isMainFrame\)\) \{\s*val secret = SatoriPageRules\.secretSaid\(text\)\s*if \(secret != null\) \{\s*see\(sight\.copy\(secret = secret\)\)\s*\} else \{\s*reply = proxy\s*app\.said\(/,
+    );
+    expect(view().match(/secret = /g)).toHaveLength(2); // the word heard, and its name
+  });
+
+  it('is told to the window before the page is put on the screen, and let go with the view', () => {
+    expect(view()).toMatch(/if \(next\.secure != was\.secure\) app\.secret\(next\.secure\)\s*view\.visibility = /);
+    expect(view()).toMatch(/fun destroy\(\) \{\s*app\.secret\(false\)/);
+    expect(view()).toMatch(/fun happened\(event: Event\) \{\s*val next = sight\.after\(event\)/); // a page anew has none
+    expect(satoriPlugin).toMatch(/override fun secret\(shown: Boolean\) = \(activity as MainActivity\)\.secretOnPage\(shown\)/);
+  });
+
+  // The frame the words were taken out of is still shown for a moment.
+  it('holds the window until the screen has drawn without it', () => {
+    expect(activity).toMatch(
+      /void secretOnPage\(boolean shown\) \{\s*secretOnPage = shown;\s*if \(shown\) \{\s*secureWindow\(\);\s*return;\s*\}\s*View screen = getWindow\(\)\.getDecorView\(\);\s*screen\.postOnAnimation\(\(\) -> screen\.postOnAnimation\(this::secureWindow\)\);/,
+    );
   });
 });
 

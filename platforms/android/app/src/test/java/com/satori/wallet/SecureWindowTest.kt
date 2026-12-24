@@ -4,15 +4,24 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Two ask for the one flag, a secret on the screen and Recents before Android 13: neither undoes the other. */
+/** Three ask for the one flag, a secret of the app's own screens, one of the Satori page's and Recents before Android 13: none undoes another. */
 class SecureWindowTest {
-    private fun wanted(secret: Boolean, paused: Boolean, sdk: Int) = SecureWindow.wanted(secret, paused, sdk)
+    private fun wanted(secret: Boolean, paused: Boolean, sdk: Int, onPage: Boolean = false) =
+        SecureWindow.wanted(secret, onPage, paused, sdk)
 
     @Test
     fun aSecretOnTheScreenIsSecureOnEveryVersionPausedOrNot() {
         for (sdk in listOf(26, 29, 32, 33, 36)) {
             assertTrue(wanted(true, false, sdk))
             assertTrue(wanted(true, true, sdk))
+        }
+    }
+
+    @Test
+    fun aSecretOfTheSatoriPagesIsSecureWithNoneOfTheAppsOwnAndBesideOne() {
+        for (sdk in listOf(26, 29, 32, 33, 36)) {
+            assertTrue(wanted(false, false, sdk, onPage = true))
+            assertTrue(wanted(true, false, sdk, onPage = true))
         }
     }
 

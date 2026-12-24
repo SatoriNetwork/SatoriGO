@@ -51,9 +51,10 @@ public class MainActivity extends BridgeActivity {
         promptNext = coming;
     }
 
-    // The two that ask for a secure window: a secret on the screen (SecureWindowPlugin), and a paused
-    // app, for Recents before Android 13.
+    // The three that ask for a secure window: a secret on the screen, the app's own (SecureWindowPlugin)
+    // or the Satori page's (SatoriPageView), and a paused app, for Recents before Android 13.
     private boolean secretOnScreen;
+    private boolean secretOnPage;
     private boolean paused;
 
     public void secretOnScreen(boolean shown) {
@@ -61,9 +62,21 @@ public class MainActivity extends BridgeActivity {
         secureWindow();
     }
 
-    // The one place the flag is set or cleared, so that neither of the two undoes the other.
+    // The page's words leave its view a moment before the screen does: the window stays secure until the
+    // screen has drawn a frame without them, as for the app's own (secureWindow.ts).
+    public void secretOnPage(boolean shown) {
+        secretOnPage = shown;
+        if (shown) {
+            secureWindow();
+            return;
+        }
+        View screen = getWindow().getDecorView();
+        screen.postOnAnimation(() -> screen.postOnAnimation(this::secureWindow));
+    }
+
+    // The one place the flag is set or cleared, so that none that ask undoes another.
     private void secureWindow() {
-        if (SecureWindow.wanted(secretOnScreen, paused, Build.VERSION.SDK_INT)) {
+        if (SecureWindow.wanted(secretOnScreen, secretOnPage, paused, Build.VERSION.SDK_INT)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
