@@ -351,10 +351,10 @@ async function readSafe(evm: Evm, rpc: EvmRpcClient, ref: SafeRef) {
   return typeof read === 'string' ? read : { ...read, nonce: floorOf(ref, read.nonce) };
 }
 
-async function engine(ref: SafeRef) {
+export async function engine({ chainKey }: { chainKey: string }) {
   const evm = await loadEvmModules();
-  const provider = await evmProviderFor(ref.chainKey);
-  if (!evm || !provider || provider.chain.key !== ref.chainKey) throw new Error('This build of Satori GO cannot reach that network.');
+  const provider = await evmProviderFor(chainKey);
+  if (!evm || !provider || provider.chain.key !== chainKey) throw new Error('This build of Satori GO cannot reach that network.');
   loaded = evm;
   return { evm, provider, rpc: provider.rpc };
 }

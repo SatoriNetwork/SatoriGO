@@ -16,12 +16,11 @@ import { create } from 'zustand';
 import { loadEvmModules } from '../services/chain/engine';
 import { getStorage } from '../services/storage';
 import type { SafeState } from '../services/chain/evm/safeChain';
-import { evmProviderFor } from './evmBalances';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
 import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmChains';
 import { broadcastEvmPlan, EvmSendError } from './evmSend';
 import { followEvmBroadcast, liveEvmNonces, liveService } from './liveStore';
-import { safeSigner, sameAddress } from './safePayments';
+import { engine, safeSigner, sameAddress } from './safePayments';
 import { changeStoredRows, failureWords, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, readStoredRows, writeQueue } from './writeAndFollow';
 
 /** Shared wallets read from the network at once. */
@@ -207,13 +206,6 @@ function warningsOf(safe: SafeState): SafeWarning[] {
 
 const among = (owners: readonly string[], account: string | null) => !!account && owners.some((o) => sameAddress(o, account));
 
-async function engine(chainKey: string) {
-  const evm = await loadEvmModules();
-  const provider = await evmProviderFor(chainKey);
-  if (!evm || !provider || provider.chain.key !== chainKey) throw new Error('This build of Satori GO cannot reach that network.');
-  return { evm, provider, rpc: provider.rpc };
-}
-
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours first.';
 const UNREAD = 'It could not be read from the network. Check your connection and try again.';
 const NOT_HERE = 'Shared wallets are not on this network.';
@@ -305,7 +297,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
       const address = queue.shift();
       if (address === undefined || turn !== mine) return;
       try {
-        const { rpc } = await engine(chainKey);
+        const { rpc } = await engine({ chainKey });
         const read = await evm.readSafe(rpc, address);
         // Nothing, or no Safe, at an address the service named: not shown. One already kept stays as it was.
         if (typeof read !== 'string') found.push(read);
@@ -367,7 +359,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
       if (!get().making.some((m) => m.txid === p.txid)) show(p, mine, 'pending', overdue(), chain);
       let outcome: { kind: MakingKind; safe?: SafeState } = { kind: 'pending' };
       try {
-        const { evm, rpc } = await engine(p.chainKey);
+        const { evm, rpc } = await engine(p);
         outcome = await evm.newSafeOutcome(rpc, p.txid, p.owners, p.threshold);
       } catch {
         // An unreachable node is no reason to stop looking.
@@ -449,7 +441,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
         return { ok: false, message: shaped ? ADDRESS_TYPO : 'That is not an address. It is 0x followed by 40 letters and numbers: copy it again.' };
       }
       try {
-        const { rpc } = await engine(chainKey);
+        const { rpc } = await engine({ chainKey });
         const read = await evm.readSafe(rpc, address);
         if (read === 'no-contract') {
           return { ok: false, message: `There is nothing at this address on ${chain.displayName}. If it is on another network, switch to that network first.` };
@@ -522,7 +514,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
       if (!account) return { ok: false, message: NO_ACCOUNT };
       if (!owners.length) return { ok: false, message: 'Add at least one owner.' };
       try {
-        const { evm, rpc, provider } = await engine(chainKey);
+        const { evm, rpc, provider } = await engine({ chainKey });
         const bad = owners.find((o) => !evm.isEvmAddress(o));
         if (bad !== undefined) {
           return { ok: false, message: `This owner is not an address, or has a typo in its capital letters: ${bad}. Take it off and copy it again.` };
@@ -562,7 +554,7 @@ export const useSafeList = create<SafeListState>((set, get) => {
       };
       let kept: Promise<unknown> = Promise.resolve();
       try {
-        const { evm, provider } = await engine(quote.chainKey);
+        const { evm, provider } = await engine(quote);
         const sent = await broadcastEvmPlan({
           provider,
           plan: quote.plan,
