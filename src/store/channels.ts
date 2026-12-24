@@ -1254,7 +1254,8 @@ export async function loadStrangers(
           const now = unlessOvertaken(me, script, read.get(script));
           const { brought, weighing } = ahead.get(script)!;
           const row = takeIn(me, kept, script, brought, now, chain.steps, weighing)?.row;
-          if (!row?.unkept) continue;
+          // One that a later look has read since is as that look left it.
+          if (!row?.unkept || (read.get(script) && !now)) continue;
           if (now && row.coins.some((coin) => !coin.spent)) delete row.looked;
           else if (now && row.commitments.length === 0) kept.splice(kept.indexOf(row), 1);
           else row.looked = turn;
