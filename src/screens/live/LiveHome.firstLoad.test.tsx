@@ -116,6 +116,8 @@ async function unlockedAndUnread(before: () => void = () => {}) {
   state().lock();
   before();
   expect(await state().unlock(PW)).toBe(true);
+  // Until the wallet has said it is owed no scan, what is read of it may be a part.
+  await waitFor(() => expect(state().addressScan.owed).toBeUndefined());
 }
 
 describe('Home between an unlock and the first read', () => {

@@ -1,8 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * The header while a wallet has the one scan it is owed: the first balance after
- * the move is a part of the whole, and is never called "Synced".
+ * Home and the header while a wallet has the one scan it is owed: the first balance
+ * after the move is a part of the whole, so no amount is shown until the scan is
+ * through, and the header says Syncing, never "Synced".
  * The real move, store, wallet service and app screens, over a scripted server.
  */
 
@@ -139,13 +140,10 @@ const watcher = new MutationObserver(() => {
   const now = seen();
   if (now !== noted.at(-1)) noted.push(now);
 });
-/** What was seen with this part of the balance: whether it was, and any of it without the yellow dot. The words
- *  beside that dot are "Syncing…", the history's "Syncing 1/2", or "Connecting…" before the first answer. */
-function partial(balance: string) {
-  const with_ = noted.filter((s) => s.startsWith(`${balance} |`));
-  return { seen: with_.length > 0, notSyncing: with_.filter((s) => !s.startsWith(`${balance} | syncing |`)) };
-}
-const ONLY_SYNCING = { seen: true, notSyncing: [] };
+/** Every time this part of the balance was on screen. */
+const partial = (balance: string) => noted.filter((s) => s.startsWith(`${balance} |`));
+/** No amount: what stands there is the grey placeholder. */
+const UNREAD = '';
 
 const sees = (expected: string) => vi.waitFor(() => expect(seen()).toBe(expected), { timeout: 30_000 });
 
@@ -217,6 +215,65 @@ const MOVED = [
   },
 ];
 
+describe('no part of the balance while the wallet is still looking for its addresses', () => {
+  it('shows none in the figure, the row or the value while the second address has not answered', async () => {
+    await fundBoth();
+    hoisted.held.add(scriptHashOf(await addressOf(1)));
+    const amounts = new Set<string>();
+    const rows = new MutationObserver(() => {
+      for (const id of ['live-balance-hero', 'live-balance-EVR', 'total-balance']) {
+        const text = screen.queryByTestId(id)?.textContent;
+        if (text) amounts.add(text);
+      }
+    });
+    rows.observe(document.body, { subtree: true, childList: true, characterData: true });
+    await moveAndOpen();
+    useLiveStore.setState({ prices: { EVR: 2 } });
+    await scanIsHeld();
+    await vi.waitFor(() => expect(state().lastSyncAt).not.toBeNull(), { timeout: 30_000 });
+    await settle();
+    // What has been summed so far is the first address's alone.
+    expect(state().assets[0].amountBase).toBe(BigInt(1.01 * COIN));
+    expect([...amounts]).toEqual([]);
+    expect(document.querySelector('.hero .skeleton')).not.toBeNull();
+
+    release();
+
+    await sees(synced('321.01EVR'));
+    expect(screen.getByTestId('live-balance-EVR').textContent).toBe('321.01');
+    expect(screen.getByTestId('total-balance').textContent).toBe('$642.02');
+    expect([...amounts].sort()).toEqual(['$642.02', '321.01', '321.01EVR']);
+    rows.disconnect();
+  }, 180_000);
+
+  it('keeps the whole amount when a read of the first address alone comes back last', async () => {
+    await fundBoth();
+    await holdTheScan();
+    await moveAndOpen();
+    await scanIsHeld();
+    await vi.waitFor(() => expect(state().lastSyncAt).not.toBeNull(), { timeout: 30_000 });
+
+    const first = await addressOf(0);
+    hoisted.heldBalances.add(scriptHashOf(first));
+    const poll = state().refresh({ silent: true });
+    await balanceIsAsked(first);
+    release();
+    await balanceIsAsked(first, 3);
+    hoisted.heldBalances.clear();
+    // Every read but the poll's is answered; the poll's comes last.
+    const late = waitingBalances(first)[0];
+    for (const read of waitingBalances(first).slice(1)) read.answer();
+    hoisted.balanceReads.length = 0;
+    await sees(synced('321.01EVR'));
+
+    late.answer();
+    await poll;
+    await settle();
+
+    expect(seen()).toBe(synced('321.01EVR'));
+  }, 180_000);
+});
+
 describe('the header while a moved wallet has its owed scan', () => {
   it.each(MOVED)(
     'says Syncing from the first balance to the whole one, on home and on the other headers: $where',
@@ -228,7 +285,7 @@ describe('the header while a moved wallet has its owed scan', () => {
       await scanIsHeld();
       // The history of what is shown has been read: nothing else is under way.
       await vi.waitFor(() => expect(state().lastSyncAt).not.toBeNull(), { timeout: 30_000 });
-      await sees(syncing(part));
+      await sees(syncing(UNREAD));
       render(<SyncStatusPill />);
       expect(screen.getByTestId('live-sync-pill').textContent).toBe('Syncing…');
 
@@ -236,7 +293,7 @@ describe('the header while a moved wallet has its owed scan', () => {
 
       await sees(synced(whole));
       expect(screen.getByTestId('live-sync-pill').textContent).toBe('Synced');
-      expect(partial(part)).toEqual(ONLY_SYNCING);
+      expect(partial(part)).toEqual([]);
     },
     180_000,
   );
@@ -262,16 +319,16 @@ describe('the header while a moved wallet has its owed scan', () => {
     answerBalances(first, 'oldest');
     await poll;
     await settle();
-    expect(seen()).toBe(syncing('1.01EVR'));
+    expect(seen()).toBe(syncing(UNREAD));
 
     answerBalances(first);
     await sees(synced('321.01EVR'));
-    expect(partial('1.01EVR')).toEqual(ONLY_SYNCING);
+    expect(partial('1.01EVR')).toEqual([]);
   }, 180_000);
 
   it('says so before the scan has started', async () => {
     await fundBoth();
-    // The store is slow to say what the wallet is owed, once the balance is on screen.
+    // The store is slow to say what the wallet is owed, once the balance is read.
     const owes = liveService().needsWiderScan.bind(liveService());
     let answer = () => {};
     const slow = new Promise<void>((resolve) => (answer = resolve));
@@ -282,11 +339,11 @@ describe('the header while a moved wallet has its owed scan', () => {
     await moveAndOpen();
     await vi.waitFor(() => expect(state().lastSyncAt).not.toBeNull(), { timeout: 30_000 });
 
-    await sees(syncing('1.01EVR'));
+    await sees(syncing(UNREAD));
     expect(state().addressScan.scanning).toBe(false);
     answer();
     await sees(synced('321.01EVR'));
-    expect(partial('1.01EVR')).toEqual(ONLY_SYNCING);
+    expect(partial('1.01EVR')).toEqual([]);
   }, 180_000);
 
   it('says so until what the scan found is read, not only until the scan ends', async () => {
@@ -301,7 +358,7 @@ describe('the header while a moved wallet has its owed scan', () => {
     await state().switchChain('ravencoin-mainnet');
 
     await sees(synced('321.01RVN'));
-    expect(partial('1.01RVN')).toEqual(ONLY_SYNCING);
+    expect(partial('1.01RVN')).toEqual([]);
   }, 180_000);
 });
 
@@ -332,7 +389,7 @@ describe('another wallet opened while the one before still waits', () => {
       return value;
     });
     await state().switchWallet(owed);
-    await sees(syncing('1.01EVR'));
+    await sees(syncing(UNREAD));
 
     await state().switchWallet(not);
     await sees(synced('5EVR'));
@@ -364,11 +421,11 @@ describe('another wallet opened while the one before still waits', () => {
     await scanIsHeld();
     await vi.waitFor(() => expect(state().lastSyncAt).not.toBeNull(), { timeout: 30_000 });
     await settle();
-    expect(seen()).toBe(syncing('1.01EVR'));
+    expect(seen()).toBe(syncing(UNREAD));
 
     release();
     await sees(synced('321.01EVR'));
-    expect(partial('1.01EVR')).toEqual(ONLY_SYNCING);
+    expect(partial('1.01EVR')).toEqual([]);
   }, 180_000);
 });
 
@@ -407,7 +464,7 @@ describe('the header once no owed scan is running', () => {
     // The poll runs the owed scan again.
     void state().refresh({ silent: true });
     await scanIsHeld();
-    await sees(syncing('1.01EVR'));
+    await sees(syncing(UNREAD));
 
     release();
     await sees(synced('321.01EVR'));

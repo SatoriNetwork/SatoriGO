@@ -5572,7 +5572,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // Electrum answers a balance read whole or not at all (one rejected
       // address rejects the Promise.all above), so a FULFILLED read here is
       // always complete: it may drop a token, and that is the truth about it.
-      const nextAssets = assets.status === 'fulfilled' ? assets.value : get().assets;
+      // Not from a read that comes back after the wallet found more addresses: its sum is a part.
+      const whole = assets.status === 'fulfilled' && addrs.length >= get().addresses.length;
+      const nextAssets = whole ? assets.value : get().assets;
       set({
         loadingRefresh: false,
         // A balances rejection still marks the wallet offline (as before); a
@@ -5582,7 +5584,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         assets: nextAssets,
       });
       // Saved for the next cold open, exactly as on the EVM path above.
-      if (assets.status === 'fulfilled') void saveBalanceCache(balanceCacheChain, address, nextAssets);
+      if (whole) void saveBalanceCache(balanceCacheChain, address, nextAssets);
       void scanStillOwed(assets.status === 'fulfilled', get);
     } catch {
       clearInitial();
