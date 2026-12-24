@@ -11,6 +11,15 @@ import { concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTyped: 0, signedTx: 0 }));
+/** The phone's side of the alerts; none but in their own tests. */
+const phone = vi.hoisted(() => ({ alerts: null as unknown }));
+
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  get nativeAlerts() {
+    return phone.alerts;
+  },
+}));
 
 vi.mock('../../../services/chain/engine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../services/chain/engine')>();
@@ -48,6 +57,8 @@ vi.mock('../../../services/chain/liveWallet', async () => {
 });
 
 import { LiveSharedWallet } from './LiveSharedWallet';
+import { runCheck, type CheckState } from '../../../services/alerts/run';
+import type { Watch, WatchAccount } from '../../../services/alerts/watch';
 import { NavProvider } from '../LiveNav';
 import { useLiveStore } from '../../../store/liveStore';
 import { resetSafeFloorsForTests, useSafePayments } from '../../../store/safePayments';
@@ -1573,5 +1584,117 @@ describe('signatures being added to Safe’s list while the person goes on to an
     await waitFor(() => expect(useSafePayments.getState().payments[0].unlisted).toBe(false));
     await act(async () => {});
     gone('live-safe-notice');
+  });
+});
+
+describe('what was read here is not told again (the alerts)', () => {
+  const NEEDS = 'Payment needs your signature';
+  const account = (walletId: string, chain = 'base'): WatchAccount => ({
+    key: `safe:${walletId}:${chain}:${SAFE.toLowerCase()}`,
+    walletId,
+    walletName: 'Mine',
+    kind: 'safe',
+    chain,
+    addresses: [SAFE],
+    safe: { owner: privateKeyToEvmKey(K1).address },
+  });
+  let watch: Watch;
+  let shown: Record<string, string>;
+  let checked: CheckState;
+  let visibility = 'visible';
+
+  beforeEach(() => {
+    watch = { v: 1, hideBalances: false, accounts: [account('w1')] };
+    shown = {};
+    checked = {};
+    visibility = 'visible';
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    phone.alerts = { watching: async () => JSON.stringify(watch), shown: async (key: string, json: string) => void (shown[key] = json) };
+    useLiveStore.setState({ phase: 'ready', syncing: 'idle' });
+  });
+  afterEach(() => {
+    phone.alerts = null;
+    delete (document as { visibilityState?: unknown }).visibilityState;
+  });
+
+  /** A run of the check, three hours after the one before: Safe's service is asked again. */
+  async function check(): Promise<string[]> {
+    const told: string[] = [];
+    for (const kept of Object.values(checked)) delete kept.asked;
+    await runCheck(
+      watch,
+      checked,
+      async (key, alerts, next) => {
+        told.push(...alerts.map(() => `${key.split(':')[1]} ${NEEDS}`));
+        checked[key] = next;
+      },
+      { shown: Object.fromEntries(Object.entries(shown).map(([k, v]) => [k, JSON.parse(v)])) },
+    );
+    return told;
+  }
+  const arrived = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+  const told = [`w1 ${NEEDS}`];
+
+  it('told while the shared wallet is not opened', async () => {
+    expect(await check()).toEqual([]);
+    fake.wait(pay(), [K2]);
+    expect(await check()).toEqual(told);
+  });
+
+  it('a waiting payment drawn in the list is not told, and the next one is', async () => {
+    expect(await check()).toEqual([]);
+    fake.wait(pay(), [K2]);
+    await open();
+    await arrived();
+    expect(await check()).toEqual([]);
+    fake.wait(pay(1n), [K2]);
+    expect(await check()).toEqual(told);
+  });
+
+  it('with one payment opened, one that comes meanwhile is not read', async () => {
+    expect(await check()).toEqual([]);
+    fake.wait(pay(), []);
+    await openPayment();
+    fake.wait(pay(1n), [K2]);
+    await act(() => useSafePayments.getState().refresh());
+    await arrived();
+    expect(await check()).toEqual(told);
+  });
+
+  it('one drawn before anybody signed it is still told when another owner does', async () => {
+    expect(await check()).toEqual([]);
+    fake.wait(pay(), []);
+    await open();
+    await arrived();
+    fake.rows.length = 0;
+    fake.wait(pay(), [K2]);
+    expect(await check()).toEqual(told);
+  });
+
+  it('drawn with the app behind another', async () => {
+    expect(await check()).toEqual([]);
+    fake.wait(pay(), [K2]);
+    visibility = 'hidden';
+    await open();
+    await arrived();
+    expect(await check()).toEqual(told);
+  });
+
+  it('drawn while the wallet is locked or switching', async () => {
+    expect(await check()).toEqual([]);
+    fake.wait(pay(), [K2]);
+    useLiveStore.setState({ syncing: 'switching' });
+    await open();
+    await arrived();
+    expect(await check()).toEqual(told);
+  });
+
+  it("only this wallet's account of this shared wallet on this network: another owner here is still told", async () => {
+    watch.accounts = [account('w1'), account('w2'), account('w1', 'ethereum')];
+    expect(await check()).toEqual([]);
+    fake.wait(pay(), [K2]);
+    await open();
+    await arrived();
+    expect(Object.keys(shown)).toEqual([account('w1').key]);
   });
 });

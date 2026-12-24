@@ -41,6 +41,7 @@ import { useSending } from '../useSending';
 import { usePaidAddresses } from '../foldedActivity';
 import { apartFromNamesake, shortAccountAddress } from '../walletGroups';
 import { Banner, Confirm, EVM_ADDRESS_RE, Frame, onlyOn, Row, useNameOf, ZERO_RE } from './parts';
+import { useSeenSafe } from '../useSeenNews';
 
 /** A longer text makes a QR code a phone cannot read. */
 const MAX_QR_TEXT = 1800;
@@ -268,6 +269,8 @@ export function LiveSharedWallet({ chainKey, address, name, top, onBack }: Props
   const banner = notice && <Banner tone={notice.tone} testId="live-safe-notice">{notice.text}</Banner>;
   const payment = view.name === 'payment' ? payments.find((p) => p.hash === view.hash) : undefined;
   const gone = view.name === 'payment' && !payment ? sent.find((s) => s.hash === view.hash) : undefined;
+  // What this page draws of the payments: all that wait, or the one opened.
+  useSeenSafe(chainKey, address, !safe || ref?.address.toLowerCase() !== address.toLowerCase() ? [] : view.name === 'main' ? payments : payment ? [payment] : []);
 
   if (!ref || !safe) {
     return (

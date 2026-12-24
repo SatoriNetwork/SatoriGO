@@ -10,6 +10,7 @@ import { txFromHex } from '../chain/p2sh';
 import { NostrError } from './errors';
 import { noLetters, paymentLetters, paymentsFrom, signatureLetters, walletLetters, walletsFrom, type Opened } from './groupNotes';
 import { readGroup, readProposal, type ProposalToPublish } from './groupShapes';
+import { hearSignature } from './heard';
 import { KIND } from './kinds';
 import { LONGEST_SIGNATURE, nameOnRelays, noteOpener, sealNote, type Draft, type Mine, type Note } from './note';
 import { publish, readAllNotes, readNotes } from './relays';
@@ -35,6 +36,7 @@ function opened(notes: readonly Note[], mine: readonly Mine[]): Opened[] {
   const openers = new Map(mine.map((key) => [nameOnRelays(written(key)), noteOpener(key.privateKey)]));
   return notes.flatMap((note) => {
     const content = openers.get(addressee(note))?.(note) ?? null;
+    if (content !== null && note.kind === KIND.SHARED_SIGNATURE) hearSignature(note, content);
     return content === null ? [] : [{ kind: note.kind, writer: note.pubkey, createdAt: note.created_at, content }];
   });
 }

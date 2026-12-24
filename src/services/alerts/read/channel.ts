@@ -16,8 +16,8 @@ import type { Read, ReadContext } from './types';
 const PART = 10;
 /** The channel's part of such an id: what every note of one channel shares. */
 export const channelIn = (id: string) => id.slice(0, PART);
-const channelOf = (note: Waiting) => channelIn(recordOf(note));
-const idOf = (note: Waiting) => channelOf(note) + String(note.at).padStart(PART, '0');
+const channelOf = (note: Pick<Waiting, 'writer' | 'd'>) => channelIn(recordOf(note));
+export const channelNoteId = (note: Pick<Waiting, 'writer' | 'd' | 'at'>) => channelOf(note) + String(note.at).padStart(PART, '0');
 
 export async function readChannel(
   account: WatchAccount,
@@ -36,7 +36,7 @@ export async function readChannel(
     latest.set(channel, Math.max(Number(id.slice(PART)), latest.get(channel) ?? 0));
   }
   // Only a note later than the last seen of its channel is news: a relay that is behind gives an earlier one.
-  const told = oneEach(written.filter((note) => note.at > (latest.get(channelOf(note)) ?? -1)), idOf);
-  const ids = written.map(idOf);
+  const told = oneEach(written.filter((note) => note.at > (latest.get(channelOf(note)) ?? -1)), channelNoteId);
+  const ids = written.map(channelNoteId);
   return { reading: { kind: 'waiting', ids, quiet: ids.filter((id) => !told.has(id)) }, words: { chainName: net.displayName, coin: net.ticker } };
 }

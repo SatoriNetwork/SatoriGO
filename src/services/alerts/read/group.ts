@@ -13,7 +13,7 @@ import type { WatchAccount } from '../watch';
 import type { Read, ReadContext } from './types';
 
 /** One writer's one record (`d`), in hex all through: the state keeps only the start of an id. */
-export const recordOf = ({ writer, d }: Waiting) => bytesToHex(sha256(utf8ToBytes(`${writer}:${d}`)));
+export const recordOf = ({ writer, d }: Pick<Waiting, 'writer' | 'd'>) => bytesToHex(sha256(utf8ToBytes(`${writer}:${d}`)));
 
 /** Of a writer's new notes one is told, the last: the ids of those that are. The others are only marked seen. */
 export const oneEach = (fresh: readonly Waiting[], idOf: (note: Waiting) => string) => new Set(new Map(fresh.map((note) => [note.writer, idOf(note)])).values());

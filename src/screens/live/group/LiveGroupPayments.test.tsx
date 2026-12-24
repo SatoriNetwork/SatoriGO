@@ -14,15 +14,23 @@ const wallet = vi.hoisted(() => ({
   held: null as string | null,
 }));
 const magic = vi.hoisted(() => ({ unreadable: [] as string[] }));
+/** The phone's side of the alerts; none but in their own tests. */
+const phone = vi.hoisted(() => ({ alerts: null as unknown }));
 
 vi.mock('../../../services/nostr/relays', async () => await import('../../../test/fakeRelays'));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   nativeMagicRecords: { read: async () => ({ values: {}, unreadable: magic.unreadable }) },
+  get nativeAlerts() {
+    return phone.alerts;
+  },
 }));
 vi.mock('../../../services/chain/liveWallet', async () => (await import('../../../test/fakeGroupPayments')).fakeLiveWallet(wallet));
 
 import { LiveGroupPayments } from './LiveGroupPayments';
+import { NavProvider } from '../LiveNav';
+import { liveServers, runCheck, type CheckState } from '../../../services/alerts/run';
+import type { Watch } from '../../../services/alerts/watch';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, type ChainNetwork } from '../../../services/chain/chainParams';
 import { pubkeyToP2pkhAddress } from '../../../services/chain/keys';
 import {
@@ -38,7 +46,7 @@ import { useGroupPayments, type GroupPayment } from '../../../store/groupPayment
 import { useLiveStore } from '../../../store/liveStore';
 import { fakeKeys, type FakeKey } from '../../../test/fakeGroups';
 import { asMember, fakeProposalRelay, fakeSpendingChain, memberProposal, type FakeProposalRelay, type FakeSpendingChain } from '../../../test/fakeGroupPayments';
-import { fakeRelays } from '../../../test/fakeRelays';
+import { fakeRelays, readNotes } from '../../../test/fakeRelays';
 
 const NET = EVRMORE_MAINNET;
 const EVR = 100_000_000n;
@@ -393,5 +401,103 @@ describe('the empty state', () => {
     await act(async () => answer());
     await loaded();
     expect(t('live-grouppay-none').textContent).toBe('No payment is waiting.');
+  });
+});
+
+describe('what was read here is not told again (the alerts)', () => {
+  const SIGNED = 'A member signed a payment';
+  /** This wallet's account as the check watches it, and the one record the phone keeps of what was shown. */
+  const watch: Watch = {
+    v: 1,
+    hideBalances: false,
+    accounts: [{ key: 'w1:mainnet:group', walletId: 'w1', walletName: 'Mine', kind: 'group', chain: 'mainnet', addresses: [], group: { myKeys: A.map((k) => k.hex), members: [B[0].hex, C[0].hex, X[0].hex] } }],
+  };
+  let shown: Record<string, string>;
+  let checked: CheckState;
+
+  beforeEach(() => {
+    shown = {};
+    checked = {};
+    phone.alerts = { watching: async () => JSON.stringify(watch), shown: async (key: string, json: string) => void (shown[key] = json) };
+    useLiveStore.setState({ phase: 'ready', syncing: 'idle' });
+  });
+  afterEach(() => void (phone.alerts = null));
+
+  async function check(): Promise<string[]> {
+    const told: string[] = [];
+    await runCheck(
+      watch,
+      checked,
+      async (key, alerts, next) => {
+        told.push(...alerts.map((a) => a.title));
+        checked[key] = next;
+      },
+      { shown: Object.fromEntries(Object.entries(shown).map(([k, v]) => [k, JSON.parse(v)])), servers: { ...liveServers, notes: readNotes } },
+    );
+    return told;
+  }
+  const arrived = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+  /** As `show`, where a payment's own page is opened: that one has the tabs. */
+  async function shownWithTabs() {
+    render(
+      <NavProvider value={{ tab: 'assets', section: 'other', openTab: () => {}, openSettings: () => {} }}>
+        <LiveGroupPayments group={group} neverPayInto={[]} />
+      </NavProvider>,
+    );
+    await loaded();
+  }
+  const refreshed = async () => {
+    await act(() => useGroupPayments.getState().refresh());
+    await loaded();
+    await arrived();
+  };
+
+  it('told while the shared wallet is not opened', async () => {
+    expect(await check()).toEqual([]);
+    await onRelay([B[0]]);
+    expect(await check()).toEqual([SIGNED]);
+  });
+
+  it('a signature counted on a waiting row is not told, and a later one of another payment is', async () => {
+    expect(await check()).toEqual([]);
+    await onRelay([B[0]]);
+    await show();
+    await arrived();
+    expect(rows()).toHaveLength(1);
+    expect(await check()).toEqual([]);
+    cleanup();
+    await onRelay([B[0]], { to: another });
+    expect(await check()).toEqual([SIGNED]);
+  });
+
+  it('a payment behind a page opened over the list is not read', async () => {
+    expect(await check()).toEqual([]);
+    await onRelay([], { amount: 2n * EVR });
+    await shownWithTabs();
+    fireEvent.click(screen.getByTestId('live-grouppay-open'));
+    await onRelay([B[0]], { to: another });
+    await refreshed();
+    expect(await check()).toEqual([SIGNED]);
+  });
+
+  it('the payment opened on its own page is read, with a signature that came meanwhile', async () => {
+    expect(await check()).toEqual([]);
+    const unsigned = await onRelay([], { amount: 2n * EVR });
+    await shownWithTabs();
+    fireEvent.click(screen.getByTestId('live-grouppay-open'));
+    await onRelay([C[0]], { amount: 2n * EVR });
+    expect(unsigned.record.id).toBe((await proposal([], { amount: 2n * EVR })).record.id);
+    await refreshed();
+    expect(await check()).toEqual([]);
+  });
+
+  it('a payment that was sent shows no count, so its signature is not taken for read', async () => {
+    expect(await check()).toEqual([]);
+    const paid = await onRelay([B[0], C[0]]);
+    chain.accept(finalTransaction(paid).rawHex);
+    await show();
+    await arrived();
+    expect(q('live-grouppay-waiting')).toBeNull();
+    expect(await check()).toEqual([SIGNED, SIGNED]);
   });
 });

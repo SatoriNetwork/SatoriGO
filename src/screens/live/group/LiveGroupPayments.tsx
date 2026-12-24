@@ -11,6 +11,7 @@ import { CopyButton } from '../../../components/CopyButton';
 import { unreadableWords, useGroupPayments, type GroupPayment, type GroupRef } from '../../../store/groupPayments';
 import { useLiveStore } from '../../../store/liveStore';
 import { LiveMintAsset } from '../LiveMintAsset';
+import { useSeenSignatures } from '../useSeenNews';
 import { Banner } from '../safe/parts';
 import { shortAccountAddress } from '../walletGroups';
 import { LiveGroupPay } from './LiveGroupPay';
@@ -52,6 +53,8 @@ function Payments({ group, neverPayInto }: GroupRef) {
   const waiting = payments.filter((p) => p.state === 'waiting');
   const unsure = payments.filter((p) => p.state === 'maybe-sent');
   const done = payments.filter((p) => p.state === 'sent' || p.state === 'dead');
+  // Under a page opened over them the rows are not in front: then only the payment that page is of.
+  useSeenSignatures(over ? payments.filter((p) => p.id === over.id) : waiting);
   const notFromRelay = relay === 'ok' || relay === 'partial' ? null : relay === null ? (loading ? null : 'unasked') : relay;
   const whole = relay === 'ok' && !magicUnread && !magicFailed;
   const holdsSomething = !!holds && (holds.coin > 0n || Object.values(holds.assets).some((sats) => sats > 0n));

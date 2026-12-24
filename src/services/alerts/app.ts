@@ -17,7 +17,7 @@ import { channelsOf } from './channels';
 import { groupsOf } from './groups';
 import type { Shown } from './rule';
 import { liveServers } from './run';
-import { buildWatch, utxoAddresses, type SafeSource, type Watch, type WatchSources } from './watch';
+import { buildWatch, utxoAddresses, type AccountKind, type SafeSource, type Watch, type WatchAccount, type WatchSources } from './watch';
 
 type State = ReturnType<typeof useLiveStore.getState>;
 type Wallet = State['wallets'][number];
@@ -219,11 +219,36 @@ function noteRead(s: State, prev: State): void {
   for (const row of s.assets) if (!before.has(row)) readAt.set(row, s.network.blockHeight);
 }
 
+/** The open wallet's screens are before the person: unlocked, not switching, and the app not behind another
+ *  (Android keeps the page running there). */
+const inSight = (s: State) => s.phase === 'ready' && s.syncing !== 'switching' && typeof document !== 'undefined' && document.visibilityState === 'visible';
+
+/** Ids noted this run of the app, by account: the shell keeps one record an account, the last written. */
+const sawn = new Map<string, string[]>();
+
+/** News of a shared wallet or of a payment channel that a screen has just drawn (`ids` as the check knows them):
+ *  noted, so as not to be told, for the accounts of `kind` of the open wallet that `of` takes. */
+export async function sawNews(kind: AccountKind, ids: readonly string[], of: (account: WatchAccount) => boolean = () => true): Promise<void> {
+  const alerts = nativeAlerts;
+  const s = useLiveStore.getState();
+  if (!alerts || !ids.length || !inSight(s)) return;
+  try {
+    const kept = await alerts.watching();
+    if (!kept) return;
+    const accounts = (JSON.parse(kept) as Watch).accounts.filter((a) => a.walletId === s.activeWalletId && a.kind === kind && of(a));
+    for (const { key } of accounts) {
+      const all = [...new Set([...(sawn.get(key) ?? []), ...ids])].slice(-SHOWN_MAX);
+      sawn.set(key, all);
+      await alerts.shown(key, JSON.stringify({ txids: all }));
+    }
+  } catch {
+    // Not noted: it is told.
+  }
+}
+
 /** What is in front of the person of the open wallet, and the account it is of. */
 function shownNow(s: State, front: InFront): { key: string; shown: Shown } | null {
-  if (s.phase !== 'ready' || s.syncing === 'switching') return null;
-  // Android keeps the page running behind other apps.
-  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return null;
+  if (!inSight(s)) return null;
   const wallet = s.wallets.find((w) => w.id === s.activeWalletId);
   if (!wallet) return null;
   // Balances are on the Assets tab, and are dots while hidden. The list of

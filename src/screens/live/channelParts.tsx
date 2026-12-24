@@ -11,6 +11,7 @@ import type { ChannelView } from '../../store/channels';
 import { UNCONFIRMED, amountWords, backDay, backWords, coinWords, isNothing, payAmount, shortKey } from './channelWords';
 import { leftOutWords } from './leftOut';
 import { Header, ReviewPage, type Asked } from './pageParts';
+import { useSeenChannel } from './useSeenNews';
 
 export function Warning({ testId, children }: { testId: string; children: ReactNode }) {
   return (
@@ -27,6 +28,7 @@ const NOTE = { fontSize: 11.5, lineHeight: 1.5, margin: '10px 2px 0' } as const;
 export function Figures({ view, ticker, opens }: { view: ChannelView; ticker: string; opens?: boolean }) {
   const pays = view.role === 'payer';
   const leftOut = leftOutWords(view.leftOut);
+  useSeenChannel(view);
   return (
     <>
       <div className="summary-table">

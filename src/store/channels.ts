@@ -58,6 +58,7 @@ import { verifyInputAmounts } from '../services/chain/verifyUtxo';
 import { eachAtOnce, paced } from '../services/eachAtOnce';
 import { readMagicRecords, type MagicChannel } from '../services/magicRecords';
 import { fits, paymentsFor, publishPayment, type ChannelSaid, type PaidFrom } from '../services/nostr/channelRelay';
+import { counted } from '../services/nostr/heard';
 import { NostrError } from '../services/nostr/errors';
 import { getStorage } from '../services/storage';
 import { liveService } from './liveStore';
@@ -919,7 +920,7 @@ function viewOf(k: Known, row: Row, payment: Best | null, tip: Tip | null, fresh
   const rest = coins.filter((c) => !ready.includes(c));
   const byRest = k.role === 'payer' && !canTakeBack && rest.length > 0;
   const takeBackFrom = claimDeadline(k.channel, lockStarts(byRest ? rest : coins));
-  return {
+  return counted(coins, {
     address: k.address,
     role: k.role,
     hidden: row.hidden,
@@ -941,7 +942,7 @@ function viewOf(k: Known, row: Row, payment: Best | null, tip: Tip | null, fresh
     unpublished: k.role === 'payer' && !!row.unpublished,
     noMore: k.role === 'payer' && row.noMore ? NO_MORE : null,
     fresh,
-  };
+  });
 }
 
 /** The chain, asked until `ms` are over: what is out then fails, and what is asked for after that fails unasked. Each call

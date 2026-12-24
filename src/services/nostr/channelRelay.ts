@@ -17,6 +17,7 @@ import { p2shAddress, txFromHex } from '../chain/p2sh';
 import { eachAtOnce, paced } from '../eachAtOnce';
 import { NostrError } from './errors';
 import { NAMED_AT_ONCE, type Query } from './filters';
+import { hear } from './heard';
 import { KIND } from './kinds';
 import { LONGEST_SIGNATURE, nameOnRelays, noteOpener, recordName, sealNote, sharedKeys, type Mine, type Note } from './note';
 import { publish, readNotes, type NotesRead } from './relays';
@@ -159,7 +160,10 @@ export async function paymentsFor(
     // Each writer's takes a key of its own to open, and there can be thousands.
     await pause();
     const said = saidIn(note, open, net, mine);
-    if (said) payments.push(said);
+    if (said) {
+      payments.push(said);
+      hear(p2shAddress(hexToBytes(said.script), net), note, said.partialTxHex);
+    }
   }
   return {
     payments,
