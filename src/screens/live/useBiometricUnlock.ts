@@ -3,7 +3,8 @@
 // and again whenever the user taps the button. `open` is the screen's own
 // unlock with a password: the biometric only supplies the password. The saved
 // passwords are deleted only when that one is no use any more: the phone says it
-// can never be read, or it is refused as the password.
+// can never be read, or it is refused as the password. A tap the phone cannot
+// answer deletes nothing and says what to do.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nativeLaunch } from '#platform-native';
@@ -37,7 +38,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
   // What the phone had when the screen last offered it, to name it once the phone no longer has it.
   const lastKind = useRef<BiometryKind>('faceID');
 
-  const run = useCallback(async () => {
+  const attempt = useCallback(async (tapped: boolean) => {
     if (!slot) return;
     setBusy(true);
     setNote(null);
@@ -46,14 +47,20 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
     // Whatever else kept the wallet shut may be over at the next try.
     const spent = res.password === null ? res.outcome === 'gone' : (await openRef.current(res.password)) === 'wrong';
     setBusy(false);
+    const label = biometryLabel(kindNow ?? lastKind.current);
+    // "failed" may be a key store silent for a moment, or one that will not answer again: only turning it off and on
+    // makes a new one, so a tap is told that. The ask the screen makes by itself says nothing.
+    if (tapped && res.password === null && res.outcome === 'failed') {
+      setNote(`${label} did not work. Unlock with your password. If this keeps happening, turn ${label} off and on again in Settings, Security.`);
+    }
     if (!spent) return;
     // The saved password is unreadable (faces changed) or no longer opens the
     // wallet: drop it, and say how to get it back.
     await forgetSavedPasswords();
     setKind(null);
-    const label = biometryLabel(kindNow ?? lastKind.current);
     setNote(`${label} needs your password again. Unlock with it once to turn ${label} back on.`);
   }, [slot]);
+  const run = useCallback(() => attempt(true), [attempt]);
 
   useEffect(() => {
     let live = true;
@@ -76,7 +83,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
       const ask = () => {
         if (!live || askedFor.current === slot) return;
         askedFor.current = slot;
-        void run();
+        void attempt(false);
       };
       if (document.visibilityState === 'visible') return ask();
       const onShown = () => {
@@ -93,7 +100,7 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
       live = false;
       stopWaiting();
     };
-  }, [slot, run]);
+  }, [slot, attempt]);
 
   return { kind, busy, note, run };
 }

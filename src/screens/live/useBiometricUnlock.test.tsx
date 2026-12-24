@@ -16,7 +16,7 @@ const phone = vi.hoisted(() => ({
   /** The passwords saved behind the fingerprint, by slot. */
   saved: new Map<string, string>(),
   /** What the fingerprint's read answers in place of the saved password. */
-  refusal: null as 'failed' | 'gone' | null,
+  refusal: null as 'failed' | 'gone' | 'cancelled' | null,
   /** What an unlock does with any password. */
   unlock: (async () => false) as () => Promise<boolean>,
   asked: 0,
@@ -212,5 +212,51 @@ describe('what the read itself says', () => {
     await waitFor(() => expect(note()).toBeTruthy());
     expect(phone.saved.size).toBe(0);
     expect(phone.asked).toBe(0);
+  });
+});
+
+describe('a tap the phone cannot answer', () => {
+  const WORDS_TO_THEM =
+    'Fingerprint did not work. Unlock with your password. If this keeps happening, turn Fingerprint off and on again in Settings, Security.';
+
+  it.each([
+    ['the app lock', appLock],
+    ['the wallet lock', walletLock],
+  ])('%s says so and what to do, and deletes nothing; the ask it makes by itself says nothing', async (_name, shown) => {
+    phone.refusal = 'failed';
+    render(shown());
+    await waitFor(() => expect(button()).toBeTruthy());
+    await settled();
+    expect(note()).toBeNull();
+    fireEvent.click(button()!);
+    await waitFor(() => expect(note()?.textContent).toBe(WORDS_TO_THEM));
+    expect(button()).toBeTruthy();
+    expect(phone.saved.size).toBe(2);
+  });
+
+  it('is not said of a prompt the person closed', async () => {
+    phone.refusal = 'cancelled';
+    render(appLock());
+    await waitFor(() => expect(button()).toBeTruthy());
+    await settled();
+    fireEvent.click(button()!);
+    await settled();
+    expect(note()).toBeNull();
+    expect(phone.saved.size).toBe(2);
+  });
+
+  it('is taken back by a tap that the phone answers', async () => {
+    phone.unlock = silent;
+    phone.refusal = 'failed';
+    render(appLock());
+    await waitFor(() => expect(button()).toBeTruthy());
+    await settled();
+    fireEvent.click(button()!);
+    await waitFor(() => expect(note()).toBeTruthy());
+    phone.refusal = null;
+    fireEvent.click(button()!);
+    await waitFor(() => expect(phone.asked).toBe(1));
+    await settled();
+    expect(note()).toBeNull();
   });
 });
