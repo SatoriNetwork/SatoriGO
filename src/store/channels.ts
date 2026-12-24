@@ -197,6 +197,8 @@ const CHAIN_UNREAD = 'The network did not answer. Try again.';
 const CHAIN_STALE = 'The network did not answer just now. This is what the phone last saw.';
 const NOT_KEPT = 'The phone could not save it, so nothing was sent.';
 const CHANGED = 'The channel has changed since this was drawn. Look at it again.';
+const PAID_SINCE = 'More was paid to you since this was drawn, so nothing was claimed yet. Look at it again.';
+const NOW_SILENT = 'Not every relay answered this time, so nothing was claimed yet. Look at it again.';
 const PAID_MORE = 'More was already paid on this channel than this phone knew, so nothing was paid now. Look at the channel again.';
 const OLD_NOT_GIVEN = 'The phone could not be asked for what the old version kept. Payment channels of the old version may be missing here. What they hold is untouched by this.';
 const SAME_CHANNEL = 'A channel to them for as many days is there already, and no more can be paid on it. Choose another number of days.';
@@ -1373,7 +1375,7 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
     if (!now) return no(NO_CHANNEL);
     if (now.known.role !== 'receiver') return no(NOT_RECEIVER);
     const payment = best(now.known, now.row, now.coins);
-    if (!payment) return no(NOTHING_TO_CLAIM);
+    if (!payment) return no(NOTHING_TO_CLAIM, true);
     const own = payment.read.needsCoin > 0n ? await ownPlain(me, payment.read.needsCoin) : [];
     // All of that can take long enough for another wallet to be opened.
     const still = await who();
@@ -1394,9 +1396,25 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
   }
 }
 
-/** Sends a reviewed claim. */
+/**
+ * Sends a reviewed claim, if one drawn now brings the same: a payment made since it was reviewed would be void with it.
+ * A relay that has fallen silent since is said in a review before it goes. Where the review said so already it goes, so
+ * that a dead relay never stops a claim for good.
+ */
 export function claim(draft: ClaimDraft): Promise<Done> {
-  return sendDrawn(draft);
+  return sendDrawn(draft, async (me) => {
+    const now = await quoteClaim(draft.address);
+    const same = now.ok && sameAmounts(now.draft.paid, draft.paid);
+    const unread = now.ok && !!now.draft.note && !draft.note;
+    if (same && !unread) return null;
+    // Pressed again after its answer was lost, this claim may itself be what took the coins: then sending it says so.
+    const isOut = await me.client.request(ELECTRUM_METHODS.txGet, [draft.txid]).then(() => true, () => false);
+    if (isOut) return null;
+    if (!now.ok) return now;
+    if (same) return no(NOW_SILENT, true);
+    const since = combined(now.draft.paid, draft.paid, -1n);
+    return no([since.coin, ...Object.values(since.assets)].every((amount) => amount >= 0n) ? PAID_SINCE : CHANGED, true);
+  });
 }
 
 export interface TakeBackDraft extends Reviewed {

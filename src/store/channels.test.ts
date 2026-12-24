@@ -3199,16 +3199,250 @@ describe('claiming', () => {
     });
   });
 
+  describe('MONEY: asks once more before it is sent', () => {
+    const MORE = { ok: false, changed: true, message: 'More was paid to you since this was drawn, so nothing was claimed yet. Look at it again.' };
+    const LESS = { ok: false, changed: true, message: 'The channel has changed since this was drawn. Look at it again.' };
+    /** A channel of 10 with 1 paid on it, and the claim of that 1 drawn. */
+    async function oneDrawn() {
+      const address = await opened();
+      await paid(address, COIN);
+      await channelsOf(receiver);
+      const draft = await claimDrawn(address);
+      expect(draft).toMatchObject({ paid: money(COIN), note: null });
+      return { address, draft };
+    }
+    /** The one who is paid confirms it. */
+    async function confirmed(draft: ClaimDraft) {
+      as(receiver);
+      receiver.allowBroadcast = true;
+      const done = await claim(draft);
+      expect(receiver.allowBroadcast).toBe(false);
+      return done;
+    }
+    async function funded(address: string) {
+      as(payer);
+      const more = await quoteFund(address, money(10n * COIN));
+      if (!more.ok) throw new Error(more.message);
+      payer.allowBroadcast = true;
+      expect(await fund(more.draft)).toMatchObject({ ok: true });
+      return more.draft.txid;
+    }
+    const arrived = () => sumOf(chain.unspent(lockOf(receiver)));
+    /** A channel of so much coin and 6 of an asset. */
+    async function openedWithAsset(coin: bigint) {
+      chain.divisions.WHOLE = 0;
+      chain.give(whole(payer, 10n * COIN), 0n);
+      return opened(30, money(coin, { WHOLE: 6n * COIN }));
+    }
+    const onChannel = async () => chain.unspent(bytesToHex(p2shOutputScript(hexToBytes((await kept(receiver))[0].script as string))));
+
+    it('a payment made since it was drawn: nothing is sent, it is told why, and drawn anew it is of both and goes through', async () => {
+      const { address, draft } = await oneDrawn();
+      expect(await paid(address, 4n * COIN)).toMatchObject({ ok: true, published: true });
+      const sent = chain.sent.length;
+      expect(await confirmed(draft)).toEqual(MORE);
+      expect(chain.sent).toHaveLength(sent);
+      // What came is on the phone, with nothing asked again.
+      expect((await channelsOf(receiver, false))[0]).toMatchObject({ paid: money(5n * COIN), canClaim: true });
+      const anew = await claimDrawn(address);
+      expect(anew.paid).toEqual(money(5n * COIN));
+      expect(await confirmed(anew)).toEqual({ ok: true, txid: anew.txid });
+      expect(arrived()).toBe(5n * COIN);
+    });
+
+    it('the same where it was made on money added since, a coin this phone has not seen', async () => {
+      const { address, draft } = await oneDrawn();
+      await funded(address);
+      await paid(address, 14n * COIN);
+      const sent = chain.sent.length;
+      expect(await confirmed(draft)).toEqual(MORE);
+      expect(chain.sent).toHaveLength(sent);
+      const anew = await claimDrawn(address);
+      expect(anew.paid).toEqual(money(15n * COIN));
+      expect(await confirmed(anew)).toEqual({ ok: true, txid: anew.txid });
+      expect(arrived()).toBe(15n * COIN);
+    });
+
+    it('the same where the payment since is of an asset; and with more of the coin but less of the asset, only that it has changed', async () => {
+      const address = await openedWithAsset(10n * COIN);
+      await paid(address, COIN);
+      await channelsOf(receiver);
+      const draft = await claimDrawn(address);
+      await paid(address, 0n, { WHOLE: 2n * COIN });
+      const sent = chain.sent.length;
+      expect(await confirmed(draft)).toEqual(MORE);
+      const anew = await claimDrawn(address);
+      expect(anew.paid).toEqual(money(COIN, { WHOLE: 2n * COIN }));
+      (await onChannel()).find((coin) => coin.value === 0n)!.spent = true;
+      await paid(address, 3n * COIN);
+      expect(await confirmed(anew)).toEqual(LESS);
+      expect((await claimDrawn(address)).paid.coin).toBeGreaterThan(COIN);
+      expect(chain.sent).toHaveLength(sent);
+    });
+
+    it('one relay silent, and the other with the larger: not sent', async () => {
+      const { address, draft } = await oneDrawn();
+      await paid(address, 4n * COIN);
+      fakeRelays.behind = [held()];
+      fakeRelays.silent = true;
+      const sent = chain.sent.length;
+      expect(await confirmed(draft)).toEqual(MORE);
+      expect(chain.sent).toHaveLength(sent);
+    });
+
+    /** Of the two relays the one that has the payment falls silent, or both do. */
+    const fallsSilent = (which: string) => Object.assign(fakeRelays, which === 'one relay' ? { behind: [held()], silent: true } : { down: true });
+
+    it.each(['one relay', 'both'])('%s silent at the confirm alone: not sent, the next review says it, and its confirm sends', async (which) => {
+      const { address, draft } = await oneDrawn();
+      const sent = chain.sent.length;
+      fallsSilent(which);
+      expect(await confirmed(draft)).toEqual({ ok: false, changed: true, message: 'Not every relay answered this time, so nothing was claimed yet. Look at it again.' });
+      expect(chain.sent).toHaveLength(sent);
+      const anew = await claimDrawn(address);
+      expect(anew).toMatchObject({ paid: money(COIN), note: expect.stringMatching(/^Not every relay answered, so a larger payment to you may not show here/) });
+      expect(await confirmed(anew)).toEqual({ ok: true, txid: anew.txid });
+      expect(arrived()).toBe(COIN);
+    });
+
+    it.each(['one relay', 'both'])('%s silent from the review on, which said so: sent at the first confirm, as a dead relay must not stop a claim', async (which) => {
+      const address = await opened();
+      await paid(address, COIN);
+      await channelsOf(receiver);
+      fallsSilent(which);
+      const draft = await claimDrawn(address);
+      expect(draft.note).toMatch(/^Not every relay answered/);
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(arrived()).toBe(COIN);
+    });
+
+    it('nothing new: both are asked, and it is sent, once', async () => {
+      const { draft } = await oneDrawn();
+      const sent = chain.sent.length;
+      fakeRelays.calls = [];
+      chain.asked = [];
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(chain.sent.slice(sent)).toEqual([draft.rawHex]);
+      expect(fakeRelays.calls.some((call) => 'read' in call)).toBe(true);
+      expect(chain.asked).toContain(ELECTRUM_METHODS.listUnspent);
+      expect(given()).toEqual([]);
+      // The next one has to be confirmed by itself.
+      expect(await claim(draft)).toEqual({ ok: false, message: 'Confirm it first.' });
+    });
+
+    it('what is sent is what was reviewed, where one drawn now would take another coin of the wallet for its fee', async () => {
+      const address = await openedWithAsset(0n);
+      await paid(address, 0n, { WHOLE: 2n * COIN });
+      await channelsOf(receiver);
+      chain.give(lockOf(receiver), COIN);
+      const draft = await claimDrawn(address);
+      expect(draft.needsCoin).toBeGreaterThan(0n);
+      chain.give(lockOf(receiver), 5n * COIN);
+      expect((await claimDrawn(address)).txid).not.toBe(draft.txid);
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(chain.sent.slice(-1)).toEqual([draft.rawHex]);
+    });
+
+    it('the chain does not answer: nothing is sent, and the same claim goes once it does', async () => {
+      const { draft } = await oneDrawn();
+      const sent = chain.sent.length;
+      chain.down = true;
+      chain.asked = [];
+      expect(await confirmed(draft)).toEqual({ ok: false, message: 'The network did not answer. Try again.' });
+      expect(chain.asked).not.toContain(ELECTRUM_METHODS.txBroadcast);
+      expect(chain.sent).toHaveLength(sent);
+      chain.down = false;
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(arrived()).toBe(COIN);
+    });
+
+    it('less is left than was drawn, then nothing: not sent, and it is not said that more was paid', async () => {
+      const { address } = await oneDrawn();
+      const added = await funded(address);
+      await paid(address, 14n * COIN);
+      const draft = await claimDrawn(address);
+      expect(draft.paid).toEqual(money(15n * COIN));
+      const sent = chain.sent.length;
+      const coins = await onChannel();
+      coins.find((coin) => coin.txid === added)!.spent = true;
+      expect(await confirmed(draft)).toEqual(LESS);
+      const anew = await claimDrawn(address);
+      expect(anew.paid).toEqual(money(COIN));
+      for (const coin of coins) coin.spent = true;
+      expect(await confirmed(anew)).toEqual({ ok: false, changed: true, message: 'There is no payment to claim on this channel.' });
+      expect(chain.sent).toHaveLength(sent);
+    });
+
+    it('not armed, or from another wallet: nobody is asked at all', async () => {
+      const { draft } = await oneDrawn();
+      const sent = chain.sent.length;
+      fakeRelays.calls = [];
+      chain.asked = [];
+      expect(await claim(draft)).toEqual({ ok: false, message: 'Confirm it first.' });
+      as(payer);
+      payer.allowBroadcast = true;
+      expect(await claim(draft)).toMatchObject({ ok: false, changed: true, message: expect.stringMatching(/another wallet/) });
+      expect(payer.allowBroadcast).toBe(false);
+      expect(fakeRelays.calls).toEqual([]);
+      expect(chain.asked).toEqual([]);
+      expect(chain.sent).toHaveLength(sent);
+    });
+
+    it('another wallet opened while it asks: nothing is sent', async () => {
+      const { draft } = await oneDrawn();
+      const sent = chain.sent.length;
+      fakeRelays.onCall = () => as(payer);
+      expect(await confirmed(draft)).toEqual({ ok: false, changed: true, message: 'This was drawn for another wallet or network. Draw it again.' });
+      expect(chain.sent).toHaveLength(sent);
+    });
+
+    it.each(['and nothing since', 'and more paid on the rest since'])('it went and its answer was lost, %s: pressed again it is told that it went', async (since) => {
+      const { address, draft } = await oneDrawn();
+      const sent = chain.sent.length;
+      chain.onBroadcast = async (rawHex) => {
+        chain.onBroadcast = null;
+        await chain.client.request(ELECTRUM_METHODS.txBroadcast, [rawHex]);
+        throw new Error('timeout');
+      };
+      expect(await confirmed(draft)).toMatchObject({ ok: false, message: expect.stringMatching(/not known yet whether this was sent\. Press again to check\./) });
+      if (since !== 'and nothing since') await paid(address, 4n * COIN);
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(chain.sent.slice(sent)).toEqual([draft.rawHex]);
+      expect(arrived()).toBe(COIN);
+    });
+
+    it('the same with a relay fallen silent since, on a server that still lists the coins as they were: never that nothing was claimed', async () => {
+      const { draft } = await oneDrawn();
+      const sent = chain.sent.length;
+      const request = chain.client.request;
+      const listed = new Map<string, unknown>();
+      let went = false;
+      chain.client.request = (async (method: string, params?: unknown[]) => {
+        const asked = JSON.stringify([method, params]);
+        if (went && listed.has(asked)) return listed.get(asked);
+        const answer = await request(method, params);
+        if (method === ELECTRUM_METHODS.listUnspent) listed.set(asked, answer);
+        if (method !== ELECTRUM_METHODS.txBroadcast) return answer;
+        went = true;
+        throw new Error('timeout');
+      }) as typeof request;
+      expect(await confirmed(draft)).toMatchObject({ ok: false, message: expect.stringMatching(/Press again to check\./) });
+      fakeRelays.down = true;
+      expect(await confirmed(draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(chain.sent.slice(sent)).toEqual([draft.rawHex]);
+    });
+  });
+
   it('a claimed payment is still on the relays, and brings nothing back to claim', async () => {
     const address = await opened();
     await paid(address, COIN);
     await channelsOf(receiver);
     const draft = await claimDrawn(address);
-    const asked = fakeRelays.calls.length;
+    const told = given().length;
     receiver.allowBroadcast = true;
     expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
     // Only the payer could take it off, so the relays are not asked to.
-    expect(fakeRelays.calls).toHaveLength(asked);
+    expect(given()).toHaveLength(told);
     for (const restore of [false, true]) {
       if (restore) await wipe(receiver);
       expect(says(held()).partialTxHex).toBe((await signedHere())[0]);

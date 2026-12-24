@@ -1685,6 +1685,36 @@ describe('claiming and taking back', () => {
     expect(store.acts).toEqual(['claim']);
   });
 
+  it('MONEY: more paid while its review is open: nothing is claimed, the page says why with the new figure, and Claim draws that', async () => {
+    const address = await paidByOther(COIN);
+    const older = fakeRelays.notes();
+    await open(other);
+    await payment(address, 4n * COIN);
+    await open(mine);
+    const newer = fakeRelays.notes();
+    // The relays get it once the review is open.
+    newer.forEach((note) => fakeRelays.lose(note));
+    fakeRelays.given(older);
+    await openPage(address);
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-arrives')).toHaveTextContent('Arrives in this wallet1 EVR');
+    fakeRelays.given(newer);
+    const before = world.chain.sent.length;
+    await confirm();
+    const words = 'More was paid to you since this was drawn, so nothing was claimed yet. Look at it again.';
+    expect((await screen.findByTestId('live-channel-problem')).textContent).toBe(words);
+    await waitFor(() => expect(within(screen.getByTestId('live-channel')).getByTestId('live-channels-paid')).toHaveTextContent('Yours to claim5 EVR'));
+    expect(screen.getByTestId('live-channel-problem').textContent).toBe(words);
+    expect(world.chain.sent).toHaveLength(before);
+    tap('live-channel-claim');
+    await screen.findByTestId('live-channel-review');
+    expect(screen.getByTestId('live-channel-review-arrives')).toHaveTextContent('Arrives in this wallet5 EVR');
+    await confirm();
+    expect(await screen.findByTestId('live-channel-claim-sent')).toHaveTextContent('5 EVR is going to this wallet.');
+    expect(world.chain.sent).toHaveLength(before + 1);
+  });
+
   /** A channel that can be claimed, then one whose lock has ended, each with its button. */
   const acts: ['claim' | 'take-back', () => Promise<string>][] = [
     ['claim', () => paidByOther()],
