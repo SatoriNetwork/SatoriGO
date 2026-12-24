@@ -68,6 +68,7 @@ import { addressToScript, deriveAddress, mnemonicToSeed, scriptToElectrumScripth
 import { evrmoreAddressOfWords, planMagicImport, runMagicImport } from '../../services/magicImport';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { coherentUtxos } from '../../test/prevout';
+import { unreadAmount } from './firstLoad';
 import { LiveApp } from './LiveApp';
 import { resetMagicUsedLineForTests } from './MagicUsedLine';
 
@@ -215,35 +216,90 @@ const MOVED = [
   },
 ];
 
+/** Every amount drawn from here on: the big figure, the coin's row, the value. */
+function amountsDrawn(coin: string) {
+  const texts = new Set<string>();
+  const observer = new MutationObserver(() => {
+    for (const id of ['live-balance-hero', `live-balance-${coin}`, 'total-balance']) {
+      const text = screen.queryByTestId(id)?.textContent;
+      if (text) texts.add(text);
+    }
+  });
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+  return { all: () => [...texts].sort(), stop: () => observer.disconnect() };
+}
+/** The open wallet's part is summed, and none of it is drawn. */
+async function showsNoPart(coin: string, amounts: ReturnType<typeof amountsDrawn>) {
+  await vi.waitFor(() => expect(state().assets[0]?.amountBase).toBe(BigInt(1.01 * COIN)), { timeout: 30_000 });
+  await vi.waitFor(() => expect(state().lastSyncAt).not.toBeNull(), { timeout: 30_000 });
+  useLiveStore.setState({ prices: { [coin]: 2 } });
+  await settle();
+  expect(amounts.all()).toEqual([]);
+  expect(seen()).toBe(syncing(UNREAD));
+  expect(document.querySelector('.hero .skeleton')).not.toBeNull();
+  expect(unreadAmount(state())).toBe('Loading…');
+}
+/** And the whole, once the second address has answered. */
+async function showsTheWhole(coin: string, amounts: ReturnType<typeof amountsDrawn>) {
+  release();
+  await sees(synced(`321.01${coin}`));
+  expect(screen.getByTestId(`live-balance-${coin}`).textContent).toBe('321.01');
+  expect(screen.getByTestId('total-balance').textContent).toBe('$642.02');
+  expect(amounts.all()).toEqual(['$642.02', '321.01', `321.01${coin}`]);
+  amounts.stop();
+}
+
+/** The screens, from the first of them, with every change of what is seen noted. */
+async function openTheApp() {
+  render(<LiveApp />);
+  await vi.waitFor(() => expect(state().phase).toBe('onboarding'), { timeout: 30_000 });
+  watcher.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+}
+
 describe('no part of the balance while the wallet is still looking for its addresses', () => {
+  it('shows none after a restore from a phrase while the second address has not answered', async () => {
+    await fundBoth();
+    hoisted.held.add(scriptHashOf(await addressOf(1)));
+    await openTheApp();
+    const amounts = amountsDrawn('EVR');
+
+    await state().importWallet(WORDS, APP_PASSWORD, 'Restored');
+    await scanIsHeld();
+    await showsNoPart('EVR', amounts);
+
+    await showsTheWhole('EVR', amounts);
+  }, 180_000);
+
+  it('shows none after the same phrase is added on a second network', async () => {
+    const seed = await mnemonicToSeed(WORDS);
+    const ravencoin = (index: number) => deriveAddress(seed, RAVENCOIN_MAINNET, 0, 0, index).address;
+    await openTheApp();
+    await state().importWallet(WORDS, APP_PASSWORD, 'Restored');
+    await vi.waitFor(() => expect(state().addressScan.result?.complete).toBe(true), { timeout: 30_000 });
+    await sees(synced('0EVR'));
+    // Only now: these words have the same scripts on both chains.
+    fund(ravencoin(0), 1.01 * COIN, 'c');
+    fund(ravencoin(1), 320 * COIN, 'd');
+    hoisted.held.add(scriptHashOf(ravencoin(1)));
+    const amounts = amountsDrawn('RVN');
+    noted.length = 0;
+
+    expect(await state().enableChain('ravencoin-mainnet', APP_PASSWORD)).toEqual({ ok: true });
+    await scanIsHeld();
+    await showsNoPart('RVN', amounts);
+
+    await showsTheWhole('RVN', amounts);
+    expect(partial('1.01RVN')).toEqual([]);
+  }, 180_000);
   it('shows none in the figure, the row or the value while the second address has not answered', async () => {
     await fundBoth();
     hoisted.held.add(scriptHashOf(await addressOf(1)));
-    const amounts = new Set<string>();
-    const rows = new MutationObserver(() => {
-      for (const id of ['live-balance-hero', 'live-balance-EVR', 'total-balance']) {
-        const text = screen.queryByTestId(id)?.textContent;
-        if (text) amounts.add(text);
-      }
-    });
-    rows.observe(document.body, { subtree: true, childList: true, characterData: true });
+    const amounts = amountsDrawn('EVR');
     await moveAndOpen();
-    useLiveStore.setState({ prices: { EVR: 2 } });
     await scanIsHeld();
-    await vi.waitFor(() => expect(state().lastSyncAt).not.toBeNull(), { timeout: 30_000 });
-    await settle();
-    // What has been summed so far is the first address's alone.
-    expect(state().assets[0].amountBase).toBe(BigInt(1.01 * COIN));
-    expect([...amounts]).toEqual([]);
-    expect(document.querySelector('.hero .skeleton')).not.toBeNull();
+    await showsNoPart('EVR', amounts);
 
-    release();
-
-    await sees(synced('321.01EVR'));
-    expect(screen.getByTestId('live-balance-EVR').textContent).toBe('321.01');
-    expect(screen.getByTestId('total-balance').textContent).toBe('$642.02');
-    expect([...amounts].sort()).toEqual(['$642.02', '321.01', '321.01EVR']);
-    rows.disconnect();
+    await showsTheWhole('EVR', amounts);
   }, 180_000);
 
   it('keeps the whole amount when a read of the first address alone comes back last', async () => {

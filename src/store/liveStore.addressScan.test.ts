@@ -406,6 +406,35 @@ describe('liveStore — when the scan runs by itself', () => {
     await vi.waitFor(() => expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1));
   });
 
+  // The claim is what says Syncing and shows no amount (AddressScanState.owed, firstLoad.ts).
+  it('claims after a seed IMPORT until the scan has ended, as an open does', async () => {
+    hoisted.importSeed.mockResolvedValue(undefined);
+    hoisted.listAddresses.mockResolvedValue(addressList(1));
+    let end = (_: ReturnType<typeof scanResult>) => {};
+    hoisted.discoverUsedAddresses.mockReturnValue(new Promise((resolve) => (end = resolve)));
+
+    await state().importWallet(VECTOR_MNEMONIC, 'pw');
+
+    expect(state().addressScan.owed).toBeDefined();
+    await vi.waitFor(() => expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1));
+    expect(state().addressScan.owed).toBeDefined();
+    end(scanResult({ highestUsedIndex: 0 }));
+    await vi.waitFor(() => expect(state().addressScan.owed).toBeUndefined());
+  });
+
+  it.each(['evm:base', 'neb:mainnet'] as const)('claims nothing for an account of one address (%s)', async (network) => {
+    const { refresh, discoverEvmAccounts } = state();
+    useLiveStore.setState({ refresh: async () => {}, discoverEvmAccounts: async () => ({ ok: true, added: 0 }) });
+    hoisted.family.mockReturnValue(network === 'neb:mainnet' ? 'neb' : 'evm');
+    hoisted.importSeed.mockResolvedValue(undefined);
+    hoisted.listAddresses.mockResolvedValue(addressList(1));
+
+    await state().importWallet(VECTOR_MNEMONIC, 'pw', undefined, network);
+
+    expect(state().addressScan.owed).toBeUndefined();
+    useLiveStore.setState({ refresh, discoverEvmAccounts });
+  });
+
   it('does NOT scan after CREATE — a freshly generated seed has no history to find', async () => {
     hoisted.create.mockResolvedValue({ mnemonic: VECTOR_MNEMONIC });
     hoisted.listAddresses.mockResolvedValue(addressList(1));

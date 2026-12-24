@@ -3088,21 +3088,24 @@ async function landSeedImport(set: LiveSet, get: LiveGet, evmKey: string | null,
     // rewardKeysRotate), and NOT on create: a freshly generated seed has no
     // history anywhere to find.
     //
-    // Fire-and-forget and AFTER the first balance refresh, so the common case
-    // (funds on the primary address) paints immediately and the scan only ever
-    // adds to what is already on screen. scanForUsedAddresses never throws.
-    void get()
-      .loadAddresses()
-      .then(() => get().refresh())
-      // An EVM account is ONE address, so there is no gap to scan -- but the
-      // same words may already carry Account 2, 3, ... in MetaMask, which is
-      // the EVM shape of the exact same "my imported wallet is missing funds"
-      // problem. One batched probe per chain, on import only, for the same
-      // reason (the EVM accounts design notes).
-      // A NEB wallet is one address: nothing to scan for.
-      .then(() =>
-        evmKey !== null ? get().discoverEvmAccounts() : activeFamily() === 'neb' ? undefined : get().scanForUsedAddresses(),
-      );
+    // Fire-and-forget and AFTER the first balance refresh. An EVM or NEB account
+    // is one address, whole at that first read. Other words may hold coins on
+    // more, so until the scan has looked, what is read of them is only a part:
+    // the claim an open makes (whileOwed) says Syncing and shows no amount.
+    const readThenLook = () =>
+      get()
+        .loadAddresses()
+        .then(() => get().refresh())
+        // An EVM account is ONE address, so there is no gap to scan -- but the
+        // same words may already carry Account 2, 3, ... in MetaMask, which is
+        // the EVM shape of the exact same "my imported wallet is missing funds"
+        // problem. One batched probe per chain, on import only, for the same
+        // reason (the EVM accounts design notes).
+        // A NEB wallet is one address: nothing to scan for.
+        .then(() =>
+          evmKey !== null ? get().discoverEvmAccounts() : activeFamily() === 'neb' ? undefined : get().scanForUsedAddresses(),
+        );
+    void (evmKey !== null || activeFamily() === 'neb' ? readThenLook() : whileOwed(readThenLook));
   } catch (err) {
     set({ error: err instanceof Error ? err.message : String(err) });
     throw err; // re-throw so the UI form can detect failure
