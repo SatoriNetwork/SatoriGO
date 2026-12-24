@@ -27,11 +27,11 @@ class MagicKeysTest {
     private val lockKeyThere: () -> Unit = {}
     private val lockKeyGone: () -> Unit = { throw NoLockKey() }
 
-    private fun keys(unwrap: (ByteArray) -> SecretKey = fixture.unwrap, askLockKey: () -> Unit = lockKeyThere) =
-        MagicKeys(magicDir, BlobFiles(copyFolder), crypto, unwrap, askLockKey)
+    private fun keys(unwrap: (ByteArray) -> SecretKey = fixture.unwrap) = MagicKeys(magicDir, BlobFiles(copyFolder), crypto, unwrap, lockKeyThere)
 
     /** [MagicKeys.kept] with an unwrap that fails the test if it is called: nothing is opened to answer it. */
-    private fun kept(askLockKey: () -> Unit = lockKeyThere) = keys(noKeystore, askLockKey).kept()
+    private fun kept(askLockKey: () -> Unit = lockKeyThere) =
+        MagicKeys(magicDir, BlobFiles(copyFolder), crypto, noKeystore, askLockKey).kept()
 
     private fun writeDataStore(entries: Map<String, String>) = MagicFixture.writeDataStore(magicDir, entries)
 
