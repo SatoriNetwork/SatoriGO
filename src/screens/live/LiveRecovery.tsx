@@ -62,10 +62,11 @@ export function backupNetworkLabel(network: string): string {
   }
 }
 
-/** The entries one wallet is called by: the first, and any other that is more than its name with its
- *  network's tag (an entry renamed since, a second account), so no name is ever left out. */
-function namedBy([first, ...others]: WalletSummary[]): WalletSummary[] {
-  return [first, ...others.filter((w) => headerWalletName(w) !== headerWalletName(first))];
+/** The entries one wallet is called by: the first of each of its names, a name with its network's tag
+ *  counting as that name. So an entry renamed since and a second account are each named, no name is
+ *  ever left out, and one kept on several chains is said once. */
+function namedBy(entries: WalletSummary[]): WalletSummary[] {
+  return entries.filter((w, i) => entries.findIndex((o) => headerWalletName(o) === headerWalletName(w)) === i);
 }
 
 /** What one wallet is called where `shown` are all the entries named on the screen. */

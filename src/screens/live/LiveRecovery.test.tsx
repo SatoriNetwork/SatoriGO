@@ -568,6 +568,68 @@ describe('recovery settings: restoring', () => {
     expect(rows()).toEqual([['Savings, Account 2', 'EVM']]);
   });
 
+  // A second account kept on several chains is an entry on each, all of one name, each at an address of
+  // its own: here account 2 of the words of BIP39's first test vector.
+  const SECOND = {
+    mainnet: 'EQhtkokCfZWVHdPCdZ3Wor3m6BWjitLMvd',
+    'bitcoin-mainnet': 'bc1qku0qh0mc00y8tk0n65x2tqw4trlspak0fnjmfz',
+    'litecoin-mainnet': 'ltc1q6he42udnkdx2m5dctfyjs2z9xl76xcdshd5htt',
+    'dogecoin-mainnet': 'DEiUcV7xvCRdpQmsW3i8T9EVsb7zeiUQRt',
+  };
+  const second = (network: keyof typeof SECOND, over: Partial<WalletSummary> = {}) =>
+    entry(`acc-${network}`, { name: 'Account 2', network, address: SECOND[network], account: 1, seedId: 'one', ...over });
+  const vector = (network: string, name = 'Vector') => entry(`v-${network}`, { name, network, seedId: 'one' });
+  const losingLine = () => screen.getByTestId('live-rec-restore-losing').textContent ?? '';
+
+  it('says each name of a wallet once, with no address, where a second account is kept on several chains', async () => {
+    const wallet = [
+      vector('mainnet'),
+      vector('bitcoin-mainnet', 'Vector (Bitcoin)'),
+      second('mainnet'),
+      second('bitcoin-mainnet'),
+      second('litecoin-mainnet', { name: 'Spending' }),
+      second('dogecoin-mainnet'),
+    ];
+    await openPreview(preview({ wallets: wallet, deviceEmpty: false }));
+    expect(rows()).toEqual([['Vector, Account 2, Spending', 'Evrmore, Bitcoin, Litecoin, Dogecoin']]);
+    cleanup();
+
+    await openPreview(preview({ losing: wallet, deviceEmpty: false }));
+    expect(losingLine()).toContain('this device: Vector, Account 2, Spending. ');
+  });
+
+  it('tells two wallets of one name apart by the first entry of it, also where one keeps that name on several chains', async () => {
+    const several = [vector('mainnet'), second('bitcoin-mainnet'), second('litecoin-mainnet')];
+    const other = [entry('o-1', { name: 'Second', seedId: 'two' }), second('mainnet', { seedId: 'two' })];
+    await openPreview(preview({ wallets: [...several, ...other], deviceEmpty: false }));
+    expect(rows()).toEqual([
+      ['Vector, Account 2 (bc1qku…\u2060jmfz)', 'Evrmore, Bitcoin, Litecoin'],
+      ['Second, Account 2 (EQhtko…\u2060LMvd)', 'Evrmore'],
+    ]);
+    cleanup();
+
+    // The same where one of the two is in the file and the other goes.
+    await openPreview(preview({ wallets: several, losing: other, deviceEmpty: false }));
+    expect(rows()).toEqual([['Vector, Account 2 (bc1qku…\u2060jmfz)', 'Evrmore, Bitcoin, Litecoin']]);
+    expect(losingLine()).toContain('this device: Second, Account 2 (EQhtko…\u2060LMvd). ');
+  });
+
+  // Before the first unlock an older version's entry has no mark to say whose it is.
+  it('keeps each entry it cannot tie to a wallet on a row of its own, told apart by its address', async () => {
+    const unmarked = { seedId: undefined };
+    await openPreview(
+      preview({
+        wallets: [vector('mainnet'), second('bitcoin-mainnet', unmarked), second('litecoin-mainnet', unmarked)],
+        deviceEmpty: false,
+      }),
+    );
+    expect(rows()).toEqual([
+      ['Vector', 'Evrmore'],
+      ['Account 2 (bc1qku…\u2060jmfz)', 'Bitcoin'],
+      ['Account 2 (ltc1q6…\u20605htt)', 'Litecoin'],
+    ]);
+  });
+
   it('counts what it would add by wallet too', async () => {
     const both = withCopy('w-1', 'Wallet 1', PHRASE);
     await openPreview(preview({ canMerge: true, deviceEmpty: false, wallets: both, gaining: both }));
