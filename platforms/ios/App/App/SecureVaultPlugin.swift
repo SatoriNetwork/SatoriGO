@@ -39,7 +39,6 @@ public class SecureVaultPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setBiometric", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "hasBiometric", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getBiometric", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "keepWalletBiometric", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeAllBiometric", returnType: CAPPluginReturnPromise)
     ]
 
@@ -215,30 +214,6 @@ public class SecureVaultPlugin: CAPPlugin, CAPBridgedPlugin {
             if status == errSecAuthFailed { return call.resolve(["value": NSNull(), "outcome": "failed"]) }
             gone()
         }
-    }
-
-    /// Deletes the saved password of every wallet (`wallet:` items) whose slot is not in `keys`: a wallet that
-    /// is gone, or moved to the app password, has none of its own. The app's stays. Lists attributes only, so
-    /// no Face ID prompt is shown.
-    @objc func keepWalletBiometric(_ call: CAPPluginCall) {
-        guard let keys = call.getArray("keys", String.self) else { return call.reject("Must provide keys") }
-        let context = LAContext()
-        context.interactionNotAllowed = true
-        var query = baseQuery(nil, service: biometricService)
-        query[kSecUseAuthenticationContext as String] = context
-        query[kSecReturnAttributes as String] = kCFBooleanTrue
-        query[kSecMatchLimit as String] = kSecMatchLimitAll
-        var items: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &items)
-        if status == errSecItemNotFound { return call.resolve() }
-        guard status == errSecSuccess, let rows = items as? [[String: Any]] else {
-            return call.reject(failure("list", status))
-        }
-        for account in rows.compactMap({ $0[kSecAttrAccount as String] as? String })
-        where account.hasPrefix("wallet:") && !keys.contains(account) {
-            SecItemDelete(baseQuery(account, service: biometricService) as CFDictionary)
-        }
-        call.resolve()
     }
 
     @objc func removeAllBiometric(_ call: CAPPluginCall) {

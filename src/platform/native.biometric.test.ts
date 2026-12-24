@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * Dropping the saved passwords of wallets that keep none (native.ts's `keepWallets`). A method the phone's
- * plugin does not have rejects, and the caller says nothing of it: the names must match on every side.
+ * plugin does not have rejects, and the caller says nothing of it: the names must match on both sides.
  */
 
 import { readFileSync } from 'node:fs';
@@ -19,7 +19,6 @@ vi.mock('@capacitor/preferences', () => ({ Preferences: {} }));
 vi.mock('@capacitor/haptics', () => ({ Haptics: {}, ImpactStyle: {}, NotificationType: {} }));
 
 const ANDROID = 'platforms/android/app/src/main/java/com/satori/wallet/SecureVaultPlugin.kt';
-const IPHONE = 'platforms/ios/App/App/SecureVaultPlugin.swift';
 
 describe('keepWallets', () => {
   it('hands the plugin the slots that stay', async () => {
@@ -28,10 +27,8 @@ describe('keepWallets', () => {
     expect(kept.mock.calls).toEqual([[{ keys: ['wallet:a'] }]]);
   });
 
-  it('is a method of both plugins by that name', () => {
+  // The iPhone's plugin has no such method: the call is rejected there, so nothing is shown and nothing deleted.
+  it("is a method of Android's plugin by that name", () => {
     expect(readFileSync(ANDROID, 'utf8')).toMatch(/@PluginMethod\s+fun keepWalletBiometric\(/);
-    const swift = readFileSync(IPHONE, 'utf8');
-    expect(swift).toContain('CAPPluginMethod(name: "keepWalletBiometric"');
-    expect(swift).toContain('@objc func keepWalletBiometric(');
   });
 });
