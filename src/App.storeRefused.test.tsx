@@ -159,6 +159,7 @@ describe('the Android app', () => {
     await lands('could not be shown');
     expect(secure.refused + plain.refused).toBeGreaterThan(0);
     expect(document.body.textContent).toContain('Nothing was deleted.');
+    expect(document.body.textContent).toContain('If this comes back every time, your recovery phrase, private key or backup file opens your wallets on another phone.');
     expect(screen.queryByRole('button', { name: 'Create new wallet' })).toBeNull();
     expect(secure.writes).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'Open again' }));

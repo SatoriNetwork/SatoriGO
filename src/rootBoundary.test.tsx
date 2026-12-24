@@ -73,6 +73,8 @@ describe('the Android app', () => {
     expect(page.textContent).toContain('This screen could not be shown');
     expect(page.textContent).toContain('Nothing was deleted.');
     expect(page.textContent).toContain('Do not uninstall the app or clear its data: that would delete your wallets.');
+    // For the one who sees it at every open, where the vault's key is gone: the way to their wallets.
+    expect(page.textContent).toContain('If this comes back every time, your recovery phrase, private key or backup file opens your wallets on another phone.');
     expect(page.textContent).toContain(`Satori v${__APP_VERSION__}`);
     expect(document.body.textContent).not.toContain(IN_THE_ERROR);
     expect(reload).not.toHaveBeenCalled();
