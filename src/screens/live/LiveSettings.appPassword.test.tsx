@@ -264,6 +264,7 @@ describe('Settings > Security: "do not ask when sending" after a passwordless wa
     expect(state().wallets[0].appProtected).toBe(true);
     expect(state().wallets[0].noSendPassword).toBe(true);
 
+    state().setRequirePasswordToSend(true);
     openSecuritySection();
     const toggle = screen.getByTestId('live-set-send-password');
     // The badge that used to say "No pw" belongs to `passwordless`, which the
@@ -290,11 +291,39 @@ describe('Settings > Security: "do not ask when sending" after a passwordless wa
     await state().unlock(WALLET_PW, { migrate: true });
     await state().loadWallets();
 
+    state().setRequirePasswordToSend(true);
     openSecuritySection();
     expect(screen.getByTestId('live-set-send-password')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('live-wallet-pw-app-managed').textContent).toContain(
       'Your app password is required before a send is broadcast',
     );
+  }, 200_000);
+
+  // A new install has the switch above off, and then no send asks anything: the
+  // card must not read as a guard, whatever this wallet's own setting says.
+  it('with "Require password to send" off, says sends ask no password and shows no switch', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, WALLET_PW, 'EVR', 'mainnet');
+    await state().setAppPassword(APP_PW);
+    state().lock();
+    await state().unlockApp(APP_PW);
+    await state().unlock(WALLET_PW, { migrate: true });
+    await state().loadWallets();
+    expect(state().requirePasswordToSend).toBe(false);
+
+    openSecuritySection();
+    const card = screen.getByTestId('live-wallet-pw-app-managed');
+    expect(card).not.toHaveTextContent('Your app password is required before a send is broadcast');
+    expect(card).toHaveTextContent('Sends ask no password while "Require password to send" above is off.');
+    expect(screen.queryByTestId('live-set-send-password')).toBeNull();
+
+    // The switch above brings this wallet's own back.
+    fireEvent.click(screen.getByTestId('live-set-require-pw'));
+    expect(screen.getByTestId('live-set-send-password')).toHaveAttribute('aria-checked', 'true');
+    expect(card).not.toHaveTextContent('Sends ask no password');
+    // An open "stop asking" form goes with it.
+    fireEvent.click(screen.getByTestId('live-set-send-password'));
+    fireEvent.click(screen.getByTestId('live-set-require-pw'));
+    expect(screen.queryByTestId('live-send-password-form')).toBeNull();
   }, 200_000);
 
   it('turning the send check OFF costs the app password and the risk acknowledgement', async () => {
@@ -307,6 +336,7 @@ describe('Settings > Security: "do not ask when sending" after a passwordless wa
     await state().unlock(WALLET_PW, { migrate: true });
     await state().loadWallets();
 
+    state().setRequirePasswordToSend(true);
     openSecuritySection();
     const toggle = screen.getByTestId('live-set-send-password');
     expect(toggle).toHaveAttribute('aria-checked', 'true');

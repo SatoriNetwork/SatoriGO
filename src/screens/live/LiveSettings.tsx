@@ -1951,7 +1951,13 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   permanent, invisible property: the old badge belonged to the
                   flag the migration clears, and nothing anywhere could turn it
                   off. It decides whether money can leave with nothing typed, so
-                  it says so and it has a switch. */}
+                  it says so and it has a switch. With the switch above off no send
+                  asks anything, so it says that in place of this one's. */}
+              {!requirePasswordToSend ? (
+                <p className="text-dim" style={{ fontSize: 11.5, margin: '8px 0 0', lineHeight: 1.5 }}>
+                  Sends ask no password while &quot;Require password to send&quot; above is off.
+                </p>
+              ) : (
               <div
                 className="list-row"
                 style={{ padding: '10px 0 0', border: 'none', marginTop: 8, borderTop: '1px solid var(--border)' }}
@@ -1987,7 +1993,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   testId="live-set-send-password"
                 />
               </div>
-              {sendPwFormOpen && !noSendPassword && (
+              )}
+              {sendPwFormOpen && !noSendPassword && requirePasswordToSend && (
                 <div style={{ marginTop: 10 }} data-testid="live-send-password-form">
                   <div
                     className="banner danger"
