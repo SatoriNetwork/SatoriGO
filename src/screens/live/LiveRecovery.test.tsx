@@ -990,9 +990,7 @@ describe('forgot password: the panel behind the lock screen', () => {
     seed({ recoveryCodeSet: false });
     render(<AppRecoverPanel onBack={() => {}} />);
     expect((screen.getByTestId('live-recover-use-code') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId('live-recover-menu').textContent).toMatch(
-      /No recovery code was ever made/i,
-    );
+    expect(screen.getByTestId('live-recover-menu').textContent).toContain('No recovery code is set on this device.');
   });
 
   it.each([

@@ -1088,7 +1088,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
       </Button>
       {!recoveryCodeSet && (
         <p className="text-faint" style={{ fontSize: 11, margin: '6px 2px 0', lineHeight: 1.5 }}>
-          No recovery code was ever made on this device.
+          No recovery code is set on this device.
         </p>
       )}
       <Button

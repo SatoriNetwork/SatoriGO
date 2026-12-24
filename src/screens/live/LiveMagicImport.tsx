@@ -496,7 +496,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                 <p style={{ marginBottom: 14 }}>
                   {comes}
                   {coming.length > 0 && ' After that, the app offers to set a new one.'}
-                  {codeMade && ' Your recovery code stops working then.'}
+                  {codeMade && ' Your recovery code stops working in the app then. Keep it: a backup file you saved before may ask for it.'}
                 </p>
                 {view.left.length > 0 && <WontComeBack left={view.left} names={names} unread={unread} codeMade={codeMade} />}
                 {view.again.length > 0 && <AddAgainLater again={view.again} names={names} namesakes={view.namesakes} />}

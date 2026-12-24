@@ -455,7 +455,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
   }, 180_000);
 
   // The press takes the app password's record, and the recovery code lies in it.
-  const STOPS = 'Your recovery code stops working then.';
+  const STOPS = 'Your recovery code stops working in the app then. Keep it: a backup file you saved before may ask for it.';
 
   it('with a code made, says beside the password that the recovery code goes too', async () => {
     await boot(withCode(since));
