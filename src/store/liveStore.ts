@@ -5741,10 +5741,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       return;
     }
     if (result.rows === null) {
-      // The read failed. The cursor is untouched, so a retry resumes rather
-      // than starting over, and the rows on screen are left alone.
+      // The read failed. The cursor is the failed page's, so a retry resumes
+      // there, and the rows on screen are left alone.
       set((s) => ({
-        olderHistory: { ...s.olderHistory, loading: false, error: result.issue?.message ?? null },
+        olderHistory: { ...s.olderHistory, cursor: result.cursor, loading: false, error: result.issue?.message ?? null },
       }));
       return;
     }

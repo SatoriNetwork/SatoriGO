@@ -24,7 +24,13 @@ interface Transfer {
   id: number;
 }
 
-const hoisted = vi.hoisted(() => ({ ledger: [] as unknown[] }));
+const hoisted = vi.hoisted(() => ({
+  ledger: [] as unknown[],
+  /** Every batch of calls the transfers API was asked for. */
+  asked: [] as Array<Array<{ method: string; params: unknown[] }>>,
+  /** A page key the API refuses: that page cannot be read. */
+  refuses: null as string | null,
+}));
 
 vi.mock('../services/chain/engine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/chain/engine')>();
@@ -37,7 +43,11 @@ vi.mock('../services/chain/engine', async (importOriginal) => {
         alchemyRpcUrl: () => 'https://transfers.invalid',
         createEvmRpcClient: (chain: unknown) => ({
           chain,
-          batch: async (calls: Array<{ method: string; params: unknown[] }>) => calls.map(answer),
+          batch: async (calls: Array<{ method: string; params: unknown[] }>) => {
+            hoisted.asked.push(calls);
+            if (calls.some((c) => pageKeyOf(c) !== undefined && pageKeyOf(c) === hoisted.refuses)) throw new Error('no answer');
+            return calls.map(answer);
+          },
           call: async () => {
             throw new Error('not used');
           },
@@ -108,6 +118,8 @@ import { NavProvider } from '../screens/live/LiveNav';
 import type { WalletSummary } from '../services/chain/liveWallet';
 
 const txid = (id: number) => '0x' + id.toString(16).padStart(64, '0');
+
+const pageKeyOf = (call: { params: unknown[] }) => (call.params[0] as { pageKey?: string } | undefined)?.pageKey;
 
 /** One `alchemy_getAssetTransfers` answer from the ledger, newest first, 100 a page. */
 function answer(call: { method: string; params: unknown[] }) {
@@ -244,6 +256,8 @@ function exportWords(): string {
 
 beforeEach(() => {
   nextId = 1;
+  hoisted.asked = [];
+  hoisted.refuses = null;
   setStorageForTests(new MemoryStorageAdapter());
   resetEvmIndexersForTests();
   open();
@@ -321,6 +335,34 @@ describe('an account with more history than the saved file keeps', () => {
     await refresh();
     await loadOlderToTheEnd();
     expect(listed()).toHaveLength(1_100);
+    expect(lastPage()).toBe('whole');
+  });
+});
+
+describe('a press of Load older that fails part of the way', () => {
+  it('is taken up again at the page that failed, and lists every row once', async () => {
+    const all = list('fromAddress', 'external', 450, 989_000, 10);
+    const every = all.map((t) => txid(t.id));
+    // Two reads, a hundred newer transfers between them: 200 listed, the first two pages of a walk.
+    hoisted.ledger = all.slice(100);
+    await refresh();
+    hoisted.ledger = all;
+    await refresh();
+    expect(listed()).toEqual(every.slice(0, 200));
+
+    hoisted.refuses = '200';
+    await useLiveStore.getState().loadOlderActivity();
+    expect(useLiveStore.getState().olderHistory.error).toMatch(/could not be loaded/);
+    expect(listed()).toEqual(every.slice(0, 200));
+
+    hoisted.refuses = null;
+    hoisted.asked = [];
+    await useLiveStore.getState().loadOlderActivity();
+    expect(hoisted.asked[0].map(pageKeyOf)).toEqual(['200']);
+    expect(listed()).toEqual(every.slice(0, 300));
+
+    await loadOlderToTheEnd();
+    expect(listed()).toEqual(every);
     expect(lastPage()).toBe('whole');
   });
 });
