@@ -264,6 +264,34 @@ describe('Payment channels: what was read there is not told again', () => {
     expect(await check('channel')).toEqual([UPDATED]);
   });
 
+  it('a newer payment on another channel, heard by a claim and held by no card drawn', async () => {
+    const a = await channel('a');
+    const b = await channel('b', { from: 'a' });
+    await watched();
+    await a.pays(COIN);
+    await b.pays(COIN);
+    await read();
+    expect(await check('channel')).toEqual([]);
+    fireEvent.click(screen.getByTestId(`live-channels-channel-${a.address}`));
+    await b.pays(2n * COIN);
+    // The claim asks the relays for what this payer wrote: the other channel's payment comes too, and only the claimed
+    // one's is written to the phone.
+    fireEvent.click(await screen.findByTestId('live-channel-claim'));
+    await screen.findByTestId('live-channel-review');
+    // Back to the list, which draws what the phone keeps, and it is left before the relays answer again.
+    let answer = () => {};
+    fakeRelays.hold = new Promise<void>((done) => (answer = done));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
+    await screen.findByTestId('live-channel-claim');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByTestId(`live-channels-channel-${b.address}`);
+    await arrived();
+    cleanup();
+    await act(async () => answer());
+    await arrived();
+    expect(await check('channel')).toEqual([UPDATED]);
+  });
+
   it('a hidden channel, until the hidden ones are opened', async () => {
     const a = await channel('a');
     const b = await channel('b', { from: 'a' });

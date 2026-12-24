@@ -942,7 +942,7 @@ function viewOf(k: Known, row: Row, payment: Best | null, tip: Tip | null, fresh
     unpublished: k.role === 'payer' && !!row.unpublished,
     noMore: k.role === 'payer' && row.noMore ? NO_MORE : null,
     fresh,
-  });
+  }, row.commitments);
 }
 
 /** The chain, asked until `ms` are over: what is out then fails, and what is asked for after that fails unasked. Each call

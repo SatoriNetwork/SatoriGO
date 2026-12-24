@@ -11,7 +11,8 @@ export interface Heard {
   d: string;
   /** Seconds, by its writer's clock. */
   at: number;
-  /** The coins a channel's payment spends (`txid:vout`). */
+  /** A channel's payment, where the note has one, and the coins it spends (`txid:vout`). */
+  payment?: string;
   spends: string[];
   /** Its place among all that was heard. */
   nth: number;
@@ -26,7 +27,7 @@ export function hear(thing: string, { pubkey, tags, created_at }: Note, partialT
     const spends = partialTxHex ? txFromHex(partialTxHex).inputs.map((c) => `${c.txid}:${c.vout}`) : [];
     const notes = things.get(thing) ?? new Map<string, Heard>();
     const key = `${pubkey}:${d}:${created_at}`;
-    if (!notes.has(key)) things.set(thing, notes.set(key, { writer: pubkey, d, at: created_at, spends, nth: ++count }));
+    if (!notes.has(key)) things.set(thing, notes.set(key, { writer: pubkey, d, at: created_at, payment: partialTxHex, spends, nth: ++count }));
   } catch {
     // A payment that cannot be read: no screen counts it.
   }
@@ -44,17 +45,19 @@ export function hearSignature(note: Note, content: string): void {
 
 export const heardOf = (thing: string): Heard[] => [...(things.get(thing)?.values() ?? [])];
 
-const figures = new WeakMap<object, { upTo: number; coins: Set<string> }>();
+const figures = new WeakMap<object, { upTo: number; coins: Set<string>; payments: Set<string> }>();
 
-/** Marks `view` as worked out now, with these coins. */
-export function counted<T extends object>(coins: readonly { txid: string; vout: number }[], view: T): T {
-  figures.set(view, { upTo: count, coins: new Set(coins.map((c) => `${c.txid}:${c.vout}`)) });
+/** Marks `view` as worked out now, with these coins, from a row that holds these payments. */
+export function counted<T extends object>(coins: readonly { txid: string; vout: number }[], view: T, held: readonly { partialTxHex: string }[] = []): T {
+  figures.set(view, { upTo: count, coins: new Set(coins.map((c) => `${c.txid}:${c.vout}`)), payments: new Set(held.map((c) => c.partialTxHex)) });
   return view;
 }
 
-/** Of what was heard of `thing`, what `view`'s figures take in: heard before they were worked out, with every coin it
- *  spends among those counted. */
+/** Of what was heard of `thing`, what `view`'s figures take in. A payment: one their row holds, with every coin it
+ *  spends among those counted. Being heard is not enough, as a read for another channel hears it too and writes it
+ *  nowhere. A note with no payment: one heard before they were worked out. */
 export function heardIn(view: object, thing: string): Heard[] {
   const of = figures.get(view);
-  return of ? heardOf(thing).filter((n) => n.nth <= of.upTo && n.spends.every((coin) => of.coins.has(coin))) : [];
+  if (!of) return [];
+  return heardOf(thing).filter((n) => (n.payment === undefined ? n.nth <= of.upTo : of.payments.has(n.payment) && n.spends.every((coin) => of.coins.has(coin))));
 }
