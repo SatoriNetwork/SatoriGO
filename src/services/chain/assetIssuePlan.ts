@@ -187,6 +187,12 @@ export async function assetOnChain(client: ElectrumClient, name: string): Promis
   };
 }
 
+/** What a person reads of `ipfs-unreadable`. */
+export const IPFS_UNREADABLE = 'The IPFS text cannot be stored. Correct it or clear it.';
+
+/** Past what the chain allows one transaction, for a payment as for an asset. What to do about it is said after. */
+export const FEE_TOO_HIGH = 'This would gather so many small amounts that its network fee would be too high.';
+
 /**
  * The Issue for what a form asks, on what the chain says of the asset now. Throws
  * `ipfs-unreadable`, and for a change what whyNotNow says.

@@ -25,6 +25,8 @@ import { issueBurnSats, issueChainFor, issueProblem, IssueProblemError, ownerTok
 import {
   AssetLockedError,
   assetOnChain,
+  FEE_TOO_HIGH,
+  IPFS_UNREADABLE,
   issueOf,
   NotInABlockError,
   NothingToChangeError,
@@ -231,8 +233,6 @@ const WHY_NOT_PROPOSED: Record<string, string> = {
 const TOO_LARGE = 'This payment would gather too many small amounts to be told to the other members. Pay a smaller amount first.';
 const LARGER_FIRST = 'Send larger amounts of EVR to the shared wallet first.';
 const ASSET_TOO_LARGE = `This would gather too many small amounts of EVR to be told to the other members. ${LARGER_FIRST}`;
-/** Past what the chain allows one transaction, for a payment as for an asset. */
-const FEE_TOO_HIGH = 'This would gather so many small amounts that its network fee would be too high.';
 
 const notLookedUp = (name: string) => `${name} could not be looked up. Check your connection and try again.`;
 
@@ -245,7 +245,7 @@ function assetWords(err: unknown, name: string): string {
   const why = messageOf(err);
   if (why === 'name-taken') return `The name ${name} is already taken.`;
   if (why === 'unknown-asset' || why === 'asset-lookup-failed') return notLookedUp(name);
-  if (why === 'ipfs-unreadable') return 'The IPFS text cannot be stored. Correct it or clear it.';
+  if (why === 'ipfs-unreadable') return IPFS_UNREADABLE;
   return UNREAD;
 }
 

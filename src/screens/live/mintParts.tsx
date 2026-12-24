@@ -11,7 +11,8 @@ import { formatAmount } from '../../services/chain/amounts';
 import { ipfsBytes, IssueProblemError } from '../../services/chain/assetIssue';
 import { assetStep } from '../../services/chain/channel';
 import {
-  AssetLockedError, NoOwnerTokenError, NotInABlockError, NothingToChangeError, NotEnoughCoinError,
+  AssetLockedError, FEE_TOO_HIGH, IPFS_UNREADABLE, NoOwnerTokenError, NotInABlockError, NothingToChangeError,
+  NotEnoughCoinError,
 } from '../../services/chain/assetIssuePlan';
 import { CoinSendHeldError } from '../../services/chain/unansweredSend';
 import type { ReviewRow } from './channelParts';
@@ -41,7 +42,7 @@ export function buildProblem(err: unknown, changing?: string): string {
       : `${err.message} ${nothing}`;
   }
   const message = err instanceof Error ? err.message : String(err);
-  if (message === 'ipfs-unreadable') return 'The IPFS text cannot be stored. Correct it or clear it.';
+  if (message === 'ipfs-unreadable') return IPFS_UNREADABLE;
   if (message === 'wallet-changed') return `The wallet or network changed. ${nothing} Start again.`;
   if (message === 'input-verify-failed' || message === 'input-value-mismatch') {
     return `Your EVR could not be checked against the network. ${nothing} Try again in a moment.`;
@@ -51,7 +52,7 @@ export function buildProblem(err: unknown, changing?: string): string {
   }
   // Trying again cannot help here, so it is not left to read as the network's silence.
   if (message.startsWith('fee-too-high')) {
-    return `This would gather so many small amounts that its network fee would be too high. ${nothing} Send larger amounts of EVR to this wallet first.`;
+    return `${FEE_TOO_HIGH} ${nothing} Send larger amounts of EVR to this wallet first.`;
   }
   // What is not known is never printed: it is the code's own words.
   return `This could not be read from the network. ${nothing} Check your connection and try again.`;
