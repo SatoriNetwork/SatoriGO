@@ -29,7 +29,7 @@ import { LiveWalletService } from '../liveWallet';
 import type { ElectrumClient } from '../electrumTypes';
 import { MemoryStorageAdapter, setStorageForTests } from '../../storage';
 import { planEvmCall } from '../../../store/evmCall';
-import { broadcastEvmPlan } from '../../../store/evmSend';
+import { broadcastEvmPlan, type EvmSendError } from '../../../store/evmSend';
 import { loadEvmChainInfos, type EvmChainInfo } from '../../../store/evmChains';
 import { evmChainByKey } from './chains';
 import {
@@ -47,6 +47,7 @@ import {
   type SafeSignature,
   type SafeTx,
 } from './safe';
+import type { EvmFeeQuoteError } from './fees';
 import {
   newSafeCall,
   newSafeOutcome,
@@ -54,6 +55,7 @@ import {
   prepareSafeExec,
   readSafe,
   safeExecOutcome,
+  safeRefusal,
   safeSignatures,
   trySafeExec,
   type SafeCall,
@@ -81,6 +83,11 @@ const OLD = {
 const FACTORY_1_1_1 = '0x0f0bb9c13be3b595d6f0fde841d5247a96f7e315bd8b97e1363553bee9a7d995';
 const PW = 'password123';
 const ETH = 10n ** 18n;
+const word = (n: number) => n.toString(16).padStart(64, '0');
+/** A token that says everyone holds plenty and refuses every transfer in words: balanceOf answers 2^255, all else
+ *  reverts with Error(PAUSED). */
+const PAUSED = 'transfers are paused';
+const PAUSED_TOKEN = `0x60003560e01c6370a0823114601b576064602960003960646000fd5b600160ff1b60005260206000f308c379a0${word(32)}${word(PAUSED.length)}${bytesToHex(new TextEncoder().encode(PAUSED)).padEnd(64, '0')}`;
 
 const offline = {
   connect: async () => {},
@@ -247,20 +254,20 @@ describe.skipIf(!FORK)(`Safe on a fork of ${CHAIN} (EVM_SAFE_FORK)`, () => {
     const two = await sign(1, shared.address, tx);
 
     expect(await prepareSafeExec(rpc, shared.address, tx, [one], fresh())).toEqual({ why: 'too-few', have: 1, need: 2 });
-    const alone = { to: shared.address, value: 0n, data: encodeExecTransaction(tx, hexToBytes(one.slice(2))) };
+    const alone = { safe: shared, to: shared.address, value: 0n, data: encodeExecTransaction(tx, hexToBytes(one.slice(2))) };
     expect(await trySafeExec(rpc, owners[2], { ...alone }, 200_000n)).toMatchObject({ why: 'refused', code: 'GS020' });
 
     const signed: SafeSignature[] = await safeSignatures(rpc, shared, tx, [two, one]);
     expect(signed).toHaveLength(2);
     const backwards = concatBytes(...[...signed].reverse().map((s) => hexToBytes(s.signature.slice(2))));
-    expect(await trySafeExec(rpc, owners[2], { to: shared.address, value: 0n, data: encodeExecTransaction(tx, backwards) }, 200_000n)).toEqual({ why: 'refused', code: 'GS026' });
+    expect(await trySafeExec(rpc, owners[2], { safe: shared, to: shared.address, value: 0n, data: encodeExecTransaction(tx, backwards) }, 200_000n)).toEqual({ why: 'refused', code: 'GS026' });
 
     expect(await pay(0, shared.address, tx, [two, one])).toEqual({ kind: 'done' });
     expect(await balance(to)).toBe(ETH / 100n);
     expect((await open(shared.address)).nonce).toBe(1n);
 
     expect(await prepareSafeExec(rpc, shared.address, tx, [one, two], owners[0])).toEqual({ why: 'number-used' });
-    const again = { to: shared.address, value: 0n, data: encodeExecTransaction(tx, joinSignatures(signed)) };
+    const again = { safe: shared, to: shared.address, value: 0n, data: encodeExecTransaction(tx, joinSignatures(signed)) };
     expect(await trySafeExec(rpc, owners[0], again, 200_000n)).toEqual({ why: 'refused', code: 'GS026' });
     await expect(plan(0, again)).rejects.toThrow(/GS026/);
     log('ETH paid; refused: one signature (GS020), wrong order (GS026), used number (GS026)');
@@ -316,11 +323,27 @@ describe.skipIf(!FORK)(`Safe on a fork of ${CHAIN} (EVM_SAFE_FORK)`, () => {
         expect(await balance(to)).toBe(1000n);
       }
       const { nonce } = await open(safe);
+      const paused = fresh();
+      await rpc.call('anvil_setCode', [paused, PAUSED_TOKEN]);
       // Safe's factory takes no coin: the Safe holds enough, and the payment still fails.
       const plainly = safePayment(SAFE_NEW.factory, 1000n, nonce);
-      const readyPlain = (await prepareSafeExec(rpc, safe, plainly, [await sign(1, safe, plainly)], owners[0])) as SafeExec;
-      const refusal = await trySafeExec(rpc, owners[0], readyPlain, 200_000n);
-      expect(refusal).not.toBe(null);
+      // What the chain says of each: before 1.5.0 Safe's own GS013, on 1.5.0 the payment's own words, or none.
+      const failing = [
+        ['ETH to a contract that takes none', plainly, ''],
+        ['a token whose transfer reverts', safeTokenPayment(paused, fresh(), 1n, nonce), `: ${PAUSED}`],
+      ] as const;
+      for (const [what, tx, own] of failing) {
+        const ready = (await prepareSafeExec(rpc, safe, tx, [await sign(1, safe, tx)], owners[0])) as SafeExec;
+        // The wallet's estimate is asked first, then the dry run.
+        const priced = await plan(0, ready).then(() => null, (e: unknown) => e as EvmSendError);
+        const tried = await trySafeExec(rpc, owners[0], ready, 200_000n);
+        log(version, what, '| estimate:', priced?.message, '| dry run:', tried);
+        const { reason, detail = '' } = priced?.cause as EvmFeeQuoteError;
+        expect(reason).toBe('estimate-reverted');
+        expect(detail.endsWith(`execution reverted${version === '1.3.0' ? ': GS013' : own}`), detail).toBe(true);
+        expect(safeRefusal(ready.safe, detail)).toEqual({ why: 'payment-fails' });
+        expect(tried).toEqual({ why: 'payment-fails' });
+      }
 
       const withGas: SafeTx = { ...plainly, safeTxGas: 60_000n };
       const ready = (await prepareSafeExec(rpc, safe, withGas, [await sign(1, safe, withGas)], owners[0])) as SafeExec;
@@ -331,7 +354,7 @@ describe.skipIf(!FORK)(`Safe on a fork of ${CHAIN} (EVM_SAFE_FORK)`, () => {
       expect(await safeExecOutcome(rpc, txid, safe, withGas)).toEqual({ kind: 'payment-failed' });
       expect(await balance(safe)).toBe(before);
       expect((await open(safe)).nonce).toBe(nonce + 1n);
-      log(version, 'failing payment: without safeTxGas', refusal, '; with it, tried: payment-fails; sent anyway: payment-failed, number used');
+      log(version, 'with safeTxGas, tried: payment-fails; sent anyway: payment-failed, number used');
     }, 180_000);
   }
 

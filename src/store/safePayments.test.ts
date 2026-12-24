@@ -1395,6 +1395,51 @@ describe('sending', () => {
     expect(await state().quoteSend(hash)).toEqual({ ok: false, message: 'The payment itself would fail, so nothing was sent.' });
   });
 
+  /** The node refuses the estimate, which is asked before the dry run. */
+  const estimateSays = (error: string) => nodeSays((method) => (method === 'eth_estimateGas' ? { error } : undefined));
+
+  it.each([
+    ['execution reverted: GS013', 'The payment itself would fail, so nothing was sent.'],
+    // A new shared wallet is 1.5.0: it passes on the payment's own refusal, with words or none.
+    ['execution reverted', 'The payment itself would fail, so nothing was sent.'],
+    ['execution reverted: transfers are paused', 'The payment itself would fail, so nothing was sent.'],
+    ['execution reverted: GS026', 'The shared wallet would not accept this, so nothing was sent (GS026).'],
+  ])('says in the same words what the estimate refuses first (%s)', async (error, message) => {
+    const hash = await ready();
+    estimateSays(error);
+    expect(await state().quoteSend(hash)).toEqual({ ok: false, message });
+  });
+
+  it('keeps the node\'s words for an estimate it refuses with no revert', async () => {
+    const hash = await ready();
+    estimateSays('the node is busy');
+    expect(await state().quoteSend(hash)).toEqual({ ok: false, message: expect.stringMatching(/^Base refused to simulate .*the node is busy\.$/) });
+  });
+
+  it('keeps its words for a fee oracle that refuses with a revert of its own', async () => {
+    const hash = await ready();
+    // The estimate goes through: it is Base's L1 fee oracle that refuses.
+    nodeSays((method, params) =>
+      method === 'eth_call' && (params[0] as { to?: string }).to === '0x420000000000000000000000000000000000000F'
+        ? { error: 'execution reverted' }
+        : undefined,
+    );
+    expect(await state().quoteSend(hash)).toEqual({ ok: false, message: expect.stringMatching(/^Base returned unusable fee data .*l1 fee oracle refused/) });
+  });
+
+  it('reads the estimate\'s refusal by the wallet it is of: with a guard, a bare revert may be its no', async () => {
+    fake.guard = OTHER;
+    const hash = await ready();
+    estimateSays('execution reverted');
+    expect(await state().quoteSend(hash)).toEqual({ ok: false, message: 'The shared wallet would not accept this, so nothing was sent.' });
+  });
+
+  it('keeps its words for an estimate nobody answers', async () => {
+    const hash = await ready();
+    deafTo((body) => body.includes('eth_estimateGas'));
+    expect(await state().quoteSend(hash)).toEqual({ ok: false, message: 'Base is unreachable right now; the fee cannot be quoted.' });
+  });
+
   it('tries it with the gas it is sent with, when pricing it and again at the tap', async () => {
     const hash = await ready();
     const made = watch();
@@ -1549,6 +1594,8 @@ describe('sending', () => {
     ['execution reverted: GS026', 'The shared wallet would not accept this, so nothing was sent (GS026).'],
     ['execution reverted', 'The shared wallet would not accept this, so nothing was sent.'],
   ])('says the shared wallet\'s own word when it would not accept the sending (%s)', async (error, message) => {
+    // With a guard, a revert with no code may be its no.
+    fake.guard = OTHER;
     const hash = await ready();
     nodeSays((method, params) => (method === 'eth_call' && (params[0] as { gas?: string }).gas ? { error } : undefined));
     expect(await state().quoteSend(hash)).toEqual({ ok: false, message });

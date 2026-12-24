@@ -22,6 +22,7 @@ import {
   safeTokenPayment,
   safeTxHash,
   type SafeTx,
+  type SafeVersion,
 } from './safe';
 import { signSafeTx } from '../../../test/fakeSafe';
 import { MULTICALL3 } from './multicall3';
@@ -35,6 +36,7 @@ import {
   readSafe,
   safeExecLost,
   safeExecOutcome,
+  safeRefusal,
   safeSignatures,
   trySafeExec,
   type SafeState,
@@ -429,11 +431,13 @@ describe('getting a payment ready to send', () => {
 
 describe('trying a payment before it is sent', () => {
   const call = { to: SAFE, value: 0n, data: encodeExecTransaction(PAY, new Uint8Array(130)) };
-  const tried = (exec: Fake['exec']) => trySafeExec(node({ exec }).rpc, O1, call, 90_000n);
+  const wallet = (version: SafeVersion = '1.5.0', guard: string | null = null) => ({ ...call, safe: { version, guard } as SafeState });
+  const tried = (exec: Fake['exec'], version?: SafeVersion, guard?: string | null) =>
+    trySafeExec(node({ exec }).rpc, O1, wallet(version, guard), 90_000n);
 
   it('runs it as it will be sent, with the gas it will be sent with', async () => {
     const { rpc, calls } = node();
-    expect(await trySafeExec(rpc, O1, call, 90_000n)).toBe(null);
+    expect(await trySafeExec(rpc, O1, wallet(), 90_000n)).toBe(null);
     expect(calls).toEqual([
       { method: 'eth_call', params: [{ from: O1, to: SAFE, value: '0x0', gas: '0x15f90', data: `0x${bytesToHex(call.data)}` }, 'latest'] },
     ]);
@@ -443,12 +447,30 @@ describe('trying a payment before it is sent', () => {
     expect(await tried(false)).toEqual({ why: 'payment-fails' });
   });
 
-  it('reads a refusal', async () => {
-    expect(await tried(revert('GS013'))).toEqual({ why: 'payment-fails' });
-    expect(await tried(revert('GS026'))).toEqual({ why: 'refused', code: 'GS026' });
-    // 1.5.0 passes on whatever the payment itself reverted with.
-    expect(await tried(revert(''))).toEqual({ why: 'refused', code: null });
-    expect(await tried(revert('ERC20: transfer amount exceeds balance'))).toEqual({ why: 'refused', code: null });
+  const FAILS = { why: 'payment-fails' };
+  const NO = { why: 'refused', code: null };
+
+  // 1.5.0 passes on whatever the payment itself reverted with, so with no guard a revert with no code of Safe's is
+  // the payment's. Older versions say GS013 for that, and a guard's no looks the same as a payment's.
+  it.each([
+    ['1.5.0', 'no guard', null, FAILS],
+    ['1.5.0', 'a guard', USDC, NO],
+    ['1.4.1', 'no guard', null, NO],
+    ['1.4.1', 'a guard', USDC, NO],
+    ['1.3.0', 'no guard', null, NO],
+    ['1.3.0', 'a guard', USDC, NO],
+  ] as const)('reads a refusal of a %s wallet with %s', async (version, _with, guard, noCode) => {
+    expect(await tried(revert('GS013'), version, guard)).toEqual(FAILS);
+    expect(await tried(revert('GS026'), version, guard)).toEqual({ why: 'refused', code: 'GS026' });
+    expect(await tried(revert(''), version, guard)).toEqual(noCode);
+    expect(await tried(revert('ERC20: transfer amount exceeds balance'), version, guard)).toEqual(noCode);
+  });
+
+  it('reads only a revert as a payment that fails', async () => {
+    const busy = new EvmRpcError('eth_call', -32000, 'the node is busy');
+    expect(safeRefusal({ version: '1.5.0', guard: null }, busy.message)).toBe(null);
+    // The dry run keeps the words it had for it.
+    expect(await tried(busy)).toEqual(NO);
   });
 
   it('is not an answer when nobody answered', async () => {

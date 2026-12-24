@@ -869,7 +869,15 @@ export const useSafePayments = create<SafePaymentsState>((set, get) => {
           from: account,
           nativeBalanceBase: balance,
           input: { to: ready.to, data: ready.data, value: ready.value, description: 'Send a shared wallet payment' },
+        }).catch((err: unknown) => {
+          // The estimate is asked before the dry run and may refuse first: read as the dry run's refusal is.
+          const cause = err instanceof EvmSendError ? err.cause : null;
+          const reverted = cause instanceof evm.EvmFeeQuoteError && cause.reason === 'estimate-reverted';
+          const refusal = reverted ? evm.safeRefusal(ready.safe, cause.detail ?? '') : null;
+          if (!refusal) throw err;
+          return refusal;
         });
+        if ('why' in plan) return { ok: false, message: refusalWords(plan) };
         const refused = await evm.trySafeExec(rpc, account, ready, plan.unsigned.gasLimit);
         if (refused) return { ok: false, message: refusalWords(refused) };
         const signsToo = isSafeOwner(ready.safe, account) && !payment.signed.some((o) => sameAddress(o, account));

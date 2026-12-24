@@ -391,13 +391,23 @@ export type SafeExecRefusal =
   /** `code` is Safe's own (GS026 and the like), when it gave one. */
   | { why: 'refused'; code: string | null };
 
+/** What a node's words refusing the sending say, at the estimate or at the dry run; null when they are no revert,
+ *  but the network's own trouble. Before 1.5.0 a payment that fails is GS013. 1.5.0 passes on what the payment
+ *  reverted with, so there a revert with no code of Safe's is the payment's, unless a guard may have said no. */
+export function safeRefusal(safe: Pick<SafeState, 'version' | 'guard'>, words: string): SafeExecRefusal | null {
+  if (!/revert/i.test(words)) return null;
+  const code = /\bGS\d{3}\b/.exec(words)?.[0] ?? null;
+  const fails = code === 'GS013' || (!code && safe.version === '1.5.0' && !safe.guard);
+  return fails ? { why: 'payment-fails' } : { why: 'refused', code };
+}
+
 /** Run the call as it will be sent, with the gas it will be sent with, and read
  *  what it gives back: with safeTxGas above zero a payment can fail while the
  *  transaction succeeds, using up the number and paying nobody. Null: it pays. */
 export async function trySafeExec(
   rpc: EvmRpcClient,
   from: string,
-  call: SafeCall,
+  call: SafeCall & Pick<SafeExec, 'safe'>,
   gas: bigint,
 ): Promise<SafeExecRefusal | null> {
   const request = {
@@ -411,8 +421,7 @@ export async function trySafeExec(
     return decodeBool(await rpc.call<string>('eth_call', [request, 'latest'])) ? null : { why: 'payment-fails' };
   } catch (err) {
     if (!(err instanceof EvmRpcError)) throw err;
-    const code = /\bGS\d{3}\b/.exec(err.message)?.[0] ?? null;
-    return code === 'GS013' ? { why: 'payment-fails' } : { why: 'refused', code };
+    return safeRefusal(call.safe, err.message) ?? { why: 'refused', code: null };
   }
 }
 
