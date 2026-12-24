@@ -164,7 +164,6 @@ function walletState(network: string, ticker: string) {
     addressBook: [],
     requirePasswordToSend: false,
     error: null,
-    loadingSend: false,
     sendPlan: null,
   };
 }

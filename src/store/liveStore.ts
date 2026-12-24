@@ -2436,7 +2436,6 @@ interface LiveState {
 
   // --- flags ----------------------------------------------------------------
   loadingRefresh: boolean;
-  loadingSend: boolean;
   offline: boolean;
   error: string | null;
   /** Transient sync feedback (never persisted) — see LiveSyncing. */
@@ -3354,7 +3353,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   evmAccountScan: emptyEvmAccountScan(),
   evmAccountsOnChain: {},
   loadingRefresh: false,
-  loadingSend: false,
   offline: false,
   error: null,
   syncing: 'idle',
@@ -6441,7 +6439,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   // --- build send -----------------------------------------------------------
   async buildSend(amountText: string, to: string, assetId: string, feeRateSatPerByte?: bigint) {
-    set({ loadingSend: true, error: null, sendPlan: null });
+    set({ error: null, sendPlan: null });
     try {
       // Text -> base units in one exact step, at the ACTIVE chain's scale.
       // parseAmount throws a user-facing message, which the catch below surfaces.
@@ -6457,10 +6455,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       } else {
         plan = await svc.buildAssetSend(to, assetId, amountSats, feeOpts);
       }
-      set({ loadingSend: false, sendPlan: plan });
+      set({ sendPlan: plan });
       return plan;
     } catch (err) {
-      set({ loadingSend: false, error: err instanceof Error ? err.message : String(err) });
+      set({ error: err instanceof Error ? err.message : String(err) });
       return null;
     }
   },
