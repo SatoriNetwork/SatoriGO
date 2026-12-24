@@ -2,7 +2,8 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/fonts.css'; // bundled Inter + Sora (latin + latin-ext only), see the file
 import { App } from './App';
-import { installGatewayFetch, nativeLaunch } from '#platform-native';
+import { ScreenBoundary } from './components/ScreenBoundary';
+import { installGatewayFetch, isAndroid, nativeLaunch } from '#platform-native';
 import { useLiveStore } from './store/liveStore';
 import { installBackButton, installReturnClosesKeyboard, installSwipeBack } from './services/phoneGestures';
 import { GATEWAY_URL } from './services/gateway';
@@ -72,6 +73,12 @@ if (__NATIVE__) {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {isAndroid ? (
+      <ScreenBoundary>
+        <App />
+      </ScreenBoundary>
+    ) : (
+      <App />
+    )}
   </React.StrictMode>,
 );
