@@ -253,7 +253,10 @@ vi.mock('../../store/liveStore', async (original) => ({
 // real chainsShareDerivation ends up taking), keyed off `.id`.
 const SHARED_DERIVATION_GROUP = new Set(['mainnet', 'ravencoin-mainnet']);
 
-vi.mock('../../services/chain/chainParams', () => ({
+vi.mock('../../services/chain/chainParams', async (original) => ({
+  // The real store loads for its two rules above, and the modules it pulls in read names of this file
+  // that have no stand-in here: those are the real ones.
+  ...(await original<typeof import('../../services/chain/chainParams')>()),
   // `chainId` is the CANONICAL id and is what the hidden-chain filter compares
   // against. Evrmore's stored id is the legacy bare 'mainnet', so the two differ and
   // the mock must carry both, exactly like the real params do.
