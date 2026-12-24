@@ -4003,6 +4003,19 @@ describe('a payment too large for a note', () => {
   });
 });
 
+describe('a wallet of the same words on another chain', () => {
+  it('MONEY: does not have the channel on its list, though its key is the same', async () => {
+    const address = await opened();
+    const raven = new LiveWalletService(chain.client, { broadcastPollDelaysMs: [] });
+    await raven.import(PAYER_PHRASE, 'pw', 'ravencoin-mainnet');
+    expect(keyOf(raven)).toBe(keyOf(payer));
+    as(raven);
+    expect(await loadChannels(false)).toMatchObject({ ok: true, channels: [] });
+    as(payer);
+    expect(await loadChannels(false)).toMatchObject({ ok: true, channels: [{ address }] });
+  });
+});
+
 describe('an asset in a channel', () => {
   const whole = (who: LiveWalletService, amount: bigint) =>
     bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(who.deriveKey(0).address).hash, 'WHOLE', amount));
