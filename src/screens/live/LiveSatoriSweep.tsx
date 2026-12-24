@@ -33,7 +33,7 @@ function useOwing(unscanned: readonly string[]): string[] {
 
 /** Said while such a wallet is there: not every address of these words is known yet, so a sum, or an end, may be of
  *  a part of them only. */
-function NotAllKnown({ owing }: { owing: readonly string[] }) {
+function NotAllKnown({ owing }: { owing: string[] }) {
   return (
     <>
       Not all your Evrmore addresses are known yet, so some SATORI may not show here. Open {nameList(owing)} on
