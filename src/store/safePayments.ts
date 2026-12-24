@@ -193,8 +193,9 @@ export function safeSigner(): string | null {
 
 export const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-export const isSafeOwner = (safe: SafeState | null, address: string | null): boolean =>
-  !!safe && !!address && safe.owners.some((o) => sameAddress(o, address));
+export const among = (owners: readonly string[], account: string | null) => !!account && owners.some((o) => sameAddress(o, account));
+
+export const isSafeOwner = (safe: SafeState | null, address: string | null) => !!safe && among(safe.owners, address);
 
 /** Everything about a Safe that a signer relies on, as one string. */
 function seenOf(safe: SafeState): string {

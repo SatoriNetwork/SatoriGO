@@ -20,7 +20,7 @@ import { planEvmCall, type EvmCallPlan } from './evmCall';
 import { loadEvmChainInfos, evmExplorerTxUrl, type EvmChainInfo } from './evmChains';
 import { broadcastEvmPlan, EvmSendError } from './evmSend';
 import { followEvmBroadcast, liveEvmNonces, liveService } from './liveStore';
-import { engine, safeSigner, sameAddress } from './safePayments';
+import { among, engine, safeSigner, sameAddress } from './safePayments';
 import { changeStoredRows, failureWords, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, readStoredRows, writeQueue } from './writeAndFollow';
 
 /** Shared wallets read from the network at once. */
@@ -203,8 +203,6 @@ function warningsOf(safe: SafeState): SafeWarning[] {
   if (safe.foreignHandler) out.push('handler');
   return out;
 }
-
-const among = (owners: readonly string[], account: string | null) => !!account && owners.some((o) => sameAddress(o, account));
 
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours first.';
 const UNREAD = 'It could not be read from the network. Check your connection and try again.';
