@@ -1918,6 +1918,24 @@ describe('a channel only a relay spoke of', () => {
     expect(await keepChannel('no such channel')).toMatchObject({ ok: false });
   });
 
+  it('one that is hidden is shown again by keeping it, and is watched; a claim of it leaves it hidden', async () => {
+    const address = await somebodys();
+    await hideChannel(address, true);
+    expect(await keepChannel(address)).toEqual({ ok: true });
+    expect(await rowOf(receiver, address)).toMatchObject({ hidden: false });
+    expect(await rowOf(receiver, address)).not.toHaveProperty('unkept');
+
+    const other = await opened();
+    await paid(other, COIN);
+    await channelsOf(receiver);
+    await hideChannel(other, true);
+    const draft = await claimDrawn(other);
+    receiver.allowBroadcast = true;
+    expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
+    expect(await rowOf(receiver, other)).toMatchObject({ hidden: true });
+    expect(await rowOf(receiver, other)).not.toHaveProperty('unkept');
+  });
+
   it('is in no list that is read with no wallet open until it is kept, and is from then on', async () => {
     const address = await somebodys();
     const listed = async () => (await keptChannelLists()).flatMap((list) => list.rows.map((row) => row.script));
@@ -2546,6 +2564,20 @@ describe('a channel only a relay spoke of', () => {
       const loading = looked(receiver);
       await secondsOf(loading);
       expect((await loading).others.leftNote).toMatch(/^Many people .* 2 more were not\. One channel somebody opened to you took too long/);
+    }, 60_000);
+
+    it('and one on the next page as well: the two are said in one sentence', async () => {
+      const all = Array.from({ length: 52 }, (_, i) => rowFor(`on two pages ${i}`, [BigInt(100 - i) * COIN]));
+      await storage.set(nameOf(receiver), all.map(({ row }) => row));
+      neverAnswers([all[0].script, all[51].script]);
+      looksNow();
+      const first = looked(receiver);
+      await secondsOf(first);
+      const { own, others } = await first;
+      expect(others.leftNote).toMatch(/^One channel somebody opened to you took too long/);
+      const next = loadStrangers('more', { tip: own.tip, last: others, most: 100 });
+      await secondsOf(next);
+      expect(await next).toMatchObject({ more: 0, leftNote: expect.stringMatching(/^2 channels opened to you by others took too long to read\. They [^.]*\. Look again later\.$/) });
     }, 60_000);
 
     it('nothing more of it is asked once the time is over', async () => {

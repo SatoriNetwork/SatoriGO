@@ -847,6 +847,8 @@ export type StrangersLoaded =
       relayNote: string | null;
       /** Not all the channels the relays name or the phone has were looked up: there were too many, or one took too long. */
       leftNote: string | null;
+      /** What it is said of: how many there was no place for, and how many took too long. */
+      notLooked: { many: number; late: number };
       /** A relay had more for this wallet than it gives at once: a channel of a payer this phone does not know yet
        *  may not be among these. */
       cut: boolean;
@@ -1213,8 +1215,7 @@ export async function loadStrangers(
   let read = new Map<string, Read>();
   let asked = new Set<string>();
   let found = { answered: true, cut: heard?.cut ?? false };
-  let left = 0;
-  let late = 0;
+  const notLooked = heard ? { ...heard.notLooked } : { many: 0, late: 0 };
   let ownNews = false;
   if (ask) {
     const before = rows;
@@ -1224,7 +1225,7 @@ export async function loadStrangers(
     found = { answered: rest.answered, cut: found.cut || rest.cut };
     const news = ask === 'more' ? [] : newsOf(me, before, new Set(page.map((row) => row.script)), own, brought);
     const named = news.slice(0, STRANGERS_AT_ONCE);
-    left = news.length - named.length;
+    notLooked.many += news.length - named.length;
     const empty = ask === 'more' ? [] : before.filter((row) => row.coins.every((coin) => coin.spent) && !named.includes(row.script) && apart(me, row));
     const inTurn = empty.sort((a, b) => (a.looked ?? 0) - (b.looked ?? 0)).slice(0, STRANGERS_AT_ONCE);
     const turn = 1 + before.reduce((latest, row) => Math.max(latest, row.looked ?? 0), 0);
@@ -1243,7 +1244,7 @@ export async function loadStrangers(
     if (first.size > 0) await changeRows(me.rows, note).catch(() => undefined);
     const chain = await readAll(me, scripts, before, chainClock(me.client), STRANGER_READ_MS);
     read = chain.read;
-    late = chain.late;
+    notLooked.late += chain.late;
     asked = new Set(scripts);
     const ahead = new Map<string, Awaited<ReturnType<typeof workedOut>>>();
     for (const script of new Set([...scripts, ...toOwn.map((b) => b.script)])) {
@@ -1288,7 +1289,7 @@ export async function loadStrangers(
     stale ||= asked.has(row.script) && !fresh;
     channels.push(viewOf(k, row, await bestPaced(k, row, pause), tip, fresh));
   }
-  const notLooked = [...(left > 0 ? [strangersLeft(left)] : []), ...(late > 0 ? [strangersLate(late)] : [])].join(' ');
+  const { many, late } = notLooked;
   return {
     ok: true,
     channels,
@@ -1296,7 +1297,8 @@ export async function loadStrangers(
     more: order.length - channels.length,
     chainNote: stale ? CHAIN_STALE : (heard?.chainNote ?? null),
     relayNote: found.answered ? (heard?.relayNote ?? null) : RELAY_UNREAD,
-    leftNote: [heard?.leftNote, notLooked].filter(Boolean).join(' ') || null,
+    leftNote: [...(many > 0 ? [strangersLeft(many)] : []), ...(late > 0 ? [strangersLate(late)] : [])].join(' ') || null,
+    notLooked,
     cut: found.cut,
     ownNews,
   };
@@ -1341,10 +1343,16 @@ export const hideChannel = (address: string, hidden: boolean) =>
     row.hidden = hidden;
   });
 
-/** Keeps a channel somebody opened to this wallet: from then on it is the person's own, and is watched. */
+const keep = (row: Row) => {
+  delete row.unkept;
+};
+
+/** Keeps a channel somebody opened to this wallet: from then on it is the person's own, and is watched. One that was
+ *  hidden is shown again, as a hidden one is on no list and is not watched. */
 export const keepChannel = (address: string) =>
   changeAt(address, (row) => {
-    delete row.unkept;
+    keep(row);
+    row.hidden = false;
   });
 
 // ---------------------------------------------------------------------------
@@ -1880,7 +1888,7 @@ export function claim(draft: ClaimDraft): Promise<Done> {
     const unread = now.ok && !!now.draft.unread && now.draft.unread !== draft.unread;
     if (same && !silent && !unread) {
       // What the person claims is theirs from now on. That the phone could not write so stops no claim.
-      await keepChannel(draft.address).catch(() => undefined);
+      await changeAt(draft.address, keep).catch(() => undefined);
       return null;
     }
     // Pressed again after its answer was lost, this claim may itself be what took the coins.

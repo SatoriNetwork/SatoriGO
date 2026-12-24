@@ -731,6 +731,23 @@ describe('channels others opened to this wallet, and the person has not kept', (
     expect(screen.queryByTestId('live-channels-strangers')).toBeNull();
   });
 
+  it('one that is hidden is on the list again once it is kept', async () => {
+    const [one] = await theyOpened(1);
+    await channels.hideChannel(one, true);
+    renderList();
+    await settled();
+    expect(screen.queryByTestId('live-channels-strangers')).toBeNull();
+    tap('live-channels-hidden');
+    fireEvent.click(card(one));
+    fireEvent.click(await screen.findByTestId('live-channel-keep'));
+    await waitFor(() => expect(screen.queryByTestId('live-channel-keep')).toBeNull());
+    goBack();
+    await settled();
+    expect(card(one)).toBeInTheDocument();
+    expect(screen.queryByTestId('live-channels-hidden')).toBeNull();
+    expect(screen.getByTestId('live-channels')).toHaveTextContent('Channels that pay you');
+  });
+
   it('50, and 50 more at a tap, and who comes back from one sees as many still', async () => {
     const all = await theyOpened(120);
     renderList();
