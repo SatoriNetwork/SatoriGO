@@ -274,16 +274,20 @@ describe('the way back past a forgotten app password', () => {
     expect((await phone.keys()).filter((key) => key.includes(':')).sort()).toEqual([...old, ...others, ...now].sort());
   }, 120_000);
 
-  it('is done all the same where one of those cannot be copied, the others copied', async () => {
+  it('is done all the same where one of those cannot be copied, nor the lines written: the others copied', async () => {
     for (const key of keptBy(ids)) await phone.set(key, [key]);
+    const used = await phone.get('magicUsed');
     phone.hook = (op, key) => {
-      if (op === 'set' && key.startsWith('stakingEvents:')) throw new Error('QuotaExceededError');
+      if (op === 'set' && (key.startsWith('stakingEvents:') || key === 'magicUsed')) throw new Error('QuotaExceededError');
     };
     expect((await run()).end).toBe('done');
     phone.hook = () => undefined;
     const now = keptBy(await idsNow());
     expect(await Promise.all(now.map(async (key) => (await phone.get(key)) !== undefined))).toEqual([true, false, true, true, true]);
     expect(forgetSavedPasswords).toHaveBeenCalledTimes(1);
+    // Only the lines are missing.
+    expect(await phone.get('magicUsed')).toEqual(used);
+    await opensAll(await phone.record(), '');
   }, 120_000);
 
   it('has those copied and the lines kept where the phone dies before any new wallet is opened', async () => {
