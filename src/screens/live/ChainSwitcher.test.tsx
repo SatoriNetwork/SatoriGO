@@ -89,6 +89,8 @@ interface MockState {
   /** Absent in most tests: reads as "ask for the password", as before. */
   canEnableChainWithoutPassword?: boolean;
   refreshEnableChainWithoutPassword?: () => Promise<boolean>;
+  /** Absent in most tests: reads as no app password set. */
+  appPasswordSet?: boolean;
 }
 
 // vi.mock factories are hoisted above imports, so the shared mutable state
@@ -1457,7 +1459,7 @@ describe('no password on an open app-protected wallet (2026-10-04)', () => {
     return { ...mocks, refreshEnableChainWithoutPassword };
   }
 
-  it('hides the field and says the new network is protected by the main password; submits with no password', async () => {
+  it('hides the field and says the new network is protected by the app password; submits with no password', async () => {
     const { enableChain, refreshEnableChainWithoutPassword } = setupKeyed(true);
     renderSwitcher();
     openSwitcher();
@@ -1466,7 +1468,7 @@ describe('no password on an open app-protected wallet (2026-10-04)', () => {
     // The flag is re-read the moment the panel opens.
     expect(refreshEnableChainWithoutPassword).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('live-chain-enable-password')).toBeNull();
-    expect(screen.getByTestId('live-chain-enable-protected-note')).toHaveTextContent('Protected by your main password.');
+    expect(screen.getByTestId('live-chain-enable-protected-note').textContent).toBe('Protected by your app password.');
     expect(screen.getByTestId('live-chain-enable-panel').textContent).not.toContain('—');
 
     fireEvent.click(screen.getByTestId('live-chain-enable-submit'));
@@ -1542,16 +1544,27 @@ describe('app password hint under the password field', () => {
     fireEvent.click(screen.getByTestId('live-chain-option-litecoin-mainnet'));
   }
 
-  it('a wallet with its OWN password is told how to stop being asked', () => {
-    setup({ wallets: [wallet({ appProtected: false, passwordless: false })] });
+  const hintFor = (appPasswordSet: boolean) => {
+    setup({ wallets: [wallet({ appProtected: false, passwordless: false })], appPasswordSet });
     openLitecoin();
     const hint = screen.getByTestId('live-chain-enable-app-password-hint');
-    expect(hint).toHaveTextContent(
-      'Enter your app password first, then open this wallet: after that, adding a network will not ask again. If you have no app password, set one in Settings, Security.',
-    );
+    expect(screen.getByTestId('live-chain-enable-password')).not.toBeNull();
+    expect(screen.getByText('Wallet password')).not.toBeNull();
     expect(hint.textContent).not.toContain('\u2014');
     expect(hint.querySelector('button')).toBeNull();
-    expect(screen.getByTestId('live-chain-enable-password')).not.toBeNull();
+    return hint.textContent;
+  };
+
+  it('says the box wants this wallet\'s password, then how one with an app password stops being asked', () => {
+    expect(hintFor(true)).toBe(
+      "Enter this wallet's password. To not be asked again, enter your app password first, then open this wallet.",
+    );
+  });
+
+  it('says where to set an app password to one who has none, and does not ask for one', () => {
+    expect(hintFor(false)).toBe(
+      "Enter this wallet's password. To not be asked again, first set an app password in Settings, Security.",
+    );
   });
 
   it('is not shown for a passwordless wallet', () => {

@@ -105,6 +105,7 @@ export function ChainSwitcher() {
   // without it, and a missing flag must read as "ask for the password".
   const canEnableWithoutPassword = useLiveStore((s) => s.canEnableChainWithoutPassword ?? false);
   const refreshEnableWithoutPassword = useLiveStore((s) => s.refreshEnableChainWithoutPassword);
+  const appPasswordSet = useLiveStore((s) => s.appPasswordSet);
   // Empty in a build without the EVM engine, which collapses every branch below
   // back to the UTXO-only switcher this always was.
   const evmChains = useLiveStore((s) => s.evm.chains);
@@ -1046,7 +1047,7 @@ export function ChainSwitcher() {
                     data-testid="live-chain-enable-protected-note"
                     style={{ fontSize: 11.5, lineHeight: 1.4, margin: '0 0 2px' }}
                   >
-                    Protected by your main password.
+                    Protected by your app password.
                   </p>
                 )}
                 {passwordRequired !== null && (
@@ -1081,7 +1082,9 @@ export function ChainSwitcher() {
                     data-testid="live-chain-enable-app-password-hint"
                     style={{ fontSize: 11.5, lineHeight: 1.4, margin: '4px 0 0' }}
                   >
-                    Enter your app password first, then open this wallet: after that, adding a network will not ask again. If you have no app password, set one in Settings, Security.
+                    {appPasswordSet
+                      ? "Enter this wallet's password. To not be asked again, enter your app password first, then open this wallet."
+                      : "Enter this wallet's password. To not be asked again, first set an app password in Settings, Security."}
                   </p>
                 )}
                 {error && (
