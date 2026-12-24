@@ -6,7 +6,7 @@
 // It is written for a person who moved here from the old app and sees less SATORI than they had.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, CheckCircle, ChevronLeft, Info } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Info } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { PasswordField } from '../../components/TextField';
@@ -18,6 +18,7 @@ import type { SatoriAllotments } from '../../store/satoriAllotments';
 import { magicSatoriRead } from '../../services/magicUsed';
 import { NO_SATORI_LEFT, formatFeeUp } from '../../store/satoriSweep';
 import { LiveNav } from './LiveNav';
+import { Header } from './pageParts';
 import { useSending } from './useSending';
 import { apartFromNamesake, nameList } from './walletGroups';
 
@@ -159,13 +160,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
   // Held while it runs, as after any payment: leaving would look like a stop, and be none.
   const frame = (title: string, body: ReactNode) => (
     <div className="app-frame screen-enter">
-      <div className="sub-header">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back" disabled={sending} style={sending ? { opacity: 0.35 } : undefined}>
-          <ChevronLeft size={20} />
-        </button>
-        <h2>{title}</h2>
-        <span />
-      </div>
+      <Header title={title} onBack={onBack} held={sending} />
       <div className="app-content" data-testid="live-sweep">
         {body}
       </div>
