@@ -31,6 +31,8 @@ interface MockWallet {
   /** EVM seed accounts: address index and the seed's group id. */
   hdIndex?: number;
   seedGroup?: string;
+  /** Which words or key it is of. Two entries of one phrase carry the same. */
+  seedId?: string;
 }
 
 /** The one Monero row's chain record, the fields switcherChainOptionsFor (REAL)
@@ -421,7 +423,7 @@ describe('ChainSwitcher', () => {
   it('a chain switch lands on the Wallet tab (the balances are the first thing to check)', () => {
     navCalls.length = 0;
     setup({
-      wallets: [wallet({ network: 'mainnet' }), wallet({ id: 'w2', network: 'ravencoin-mainnet', active: false })],
+      wallets: [wallet({ network: 'mainnet', seedId: 'one-phrase' }), wallet({ id: 'w2', network: 'ravencoin-mainnet', active: false, seedId: 'one-phrase' })],
       activeChain: 'mainnet',
     });
     renderSwitcher();
@@ -432,7 +434,7 @@ describe('ChainSwitcher', () => {
 
   it('switches straight to a chain the wallet already has, and closes the dropdown', () => {
     const { switchChain } = setup({
-      wallets: [wallet({ network: 'mainnet' }), wallet({ id: 'w2', network: 'ravencoin-mainnet', active: false })],
+      wallets: [wallet({ network: 'mainnet', seedId: 'one-phrase' }), wallet({ id: 'w2', network: 'ravencoin-mainnet', active: false, seedId: 'one-phrase' })],
       activeChain: 'mainnet',
     });
     renderSwitcher();
@@ -737,7 +739,7 @@ describe('seed-scoped rows (the chain-scoping rule; X01/X02)', () => {
 
   it('switches to the sibling once THIS phrase has the chain', () => {
     const { switchChain } = setup({
-      wallets: [wallet({ id: 'w1', name: 'Wallet 1' }), wallet({ id: 'x1', name: 'Wallet 1 (Monero)', network: 'xmr:mainnet', family: 'monero', active: false }), ...otherPhrase],
+      wallets: [wallet({ id: 'w1', name: 'Wallet 1', seedId: 'one-phrase' }), wallet({ id: 'x1', name: 'Wallet 1 (Monero)', network: 'xmr:mainnet', family: 'monero', active: false, seedId: 'one-phrase' }), ...otherPhrase],
       evm: { chains: EVM_CHAINS },
       monero: { chain: XMR_CHAIN },
     });
@@ -909,8 +911,8 @@ describe('grouping: Your networks on top, Add a network below', () => {
   it('puts the chains this wallet has first, then the Add rows, each in the switcher order', () => {
     setup({
       wallets: [
-        wallet({ id: 'w1', name: 'Wallet 1', network: 'mainnet' }),
-        wallet({ id: 'w1b', name: 'Wallet 1 (Bitcoin)', network: 'bitcoin-mainnet', active: false }),
+        wallet({ id: 'w1', name: 'Wallet 1', network: 'mainnet', seedId: 'one-phrase' }),
+        wallet({ id: 'w1b', name: 'Wallet 1 (Bitcoin)', network: 'bitcoin-mainnet', active: false, seedId: 'one-phrase' }),
       ],
       activeChain: 'mainnet',
       evm: { chains: EVM_CHAINS },
@@ -1287,8 +1289,8 @@ describe('favourites', () => {
   it('a starred row keeps its own behaviour: switch when the wallet has it, Add step when not', () => {
     const { switchChain } = setup({
       wallets: [
-        wallet({ id: 'w1', name: 'Wallet 1', network: 'mainnet' }),
-        wallet({ id: 'w1b', name: 'Wallet 1 (Bitcoin)', network: 'bitcoin-mainnet', active: false }),
+        wallet({ id: 'w1', name: 'Wallet 1', network: 'mainnet', seedId: 'one-phrase' }),
+        wallet({ id: 'w1b', name: 'Wallet 1 (Bitcoin)', network: 'bitcoin-mainnet', active: false, seedId: 'one-phrase' }),
       ],
     });
     useSettingsStore.setState((st) => ({ settings: { ...st.settings, favouriteChains: ['litecoin-mainnet', 'bitcoin-mainnet'] } }));
@@ -1311,8 +1313,8 @@ describe('favourites', () => {
   it('keyboard: the star toggles on Enter/Space as a button without activating the row; the row itself still answers Enter', () => {
     const { switchChain } = setup({
       wallets: [
-        wallet({ id: 'w1', name: 'Wallet 1', network: 'mainnet' }),
-        wallet({ id: 'w1b', name: 'Wallet 1 (Bitcoin)', network: 'bitcoin-mainnet', active: false }),
+        wallet({ id: 'w1', name: 'Wallet 1', network: 'mainnet', seedId: 'one-phrase' }),
+        wallet({ id: 'w1b', name: 'Wallet 1 (Bitcoin)', network: 'bitcoin-mainnet', active: false, seedId: 'one-phrase' }),
       ],
     });
     renderSwitcher();
