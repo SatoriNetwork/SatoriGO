@@ -108,6 +108,7 @@ export function AssetTxRow({
       data-testid={`live-tx-row-${tx.txid.slice(0, 8)}`}
       style={{
         display: 'flex',
+        flexWrap: 'wrap',
         alignItems: 'center',
         gap: 10,
         padding: '10px 2px',
@@ -133,7 +134,7 @@ export function AssetTxRow({
       >
         {arrowIn ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
       </div>
-      <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+      <div style={{ flex: `9999 1 ${quiet ? 7 : 4.5}em`, minWidth: 0, maxWidth: 'max-content' }}>
         <div style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
           <span style={GIVES_WAY} {...(staking ? { 'data-testid': `live-tx-staking-${tx.txid}` } : {})}>
             {staking ? staking.title : satoriClaimRowTitle(tx) ?? (destroyed ? `Made ${shownAsset}` : isIn ? 'Received' : 'Sent')}
@@ -153,10 +154,11 @@ export function AssetTxRow({
         </div>
       </div>
       {/* This column gives way first, down to its figure (the coin's name goes under it), and only then the
-          left one: the title is cut and the line under it wraps. */}
+          left one: the title is cut and the line under it wraps. Where the amount would leave the left one no
+          room for the pending mark (4.5em), or a quiet row's longer mark (7em), it takes a line of its own. */}
       <div
         style={{
-          flex: '0 9999 auto',
+          flex: '1 0 min-content',
           textAlign: 'right',
           fontSize: 12.5,
           fontWeight: 600,

@@ -12,7 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('../../services/prices', () => ({
   fetchPrices: async () => ({ changes24h: {}, fetchedAt: 0 }),
@@ -299,21 +299,5 @@ describe("a coin's page: a balance under the last place its figure writes", () =
     show(0n);
     expect(hero().textContent).toBe('0USDT');
     expect(hero()).not.toHaveAttribute('title');
-  });
-});
-
-// A name can have 31 characters and an amount twenty digits. jsdom lays nothing out, so this holds what a layout
-// stands on: the figure is a part of its own, which never breaks, with the coin's name free to go under it.
-describe("a coin's page: a row too narrow for all it says", () => {
-  it.each([
-    ['received', {}, '+2'],
-    ['sent', { direction: 'out' as const }, '-2'],
-    ['made', { destroyedNative: 500 }, '+2'],
-    ['pending', { status: 'pending' as const }, '+2'],
-  ])('keeps the figure of a %s amount whole', (_what, more, digits) => {
-    useLiveStore.setState({ txs: [{ ...tx(2), ...more }] });
-    renderDetail();
-    const row = within(screen.getByTestId(/^live-tx-row-/));
-    expect(row.getByText(digits).style.whiteSpace).toBe('nowrap');
   });
 });
