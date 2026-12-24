@@ -4830,8 +4830,9 @@ export class LiveWalletService implements WalletEngine {
   }
 
   /** The public, secret-free summary of one entry: what listWallets() answers
-   *  for every wallet and what the Monero add/import paths hand back. */
-  private summaryOf(w: WalletEntry, activeId: string | null = this.activeId): WalletSummary {
+   *  for every wallet and what the Monero add/import paths hand back. Also for
+   *  whoever reads the record itself (magicWayBack.ts). */
+  summaryOf(w: WalletEntry, activeId: string | null = this.activeId): WalletSummary {
     return {
       id: w.id,
       name: w.name,

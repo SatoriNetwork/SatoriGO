@@ -8,7 +8,6 @@
 // The screen's part (LiveMagicImport): asking the phone's lock, reading the keys, and the move's note.
 
 import { forgetSavedPasswords } from './biometricUnlock';
-import { walletFamily } from './chain/engine';
 import { genWalletId, LiveWalletService, type LiveWalletsStore, type WalletEntry, type WalletSummary } from './chain/liveWallet';
 import { onChain, withAddressesOf } from './chain/sameWallet';
 import { isVaultRecordV2 } from './chain/vault';
@@ -45,15 +44,6 @@ export interface WayBack {
 }
 
 const isLocked = (w: WalletEntry) => isVaultRecordV2(w.vault);
-
-/** A stored wallet as leftBehind reads it: what its summary says. */
-const said = (w: WalletEntry): Like => ({
-  family: walletFamily(w),
-  network: w.network,
-  kind: w.kind ?? 'seed',
-  address: w.address ?? '',
-  appProtected: isLocked(w),
-});
 
 /** Is the wallet, as the phone has it, there to open and at its address? */
 async function opens(storage: KeyValueStorage, wallet: WalletEntry): Promise<boolean> {
@@ -104,9 +94,9 @@ async function bringBack(
       if (!seen.every((id) => record.wallets.some((w) => w.id === id && !isLocked(w)))) return false;
       // What the page did not name as staying behind comes back, or nothing is written: a Ravencoin wallet
       // that could not be made is no reason to set the locked one aside.
-      const now = record.wallets.map(said);
+      const now = record.wallets.map((w) => phone.summaryOf(w));
       const named = leftBehind(items, now);
-      const coming = moved.map(said);
+      const coming = moved.map((w) => phone.summaryOf(w));
       // Words have the key of their first address: where they will be, a locked single key of it is not missing.
       const words = [...now.filter((w) => !w.appProtected), ...coming].filter((w) => w.kind === 'seed');
       const theirKeys = words.map((w) => ({ ...w, kind: 'pk' as const }));
