@@ -6,6 +6,7 @@ import {
   electrumListUnspent,
   SUPPLY_DIGITS,
 } from './electrumClient';
+import type { ElectrumClient } from './electrumTypes';
 import {
   PUBLIC_ELECTRUM_SERVERS,
   buildEvrElectrumPool,
@@ -666,6 +667,27 @@ describe('electrum helpers', () => {
     await expect(p3).resolves.toEqual([]);
 
     client.close();
+  });
+
+  describe('an output listed twice', () => {
+    const coin = (tx_hash: string, tx_pos: number, height: number) => ({ tx_hash, tx_pos, height, value: 5 });
+    const listed = (rows: unknown) => electrumListUnspent({ request: async () => rows } as unknown as ElectrumClient, 'SCRIPTHASH');
+
+    it.each([
+      ['the block line first', [7, 0]],
+      ['the waiting line first', [0, 7]],
+    ])('is given once, as the line in the block, %s', async (_, heights) => {
+      expect(await listed(heights.map((height) => coin('a', 0, height)))).toEqual([coin('a', 0, 7)]);
+    });
+
+    it('is not two outputs of one transaction, nor the same place in two', async () => {
+      const rows = [coin('a', 0, 7), coin('a', 1, 7), coin('b', 0, 0)];
+      expect(await listed(rows)).toEqual(rows);
+    });
+
+    it('leaves an answer that is no list as it came', async () => {
+      expect(await listed(null)).toBeNull();
+    });
   });
 
   it('9. createElectrumClient returns a working client instance', () => {

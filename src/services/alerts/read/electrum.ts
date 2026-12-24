@@ -7,9 +7,9 @@ import { sha256 } from '@noble/hashes/sha256';
 import { hexToBytes, bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { decodeAssetScript } from '../../chain/assetScript';
 import { assetMarkerPrefixOf, networkFor, supportsAssets, type ChainId } from '../../chain/chainParams';
-import { electrumGetHistory, electrumGetRawTx } from '../../chain/electrumClient';
+import { electrumGetHistory, electrumGetRawTx, electrumListUnspent } from '../../chain/electrumClient';
 import { AddressHistoryRefusedError, ElectrumWalletDataProvider } from '../../chain/electrumProvider';
-import type { ElectrumClient, ElectrumHistoryItem, ElectrumUtxo } from '../../chain/electrumTypes';
+import type { ElectrumClient, ElectrumHistoryItem } from '../../chain/electrumTypes';
 import { addressToElectrumScripthash, p2pkhScript, scriptToElectrumScripthash } from '../../chain/keys';
 import { ELECTRUM_METHODS } from '../../chain/network';
 import { txid as txidOf } from '../../chain/txBuilder';
@@ -144,7 +144,7 @@ export async function readElectrum(
   const unspentOf = async (id: string): Promise<Gain[]> => {
     const sums = new Map<string, bigint>();
     const lists = await together([...mine], ctx, (hash) =>
-      client.request<ElectrumUtxo[]>(ELECTRUM_METHODS.listUnspent, prefix ? [hash, true] : [hash]),
+      electrumListUnspent(client, hash, prefix ? true : undefined),
     );
     for (const c of lists.flat()) {
       const asset = typeof c.asset === 'string' && c.asset.toUpperCase() !== net.ticker ? c.asset : '';

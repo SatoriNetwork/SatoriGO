@@ -17,6 +17,7 @@ import { nameOnRelays, sealNote, type Draft, type Note } from '../nostr/note';
 import type { ProposalToPublish } from '../nostr/groupShapes';
 import { fakeKeys, type FakeKey } from '../../test/fakeGroups';
 import { fakeRelays, publish, readNotes } from '../../test/fakeRelays';
+import { listingTwice } from '../../test/listingTwice';
 import { hex, le, makeTx, Server } from './testing/electrum';
 import { runCheck, type CheckState, type Servers } from './run';
 import type { Watch, WatchAccount, WatchClaim } from './watch';
@@ -125,6 +126,18 @@ describe('runCheck: Electrum chains', () => {
     await run();
     s.add(makeTx([{ txid: funds.id, vout: 0 }], [{ to: PAYER, value: 3_00000000n }, { to: MAIN, value: 6_99000000n }]));
     coin(s, MAIN, 2_00000000n, 0, 2);
+    expect((await run()).titles).toEqual(['Received 2 EVR']);
+  });
+
+  it('counts a coin listed twice once, where the list is all there is of a transaction', async () => {
+    const s = new Server();
+    s.listsCoins = true;
+    coin(s, MAIN, 5_00000000n, 900, 1);
+    const run = phone(watchOf([account()]), servers(() => listingTwice(s.client())));
+    await run();
+    // Of a kind this wallet cannot parse: what came is what the list still has of it.
+    s.tip = 1001;
+    coin(s, SECOND, 2_00000000n, 1001, 2).raw = '00';
     expect((await run()).titles).toEqual(['Received 2 EVR']);
   });
 

@@ -11,10 +11,9 @@ import * as secp256k1 from '@noble/secp256k1';
 import { eachAtOnce } from '../eachAtOnce';
 import { buildTransferAssetScriptFromHash160, readAssetAfterLock } from './assetScript';
 import type { ChainNetwork } from './chainParams';
-import { electrumGetRawTx } from './electrumClient';
+import { electrumGetRawTx, electrumListUnspent } from './electrumClient';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
 import { hash160, p2pkhScript, scriptToElectrumScripthash } from './keys';
-import { ELECTRUM_METHODS } from './network';
 import {
   derEncodeSignature,
   legacySighash,
@@ -148,10 +147,7 @@ export async function listP2shUnspent(
 ): Promise<ElectrumUtxo[]> {
   const scripthash = scriptToElectrumScripthash(p2shOutputScript(redeemScript));
   if (!client.isConnected()) await client.connect();
-  return client.request<ElectrumUtxo[]>(
-    ELECTRUM_METHODS.listUnspent,
-    holdsAssets(net) ? [scripthash, true] : [scripthash],
-  );
+  return electrumListUnspent(client, scripthash, holdsAssets(net) ? true : undefined);
 }
 
 /**

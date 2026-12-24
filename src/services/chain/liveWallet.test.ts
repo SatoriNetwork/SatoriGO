@@ -23,6 +23,8 @@ import { createVault } from './vault';
 import { buildTransferAssetScriptFromHash160 } from './assetScript';
 import { verifyMessage } from './message';
 import type { ElectrumClient } from './electrumTypes';
+import { listingTwice } from '../../test/listingTwice';
+import { parseTx } from './verifyUtxo';
 import { coherentUtxos, makePrevoutRaw } from '../../test/prevout';
 import { txid as computeTxid, estimateTxBytes, estimateSpendVBytes } from './txBuilder';
 import { base58check } from '@scure/base';
@@ -360,6 +362,34 @@ describe('LiveWalletService', () => {
     expect(plan.feeSats).toBe(est.feeSats);
     expect(est.maxSats + plan.feeSats).toBe(total);
     expect(client.broadcasted).toHaveLength(0);
+  });
+
+  it('counts a coin listed twice once: Max is what the wallet has, and names each coin once', async () => {
+    const coins = [70_000_000, 30_000_000].map((value, i) => ({ tx_hash: String(i + 1).repeat(64), tx_pos: 0, height: 1900000, value }));
+    const svc = new LiveWalletService(listingTwice(fakeClient(coins)));
+    await svc.import(VECTOR_MNEMONIC, 'pw');
+
+    const est = await svc.estimateMaxEvr();
+    expect(est.totalSats).toBe(100_000_000n);
+    const plan = await svc.buildEvrSend(RECIPIENT, est.maxSats);
+    const spent = parseTx(plan.built.rawHex).inputs.map((input) => `${input.txid}:${input.vout}`);
+    expect(spent).toHaveLength(2);
+    expect(new Set(spent).size).toBe(2);
+    expect(est.maxSats + plan.feeSats).toBe(100_000_000n);
+  });
+
+  it('counts an asset coin listed twice once: all of it is sent with each coin named once', async () => {
+    const amounts = [7_00000000, 3_00000000];
+    const coins = amounts.map((value, i) => ({ tx_hash: String(i + 1).repeat(64), tx_pos: 0, height: 1900000, value }));
+    const fee = [{ tx_hash: 'f'.repeat(64), tx_pos: 0, height: 1900000, value: 500_000_000 }];
+    const svc = new LiveWalletService(listingTwice(await assetFakeClient(fee, coins, { divisions: 8 }, 'SATORI')));
+    await svc.import(VECTOR_MNEMONIC, 'pw');
+
+    const plan = await svc.buildAssetSend(RECIPIENT, 'SATORI', 10_00000000n);
+    const spent = parseTx(plan.built.rawHex).inputs.map((input) => `${input.txid}:${input.vout}`);
+    // The two of the asset and the one of EVR that pays the fee.
+    expect(spent).toHaveLength(3);
+    expect(new Set(spent).size).toBe(3);
   });
 
   it('caps the fee against a hostile Electrum estimatefee (prevents a drain)', async () => {

@@ -760,14 +760,24 @@ export function electrumGetHistory(
   return client.request<ElectrumHistoryItem[]>(ELECTRUM_METHODS.getHistory, [scripthash]);
 }
 
-/** Unspent outputs (EVR, or a specific asset when provided) for a scripthash. */
-export function electrumListUnspent(
+/** Unspent outputs (EVR, or a specific asset when provided; `true` for EVR and every asset) for a scripthash, each
+ *  once. For some seconds after a block the server has a new coin in the block and still among what waits, and names it
+ *  both times: the line with a height is the one kept, which a lock and a reward's age count from. */
+export async function electrumListUnspent(
   client: ElectrumClient,
   scripthash: string,
-  asset?: string,
+  asset?: string | true,
 ): Promise<ElectrumUtxo[]> {
   const params: unknown[] = asset === undefined ? [scripthash] : [scripthash, asset];
-  return client.request<ElectrumUtxo[]>(ELECTRUM_METHODS.listUnspent, params);
+  const rows = await client.request<ElectrumUtxo[]>(ELECTRUM_METHODS.listUnspent, params);
+  // What is no list is each caller's to take as it does.
+  if (!Array.isArray(rows)) return rows;
+  const byOutput = new Map<string, ElectrumUtxo>();
+  for (const row of rows) {
+    const output = `${row?.tx_hash}:${row?.tx_pos}`;
+    if (!byOutput.has(output) || row?.height > 0) byOutput.set(output, row);
+  }
+  return [...byOutput.values()];
 }
 
 /** Raw transaction hex for a txid (non-verbose blockchain.transaction.get). The

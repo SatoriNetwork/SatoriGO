@@ -6,7 +6,8 @@ import { AddressHistoryRefusedError, ElectrumWalletDataProvider } from './electr
 import { NetworkOfflineError } from '../provider';
 import type { ElectrumClient } from './electrumTypes';
 import { ELECTRUM_METHODS } from './network';
-import { BITCOINGOLD_MAINNET, EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chainParams';
+import { BITCOINGOLD_MAINNET, EVRMORE_MAINNET, RAVENCOIN_MAINNET, XFER_MAINNET } from './chainParams';
+import { listingTwice } from '../../test/listingTwice';
 import { addressToElectrumScripthash, pubkeyToP2wpkhAddress } from './keys';
 
 // ---------------------------------------------------------------------------
@@ -551,6 +552,23 @@ describe('ElectrumWalletDataProvider', () => {
 
       // Exactly three assets detected: EVR, SATORI, USDX.
       expect(balances).toHaveLength(3);
+    });
+
+    it('counts a coin listed twice once, one paid to the bare key too', async () => {
+      const coin = (tx_hash: string, value: number, asset: string | null = null) => ({ tx_hash, tx_pos: 0, height: 100, value, asset });
+      const client = listingTwice(makeFakeClient((method, params) => {
+        if (method === ELECTRUM_METHODS.listUnspent) {
+          return params?.[0] === addressToElectrumScripthash(OUR_ADDRESS) ? [coin('a', 100), coin('b', 7, 'SATORI')] : [coin('c', 30)];
+        }
+        if (method === ELECTRUM_METHODS.assetGetMeta) return META[params?.[0] as string] ?? {};
+        throw new Error(`unexpected: ${method}`);
+      }));
+      await client.connect();
+      // A chain whose block rewards are paid to a bare public key: a second list is asked for.
+      const provider = new ElectrumWalletDataProvider(client, { network: XFER_MAINNET });
+      provider.registerPubkey(OUR_ADDRESS, new Uint8Array(33).fill(2));
+      const balances = await provider.getAllAssetBalances(OUR_ADDRESS);
+      expect(balances.map((b) => [b.name, b.amountBase])).toEqual([['XFER', 130n], ['SATORI', 7n]]);
     });
 
     it('always includes EVR (amount 0) when the address holds only assets', async () => {

@@ -29,6 +29,7 @@ import type {
   ElectrumUtxo,
 } from './electrumTypes';
 import { addCoins } from './coinFigures';
+import { electrumListUnspent } from './electrumClient';
 import { addressToElectrumScripthash, p2pkScript, scriptToElectrumScripthash } from './keys';
 // TYPE ONLY, and it must stay that way: the EVM engine sits behind the build
 // flag, so a VALUE import here would pull it into a package built without --evm
@@ -663,15 +664,12 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       const sh = addressToElectrumScripthash(address);
       // `true` = "include asset UTXOs" and exists ONLY in the asset dialect. A
       // plain server must get the single-argument form.
-      const utxos = await this.client.request<ElectrumUtxo[]>(
-        ELECTRUM_METHODS.listUnspent,
-        this.hasAssets ? [sh, true] : [sh],
-      );
+      const utxos = await electrumListUnspent(this.client, sh, this.hasAssets ? true : undefined);
       // Pay-to-pubkey outputs of the same key (native coin only: an asset
       // output is always P2PKH-based, so the plain form is asked for).
       const pubkeyUtxos: ElectrumUtxo[] = [];
       for (const x of this.extraScripthashes(address)) {
-        const more = await this.client.request<ElectrumUtxo[]>(ELECTRUM_METHODS.listUnspent, [x]);
+        const more = await electrumListUnspent(this.client, x);
         pubkeyUtxos.push(...(more ?? []));
       }
 

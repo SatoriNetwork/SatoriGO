@@ -49,6 +49,7 @@ import { p2shOutputScript, readP2shUtxos, txFromHex, verifyP2shSignature } from 
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { BROUGHT_COPIES } from '../services/magicRecords';
 import { fakeKeys, recordOfSixteen, writtenBy, type FakeKey } from '../test/fakeGroups';
+import { listingTwice } from '../test/listingTwice';
 import { asMember, fakeProposalRelay, fakeSpendingChain, memberProposal, type FakeProposalRelay, type FakeSpendingChain } from '../test/fakeGroupPayments';
 import { RELAY_PAYMENTS_READ, useGroupPayments, type GroupRef } from './groupPayments';
 import { publishProposal } from '../services/nostr/groupRelay';
@@ -147,6 +148,19 @@ describe('what is shown is what the engine read (rule 1)', () => {
     expect(await keptIds()).toEqual([]);
     expect(chain.calls.some((c) => c.method === ELECTRUM_METHODS.txGet && c.params[0] === p.inputs[0].txid)).toBe(true);
     expect(state().holds).toEqual({ coin: 5n * EVR, assets: {}, leftOut: [] });
+  });
+
+  it('counts a coin listed twice once in what the shared wallet holds, and a payment of all of it names it once', async () => {
+    chain.pay(group.script, 2n * EVR);
+    chain.client = listingTwice(chain.client);
+    as(A);
+    await state().open(ref);
+    expect(state().holds?.coin).toBe(7n * EVR);
+    const made = await state().propose({ to: payee, amount: 'all' });
+    if (!made.ok) throw new Error(made.message);
+    const inputs = txFromHex(made.draft.review.record.partialTxHex).inputs.map((input) => `${input.txid}:${input.vout}`);
+    expect(inputs).toHaveLength(2);
+    expect(new Set(inputs).size).toBe(2);
   });
 
   it('lists one the engine refuses with the reason, with no amount, never to be signed or sent', async () => {

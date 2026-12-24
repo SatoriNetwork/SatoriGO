@@ -117,6 +117,17 @@ describe('a transaction once read', () => {
   });
 });
 
+describe('a coin listed twice', () => {
+  it.each([
+    ['the block line first', [7, 0]],
+    ['the waiting line first', [0, 7]],
+  ])('is read once, with the height a lock counts from, %s', async (_, heights) => {
+    const tx = paying(5n);
+    const s = server([tx], heights.map((height): [Paying, number, number] => [tx, 0, height]));
+    expect((await read(s)).coins).toEqual([expect.objectContaining({ valueSats: 5n, height: 7 })]);
+  });
+});
+
 describe('the transactions of one read', () => {
   it('give the coins in the order the server listed them, whatever order the answers come in', async () => {
     const txs = many(4);
