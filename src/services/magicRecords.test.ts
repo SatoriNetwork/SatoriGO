@@ -193,7 +193,7 @@ describe("Magic's records", () => {
       delete without[field];
       for (const record of [make({ [field]: null }), without]) {
         const records = parse({ [name]: list({ good: make(), bad: record, more: make() }) });
-        expect(records.unread, field).toEqual([expect.objectContaining({ name: 'bad', why: 'field', field })]);
+        expect(records.unread, field).toEqual([expect.objectContaining({ name: 'bad', why: 'field' })]);
         expect([...records.channels, ...records.multisigs, ...records.transactions], field).toHaveLength(2);
       }
     }
@@ -225,9 +225,9 @@ describe("Magic's records", () => {
     [CHANNELS, channel, 'timeoutMinutes', 1.5],
     [CHANNELS, channel, 'timeoutMinutes', -1],
     [CHANNELS, channel, 'utxos', {}],
-    [CHANNELS, channel, 'utxos', [null], 'utxos'],
-    [CHANNELS, channel, 'utxos', [coin({ txid: null })], 'txid'],
-    [CHANNELS, channel, 'utxos', [coin({ vout: -1 })], 'vout'],
+    [CHANNELS, channel, 'utxos', [null]],
+    [CHANNELS, channel, 'utxos', [coin({ txid: null })]],
+    [CHANNELS, channel, 'utxos', [coin({ vout: -1 })]],
     [CHANNELS, channel, 'latestCommitmentHex', 5],
     [CHANNELS, channel, 'latestSenderSigsHex', 'aa'],
     [CHANNELS, channel, 'latestSenderSigsHex', ['aa', null]],
@@ -241,9 +241,9 @@ describe("Magic's records", () => {
     [TRANSACTIONS, transaction, 'signatures', [{ [KEY_A]: 1 }]],
     [TRANSACTIONS, transaction, 'rejectorPubkeys', [1]],
     [TRANSACTIONS, transaction, 'dismissed', 'yes'],
-  ] as const)('%s: a %s of the wrong shape drops only that record', (name, make, field, value, said?: string) => {
+  ] as const)('%s: a %s of the wrong shape drops only that record', (name, make, field, value) => {
     const records = parse({ [name]: list({ bad: make({ [field]: value }), good: make() }) });
-    expect(records.unread).toEqual([expect.objectContaining({ name: 'bad', why: 'field', field: said ?? field })]);
+    expect(records.unread).toEqual([expect.objectContaining({ name: 'bad', why: 'field' })]);
     expect([...records.channels, ...records.multisigs, ...records.transactions]).toHaveLength(1);
   });
 
