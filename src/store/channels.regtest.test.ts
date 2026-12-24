@@ -87,11 +87,14 @@ async function start(phone: Phone) {
     expect(taken(draft.txid)).toBe(true);
     return draft;
   };
-  /** The list as its screen opens it, asked of the node and the relays. */
+  /** The list as its screen opens it, asked of the node and the relays: the person's own channels, and only then those
+   *  others opened to them that they have not kept. */
   const look = async () => {
-    const answer = await store.loadChannels();
-    if (!answer.ok) throw new Error(answer.message);
-    return answer;
+    const own = await store.loadChannels();
+    if (!own.ok) throw new Error(own.message);
+    const others = await store.loadStrangers(true, { tip: own.tip });
+    if (!others.ok) throw new Error(others.message);
+    return { ...own, others: others.channels };
   };
   return {
     store,
@@ -109,7 +112,16 @@ async function start(phone: Phone) {
       }
     },
     look,
-    channel: async (address: string): Promise<ChannelView> => (await look()).channels.find((c) => c.address === address)!,
+    /** A channel, on whichever of the two lists it is. */
+    async channel(address: string): Promise<ChannelView> {
+      const { channels, others } = await look();
+      return [...channels, ...others].find((c) => c.address === address)!;
+    },
+    /** What is on each of the two lists. */
+    async lists() {
+      const { channels, others } = await look();
+      return { own: channels.map((c) => c.address), others: others.map((c) => c.address) };
+    },
     /** A channel opened, its funding in a block. */
     open: (receiverKey: string, days: number, pay: Amounts) => funded(store.quoteOpen(receiverKey, days, pay)),
     /** More money in one, the same. */
@@ -197,14 +209,20 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     return { ...two, channel, address: channel.address };
   }
 
-  it('opens, pays twice with the app started anew between, each payment seen and never less; the claim of the last is taken, and the payer has the rest', async () => {
+  it('opens, pays twice with the app started anew between, each payment seen and never less, by one who keeps the channel; the claim of the last is taken, and the payer has the rest', async () => {
     const { payer, receiver, channel, address, ...apps } = await opened();
     let { A, B } = apps;
     expect(held(address)).toBe(10n * EVR);
     expect(held(A.address)).toBe(40n * EVR - channel.fee);
     const open = { holds: money(10n * EVR), paid: money(0n), left: money(10n * EVR), fresh: true };
     expect(await A.channel(address)).toMatchObject({ role: 'payer', otherKey: B.key, ...open });
-    expect(await B.channel(address)).toMatchObject({ role: 'receiver', otherKey: A.key, canClaim: false, ...open });
+    expect(await B.channel(address)).toMatchObject({ role: 'receiver', otherKey: A.key, canClaim: false, unkept: true, ...open });
+    // The payer's is the payer's own from the start, and that of who is paid once it is kept.
+    const [ofOthers, ofOwn] = [{ own: [], others: [address] }, { own: [address], others: [] }];
+    expect(await A.lists()).toEqual(ofOwn);
+    expect(await B.lists()).toEqual(ofOthers);
+    expect(await B.store.keepChannel(address)).toEqual({ ok: true });
+    expect(await B.lists()).toEqual(ofOwn);
 
     expect(await A.pay(address, money(EVR))).toEqual(SENT);
     expect(await B.channel(address)).toMatchObject({ paid: money(EVR), canClaim: true, paidConfirmed: true });
@@ -217,6 +235,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect((await B.channel(address)).paid).toEqual(money(paid));
     B = await start(receiver);
     expect((await B.channel(address)).paid).toEqual(money(paid));
+    expect(await B.lists()).toEqual(ofOwn);
 
     const { draft, done } = await B.claim(address);
     expect(draft.paid).toEqual(money(paid));
@@ -226,6 +245,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     const rest = 10n * EVR - paid - draft.fee;
     expect(held(address)).toBe(rest);
     expect(await B.channel(address)).toMatchObject({ paid: money(0n), canClaim: false });
+    expect(await B.lists()).toEqual(ofOwn);
     const left = await A.channel(address);
     expect(left).toMatchObject({ holds: money(rest), paid: money(0n), left: money(rest), canTakeBack: false });
 
@@ -272,7 +292,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     }
   });
 
-  it('both relays down: the payer is not told it was sent, it goes at the next look, and nothing is paid twice', async () => {
+  it('both relays down: the payer is not told it was sent, it goes at the next look, and nothing is paid twice; one who never kept the channel claims it', async () => {
     const { payer, B, ...apps } = await opened();
     const { address, channel } = apps;
     let { A } = apps;
@@ -296,6 +316,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect(await signedOn(payer, A)).toEqual({ last: waits.last, count: waits.count + 1 });
     expect((await B.channel(address)).paid).toEqual(money(3n * EVR));
 
+    expect(await B.lists()).toEqual({ own: [], others: [address] });
     const { draft, done } = await B.claim(address);
     expect(done).toEqual({ ok: true, txid: draft.txid });
     expect(taken(draft.txid)).toBe(true);
@@ -503,7 +524,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect(held(B.address)).toBe(5n * EVR);
   });
 
-  it('an asset: opened with it and a little coin, paid in the steps it moves in, claimed, and the rest of both taken back', async () => {
+  it('an asset: opened with it and a little coin, paid in the steps it moves in, claimed by one who never kept the channel, and the rest of both taken back', async () => {
     const { A, B } = await phones();
     const asset = `CHANNELS${Date.now() % 1_000_000_000}`;
     // It moves in tenths.
@@ -523,6 +544,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     const paid = (5n * EVR) / 2n;
     expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(paid)), canClaim: true });
 
+    expect(await B.lists()).toEqual({ own: [], others: [address] });
     const { draft, done } = await B.claim(address);
     expect(draft).toMatchObject({ paid: money(0n, of(paid)), needsCoin: 0n, note: null });
     expect(done).toEqual({ ok: true, txid: draft.txid });
