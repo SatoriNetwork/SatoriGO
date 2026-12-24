@@ -57,6 +57,13 @@ vi.mock('../../store/moneroSend', async (importOriginal) => {
   };
 });
 
+vi.mock('#platform-native', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#platform-native')>()),
+  nativeScanQr: vi.fn(async () => {
+    throw new Error('The scanner could not start.');
+  }),
+}));
+
 import { LiveSendMonero, friendlyMoneroSendError } from './LiveSendMonero';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { MoneroSendError } from '../../store/moneroSend';
@@ -374,5 +381,65 @@ describe('LiveSendMonero', () => {
       expect((await screen.findByTestId('live-xmr-send-error')).textContent).not.toBe('');
       expect(screen.getByTestId('live-xmr-send-review')).toBeTruthy();
     }
+  });
+
+  describe('what is wrong is said at its box, for this press only', () => {
+    const box = (testId: string) => screen.getByTestId(testId);
+    const under = (testId: string) => box(testId).closest('.field')?.querySelector('.error')?.textContent ?? '';
+    const red = () => ['live-xmr-send-to', 'live-xmr-send-amount'].map((id) => box(id).getAttribute('aria-invalid') === 'true');
+    function press(to: string, amount: string) {
+      fireEvent.change(box('live-xmr-send-to'), { target: { value: to } });
+      fireEvent.change(box('live-xmr-send-amount'), { target: { value: amount } });
+      fireEvent.click(box('live-xmr-send-submit'));
+    }
+
+    it('no address and an invalid one are told under the address, with that box red and not the amount', async () => {
+      moneroSendMock.build.mockRejectedValue(new MoneroSendError('invalid-address', 'Enter a valid mainnet Monero address.'));
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-xmr-send-to')).toBe('Recipient address is required.'));
+      expect(red()).toEqual([true, false]);
+      press('bad', '1');
+      await waitFor(() => expect(under('live-xmr-send-to')).toBe('Enter a valid mainnet Monero address.'));
+      expect(red()).toEqual([true, false]);
+    });
+
+    it("each press shows its own errors: an amount's is under Amount and the address is clear, then the other way", async () => {
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-xmr-send-to')).not.toBe(''));
+      press(ADDR, '');
+      await waitFor(() => expect(under('live-xmr-send-amount')).toBe('Enter an amount, or use Max to sweep your whole spendable balance.'));
+      expect(red()).toEqual([false, true]);
+      moneroSendMock.build.mockRejectedValue(new MoneroSendError('invalid-amount', 'Enter an amount greater than 0.'));
+      press(ADDR, '0');
+      await waitFor(() => expect(under('live-xmr-send-amount')).toBe('Enter an amount greater than 0.'));
+      expect(red()).toEqual([false, true]);
+      press('', '1');
+      await waitFor(() => expect(under('live-xmr-send-to')).toBe('Recipient address is required.'));
+      expect(red()).toEqual([true, false]);
+    });
+
+    it("choosing a recipient takes the address box's error away", async () => {
+      hoisted.state.addressBook = [{ label: 'XMR friend', address: XMR_B }];
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-xmr-send-to')).toBe('Recipient address is required.'));
+      fireEvent.change(box('live-xmr-send-contacts'), { target: { value: XMR_B } });
+      expect(under('live-xmr-send-to')).toBe('');
+      expect(red()).toEqual([false, false]);
+    });
+
+    it('a scanner that will not start is told under the address, where its button is', async () => {
+      vi.stubGlobal('__NATIVE__', true);
+      try {
+        renderScreen();
+        fireEvent.click(box('live-xmr-send-scan'));
+        await waitFor(() => expect(under('live-xmr-send-to')).toBe('The scanner could not start.'));
+        expect(red()).toEqual([true, false]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });

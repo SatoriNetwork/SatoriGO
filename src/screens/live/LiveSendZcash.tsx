@@ -127,6 +127,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const [sweep, setSweep] = useState(false);
+  const [toError, setToError] = useState('');
   const [fieldError, setFieldError] = useState('');
   const [building, setBuilding] = useState(false);
   const [plan, setPlan] = useState<ZcashSendPlan | null>(null);
@@ -191,15 +192,18 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
 
   const fillRecipient = (addr: string) => {
     setTo(addr);
+    setToError('');
     setFieldError('');
   };
 
   const handleBuild = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Only this press's errors stay on the screen.
+    setToError('');
     setFieldError('');
 
     if (!to.trim()) {
-      setFieldError('Recipient address is required.');
+      setToError('Recipient address is required.');
       return;
     }
     if (!sweep && !amount.trim()) {
@@ -213,7 +217,9 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
       setPlan(result);
       setStep('review');
     } catch (err) {
-      if (err instanceof ZcashSendError && (err.code === 'invalid-address' || err.code === 'invalid-amount')) {
+      if (err instanceof ZcashSendError && err.code === 'invalid-address') {
+        setToError(err.message);
+      } else if (err instanceof ZcashSendError && err.code === 'invalid-amount') {
         setFieldError(err.message);
       } else {
         setFieldError(friendlyZcashSendError(err));
@@ -536,8 +542,9 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
               onChange={(e) => setTo(e.target.value)}
               testId="live-zec-send-to"
               onScan={fillRecipient}
-              onError={setFieldError}
+              onError={setToError}
               scanTestId="live-zec-send-scan"
+              error={toError || undefined}
             />
 
             <MyWalletsPicker wallets={myWallets} current={trimmedTo} onPick={fillRecipient} testIdPrefix="live-zec-send" />

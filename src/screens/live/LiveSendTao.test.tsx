@@ -66,9 +66,17 @@ vi.mock('../../store/taoSend', () => {
   return { TaoSendError };
 });
 
+vi.mock('#platform-native', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#platform-native')>()),
+  nativeScanQr: vi.fn(async () => {
+    throw new Error('The scanner could not start.');
+  }),
+}));
+
 import { LiveSendTao, friendlyTaoSendError, TAO_NO_FEE_ROOM_HINT, taoMaxFill, amountTouchesExistentialDeposit } from './LiveSendTao';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { TaoSendError } from '../../store/taoSend';
+import { ss58Encode } from '../../services/chain/substrate/ss58';
 import { NavProvider, type NavContextValue } from './LiveNav';
 
 const NAV: NavContextValue = { tab: 'assets', section: 'home', openTab: vi.fn(), openSettings: vi.fn() };
@@ -350,6 +358,67 @@ describe('LiveSendTao', () => {
       expect((await screen.findByTestId('live-tao-send-error')).textContent).not.toBe('');
       expect(screen.getByTestId('live-tao-send-review')).toBeTruthy();
     }
+  });
+
+  describe('what is wrong is said at its box, for this press only', () => {
+    const box = (testId: string) => screen.getByTestId(testId);
+    const under = (testId: string) => box(testId).closest('.field')?.querySelector('.error')?.textContent ?? '';
+    const REAL = ss58Encode(new Uint8Array(32).fill(7));
+    const red = () => ['live-tao-send-to', 'live-tao-send-amount'].map((id) => box(id).getAttribute('aria-invalid') === 'true');
+    function press(to: string, amount: string) {
+      fireEvent.change(box('live-tao-send-to'), { target: { value: to } });
+      fireEvent.change(box('live-tao-send-amount'), { target: { value: amount } });
+      fireEvent.click(box('live-tao-send-submit'));
+    }
+
+    it('no address and an invalid one are told under the address, with that box red and not the amount', async () => {
+      hoisted.state.buildTaoSend.mockRejectedValue(new TaoSendError('bad-call', 'Enter a valid Bittensor address (an SS58 address starting with 5).'));
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-tao-send-to')).toBe('Recipient address is required.'));
+      expect(red()).toEqual([true, false]);
+      press('bad', '1');
+      await waitFor(() => expect(under('live-tao-send-to')).toBe('Enter a valid Bittensor address (an SS58 address starting with 5).'));
+      expect(red()).toEqual([true, false]);
+    });
+
+    it("each press shows its own errors: an amount's is under Amount and the address is clear, then the other way", async () => {
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-tao-send-to')).not.toBe(''));
+      press(REAL, '');
+      await waitFor(() => expect(under('live-tao-send-amount')).toBe('Enter an amount, or use Max to send the rest of your balance.'));
+      expect(red()).toEqual([false, true]);
+      hoisted.state.buildTaoSend.mockRejectedValue(new TaoSendError('bad-call', 'Enter an amount greater than 0.'));
+      press(REAL, '0');
+      await waitFor(() => expect(under('live-tao-send-amount')).toBe('Enter an amount greater than 0.'));
+      expect(red()).toEqual([false, true]);
+      press('', '1');
+      await waitFor(() => expect(under('live-tao-send-to')).toBe('Recipient address is required.'));
+      expect(red()).toEqual([true, false]);
+    });
+
+    it("choosing a recipient takes the address box's error away", async () => {
+      hoisted.state.addressBook = [{ label: 'TAO friend', address: REAL }];
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-tao-send-to')).toBe('Recipient address is required.'));
+      fireEvent.change(box('live-tao-send-contacts'), { target: { value: REAL } });
+      expect(under('live-tao-send-to')).toBe('');
+      expect(red()).toEqual([false, false]);
+    });
+
+    it('a scanner that will not start is told under the address, where its button is', async () => {
+      vi.stubGlobal('__NATIVE__', true);
+      try {
+        renderScreen();
+        fireEvent.click(box('live-tao-send-scan'));
+        await waitFor(() => expect(under('live-tao-send-to')).toBe('The scanner could not start.'));
+        expect(red()).toEqual([true, false]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });
 

@@ -79,6 +79,13 @@ vi.mock('../../store/zcashSend', () => {
   };
 });
 
+vi.mock('#platform-native', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#platform-native')>()),
+  nativeScanQr: vi.fn(async () => {
+    throw new Error('The scanner could not start.');
+  }),
+}));
+
 import { LiveSendZcash, friendlyZcashSendError } from './LiveSendZcash';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { ZcashSendError } from '../../store/zcashSend';
@@ -403,5 +410,65 @@ describe('LiveSendZcash', () => {
       expect((await screen.findByTestId('live-zec-send-error')).textContent).not.toBe('');
       expect(screen.getByTestId('live-zec-send-review')).toBeTruthy();
     }
+  });
+
+  describe('what is wrong is said at its box, for this press only', () => {
+    const box = (testId: string) => screen.getByTestId(testId);
+    const under = (testId: string) => box(testId).closest('.field')?.querySelector('.error')?.textContent ?? '';
+    const red = () => ['live-zec-send-to', 'live-zec-send-amount'].map((id) => box(id).getAttribute('aria-invalid') === 'true');
+    function press(to: string, amount: string) {
+      fireEvent.change(box('live-zec-send-to'), { target: { value: to } });
+      fireEvent.change(box('live-zec-send-amount'), { target: { value: amount } });
+      fireEvent.click(box('live-zec-send-submit'));
+    }
+
+    it('no address and an invalid one are told under the address, with that box red and not the amount', async () => {
+      zcashSendMock.build.mockRejectedValue(new ZcashSendError('invalid-address', 'This is not a valid Zcash address.'));
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-zec-send-to')).toBe('Recipient address is required.'));
+      expect(red()).toEqual([true, false]);
+      press('bad', '1');
+      await waitFor(() => expect(under('live-zec-send-to')).toBe('This is not a valid Zcash address.'));
+      expect(red()).toEqual([true, false]);
+    });
+
+    it("each press shows its own errors: an amount's is under Amount and the address is clear, then the other way", async () => {
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-zec-send-to')).not.toBe(''));
+      press(ADDR, '');
+      await waitFor(() => expect(under('live-zec-send-amount')).toBe('Enter an amount, or use Max to sweep your whole spendable balance.'));
+      expect(red()).toEqual([false, true]);
+      zcashSendMock.build.mockRejectedValue(new ZcashSendError('invalid-amount', 'Enter an amount greater than 0.'));
+      press(ADDR, '0');
+      await waitFor(() => expect(under('live-zec-send-amount')).toBe('Enter an amount greater than 0.'));
+      expect(red()).toEqual([false, true]);
+      press('', '1');
+      await waitFor(() => expect(under('live-zec-send-to')).toBe('Recipient address is required.'));
+      expect(red()).toEqual([true, false]);
+    });
+
+    it("choosing a recipient takes the address box's error away", async () => {
+      hoisted.state.addressBook = [{ label: 'ZEC friend', address: 't3friend' }];
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-zec-send-to')).toBe('Recipient address is required.'));
+      fireEvent.change(box('live-zec-send-contacts'), { target: { value: 't3friend' } });
+      expect(under('live-zec-send-to')).toBe('');
+      expect(red()).toEqual([false, false]);
+    });
+
+    it('a scanner that will not start is told under the address, where its button is', async () => {
+      vi.stubGlobal('__NATIVE__', true);
+      try {
+        renderScreen();
+        fireEvent.click(box('live-zec-send-scan'));
+        await waitFor(() => expect(under('live-zec-send-to')).toBe('The scanner could not start.'));
+        expect(red()).toEqual([true, false]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });

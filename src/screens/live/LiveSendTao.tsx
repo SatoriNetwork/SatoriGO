@@ -37,6 +37,7 @@ import type { TaoSendPlan } from '../../store/taoSend';
 import { TAO_TARGET, TAO_CHAIN, taoExplorerTxUrl } from '../../store/taoChain';
 import { parseTao, formatTao, taoFeeWithMargin } from '../../services/chain/substrate/fees';
 import { TaoRuntimeChangedError } from '../../services/chain/substrate/reader';
+import { isValidTaoAddress } from '../../services/chain/substrate/ss58';
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
@@ -151,6 +152,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const [sweep, setSweep] = useState(false);
+  const [toError, setToError] = useState('');
   const [fieldError, setFieldError] = useState('');
 
   const [armed, setArmed] = useState(false);
@@ -187,6 +189,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
 
   const fillRecipient = (addr: string) => {
     setTo(addr);
+    setToError('');
     setFieldError('');
   };
 
@@ -206,6 +209,8 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
 
   const handleBuild = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Only this press's errors stay on the screen.
+    setToError('');
     setFieldError('');
 
     if (runtimeBlocked) {
@@ -213,7 +218,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
       return;
     }
     if (!trimmedTo) {
-      setFieldError('Recipient address is required.');
+      setToError('Recipient address is required.');
       return;
     }
     if (!sweep && !amount.trim()) {
@@ -225,11 +230,10 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
       await buildTaoSend({ to: trimmedTo, amount, sweep });
       setStep('review');
     } catch (err) {
-      // Every failure here (a bad recipient/amount, below the existential
-      // deposit, a fee over the cap, a runtime change) happens before the
-      // send reaches review, so all of it is shown as one inline field
-      // error rather than split by code — see friendlyTaoSendError's header.
-      setFieldError(friendlyTaoSendError(err));
+      // One code covers a bad address and a bad amount alike, but the plan reads
+      // the address first: with a bad one, the failure is about it. Every other
+      // failure is under Amount.
+      (isValidTaoAddress(trimmedTo) ? setFieldError : setToError)(friendlyTaoSendError(err));
     }
   };
 
@@ -527,8 +531,9 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
               testId="live-tao-send-to"
               disabled={runtimeBlocked}
               onScan={fillRecipient}
-              onError={setFieldError}
+              onError={setToError}
               scanTestId="live-tao-send-scan"
+              error={toError || undefined}
             />
 
             <MyWalletsPicker wallets={myWallets} current={trimmedTo} onPick={fillRecipient} testIdPrefix="live-tao-send" />

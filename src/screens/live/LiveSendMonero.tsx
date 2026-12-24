@@ -174,6 +174,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
   const [amount, setAmount] = useState('');
   const [priority, setPriority] = useState<MoneroPriority>('normal');
   const [sweep, setSweep] = useState(false);
+  const [toError, setToError] = useState('');
   const [fieldError, setFieldError] = useState('');
   const [building, setBuilding] = useState(false);
   const [plan, setPlan] = useState<MoneroSendPlan | null>(null);
@@ -252,15 +253,18 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
 
   const fillRecipient = (addr: string) => {
     setTo(addr);
+    setToError('');
     setFieldError('');
   };
 
   const handleBuild = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Only this press's errors stay on the screen.
+    setToError('');
     setFieldError('');
 
     if (!to.trim()) {
-      setFieldError('Recipient address is required.');
+      setToError('Recipient address is required.');
       return;
     }
     if (!sweep) {
@@ -276,7 +280,9 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
       setPlan(result);
       setStep('review');
     } catch (err) {
-      if (err instanceof MoneroSendError && (err.code === 'invalid-address' || err.code === 'invalid-amount')) {
+      if (err instanceof MoneroSendError && err.code === 'invalid-address') {
+        setToError(err.message);
+      } else if (err instanceof MoneroSendError && err.code === 'invalid-amount') {
         setFieldError(err.message);
       } else {
         setFieldError(friendlyMoneroSendError(err));
@@ -586,8 +592,9 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
               onChange={(e) => setTo(e.target.value)}
               testId="live-xmr-send-to"
               onScan={fillRecipient}
-              onError={setFieldError}
+              onError={setToError}
               scanTestId="live-xmr-send-scan"
+              error={toError || undefined}
             />
 
             {/* The same three recipient helpers as every other Send screen
