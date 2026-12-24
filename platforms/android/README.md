@@ -113,7 +113,9 @@ states listed there).
 - Fingerprint or face unlock (`SecureVaultPlugin`, `BiometricVault`, `BiometricKey`). The password
   is sealed with an AES key that an RSA key in the Keystore wraps; the RSA key opens only with a
   prompt (BiometricPrompt, class 3 biometrics) and is destroyed when a finger or face is enrolled,
-  as the iPhone's Keychain item is. Saving needs no prompt, reading does. A phone whose only
+  as the iPhone's Keychain item is. Saving needs no prompt, reading does. A read deletes the saved
+  passwords only for what can never work again: a key store that does not answer is "failed", and no
+  new key is made over one that wraps a password. A phone whose only
   biometric is class 2 (many face unlocks) answers `none`, and the app offers nothing.
 - Recents shows no picture of the app. The saved picture of an app that was left is turned off
   (`setRecentsScreenshotEnabled(false)` from Android 13; before it the window is secure,

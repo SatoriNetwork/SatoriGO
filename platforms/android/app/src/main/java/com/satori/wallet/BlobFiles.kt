@@ -21,6 +21,10 @@ class BlobFiles(
 
     fun has(name: String): Boolean = fileOf(name).exists()
 
+    /** No entry that [counts], for certain: a folder that is there and cannot be listed may hold one. */
+    fun holdsNothing(counts: (String) -> Boolean = { true }): Boolean =
+        !(folder.exists() && folder.listFiles() == null) && keys().none(counts)
+
     /** Written beside the entry, forced to the disk ([toDisk]) and renamed over it. */
     fun write(name: String, bytes: ByteArray) {
         folder.mkdirs()

@@ -23,42 +23,47 @@ object BiometricKey {
     private const val ALIAS = "com.satori.wallet.biometric.v1"
     private const val PROVIDER = "AndroidKeyStore"
 
-    private fun store() = KeyStore.getInstance(PROVIDER).apply { load(null) }
+    private val androidKeystore = { KeyStore.getInstance(PROVIDER).apply { load(null) } }
 
     /**
-     * The public half, for saving a password: the pair is made when there is none, and made again
-     * when new enrolment destroyed the one there was, so a password saved after an unlock with the
-     * password works with the fingers and faces the phone knows now.
+     * The public half, for saving a password. A pair Android says is permanently invalidated (another finger
+     * or face was enrolled) opens nothing again: what [saved] holds is deleted and a new pair made, so a
+     * password saved after an unlock with the password works with the fingers and faces the phone knows now.
+     *
+     * Where the pair cannot be had for any other reason it is made only while [saved] holds nothing: making
+     * one deletes the one that was there, and on Android 8 to 11 a key store that only did not answer says
+     * it has none.
      */
     @Synchronized
-    fun publicKey(): PublicKey {
-        val store = store()
-        if (store.containsAlias(ALIAS)) {
-            try {
-                unwrapCipher()
-            } catch (e: KeyPermanentlyInvalidatedException) {
-                store.deleteEntry(ALIAS)
-            }
+    fun publicKey(saved: BlobFiles, keystore: () -> KeyStore = androidKeystore, make: () -> Unit = ::generate): PublicKey {
+        try {
+            unwrapCipher(keystore)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            saved.keys().forEach(saved::remove)
+            keystore().deleteEntry(ALIAS)
+            make()
+        } catch (e: Exception) {
+            if (!saved.holdsNothing()) throw e
+            make()
         }
-        if (!store.containsAlias(ALIAS)) generate()
-        val keystorePublic = store.getCertificate(ALIAS).publicKey
+        val keystorePublic = keystore().getCertificate(ALIAS).publicKey
         // A plain copy, so saving never touches the Keystore's rules for the key.
         return KeyFactory.getInstance(keystorePublic.algorithm).generatePublic(X509EncodedKeySpec(keystorePublic.encoded))
     }
 
     /**
-     * The cipher the prompt authorises. Throws when there is no pair, or when new enrolment
-     * destroyed it ([KeyPermanentlyInvalidatedException]): both mean the saved passwords are gone.
+     * The cipher the prompt authorises. Throws [KeyPermanentlyInvalidatedException] for a pair that will
+     * never work again; anything else thrown, no pair given too, may be the key store not answering.
      */
     @Synchronized
-    fun unwrapCipher(): Cipher {
-        val key = store().getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException("no biometric key")
+    fun unwrapCipher(keystore: () -> KeyStore = androidKeystore): Cipher {
+        val key = keystore().getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException("no biometric key")
         return BiometricVault.unwrapCipher(key)
     }
 
     @Synchronized
     fun delete() {
-        val store = store()
+        val store = androidKeystore()
         if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
     }
 

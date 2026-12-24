@@ -13,7 +13,6 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
-import java.security.GeneralSecurityException
 
 /**
  * The vault, as `SecureVault` in src/platform/native.ts: the wallet's ENCRYPTED vault and the app's
@@ -32,7 +31,8 @@ import java.security.GeneralSecurityException
 @CapacitorPlugin(name = "SecureVault")
 class SecureVaultPlugin : Plugin() {
     private val files by lazy { VaultFiles(File(context.filesDir, "vault"), VaultCrypto(KeystoreKey::get)) }
-    private val passwords by lazy { BiometricVault(BlobFiles(File(context.filesDir, "biometric")), BiometricKey::publicKey) }
+    private val saved by lazy { BlobFiles(File(context.filesDir, "biometric")) }
+    private val passwords by lazy { BiometricVault(saved) { BiometricKey.publicKey(saved) } }
 
     @PluginMethod
     fun get(call: PluginCall) {
@@ -108,40 +108,32 @@ class SecureVaultPlugin : Plugin() {
 
     /**
      * Reads a saved password, showing the system prompt with `reason`. With no value it says why:
-     * "cancelled", "failed" (the item stays) or "gone" (nothing saved, or the key died when fingers
-     * or faces changed; everything saved is deleted, so the next unlock with the password can save it
-     * again). As on the iPhone, the prompt is the system's, over our lock screen.
+     * "cancelled", "failed" (the item stays) or "gone" (nothing saved, or what was can never be
+     * opened again, [BiometricAnswers.read]; everything saved is deleted, so the next unlock with the
+     * password can save it again). As on the iPhone, the prompt is the system's, over our lock screen.
      */
     @PluginMethod
     fun getBiometric(call: PluginCall) {
         val key = call.getString("key") ?: return call.reject("Must provide key")
         val reason = call.getString("reason") ?: "Unlock your wallet"
-        val gone = {
-            runCatching { forgetAll() }
-            call.resolve(JSObject().put("value", JSObject.NULL).put("outcome", "gone"))
+        val answer = { outcome: String ->
+            if (outcome == "gone") runCatching { forgetAll() }
+            call.resolve(JSObject().put("value", JSObject.NULL).put("outcome", outcome))
         }
         val blob = runCatching { passwords.blob(key) }.getOrElse { return call.reject("Could not read the saved password", it as Exception) }
-            ?: return gone()
-        val cipher = try {
-            BiometricKey.unwrapCipher()
-        } catch (e: Exception) {
-            return gone()
-        }
-        val answer = { outcome: String -> call.resolve(JSObject().put("value", JSObject.NULL).put("outcome", outcome)) }
+            ?: return answer("gone")
+        val cipher = BiometricAnswers.read(answer) { BiometricKey.unwrapCipher() } ?: return
         val host = activity as? FragmentActivity ?: return call.reject("The app is not on screen")
         host.runOnUiThread {
             val callback = object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     val unwrapped = result.cryptoObject?.cipher ?: return answer("failed")
-                    try {
-                        call.resolve(JSObject().put("value", passwords.open(key, blob, unwrapped)))
-                    } catch (e: GeneralSecurityException) {
-                        gone()
-                    }
+                    val password = BiometricAnswers.read(answer) { passwords.open(key, blob, unwrapped) } ?: return
+                    call.resolve(JSObject().put("value", password))
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    if (BiometricAnswers.outcome(errorCode) == "gone") gone() else answer(BiometricAnswers.outcome(errorCode))
+                    answer(BiometricAnswers.outcome(errorCode))
                 }
             }
             val info = BiometricPrompt.PromptInfo.Builder()

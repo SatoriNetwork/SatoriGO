@@ -1,10 +1,10 @@
 package com.satori.wallet
 
 import java.nio.ByteBuffer
-import java.security.GeneralSecurityException
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.spec.MGF1ParameterSpec
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.OAEPParameterSpec
@@ -43,9 +43,9 @@ class BiometricVault(private val blobs: BlobFiles, private val publicKey: () -> 
 
     /** The password in [blob], opened with [unwrapped]: the cipher from [unwrapCipher] after the prompt accepted it. */
     fun open(name: String, blob: ByteArray, unwrapped: Cipher): String {
-        if (blob.size < 2) throw GeneralSecurityException("saved password too short")
+        if (blob.size < 2) throw BadPaddingException("saved password too short")
         val wrappedSize = ByteBuffer.wrap(blob).short.toInt() and 0xffff
-        if (blob.size < 2 + wrappedSize) throw GeneralSecurityException("saved password too short")
+        if (blob.size < 2 + wrappedSize) throw BadPaddingException("saved password too short")
         val dataKey = unwrapped.doFinal(blob, 2, wrappedSize)
         val plain = VaultCrypto { SecretKeySpec(dataKey, "AES") }.open(name, blob.copyOfRange(2 + wrappedSize, blob.size))
         return String(plain, Charsets.UTF_8)
