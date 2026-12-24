@@ -13,7 +13,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Toggle } from '../../components/Toggle';
 import { writeWatch } from '../../services/alerts/app';
-import { when } from './LivePhoneData';
+import { useAskedWhileOpen, when } from './LivePhoneData';
 import type { AlertsStatus, NativeAlerts } from '../../platform/types';
 
 const SWITCH = 'Notify me about money and shared wallets';
@@ -25,8 +25,6 @@ const UNREADABLE = 'Could not read the alerts on this phone.';
 /** In place of when it last looked: with no account to look at, whatever the reason, the shell runs nothing. */
 const NOTHING_WATCHED = 'Nothing is watched.';
 const NOTE = { fontSize: 11, margin: '10px 2px 0', lineHeight: 1.5 };
-
-const REFRESH_MS = 5000;
 
 function looked(status: AlertsStatus): string {
   if (status.lastRun === null) return 'It has not looked yet.';
@@ -56,19 +54,7 @@ export function LiveAlerts({ alerts, monero }: LiveAlertsProps) {
     }
   }, [alerts]);
 
-  // The shell sends the page no events, so it is asked: while open, and on coming back.
-  useEffect(() => {
-    void refresh();
-    const again = () => void refresh();
-    const timer = setInterval(again, REFRESH_MS);
-    window.addEventListener('satori-resume', again);
-    document.addEventListener('visibilitychange', again);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('satori-resume', again);
-      document.removeEventListener('visibilitychange', again);
-    };
-  }, [refresh]);
+  useAskedWhileOpen(refresh);
 
   /** One thing at a time; a failure is said, not lost. */
   const run = async (action: () => Promise<unknown>) => {

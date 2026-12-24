@@ -50,6 +50,22 @@ const PROBLEMS: Record<Exclude<PhoneDataProblem, 'no-location-service'>, string>
 
 const REFRESH_MS = 5000;
 
+/** The shell sends the page no events, so it is asked: at once, while open, and on coming back. */
+export function useAskedWhileOpen(refresh: () => Promise<void>): void {
+  useEffect(() => {
+    void refresh();
+    const again = () => void refresh();
+    const timer = setInterval(again, REFRESH_MS);
+    window.addEventListener('satori-resume', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('satori-resume', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [refresh]);
+}
+
 export function when(at: number): string {
   const d = new Date(at);
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -95,19 +111,7 @@ export function LivePhoneData({ phone, scan = nativeScanQr }: LivePhoneDataProps
     }
   }, [phone]);
 
-  // The service sends the page no events, so it is asked: while open, and on coming back.
-  useEffect(() => {
-    void refresh();
-    const again = () => void refresh();
-    const timer = setInterval(again, REFRESH_MS);
-    window.addEventListener('satori-resume', again);
-    document.addEventListener('visibilitychange', again);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('satori-resume', again);
-      document.removeEventListener('visibilitychange', again);
-    };
-  }, [refresh]);
+  useAskedWhileOpen(refresh);
 
   /** One thing at a time; a failure is said, not lost. */
   const run = async (action: () => Promise<unknown>) => {
