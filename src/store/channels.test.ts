@@ -27,7 +27,7 @@ import { KIND } from '../services/nostr/kinds';
 import { openNote, sealNote, type Note } from '../services/nostr/note';
 import { putBackRecords } from '../services/chain/backupRecords';
 import { fakeChain, lockOfKey, nameOf, ONE_PHRASE as PAYER_PHRASE, OTHER_PHRASE as RECEIVER_PHRASE, TestStorage, walletsOn, type FakeChain } from '../test/fakeChannelWorld';
-import { flood as manyNotes } from '../test/fakeGroups';
+import { flood as manyNotes, junkNote } from '../test/fakeGroups';
 import { fakeRelays } from '../test/fakeRelays';
 import { backDay, backWords, noMoreWords } from '../screens/live/channelWords';
 import {
@@ -138,6 +138,26 @@ async function restarted(): Promise<typeof import('./channels')> {
   return import('./channels');
 }
 const wipe = async (who: LiveWalletService) => storage.remove(nameOf(who));
+/** Somebody else who pays `to`, a channel key: their channel, and the notes they write of it. */
+function otherPayer(name: string, to: string) {
+  const secret = sha256(new TextEncoder().encode(name));
+  const key = bytesToHex(secp256k1.getPublicKey(secret, true));
+  const script = channelScript({ senderPubkey: hexToBytes(key), receiverPubkey: hexToBytes(to), timeout: timeoutOfDays(30) });
+  const address = p2shAddress(script, EVRMORE_MAINNET);
+  const content = JSON.stringify({ v: 1, blockchain: 'evrmore_mainnet', script: bytesToHex(script) });
+  return {
+    key,
+    address,
+    script,
+    /** The note that says the channel is there. */
+    says: (at: number) => sealNote({ kind: KIND.CHANNEL_PAYMENT, name: address, to, content, at }, secret),
+  };
+}
+/** As many other notes of `from` to `to` as a relay gives at once, a second apart from `at` on. */
+const crowd = (from: string, to: string, at: number, names = (i: number) => [`note ${i}`]) =>
+  Array.from({ length: 500 }, (_, i) => junkNote(from, to, names(i), at + i, KIND.CHANNEL_PAYMENT));
+/** The name a relay keeps a note by. */
+const underName = (note: Note) => note.tags.find(([tag]) => tag === 'd')![1];
 const signedHere = async () => ((await kept(payer))[0].commitments as { partialTxHex: string }[]).map((c) => c.partialTxHex);
 
 beforeAll(async () => {
@@ -1966,6 +1986,93 @@ describe('more sent to this wallet than the relays give at once', () => {
     expect(await look()).toMatchObject({ cut: true, channels: [{ address, paid: money(before + COIN), canClaim: true }] });
   });
 
+  describe('MONEY: a later payment of a payer this phone knows is listed and can be claimed, though 500 newer notes came from', () => {
+    const others = ['a stranger whose channel is on the list', 'another payer who is kept'];
+    /** Their channel is on the receiver's list: a look found it, or the phone had it from before. */
+    async function listed(who: string, other: ReturnType<typeof otherPayer>) {
+      chain.give(bytesToHex(p2shOutputScript(other.script)), COIN);
+      if (who === others[0]) fakeRelays.given([other.says(NOW - 100)]);
+      else
+        await storage.set(nameOf(receiver), [
+          ...(await kept(receiver)),
+          { script: bytesToHex(other.script), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] },
+        ]);
+      expect((await look()).channels.map((c) => c.address)).toContain(other.address);
+    }
+    /** A channel the receiver has seen with nothing paid, then a payment on it, and 500 newer notes of `other`, who is
+     *  listed, as each of `more` is. It gives the payment's note. */
+    async function crowded(who: string, more: { who: string; other: ReturnType<typeof otherPayer> }[] = []) {
+      phoneClock(NOW);
+      const address = await opened();
+      const other = otherPayer('the crowd', keyOf(receiver));
+      for (const each of [{ who, other }, ...more]) await listed(each.who, each.other);
+      expect(await view(receiver, address)).toMatchObject({ paid: money(0n), canClaim: false });
+      await paid(address, COIN);
+      const note = given().at(-1)!;
+      phoneClock(NOW + 1000);
+      fakeRelays.given(crowd(other.key, keyOf(receiver), NOW + 60));
+      return { address, note, other };
+    }
+    /** The payment is on the list, and its claim is of all of it. */
+    async function comes(address: string) {
+      expect((await look()).channels.find((c) => c.address === address)).toMatchObject({ paid: money(COIN), canClaim: true });
+      expect(await claimDrawn(address)).toMatchObject({ paid: money(COIN), note: null });
+    }
+
+    it.each(others)('%s', async (who) => {
+      await comes((await crowded(who)).address);
+    });
+
+    it('one of them, and though 500 fresh keys wrote under the very name of its note, each newer than the payment', async () => {
+      const { address, note } = await crowded(others[0]);
+      const names = [underName(note)];
+      const fresh = (i: number) => bytesToHex(sha256(new TextEncoder().encode(`fresh ${i}`)));
+      fakeRelays.given(Array.from({ length: 500 }, (_, i) => junkNote(fresh(i), keyOf(receiver), names, NOW + 100 + i, KIND.CHANNEL_PAYMENT)));
+      await comes(address);
+    });
+
+    it('one of them, and though the payers of other listed channels, kept and unkept, wrote one note each under every other’s name', async () => {
+      const more = [others[1], others[0], others[1]].map((who, i) => ({ who, other: otherPayer(`listed ${i}`, keyOf(receiver)) }));
+      const { address, note, other } = await crowded(others[0], more);
+      const all = [other, ...more.map((each) => each.other)];
+      const names = [underName(note), ...all.map((each) => underName(each.says(0)))];
+      for (const [i, each] of all.entries())
+        fakeRelays.given(names.flatMap((name, n) => (n === i + 1 ? [] : [junkNote(each.key, keyOf(receiver), [name], NOW + 700 + n, KIND.CHANNEL_PAYMENT)])));
+      await comes(address);
+    });
+
+    it('one of them, and though they wrote 500 more that name its note second, each under a fresh first name', async () => {
+      const { address, note, other } = await crowded(others[0]);
+      fakeRelays.given(crowd(other.key, keyOf(receiver), NOW + 100, (i) => [`fresh ${i}`, underName(note)]));
+      await comes(address);
+    });
+
+    it('one of them, with more channels than one question holds: each is asked for', async () => {
+      const { address, other } = await crowded(others[0]);
+      const lots = Array.from({ length: 21 }, (_, i) => otherPayer(`of many ${i}`, keyOf(receiver)));
+      for (const each of lots) chain.give(bytesToHex(p2shOutputScript(each.script)), COIN);
+      const row = (each: (typeof lots)[number]) => ({ script: bytesToHex(each.script), hidden: false, createdAt: new Date(0).toISOString(), commitments: [], coins: [] });
+      // The one that was paid on is last: in the last question there is.
+      await storage.set(nameOf(receiver), [...lots.map(row), ...(await kept(receiver)).reverse()]);
+      fakeRelays.calls = [];
+      await comes(address);
+      const asked = new Set(fakeRelays.calls.flatMap((call) => ('read' in call ? (call.read.named ?? []) : [])).map(({ from, d }) => `${from} ${d}`));
+      const names = [other, ...lots].map((each) => `${each.key} ${underName(each.says(0))}`);
+      expect([...asked]).toEqual(expect.arrayContaining(names));
+    });
+  });
+
+  it.each(['its payer', 'this wallet'])('a claim is not said to lack a relay’s answer because %s wrote 500 other notes', async (who) => {
+    phoneClock(NOW);
+    const address = await opened();
+    await paid(address, COIN);
+    await look();
+    phoneClock(NOW + 1000);
+    const [writer, to] = who === 'its payer' ? [payer, receiver] : [receiver, payer];
+    fakeRelays.given(crowd(keyOf(writer), keyOf(to), NOW + 60));
+    expect(await claimDrawn(address)).toMatchObject({ paid: money(COIN), note: null });
+  });
+
   it('changes no word of a claim, nor what it takes', async () => {
     const address = await opened();
     await paid(address, COIN);
@@ -2544,11 +2651,15 @@ describe('MONEY: a channel on another of the wallet\'s keys than its first', () 
 
     const kinds = [KIND.CHANNEL_PAYMENT];
     const anyone = (key: string) => [{ read: { kinds, to: [key] } }, { read: { kinds, from: [key] } }];
-    const paidTo = (key: string) => [{ read: { kinds, to: [key], from: [keyOf(payer)] } }, ...anyone(key)];
+    const paidTo = (key: string, address: string) => [
+      { read: { kinds, to: [key], named: [{ from: keyOf(payer), d: underName(sealNote({ kind: kinds[0], name: address, to: key, content: 'x' }, payer.deriveKey(0).privateKey)) }] } },
+      { read: { kinds, to: [key], from: [keyOf(payer)] } },
+      ...anyone(key),
+    ];
     // The first key is asked for whatever channel it is, as before a payment.
     const claims: [string, unknown[]][] = [
-      [near, paidTo(first)],
-      [far, [...anyone(first), ...paidTo(later)]],
+      [near, paidTo(first, near)],
+      [far, [...anyone(first), ...paidTo(later, far)]],
     ];
     for (const [address, questions] of claims) {
       fakeRelays.calls = [];
@@ -2757,6 +2868,17 @@ describe('MONEY: a channel on another of the wallet\'s keys than its first', () 
     ])('%s asks for the payer of the later one by itself with that key, so that no flood of strangers there can put the payment out', async (_, asks) => {
       await asks();
       expect(fakeRelays.calls).toContainEqual({ read: { kinds: [KIND.CHANNEL_PAYMENT], to: [later], from: [keyOf(payer)] } });
+    });
+
+    it('MONEY: a later payment to it is listed and can be claimed, though 500 newer notes came to that key from a stranger whose channel is on the list', async () => {
+      const at = Math.floor(Date.now() / 1000);
+      const other = otherPayer('the crowd', later);
+      chain.give(bytesToHex(p2shOutputScript(other.script)), COIN);
+      fakeRelays.given([other.says(at - 100)]);
+      expect((await channelsOf(to)).map((c) => c.address)).toContain(other.address);
+      await paid(far, COIN);
+      fakeRelays.given(crowd(other.key, later, at + 60));
+      expect((await channelsOf(to)).find((c) => c.address === far)).toMatchObject({ paid: money(2n * COIN), canClaim: true });
     });
   });
 

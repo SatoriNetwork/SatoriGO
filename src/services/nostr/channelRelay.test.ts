@@ -7,15 +7,15 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 vi.mock('./relays', () => import('../../test/fakeRelays'));
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import { fakeKey } from '../../test/fakeGroups';
+import { fakeKey, junkNote } from '../../test/fakeGroups';
 import { fakeRelays, publish } from '../../test/fakeRelays';
 import { EVRMORE_MAINNET, EVRMORE_TESTNET, RAVENCOIN_MAINNET } from '../chain/chainParams';
 import { channelScript, signCommitment, timeoutOfDays, type ChannelCoin } from '../chain/channel';
 import { p2shAddress } from '../chain/p2sh';
-import { fits, paymentsFor, publishPayment, type ChannelPayment } from './channelRelay';
+import { fits, paymentsFor, publishPayment, type ChannelPayment, type PaidFrom } from './channelRelay';
 import { NostrError } from './errors';
 import { KIND } from './kinds';
-import { openNote, sealNote, type Mine } from './note';
+import { openNote, sealNote, type Mine, type Note } from './note';
 
 const COIN = 100_000_000n;
 const NET = EVRMORE_MAINNET;
@@ -42,7 +42,10 @@ const saying = (p: ChannelPayment, change: object = {}) => JSON.stringify({ v: 1
 /** A note of `content` from `writer`, on the relays under `name`. */
 const write = (content: string, name: string, writer: Mine = PAYER, to = RECEIVER) =>
   publish([sealNote({ kind: KIND.CHANNEL_PAYMENT, name, to: to.hex, content }, writer.privateKey)]);
-const read = async (mine: Mine, payers: string[] = [], net = NET) => (await paymentsFor(net, mine, payers)).payments;
+const read = async (mine: Mine, channels: PaidFrom[] = [], net = NET) => (await paymentsFor(net, mine, channels)).payments;
+/** The channel of [PAYMENT], known to the one it pays. */
+const ON: PaidFrom = { payer: PAYER.hex, address: addressOf(PAYMENT) };
+const dOf = (note: Note) => note.tags.find(([tag]) => tag === 'd')![1];
 
 beforeEach(() => fakeRelays.reset());
 
@@ -138,9 +141,9 @@ describe('a note that does not count is dropped alone', () => {
   ])('%s', async (_, bad) => {
     await bad();
     expect(fakeRelays.notes()).toHaveLength(1);
-    expect(await read(RECEIVER, [PAYER.hex])).toEqual([]);
+    expect(await read(RECEIVER, [ON])).toEqual([]);
     await publishPayment(PAYMENT, AT, NET, PAYER);
-    expect(await read(RECEIVER, [PAYER.hex])).toEqual([{ ...PAYMENT, at: AT }]);
+    expect(await read(RECEIVER, [ON])).toEqual([{ ...PAYMENT, at: AT }]);
   });
 
   it('and none is taken on another chain than its own', async () => {
@@ -149,12 +152,26 @@ describe('a note that does not count is dropped alone', () => {
   });
 });
 
-describe('the keys that open the notes of a read', () => {
+it("a stranger's note never makes me the payer of a channel", async () => {
+  for (const receiver of [STRANGER, PAYER]) {
+    const mine = payment(RECEIVER, receiver);
+    await write(saying(mine), addressOf(mine), STRANGER);
+    await write(saying(mine, { partialTxHex: undefined, senderSigs: undefined }), `the script alone, to ${receiver.hex}`, STRANGER);
+  }
+  expect(fakeRelays.notes()).toHaveLength(4);
+  expect(await read(RECEIVER)).toEqual([]);
+  // Written with my key it is mine.
+  await publishPayment(payment(RECEIVER, PAYER), AT, NET, RECEIVER);
+  expect(await read(RECEIVER)).toHaveLength(1);
+});
+
+describe('the keys that name the notes of a read and open them', () => {
   it('are one a writer, however many its channels, and are worked out again by the next read', async () => {
-    for (const days of [10, 20, 30]) await publishPayment(payment(PAYER, RECEIVER, 1, days), AT, NET, PAYER);
+    const channels = [10, 20, 30].map((days) => payment(PAYER, RECEIVER, 1, days));
+    for (const each of channels) await publishPayment(each, AT, NET, PAYER);
     const keys = vi.spyOn(secp256k1, 'getSharedSecret');
     onTestFinished(() => keys.mockRestore());
-    expect(await read(RECEIVER)).toHaveLength(3);
+    expect(await read(RECEIVER, channels.map((each) => ({ ...ON, address: addressOf(each) })))).toHaveLength(3);
     expect(keys).toHaveBeenCalledTimes(1);
     await read(RECEIVER);
     expect(keys).toHaveBeenCalledTimes(2);
@@ -162,35 +179,46 @@ describe('the keys that open the notes of a read', () => {
 });
 
 describe('what the relays are asked', () => {
-  it('for a payer I know by itself, for anyone, and for my own', async () => {
-    await read(RECEIVER, [PAYER.hex]);
+  it('for a channel I know by the name of its note, for its payer by itself, for anyone, and for my own', async () => {
+    await publishPayment(PAYMENT, AT, NET, PAYER);
+    const d = dOf(fakeRelays.notes()[0]);
+    fakeRelays.calls = [];
+    await read(RECEIVER, [ON]);
     const kinds = [KIND.CHANNEL_PAYMENT];
-    expect(fakeRelays.calls).toEqual([
-      { read: { kinds, to: [RECEIVER.hex], from: [PAYER.hex] } },
-      { read: { kinds, to: [RECEIVER.hex] } },
-      { read: { kinds, from: [RECEIVER.hex] } },
-    ]);
+    expect(fakeRelays.calls).toHaveLength(4);
+    expect(fakeRelays.calls).toEqual(
+      expect.arrayContaining([
+        { read: { kinds, to: [RECEIVER.hex], named: [{ from: PAYER.hex, d }] } },
+        { read: { kinds, to: [RECEIVER.hex], from: [PAYER.hex] } },
+        { read: { kinds, to: [RECEIVER.hex] } },
+        { read: { kinds, from: [RECEIVER.hex] } },
+      ]),
+    );
   });
 
   it('and it is said whether a relay answered each read, and whether every relay did', async () => {
     await publishPayment(PAYMENT, AT, NET, PAYER);
     const payments = [{ ...PAYMENT, at: AT }];
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments, answered: true, whole: true, cut: false });
+    expect(await paymentsFor(NET, RECEIVER, [ON])).toEqual({ payments, answered: true, whole: true, cut: false });
     fakeRelays.behind = fakeRelays.notes();
     fakeRelays.silent = true;
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments, answered: true, whole: false, cut: false });
+    expect(await paymentsFor(NET, RECEIVER, [ON])).toEqual({ payments, answered: true, whole: false, cut: false });
     fakeRelays.down = true;
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [], answered: false, whole: false, cut: false });
+    expect(await paymentsFor(NET, RECEIVER, [ON])).toEqual({ payments: [], answered: false, whole: false, cut: false });
   });
 
-  it.each([1, 2, 3])('read %i of the three unanswered: what the others bring is there, and it is not said to be answered', async (unanswered) => {
+  it.each([1, 2, 3, 4])('read %i of the four unanswered: what the others bring is there, it is not said to be answered, and it is whole all the same unless the channel was asked for by that one', async (unanswered) => {
     await publishPayment(PAYMENT, AT, NET, PAYER);
     fakeRelays.calls = [];
-    fakeRelays.onCall = () => {
-      if (fakeRelays.calls.length === unanswered) throw new NostrError('unreachable');
+    let byName = false;
+    fakeRelays.onCall = (call) => {
+      if (fakeRelays.calls.length !== unanswered) return;
+      byName = 'read' in call && !!call.read.named;
+      throw new NostrError('unreachable');
     };
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: false, whole: false, cut: false });
-    expect(fakeRelays.calls).toHaveLength(3);
+    const got = await paymentsFor(NET, RECEIVER, [ON]);
+    expect(got).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: false, whole: !byName, cut: false });
+    expect(fakeRelays.calls).toHaveLength(4);
   });
 });
 
@@ -208,27 +236,107 @@ describe('more than a relay gives to one question', () => {
     newer(499, STRANGER);
     expect(await paymentsFor(NET, RECEIVER, [])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true, cut: true });
     newer(500, STRANGER);
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true, cut: true });
+    expect(await paymentsFor(NET, RECEIVER, [ON])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true, cut: true });
     // A payer not known is behind them, and that is all there is to tell.
     expect(await paymentsFor(NET, RECEIVER, [])).toEqual({ payments: [], answered: true, whole: true, cut: true });
   });
 
   it('is said of what anyone wrote to this key alone: not of what it wrote itself, nor of a relay that is silent', async () => {
     newer(500, RECEIVER, PAYER);
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [], answered: true, whole: false, cut: false });
+    expect(await paymentsFor(NET, RECEIVER, [ON])).toEqual({ payments: [], answered: true, whole: true, cut: false });
     fakeRelays.reset();
     fakeRelays.silent = true;
-    expect(await paymentsFor(NET, RECEIVER, [PAYER.hex])).toEqual({ payments: [], answered: true, whole: false, cut: false });
+    expect(await paymentsFor(NET, RECEIVER, [ON])).toEqual({ payments: [], answered: true, whole: false, cut: false });
     // The one that answers is full.
     newer(500, STRANGER);
     fakeRelays.behind = fakeRelays.notes();
     expect(await paymentsFor(NET, RECEIVER, [])).toMatchObject({ answered: true, cut: true });
   });
 
-  it('of the payer’s own is not whole, to the one paid and to the payer', async () => {
+  // Until a channel was asked for by the name of its note, 500 others of its payer hid it, and it was not whole.
+  it('of the payer’s own IS whole, to the one paid, who has the payment, and to the payer', async () => {
+    await publishPayment(PAYMENT, AT, NET, PAYER);
     newer(500, PAYER);
-    expect((await paymentsFor(NET, RECEIVER, [PAYER.hex])).whole).toBe(false);
-    expect((await paymentsFor(NET, PAYER, [])).whole).toBe(false);
+    expect(await paymentsFor(NET, RECEIVER, [ON])).toEqual({ payments: [{ ...PAYMENT, at: AT }], answered: true, whole: true, cut: true });
+    expect(await paymentsFor(NET, PAYER, [])).toMatchObject({ answered: true, whole: true });
+  });
+
+  describe('MONEY: puts out no payment on a channel I know, whoever wrote it and under whatever name', () => {
+    const others = [1, 2, 3].map((i) => fakeKey(`other payer ${i}`));
+    const theirs = others.map((key) => payment(key, RECEIVER));
+    const known = [ON, ...theirs.map((each, i) => ({ payer: others[i].hex, address: addressOf(each) }))];
+    const junk = (from: string, names: string[], at: number) => junkNote(from, RECEIVER.hex, names, at, KIND.CHANNEL_PAYMENT);
+    const nameOf = (address: string, writer: Mine) =>
+      dOf(sealNote({ kind: KIND.CHANNEL_PAYMENT, name: address, to: RECEIVER.hex, content: 'x' }, writer.privateKey));
+    const [mine, ...names] = known.map(({ address }, i) => nameOf(address, [PAYER, ...others][i]));
+
+    beforeEach(async () => {
+      await publishPayment(PAYMENT, AT, NET, PAYER);
+      // Whoever is asked for by its key alone, or by none, is behind these.
+      fakeRelays.given(Array.from({ length: 500 }, (_, i) => junk(others[0].hex, [`note ${i}`], AT + 1000 + i)));
+    });
+    const comes = async () => expect(await paymentsFor(NET, RECEIVER, known)).toMatchObject({ payments: [{ ...PAYMENT, at: AT }], whole: true });
+
+    it('500 fresh keys, each under the name of its note', async () => {
+      fakeRelays.given(Array.from({ length: 500 }, (_, i) => junk(fakeKey(`fresh ${i}`).hex, [mine], AT + 1 + i)));
+      await comes();
+    });
+
+    it('the payers of my other channels, one note each under every other’s name', async () => {
+      const all = [mine, ...names];
+      for (const [i, key] of others.entries()) fakeRelays.given(all.flatMap((name, n) => (n === i + 1 ? [] : [junk(key.hex, [name], AT + 1 + n)])));
+      await comes();
+    });
+
+    it('one of them, 500 notes of a fresh name each and this one’s after it', async () => {
+      fakeRelays.given(Array.from({ length: 500 }, (_, i) => junk(others[0].hex, [`fresh ${i}`, mine], AT + 1 + i)));
+      await comes();
+    });
+  });
+});
+
+describe('more channels than one question holds', () => {
+  const MANY = 23;
+  const days = Array.from({ length: MANY }, (_, i) => i + 1);
+  const all = days.map((each) => payment(PAYER, RECEIVER, 1, each));
+  const known = all.map((each) => ({ ...ON, address: addressOf(each) }));
+  const byName = () => fakeRelays.calls.flatMap((call) => ('read' in call && call.read.named ? [call.read.named] : []));
+
+  beforeEach(async () => {
+    for (const each of all) await publishPayment(each, AT, NET, PAYER);
+    fakeRelays.calls = [];
+  });
+
+  it('are asked for in several, each channel once, no more than ten to one and four of them at a time', async () => {
+    const lots = Array.from({ length: 61 }, (_, i) => ({ ...ON, address: `channel ${i}` }));
+    let [out, most] = [0, 0];
+    fakeRelays.onCall = async (call) => {
+      if (!('read' in call) || !call.read.named) return;
+      most = Math.max(most, (out += 1));
+      await new Promise((done) => setTimeout(done));
+      out -= 1;
+    };
+    await paymentsFor(NET, RECEIVER, lots);
+    expect(byName().map((named) => named.length)).toEqual([10, 10, 10, 10, 10, 10, 1]);
+    expect(new Set(byName().flat().map(({ d }) => d)).size).toBe(61);
+    expect(most).toBe(4);
+  });
+
+  it('and it is whole only where each of those was answered, by every relay', async () => {
+    // Nothing else brings them: the payer wrote as much as a relay gives since.
+    fakeRelays.given(Array.from({ length: 500 }, (_, i) => junkNote(PAYER.hex, RECEIVER.hex, [`note ${i}`], AT + 1 + i, KIND.CHANNEL_PAYMENT)));
+    const got = await paymentsFor(NET, RECEIVER, known);
+    expect(got).toMatchObject({ answered: true, whole: true });
+    expect(got.payments.map((p) => p.script).sort()).toEqual(all.map((p) => p.script).sort());
+    for (const which of [0, 1, 2]) {
+      fakeRelays.calls = [];
+      fakeRelays.onCall = (call) => {
+        if ('read' in call && call.read.named && byName().length === which + 1) throw new NostrError('unreachable');
+      };
+      const part = await paymentsFor(NET, RECEIVER, known);
+      expect(part).toMatchObject({ answered: false, whole: false });
+      expect(part.payments).toHaveLength(MANY - [10, 10, 3][which]);
+    }
   });
 });
 

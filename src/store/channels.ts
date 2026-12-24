@@ -51,7 +51,7 @@ import { CoinSendHeldError, isCleanBroadcastRejection, nodeReason } from '../ser
 import { verifyInputAmounts } from '../services/chain/verifyUtxo';
 import { eachAtOnce } from '../services/eachAtOnce';
 import { readMagicRecords, type MagicChannel } from '../services/magicRecords';
-import { fits, paymentsFor, publishPayment, type ChannelSaid } from '../services/nostr/channelRelay';
+import { fits, paymentsFor, publishPayment, type ChannelSaid, type PaidFrom } from '../services/nostr/channelRelay';
 import { NostrError } from '../services/nostr/errors';
 import { getStorage } from '../services/storage';
 import { liveService } from './liveStore';
@@ -601,24 +601,24 @@ async function fromMagic(me: Me, rows: readonly Row[]): Promise<{ brought: Broug
 /** What the relays hold for this wallet's first key and for each other one of its keys that a channel of `rows` is on,
  *  paid to it or by it. Each key is asked for by itself, and no other key of the wallet is. Whatever they say is only
  *  brought here: the engine checks it. What came counts, whether or not each thing asked was `answered`
- *  by some relay, or the `whole` of it by every one. Anyone can write that they opened a channel for me,
+ *  by some relay, or every one answered for the channels of `rows` that pay it (`whole`). Anyone can write that they opened a channel for me,
  *  and each one is looked up on the chain: of those neither the phone nor a note of my own names, only the
  *  newest are brought, last. */
 async function fromRelays(me: Me, rows: readonly Pick<Row, 'script'>[]): Promise<{ brought: Brought[]; answered: boolean; whole: boolean; cut: boolean; note: string | null }> {
-  const payersOf = new Map([[me.key, new Set<string>()]]);
-  for (const row of rows) {
-    const k = known(me, row);
+  const kept = new Set(rows.map((row) => row.script));
+  const channelsOf = new Map<string, PaidFrom[]>([[me.key, []]]);
+  for (const script of kept) {
+    const k = known(me, { script });
     if (!k) continue;
-    const payers = payersOf.get(k.key) ?? new Set();
-    if (k.role === 'receiver') payers.add(bytesToHex(k.terms.senderPubkey));
-    payersOf.set(k.key, payers);
+    const channels = channelsOf.get(k.key) ?? [];
+    if (k.role === 'receiver') channels.push({ payer: bytesToHex(k.terms.senderPubkey), address: k.address });
+    channelsOf.set(k.key, channels);
   }
-  const reads = await Promise.all([...payersOf].map(([key, payers]) => paymentsFor(me.net, me.keys.get(key)!, [...payers])));
+  const reads = await Promise.all([...channelsOf].map(([key, channels]) => paymentsFor(me.net, me.keys.get(key)!, channels)));
   const payments = reads.flatMap((read) => read.payments);
   const answered = reads.every((read) => read.answered);
   const whole = reads.every((read) => read.whole);
   const cut = reads.some((read) => read.cut);
-  const kept = new Set(rows.map((row) => row.script));
   const strange = payments.filter(({ script }) => !kept.has(script) && known(me, { script })?.role !== 'payer');
   const named = [...new Set(strange.sort((a, b) => b.at - a.at).map(({ script }) => script))];
   const newest = new Set(named.slice(0, STRANGERS_AT_ONCE));

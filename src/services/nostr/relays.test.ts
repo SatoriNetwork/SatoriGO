@@ -11,6 +11,7 @@ import { publish, readAllNotes, readNotes, type Query, type RelayOptions } from 
 import { waitingFrom } from './waiting';
 import * as memory from '../../test/fakeRelays';
 import { DELETION, deletionNote } from '../../test/deletionNote';
+import { junkNote } from '../../test/fakeGroups';
 
 // The real readNote, slow when a test says so, as on a slow phone. The time it takes is put on the clock and not
 // spent, so nothing hangs on how fast the machine is.
@@ -294,6 +295,53 @@ describe('6. what is asked', () => {
 
   it('with neither who it is to nor who wrote it, nothing: it throws', async () => {
     await expect(readNotes({ kinds: [KIND.SHARED_PAYMENT] }, through(LONG, a))).rejects.toThrow('a read names');
+    expect(a.visits()).toBe(0);
+  });
+
+  it('by name: only the notes of those names, of those writers, in one question and one of each', async () => {
+    const [one, two, three] = [letter('one'), letter('two', { from: CAROL }), letter('three')];
+    const late = { at: NOW - 1 };
+    a.put(one, two, three, byHand(dOf(one), { from: CAROL, ...late }), byHand(dOf(two), late));
+    const filters = asked();
+    const named = [{ from: publicKey(ALICE), d: dOf(one) }, { from: nameOf(CAROL), d: dOf(two) }];
+    const got = await readNotes({ ...TO_BOB, named }, through(LONG, a));
+    expect(ids(got.notes).sort()).toEqual(ids([one, two]).sort());
+    expect(got.whole).toBe(true);
+    expect(filters()).toEqual(
+      [[ALICE, one], [CAROL, two]].map(([from, note]) => ({
+        kinds: [KIND.SHARED_PAYMENT],
+        limit: 1,
+        '#p': [nameOf(BOB)],
+        authors: [nameOf(from as Uint8Array)],
+        '#d': [dOf(note as Note)],
+      })),
+    );
+    expect(a.visits()).toBe(1);
+  });
+
+  it('by name: whole when every relay ended its answer, and not when one refuses the question', async () => {
+    const one = letter('one');
+    a.put(one);
+    const query = { ...TO_BOB, named: [{ from: publicKey(ALICE), d: dOf(one) }] };
+    expect(await readNotes(query, through(LONG, a, b))).toStrictEqual({ notes: [one], whole: true });
+    b.manners.ending = 'closed';
+    expect(await readNotes(query, through(LONG, a, b))).toStrictEqual({ notes: [one], whole: false });
+  });
+
+  it('by name: a writer who puts many under its own name leaves the others their answer, and the question whole', async () => {
+    const one = letter('one');
+    a.put(one);
+    const writers = Array.from({ length: 5 }, (_, i) => publicKey(testSecret(`writer ${i}`)));
+    // Together more than one call takes. A relay keeps each by its first name and finds it by the second.
+    for (const [w, writer] of writers.entries())
+      a.put(...Array.from({ length: 500 }, (_, i) => junkNote(writer, publicKey(BOB), [`fresh ${i}`, `own ${w}`], NOW + i, KIND.SHARED_PAYMENT)));
+    const named = [...writers.map((from, w) => ({ from, d: `own ${w}` })), { from: publicKey(ALICE), d: dOf(one) }];
+    expect(await readNotes({ ...TO_BOB, named }, through(LONG, a))).toStrictEqual({ notes: [one], whole: true });
+  });
+
+  it('an empty list of names asks no relay', async () => {
+    a.put(letter('one'));
+    expect(await readNotes({ ...TO_BOB, named: [] }, through(LONG, a))).toStrictEqual({ notes: [], whole: true });
     expect(a.visits()).toBe(0);
   });
 

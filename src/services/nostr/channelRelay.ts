@@ -14,10 +14,12 @@ import * as secp256k1 from '@noble/secp256k1';
 import type { ChainNetwork } from '../chain/chainParams';
 import { readChannelScript, type Commitment } from '../chain/channel';
 import { p2shAddress, txFromHex } from '../chain/p2sh';
+import { eachAtOnce } from '../eachAtOnce';
 import { NostrError } from './errors';
+import { NAMED_AT_ONCE, type Query } from './filters';
 import { KIND } from './kinds';
-import { LONGEST_SIGNATURE, nameOnRelays, noteOpener, sealNote, type Mine, type Note } from './note';
-import { publish, readNotes } from './relays';
+import { LONGEST_SIGNATURE, nameOnRelays, noteOpener, recordName, sealNote, sharedKeys, type Mine, type Note } from './note';
+import { publish, readNotes, type NotesRead } from './relays';
 
 export interface ChannelPayment extends Commitment {
   /** The channel's redeem script, hex. */
@@ -36,6 +38,8 @@ export type SaidRead = ChannelSaid & {
 };
 
 const VERSION = 1;
+/** How many of the questions that name channels are out at once. */
+const QUESTIONS_AT_ONCE = 4;
 const HEX = /^(?:[0-9a-f]{2})+$/;
 const isHex = (value: unknown): value is string => typeof value === 'string' && HEX.test(value);
 
@@ -94,38 +98,51 @@ export interface PaymentsRead {
   payments: SaidRead[];
   /** Some relay answered each thing that was asked. */
   answered: boolean;
-  /** Each thing was answered, and every relay gave all it holds to the questions that name a writer: the payers known,
-   *  and this key's own. False: a relay may hold a later payment. Of a payer not known it does not say all was had. */
+  /** Every relay answered for each of the channels that were named. False: one may hold a later payment on them. Of
+   *  other channels it does not say that all was had. */
   whole: boolean;
   /** A relay had more of what anyone wrote to this key than it gives at once. Who wrote it is not known, so there is no
    *  reading on, and a channel of a payer not known may be behind a stranger's notes. */
   cut: boolean;
 }
 
+/** A channel known to pay this key. */
+export interface PaidFrom {
+  /** The payer's channel key. */
+  payer: string;
+  address: string;
+}
+
 /**
  * What the relays hold for this key: the payments made to it, and its own as a payer, for a phone that no longer has
  * them; of a channel nothing was paid on, the script. A relay that is behind gives an older one of a channel beside
- * the newer. The payers it knows (`payers`, their channel keys) are asked about by themselves too, so that no
- * stranger's notes can crowd theirs out. What came is given whether or not the rest was answered.
+ * the newer. The note of each channel known to pay it (`channels`) is asked for by its name, so that nobody's other notes
+ * can crowd it out. Their payers are asked about by themselves too, for a new channel of theirs: a stranger's notes cannot
+ * hide one, and theirs or another payer's can. What came is given whether or not the rest was answered.
  */
-export async function paymentsFor(net: ChainNetwork, mine: Mine, payers: readonly string[]): Promise<PaymentsRead> {
+export async function paymentsFor(net: ChainNetwork, mine: Mine, channels: readonly PaidFrom[]): Promise<PaymentsRead> {
   const kinds = [KIND.CHANNEL_PAYMENT];
-  const me = bytesToHex(mine.publicKey);
-  const reads = await Promise.allSettled([
-    ...(payers.length ? [readNotes({ kinds, to: [me], from: payers })] : []),
-    readNotes({ kinds, to: [me] }),
-    readNotes({ kinds, from: [me] }),
+  const to = [bytesToHex(mine.publicKey)];
+  const shared = sharedKeys(mine.privateKey);
+  const names = channels.map(({ payer, address }) => ({ from: payer, d: recordName(shared(payer), KIND.CHANNEL_PAYMENT, address) }));
+  const questions = Array.from({ length: Math.ceil(names.length / NAMED_AT_ONCE) }, (_, i) => names.slice(i * NAMED_AT_ONCE, (i + 1) * NAMED_AT_ONCE));
+  const payers = [...new Set(channels.map(({ payer }) => payer))];
+  // One that no relay answered is null.
+  const ask = (query: Query) => readNotes(query).catch(() => null);
+  const byName: (NotesRead | null)[] = [];
+  const [, fromAnyone, ...others] = await Promise.all([
+    eachAtOnce(questions, QUESTIONS_AT_ONCE, async (named) => byName.push(await ask({ kinds, to, named }))),
+    ask({ kinds, to }),
+    ask({ kinds, from: to }),
+    ...(payers.length ? [ask({ kinds, to, from: payers })] : []),
   ]);
-  const notes = new Map(reads.flatMap((read) => (read.status === 'fulfilled' ? read.value.notes : [])).map((note) => [note.id, note]));
-  // What anyone may write to this key a stranger can fill past what one answer holds: `whole` goes by the questions
-  // that name a writer.
-  const anyone = payers.length ? 1 : 0;
-  const fromAnyone = reads[anyone];
-  const open = noteOpener(mine.privateKey);
+  const reads = [...byName, fromAnyone, ...others];
+  const notes = new Map(reads.flatMap((read) => read?.notes ?? []).map((note) => [note.id, note]));
+  const open = noteOpener(mine.privateKey, shared);
   return {
     payments: [...notes.values()].flatMap((note) => saidIn(note, open, net, mine) ?? []),
-    answered: reads.every((read) => read.status === 'fulfilled'),
-    whole: reads.every((read, i) => read.status === 'fulfilled' && (i === anyone || read.value.whole)),
-    cut: fromAnyone.status === 'fulfilled' && !!fromAnyone.value.cut,
+    answered: reads.every((read) => read !== null),
+    whole: byName.every((read) => !!read?.whole),
+    cut: !!fromAnyone?.cut,
   };
 }

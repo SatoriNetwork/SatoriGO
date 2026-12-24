@@ -117,6 +117,11 @@ export interface Draft {
   at?: number;
 }
 
+/** The name (`d`) a record's note goes by on the relays, from the key its writer and its reader share: either of the two
+ *  can make it, and nobody else. By kind too: a payment, a signature on it and a no to it go by one name, and none may
+ *  replace another. */
+export const recordName = (shared: Uint8Array, kind: Kind, name: string): string => bytesToHex(hmac(sha256, shared, utf8ToBytes(`d:${kind}:${name}`)));
+
 /** The note that says `content` to `to`, signed by the holder of `secretKey`. */
 export function sealNote(draft: Draft, secretKey: Uint8Array): Note {
   const { kind, name, content, at = now() } = draft;
@@ -125,20 +130,28 @@ export function sealNote(draft: Draft, secretKey: Uint8Array): Note {
   if (utf8ToBytes(content).length >= MAX_NOTE_BYTES) throw new NostrError('too-large');
   const to = nameOnRelays(draft.to);
   const key = conversationKey(secretKey, to);
-  // By kind too: a payment, a signature on it and a no to it go by one name, and none may replace another.
-  const d = bytesToHex(hmac(sha256, key, utf8ToBytes(`d:${kind}:${name}`)));
-  return signed({ created_at: at, kind, tags: [['d', d], ['p', to]], content: encrypt(content, key) }, secretKey);
+  return signed({ created_at: at, kind, tags: [['d', recordName(key, kind, name)], ['p', to]], content: encrypt(content, key) }, secretKey);
+}
+
+/** The key `secretKey` shares with each other one, by its key or its name, worked out once: that costs more than all else
+ *  in opening a note. They are secrets: make one for one read of notes and keep it no longer. */
+export function sharedKeys(secretKey: Uint8Array): (other: string) => Uint8Array {
+  const had = new Map<string, Uint8Array>();
+  return (other) => {
+    const name = nameOnRelays(other);
+    let key = had.get(name);
+    if (!key) had.set(name, (key = conversationKey(secretKey, name)));
+    return key;
+  };
 }
 
 /**
  * What opens notes for the holder of `secretKey`, as their writer or as the one they are to. It gives what a note says,
- * or null when it is neither's, or what it holds does not open. Takes notes that [readNote] has passed. Our name, and
- * the key shared with each other one met, are worked out once: a key agreement costs more than all else in opening a
- * note. The keys it holds are secrets: make one for one read of notes and keep it no longer.
+ * or null when it is neither's, or what it holds does not open. Takes notes that [readNote] has passed. Our name is
+ * worked out once, and so are the keys it opens by, which it holds: make one for one read of notes too.
  */
-export function noteOpener(secretKey: Uint8Array): (note: Note) => string | null {
+export function noteOpener(secretKey: Uint8Array, shared = sharedKeys(secretKey)): (note: Note) => string | null {
   const mine = writerOf(secretKey);
-  const shared = new Map<string, Uint8Array>();
   return (note) => {
     const to = tagsNamed(note, 'p');
     if (to.length !== 1) return null;
@@ -147,9 +160,7 @@ export function noteOpener(secretKey: Uint8Array): (note: Note) => string | null
     const other = note.pubkey === mine ? reader : reader === mine ? note.pubkey : null;
     if (!other) return null;
     try {
-      let key = shared.get(other);
-      if (!key) shared.set(other, (key = conversationKey(secretKey, other)));
-      return decrypt(note.content, key);
+      return decrypt(note.content, shared(other));
     } catch {
       return null;
     }

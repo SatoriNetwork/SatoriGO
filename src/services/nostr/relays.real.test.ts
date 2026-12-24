@@ -8,6 +8,7 @@ import { RELAYS } from '../../test/realRelays';
 import { NostrError } from './errors';
 import { KIND, KINDS, type Kind } from './kinds';
 import { MAX_NOTE_BYTES, nameOnRelays, openNote, sealNote, type Note } from './note';
+import { ask } from './relay';
 import { publish, readAllNotes, readNotes, type Query } from './relays';
 import { waitingFrom } from './waiting';
 import { DELETION, deletionNote } from '../../test/deletionNote';
@@ -210,6 +211,23 @@ describe.skipIf(RELAYS.length < 2)('on two real relays', () => {
     for (const notes of await each(to(bob))) expect(ids(notes)).toEqual(newestFirst);
     expect(await each({ ...to(bob), from: [publicKey(carol)] })).toStrictEqual([[oldest], [oldest]]);
   }, 120_000);
+
+  it('k. by name one comes, and not another of the same writer, nor another writer’s under that name, first or second', async () => {
+    const [alice, bob, carol] = [key(), key(), key()];
+    const [one, two, own] = [letter('one', alice, bob), letter('two', alice, bob), letter('own', carol, bob)];
+    // A relay keeps a note by its first `d` and finds it by any: these all stand, each newer than what is asked for.
+    const under = Array.from({ length: 20 }, (_, i) =>
+      byHand(carol, KIND.SHARED_PAYMENT, [['d', `fresh ${i}`], ['d', dOf(one)], ['p', nameOf(bob)]], 'sealed', now() - 50 + i),
+    );
+    await toEach([one, two, own, ...under]);
+    const named = [{ from: publicKey(carol), d: dOf(own) }, { from: publicKey(alice), d: dOf(one) }];
+    for (const notes of await each({ ...to(bob), named })) expect(ids(notes).sort()).toEqual(ids([one, own]).sort());
+    expect((await readNotes({ ...to(bob), named }, BOTH)).whole).toBe(true);
+    // The writers in one list and the names in another: what that would give.
+    const [url] = RELAYS;
+    const together = { kinds: [KIND.SHARED_PAYMENT], '#p': [nameOf(bob)], authors: [nameOf(alice), nameOf(carol)], '#d': [dOf(one), dOf(own)], limit: 2 };
+    expect(ids((await ask(url, [together], { timeoutMs: WAIT })).notes)).not.toContain(one.id);
+  });
 
   it('h. beside a relay at a dead address, what is written and read still gets through, in time', async () => {
     // An address kept for documentation: nothing ever answers there.

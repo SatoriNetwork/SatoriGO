@@ -5,7 +5,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { NostrError } from './errors';
 import { KIND } from './kinds';
-import { MAX_NOTE_BYTES, nameOnRelays, noteOpener, openNote, readNote, sealNote, type Draft, type Note } from './note';
+import { MAX_NOTE_BYTES, nameOnRelays, noteOpener, openNote, readNote, recordName, sealNote, sharedKeys, type Draft, type Note } from './note';
 import { conversationKey } from './seal';
 import { DELETION, deletionNote } from '../../test/deletionNote';
 
@@ -247,6 +247,17 @@ describe('the record a note is of (its d tag)', () => {
 
   it('differs by writer', () => {
     expect(d({}, CAROL)).not.toBe(d());
+  });
+
+  it('the one a note is to works out its name, and by kind', () => {
+    const { kind, name, to } = draft;
+    // It is to BOB, by a key of either length.
+    expect(to).toBe(publicKey(BOB));
+    for (const writer of [publicKey(ALICE), nameOf(ALICE)]) {
+      expect(recordName(sharedKeys(BOB)(writer), kind, name)).toBe(d());
+      expect(recordName(sharedKeys(BOB)(writer), KIND.SHARED_NO, name)).toBe(d({ kind: KIND.SHARED_NO }));
+    }
+    expect(recordName(sharedKeys(CAROL)(publicKey(ALICE)), kind, name)).not.toBe(d());
   });
 });
 

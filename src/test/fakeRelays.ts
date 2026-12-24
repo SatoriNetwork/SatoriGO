@@ -101,10 +101,10 @@ async function read(query: Query, toEnd: boolean): Promise<NotesRead> {
   // One question to one of the two.
   const asks =
     (relay: typeof near): Ask =>
-    async (filter) => {
+    async (filters) => {
       if (relay === near && fakeRelays.silent) return { answered: false, ended: false, events: 0, size: 0, notes: [] };
       const stops = relay === near ? fakeRelays.stopsAfter : undefined;
-      const sent = relay.answer([filter]).slice(0, stops);
+      const sent = relay.answer(filters).slice(0, stops);
       return { answered: true, ended: true, events: sent.length, size: stops === undefined ? 0 : Infinity, notes: sent.filter((note) => !!readNote(note)) };
     };
   const reads = (await Promise.all([near, far].map((relay) => readFrom(filters, asks(relay), toEnd)))).flat();

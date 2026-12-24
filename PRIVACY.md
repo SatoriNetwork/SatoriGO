@@ -279,10 +279,11 @@ For payment channels:
   ask for the payments made to it and by it. Each later key of the wallet that one
   of your channels is on is asked about too, and no other key is. The questions go
   out together, so a relay can tell that those keys belong together. For channels
-  that pay you the payers' public keys are named as well. Then, of each channel you
-  pay into that has money in it, hidden or not, the relays are told what they lack:
-  the largest payment on it, or the channel alone while there is none. Channels the
-  old version kept on the phone are among them.
+  that pay you the payers' public keys are named as well, and the names their notes
+  go by there, which a relay holds already and which say nothing of the channel to
+  it. Then, of each channel you pay into that has money in it, hidden or not, the
+  relays are told what they lack: the largest payment on it, or the channel alone
+  while there is none. Channels the old version kept on the phone are among them.
 - **Opening one, and adding money to it**, asks the relays, once the money is sent,
   whether they have the channel, and writes a note to the one you pay if they do
   not.
@@ -290,8 +291,9 @@ For payment channels:
   paid from another phone with the same words, then writes a note to the one you
   pay.
 - **Claiming** asks first for payments made since on that channel, naming the payer's
-  key too. Neither a claim nor taking the money back writes a note. After each of
-  these acts your list is read again, which asks as opening it does.
+  key too, and the name its note goes by there. Neither a claim nor taking the money
+  back writes a note. After each of these acts your list is read again, which asks as
+  opening it does.
 
 Opening a channel, adding money to it, paying, sending a payment again and claiming
 each ask about the key of yours that the channel is on and the one of the wallet's

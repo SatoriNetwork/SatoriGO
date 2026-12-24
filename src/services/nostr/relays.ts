@@ -103,9 +103,9 @@ export interface NotesRead {
 /** One question to one relay. */
 const asks =
   (url: string, timeoutMs: number, passed: Map<string, Note>): Ask =>
-  async (filter, ms = timeoutMs, most) => {
+  async (filters, ms = timeoutMs, most) => {
     const heard = { events: 0, size: 0, ended: false };
-    const answer = await ask(url, [filter], { timeoutMs: Math.min(timeoutMs, ms), most, heard, passed });
+    const answer = await ask(url, filters, { timeoutMs: Math.min(timeoutMs, ms), most, heard, passed });
     return { ...answer, ...heard };
   };
 

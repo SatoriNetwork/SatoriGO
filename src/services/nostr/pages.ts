@@ -11,8 +11,8 @@ const MOST_HEARD = 32 * 1024 * 1024;
 
 export type Page = Answer & Heard;
 
-/** Asks a relay one filter, once, in no more time and hearing no more than given. */
-export type Ask = (filter: Filter, ms?: number, most?: number) => Promise<Page>;
+/** Asks a relay one question, once, in no more time and hearing no more than given. */
+export type Ask = (filters: readonly Filter[], ms?: number, most?: number) => Promise<Page>;
 
 interface Read {
   notes: Note[];
@@ -31,9 +31,16 @@ interface Left {
 /** One answer. It is full when it has as many events as were asked for, or more than one call takes (answered, with no
  *  word that it is all): the newest of more, it may be. */
 async function readOne(filter: Filter, ask: Ask): Promise<Read> {
-  const { notes, answered, ended, events } = await ask(filter);
+  const { notes, answered, ended, events } = await ask([filter]);
   const cut = events >= (filter.limit ?? Infinity) || (answered && !ended);
   return { notes, answered, whole: ended && !cut, cut };
+}
+
+/** One answer to filters that name a note each (filters.ts). Each asks for one, all that a relay holds of a name: so it is
+ *  whole when the relay ended it, however many their writers wrote. */
+async function readNamed(filters: readonly Filter[], ask: Ask): Promise<Read> {
+  const { notes, answered, ended } = await ask(filters);
+  return { notes, answered, whole: ended };
 }
 
 /** What the reads of all the relays say of the whole. A relay that did not answer is no `cut`. */
@@ -69,7 +76,7 @@ async function readAll(filter: Filter, ask: Ask, left: Left): Promise<Read> {
   for (;;) {
     const ms = left.until - performance.now();
     if (ms <= 0 || left.heard <= 0) return read(false);
-    const got = await ask(until === undefined ? filter : { ...filter, until }, ms, left.heard);
+    const got = await ask([until === undefined ? filter : { ...filter, until }], ms, left.heard);
     left.heard -= got.size;
     answered ||= got.answered;
     const had = found.size;
@@ -97,8 +104,9 @@ async function readAll(filter: Filter, ask: Ask, left: Left): Promise<Read> {
   }
 }
 
-/** What one relay gives for the filters of a question: one answer to each, or all it holds. */
+/** What one relay gives for the filters of a query: one answer to each, or all it holds; one to all that name a note. */
 export function readFrom(filters: readonly Filter[], ask: Ask, toEnd: boolean): Promise<Read[]> {
+  if (filters.some((filter) => filter['#d'])) return Promise.all([readNamed(filters, ask)]);
   const left = { until: performance.now() + MOST_MS, heard: MOST_HEARD };
   return Promise.all(filters.map((filter) => (toEnd ? readAll(filter, ask, left) : readOne(filter, ask))));
 }
