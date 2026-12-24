@@ -19,6 +19,9 @@ export const FOLLOW_FOR_MS = 5 * 60_000;
 
 export const messageOf = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err));
 
+export const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
+export const CHANGED = 'Something changed since this was drawn. Check it again.';
+
 /** What a person is told of a failure. A node that did not answer is said in plain words: the node client's own words
  *  for it carry its servers' addresses. `evm` is the engine as the store has loaded it, null before it has. */
 export function failureWords(

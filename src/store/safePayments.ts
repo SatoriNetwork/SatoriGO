@@ -28,7 +28,7 @@ import {
   useLiveStore,
   walletEvmTokens,
 } from './liveStore';
-import { failureWords, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, writeQueue } from './writeAndFollow';
+import { CHANGED, failureWords, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, UNREAD, writeQueue } from './writeAndFollow';
 
 export interface SafeRef {
   chainKey: string;
@@ -363,10 +363,8 @@ const NOT_SAFE = {
   'no-contract': 'There is no shared wallet at this address on this network.',
   'not-a-safe': 'What is at this address is not a shared wallet this app knows.',
 };
-const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
 const NO_ACCOUNT = 'Switch to an Ethereum-type account of yours to sign or send.';
-const CHANGED = 'Something changed since this was drawn. Check it again.';
-/** Said instead where the number of what was drawn has gone by: "check it again" could have it paid twice. */
+/** Said instead of CHANGED where the number of what was drawn has gone by: "check it again" could have it paid twice. */
 const usedSince = (nonce: bigint) =>
   `Number ${nonce} was used in the meantime: the payment may already have been made. Check what the shared wallet holds before paying again.`;
 const NOT_REREAD = 'This page could not be read again: refresh the shared wallet to see it.';

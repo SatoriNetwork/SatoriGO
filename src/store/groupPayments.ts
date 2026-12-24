@@ -62,7 +62,7 @@ import { NostrError } from '../services/nostr/errors';
 import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
 import { NO_WALLET, publicKeysOf, useGroupList, walletAccess, type GroupAccess, type GroupBalance } from './groupList';
 import { liveService } from './liveStore';
-import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, writeQueue } from './writeAndFollow';
+import { CHANGED, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, UNREAD, writeQueue } from './writeAndFollow';
 
 /** Of the payments only the relays name that can no longer happen, the most that are read at an open: the newest. */
 export const RELAY_PAYMENTS_READ = 50;
@@ -194,8 +194,6 @@ const EMPTY: GroupPaymentsView = {
   magicFailed: false,
 };
 
-const UNREAD = 'The shared wallet could not be read from the network. Check your connection and try again.';
-const CHANGED = 'Something changed since this was drawn. Check it again.';
 const NOT_ARMED = 'Confirm first.';
 const NOT_MEMBER = 'This wallet is not a member of this shared wallet.';
 const NEVER_PAY = 'This is a shared wallet of yours that can never pay out. Nothing sent to it could be spent again.';
