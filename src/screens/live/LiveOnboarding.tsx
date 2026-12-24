@@ -20,6 +20,7 @@ import {
 } from '../../services/mnemonicQuiz';
 import { networkFor, type EvrmoreNetwork } from '../../services/chain/chainParams';
 import { classifyPrivateKeyOrigin, parsePrivateKey, validateMnemonic, wifVersionByte } from '../../services/chain/keys';
+import { parseNebSecretHex } from '../../services/chain/neb/keys';
 import { isStoreWriteFailed } from '../../services/chain/storeWrite';
 import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
@@ -52,6 +53,18 @@ const PK_UNREADABLE = "That doesn't look like a valid private key. Paste a WIF o
 function pkReads(input: string): boolean {
   try {
     parsePrivateKey(input);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The private-key form's sentence for a NEB key that does not read. */
+const NEB_UNREADABLE = 'That is not a valid NEB secret key. Paste the 64 hexadecimal characters.';
+
+function nebReads(input: string): boolean {
+  try {
+    parseNebSecretHex(input).fill(0);
     return true;
   } catch {
     return false;
@@ -1186,8 +1199,8 @@ function PkImportForm({ onBack }: { onBack(): void }) {
   const notice = useMemo(
     () =>
       nebPicked
-        ? pk.trim() && !/^[0-9a-fA-F]{64}$/.test(pk.trim())
-          ? { error: 'A NEB secret key is exactly 64 hexadecimal characters.' }
+        ? pk.trim() && !nebReads(pk)
+          ? { error: NEB_UNREADABLE }
           : {}
         : pkChainNotice(pk, network as ChainChoice),
     [pk, network, nebPicked],
@@ -1228,12 +1241,9 @@ function PkImportForm({ onBack }: { onBack(): void }) {
       if (nebPicked) await importNebKeyWallet(pk.trim(), noPassword ? '' : password, name);
       else await importPrivateKeyWallet(pk.trim(), noPassword ? '' : password, name, network as ChainChoice);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Import failed';
       setLocalError(
-        nebPicked
-          ? msg === 'already-added'
-            ? 'This NEB key is already in the wallet.'
-            : 'That is not a valid NEB secret key. Paste the 64 hexadecimal characters.'
+        nebPicked && err instanceof Error && err.message === 'already-added'
+          ? 'This NEB key is already in the wallet.'
           : mapImportError(err, 'key'),
       );
       // The action keeps the raw message too, and the New wallet form draws whatever stands there.

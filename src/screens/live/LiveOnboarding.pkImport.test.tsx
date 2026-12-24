@@ -274,6 +274,51 @@ describe('private-key import: what a failed import says', () => {
     importSpy.mockRejectedValue(err);
     expect(await saidOf(bytesToHex(PRIV))).toBe(err.message);
   });
+
+  describe('a NEB key', () => {
+    const NEB_UNREADABLE = 'That is not a valid NEB secret key. Paste the 64 hexadecimal characters.';
+    const NEB_KEY = '07'.repeat(32);
+    let nebSpy: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      nebSpy = vi.fn(async () => {});
+      useLiveStore.setState({ importNebKeyWallet: nebSpy });
+    });
+
+    async function saidOfNeb(key: string): Promise<string> {
+      openPkForm();
+      fireEvent.click(byId('live-pk-chain-neb:mainnet'));
+      submitWith(key);
+      return (await screen.findByTestId('live-pk-error')).textContent ?? '';
+    }
+
+    it.each(['hello', 'zz'.repeat(32), '07'.repeat(31), `0x${NEB_KEY}`])(
+      'one that does not read is refused by the form, before the import is asked: %s',
+      async (key) => {
+        expect(await saidOfNeb(key)).toBe(NEB_UNREADABLE);
+        expect(nebSpy).not.toHaveBeenCalled();
+      },
+    );
+
+    it('a good one whose import failed is not called a bad one', async () => {
+      nebSpy.mockRejectedValue(new Error("Failed to execute 'setItem' on 'Storage'"));
+      expect(await saidOfNeb(NEB_KEY)).toBe(NOT_IMPORTED);
+      expect(document.body.textContent).not.toMatch(/setItem/);
+    });
+
+    it('one that is here already is said to be', async () => {
+      nebSpy.mockRejectedValue(new Error('already-added'));
+      expect(await saidOfNeb(NEB_KEY)).toBe('This NEB key is already in the wallet.');
+    });
+
+    it.each([
+      new StoreWriteFailedError(),
+      new Error('The stored wallet data under "liveWallets" could not be read. Nothing was changed.'),
+    ])('keeps the words written for a person: $message', async (err) => {
+      nebSpy.mockRejectedValue(err);
+      expect(await saidOfNeb(NEB_KEY)).toBe(err.message);
+    });
+  });
 });
 
 describe('recovery-phrase import: what a failed import says', () => {
