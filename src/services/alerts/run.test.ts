@@ -462,14 +462,62 @@ describe('runCheck: a run has an end', () => {
     expect(reported).toEqual(['123', '412', '341']);
   });
 
-  it('a server that never answers is waited for once, not once for each of its accounts', async () => {
+  it('a server that never answers is waited for twice, not once for each of its accounts', async () => {
     const good = new Server();
     let connects = 0;
     const never = { connect: () => (connects++, new Promise(() => {})), close: () => {} } as unknown as ElectrumClient;
     const silent = [1, 2, 3, 4].map((n) => wallet(n, 'ravencoin-mainnet'));
     const run = phone(watchOf([...silent, account()]), servers((a) => (a.chain === 'mainnet' ? good.client() : never)));
     expect((await run({ accountMs: 200 })).reported).toEqual(['w1:mainnet']);
-    expect(connects).toBe(1);
+    expect(connects).toBe(2);
+  });
+
+  /** NEB accounts, one for each number, on a server that gives no answer about those in `down`. */
+  const nebs = (numbers: number[], down: number[], pending: () => unknown[] = () => []) => {
+    const asked: number[] = [];
+    const neb = () =>
+      ({
+        history: async (lock: string) => {
+          const n = parseInt(lock.slice(0, 2), 16);
+          asked.push(n);
+          if (down.includes(n)) throw new Error('500 for this address');
+          return { tip: { height: 50 }, pending: pending(), entries: [], next: null };
+        },
+      }) as never;
+    const accounts = numbers.map((n) =>
+      account({ key: `n${n}:neb`, walletId: `n${n}`, kind: 'neb', chain: 'neb:mainnet', addresses: [encodeNebAddress(new Uint8Array(32).fill(n))] }),
+    );
+    return { asked, watch: watchOf(accounts), from: servers(() => none(), { neb }) };
+  };
+
+  it('an account whose own question always fails holds up no other: the next is read, and told', async () => {
+    let pending: unknown[] = [];
+    const { watch, from } = nebs([1, 2], [1], () => pending);
+    const run = phone(watch, from);
+    expect((await run()).reported).toEqual(['n2:neb']);
+    pending = [{ txid: 'a'.repeat(64), height: null, time: 0, coinbase: false, received: 250_000_000n, sent: 0n, fee: null }];
+    expect((await run()).titles).toEqual(['Received 2.5 NEB']);
+  });
+
+  it('only accounts with no answer in a row count: one answered begins the count again', async () => {
+    const { asked, watch, from } = nebs([1, 2, 3, 4], [1, 3]);
+    expect((await phone(watch, from)()).reported).toEqual(['n2:neb', 'n4:neb']);
+    expect(asked).toEqual([1, 2, 3, 4]);
+  });
+
+  it('a shared wallet there was no need to ask about does not begin the count again', async () => {
+    let connects = 0;
+    const from = servers(() => none(), {
+      node: async () => {
+        connects++;
+        throw new Error('down');
+      },
+    });
+    const shared = [1, 2, 3, 4].map((n) => account({ key: `w${n}:safe`, walletId: `w${n}`, kind: 'safe', chain: 'base', addresses: [`0x${String(n).repeat(40)}`] }));
+    // Safe's service was asked of the second just now: nothing is asked for it.
+    const state: CheckState = { 'w1:safe': { at: 1 }, 'w2:safe': { at: 2, asked: Date.now() }, 'w3:safe': { at: 3 }, 'w4:safe': { at: 4 } };
+    await runCheck(watchOf(shared), state, async () => {}, { servers: from });
+    expect(connects).toBe(2);
   });
 
   it('an account that fails after its server answered does not stop the others of its chain', async () => {
@@ -1293,6 +1341,18 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     await c.look();
     vi.setSystemTime((START - 2 * DAY) * 1000);
     expect((await c.look()).reported).toEqual([c.account.key]);
+  });
+
+  it('a channel there was no need to ask about does not begin the count of those with no answer again', async () => {
+    const c = channel();
+    let connects = 0;
+    const never = { connect: () => (connects++, new Promise(() => {})), close: () => {} } as unknown as ElectrumClient;
+    const four = [1, 2, 3, 4].map((n) => ({ ...c.account, key: `w${n}:mainnet:claim` }));
+    // The second was read a moment ago and its claim is far off: nothing is asked for it.
+    const ago = (ms: number) => ({ at: START * 1000 - ms });
+    const state: CheckState = { [four[0].key]: ago(3), [four[1].key]: { kind: 'claim', from: START + 100 * DAY, ...ago(2) }, [four[2].key]: ago(1), [four[3].key]: ago(0) };
+    await runCheck(watchOf(four), state, async () => {}, { servers: servers(() => never), accountMs: 200 });
+    expect(connects).toBe(2);
   });
 
   it('an empty answer, from a server behind or half up, and the money there again later: warned in time', async () => {

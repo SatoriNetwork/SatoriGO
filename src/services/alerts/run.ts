@@ -172,10 +172,10 @@ export async function runCheck(
     });
 
   /** Reads one account and reports it, but for one there was no need to look at. False when its server gave no first
-   *  answer. */
-  const check = async (account: WatchAccount, budget: number): Promise<boolean> => {
+   *  answer, nothing when there was nothing to ask it. */
+  const check = async (account: WatchAccount, budget: number): Promise<boolean | undefined> => {
     // Left as it is until Safe may be asked, and holds no other account up.
-    if (account.kind === 'safe' && askedLately(account)) return true;
+    if (account.kind === 'safe' && askedLately(account)) return;
     // What the open app showed of the account is seen before anything is worked out.
     const kept = state[account.key];
     const before = markSeen(kept?.kind ? kept : undefined, opts.shown?.[account.key]);
@@ -205,7 +205,7 @@ export async function runCheck(
         }),
       ]);
       // Left as it was kept, and holds no other account up.
-      if (!answer) return true;
+      if (!answer) return answered || undefined;
       const next = advance(before, answer.reading);
       await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), { ...next.state, at: Date.now(), asked });
     } catch {
@@ -228,11 +228,16 @@ export async function runCheck(
   }
   await Promise.all(
     [...chains.values()].map(async (accounts) => {
+      /** How many accounts asked one after another got no answer. */
+      let silent = 0;
       for (const account of accounts) {
         const left = end - Date.now();
         if (left <= 0) return;
-        // A server that gave one account no answer is not waited for again this run.
-        if (!(await check(account, Math.min(opts.accountMs ?? ACCOUNT_MS, left)))) return;
+        const answered = await check(account, Math.min(opts.accountMs ?? ACCOUNT_MS, left));
+        if (answered !== undefined) silent = answered ? 0 : silent + 1;
+        // One account's own question may fail every time, so one is not enough to
+        // give the server up. After two it is not waited for again this run.
+        if (silent === 2) return;
       }
     }),
   );
