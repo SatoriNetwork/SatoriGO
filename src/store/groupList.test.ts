@@ -613,6 +613,29 @@ describe('6. rows belong to one wallet and one chain', () => {
     expect((await onPhone()).map((r) => r.record.p2shAddress)).toContain(made.ok && made.address);
   });
 
+  it('a look that is over asks the server about no further shared wallet', async () => {
+    // More of mine than are asked about at once.
+    const many = Array.from({ length: 6 }, (_, i) => recordOf(2, [fakeKey(`member ${i}`).hex, ME[0].hex]));
+    await getStorage().set(listKey(), many.map((record) => ({ record, from: 'here' })));
+    const theirs = makeGroup(2, [ANN, OTHER[0].hex], EVRMORE_MAINNET);
+    await getStorage().set(listKey(OTHER), [{ record: recordOf(2, [ANN, OTHER[0].hex]), from: 'here' }]);
+    chain.pay(theirs.script, 3n * EVR);
+
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    chain.before = () => held;
+    const first = open();
+    await vi.waitFor(() => expect(chain.asked).toHaveLength(4));
+    chain.before = () => undefined;
+    await open(OTHER);
+    release();
+    await first;
+
+    expect(chain.asked).toHaveLength(5);
+    expect(chain.asked.at(-1)).toBe(chain.scripthash(theirs.script));
+    expect(state()).toMatchObject({ myKey: OTHER[0].hex, rows: [{ address: theirs.address, balance: { coin: 3n * EVR } }], loading: false });
+  });
+
   it('what a person does with a row is written to the list it was drawn from', async () => {
     const theirs = recordOf(2, [ANN, ME[0].hex], ANN);
     relay.register(theirs);
