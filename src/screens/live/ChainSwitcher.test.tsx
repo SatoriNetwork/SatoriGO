@@ -1547,7 +1547,7 @@ describe('app password hint under the password field', () => {
     openLitecoin();
     const hint = screen.getByTestId('live-chain-enable-app-password-hint');
     expect(hint).toHaveTextContent(
-      'Set an app password in Settings, Security and open this wallet once: after that, adding a network will not ask again.',
+      'Enter your app password first, then open this wallet: after that, adding a network will not ask again. If you have no app password, set one in Settings, Security.',
     );
     expect(hint.textContent).not.toContain('\u2014');
     expect(hint.querySelector('button')).toBeNull();

@@ -407,7 +407,7 @@ describe('after the password is set', () => {
     );
     const still = screen.getByTestId('live-force-app-password-still-own').textContent ?? '';
     expect(still).toMatch(/Two wallets still have their own password: Guarded One and Guarded Two\./);
-    expect(still).toMatch(/asks for its own password once, the next time you open it/i);
+    expect(still).toMatch(/To move one to your app password too, enter your app password first, then open that wallet\./i);
     // MORE to remember, not less, and said before they meet it at a lock screen.
     const both = screen.getByTestId('live-force-app-password-both').textContent ?? '';
     expect(both).toMatch(/you need both/i);
@@ -420,7 +420,7 @@ describe('after the password is set', () => {
     await waitFor(() => expect(state().finishForcedAppPassword).toHaveBeenCalled());
   });
 
-  it('says "once" of one wallet with a password of its own, and "once each" of two', async () => {
+  it('speaks of one password for one wallet with a password of its own, and of "those" for two', async () => {
     seed([
       wallet({ id: 'w-1', name: 'Open One', passwordless: true, active: true }),
       wallet({ id: 'w-2', name: 'Guarded One' }),
@@ -428,14 +428,17 @@ describe('after the password is set', () => {
     render(<LiveForceAppPassword />);
     await setIt();
     await waitFor(() => expect(screen.getByTestId('live-force-app-password-both')).toBeTruthy());
-    expect(screen.getByTestId('live-force-app-password-both').textContent).toMatch(/and that password once\. /);
+    expect(screen.getByTestId('live-force-app-password-both').textContent).toMatch(/and that password for that wallet\. /);
+    expect(screen.getByTestId('live-force-app-password-still-own').textContent).toMatch(
+      /To move it to your app password too, enter your app password first, then open it\./,
+    );
     cleanup();
 
     mixed();
     render(<LiveForceAppPassword />);
     await setIt();
     await waitFor(() => expect(screen.getByTestId('live-force-app-password-both')).toBeTruthy());
-    expect(screen.getByTestId('live-force-app-password-both').textContent).toMatch(/and those passwords once each\. /);
+    expect(screen.getByTestId('live-force-app-password-both').textContent).toMatch(/and those passwords for those wallets\. /);
   });
 
   it('names a wallet that could not be moved rather than pretending it was', async () => {

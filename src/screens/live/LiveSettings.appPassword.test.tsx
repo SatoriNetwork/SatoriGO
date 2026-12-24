@@ -96,7 +96,7 @@ describe('Settings > Security: the app password', () => {
     const card = screen.getByTestId('live-app-password-card');
     expect(screen.getByTestId('live-app-password-chip')).toHaveTextContent('Off');
     expect(screen.getByTestId('live-app-password-state')).toHaveTextContent(
-      'Each wallet moves over the next time you open it with its current password',
+      'To move a wallet over, enter your app password first, then open that wallet.',
     );
     // The repo's copy rule: no em-dash in any user-facing string.
     expect(card.textContent ?? '').not.toContain('—');
@@ -169,7 +169,7 @@ describe('Settings > Security: the app password', () => {
       timeout: SCRYPT_WAIT,
     });
     expect(screen.getByTestId('live-app-pw-success')).toHaveTextContent(
-      'moves over the next time you open it',
+      'App password set. To move a wallet over, enter your app password first, then open that wallet.',
     );
     // §5: nothing migrated. The wallet is byte for byte what it was, and it is
     // still opened by its own password.

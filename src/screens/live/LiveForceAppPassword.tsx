@@ -185,8 +185,8 @@ export function LiveForceAppPassword() {
           {done.own.length > 0 && (
             <p className="text-dim force-pw-text" data-testid="live-force-app-password-still-own">
               {done.own.length === 1
-                ? `${quoted(done.own[0])} still has its own password. It asks for it once, the next time you open it, and then it moves to your app password too.`
-                : `${count(done.own.length).replace(/^./, (c) => c.toUpperCase())} wallets still have their own password: ${listed(done.own)}. Each one asks for its own password once, the next time you open it, and then it moves to your app password too.`}
+                ? `${quoted(done.own[0])} still has its own password. To move it to your app password too, enter your app password first, then open it.`
+                : `${count(done.own.length).replace(/^./, (c) => c.toUpperCase())} wallets still have their own password: ${listed(done.own)}. To move one to your app password too, enter your app password first, then open that wallet.`}
             </p>
           )}
 
@@ -198,7 +198,7 @@ export function LiveForceAppPassword() {
             >
               <span>
                 Until then you need both: your app password to open {appName()}, and{' '}
-                {done.own.length === 1 ? 'that password once' : 'those passwords once each'}. Forgetting
+                {done.own.length === 1 ? 'that password for that wallet' : 'those passwords for those wallets'}. Forgetting
                 the app password does not lock you out of{' '}
                 {done.own.length === 1 ? 'that wallet' : 'those wallets'}.
               </span>

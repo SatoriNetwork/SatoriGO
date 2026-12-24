@@ -1081,7 +1081,7 @@ export function ChainSwitcher() {
                     data-testid="live-chain-enable-app-password-hint"
                     style={{ fontSize: 11.5, lineHeight: 1.4, margin: '4px 0 0' }}
                   >
-                    Set an app password in Settings, Security and open this wallet once: after that, adding a network will not ask again.
+                    Enter your app password first, then open this wallet: after that, adding a network will not ask again. If you have no app password, set one in Settings, Security.
                   </p>
                 )}
                 {error && (

@@ -2033,8 +2033,8 @@ try {
     'forced setup (mixed install): names the wallets that still ask for their own password',
   );
   check(
-    /asks for its own password once, the next time you open it/i.test(doneText),
-    'forced setup (mixed install): says each of them asks once, and when',
+    /enter your app password first, then open that wallet/i.test(doneText),
+    'forced setup (mixed install): says how one of them moves to the app password',
   );
   check(
     /you need both/i.test(doneText),

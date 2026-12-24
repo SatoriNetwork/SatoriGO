@@ -742,7 +742,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     setAppFormOpen(false);
     // On a CHANGE the store has already locked the wallet (the design drops any
     // cached master key), so this success line is only ever read after a SET.
-    setAppPwSuccess('App password set. Each wallet moves over the next time you open it with its current password.');
+    setAppPwSuccess('App password set. To move a wallet over, enter your app password first, then open that wallet.');
   };
 
 
@@ -1767,8 +1767,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           {/* ---- ONE PASSWORD FOR THE WHOLE WALLET (the app-password design notes)
               Optional, and off until the user turns it on. Nothing here changes
               anything about an existing wallet: setting it writes one record,
-              and each wallet moves over the next time it is opened with the
-              password it already has. */}
+              and a wallet moves over only when it is opened while the app
+              password is already entered (unlock(), LAZY MIGRATION). */}
           <div className="section-label">App password</div>
           <div className="card" data-testid="live-app-password-card">
             <div className="list-row" style={{ padding: 0, border: 'none' }}>
@@ -1795,7 +1795,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             >
               {appPasswordSet
                 ? 'Set. It opens every wallet that has moved over.'
-                : 'One password opens every wallet. Each wallet moves over the next time you open it with its current password.'}
+                : 'One password opens every wallet. To move a wallet over, enter your app password first, then open that wallet.'}
             </p>
 
             {!appFormOpen && (
