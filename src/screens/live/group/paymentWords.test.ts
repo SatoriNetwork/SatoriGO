@@ -103,6 +103,7 @@ describe('the lines of one that makes an asset', () => {
       'How many: 1,000',
       'Decimal places: 2',
       'Can be changed later: Yes: more can be made',
+      'Owner token: NEWCOIN! comes with it. Keep it: whoever holds it can change NEWCOIN and make assets under it.',
       `IPFS: ${QM}`,
       ...cost(review, 500n),
     ]);
@@ -119,11 +120,19 @@ describe('the lines of one that makes an asset', () => {
       'How many: 1,000',
       'Decimal places: None: whole ones only',
       'Can be changed later: No: fixed for good',
+      'Owner token: ABC/SUB! comes with it. Keep it: whoever holds it can make assets under ABC/SUB.',
       ...cost(review, 100n),
     ]);
   });
 
-  it('a unique one is exactly one', () => {
+  it('names the owner token whole, however long the name', () => {
+    const long = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ.123';
+    expect(line(reviewRows(newOne(long)), 'Owner token')).toBe(
+      `${long}! comes with it. Keep it: whoever holds it can change ${long} and make assets under it.`,
+    );
+  });
+
+  it('a unique one is exactly one, and no owner token comes with it', () => {
     const review = unique();
     expect(lines(reviewRows(review))).toEqual(['Makes: ABC#tag-Ab', 'How many: Exactly one, for good', ...cost(review, 5n)]);
   });

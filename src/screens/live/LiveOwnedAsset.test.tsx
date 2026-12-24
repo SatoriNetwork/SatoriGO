@@ -582,6 +582,9 @@ describe('the send of a change', () => {
     expect(result).toContain('Not known yet');
     expect(result).toContain('ABC may or may not have been changed, and the 100 EVR may or may not be gone.');
     expect(result).toContain(tell);
+    expect(screen.getByTestId('live-mint-held-note').textContent).toBe(
+      'If it has not gone through, this wallet tries it again before it makes your next payment on Evrmore, for as long as the app stays open.',
+    );
     expect(screen.queryByTestId('live-mint-change')).toBeNull();
     // What was read of it before may no longer be true.
     expect(svc().forgetAssetMeta).toHaveBeenCalledWith('ABC');
@@ -677,6 +680,17 @@ describe('an asset under it', () => {
     );
     expect(said('live-mint-review-name')).toContain('ABC/SUB');
     expect(said('live-mint-review')).toContain('Making this asset destroys 100 EVR for good.');
+    expect(said('live-mint-review-owner')).toBe(
+      'Owner tokenABC/SUB! comes with it. Keep it: whoever holds it can change ABC/SUB and make assets under it.',
+    );
+  });
+
+  it('has no owner token line for a unique one: none comes with it', async () => {
+    await reviewUnder('live-owned-unique', 'Card1');
+    expect(said('live-mint-review-name')).toContain('ABC#Card1');
+    expect(screen.queryByTestId('live-mint-review-owner')).toBeNull();
+    expect(said('live-mint-review')).not.toContain('owner token');
+    expect(said('live-mint-review')).not.toContain('Owner token');
   });
 
   it('needs the tick and password, asks for the name again, goes out once and says it was made', async () => {

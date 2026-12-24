@@ -44,6 +44,9 @@ const PW = 'correct horse battery staple';
 const TXID = 'ab'.repeat(32);
 const RAW = 'beef';
 const FEE = 412_000n;
+/** What "Not known yet" says of the signed bytes the wallet still holds (unansweredSend.ts). */
+const HELD =
+  'If it has not gone through, this wallet tries it again before it makes your next payment on Evrmore, for as long as the app stays open.';
 const IPFS = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG';
 /** A refusal as the wallet's server words it and the wallet's client hands it on:
  *  the node's reason, then the whole transaction in brackets. */
@@ -271,6 +274,7 @@ describe('an IPFS text', () => {
       'How many: 10',
       'Decimal places: None: whole ones only',
       'Can be changed later: Yes: more can be made',
+      'Owner token: NEWTHING! comes with it. Keep it: whoever holds it can change NEWTHING and make assets under it.',
       `IPFS: ${IPFS}`,
       'Destroyed for good: 500 EVR',
       'Network fee: 0.00412 EVR',
@@ -306,6 +310,7 @@ describe('the review', () => {
       'How many: 1,000.5',
       'Decimal places: 2',
       'Can be changed later: Yes: more can be made',
+      'Owner token: NEWTHING! comes with it. Keep it: whoever holds it can change NEWTHING and make assets under it.',
       'Destroyed for good: 500 EVR',
       'Network fee: 0.00412 EVR',
       'Arrives in: This wallet',
@@ -341,6 +346,10 @@ describe('the review', () => {
     await screen.findByTestId('live-mint-review');
     expect(buildIssue.mock.calls[0][0].reissuable).toBe(false);
     expect(screen.getByTestId('live-mint-review-change').textContent).toBe('Can be changed laterNo: fixed for good');
+    // Its owner token changes nothing of it, and still makes assets under it.
+    expect(screen.getByTestId('live-mint-review-owner').textContent).toBe(
+      'Owner tokenNEWTHING! comes with it. Keep it: whoever holds it can make assets under NEWTHING.',
+    );
   });
 
   it('says how much EVR is missing when there is not enough, and opens no review', async () => {
@@ -539,6 +548,8 @@ describe('what is told after the send', () => {
     const result = await screen.findByTestId('live-mint-result-not-made');
     expect(screen.getByTestId('live-mint-nothing-burned').textContent).toBe('Nothing was destroyed and no fee was paid.');
     expect(result.textContent).toContain(said);
+    // Nothing is held of one that was refused.
+    expect(screen.queryByTestId('live-mint-held-note')).toBeNull();
   });
 
   it('shows the reason the network gave for a refusal, and nothing of the transaction', async () => {
@@ -562,6 +573,7 @@ describe('what is told after the send', () => {
     const result = await screen.findByTestId('live-mint-result-unknown');
     expect(result.textContent).toContain('may or may not have been made');
     expect(result.textContent).toContain('Do not make it again now');
+    expect(screen.getByTestId('live-mint-held-note').textContent).toBe(HELD);
     expect(screen.queryByTestId('live-mint-nothing-burned')).toBeNull();
     // The one button leaves the screen.
     expect(screen.getAllByRole('button').map((b) => b.getAttribute('data-testid') ?? b.getAttribute('aria-label'))).toEqual([

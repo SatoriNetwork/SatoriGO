@@ -166,6 +166,7 @@ const LINE_IDS: Record<string, string> = {
   after: 'live-change-review-after',
   units: 'live-mint-review-units',
   changeable: 'live-mint-review-change',
+  owner: 'live-mint-review-owner',
   ipfs: 'live-mint-review-ipfs',
   burn: 'live-mint-review-burn',
   fee: 'live-mint-review-fee',
@@ -310,6 +311,12 @@ export function IssueResult({
               </div>
               <h3>Not known yet</h3>
               {unknown}
+              {/* The signed bytes are held, in memory, and handed over before this wallet's next send on the chain
+                  (unansweredSend.ts): what was asked can still happen then. */}
+              <p data-testid="live-mint-held-note">
+                If it has not gone through, this wallet tries it again before it makes your next payment on Evrmore, for
+                as long as the app stays open.
+              </p>
             </>
           )}
           {outcome.kind === 'not-made' && outcome.why !== 'wallet-changed' && (

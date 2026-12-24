@@ -22,8 +22,15 @@ export const lockSentence = (name: string) => `After this nobody can ever make m
 
 type Today = Pick<AssetOnChain, 'units' | 'supplySats'> | null | undefined;
 
+/** What the owner token of a new asset is for: its holder alone changes the asset and makes assets under it
+ *  (assetIssue.ts). One fixed for good can still have assets made under it. */
+function ownerWords({ name, reissuable }: Extract<ReadIssue, { type: 'new' }>): string {
+  const can = reissuable ? `change ${assetName(name)} and make assets under it` : `make assets under ${assetName(name)}`;
+  return `${assetName(`${name}!`)} comes with it. Keep it: whoever holds it can ${can}.`;
+}
+
 function newRows(issue: Extract<ReadIssue, { type: 'new' }>): ReviewRow[] {
-  // Of a unique one nothing is chosen but its name and its text.
+  // Of a unique one nothing is chosen but its name and its text, and no owner token comes with it.
   const unique = issueKindOf(issue.name) === 'unique';
   return [
     { id: 'makes', name: 'Makes', value: assetName(issue.name) },
@@ -33,6 +40,7 @@ function newRows(issue: Extract<ReadIssue, { type: 'new' }>): ReviewRow[] {
       : [
           { id: 'units', name: 'Decimal places', value: issue.units ? `${issue.units}` : 'None: whole ones only' },
           { id: 'changeable', name: 'Can be changed later', value: changeableWords(issue.reissuable) },
+          { id: 'owner', name: 'Owner token', value: ownerWords(issue) },
         ]),
   ];
 }

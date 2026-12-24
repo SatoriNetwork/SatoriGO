@@ -359,6 +359,16 @@ describe('the signature', () => {
 
   const lines = () => [...t('live-channel-review').querySelectorAll('.summary-table .sum-row')].map((e) => e.textContent);
 
+  it('says of a new asset that its owner token comes with it, before it is signed', async () => {
+    await fillNew();
+    await review();
+    expect(t('live-channel-review-owner').textContent).toBe(
+      'Owner tokenNEWONE! comes with it. Keep it: whoever holds it can change NEWONE and make assets under it.',
+    );
+    expect(lines().indexOf('Owner tokenNEWONE! comes with it. Keep it: whoever holds it can change NEWONE and make assets under it.'))
+      .toBeLessThan(lines().indexOf('Destroyed for good500 EVR'));
+  });
+
   it('is asked under what there is today and what there is after, for a change', async () => {
     await fillChange();
     await review();
