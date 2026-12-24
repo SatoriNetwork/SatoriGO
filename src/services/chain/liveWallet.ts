@@ -43,6 +43,7 @@ import {
   p2pkScript,
   scriptToElectrumScripthash,
   addressToHash160,
+  decodeSegwitAddress,
   isSpendableAddress,
   addressToScript,
   generateMnemonic,
@@ -6518,9 +6519,9 @@ export class LiveWalletService implements WalletEngine {
     // (no OP_x_ASSET) this path must never build anything: fail loudly here
     // rather than emit a script that chain's consensus does not understand.
     if (!supportsAssets(this.net)) throw new Error('assets-not-supported');
-    // Reject what cannot be paid on this chain: the asset must not be sent to an
-    // output the recipient can't spend.
-    if (!canPay(toAddress, this.net)) throw new Error('unsupported-address-type');
+    // Of what can be paid on this chain, an asset goes to an ordinary (P2PKH) address
+    // or, on Evrmore, a script's. No asset script is made for a segwit one.
+    if (!canPay(toAddress, this.net) || decodeSegwitAddress(toAddress)) throw new Error('unsupported-address-type');
 
     const keys = await this.allKeys();
     const key = keys[0];

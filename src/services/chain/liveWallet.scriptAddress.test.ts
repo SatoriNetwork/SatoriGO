@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, concatBytes } from '@noble/hashes/utils';
-import { base58check } from '@scure/base';
+import { base58check, bech32 } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
 import { ASSET_SATS, buildTransferAssetScriptFromHash160 } from './assetScript';
 import {
@@ -61,12 +61,15 @@ async function wallet(network: LiveNetworkId, net: ChainNetwork) {
   );
   const asset = { tx_hash: computeTxid(assetRaw), tx_pos: 0, height: 1900000, value: Number(HELD) };
   raws.set(asset.tx_hash, assetRaw);
+  /** What the servers were asked, in order. */
+  const asked: string[] = [];
   const client: ElectrumClient = {
     connect: async () => {},
     isConnected: () => true,
     endpoint: () => 'wss://fake',
     close: () => {},
     request: async (method: string, params: unknown[] = []) => {
+      asked.push(method);
       if (method === ELECTRUM_METHODS.estimateFee) return 0.01 as never;
       if (method === ELECTRUM_METHODS.assetGetMeta) {
         return { sats_in_circulation: Number(HELD), divisions: 0, reissuable: true, has_ipfs: false } as never;
@@ -78,7 +81,7 @@ async function wallet(network: LiveNetworkId, net: ChainNetwork) {
   };
   const service = new LiveWalletService(client);
   await service.import(PHRASE, 'pw', network);
-  return { service, ownHash, ownScript };
+  return { service, ownHash, ownScript, asked };
 }
 
 describe.each([
@@ -156,6 +159,25 @@ describe("a script's address anywhere else", () => {
     for (const other of [EVRMORE_TESTNET, RAVENCOIN_MAINNET, BITCOIN_MAINNET]) {
       await expect(service.buildEvrSend(scriptAddress(other), 100_000_000n)).rejects.toThrow('unsupported-address-type');
       await expect(service.buildAssetSend(scriptAddress(other), 'GIFT', ASSET_SATS)).rejects.toThrow('unsupported-address-type');
+    }
+  });
+});
+
+describe('an asset on a chain that has assets and segwit both, as none has today', () => {
+  it.each([
+    ['mainnet', EVRMORE_MAINNET],
+    ['ravencoin-mainnet', RAVENCOIN_MAINNET],
+  ] as const)('is not sent to a segwit address of its own (%s with one made up), and no server is asked', async (network, net) => {
+    const { service, asked } = await wallet(network, net);
+    const address = bech32.encode('made', [0, ...bech32.toWords(new Uint8Array(20).fill(0x11))]);
+    net.bech32Hrp = 'made';
+    try {
+      expect(canPay(address, net)).toBe(true); // the coin may be
+      asked.length = 0;
+      await expect(service.buildAssetSend(address, 'GIFT', ASSET_SATS)).rejects.toThrow('unsupported-address-type');
+      expect(asked).toEqual([]);
+    } finally {
+      delete net.bech32Hrp;
     }
   });
 });
