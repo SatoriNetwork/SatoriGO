@@ -21,6 +21,8 @@ describe('a notice title with no amount or coin name', () => {
     ['a Safe payment', account('safe', { safe: { owner: '0x2' } }), waits],
     ['a shared wallet payment a member signed', account('group'), waits],
     ['a payment channel', account('channel', { channel: { myKey: '02aa', payers: ['03bb'] } }), waits],
+    ['a channel to claim', account('claim', { claim: { myKey: '02aa', payer: '03bb', script: '', spends: [] } }), waits],
+    ['a channel to claim in its last days', account('claim', { claim: { myKey: '02aa', payer: '03bb', script: '', spends: [] } }), { ref: 'last', waits: true }],
     ['money, with balances hidden', account('utxo'), got('')],
     ['an asset the person never chose', account('utxo'), got('STRANGE')],
   ])('is at most 30 characters: %s', (_name, of, news) => {

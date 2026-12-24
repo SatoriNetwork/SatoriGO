@@ -1201,6 +1201,7 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     return { s, lock, coin, fund, account, look, at, soon, last, pays, spends: [`${coin.id}:0`] };
   }
   const CHECK = 'Check a payment channel';
+  const LAST = 'Last chance: check a channel';
 
   it('rule 1: told from when the list calls for a claim, by the chain clock, and not before', async () => {
     const c = channel();
@@ -1280,27 +1281,33 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     return c;
   }
 
-  it('last stretch: one more notice once it is reached with money unclaimed, not before, and one that sounds', async () => {
+  it('last stretch: one more notice once it is reached with money unclaimed, not before, in words of its own, and one that sounds', async () => {
     const c = await toldOnce();
     c.at(c.last() - 2 * MINUTE);
     expect((await c.look()).told).toEqual([]);
     c.at(c.last() + MINUTE);
-    const { told } = await c.look();
-    expect(told.map((a) => a.title)).toEqual([CHECK]);
     // Under the first one's id it would take that one's place without a sound, where it is still there.
-    expect(told[0].id).toBe(`${c.account.key}|last`);
+    expect((await c.look()).told).toEqual([
+      {
+        id: `${c.account.key}|last`,
+        walletId: 'w1',
+        title: LAST,
+        text: 'Its lock ends within days, or has ended. Open Savings and claim anything paid to you, before the payer takes it back.',
+        to: 'channels',
+      },
+    ]);
   });
 
   it('last stretch: never a third, but again when the payer has written since', async () => {
     const c = await toldOnce();
     c.at(c.last() + MINUTE);
-    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).titles).toEqual([LAST]);
     for (const later of [HOUR, DAY, 5 * DAY]) {
       c.at(c.last() + later);
       expect((await c.look()).told).toEqual([]);
     }
     await c.pays(c.last() + 5 * DAY);
-    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).titles).toEqual([LAST]);
     expect((await c.look()).told).toEqual([]);
   });
 
@@ -1310,7 +1317,7 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     await c.pays(c.soon() + DAY);
     expect((await c.look()).titles).toEqual([CHECK]);
     c.at(c.last() + MINUTE);
-    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).titles).toEqual([LAST]);
     expect((await c.look()).told).toEqual([]);
   });
 
@@ -1319,7 +1326,7 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     c.account.claim!.spends = c.spends;
     await c.pays(c.s.timeOf(950));
     c.at(c.last() + HOUR);
-    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).titles).toEqual([LAST]);
     expect((await c.look()).told).toEqual([]);
   });
 
@@ -1340,7 +1347,7 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     c.s.tip = takeBack - 3 * 1440 - 1;
     expect((await c.look()).told).toEqual([]);
     c.s.tip = takeBack - 3 * 1440;
-    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).titles).toEqual([LAST]);
   });
 
   it.each([
@@ -1367,7 +1374,7 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     c.at(c.last() - HOUR);
     expect((await c.look()).told).toEqual([]);
     c.at(c.last() + HOUR);
-    expect((await c.look()).titles).toEqual([CHECK]);
+    expect((await c.look()).titles).toEqual([LAST]);
     expect((await c.look()).told).toEqual([]);
   });
 

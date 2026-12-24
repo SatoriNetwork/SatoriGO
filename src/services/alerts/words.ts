@@ -71,6 +71,13 @@ const claimSoon = (name: string) => ({
   to: 'channels' as const,
 });
 
+/** The same in the lock's last stretch, in words of its own, so that it does not read as a repeat. */
+const claimLast = (name: string) => ({
+  title: 'Last chance: check a channel',
+  text: `Its lock ends within days, or has ended. Open ${displayTokenName(name)} and claim anything paid to you, before the payer takes it back.`,
+  to: 'channels' as const,
+});
+
 export function alertsFor(account: WatchAccount, news: readonly Told[], words: ChainWords, hideBalances: boolean): Alert[] {
   const where = `In ${displayTokenName(account.walletName)} on ${words.chainName}`;
   const alerts: Alert[] = [];
@@ -84,7 +91,7 @@ export function alertsFor(account: WatchAccount, news: readonly Told[], words: C
     // No amount: the payment is to be read in the wallet before it is signed.
     if ('waits' in n) {
       const said = account.claim
-        ? claimSoon(account.walletName)
+        ? (n.ref === 'last' ? claimLast : claimSoon)(account.walletName)
         : account.safe
           ? safeWaits(account.safe.name || account.walletName, words)
           : account.channel
