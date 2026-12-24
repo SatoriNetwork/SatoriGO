@@ -315,7 +315,7 @@ describe('a payment of the old version', () => {
     fakeRelays.behind = [...flood, note(channel, THEM, signed(channel, THEM, 5n * COIN), 1_700_000_000)];
     const loaded = await look();
     expect(loaded.channels).toMatchObject([{ address: channel.address, paid: money(5n * COIN) }]);
-    expect(await loadStrangers(true, { tip: loaded.tip })).toMatchObject({ channels: [], leftNote: expect.stringMatching(/\b1 more was not/) });
+    expect(await loadStrangers(true, { tip: loaded.tip })).toMatchObject({ channels: [], leftNote: expect.stringMatching(/\b1 more is not on this list/) });
     // Its payer is asked for by name too.
     expect(fakeRelays.calls).toContainEqual({ read: { kinds: [KIND.CHANNEL_PAYMENT], to: [hexOf(mine)], from: [hexOf(THEM)] } });
   });

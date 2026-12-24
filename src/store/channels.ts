@@ -80,7 +80,8 @@ const STRANGER_READ_MS = 20_000;
 const PAYMENTS_KEPT = 10;
 /** What the channels that are not kept take together in a stored list, in bytes (its text is plain ASCII). Anyone can open
  *  one and sign the largest payments on it, 600 KB a channel, and the list is one value, the person's own channels in it,
- *  read and written whole each time and loaded as the app starts. This is about 2,000 ordinary ones. */
+ *  read and written whole each time and loaded as the app starts. This is about 2,000 ordinary ones, with a coin
+ *  and a payment: 900 bytes each. */
 const STRANGERS_ROOM = 2_000_000;
 /** Relays refuse a note dated further ahead of their clock than about this, in seconds. */
 const FAR_AHEAD = 15 * 60;
@@ -242,8 +243,9 @@ const notRead = (names: readonly string[]) =>
 const NOT_LOOKED = 'The phone could not look for all your channels, so some may be missing here. Look again.';
 const furtherOn = (count: number) =>
   `${count === 1 ? 'A payment channel of this wallet is on a later address than the wallet has here, so it is' : `${count} payment channels of this wallet are on later addresses than the wallet has here, so they are`} not shown. Make a new address in Receive, then look here again. If this still stands here then, make another.`;
+/** Of those never looked up, and of those let go for want of room. */
 const strangersLeft = (count: number) =>
-  `Many people say they opened a channel for you. The ${STRANGERS_AT_ONCE} newest were looked up, ${count} more ${count === 1 ? 'was' : 'were'} not.`;
+  `There is no room here for every channel people say they opened for you: ${count} more ${count === 1 ? 'is' : 'are'} not on this list.`;
 const strangersLate = (count: number) =>
   count === 1
     ? 'One channel somebody opened to you took too long to read. It may be missing here, or shown as last seen. Look again later.'
@@ -849,7 +851,7 @@ export type StrangersLoaded =
       chainNote: string | null;
       /** The relays did not answer. */
       relayNote: string | null;
-      /** Not all the channels the relays name or the phone has were looked up: there were too many, or one took too long. */
+      /** Not all the channels the relays name or the phone had are here as they stand now: there were too many, or one took too long. */
       leftNote: string | null;
       /** What it is said of: how many there was no place for, and how many took too long. */
       notLooked: { many: number; late: number };

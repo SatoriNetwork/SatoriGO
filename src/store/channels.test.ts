@@ -2103,7 +2103,7 @@ describe('a channel only a relay spoke of', () => {
     const asked = looksUp();
     const { others } = await looked(receiver);
     expect(asked()).toEqual([...locks(page.slice(0, 50)), ...locks([...fresh].reverse().slice(0, 50)), ...locks(empty.slice(0, 50))]);
-    expect(others.leftNote).toMatch(/\b10 more were not/);
+    expect(others.leftNote).toMatch(/\b10 more are not on this list/);
     expect(others).toMatchObject({ count: 110, more: 60 });
     // The next time: what was left of the news, and the ten whose turn had not come before the others.
     await looked(receiver);
@@ -2119,7 +2119,7 @@ describe('a channel only a relay spoke of', () => {
     fakeRelays.given(fresh.map((each) => each.says(1_900_000_000)));
     const { others } = await looked(receiver);
     expect(others.channels.map((c) => c.address)).toContain(second);
-    expect(others.leftNote).toMatch(/\b1 more was not/);
+    expect(others.leftNote).toMatch(/\b1 more is not on this list/);
   });
 
   it('those to claim soon are first, then those with something to claim, then the rest, each by what they hold; hidden ones last', async () => {
@@ -2350,7 +2350,7 @@ describe('a channel only a relay spoke of', () => {
         expect(stay.find((each) => each.script === row.script)).toMatchObject({ commitments: payments, coins: row.coins });
         expect(JSON.stringify((await kept(receiver)).filter((each) => !each.unkept))).toBe(JSON.stringify([own]));
         expect(said.count).toBe(stay.length);
-        expect(said.leftNote).toMatch(new RegExp(`\\b${40 - stay.length} more were not`));
+        expect(said.leftNote).toMatch(new RegExp(`\\b${40 - stay.length} more are not on this list`));
 
         chain.down = false;
         const draft = await claimDrawn(first.address);
@@ -2367,13 +2367,28 @@ describe('a channel only a relay spoke of', () => {
         for (let i = 0; i < 2; i++) {
           const { others } = await looked(receiver);
           expect(others.channels.map((c) => c.address)).toEqual([one.address, two.address]);
-          expect(others.leftNote).toMatch(/\b1 more was not/);
+          expect(others.leftNote).toMatch(/\b1 more is not on this list/);
           expect(await scripts()).toEqual([one.row.script, two.row.script]);
         }
         expect(await keepChannel(one.address)).toEqual({ ok: true });
         const { own, others } = await looked(receiver);
         expect(own.channels.map((c) => c.address)).toEqual([one.address]);
         expect(others).toMatchObject({ channels: [{ address: two.address }, { address, paid: money(COIN), canClaim: true }], leftNote: null });
+        const draft = await claimDrawn(address);
+        receiver.allowBroadcast = true;
+        expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
+      }, 60_000);
+
+      it('MONEY: hiding one makes room: the next look has the one that was left out, and it can be claimed', async () => {
+        const address = await opened();
+        await paid(address, COIN);
+        const [one, two] = [large('one', 999_900, 200n * COIN), large('two', 999_900, 100n * COIN)];
+        await storage.set(nameOf(receiver), [one.row, two.row]);
+        await looked(receiver);
+        expect(await scripts()).toEqual([one.row.script, two.row.script]);
+        expect(await hideChannel(two.address, true)).toEqual({ ok: true });
+        const { others } = await looked(receiver);
+        expect(others.channels).toMatchObject([{ address: one.address }, { address, paid: money(COIN), canClaim: true }]);
         const draft = await claimDrawn(address);
         receiver.allowBroadcast = true;
         expect(await claim(draft)).toEqual({ ok: true, txid: draft.txid });
@@ -2461,7 +2476,7 @@ describe('a channel only a relay spoke of', () => {
         const look = (opened: string | null) => loadStrangers(true, { tip: own.tip, opened: () => opened });
         expect(await look(last.address)).toMatchObject({ count: 3, leftNote: null });
         expect(await scripts()).toHaveLength(3);
-        expect(await look(null)).toMatchObject({ count: 2, leftNote: expect.stringMatching(/\b1 more was not/) });
+        expect(await look(null)).toMatchObject({ count: 2, leftNote: expect.stringMatching(/\b1 more is not on this list/) });
         expect(await scripts()).toEqual([one.row.script, two.row.script]);
       });
     });
@@ -2717,7 +2732,7 @@ describe('a channel only a relay spoke of', () => {
       looksNow();
       const loading = looked(receiver);
       await secondsOf(loading);
-      expect((await loading).others.leftNote).toMatch(/^Many people .* 2 more were not\. One channel somebody opened to you took too long/);
+      expect((await loading).others.leftNote).toMatch(/^There is no room .* 2 more are not on this list\. One channel somebody opened to you took too long/);
     }, 60_000);
 
     it('and one on the next page as well: the two are said in one sentence', async () => {
@@ -2935,9 +2950,9 @@ describe('a flood of notes from strangers', () => {
     const { others } = await looked(receiver);
     expect(others.channels.map((c) => c.address)).toEqual([all[3].address]);
     expect(new Set(asked)).toEqual(new Set(all.slice(3).map(({ script }) => lockHash(script))));
-    expect(others.leftNote).toMatch(/50 newest.*\b3 more were not/);
+    expect(others.leftNote).toMatch(/\b3 more are not on this list/);
     // On the phone now, it is one of them no longer.
-    expect((await looked(receiver)).others.leftNote).toMatch(/\b2 more were not/);
+    expect((await looked(receiver)).others.leftNote).toMatch(/\b2 more are not on this list/);
     fakeRelays.behind = fakeRelays.behind.slice(3);
     expect((await looked(receiver)).others.relayNote).toBeNull();
   });
@@ -2960,7 +2975,7 @@ describe('a flood of notes from strangers', () => {
     expect(others.channels.map((c) => c.address)).toEqual([theirs.address]);
     expect([...new Set(asked)].slice(0, 2)).toEqual([lockHash(mine), lockHash(theirs.script)]);
     expect(new Set(asked).size).toBe(52);
-    expect(others.leftNote).toMatch(/\b10 more were not/);
+    expect(others.leftNote).toMatch(/\b10 more are not on this list/);
   });
 });
 
