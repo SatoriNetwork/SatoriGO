@@ -76,6 +76,7 @@ import { formatFiatValue, quoteInCurrency, sumFiat, type FiatValue } from '../..
 import { useFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
 import { isFirstLoad, isUnread } from './firstLoad';
+import { rowFigure } from './rowFigure';
 import { isOldPrice } from '../../services/priceAge';
 import { networkFor, isYoungChain } from '../../services/chain/chainParams';
 import { copyText } from '../../services/clipboard';
@@ -315,7 +316,7 @@ export interface StakingRowContext {
   monikerOf(valoper: string): string | undefined;
 }
 
-function TxRow({
+export function TxRow({
   tx,
   onOpen,
   masked,
@@ -399,9 +400,9 @@ function TxRow({
         {arrowIn ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
           <span
-            style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            style={{ minWidth: 0, overflowWrap: 'anywhere' }}
             {...(staking ? { 'data-testid': `live-tx-staking-${openId}` } : {})}
           >
             {staking ? staking.title : satoriClaimRowTitle(tx) ?? `${destroyed ? 'Made' : isIn ? 'Received' : 'Sent'} ${shownAsset}`}
@@ -430,20 +431,18 @@ function TxRow({
               : party ?? (tx.txid ? `${tx.txid.slice(0, 10)}...` : 'n/a')}
         </div>
       </div>
-      {/* Right-aligned amount: cap its width and single-line ellipsis so a long
-          asset ticker (e.g. "+123.45 JACKDAWTOKEN.COM/WHITEPAPER") truncates from
-          the ticker end while the numeric amount at the start stays visible and
-          the left column keeps a readable share of the row. Short amounts fit
-          under the cap and render exactly as before. */}
-      <div style={{ textAlign: 'right', flexShrink: 0, minWidth: 0, maxWidth: '50%' }}>
-        <div style={{ fontSize: 12.5, fontWeight: 600, color: positiveTone ? 'var(--success)' : 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+      {/* Right-aligned amount, nothing of it cut: the figure is kept short
+          (rowFigure.ts), the coin's name goes under it where both do not fit,
+          and the column is never narrower than the longer of the two. */}
+      <div style={{ textAlign: 'right', flexShrink: 0, minWidth: 'min-content', maxWidth: '50%' }}>
+        <div style={{ fontSize: 12.5, fontWeight: 600, color: positiveTone ? 'var(--success)' : 'var(--text)' }}>
           {staking
             ? staking.amountText === ''
               ? ''
               : masked
                 ? MASKED
                 : staking.amountText
-            : `${isIn ? '+' : '-'}${masked ? MASKED : fmtAmount(tx.amount, txAmountDecimals(tx.asset))}${
+            : `${isIn ? '+' : '-'}${masked ? MASKED : rowFigure(tx.amount, fmtAmount(tx.amount, txAmountDecimals(tx.asset)))}${
                 // A long symbol (nearly always an airdropped name) is already in
                 // the title beside it; repeating it here only cut both short.
                 shownAsset.length > 10 ? '' : ` ${shownAsset}`
