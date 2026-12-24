@@ -61,7 +61,7 @@ interface Req { id: number; method: string; params: unknown[] }
 
 /** A scripted Base node: chain id, fee market, gas estimate, L1 oracle, nonce
  *  and broadcast, all by METHOD; every request is recorded. */
-function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sendRejects?: boolean; gasPriceWei?: bigint; satoriLockRound?: bigint } = {}) {
+function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sendRejects?: boolean; gasPriceWei?: bigint; satoriLockRound?: bigint; estimateError?: string } = {}) {
   const seen: Req[] = [];
   const baseFee = '0x4c4b40'; // 5,000,000 wei
   const answer = (req: Req): Record<string, unknown> => {
@@ -72,6 +72,7 @@ function fakeBase(opts: { pending?: () => bigint; estimateReverts?: boolean; sen
       case 'eth_chainId':
         return ok('0x2105');
       case 'eth_estimateGas':
+        if (opts.estimateError) return err(opts.estimateError, -32003);
         return opts.estimateReverts ? err('execution reverted: ERC20: transfer amount exceeds balance') : ok('0x5208');
       case 'eth_feeHistory':
         return ok({
@@ -256,6 +257,44 @@ describe('buildEvmSendPlan', () => {
     expect(plan.unsigned.value).toBe(0n);
     expect(toHexData(plan.unsigned.data)).toBe(toHexData(encodeTransfer(TO, 2_500_000_000n)));
     expect(plan.shortfall).toBe(null);
+  });
+});
+
+describe('buildEvmSendPlan: the node will not run a send there is not enough money for', () => {
+  const refused = (estimateError: string, amountText: string, assetId: string, assets = ASSETS) =>
+    buildEvmSendPlan({ provider: fakeBase({ estimateError }).provider, chain: BASE, from: FROM, assets, input: { to: TO, amountText, assetId } });
+  const NO_ETH = ASSETS.map((a) => (a.isNative ? { ...a, amountBase: 0n } : a));
+  const SHORT_ETH = 'Insufficient ETH balance for this transaction (amount + network fee).';
+
+  it('more of the coin than the wallet has is said in the wallet\'s words, not the node\'s', async () => {
+    await expect(refused('EVM error: OutOfFunds', '1', 'ETH')).rejects.toMatchObject({ code: 'insufficient', message: SHORT_ETH });
+  });
+
+  it('a node that says the fee is what is missing is answered the same way', async () => {
+    await expect(refused('insufficient funds for gas * price + value: have 1 want 2', '0.001', 'ETH')).rejects.toMatchObject({ code: 'insufficient', message: SHORT_ETH });
+  });
+
+  it('more of a token than the wallet has names the token and both figures', async () => {
+    await expect(refused('execution reverted: ERC20: transfer amount exceeds balance', '10', USDC)).rejects.toMatchObject({
+      code: 'insufficient',
+      message: 'Not enough USDC: 10 exceeds the balance 5 USDC.',
+    });
+  });
+
+  it('a token with no coin for the fee names the coin', async () => {
+    await expect(refused('insufficient funds for gas * price + value', '1', USDC, NO_ETH)).rejects.toMatchObject({
+      code: 'insufficient',
+      message: 'Not enough ETH to cover the network fee for this asset transfer.',
+    });
+  });
+
+  it('any other refusal of a send that can be paid for reads as the node gave it', async () => {
+    await expect(refused('execution reverted: transfers are paused', '0.001', 'ETH')).rejects.toMatchObject({
+      code: 'quote-failed',
+      message: 'Base refused to simulate this transaction: eth_estimateGas failed: -32003 execution reverted: transfers are paused.',
+    });
+    // A contract's own words about ITS funds are not about the wallet's.
+    await expect(refused('execution reverted: insufficient funds for withdrawal', '0.001', 'ETH')).rejects.toMatchObject({ code: 'quote-failed' });
   });
 });
 

@@ -26,7 +26,8 @@ import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { useLiveStore, activeEvmChain, walletsOnChain } from '../../store/liveStore';
 import { assessRecipient } from '../../services/recipientRisk';
-import { formatAmount } from '../../services/chain/amounts';
+import { formatAmount, parseAmount } from '../../services/chain/amounts';
+import { EVM_BAD_ADDRESS } from '../../store/evmSend';
 import { displaySymbol } from '../../services/displaySymbol';
 import { shortAccountAddress, filterAccountsForChain } from './walletGroups';
 import { LiveNav } from './LiveNav';
@@ -107,6 +108,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
   const fiatIsNative = !asset || asset.toUpperCase() === fiatChainTicker.toUpperCase();
   const { unit: assetUnitFiat, asOf: priceAsOf } = useAssetFiat(fiatIsNative ? fiatChainTicker : (asset ?? ''), fiatIsNative);
   const [level, setLevel] = useState<FeeLevel>('normal');
+  const [toError, setToError] = useState('');
   const [fieldError, setFieldError] = useState('');
   const [maxLoading, setMaxLoading] = useState(false);
   /** Last answer of the debounced eth_getCode look-up for the typed recipient.
@@ -591,18 +593,30 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
 
   const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Only this press's errors stay on the screen.
+    setToError('');
     setFieldError('');
+    clearEvmSend();
     if (unknownAsset || !assetId) return;
     if (!trimmedTo) {
-      setFieldError('Recipient address is required.');
+      setToError('Recipient address is required.');
       return;
     }
     if (!EVM_ADDRESS_RE.test(trimmedTo)) {
-      setFieldError('Enter a valid EVM address: 0x followed by 40 hex characters.');
+      setToError('Enter a valid EVM address: 0x followed by 40 hex characters.');
       return;
     }
     if (!amountText.trim()) {
       setFieldError('Enter an amount.');
+      return;
+    }
+    try {
+      if (parseAmount(amountText.trim(), availableDecimals) <= 0n) {
+        setFieldError('Enter an amount greater than zero.');
+        return;
+      }
+    } catch (err) {
+      setFieldError(err instanceof Error ? err.message : String(err));
       return;
     }
     // Snapshot the warnings before leaving the form: the review repeats these,
@@ -637,8 +651,9 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
               onChange={(e) => setTo(e.target.value)}
               testId="live-send-to"
               onScan={setTo}
-              onError={setFieldError}
+              onError={setToError}
               scanTestId="live-send-scan"
+              error={toError || (storeError === EVM_BAD_ADDRESS ? storeError : undefined)}
             />
 
             {/* Quick-pick your OWN accounts, saved contacts and "Save to address
@@ -745,7 +760,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
           </div>
 
           <div className="send-cta">
-            {storeError && (
+            {storeError && storeError !== EVM_BAD_ADDRESS && (
               <div className="banner danger" data-testid="live-send-error" style={{ marginBottom: 10 }}>
                 {storeError}
               </div>

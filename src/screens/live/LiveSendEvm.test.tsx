@@ -211,6 +211,8 @@ function baseState() {
   };
 }
 
+const realClearEvmSend = useLiveStore.getState().clearEvmSend;
+
 beforeEach(() => {
   setStorageForTests(new MemoryStorageAdapter());
   useLiveStore.setState(baseState());
@@ -611,5 +613,55 @@ describe('a send that is out', () => {
       fireEvent.click(screen.getByLabelText('Back'));
       expect(clearEvmSend).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe('LiveSendEvm: what is wrong is said at its box, for this press only', () => {
+  const box = (testId: string) => screen.getByTestId(testId);
+  const under = (testId: string) => box(testId).closest('.field')?.querySelector('.error')?.textContent ?? '';
+  function press(to: string, amount: string) {
+    fireEvent.change(box('live-send-to'), { target: { value: to } });
+    fireEvent.change(box('live-send-amount'), { target: { value: amount } });
+    fireEvent.click(screen.getByRole('button', { name: /Review transaction/i }));
+  }
+
+  it('an address error is under the address, with that box red and not the amount', () => {
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    for (const [to, said] of [['', 'Recipient address is required.'], ['abc', 'Enter a valid EVM address: 0x followed by 40 hex characters.']]) {
+      press(to, '1');
+      expect(under('live-send-to')).toBe(said);
+      expect(box('live-send-to')).toHaveAttribute('aria-invalid', 'true');
+      expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it('a bad checksum, which only the plan can tell, is under the address too and not said twice', async () => {
+    const said = 'Enter a valid EVM address: 0x followed by 40 hex characters (mixed case must carry a valid checksum).';
+    useLiveStore.setState({ quoteEvmSend: vi.fn(async () => { useLiveStore.setState({ error: said }); return null; }) });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    press(RECIPIENT, '1');
+    await waitFor(() => expect(under('live-send-to')).toBe(said));
+    expect(screen.queryByTestId('live-send-error')).toBeNull();
+  });
+
+  it('an amount error is under Amount, and nothing is quoted', () => {
+    const quoteEvmSend = vi.fn(async () => null);
+    useLiveStore.setState({ quoteEvmSend });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    for (const amount of ['', '0', 'abc', '0.0000000000000000001']) {
+      press(RECIPIENT, amount);
+      expect(under('live-send-amount')).not.toBe('');
+      expect(box('live-send-to')).toHaveAttribute('aria-invalid', 'false');
+    }
+    expect(quoteEvmSend).not.toHaveBeenCalled();
+  });
+
+  it('the last press\'s red box does not stay beside a new error', () => {
+    useLiveStore.setState({ error: 'Base is unreachable right now; the fee cannot be quoted.', clearEvmSend: realClearEvmSend });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    expect(screen.getByTestId('live-send-error')).toBeInTheDocument();
+    press(RECIPIENT, '');
+    expect(screen.queryByTestId('live-send-error')).toBeNull();
+    expect(under('live-send-amount')).toBe('Enter an amount.');
   });
 });

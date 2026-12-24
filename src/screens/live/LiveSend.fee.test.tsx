@@ -806,3 +806,49 @@ describe("LiveSend and a shared wallet's address", () => {
     });
   });
 });
+
+describe('LiveSend: what is wrong is said at its box, for this press only', () => {
+  const realBuildSend = useLiveStore.getState().buildSend;
+  const box = (testId: string) => screen.getByTestId(testId);
+  const under = (testId: string) => box(testId).closest('.field')?.querySelector('.error')?.textContent ?? '';
+
+  beforeEach(() => {
+    h.network = 'mainnet';
+    h.feeEstimate = flatEstimate('evrmore-mainnet', 1650n, 1000n, 10_000n);
+    useLiveStore.setState({ ...walletState('mainnet', 'EVR'), txs: [], addresses: [], address: '' });
+  });
+  afterEach(() => useLiveStore.setState({ buildSend: realBuildSend }));
+
+  async function open() {
+    render(<LiveSend onBack={() => {}} />);
+    await screen.findByTestId('live-fee-amount');
+  }
+
+  it('an address error is under the address, with that box red and not the amount', async () => {
+    await open();
+    for (const [to, said] of [['', 'Recipient address is required.'], ['abc', 'Invalid Evrmore address.']]) {
+      fillAndSubmit(to);
+      expect(under('live-send-to')).toBe(said);
+      expect(box('live-send-to')).toHaveAttribute('aria-invalid', 'true');
+      expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it('an amount only the build can refuse is under Amount, not said twice', async () => {
+    useLiveStore.setState({ buildSend: vi.fn(async () => { useLiveStore.setState({ error: 'invalid-amount-precision' }); return null; }) });
+    await open();
+    fillAndSubmit(EVR_RECIPIENT);
+    await vi.waitFor(() => expect(under('live-send-amount')).toBe('That amount is finer than EVR allows. Reduce the number of decimals.'));
+    expect(box('live-send-to')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByTestId('live-send-error')).toBeNull();
+  });
+
+  it('the last press\'s red box does not stay beside a new error', async () => {
+    useLiveStore.setState({ error: 'insufficient-funds' });
+    await open();
+    expect(screen.getByTestId('live-send-error')).toBeInTheDocument();
+    fillAndSubmit('');
+    expect(screen.queryByTestId('live-send-error')).toBeNull();
+    expect(under('live-send-to')).toBe('Recipient address is required.');
+  });
+});

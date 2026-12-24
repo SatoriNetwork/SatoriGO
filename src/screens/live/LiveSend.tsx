@@ -241,6 +241,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const [to, setTo] = useState('');
   // Name of the own wallet the recipient was quick-picked from ('' = none).
   const [amount, setAmount] = useState('');
+  const [toError, setToError] = useState('');
   const [fieldError, setFieldError] = useState('');
   const [plan, setPlan] = useState<LiveSendPlan | null>(null);
   const [armed, setArmed] = useState(false);
@@ -447,6 +448,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   // that would shift the layout, so it stays obvious even with many wallets.
   const pickMyWallet = (addr: string) => {
     fillRecipient(addr);
+    setToError('');
     setFieldError('');
   };
 
@@ -510,17 +512,21 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
 
   // The store keeps raw error codes; map them for display on this screen.
   const mappedStoreError = storeError ? friendlyError(storeError, assetId, nativeTicker, activeNet) : null;
+  const amountRefused = storeError === 'invalid-amount' || storeError === 'invalid-amount-precision';
 
   const handleBuild = (e: React.FormEvent) => {
     e.preventDefault();
+    // Only this press's errors stay on the screen.
+    setToError('');
     setFieldError('');
+    clearSendPlan();
 
     if (!to.trim()) {
-      setFieldError('Recipient address is required.');
+      setToError('Recipient address is required.');
       return;
     }
     if (!isValidAddress(to.trim())) {
-      setFieldError(`Invalid ${activeNet.displayName} address.`);
+      setToError(`Invalid ${activeNet.displayName} address.`);
       return;
     }
     // Only recipients this chain can be paid on are accepted (canPay). isValidAddress
@@ -528,7 +534,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
     // build an output to would burn the funds. Checked against the ACTIVE WALLET's
     // chain, so a wrong-network address is rejected here too.
     if (!canPay(to.trim(), activeNet)) {
-      setFieldError(cannotPay(activeNet));
+      setToError(cannotPay(activeNet));
       return;
     }
     // Validate by PARSING at the chain's scale rather than through parseFloat:
@@ -559,11 +565,11 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
       // while that cannot be read it is not paid: the loss would be for good, and a second try costs nothing.
       try {
         if (await canNeverPayOut(to.trim(), activeNet)) {
-          setFieldError(NEVER_PAY_INTO);
+          setToError(NEVER_PAY_INTO);
           return;
         }
       } catch {
-        setFieldError(NOT_CHECKED);
+        setToError(NOT_CHECKED);
         return;
       }
       const result = await buildSend(amount, to.trim(), assetId, effectiveRate);
@@ -877,8 +883,9 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             onChange={(e) => setTo(e.target.value)}
             testId="live-send-to"
             onScan={fillRecipient}
-            onError={setFieldError}
+            onError={setToError}
             scanTestId="live-send-scan"
+            error={toError || undefined}
           />
 
           {/* Quick-pick your OWN wallets, saved contacts and "Save to address
@@ -902,7 +909,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             value={amount}
             onChange={(e) => setAmountManual(e.target.value)}
             testId="live-send-amount"
-            error={fieldError || undefined}
+            error={fieldError || (amountRefused ? mappedStoreError ?? undefined : undefined)}
           />
 
           {/* Available balance for the selected asset. A small positive top margin
@@ -1134,7 +1141,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             )}
             {/* Store/build errors (e.g. insufficient funds) show HERE only; field
                 validation errors render once, under the field they belong to. */}
-            {mappedStoreError && (
+            {mappedStoreError && !amountRefused && (
               <div className="banner danger" data-testid="live-send-error" style={{ marginBottom: 10 }}>
                 {mappedStoreError}
               </div>

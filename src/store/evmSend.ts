@@ -64,6 +64,9 @@ export interface EvmSendPlan {
   capRefusal: string | null;
 }
 
+/** The plan's refusal of the recipient, for a screen to draw at the address. */
+export const EVM_BAD_ADDRESS = 'Enter a valid EVM address: 0x followed by 40 hex characters (mixed case must carry a valid checksum).';
+
 export class EvmSendError extends Error {
   readonly code:
     | 'no-engine'
@@ -167,10 +170,7 @@ export async function buildEvmSendPlan(args: {
   const { provider, chain, from, assets, input, extraTokens = [] } = args;
 
   if (!evm.isEvmAddress(input.to.trim())) {
-    throw new EvmSendError(
-      'invalid-address',
-      'Enter a valid EVM address: 0x followed by 40 hex characters (mixed case must carry a valid checksum).',
-    );
+    throw new EvmSendError('invalid-address', EVM_BAD_ADDRESS);
   }
   const to = evm.normalizeEvmAddress(input.to.trim());
 
@@ -198,6 +198,8 @@ export async function buildEvmSendPlan(args: {
     quotes = await evm.quoteEvmFees(provider.rpc, { from, to: callTo, value, data });
   } catch (err) {
     if (err instanceof evm.EvmFeeQuoteError) {
+      const short = err.reason === 'estimate-reverted' ? unpayable(chain, asset, amountBase, assets, err.detail ?? '') : null;
+      if (short) throw new EvmSendError('insufficient', short);
       const text =
         err.reason === 'estimate-reverted'
           ? `${chain.displayName} refused to simulate this transaction${err.detail ? `: ${revertReason(err.detail)}` : ''}.`
@@ -282,14 +284,30 @@ function shortfallFor(
   if (quote.maxTotal > native) {
     return `Not enough ${t} to pay the network fee: the fee can reach ${fmt(quote.maxTotal)} ${t}, the balance is ${fmt(native)} ${t}.`;
   }
+  return tokenShortfall(asset, amountBase, assets);
+}
+
+function tokenShortfall(asset: Extract<EvmSendAsset, { kind: 'token' }>, amountBase: bigint, assets: readonly LiveAssetBalance[]): string | null {
   const tokenRow = assets.find((a) => !a.isNative && a.name === asset.symbol);
-  if (tokenRow && amountBase > tokenRow.amountBase) {
-    // The symbol is rendered into a sentence the wallet wrote, so it is drawn
-    // safely; the lookup above still matches on the raw one.
-    const shown = displaySymbol(asset.symbol);
-    return `Not enough ${shown}: ${formatAmount(amountBase, asset.decimals)} exceeds the balance ${formatAmount(tokenRow.amountBase, asset.decimals)} ${shown}.`;
+  if (!tokenRow || amountBase <= tokenRow.amountBase) return null;
+  // The symbol is rendered into a sentence the wallet wrote, so it is drawn
+  // safely; the lookup above still matches on the raw one.
+  const shown = displaySymbol(asset.symbol);
+  return `Not enough ${shown}: ${formatAmount(amountBase, asset.decimals)} exceeds the balance ${formatAmount(tokenRow.amountBase, asset.decimals)} ${shown}.`;
+}
+
+/** What a send the node would not run is short of, in the wallet's words: with no quote there is no fee to show.
+ *  Null when neither the balances nor the node say it is a matter of money, and the node's reason stands. */
+function unpayable(chain: EvmChainInfo, asset: EvmSendAsset, amountBase: bigint, assets: readonly LiveAssetBalance[], detail: string): string | null {
+  const native = nativeBalance(chain, assets);
+  const noFunds = /insufficient funds for (gas|transfer)|outoffunds/i.test(detail); // the node's own phrases
+  const t = chain.nativeTicker;
+  if (asset.kind === 'native') {
+    const short = noFunds || (native !== null && amountBase > native);
+    return short ? `Insufficient ${t} balance for this transaction (amount + network fee).` : null;
   }
-  return null;
+  const noCoin = noFunds || native === 0n;
+  return tokenShortfall(asset, amountBase, assets) ?? (noCoin ? `Not enough ${t} to cover the network fee for this asset transfer.` : null);
 }
 
 type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
