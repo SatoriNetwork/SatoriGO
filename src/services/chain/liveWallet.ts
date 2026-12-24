@@ -2695,7 +2695,7 @@ export class LiveWalletService implements WalletEngine {
     const notHere = new Set(secretsNotIn(restored.wallets, current.wallets));
     const records = recordsOf(opened.records);
     // What is here as a backup of this phone would hold it, against what an Add would put back (applyRestore).
-    const mine = await readRecords(getStorage());
+    const mine = await readRecords(this.storage);
     await addOwnCopies(mine);
     const added = restored.appKey ? records : unprovenRecords(records);
     const preview: BackupPreview = {
@@ -3418,7 +3418,7 @@ export class LiveWalletService implements WalletEngine {
     this.seedIds = this.seedIds
       .then(async () => {
         // Not loadStore(): that points the session at what it reads.
-        const store = await getStorage().get<LiveWalletsStore>(WALLETS_KEY);
+        const store = await this.storage.get<LiveWalletsStore>(WALLETS_KEY);
         if (!store) return;
         const open = async (w: WalletEntry) => {
           const secret = await this.secretWithNothingAsked(store, w);
