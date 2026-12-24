@@ -79,6 +79,7 @@ import {
 } from './taoSend';
 import { TAO_CHAIN, isTaoChainTarget, type TaoChainInfo } from './taoChain';
 import { NEB_CHAIN, isNebChainTarget, type NebChainInfo } from './nebChain';
+import { whyCannotAdd } from './cannotAdd';
 import { refreshNebWallet, nebRpcClient } from './nebBalances';
 import { refreshNebHistory } from './nebHistory';
 import { buildNebSendPlan, broadcastNebPlan, NebSendError, type NebSendInput, type NebSendPlan } from './nebSend';
@@ -4161,22 +4162,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const activeId = get().activeWalletId;
     const active = wallets.find((w) => w.id === activeId) ?? wallets.find((w) => w.active);
     if (!active) return { ok: false, error: 'No wallet to derive from.' };
-    // A Monero wallet imported from its 25 words holds a spend key, not a
-    // phrase: there is nothing to derive another chain from. Said plainly here,
-    // where the reveal path below would otherwise answer "Incorrect password".
-    if (active.moneroKeySource === 'words') {
-      return { ok: false, error: 'This wallet was imported from 25 Monero words, which cannot derive other chains.' };
-    }
-
-    // A NEB wallet imported from its key holds an Ed25519 secret that no other
-    // chain can use. Said plainly, where the reveal path would answer
-    // "Incorrect password".
-    if (walletFamily(active) === 'neb' && active.kind === 'pk') {
-      return { ok: false, error: 'This wallet was imported from a NEB key, which works on NEB only.' };
-    }
-
     const targetInfo = describeChain(chainId, get().evm.chains);
     if (!targetInfo) return { ok: false, error: 'This build does not carry that chain.' };
+    // What this wallet was made of may rule the network out. Said plainly here, where the reveal path
+    // below would answer "Incorrect password".
+    const cannot = whyCannotAdd(active, targetInfo);
+    if (cannot) return { ok: false, error: cannot };
     // Fail CLOSED when the chain is already enabled: deriving again would create
     // a second entry with an identical address (same secret, same chain), which
     // the user never asked for. Switching there is switchChain's job. For an
@@ -4227,9 +4218,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // and unlocked, exactly as an import does, and the first refresh opens it.
     if (targetInfo.family === 'monero') {
       if (!get().monero.chain) return { ok: false, error: 'This build does not carry Monero.' };
-      if (active.kind !== 'seed') {
-        return { ok: false, error: 'Monero can only be added to a wallet made from a recovery phrase.' };
-      }
       if (activeFamily() === 'monero') return { ok: false, error: 'You already have a Monero wallet.' };
       // A Zcash or Bittensor sibling unlocked to its own keys and holds no
       // BIP39 seed for addMoneroAccount to derive from; said plainly here
@@ -4251,11 +4239,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Monero.'
-            : msg === 'not-a-seed-wallet'
-              ? 'Monero can only be added to a wallet made from a recovery phrase.'
-              : msg === 'already-added'
-                ? 'You already have a Monero wallet for this recovery phrase.'
-                : msg;
+            : msg === 'already-added'
+              ? 'You already have a Monero wallet for this recovery phrase.'
+              : msg;
         return { ok: false, error };
       }
       await get().openAddedMoneroWallet();
@@ -4268,9 +4254,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // from the vault with the password checked just below). Same landing as
     // Monero: active, unlocked, first refresh reads the balance.
     if (targetInfo.family === 'zcash') {
-      if (active.kind !== 'seed') {
-        return { ok: false, error: 'Zcash can only be added to a wallet made from a recovery phrase.' };
-      }
       if (activeFamily() === 'zcash') return { ok: false, error: 'You already have a Zcash wallet.' };
       if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
         return { ok: false, error: 'Incorrect password.' };
@@ -4287,13 +4270,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Zcash.'
-            : msg === 'not-a-seed-wallet'
-              ? 'Zcash can only be added to a wallet made from a recovery phrase.'
-              : msg === 'already-added'
-                ? 'You already have a Zcash wallet for this recovery phrase.'
-                : msg === 'wrong-password'
-                  ? 'Incorrect password.'
-                  : msg;
+            : msg === 'already-added'
+              ? 'You already have a Zcash wallet for this recovery phrase.'
+              : msg === 'wrong-password'
+                ? 'Incorrect password.'
+                : msg;
         return { ok: false, error };
       }
       await get().openAddedMoneroWallet();
@@ -4305,9 +4286,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // the service decrypts the source vault with the password the switcher
     // collected and drops the words at once.
     if (targetInfo.family === 'substrate') {
-      if (active.kind !== 'seed') {
-        return { ok: false, error: 'Bittensor can only be added to a wallet made from a recovery phrase.' };
-      }
       if (activeFamily() === 'substrate') return { ok: false, error: 'You already have a Bittensor wallet.' };
       if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
         return { ok: false, error: 'Incorrect password.' };
@@ -4322,13 +4300,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Bittensor.'
-            : msg === 'not-a-seed-wallet'
-              ? 'Bittensor can only be added to a wallet made from a recovery phrase.'
-              : msg === 'already-added'
-                ? 'You already have a Bittensor wallet for this recovery phrase.'
-                : msg === 'wrong-password'
-                  ? 'Incorrect password.'
-                  : msg;
+            : msg === 'already-added'
+              ? 'You already have a Bittensor wallet for this recovery phrase.'
+              : msg === 'wrong-password'
+                ? 'Incorrect password.'
+                : msg;
         return { ok: false, error };
       }
       await get().openAddedMoneroWallet();
@@ -4340,9 +4316,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // from the vault with the password checked just below when the active
     // wallet is a sibling that kept no seed.
     if (targetInfo.family === 'neb') {
-      if (active.kind !== 'seed') {
-        return { ok: false, error: 'NEB can only be added to a wallet made from a recovery phrase. To use a NEB key, import it as a new wallet.' };
-      }
       if (activeFamily() === 'neb') return { ok: false, error: 'You already have a NEB wallet.' };
       if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
         return { ok: false, error: 'Incorrect password.' };
@@ -4356,13 +4329,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding NEB.'
-            : msg === 'not-a-seed-wallet'
-              ? 'NEB can only be added to a wallet made from a recovery phrase.'
-              : msg === 'already-added'
-                ? 'You already have a NEB wallet for this recovery phrase.'
-                : msg === 'wrong-password'
-                  ? 'Incorrect password.'
-                  : msg;
+            : msg === 'already-added'
+              ? 'You already have a NEB wallet for this recovery phrase.'
+              : msg === 'wrong-password'
+                ? 'Incorrect password.'
+                : msg;
         return { ok: false, error };
       }
       await get().openAddedMoneroWallet();

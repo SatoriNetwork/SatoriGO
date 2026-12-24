@@ -2,10 +2,10 @@
 // Needs `document` for React Testing Library render, so this file opts into
 // jsdom on its own (the project's default vitest environment is 'node').
 //
-// The store + chainParams modules are fully mocked so this exercises
-// ChainSwitcher in isolation, independent of the real store's own (separately
-// landing) implementation of chainsWithWallets/walletOnChain/switchChain/
-// enableChain/chainsShareDerivation/describeChain. ChainPicker (and the plain
+// The store + chainParams modules are mocked so this exercises ChainSwitcher
+// in isolation: chainsWithWallets/switchChain/enableChain/chainsShareDerivation/
+// describeChain are stand-ins here. Which wallets are on a chain, and which of
+// them a pick opens, are the store's own functions. ChainPicker (and the plain
 // evmChains helpers it pulls in: isEvmChainTarget/evmChainTarget) are left
 // REAL, same as before — they are pure/store-free already.
 
@@ -22,7 +22,7 @@ interface MockWallet {
   address: string;
   passwordless: boolean;
   /** Absent = 'utxo', mirroring the real WalletSummary/walletFamily contract. */
-  family?: 'utxo' | 'evm' | 'monero' | 'zcash' | 'substrate';
+  family?: 'utxo' | 'evm' | 'monero' | 'zcash' | 'substrate' | 'neb';
   evmChainKey?: string;
   /** Monero only: 'words' = imported from 25 words (outside every seed group). */
   moneroKeySource?: 'phrase' | 'words';
@@ -162,7 +162,10 @@ const CHAIN_INFO = vi.hoisted(
     >,
 );
 
-vi.mock('../../store/liveStore', () => ({
+vi.mock('../../store/liveStore', async (original) => ({
+  // Which wallets are on a chain, and which of them a pick opens, go by the real rule.
+  walletsOnChain: (await original<typeof import('../../store/liveStore')>()).walletsOnChain,
+  walletOnChain: (await original<typeof import('../../store/liveStore')>()).walletOnChain,
   useLiveStore: (selector: (s: MockState) => unknown) => selector(getState()),
   activeChainTarget: () => getState().activeChain,
   // Family-aware, exactly like the real helper's signature: a UTXO id resolves
@@ -176,6 +179,9 @@ vi.mock('../../store/liveStore', () => ({
     }
     if (id === 'tao:mainnet') {
       return { id, family: 'substrate' as const, displayName: 'Bittensor', ticker: 'TAO', decimals: 9, homepage: 'https://bittensor.com', young: false, isNew: true };
+    }
+    if (id === 'neb:mainnet') {
+      return { id, family: 'neb' as const, displayName: 'NEB', ticker: 'NEB', decimals: 8, homepage: 'https://nebula.example', young: false, isNew: true };
     }
     if (id === 'xmr:mainnet') {
       return moneroChain
@@ -237,45 +243,6 @@ vi.mock('../../store/liveStore', () => ({
       }
     }
     return out;
-  },
-  // Mirrors the real rule's SHAPE (the real one is pinned in the store's own
-  // tests): the active wallet's sibling on that chain (same tag-stripped
-  // name), or null for a seed wallet with none there; a wallet outside every
-  // seed group (an imported key, a 25-word Monero import) takes the first.
-  // Every wallet on the chain, whichever phrase it came from (the real one is
-  // pinned in the store's own tests).
-  walletsOnChain: (wallets: MockWallet[], chainId: string) =>
-    wallets.filter((w) =>
-      chainId.startsWith('evm:')
-        ? w.family === 'evm'
-        : chainId === 'xmr:mainnet'
-          ? w.family === 'monero'
-          : chainId === 'zec:mainnet'
-            ? w.family === 'zcash'
-            : chainId === 'tao:mainnet'
-              ? w.family === 'substrate'
-              : (w.family ?? 'utxo') === 'utxo' && w.network === chainId,
-    ),
-  walletOnChain: (wallets: MockWallet[], chainId: string) => {
-    const onChain = (w: MockWallet) =>
-      chainId.startsWith('evm:')
-        ? w.family === 'evm'
-        : chainId === 'xmr:mainnet'
-          ? w.family === 'monero'
-          : chainId === 'zec:mainnet'
-            ? w.family === 'zcash'
-            : chainId === 'tao:mainnet'
-              ? w.family === 'substrate'
-              : w.network === chainId;
-    const candidates = wallets.filter(onChain);
-    if (candidates.length === 0) return null;
-    const active = wallets.find((w) => w.active);
-    if (!active) return candidates[0];
-    if (chainId.startsWith('evm:') && active.family === 'evm') return active;
-    const base = (w: MockWallet) => w.name.replace(/ \([^)]*\)$/, '').toLowerCase();
-    const sibling = candidates.find((c) => c.id === active.id) ?? candidates.find((c) => base(c) === base(active));
-    if (sibling) return sibling;
-    return active.kind === 'seed' && active.moneroKeySource !== 'words' ? null : candidates[0];
   },
 }));
 
@@ -779,17 +746,25 @@ describe('seed-scoped rows (the chain-scoping rule; X01/X02)', () => {
     expect(switchChain).toHaveBeenCalledWith('xmr:mainnet');
   });
 
-  it('a wallet outside any seed group (imported key) keeps the any-wallet rule', () => {
+  it('offers a single key Add where only somebody else has a wallet there, and that wallet to open', () => {
+    const openWalletOnChain = vi.fn().mockResolvedValue(undefined);
     const { switchChain } = setup({
       wallets: [wallet({ id: 'p1', name: 'Satori key', kind: 'pk' }), ...otherPhrase],
       evm: { chains: EVM_CHAINS },
       monero: { chain: XMR_CHAIN },
+      openWalletOnChain,
     });
     renderSwitcher();
     openSwitcher();
-    expect(screen.getByTestId('live-chain-option-bitcoin-mainnet')).not.toHaveTextContent('Add');
+    expect(screen.getByTestId('live-chain-option-bitcoin-mainnet')).toHaveTextContent('Add');
     fireEvent.click(screen.getByTestId('live-chain-option-bitcoin-mainnet'));
-    expect(switchChain).toHaveBeenCalledWith('bitcoin-mainnet');
+    expect(screen.getByTestId('live-chain-open-existing-select').textContent).toMatch(/Wallet 2 \(Bitcoin\)/);
+    expect(screen.getByTestId('live-chain-enable-panel')).toHaveTextContent('Or add a new one');
+    expect(switchChain).not.toHaveBeenCalled();
+    expect(openWalletOnChain).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('live-chain-open-existing-submit'));
+    expect(openWalletOnChain).toHaveBeenCalledWith('b2', 'bitcoin-mainnet');
+    expect(switchChain).not.toHaveBeenCalled();
   });
 
   it('the row in use never shows Add', () => {
@@ -1700,5 +1675,136 @@ describe('open an existing wallet instead of adding one (2026-11-14)', () => {
     fireEvent.click(screen.getByTestId('live-chain-option-litecoin-mainnet'));
     expect(screen.getByTestId('live-chain-enable-panel')).not.toBeNull();
     expect(screen.queryByTestId('live-chain-open-existing')).toBeNull();
+  });
+});
+
+describe('a network the wallet can never be added on', () => {
+  const WORDS_ONLY = 'This wallet was imported from 25 Monero words, which work on Monero only.';
+  const NEB_ONLY = 'This wallet was imported from a NEB key, which works on NEB only.';
+  const phraseOnly = (name: string) => `${name} can only be added to a wallet made from a recovery phrase.`;
+  const words = wallet({ id: 'm1', name: 'Old Monero', network: 'xmr:mainnet', family: 'monero', moneroKeySource: 'words' });
+  const spare = wallet({ id: 'w2', name: 'Spare', active: false });
+  const key = wallet({ id: 'p1', name: 'My key', kind: 'pk' });
+
+  function open(wallets: MockWallet[], activeChain: string) {
+    const openWalletOnChain = vi.fn().mockResolvedValue(undefined);
+    const fns = setup({ wallets, activeChain, evm: { chains: EVM_CHAINS }, monero: { chain: XMR_CHAIN }, openWalletOnChain });
+    renderSwitcher();
+    openSwitcher();
+    return { ...fns, openWalletOnChain };
+  }
+  const row = (id: string) => screen.getByTestId(`live-chain-option-${id}`);
+  const tap = (id: string) => fireEvent.click(row(id));
+  /** Headings and rows, as they stand in the list. */
+  const listed = () =>
+    [...screen.getByTestId('live-chain-list').querySelectorAll('[data-testid^="live-chain-group-"], [data-testid^="live-chain-option-"]')].map(
+      (el) => el.getAttribute('data-testid')!.replace(/^live-chain-(option-)?/, ''),
+    );
+  const under = (heading: string) => {
+    const all = listed();
+    const from = all.indexOf(`group-${heading}`);
+    if (from < 0) return [];
+    const to = all.findIndex((id, i) => i > from && id.startsWith('group-'));
+    return all.slice(from + 1, to < 0 ? undefined : to);
+  };
+
+  /** The panel says why, and asks for nothing. */
+  function onlySays(sentence: string) {
+    expect(screen.getByTestId('live-chain-cannot').textContent).toBe(sentence);
+    expect(screen.queryByTestId('live-chain-enable-submit')).toBeNull();
+    expect(screen.queryByTestId('live-chain-enable-password')).toBeNull();
+    expect(screen.queryByTestId('live-chain-monero-used-before')).toBeNull();
+    expect(screen.getByTestId('live-chain-enable-panel').textContent).not.toMatch(/Or add a new one|Enable|derives|reuses/);
+  }
+
+  it('25 words: a wallet of theirs on Evrmore is there to open, then why none is added', () => {
+    const { switchChain, enableChain, openWalletOnChain } = open([words, spare], 'xmr:mainnet');
+    tap('mainnet');
+    expect(screen.getByTestId('live-chain-open-existing-select').textContent).toMatch(/Spare/);
+    onlySays(WORDS_ONLY);
+    fireEvent.click(screen.getByTestId('live-chain-open-existing-submit'));
+    expect(openWalletOnChain).toHaveBeenCalledWith('w2', 'mainnet');
+    expect(switchChain).not.toHaveBeenCalled();
+    expect(enableChain).not.toHaveBeenCalled();
+  });
+
+  it('25 words with no wallet there: why, and one button back to the list', () => {
+    open([words], 'xmr:mainnet');
+    tap('mainnet');
+    expect(screen.queryByTestId('live-chain-open-existing')).toBeNull();
+    onlySays(WORDS_ONLY);
+    const buttons = screen.getByTestId('live-chain-enable-panel').querySelectorAll('button');
+    expect([...buttons].map((b) => b.textContent)).toEqual(['Back']);
+    fireEvent.click(buttons[0]!);
+    expect(screen.getByTestId('live-chain-list')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['xmr:mainnet', phraseOnly('Monero')],
+    ['zec:mainnet', phraseOnly('Zcash')],
+    ['tao:mainnet', phraseOnly('Bittensor')],
+    ['neb:mainnet', `${phraseOnly('NEB')} To use a NEB key, import it as a new wallet.`],
+  ])('a single key on %s: why, and nothing to fill in', (chain, sentence) => {
+    open([key], 'mainnet');
+    tap(chain);
+    onlySays(sentence);
+  });
+
+  it('a NEB key on Evrmore: why', () => {
+    open([wallet({ id: 'n1', name: 'NEB key', network: 'neb:mainnet', family: 'neb', kind: 'pk' })], 'neb:mainnet');
+    tap('mainnet');
+    onlySays(NEB_ONLY);
+  });
+
+  it('25 words: every other network stands under Other networks, none with Add', () => {
+    open([words], 'xmr:mainnet');
+    expect(listed()).not.toContain('group-add');
+    expect(under('mine')).toEqual(['xmr:mainnet']);
+    expect(under('other')).toContain('mainnet');
+    expect(under('other')).toContain('evm:base');
+    expect(under('other').length).toBe(listed().filter((id) => !id.startsWith('group-')).length - 1);
+    for (const id of under('other')) expect(row(id)).not.toHaveTextContent('Add');
+    expect(screen.getByTestId('live-chain-group-other')).toHaveTextContent('Other networks');
+  });
+
+  it('a single key: coins and EVM are added, the four others stand last with no Add', () => {
+    open([key], 'mainnet');
+    expect(under('other')).toEqual(['xmr:mainnet', 'zec:mainnet', 'tao:mainnet', 'neb:mainnet']);
+    for (const id of under('other')) expect(row(id)).not.toHaveTextContent('Add');
+    expect(listed().slice(-5)[0]).toBe('group-other');
+    for (const id of ['ravencoin-mainnet', 'evm:base']) {
+      expect(under('add')).toContain(id);
+      expect(row(id)).toHaveTextContent('Add');
+    }
+  });
+
+  it('a favourite that cannot be added has no Add either', () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, favouriteChains: ['zec:mainnet', 'evm:base'] }, loaded: true });
+    open([key], 'mainnet');
+    expect(under('fav')).toEqual(['zec:mainnet', 'evm:base']);
+    expect(row('zec:mainnet')).not.toHaveTextContent('Add');
+    expect(row('evm:base')).toHaveTextContent('Add');
+    expect(under('other')).not.toContain('zec:mainnet');
+  });
+
+  it.each(['ravencoin-mainnet', 'evm:base'])('a single key on %s is offered as before', (chain) => {
+    open([key], 'mainnet');
+    tap(chain);
+    expect(screen.getByTestId('live-chain-enable-panel')).toHaveTextContent('This reuses your imported private key on');
+    expect(screen.getByTestId('live-chain-enable-submit')).toBeInTheDocument();
+    expect(screen.getByTestId('live-chain-enable-password')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-chain-cannot')).toBeNull();
+  });
+
+  it('a recovery phrase is offered every network as before', () => {
+    open([wallet()], 'mainnet');
+    expect(listed()).not.toContain('group-other');
+    for (const id of under('add')) expect(row(id)).toHaveTextContent('Add');
+    for (const chain of ['xmr:mainnet', 'zec:mainnet', 'tao:mainnet', 'neb:mainnet', 'evm:base']) {
+      expect(under('add')).toContain(chain);
+    }
+    tap('neb:mainnet');
+    expect(screen.getByTestId('live-chain-enable-submit')).toBeInTheDocument();
+    expect(screen.queryByTestId('live-chain-cannot')).toBeNull();
   });
 });

@@ -6,10 +6,10 @@
 // enables it FROM THE SAME SECRET (so nothing needs to be retyped) via
 // enableChain(id, password). SEED-SCOPED (the chain-scoping rule):
 // "Wallet 1" with no Monero sibling is offered Add on the Monero row even when
-// another phrase already has a Monero wallet; it never jumps to that one. A
-// wallet outside any seed group (an imported key, a Monero wallet from 25
-// words) keeps the older behaviour: any wallet on the chain counts. Both
-// rules live in walletOnChain(); this component only asks it per row.
+// another phrase already has a Monero wallet; it never jumps to that one, and
+// nor does an imported key. walletOnChain() holds that rule. Where the open
+// wallet can never be added on a chain (whyCannotAdd), the row has no Add and
+// its step only opens the person's own wallets there and says why.
 //
 // EVM is a DIFFERENT gesture wearing the same control (the EVM engine design notes
 // §1 and §11 item 4): a UTXO row switches to a sibling WALLET on that chain, an
@@ -34,6 +34,7 @@ import {
   describeChain,
 } from '../../store/liveStore';
 import { useNav } from './LiveNav';
+import { whyCannotAdd } from '../../store/cannotAdd';
 import { filterAccountsForChain, flattenGroups, groupWallets, shortAccountAddress } from './walletGroups';
 import { useSettingsStore } from '../../store/settingsStore';
 import { moveFavouriteChain, toggleFavouriteChain } from '../../services/favouriteChains';
@@ -79,6 +80,8 @@ interface ChainRow {
   isCurrent: boolean;
   /** True = a straight switch (no Add chip); false = the enable step. */
   hasWallet: boolean;
+  /** The wallet in use can never be added there: no Add chip, and a heading of its own. */
+  cannot: boolean;
 }
 
 const ADD_CHAIN_EVENT = 'satori-add-chain';
@@ -154,12 +157,11 @@ export function ChainSwitcher() {
   const currentChainId = activeChainTarget() as SwitcherChainId;
   const currentDesc = describeChain(currentChainId, evmChains, moneroChain);
   const currentDisplayName = currentDesc?.displayName ?? currentChainId;
-  // Chains the ACTIVE wallet's seed group already has a wallet on -> clicking
-  // switches to that sibling; anything else -> clicking offers to enable it
-  // for THIS group. walletOnChain answers null exactly when the group has no
-  // wallet there (another phrase's wallet on that chain does not count), and
-  // keeps the any-wallet rule for a wallet outside every group. An active EVM
-  // account covers every EVM chain this build knows (one address on all).
+  // Chains with a wallet of the words or key on screen -> clicking switches to
+  // it; anything else -> clicking opens the enable step. walletOnChain answers
+  // null where no wallet there is proven to be of them, so somebody else's
+  // wallet does not count. An active EVM account covers every EVM chain this
+  // build knows (one address on all).
   const hasWalletFor = (chainId: SwitcherChainId): boolean => walletOnChain(wallets, chainId) !== null;
   // The wallet actually IN USE right now — its passwordless flag decides
   // whether the enable step needs a password field, and its KIND decides how
@@ -187,6 +189,9 @@ export function ChainSwitcher() {
   // re-imports that SAME key on the target chain, so the hash160 — and thus the
   // address, bar the version byte — is identical on EVERY UTXO chain pair.
   const activeIsPk = activeWallet?.kind === 'pk';
+  /** Why the wallet in use can never be added on a chain, or null where it can. */
+  const whyNot = (desc: ReturnType<typeof describeChain>): string | null =>
+    activeWallet && desc ? whyCannotAdd(activeWallet, desc) : null;
   // No field at all: the wallet is open, app-protected, and this page holds a
   // master key proven for it, so the new network is sealed under the same app
   // password without asking for it again. The store re-proves this on submit.
@@ -367,6 +372,8 @@ export function ChainSwitcher() {
 
   const targetDesc = enableTarget ? describeChain(enableTarget, evmChains, moneroChain) : null;
   const targetDisplayName = targetDesc?.displayName ?? enableTarget ?? '';
+  // Why none can be added there: the step then only opens what is theirs and says it.
+  const cannot = enableTarget ? whyNot(targetDesc) : null;
   const enableTargetIsEvm = enableTarget !== null && isEvmChainTarget(enableTarget);
   const enableTargetIsMonero = enableTarget !== null && isMoneroChainTarget(enableTarget);
   const enableTargetIsZcash = enableTarget !== null && isZcashChainTarget(enableTarget);
@@ -404,15 +411,17 @@ export function ChainSwitcher() {
   const linkableAddresses =
     enableTarget !== null && bothUtxo && (activeIsPk || chainsShareDerivation(currentChainId, enableTarget));
 
-  // The list in two groups, each in the switcher's own order: "Your networks"
+  // The list in three groups, each in the switcher's own order: "Your networks"
   // (the row in use plus every chain this seed group can switch to, i.e. the
-  // rows without Add) on top, "Add a network" (the Add rows) below. The split
-  // is the SAME hasWallet test that decides Add vs switch, so a row can never
-  // sit under one heading while behaving like the other.
+  // rows without Add) on top, "Add a network" (the Add rows) below, then "Other
+  // networks" (no wallet there, and none can be added). The split is the SAME
+  // hasWallet and cannot that decide the chip and the step, so a row can never
+  // sit under one heading while behaving like another.
   const rows: ChainRow[] = visibleChains.map((chainId) => {
     const desc = describeChain(chainId, evmChains, moneroChain);
     const isCurrent = chainId === currentChainId;
-    return { chainId, desc, isCurrent, hasWallet: isCurrent || hasWalletFor(chainId) };
+    const hasWallet = isCurrent || hasWalletFor(chainId);
+    return { chainId, desc, isCurrent, hasWallet, cannot: !hasWallet && whyNot(desc) !== null };
   });
   // Case-insensitive match on the name, the ticker and the site as the row
   // shows it (no scheme, no www.).
@@ -433,7 +442,8 @@ export function ChainSwitcher() {
   const favIds: string[] = favRows.map((r) => r.chainId);
   const isFavourite = (chainId: SwitcherChainId): boolean => favouriteChains.includes(chainId);
   const mineRows = shownRows.filter((r) => r.hasWallet && !isFavourite(r.chainId));
-  const addRows = shownRows.filter((r) => !r.hasWallet && !isFavourite(r.chainId));
+  const addRows = shownRows.filter((r) => !r.hasWallet && !r.cannot && !isFavourite(r.chainId));
+  const otherRows = shownRows.filter((r) => r.cannot && !isFavourite(r.chainId));
   const searchAutofocus = prefersSearchAutofocus();
 
   function toggleFavourite(chainId: SwitcherChainId) {
@@ -500,7 +510,7 @@ export function ChainSwitcher() {
     );
   }
 
-  function renderRow({ chainId, desc, isCurrent, hasWallet }: ChainRow, fav?: { index: number; count: number }) {
+  function renderRow({ chainId, desc, isCurrent, hasWallet, cannot }: ChainRow, fav?: { index: number; count: number }) {
     const name = desc?.displayName ?? chainId;
     const starred = isFavourite(chainId);
     return (
@@ -610,7 +620,7 @@ export function ChainSwitcher() {
             />
           ),
         })}
-        {!hasWallet && (
+        {!hasWallet && !cannot && (
           <span className="chip neutral" style={{ fontSize: 8.5, padding: '1px 6px', flexShrink: 0 }}>
             Add
           </span>
@@ -618,6 +628,64 @@ export function ChainSwitcher() {
       </div>
     );
   }
+
+  /** The person's own wallets already on the chain, to open one: both steps begin with it. */
+  const openExisting = existingOnTarget.length > 0 && (
+    <div data-testid="live-chain-open-existing" style={{ marginBottom: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, marginBottom: 7 }}>
+        <TokenIcon assetId={chainMarkId(targetDesc)} size={18} />
+        <span style={{ minWidth: 0 }}>Open a wallet you already have on {targetDisplayName}</span>
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <select
+          className="live-picker"
+          data-testid="live-chain-open-existing-select"
+          aria-label={`Wallet to open on ${targetDisplayName}`}
+          value={existingChosen?.id ?? ''}
+          onChange={(e) => setExistingPick(e.target.value)}
+          style={{ flex: 1, minWidth: 0 }}
+        >
+          {/* Accounts of one seed sit under that seed's name, as
+              in the wallet switcher; anything else is a plain row. */}
+          {existingNodes.map((node) =>
+            node.kind === 'group' && node.members.length > 1 ? (
+              <optgroup key={node.key} label={node.title}>
+                {node.members.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {existingOptionText(w)}
+                  </option>
+                ))}
+              </optgroup>
+            ) : (
+              (node.kind === 'group' ? node.members : [node.wallet]).map((w) => (
+                <option key={w.id} value={w.id}>
+                  {existingOptionText(w)}
+                </option>
+              ))
+            ),
+          )}
+        </select>
+        <Button
+          type="button"
+          size="sm"
+          onClick={handleOpenExisting}
+          data-testid="live-chain-open-existing-submit"
+          style={{ flexShrink: 0 }}
+        >
+          Open
+        </Button>
+      </div>
+      {cannot === null && (
+        <div
+          className="section-label"
+          role="presentation"
+          style={{ margin: '14px 0 0', paddingTop: 10, borderTop: '1px solid var(--border)' }}
+        >
+          Or add a new one
+        </div>
+      )}
+    </div>
+  );
 
   return (
     // A FRAGMENT, not a wrapper div: the trigger is the header's own left flex
@@ -760,7 +828,21 @@ export function ChainSwitcher() {
                   </div>
                 )}
                 {addRows.map((row) => renderRow(row))}
-                {favRows.length === 0 && mineRows.length === 0 && addRows.length === 0 && (
+                {otherRows.length > 0 && (
+                  <div
+                    className="section-label"
+                    role="presentation"
+                    data-testid="live-chain-group-other"
+                    style={{
+                      padding: '2px 9px 2px',
+                      margin: mineRows.length > 0 || favRows.length > 0 || addRows.length > 0 ? '10px 4px 3px' : '4px 4px 3px',
+                    }}
+                  >
+                    Other networks
+                  </div>
+                )}
+                {otherRows.map((row) => renderRow(row))}
+                {favRows.length === 0 && mineRows.length === 0 && addRows.length === 0 && otherRows.length === 0 && (
                   <div
                     className="text-faint"
                     data-testid="live-chain-search-empty"
@@ -769,6 +851,16 @@ export function ChainSwitcher() {
                     No network matches
                   </div>
                 )}
+              </div>
+            ) : cannot !== null ? (
+              <div data-testid="live-chain-enable-panel" style={{ padding: '8px 9px 9px' }}>
+                {openExisting}
+                <p className="text-dim" data-testid="live-chain-cannot" style={{ fontSize: 12, lineHeight: 1.5, margin: '0 0 12px' }}>
+                  {cannot}
+                </p>
+                <Button type="button" variant="secondary" size="sm" block onClick={backToList} data-testid="live-chain-enable-cancel">
+                  Back
+                </Button>
               </div>
             ) : (
               /* noValidate: the date field's min/max only steer the picker.
@@ -781,60 +873,7 @@ export function ChainSwitcher() {
                 data-testid="live-chain-enable-panel"
                 style={{ padding: '8px 9px 9px' }}
               >
-                {existingOnTarget.length > 0 && (
-                  <div data-testid="live-chain-open-existing" style={{ marginBottom: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, marginBottom: 7 }}>
-                      <TokenIcon assetId={chainMarkId(targetDesc)} size={18} />
-                      <span style={{ minWidth: 0 }}>Open a wallet you already have on {targetDisplayName}</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <select
-                        className="live-picker"
-                        data-testid="live-chain-open-existing-select"
-                        aria-label={`Wallet to open on ${targetDisplayName}`}
-                        value={existingChosen?.id ?? ''}
-                        onChange={(e) => setExistingPick(e.target.value)}
-                        style={{ flex: 1, minWidth: 0 }}
-                      >
-                        {/* Accounts of one seed sit under that seed's name, as
-                            in the wallet switcher; anything else is a plain row. */}
-                        {existingNodes.map((node) =>
-                          node.kind === 'group' && node.members.length > 1 ? (
-                            <optgroup key={node.key} label={node.title}>
-                              {node.members.map((w) => (
-                                <option key={w.id} value={w.id}>
-                                  {existingOptionText(w)}
-                                </option>
-                              ))}
-                            </optgroup>
-                          ) : (
-                            (node.kind === 'group' ? node.members : [node.wallet]).map((w) => (
-                              <option key={w.id} value={w.id}>
-                                {existingOptionText(w)}
-                              </option>
-                            ))
-                          ),
-                        )}
-                      </select>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={handleOpenExisting}
-                        data-testid="live-chain-open-existing-submit"
-                        style={{ flexShrink: 0 }}
-                      >
-                        Open
-                      </Button>
-                    </div>
-                    <div
-                      className="section-label"
-                      role="presentation"
-                      style={{ margin: '14px 0 0', paddingTop: 10, borderTop: '1px solid var(--border)' }}
-                    >
-                      Or add a new one
-                    </div>
-                  </div>
-                )}
+                {openExisting}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, marginBottom: 7 }}>
                   <TokenIcon assetId={chainMarkId(targetDesc)} size={18} />
                   <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
