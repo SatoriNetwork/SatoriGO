@@ -58,7 +58,7 @@ describe('a sentence that has to be read whole is not cut at two lines', () => {
   it('what unlocking with biometrics keeps', async () => {
     open('security');
     await screen.findByTestId('live-biometric-row');
-    isWhole(screen.getByText(/The password stays on this phone/));
+    isWhole(screen.getByText(/The password stays on this phone and cannot be read without your fingerprint or face\./));
   });
 
   it('which wallet sends with nothing typed', () => {

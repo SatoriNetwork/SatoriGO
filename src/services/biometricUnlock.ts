@@ -35,6 +35,20 @@ export function biometryLabel(kind: BiometryKind): string {
   return LABELS[kind];
 }
 
+const IN_WORDS: Record<BiometryKind, string> = {
+  faceID: 'Face ID',
+  touchID: 'Touch ID',
+  opticID: 'Optic ID',
+  fingerprint: 'your fingerprint',
+  face: 'your face',
+  biometrics: 'your fingerprint or face',
+};
+
+/** What the phone reads, as a sentence says it: "without your fingerprint or face". */
+export function biometryInWords(kind: BiometryKind): string {
+  return IN_WORDS[kind];
+}
+
 /** The slot a password belongs to. */
 export function passwordSlot(target: 'app' | { walletId: string }): string {
   return target === 'app' ? 'app' : `wallet:${target.walletId}`;

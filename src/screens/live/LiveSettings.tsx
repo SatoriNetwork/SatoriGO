@@ -49,6 +49,7 @@ import {
   availableBiometry,
   biometricUnlockEnabled,
   biometryLabel,
+  biometryInWords,
   canUnlockWithBiometry,
   passwordSlot,
   savePasswordFor,
@@ -437,8 +438,15 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       setBiometry(kind);
       setBiometricOn(on);
     });
+    // A finger is added or removed in the phone's Settings, with this screen left standing and no event
+    // sent: asked again on coming back.
+    const again = () => void availableBiometry().then((kind) => live && setBiometry(kind));
+    window.addEventListener('satori-resume', again);
+    document.addEventListener('visibilitychange', again);
     return () => {
       live = false;
+      window.removeEventListener('satori-resume', again);
+      document.removeEventListener('visibilitychange', again);
     };
   }, []);
   // Turning it on asks for the password once, here, and keeps it behind the
@@ -1731,7 +1739,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 <span className="desc-whole">
                   {biometricOn
                     ? `On. The lock screen opens the wallet with ${biometryLabel(biometry)}.`
-                    : `Open the wallet with ${biometryLabel(biometry)} instead of typing your password. The password stays on this phone, readable only after ${biometryLabel(biometry)}.`}
+                    : `Open the wallet with ${biometryLabel(biometry)} instead of typing your password. The password stays on this phone and cannot be read without ${biometryInWords(biometry)}.`}
                 </span>
               </span>
               <Toggle
