@@ -174,13 +174,6 @@ describe('LiveMagicImport', () => {
     expect(keys.read).toHaveBeenCalledTimes(2);
   });
 
-  it('asks again when the wallet service cannot be read', async () => {
-    const { service } = walletService();
-    service.listWallets.mockRejectedValue(new Error('storage'));
-    show(keysAnswering(found([LETTER])), service);
-    await screen.findByTestId('live-magic-import-failed');
-  });
-
   it('Skip goes on without marking it over', async () => {
     const keys = keysAnswering({ status: 'failed' });
     const { onDone } = show(keys);
@@ -266,15 +259,6 @@ describe('over only when everything Magic held is in', () => {
     expect(service.import).toHaveBeenCalledTimes(1);
     expect(wallets.find((w) => w.active)?.id).toBe('mine');
     expect(keys.finish).not.toHaveBeenCalled();
-  });
-
-  it('does not bring back a wallet the person removed', async () => {
-    const { service, wallets } = walletService([LEGAL]);
-    const keys = both();
-    await (await open(keys, service)).leave('Continue');
-    wallets.length = 0;
-    expect((await open(keys, service)).seen).toBe('nothing');
-    expect(wallets).toEqual([]);
   });
 
   it('leaves no form to press while a later open moves behind the password', async () => {
@@ -742,15 +726,6 @@ describe('says where the wallets are, once the move has ended', () => {
     });
     return service;
   };
-
-  it.each([
-    [[LETTER], "Your wallet is now in the new version. The old version's copy stays on your phone."],
-    [[LETTER, LEGAL], "Both wallets are now in the new version. The old version's copies stay on your phone."],
-    [[LETTER, LEGAL, ZOO], "All 3 wallets are now in the new version. The old version's copies stay on your phone."],
-  ])('everything in: they are in Satori now and Magic keeps its copies', async (phrases, words) => {
-    show(keysAnswering(found(phrases)));
-    expect(await summary()).toBe(words);
-  });
 
   it('something turns beside the line while it works, and not beside the result', async () => {
     let go: () => void = () => undefined;

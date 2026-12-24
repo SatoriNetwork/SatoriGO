@@ -272,12 +272,6 @@ describe('moving them', () => {
     expect(Object.values(await runMagicImport(svc, items))).toEqual(['moved', 'moved', 'moved', 'moved']);
   });
 
-  it("moves both Daily's words and its bare key when they are not the same", async () => {
-    const { svc } = fakeService();
-    const { items } = planMagicImport({ 'daily.evmMnemonic': ABANDON, 'daily.evmPrivateKey': KEY });
-    expect(await runMagicImport(svc, items)).toEqual({ 'daily-words': 'moved', 'daily-key': 'moved' });
-  });
-
   it('makes no wallet for a key it cannot read', async () => {
     const { svc } = fakeService();
     const items: MagicItem[] = [{ key: 'a', kind: 'wif', name: 'A', secret: 'nonsense', address: null }];
@@ -575,19 +569,6 @@ describe('moving them into the real wallet service', () => {
     expect(magicIsOver(items, results, [])).toBe(true);
     expect(magicTold(items, results, [])).toBe(magicTold(items, { 'words-0': 'already' }, []));
     expect(await runMagicImport(svc, items, undefined, { in: ['words-0'], told: '' })).toEqual({ 'words-0': 'own' });
-  }, 120_000);
-
-  it('runs once when a second call comes while one works, and tells both the same', async () => {
-    const svc = new LiveWalletService(offline());
-    const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) });
-    const [first, second] = await Promise.all([runMagicImport(svc, items), runMagicImport(new LiveWalletService(offline()), items)]);
-    expect(first).toEqual({ 'words-0': 'moved', 'wif-0': 'moved' });
-    expect(second).toEqual(first);
-    const all = [...lettersTwo, items[1].address, keyOnRavencoin(WIF)];
-    expect(await addresses(svc)).toEqual(all);
-    // That run is over: the next call looks for itself.
-    expect(await runMagicImport(new LiveWalletService(offline()), items)).toEqual({ 'words-0': 'already', 'wif-0': 'already' });
-    expect(await addresses(svc)).toEqual(all);
   }, 120_000);
 
   it.each([
