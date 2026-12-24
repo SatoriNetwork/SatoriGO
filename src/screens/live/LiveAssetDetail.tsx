@@ -62,6 +62,9 @@ function fmtWithDecimals(amount: number, decimals: number): string {
   return amount.toLocaleString('en-US', { maximumFractionDigits: maxFractionDigits });
 }
 
+/** A row's title, which can name an asset of 31 characters, where the row is too narrow for all it says. */
+const GIVES_WAY = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
+
 /** Compact activity row for one of this asset's transactions. */
 export function AssetTxRow({
   tx,
@@ -90,9 +93,6 @@ export function AssetTxRow({
   const destroyed = tx.destroyedNative;
   const positiveTone = staking || quiet || destroyed ? false : isIn;
   const arrowIn = staking ? staking.incoming : isIn;
-  // A making's row names the asset twice, in its title and its amount, and says two facts under the title: the
-  // name and the amount give way, as on Home's Activity, so that what was destroyed is never cut.
-  const gives = destroyed ? ({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const) : {};
   return (
     <div
       role="button"
@@ -133,41 +133,44 @@ export function AssetTxRow({
       >
         {arrowIn ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
       </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={gives} {...(staking ? { 'data-testid': `live-tx-staking-${tx.txid}` } : {})}>
+      <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+        <div style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+          <span style={GIVES_WAY} {...(staking ? { 'data-testid': `live-tx-staking-${tx.txid}` } : {})}>
             {staking ? staking.title : satoriClaimRowTitle(tx) ?? (destroyed ? `Made ${shownAsset}` : isIn ? 'Received' : 'Sent')}
           </span>
           {tx.status === 'pending' && (
-            <span className="chip warning" style={{ fontSize: 9, padding: '1px 5px' }}>pending</span>
+            <span className="chip warning" style={{ fontSize: 9, padding: '1px 5px', flexShrink: 0 }}>pending</span>
           )}
           {quiet && <span className="asset-badge warning" style={{ fontSize: 10 }}>{markWord(quiet)}</span>}
         </div>
         <div
           className="text-dim"
-          style={{ fontSize: 10.5, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: destroyed ? 'normal' : 'nowrap' }}
+          style={{ fontSize: 10.5, marginTop: 1, overflowWrap: 'anywhere' }}
         >
           {staking
             ? staking.subtitle
             : `${new Date(tx.timestamp).toLocaleDateString()}${destroyed ? ` · ${fmtWithDecimals(destroyed, nativeDecimalsFor())} ${nativeTickerFor()} destroyed` : ''}`}
         </div>
       </div>
+      {/* This column gives way first, down to its figure (the coin's name goes under it), and only then the
+          left one: the title is cut and the line under it wraps. */}
       <div
         style={{
+          flex: '0 9999 auto',
+          textAlign: 'right',
           fontSize: 12.5,
           fontWeight: 600,
-          textAlign: 'right',
-          flexShrink: 0,
-          minWidth: 'min-content',
-          maxWidth: '50%',
           color: positiveTone ? 'var(--success)' : 'var(--text)',
-          ...gives,
-          ...(destroyed ? { maxWidth: '40%' } : {}),
         }}
       >
-        {staking
-          ? staking.amountText
-          : `${isIn ? '+' : '-'}${rowFigure(tx.amount, fmtWithDecimals(tx.amount, txAmountDecimals(tx.asset)))}${rowName(shownAsset)}`}
+        {staking ? (
+          staking.amountText
+        ) : (
+          <>
+            <span style={{ whiteSpace: 'nowrap' }}>{`${isIn ? '+' : '-'}${rowFigure(tx.amount, fmtWithDecimals(tx.amount, txAmountDecimals(tx.asset)))}`}</span>
+            {rowName(shownAsset)}
+          </>
+        )}
       </div>
     </div>
   );
