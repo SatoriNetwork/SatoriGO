@@ -416,6 +416,24 @@ describe('recovery settings: saving a backup', () => {
     await waitFor(() => expect(screen.getByText('The wallets could not be read.')).toBeTruthy());
     expectFormsLine(/could not be read/);
   });
+
+  it("takes the last attempt's line away at the next press", async () => {
+    vi.spyOn(saveFile, 'saveTextFile').mockResolvedValue(false);
+    seed();
+    render(<RecoverySettings />);
+    fireEvent.click(screen.getByTestId('live-rec-backup-open'));
+    const press = (password: string) => {
+      fireEvent.change(screen.getByTestId('live-rec-backup-pw'), { target: { value: password } });
+      fireEvent.change(screen.getByTestId('live-rec-backup-pw2'), { target: { value: password } });
+      fireEvent.click(screen.getByTestId('live-rec-backup-save'));
+    };
+    press('a good file password');
+    await waitFor(() => expect(screen.getByText(/backup file was not saved/i)).toBeTruthy());
+
+    press('short');
+    await waitFor(() => expect(screen.getByText(/at least 8 characters/i)).toBeTruthy());
+    expect(screen.queryByText(/backup file was not saved/i)).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
