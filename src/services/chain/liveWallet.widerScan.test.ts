@@ -566,6 +566,15 @@ describe('further accounts (BIP-44) of the same words', () => {
     expect(later.getAddress(0)).toBe(ACCOUNT1.native0);
   });
 
+  it("says as found this account's used addresses, never another account's", async () => {
+    const chain = chainClient();
+    // Each account has one used address past the first, and Account 2 a used change address too.
+    chain.use(BTC.native0, BTC.native1, ACCOUNT1.native1, ACCOUNT1.nativeChange0);
+    const svc = await imported(chain.client, 'bitcoin-mainnet');
+
+    expect(await svc.discoverUsedAddresses()).toMatchObject({ accountsAdded: 1, usedFurther: 1 });
+  });
+
   it('an owed scan cut short on Evrmore: the account it found still owes its own', async () => {
     const chain = chainClient();
     const seed = await mnemonicToSeed(WORDS);

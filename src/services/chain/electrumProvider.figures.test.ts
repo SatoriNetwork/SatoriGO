@@ -83,6 +83,17 @@ describe('the figures of a history row', () => {
     );
     expect(found.amount).toBe(0.3);
     expect(found.feeEvr).toBe(0.00001);
+    expect(found.spentNative).toBe(0.3);
+  });
+
+  it('adds several outputs up to the chain figure', async () => {
+    const found = await row([{ value: 0.31, to: OURS }], [{ value: 0.1, to: THEIRS }, { value: 0.2, to: THEIRS }]);
+    expect(found.totalOutNative).toBe(0.3);
+  });
+
+  it('takes the change off what was spent as the chain does', async () => {
+    const found = await row([{ value: 0.3, to: OURS }], [{ value: 0.19999, to: THEIRS }, { value: 0.1, to: OURS }]);
+    expect([found.direction, found.amount, found.feeEvr]).toEqual(['out', 0.2, 0.00001]);
   });
 
   it('adds several of an asset up to the chain figure', async () => {
