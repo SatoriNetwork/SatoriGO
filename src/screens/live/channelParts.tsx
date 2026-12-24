@@ -113,7 +113,7 @@ export function AmountFields({ ticker, choices, asset, onAsset, text, onText, la
   return (
     <>
       {choices.length > 1 && (
-        <div style={{ margin: '6px 0 14px' }} data-testid="live-channel-asset">
+        <div style={{ margin: '13px 0 14px' }} data-testid="live-channel-asset">
           <div className="section-label" style={{ marginTop: 0 }}>{label}</div>
           <Segmented wrap options={choices.map((name) => ({ value: name, label: named(name) }))} value={asset} onChange={onAsset} testIdPrefix="live-channel-asset" />
         </div>

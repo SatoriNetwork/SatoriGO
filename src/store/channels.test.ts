@@ -10,7 +10,7 @@ vi.mock('../services/nostr/relays', () => import('../test/fakeRelays'));
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import { EVRMORE_ISSUE, issueOutputs } from '../services/chain/assetIssue';
+import { EVRMORE_ISSUE, issueOutputs, type Issue } from '../services/chain/assetIssue';
 import { buildTransferAssetScriptFromHash160 } from '../services/chain/assetScript';
 import { channelScript, offered, passesAfterAsset, signCommitment, timeoutOfDays, type Commitment } from '../services/chain/channel';
 import { EVRMORE_MAINNET } from '../services/chain/chainParams';
@@ -19,7 +19,7 @@ import type { ElectrumClient } from '../services/chain/electrumTypes';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { LiveWalletService } from '../services/chain/liveWallet';
 import { resetUnansweredCoinSendsForTests } from '../services/chain/unansweredSend';
-import { SIGHASH_SINGLE_ANYONECANPAY, p2shAddress, p2shAssetScript, p2shOutputScript, signP2shInput } from '../services/chain/p2sh';
+import { SIGHASH_SINGLE_ANYONECANPAY, p2shAddress, p2shAssetScript, p2shOutputScript, signP2shInput, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
 import { serializeSignedTx, unsignedTx } from '../services/chain/txBuilder';
 import { parseTx } from '../services/chain/verifyUtxo';
 import { setStorageForTests } from '../services/storage';
@@ -4016,24 +4016,81 @@ describe('an asset in a channel', () => {
     as(payer);
   });
 
-  it('is not taken for a funding while it still lies in the script that made it, which the funding does not sign', async () => {
+  /** The payer's address as the 20 bytes an asset's script carries. */
+  const mine = () => addressToHash160(payer.deriveKey(0).address).hash;
+  /** A coin of an asset that has moved since it was made: it lies in a transfer script. */
+  const moved = (name: string, amount: bigint) => chain.give(bytesToHex(buildTransferAssetScriptFromHash160(mine(), name, amount)), 0n);
+  /** A coin as an issue of the payer's own leaves it on its address, never moved: what it made, or the owner token that
+   *  came with a new one, in the script that made it. */
+  function made(issue: Issue, what: 'asset' | 'owner' = 'asset') {
     const { address } = payer.deriveKey(0);
-    const made = issueOutputs(
-      EVRMORE_ISSUE,
-      { type: 'new', name: 'FRESH', amountSats: 10n * COIN, units: 0, reissuable: false },
-      { to: address, changeAddress: address, changeSats: 0n },
-    );
-    chain.divisions.FRESH = 0;
-    const fresh = chain.give(bytesToHex(made[made.length - 1].scriptPubKey), 0n);
-    as(payer);
-    // All there is of it lies in that script: there is not enough, rather than a signature the chain refuses.
-    expect(await quoteOpen(keyOf(receiver), 30, money(COIN, { FRESH: 5n * COIN }))).toEqual({ ok: false, message: 'There is not enough for that.' });
+    const outputs = issueOutputs(EVRMORE_ISSUE, issue, { to: address, changeAddress: address, changeSats: 0n });
+    return chain.give(bytesToHex(outputs[outputs.length - (what === 'asset' ? 1 : 2)].scriptPubKey), 0n);
+  }
+  const issued = (amountSats: bigint, name = 'FRESH'): Issue => ({ type: 'new', name, amountSats, units: 8, reissuable: true });
+  const reissued = (addSats: bigint): Issue => ({ type: 'reissue', name: 'FRESH', addSats, units: 8, oldUnits: 8, supplySats: 100n * COIN, reissuable: true });
+  /** Whether the input that spends `coin` is signed as a node checks a coin of an ordinary address: over the script the
+   *  chain holds for it, by the payer's key. */
+  function signedOver(rawHex: string, coin: { txid: string; scriptHex: string }): boolean {
+    const tx = txFromHex(rawHex);
+    const at = tx.inputs.findIndex((input) => input.txid === coin.txid);
+    if (at < 0) return false;
+    const sig = tx.inputs[at].scriptSig;
+    const [signature, publicKey] = [sig.slice(1, 1 + sig[0]), sig.slice(2 + sig[0])];
+    return bytesToHex(publicKey) === keyOf(payer) && verifyP2shSignature(tx, at, hexToBytes(coin.scriptHex), signature, publicKey);
+  }
+  /** What a funding writes of assets: the outputs that carry no coin, the channel's first, then what comes back. */
+  const assetsOut = (rawHex: string) => parseTx(rawHex).outputs.filter((out) => out.nValue === 0n).map((out) => out.scriptHex);
+  const intoChannel = (draft: FundDraft, name: string, amount: bigint) =>
+    bytesToHex(p2shAssetScript(hexToBytes(draft.script), name, amount, EVRMORE_MAINNET));
+  const backToPayer = (name: string, amount: bigint) => bytesToHex(buildTransferAssetScriptFromHash160(mine(), name, amount));
 
-    // With some of it moved once, the funding spends that and leaves the other where it is.
-    const moved = chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(address).hash, 'FRESH', 5n * COIN)), 0n);
-    const spent = parseTx((await drawn(30, money(COIN, { FRESH: 5n * COIN }))).rawHex).inputs.map((input) => input.txid);
-    expect(spent).toContain(moved.txid);
-    expect(spent).not.toContain(fresh.txid);
+  it.each([
+    ['a new asset', 'FRESH', () => made(issued(10n * COIN)), 4n * COIN, 6n * COIN],
+    ['an owner token', 'FRESH!', () => made(issued(10n * COIN), 'owner'), COIN, 0n],
+    ['more made of an asset', 'FRESH', () => made(reissued(10n * COIN)), 4n * COIN, 6n * COIN],
+  ])('MONEY: %s goes into a channel as it lies, signed over the script that made it', async (_, name, give, put, back) => {
+    chain.divisions['FRESH!'] = 0;
+    const coin = give();
+    const draft = await drawn(30, money(COIN, { [name]: put }));
+    expect(signedOver(draft.rawHex, coin)).toBe(true);
+    expect(assetsOut(draft.rawHex)).toEqual([intoChannel(draft, name, put), ...(back > 0n ? [backToPayer(name, back)] : [])]);
+    payer.allowBroadcast = true;
+    expect(await fund(draft)).toMatchObject({ ok: true });
+    chain.mine();
+    expect((await view(payer, draft.address)).holds).toEqual(money(COIN, { [name]: put }));
+  });
+
+  it('MONEY: one just made and one that has moved, both needed for the amount, each signed over its own script', async () => {
+    const coins = [made(issued(10n * COIN)), moved('FRESH', 5n * COIN)];
+    const draft = await drawn(30, money(COIN, { FRESH: 12n * COIN }));
+    expect(coins.map((coin) => signedOver(draft.rawHex, coin))).toEqual([true, true]);
+    expect(assetsOut(draft.rawHex)).toEqual([intoChannel(draft, 'FRESH', 12n * COIN), backToPayer('FRESH', 3n * COIN)]);
+  });
+
+  it.each([
+    ['another name', () => made(issued(10n * COIN, 'OTHER'))],
+    ['another amount', () => made(issued(9n * COIN))],
+    [
+      'another address',
+      () => {
+        const { address } = receiver.deriveKey(0);
+        const outputs = issueOutputs(EVRMORE_ISSUE, issued(10n * COIN), { to: address, changeAddress: address, changeSats: 0n });
+        return chain.give(bytesToHex(outputs[outputs.length - 1].scriptPubKey), 0n);
+      },
+    ],
+  ])('MONEY: the server lists as 10 FRESH of the payer a coin whose script says %s: nothing is signed', async (_, give) => {
+    const coin = give();
+    const request = chain.client.request;
+    chain.client.request = (async (method: string, params?: unknown[]) =>
+      method === ELECTRUM_METHODS.listUnspent && params?.[1] === 'FRESH'
+        ? [{ tx_hash: coin.txid, tx_pos: coin.vout, height: coin.height, value: Number(10n * COIN), asset: 'FRESH' }]
+        : request(method, params)) as typeof request;
+    as(payer);
+    expect(await quoteOpen(keyOf(receiver), 30, money(COIN, { FRESH: 5n * COIN }))).toMatchObject({
+      ok: false,
+      message: 'What the server said does not match the chain, so nothing was signed. Try again.',
+    });
   });
 
   describe('a funding with it takes the largest coins of it, each checked against its own transaction, until they hold the amount', () => {
@@ -4071,15 +4128,14 @@ describe('an asset in a channel', () => {
       expect(three.read).toBe(plain + 3);
     });
 
-    it('MONEY: the largest still in the scripts that made them, they are passed over and count for nothing, and the next are taken', async () => {
+    it('MONEY: one still in the script that made it counts as any other: the largest is taken first, whichever script it lies in', async () => {
       const made = [justMade(20n * COIN), justMade(10n * COIN)];
       const [five, three, one] = has(5n * COIN, 3n * COIN, COIN);
-      const { quoted, spent, read } = await funding(7n * COIN);
-      expect(quoted).toMatchObject({ ok: true });
-      expect(spent.filter((txid) => [...made, five, three, one].includes(txid))).toEqual([five, three]);
-      expect(read).toBe(plain + 4);
-      expect((await funding(9n * COIN)).quoted).toMatchObject({ ok: true });
-      expect((await funding(9n * COIN + 1n)).quoted).toEqual({ ok: false, message: 'There is not enough for that.' });
+      const { spent, read } = await funding(7n * COIN);
+      expect(spent.filter((txid) => [...made, five, three, one].includes(txid))).toEqual([made[0]]);
+      expect(read).toBe(plain + 1);
+      expect((await funding(39n * COIN)).quoted).toMatchObject({ ok: true });
+      expect((await funding(39n * COIN + 1n)).quoted).toMatchObject({ ok: false, message: 'There is not enough for that.' });
     });
 
     it.each([

@@ -1455,20 +1455,13 @@ async function assetCoins(me: Me, name: string, amount: bigint): Promise<Signabl
   }
   const chosen: SignableUtxo[] = [];
   let have = 0n;
-  let passedOver = false;
   for (const coin of all.sort(largestFirst)) {
     if (have >= amount) break;
     const [onChain] = await checked(me, [coin], 'asset');
-    // One that has not moved since it was made lies in another script, which the funding does not sign.
-    if (onChain !== coin.scriptPubKeyHex) {
-      passedOver = true;
-      continue;
-    }
-    chosen.push(coin);
+    // Signed over the script the chain holds: one that has not moved since it was made lies in the one that made it.
+    chosen.push({ ...coin, scriptPubKeyHex: onChain });
     have += coin.valueSats;
   }
-  // The wallet's balance counts those too: a sum without them would look wrong beside it, so none is said.
-  if (have < amount && passedOver) throw new Error('not-enough');
   return chosen;
 }
 

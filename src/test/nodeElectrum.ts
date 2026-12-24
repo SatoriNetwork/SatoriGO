@@ -90,6 +90,8 @@ async function history({ address, lock }: Watched) {
 
 /** blockchain.asset.get_meta: nothing for a name the node does not know. */
 async function assetMeta(name: unknown) {
+  // The node keeps no data of an owner token; the real server says of one that it moves whole.
+  if (String(name).endsWith('!')) return { sats_in_circulation: 100_000_000, divisions: 0, reissuable: false, has_ipfs: false };
   const data = await nodeLater<{ amount: number; units: number; reissuable: number; has_ipfs: number } | ''>('getassetdata', name);
   if (!data) return {};
   return { sats_in_circulation: Math.round(data.amount * 1e8), divisions: data.units, reissuable: data.reissuable, has_ipfs: data.has_ipfs };

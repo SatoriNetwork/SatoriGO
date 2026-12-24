@@ -562,6 +562,38 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect(held(A.address)).toBe(50n * EVR - fee - draft.fee - back.draft.fee);
   });
 
+  it('an asset just made and never moved, with its owner token: both go into a channel as they lie, it is paid from and claimed, and the payer has the rest of both back', async () => {
+    const { A, B } = await phones();
+    const asset = `MADE${Date.now() % 1_000_000_000}`;
+    const owner = `${asset}!`;
+    // Made to the payer: it and its owner token lie in the scripts that made them.
+    node('issue', asset, 100, A.address, '', 1);
+    mine();
+    const of = (amount: bigint, token = 0n) => ({ [asset]: amount, ...(token > 0n ? { [owner]: token } : {}) });
+    const all = () => [held(A.address, asset), held(A.address, owner)];
+    expect(all()).toEqual([100n * EVR, EVR]);
+    const { address, fee } = await A.open(B.key, 30, money(EVR, of(10n * EVR, EVR)));
+    expect([held(address), held(address, asset), held(address, owner)]).toEqual([EVR, 10n * EVR, EVR]);
+    expect(all()).toEqual([90n * EVR, 0n]);
+
+    const paid = (5n * EVR) / 2n;
+    expect(await A.pay(address, money(0n, of(paid)))).toEqual(SENT);
+    expect(await B.channel(address)).toMatchObject({ paid: money(0n, of(paid)), canClaim: true });
+    const { draft, done } = await B.claim(address);
+    expect(draft).toMatchObject({ paid: money(0n, of(paid)), note: null });
+    expect(done).toEqual({ ok: true, txid: draft.txid });
+    expect(taken(draft.txid)).toBe(true);
+    expect(held(B.address, asset)).toBe(paid);
+    expect(await A.channel(address)).toMatchObject({ holds: money(EVR - draft.fee, of(10n * EVR - paid, EVR)) });
+
+    clockTo((await A.channel(address)).takeBackFrom!);
+    const back = await A.takeBack(address);
+    expect(back.done).toEqual({ ok: true, txid: back.draft.txid });
+    expect(taken(back.draft.txid)).toBe(true);
+    expect(all()).toEqual([100n * EVR - paid, EVR]);
+    expect(held(A.address)).toBe(50n * EVR - fee - draft.fee - back.draft.fee);
+  });
+
   it('an asset alone, for one whose first address is of a key the node passes no coin of after an asset: told so, and claimed with a coin at another; the payer, of such a key too, takes the rest back', async () => {
     const { A, B } = await phones(await refusedPhone(), await refusedPhone());
     const asset = `ALONE${Date.now() % 1_000_000_000}`;
