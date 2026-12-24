@@ -166,7 +166,9 @@ function toBigInt(value: unknown, what: string): bigint {
   throw new TypedDataError(`${what} is not an integer.`);
 }
 
-function word(n: bigint): Uint8Array {
+/** A number as one 32-byte word, the big end first. Nothing is refused here: below zero comes out as two's
+ *  complement, and what is past 256 bits is cut off. */
+export function word(n: bigint): Uint8Array {
   const out = new Uint8Array(32);
   let v = n;
   for (let i = 31; i >= 0; i--) {

@@ -15,7 +15,7 @@ import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils';
 import { decodeErc20Calldata, encodeTransfer, selector } from './erc20';
 import { isSameEvmAddress, publicKeyToEvmAddress, toChecksumAddress } from './keys';
-import { typedDataDigest, parseTypedData, type TypedData } from './typedData';
+import { typedDataDigest, parseTypedData, word, type TypedData } from './typedData';
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
@@ -233,16 +233,6 @@ export function joinSignatures(signatures: readonly SafeSignature[]): Uint8Array
 // ---------------------------------------------------------------------------
 
 export type AbiArg = { uint: bigint | number } | { address: string } | { bytes: Uint8Array } | { addresses: readonly string[] };
-
-function word(n: bigint): Uint8Array {
-  const out = new Uint8Array(32);
-  let v = n;
-  for (let i = 31; i >= 0; i--) {
-    out[i] = Number(v & 0xffn);
-    v >>= 8n;
-  }
-  return out;
-}
 
 /** A call's selector and its ABI-encoded arguments, for the few types Safe's
  *  functions take. */
