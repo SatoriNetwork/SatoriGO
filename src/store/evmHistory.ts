@@ -109,6 +109,21 @@ export interface EvmHistoryResult {
 
 type EvmMods = NonNullable<Awaited<ReturnType<typeof loadEvmModules>>>;
 
+/** Each token contract among `transfers`, once, with the symbol and decimals reported for it. */
+function tokensIn(
+  evm: EvmMods,
+  transfers: readonly { contractAddress: string; tokenSymbol: string; tokenDecimal: number }[],
+): EvmHistoryResult['tokensSeen'] {
+  const seen = new Map<string, EvmHistoryResult['tokensSeen'][number]>();
+  for (const t of transfers) {
+    const key = t.contractAddress.toLowerCase();
+    if (!seen.has(key) && evm.isEvmAddress(t.contractAddress)) {
+      seen.set(key, { address: evm.toChecksumAddress(t.contractAddress), symbol: t.tokenSymbol, decimals: t.tokenDecimal });
+    }
+  }
+  return [...seen.values()];
+}
+
 /** The newest `limit` distinct txids among `rows` that `wants` picks out. */
 function enrichCandidates(rows: readonly LiveTransaction[], limit: number, wants: (row: LiveTransaction) => boolean): string[] {
   if (limit <= 0) return [];
@@ -378,14 +393,7 @@ export async function refreshEvmHistory(
         }
       }
     }
-    const seen = new Map<string, { address: string; symbol: string; decimals: number }>();
-    for (const t of tokenTransfers) {
-      const key = t.contractAddress.toLowerCase();
-      if (!seen.has(key) && evm.isEvmAddress(t.contractAddress)) {
-        seen.set(key, { address: evm.toChecksumAddress(t.contractAddress), symbol: t.tokenSymbol, decimals: t.tokenDecimal });
-      }
-    }
-    return { txs: rows, issue: lagIssue, tokensSeen: [...seen.values()] };
+    return { txs: rows, issue: lagIssue, tokensSeen: tokensIn(evm, tokenTransfers) };
   } catch (err) {
     const reason = err instanceof evm.EvmIndexerError ? err.reason : 'unavailable';
     const detail = err instanceof Error ? err.message : String(err);
@@ -410,6 +418,8 @@ export interface EvmOlderHistoryResult {
   /** Rows from the older page, mapped to Activity rows. Empty when the page
    *  held nothing new; null when the read failed. */
   rows: LiveTransaction[] | null;
+  /** The token contracts of the pages read, as `EvmHistoryResult.tokensSeen`. */
+  tokensSeen?: EvmHistoryResult['tokensSeen'];
   /** Pass to the next call. Null when the source has NOTHING older left. */
   cursor: string | null;
   /** True while the source can serve another page after this one. */
@@ -450,9 +460,12 @@ export async function loadOlderEvmHistory(
     return { rows: [], cursor: null, hasMore: false, issue: null };
   }
   let at = cursor;
+  // Every page's: one read past, or read before a page that failed, is not read again.
+  const moved: Parameters<typeof tokensIn>[1][number][] = [];
   try {
     for (let pages = 1; ; pages++) {
       const page = await indexer.listOlder(address, at !== undefined ? { cursor: at } : {});
+      moved.push(...page.tokenTransfers);
       const stakingCfg = evm.evmChainByKey(chain.key)?.staking;
       const rows = evm.mapEvmActivity({
         address,
@@ -465,7 +478,13 @@ export async function loadOlderEvmHistory(
       });
       const adds = mergeEvmHistory(held, rows, Infinity).length > held.length;
       if (page.cursor === null || adds || pages >= OLDER_PAGES_PER_PRESS) {
-        return { rows: await labelSatoriClaims(evm, chain, rows), cursor: page.cursor, hasMore: page.cursor !== null, issue: null };
+        return {
+          rows: await labelSatoriClaims(evm, chain, rows),
+          tokensSeen: tokensIn(evm, moved),
+          cursor: page.cursor,
+          hasMore: page.cursor !== null,
+          issue: null,
+        };
       }
       at = page.cursor;
     }
@@ -482,7 +501,7 @@ export async function loadOlderEvmHistory(
     // there rather than starting over (every page before it held nothing new),
     // and `hasMore` stays true: a failure says nothing about whether older
     // rows exist.
-    return { rows: null, cursor: at ?? null, hasMore: true, issue: { message, detail } };
+    return { rows: null, tokensSeen: tokensIn(evm, moved), cursor: at ?? null, hasMore: true, issue: { message, detail } };
   }
 }
 

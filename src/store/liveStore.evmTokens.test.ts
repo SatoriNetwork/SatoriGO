@@ -414,3 +414,152 @@ describe('retireStaleTrust', () => {
     expect(mod.retireStaleTrust(token)).toBe(token);
   });
 });
+
+// Anyone can send an address as many worthless tokens as they like, for cents. What the wallet
+// found and vouches for, and what the person added, stays through any number of them.
+describe('found tokens on an address strangers send to', () => {
+  const junk = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const address = '0x' + (from + i).toString(16).padStart(40, 'f');
+      TOKENS[address] = [`J${from + i}`, 18, 0n];
+      return address;
+    });
+  const vouched = () => state().evmTokens.discovered.filter((t) => t.trusted === true).map((t) => t.symbol);
+  const unjudged = () => state().evmTokens.discovered.filter((t) => t.trusted === undefined).length;
+  const held = () => state().assets.map((a) => a.name);
+  const until = (check: () => void) => vi.waitFor(check, { timeout: 20_000, interval: 50 });
+
+  /** Open the wallet; `seen` is what the history service lists, and may be changed. */
+  async function open(seen: string[], fetchImpl = fakeNodes({ indexerTokens: seen }).fetchImpl) {
+    vi.stubGlobal('fetch', fetchImpl);
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'EVM', 'evm:base');
+    await state().loadWallets();
+    await settle();
+  }
+  /** A later read of the history, listing these. */
+  async function read(seen: string[], next: string[]) {
+    seen.splice(0, seen.length, ...next);
+    await state().refresh();
+  }
+
+  it('11. newer junk tokens push out neither a token the wallet vouches for nor one the person added', async () => {
+    const seen = [AIRDROP];
+    await open(seen);
+    await state().addAsset(WETH);
+    await until(() => expect(held()).toEqual(expect.arrayContaining(['SPAM', 'WETH'])));
+    await read(seen, junk(100, 45));
+    await until(() => {
+      expect(state().evmTokens.discovered.some((t) => t.symbol === 'J144')).toBe(true);
+      expect(unjudged()).toBe(0);
+    });
+    expect(state().evmTokens.tracked.map((t) => t.symbol)).toEqual(['WETH']);
+    expect(vouched()).toEqual(['SPAM']);
+    await state().refresh();
+    expect(held()).toEqual(expect.arrayContaining(['SPAM', 'WETH']));
+  }, 60_000);
+
+  it('12. a listed token that one read holds behind 45 junk tokens is judged, and shown', async () => {
+    await open([...junk(200, 45), AIRDROP]);
+    await until(() => {
+      expect(vouched()).toEqual(['SPAM']);
+      expect(held()).toContain('SPAM');
+    });
+  }, 60_000);
+
+  it('13. of the found tokens it does not vouch for, the wallet keeps the newest 300', async () => {
+    const seen = [AIRDROP];
+    await open(seen);
+    await until(() => expect(vouched()).toEqual(['SPAM']));
+    for (const from of [1000, 1200]) {
+      await read(seen, junk(from, 200));
+      await until(() => {
+        expect(state().evmTokens.discovered.some((t) => t.symbol === `J${from}`)).toBe(true);
+        expect(unjudged()).toBe(0);
+      });
+    }
+    const symbols = state().evmTokens.discovered.map((t) => t.symbol);
+    expect(symbols).toHaveLength(301);
+    expect(vouched()).toEqual(['SPAM']);
+    expect([symbols.includes('J1399'), symbols.includes('J1000'), symbols.includes('J1100')]).toEqual([true, true, false]);
+    expect(await getStorage().get(`evmDiscovered:${state().activeWalletId}:base`)).toHaveLength(301);
+  }, 120_000);
+
+  it("14. a read that ends after another chain is opened keeps its tokens: the next asks only for newer ones", async () => {
+    const node = fakeNodes({ indexerTokens: [AIRDROP] });
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    let waiting = false;
+    await open([], async (url, init) => {
+      if (String(url).includes('action=tokentx') && !waiting) {
+        waiting = true;
+        await gate;
+      }
+      return node.fetchImpl(url, init);
+    });
+    await until(() => expect(waiting).toBe(true));
+    const id = state().activeWalletId!;
+    await state().switchChain('evm:bsc');
+    release();
+    await until(async () => {
+      const kept = await getStorage().get<Array<{ symbol: string }>>(`evmDiscovered:${id}:base`);
+      expect(kept?.map((t) => t.symbol)).toEqual(['SPAM']);
+    });
+    expect(state().evmTokens.discovered).toEqual([]);
+  }, 60_000);
+
+  it('15. a token first seen in an older page is judged as one of the first page is', async () => {
+    const seen: string[] = [];
+    await open(seen);
+    seen.push(...junk(300, 45), AIRDROP);
+    mod.useLiveStore.setState({ olderHistory: { canLoadOlder: true, cursor: null, loading: false, error: null } });
+    await state().loadOlderActivity();
+    await until(() => {
+      expect(vouched()).toEqual(['SPAM']);
+      expect(held()).toContain('SPAM');
+      expect(unjudged()).toBe(0);
+    });
+  }, 60_000);
+
+  it('16. an update from the app before: its history is read again and its token list comes right by itself', async () => {
+    const seen: string[] = [];
+    await open(seen);
+    const id = state().activeWalletId!;
+    // As that app left them: rows with no contract in an entry of the old shape, and a token list
+    // full of junk, from which the listed token had been pushed out.
+    const old = junk(400, 40);
+    await getStorage().set(`evmHistory:base:${ME.toLowerCase()}`, {
+      rows: [{ txid: '0x' + 'ab'.repeat(32), asset: 'J400', direction: 'in', amount: 1, feeEvr: 0, status: 'confirmed', blockHeight: 40_000_000, timestamp: 1_724_000_000_000, counterparty: ME }],
+      highestBlock: 40_000_000,
+      fetchedAt: 1_724_000_000_000,
+    });
+    await getStorage().set(
+      `evmDiscovered:${id}:base`,
+      old.map((address, i) => ({ address, symbol: `J${400 + i}`, decimals: 18, trusted: false })),
+    );
+    // The app starts: nothing on screen, the lists read from storage.
+    mod.useLiveStore.setState({ txs: [], assets: [] });
+    await state().loadEvmTokens();
+    await read(seen, [...old, ...junk(500, 45), AIRDROP]);
+    await until(() => {
+      expect(vouched()).toEqual(['SPAM']);
+      expect(held()).toContain('SPAM');
+      expect(state().txs).toHaveLength(86);
+    });
+    expect(state().txs.every((t) => t.contractAddress)).toBe(true);
+    expect(state().evmTokens.discovered).toHaveLength(86);
+  }, 60_000);
+
+  it('17. an added token whose verdict could not be asked for is asked about again by the next silent refresh', async () => {
+    const node = fakeNodes();
+    let marksDown = true;
+    await open([], async (url, init) =>
+      marksDown && String(url).startsWith('https://raw.githubusercontent.com/') ? new Response('', { status: 500 }) : node.fetchImpl(url, init),
+    );
+    await state().addAsset(WETH);
+    await settle();
+    expect(state().evmTokens.tracked[0].trusted).toBeUndefined();
+    marksDown = false;
+    await state().refresh({ silent: true });
+    await until(() => expect(state().evmTokens.tracked[0].trusted).toBe(true));
+  }, 60_000);
+});

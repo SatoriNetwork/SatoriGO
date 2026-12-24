@@ -305,6 +305,16 @@ describe('loadOlderActivity on an EVM chain', () => {
     expect(s.olderHistory.loading).toBe(false);
   });
 
+  it('keeps the tokens of the pages read before the one that failed', async () => {
+    evmWalletOnScreen([row(1)]);
+    const token = { address: OTHER, symbol: 'USDT', decimals: 18 };
+    hoisted.loadOlderEvmHistory.mockResolvedValue({ rows: null, tokensSeen: [token], cursor: 'CURSOR-2', hasMore: true, issue: { message: 'no', detail: 'no' } });
+
+    await useLiveStore.getState().loadOlderActivity();
+
+    expect(useLiveStore.getState().evmTokens.discovered).toEqual([token]);
+  });
+
   it('discards a page that arrived after the user switched chain', async () => {
     useLiveStore.setState({
       evm: { chains: [BSC_INFO, { ...BSC_INFO, key: 'base', chainId: 8453, displayName: 'Base', nativeTicker: 'ETH' }], activeChainKey: 'bsc' },

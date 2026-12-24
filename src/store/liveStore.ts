@@ -104,6 +104,7 @@ import { clearBalanceCaches, loadBalanceCache, mergeBalanceRows, saveBalanceCach
 import { setTokenLogos } from './tokenLogoRegistry';
 import { loadOlderEvmHistory, refreshEvmHistory } from './evmHistory';
 import { loadEvmHistoryCache, mergeEvmHistory } from './evmHistoryCache';
+import { withFound } from './evmFoundTokens';
 import {
   evmChainKeyOf,
   evmChainTarget,
@@ -905,10 +906,6 @@ export interface TokenSearchHit {
   decimals: number;
 }
 
-/** How many indexer-discovered token contracts are remembered per account and
- *  chain (newest first). Each costs one balanceOf per refresh. */
-const MAX_DISCOVERED_EVM_TOKENS = 40;
-
 /** The history indexer is asked at most this often per (address, chain) on the
  *  20 s auto-refresh: public Blockscout rate-limits by IP and a wallet polling
  *  history six times a minute gets itself banned for a while. A MANUAL refresh
@@ -926,6 +923,26 @@ export async function walletEvmTokens(walletId: string, chainKey: string): Promi
     readEvmTokens(evmDiscoveredKey(walletId, chainKey)),
   ]);
   return [...tracked, ...found.filter((t) => t.trusted === true)];
+}
+
+/** Keep what a history read saw, for the account and chain it was asked of, open now or not. True
+ *  when the open one has new tokens to judge. */
+function keepFoundTokens(walletId: string, chainKey: string, seen: readonly EvmTrackedToken[] | undefined): boolean {
+  if (!seen?.length) return false;
+  const key = evmDiscoveredKey(walletId, chainKey);
+  if (svc.activeWalletId() !== walletId || svc.evmChainKey() !== chainKey) {
+    void Promise.all([readEvmTokens(evmTrackedKey(walletId, chainKey)), readEvmTokens(key)]).then(([tracked, found]) => {
+      const next = withFound(tracked, found, seen);
+      if (next) persistValue(key, next);
+    });
+    return false;
+  }
+  const { tracked, discovered } = useLiveStore.getState().evmTokens;
+  const next = withFound(tracked, discovered, seen);
+  if (!next) return false;
+  persistValue(key, next);
+  useLiveStore.setState((s) => ({ evmTokens: { ...s.evmTokens, discovered: next } }));
+  return true;
 }
 
 /** Read a persisted token list; malformed entries are dropped. */
@@ -5420,6 +5437,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         // detached): the mark fetch doubles as the listing check.
         if (discovered.some((d) => d.trusted === undefined)) void get().checkDiscoveredEvmTokens();
       }
+      // An added token whose verdict could not be asked for is asked about again: its rows stay
+      // folded until it is judged.
+      if (ok && silent && tracked.some((t) => t.trusted === undefined)) void get().fetchEvmTokenLogos();
       // THE RULE: a failed or partial read never blanks a token the wallet
       // already knew about (src/store/balanceCache.ts). `complete` says whether
       // this read is authoritative about every asset it was asked for; only
@@ -5461,9 +5481,15 @@ export const useLiveStore = create<LiveState>((set, get) => ({
             set({ txs: withLocalPending(address, cached.rows), unreadActivity: countUnread(cached.rows, get().activitySeen) });
           });
         }
+        const walletId = svc.activeWalletId();
         void refreshEvmHistory(chain, address, result.network.blockHeight || undefined).then((history) => {
           if (stillCurrent()) set({ historyLoading: false });
-          if (!history || !stillCurrent()) return;
+          if (!history) return;
+          // Token discovery: contracts the indexer saw move through this address. Kept although
+          // another account is open by now: this one's rows are saved, and its next read asks only
+          // for newer ones.
+          const found = !!walletId && !!chainKey && keepFoundTokens(walletId, chainKey, history.tokensSeen);
+          if (!stillCurrent()) return;
           const next: Partial<LiveState> = {
             historyIssue: history.issue
               ? { address, message: history.issue.message, serverMessage: history.issue.detail }
@@ -5490,25 +5516,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
             }
           }
           set(next);
-          // Token discovery: contracts the indexer saw move through this
-          // address that the wallet does not know yet. Persist them and read
-          // their balances now, so a token that arrived shows without anyone
-          // having to type its contract address.
-          const id = svc.activeWalletId();
-          if (id && chainKey && history.tokensSeen.length > 0) {
-            const known = new Set(
-              [...get().evmTokens.tracked, ...get().evmTokens.discovered].map((t) => t.address.toLowerCase()),
-            );
-            const fresh = history.tokensSeen.filter((t) => !known.has(t.address.toLowerCase()));
-            if (fresh.length > 0) {
-              // Newest first, capped: an address that collected fifty airdrop
-              // contracts does not need fifty balanceOf calls per refresh.
-              const discoveredNext = [...fresh, ...get().evmTokens.discovered].slice(0, MAX_DISCOVERED_EVM_TOKENS);
-              persistValue(evmDiscoveredKey(id, chainKey), discoveredNext);
-              set((s) => ({ evmTokens: { ...s.evmTokens, discovered: discoveredNext } }));
-              void get().refresh({ silent: true });
-            }
-          }
+          // Read the new ones' balances now, so a token that arrived shows without anyone having to
+          // type its contract address.
+          if (found) void get().refresh({ silent: true });
         });
       }
       return;
@@ -5745,6 +5755,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const chainTarget = activeChainTarget();
     const stillCurrent = () => get().address === address && activeChainTarget() === chainTarget;
     set((s) => ({ olderHistory: { ...s.olderHistory, loading: true, error: null } }));
+    const walletId = svc.activeWalletId();
     const result = await loadOlderEvmHistory(
       chain,
       address,
@@ -5758,6 +5769,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       set((s) => ({ olderHistory: { ...s.olderHistory, loading: false, canLoadOlder: false } }));
       return;
     }
+    // Before the failure's return: the pages read before the one that failed are not read again.
+    const chainKey = svc.evmChainKey();
+    if (walletId && chainKey && keepFoundTokens(walletId, chainKey, result.tokensSeen)) void get().refresh({ silent: true });
     if (result.rows === null) {
       // The read failed. The cursor is the failed page's, so a retry resumes
       // there, and the rows on screen are left alone.

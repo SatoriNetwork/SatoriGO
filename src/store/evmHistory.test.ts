@@ -777,6 +777,30 @@ describe('loadOlderEvmHistory', () => {
     expect(r.hasMore).toBe(true);
   });
 
+  it('hands back the tokens of every page a press reads, one read past or before a failed page too', async () => {
+    const node = pagedBlockscout(3);
+    // One token transfer on the newest page: an arrival of USDC.
+    const fetchImpl = async (url: string | URL | Request) => {
+      const sp = new URL(String(url)).searchParams;
+      if (sp.get('action') !== 'tokentx' || sp.get('page') !== '1') return node.fetchImpl(url);
+      const moved = { hash: H1, blockNumber: '49999000', timeStamp: '1724999000', from: OTHER, to: ME, contractAddress: USDC, value: '1', tokenSymbol: 'USDC', tokenDecimal: '6', gasUsed: '50000', gasPrice: '6000000', confirmations: '10' };
+      return new Response(JSON.stringify({ status: '1', message: 'OK', result: [moved] }), { status: 200 });
+    };
+    vi.stubGlobal('fetch', fetchImpl);
+    const held = await listedPages(2);
+
+    const r = (await loadOlderEvmHistory(BASE, ME, undefined, 50_000_020, held))!;
+    expect(r.tokensSeen?.map((t) => t.symbol)).toEqual(['USDC']);
+
+    vi.stubGlobal('fetch', async (url: string) =>
+      new URL(url).searchParams.get('page') === '2' ? new Response('Too Many Requests', { status: 429 }) : fetchImpl(url),
+    );
+    resetEvmIndexersForTests();
+    const failed = (await loadOlderEvmHistory(BASE, ME, undefined, 50_000_020, held))!;
+    expect(failed.rows).toBe(null);
+    expect(failed.tokensSeen?.map((t) => t.symbol)).toEqual(['USDC']);
+  });
+
   it('a chain with NO history source cannot page, and says so without a request', async () => {
     const node = fakeBlockscout();
     vi.stubGlobal('fetch', node.fetchImpl);
