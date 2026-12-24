@@ -648,6 +648,12 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       the phone's own lock, and a phone with no screen lock keeps them from
       nobody. The old version's files are never deleted, so that no key can be
       lost.
+    - When **Forgot your password?** brings them in, the other wallets the app
+      password locked leave the app. They stay on the phone, still locked, but no
+      screen opens them. One of the same words (with no passphrase) or the same
+      key as a wallet that came in can be added again from it. The rest need their
+      words or key, or a backup file saved before then (one saved under that
+      password asks for it, or for its recovery code).
     - Not only after an update: the relays give at most 500 messages at once. When
       more than that has been sent to a wallet, a shared wallet somebody has just
       made with it may not be listed, nor a payment channel from a payer none of

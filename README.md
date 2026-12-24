@@ -146,7 +146,13 @@ first**. See the in‑app note under **Settings → About**.
   three ways back, and the wallet says so where you set the password. An Android
   phone updated from the old version (the Satori app) has one more, for the old
   version's wallets only: **Forgot your password?** brings them in again, behind
-  the phone's own lock.
+  the phone's own lock. That takes the app password off, and its recovery code
+  with it: set a new password, then make a new code in Settings. The other wallets
+  the password locked leave the app then: they stay on the phone, still locked,
+  but no screen opens them. One of the same words (with no passphrase) or the same
+  key as a wallet that came in can be added again from it. The rest need their
+  words or key, or a backup file saved before then (one saved under that password
+  asks for it, or for its recovery code).
 - Mainnet transactions are built + signed locally and broadcast only from an
   explicit review step that shows the recipient, the amount and the fee; its
   confirm button sends. **Require password to send** (Settings, Locking; off by
@@ -191,7 +197,8 @@ first**. See the in‑app note under **Settings → About**.
   an **encrypted backup file** that survives losing the computer. Neither involves
   a server, because there is none to involve. An Android phone updated from the
   old version has a third, for the old version's wallets only: the locked screen
-  brings them in again behind the phone's own lock.
+  brings them in again behind the phone's own lock. That ends the recovery code,
+  and the other wallets the app password locked leave the app.
 - **Dynamic assets (MetaMask‑style)** — auto‑detects the on‑chain assets you hold on
   a chain that has them, plus add any asset by name (validated on‑chain) and remove.
 - **ERC‑20 tokens** on the EVM networks — add by contract address, search the
