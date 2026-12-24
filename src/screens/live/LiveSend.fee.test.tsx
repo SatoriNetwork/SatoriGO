@@ -89,9 +89,19 @@ vi.mock('../../services/chain/liveWallet', () => {
 vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveSend } from './LiveSend';
+import { sha256 } from '@noble/hashes/sha256';
+import { concatBytes } from '@noble/hashes/utils';
+import { base58check } from '@scure/base';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import { useLiveStore } from '../../store/liveStore';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+
+/** A checksum-valid script address (a shared wallet's) of the chain with that version byte. */
+const scriptAddress = (version: number) =>
+  base58check(sha256).encode(concatBytes(Uint8Array.of(version), new Uint8Array(20).fill(0x11)));
+const EVR_SHARED = scriptAddress(EVRMORE_MAINNET.scriptHash);
+const RVN_SHARED = scriptAddress(RAVENCOIN_MAINNET.scriptHash);
 
 // Real, checksum-valid P2PKH addresses of the two chains under test.
 const EVR_RECIPIENT = 'Ef4EiYqL2C8LN6Y8AcV1shGFv6MV8hHCgF';
@@ -603,5 +613,42 @@ describe('LiveSend of a unique asset', () => {
     expect(document.body.textContent).toContain('ABC#Tag7a');
     fillAndSubmit(EVR_RECIPIENT, '1');
     await waitFor(() => expect(h.assetSends).toEqual(['ABC#Tag7a']));
+  });
+});
+
+describe("LiveSend and a shared wallet's address", () => {
+  /** The Send screen of a wallet on `network`, the shared wallet's address saved in the address book. */
+  function open(network: string, ticker: string, saved: string) {
+    h.network = network;
+    h.feeEstimate = flatEstimate(network === 'mainnet' ? 'evrmore-mainnet' : network, 1100n, 1000n, 100_000n);
+    useLiveStore.setState({ ...walletState(network, ticker), addressBook: [{ label: 'Rent', address: saved }] });
+    render(<LiveSend onBack={() => {}} />);
+  }
+  const offered = () => screen.queryByTestId('live-send-contacts');
+
+  it('is offered from the address book on Evrmore, taken, and shown whole at the review', async () => {
+    open('mainnet', 'EVR', EVR_SHARED);
+    fireEvent.change(offered()!, { target: { value: EVR_SHARED } });
+    fillAndSubmit((screen.getByTestId('live-send-to') as HTMLInputElement).value);
+    const review = await screen.findByTestId('live-send-review');
+    expect(review.textContent).toContain(EVR_SHARED);
+    expect(h.builds.map((b) => b.to)).toEqual([EVR_SHARED]);
+  });
+
+  it('is neither offered nor taken on Ravencoin', () => {
+    open('ravencoin-mainnet', 'RVN', RVN_SHARED);
+    expect(offered()).toBeNull();
+    fillAndSubmit(RVN_SHARED);
+    expect(
+      screen.getByText('Enter a standard Ravencoin address. Other kinds of address, and addresses of other networks, are rejected.'),
+    ).toBeTruthy();
+    expect(h.builds).toEqual([]);
+  });
+
+  it("says on Evrmore that another network's address is refused, and nothing of kinds of address", () => {
+    open('mainnet', 'EVR', EVR_SHARED);
+    fillAndSubmit(BTC_RECIPIENT);
+    expect(screen.getByText('Enter an Evrmore address. Addresses of other networks are rejected.')).toBeTruthy();
+    expect(h.builds).toEqual([]);
   });
 });

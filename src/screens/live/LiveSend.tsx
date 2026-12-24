@@ -12,7 +12,8 @@ import { useLiveStore, computeDisplayedAssets, walletsOnChain } from '../../stor
 import { useAssetFiat, typedAmountFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
 import { formatFiatValue } from '../../services/fiat';
-import { isValidAddress, isSpendableAddress } from '../../services/chain/keys';
+import { isValidAddress } from '../../services/chain/keys';
+import { canPay, holdsAssets } from '../../services/chain/p2sh';
 import { assessRecipient, type RecipientRisk } from '../../services/recipientRisk';
 import {
   parseAmount,
@@ -33,7 +34,7 @@ import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
 import { unreadAmount } from './firstLoad';
-import type { NativeTicker } from '../../services/chain/chainParams';
+import type { ChainNetwork, NativeTicker } from '../../services/chain/chainParams';
 import { normalizeAssetName } from '../../services/chain/assetName';
 
 interface LiveSendProps {
@@ -99,10 +100,19 @@ function fmtBalance(amount: number, decimals: number): string {
   return dp === 0 ? s : s.replace(/\.?0+$/, '');
 }
 
+/** Why a recipient the wallet cannot pay is refused, as it is true on `net`: Evrmore pays every
+ *  address of its own, a shared wallet's too, and elsewhere only some kinds are paid. */
+function cannotPay(net: ChainNetwork): string {
+  if (holdsAssets(net)) return `Enter an ${net.displayName} address. Addresses of other networks are rejected.`;
+  const form = supportsSegwit(net) ? ` (${net.bech32Hrp}1...)` : '';
+  return `Enter a standard ${net.displayName} address${form}. Other kinds of address, and addresses of other networks, are rejected.`;
+}
+
 /** Turn a raw build/broadcast error code into a clear, human message.
- *  `native` is the active chain's ticker and `chainName` its display name, both
- *  looked up from the chain params, so a message never names the wrong chain. */
-function friendlyError(msg: string, rawAssetId: string, native: NativeTicker, chainName: string): string {
+ *  `native` is the active chain's ticker and `net` its params, so a message
+ *  never names the wrong chain. */
+function friendlyError(msg: string, rawAssetId: string, native: NativeTicker, net: ChainNetwork): string {
+  const chainName = net.displayName;
   // Drawn, so sanitised. An Evrmore/Ravencoin asset name is chain-validated and
   // comes through unchanged; going through the one helper is what keeps that
   // true if this screen ever renders a free-text symbol.
@@ -121,7 +131,7 @@ function friendlyError(msg: string, rawAssetId: string, native: NativeTicker, ch
     case 'insufficient-funds':
       return `Insufficient ${native} balance for this transaction (amount + network fee).`;
     case 'unsupported-address-type':
-      return `That is not a standard ${chainName} address. Script and wrong-network addresses are rejected.`;
+      return cannotPay(net);
     case 'input-verify-failed':
     case 'input-value-mismatch':
       return 'Could not verify your coins against the network (the server may be faulty or malicious). Nothing was sent. Try another Electrum server in Settings.';
@@ -220,11 +230,9 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   );
 
   // Address-book entries are plain addresses with no chain tag, so scope them by
-  // what the address itself decodes to: only P2PKH addresses of the ACTIVE chain
-  // are offered (an EVR contact on a Ravencoin wallet is a guaranteed error).
-  // Address-book entries are scoped to the active chain, and to the address
-  // types this chain can actually pay to (segwit included where available).
-  const chainContacts = addressBook.filter((c) => isSpendableAddress(c.address, activeNet));
+  // what the address itself decodes to: only those the ACTIVE chain can pay are
+  // offered (an EVR contact on a Ravencoin wallet is a guaranteed error).
+  const chainContacts = addressBook.filter((c) => canPay(c.address, activeNet));
 
   const [step, setStep] = useState<SendStep>('form');
   useSuccessHaptic(step === 'success');
@@ -497,7 +505,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
     : `Network fee: deducted from your ${nativeTicker} balance at review. The exact fee follows the transaction's size.`;
 
   // The store keeps raw error codes; map them for display on this screen.
-  const mappedStoreError = storeError ? friendlyError(storeError, assetId, nativeTicker, activeNet.displayName) : null;
+  const mappedStoreError = storeError ? friendlyError(storeError, assetId, nativeTicker, activeNet) : null;
 
   const handleBuild = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -511,18 +519,12 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
       setFieldError(`Invalid ${activeNet.displayName} address.`);
       return;
     }
-    // Only recipients the builder can actually pay to are accepted: standard
-    // P2PKH on every chain, plus native segwit (P2WPKH) on chains that have it.
-    // isValidAddress deliberately passes more than that (P2SH, and on a segwit
-    // chain also P2WSH/taproot), and paying to a script this wallet cannot
-    // construct would burn the funds. Checked against the ACTIVE WALLET's chain,
-    // so a wrong-network address is rejected here too.
-    if (!isSpendableAddress(to.trim(), activeNet)) {
-      setFieldError(
-        supportsSegwit(activeNet)
-          ? `Enter a standard ${activeNet.displayName} address (${activeNet.bech32Hrp}1...). Script and wrong-network addresses are rejected.`
-          : `Enter a standard ${activeNet.displayName} address. Script and wrong-network addresses are rejected.`,
-      );
+    // Only recipients this chain can be paid on are accepted (canPay). isValidAddress
+    // above deliberately passes more than that, and paying what the wallet cannot
+    // build an output to would burn the funds. Checked against the ACTIVE WALLET's
+    // chain, so a wrong-network address is rejected here too.
+    if (!canPay(to.trim(), activeNet)) {
+      setFieldError(cannotPay(activeNet));
       return;
     }
     // Validate by PARSING at the chain's scale rather than through parseFloat:

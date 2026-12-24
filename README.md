@@ -166,8 +166,9 @@ first**. See the in‑app note under **Settings → About**.
   server can’t under‑report values to inflate the real fee (Evrmore’s legacy
   sighash doesn’t commit input amounts).
 - Sends go to **P2PKH and native segwit** recipients, whichever the chain
-  actually uses; P2SH and wrong-network addresses are rejected rather than
-  silently built into an unspendable output.
+  actually uses, and on Evrmore to shared wallet (P2SH) addresses too. Anything
+  else, wrong-network addresses included, is rejected rather than silently built
+  into an unspendable output.
 - **The broadcast answer is checked, not trusted.** After a send the wallet
   compares what the server returned against the transaction id it computed
   itself, so a server cannot report a different transaction, or a success it did

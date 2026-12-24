@@ -503,9 +503,9 @@ export function DappApproval({ requestId, hosted = false, onDone, session }: Dap
       }
       unlocked = true;
       // Reject a malformed / wrong-network / wrong-type (e.g. P2SH) recipient
-      // before building an output the recipient could not spend. Accepts what
-      // the builder can actually pay to on this chain: P2PKH everywhere, plus
-      // native segwit where the chain supports it.
+      // before building anything. A site is paid what an address alone gives an
+      // output for: P2PKH everywhere, plus native segwit where the chain supports
+      // it. A shared wallet's (P2SH) address is paid from Send only.
       const net = networkFor(service.network());
       if (!isSpendableAddress(to, net)) {
         setActionError(

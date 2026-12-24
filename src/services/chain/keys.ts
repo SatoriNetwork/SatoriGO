@@ -271,11 +271,11 @@ export function isValidAddress(address: string, net?: EvrmoreNetwork): boolean {
 
 /**
  * True ONLY for a standard P2PKH address on `net` (the version byte equals
- * net.pubKeyHash). SAFETY-CRITICAL for the send path: the transaction builder
- * only ever emits P2PKH output scripts, so sending to a P2SH ('e…') or
- * wrong-network address — which isValidAddress() also accepts — would build an
- * output the recipient can NEVER spend (funds burned). Every recipient/change
- * address fed to the builder MUST pass this, not the looser isValidAddress().
+ * net.pubKeyHash). SAFETY-CRITICAL for the send path: from a base58 address the
+ * transaction builder makes a P2PKH output script, so handing it a P2SH ('e…')
+ * or wrong-network address — which isValidAddress() also accepts — would build
+ * an output the recipient can NEVER spend (funds burned). A script address is
+ * never handed to it as an address: see canPay() and lockFor() in p2sh.ts.
  */
 export function isP2pkhAddress(address: string, net: EvrmoreNetwork): boolean {
   try {
@@ -299,8 +299,9 @@ export function isP2pkhAddress(address: string, net: EvrmoreNetwork): boolean {
  *     at all on a chain with no segwit (bech32Hrp unset). On such a chain a
  *     P2WPKH/P2TR output is a bare anyone-can-spend script — see the SEGWIT TRAP
  *     block in chainParams.ts (WojakCoin).
- *   - P2SH, on every chain: the builder emits no P2SH script (isP2pkhAddress
- *     matches pubKeyHash only, never scriptHash).
+ *   - P2SH, on every chain: no P2SH script is made from an address alone
+ *     (isP2pkhAddress matches pubKeyHash only, never scriptHash). Where the chain
+ *     allows one to be paid, canPay() in p2sh.ts says so.
  *   - Witness v2..v16: reserved for future upgrades and consensus-UNENCUMBERED
  *     today. Constructing one is trivial and that is exactly the danger.
  *   - P2WSH, i.e. a 32-byte witness program at version ZERO. This one is a
@@ -470,8 +471,8 @@ const KNOWN_NETWORKS: readonly EvrmoreNetwork[] = [
  *
  * The pubKeyHash bytes are SUBTRACTED so this can never reject a legitimate
  * P2PKH address: if some chain's P2SH prefix ever equals another's P2PKH prefix,
- * the collision resolves in favour of paying, and the send path's own
- * isSpendableAddress() gate (which does know the chain) is what refuses it.
+ * the collision resolves in favour of paying, and the send path's own canPay()
+ * gate (p2sh.ts, which does know the chain) is what refuses it.
  * NO_ACCEPTED_P2SH is a sentinel, not a byte, so it drops out with the range
  * filter. `scriptHashLegacy` is included deliberately: Litecoin's historical
  * '3…' and WojakCoin's only P2SH prefix are both real P2SH forms a user can
@@ -502,19 +503,15 @@ const KNOWN_P2SH_VERSIONS: ReadonlySet<number> = (() => {
  * used to be treated as P2PKH unconditionally: a '3…' or 'e…' P2SH address was
  * turned into `76a914<SCRIPT hash>88ac`, i.e. a P2PKH script paying a hash that
  * is nobody's key hash, so an output built from it could never be spent. The
- * send path does gate on isSpendableAddress(), which rejects P2SH on every
- * chain, so this was unreachable in the shipped wallet — but a function whose
- * documented job is deciding output bytes must not be correct only because of
- * who happens to call it. It now refuses a version byte it can name as P2SH
+ * send path gates on the chain's own rule, so this was unreachable in the
+ * shipped wallet — but a function whose documented job is deciding output bytes
+ * must not be correct only because of who happens to call it. It now refuses a version byte it can name as P2SH
  * (KNOWN_P2SH_VERSIONS) instead of silently mis-encoding it.
  *
- * Refusing rather than emitting `a914<hash>87` is deliberate. Emitting the real
- * P2SH script would make addressToElectrumScripthash() able to READ a P2SH
- * balance, which is harmless, but it would also hand the transaction builder a
- * P2SH output it is not reviewed to produce, turning a UI-layer gate into the
- * only thing standing between a user and an output shape the wallet cannot
- * spend from or verify. Widening the wallet to P2SH is a deliberate change with
- * its own review, not a side effect of a decoder fix.
+ * Refusing rather than emitting `a914<hash>87` is deliberate. This function is
+ * not told the chain, and a script address is paid only where the chain allows
+ * it (Evrmore). There the lock is made by one that is told: lockFor() in
+ * p2sh.ts, for a send that canPay() there has passed.
  *
  * Witness outputs are restricted to the same shapes isSpendableAddress() allows,
  * P2WPKH and P2TR, as a second line of defence: a throw is always recoverable,
@@ -543,7 +540,7 @@ export function addressToScript(address: string): Uint8Array {
   const { version, hash } = addressToHash160(address);
   if (KNOWN_P2SH_VERSIONS.has(version)) {
     throw new Error(
-      `base58 version ${version} is a P2SH address prefix; this wallet builds no P2SH output script`,
+      `base58 version ${version} is a P2SH address prefix; no P2SH output script is made from an address alone`,
     );
   }
   return p2pkhScript(hash);

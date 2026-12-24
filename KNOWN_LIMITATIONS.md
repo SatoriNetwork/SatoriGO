@@ -53,9 +53,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
    on-chain transaction. The funded sends were run by hand, not by an automated suite, so they are recorded here as manually verified. There is still no automated end-to-end send test on any
    chain, because that would mean broadcasting real transactions from CI. Test
    small first on any chain you have not used yourself.
-8. **Sending is P2PKH and native segwit only.** P2SH addresses are refused on
-   every chain, on purpose: the builder cannot construct a P2SH output, so
-   accepting one would strand the coins. Taproot recipients are accepted only on
+8. **A script (P2SH) address is paid from Send on Evrmore only.** That is a
+   shared wallet's address, and it takes EVR and assets. A site's request is
+   refused one, and every other chain refuses one too: there Send pays P2PKH and
+   native segwit. Taproot recipients are accepted only on
    chains where taproot is actually active. The wallet signs for no taproot or
    wrapped (P2SH) key, so coins on Bitcoin's are watched and never spent
    (item 15).
@@ -782,7 +783,7 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       removed, is not looked at. The one that goes with the account always is.
     - The account pays the network fees in ETH.
 
-Real P2SH output support, taproot key ownership, inscription and BGC-20
+Paying P2SH addresses on chains other than Evrmore, taproot key ownership, inscription and BGC-20
 awareness, gap-limit address discovery, BIP39 passphrases at wallet creation,
 QR-code scanning, 24 h price change, an in-wallet asset explorer,
 hardware-wallet support, and an automated Firefox end-to-end suite.

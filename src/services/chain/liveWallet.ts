@@ -44,7 +44,6 @@ import {
   scriptToElectrumScripthash,
   addressToHash160,
   isSpendableAddress,
-  isP2pkhAddress,
   addressToScript,
   generateMnemonic,
   validateMnemonic,
@@ -126,6 +125,7 @@ import {
   type SignableUtxo,
   type BuiltTx,
 } from './txBuilder';
+import { assetScriptFor, canPay, lockFor } from './p2sh';
 import { buildTransferAssetScriptFromHash160 } from './assetScript';
 import { ELECTRUM_METHODS, SATORI_ASSET } from './network';
 import {
@@ -6308,10 +6308,9 @@ export class LiveWalletService implements WalletEngine {
    *  Change returns to the primary (index-0) address. Does NOT broadcast. */
   async buildEvrSend(toAddress: string, amountSats: bigint, opts?: SendFeeOptions): Promise<LiveSendPlan> {
     if (amountSats <= 0n) throw new Error('invalid-amount');
-    // Reject any recipient the builder cannot pay to: P2PKH on every chain, plus
-    // native segwit where the chain has it. isValidAddress also passes P2SH (and
-    // P2WSH/taproot on a segwit chain), which would make the funds unspendable.
-    if (!isSpendableAddress(toAddress, this.net)) throw new Error('unsupported-address-type');
+    // Reject any recipient that cannot be paid on this chain: what the wallet
+    // cannot build a spendable output to would make the funds unspendable.
+    if (!canPay(toAddress, this.net)) throw new Error('unsupported-address-type');
     const keys = await this.allKeys();
     const key = keys[0];
     const signable = await this.gatherEvrUtxos(keys);
@@ -6330,9 +6329,12 @@ export class LiveWalletService implements WalletEngine {
         kind: 'evr' as const,
       })),
     );
+    // An ordinary address is the builder's to encode. A script's (a shared wallet's) is encoded
+    // here, where the chain is known.
+    const to = isSpendableAddress(toAddress, this.net) ? { address: toAddress } : { scriptPubKey: lockFor(toAddress, this.net) };
     const built = buildAndSignEvrTx({
       inputs: selection.inputs,
-      outputs: [{ address: toAddress, valueSats: amountSats }],
+      outputs: [{ ...to, valueSats: amountSats }],
       changeAddress: key.address,
       feeSats: selection.feeSats,
       // Lets the builder assert a segwit input never appears on a legacy chain.
@@ -6384,9 +6386,9 @@ export class LiveWalletService implements WalletEngine {
     // (no OP_x_ASSET) this path must never build anything: fail loudly here
     // rather than emit a script that chain's consensus does not understand.
     if (!supportsAssets(this.net)) throw new Error('assets-not-supported');
-    // Asset transfer scripts embed a P2PKH recipient — reject non-P2PKH / wrong
-    // network so the asset can't be sent to an output the recipient can't spend.
-    if (!isP2pkhAddress(toAddress, this.net)) throw new Error('unsupported-address-type');
+    // Reject what cannot be paid on this chain: the asset must not be sent to an
+    // output the recipient can't spend.
+    if (!canPay(toAddress, this.net)) throw new Error('unsupported-address-type');
 
     const keys = await this.allKeys();
     const key = keys[0];
@@ -6490,7 +6492,10 @@ export class LiveWalletService implements WalletEngine {
       // The asset inputs lead the list verified above.
       assetInputs: assetInputs.map((u, i) => ({ ...u, scriptPubKeyHex: chainScripts[i] })),
       evrInputs,
-      assetOut: { address: toAddress, assetName: name, amountSats },
+      // A script's address: the same lock as for the coin, the asset after it.
+      assetOut: isSpendableAddress(toAddress, this.net)
+        ? { address: toAddress, assetName: name, amountSats }
+        : { scriptPubKey: assetScriptFor(lockFor(toAddress, this.net), name, amountSats) },
       assetChange:
         assetChangeSats > 0n
           ? { address: key.address, assetName: name, amountSats: assetChangeSats }

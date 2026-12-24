@@ -1143,7 +1143,8 @@ export function signOwnOutputs(inputs: SignableUtxo[], outputs: TxOut[], feeSats
  */
 export function buildAndSignEvrTx(params: {
   inputs: SignableUtxo[];
-  outputs: TxOutput[];
+  /** To an address, whose script is made from it, or with the script made already (TxOut). */
+  outputs: (TxOutput | TxOut)[];
   changeAddress: string;
   feeSats: bigint;
   /** Optional active chain. Two uses: a safety assertion (a P2WPKH input on a
@@ -1170,13 +1171,13 @@ export function buildAndSignEvrTx(params: {
 
   // addressToScript detects the format from the address itself: a base58 address
   // yields the SAME P2PKH script as before (byte-identical for the legacy
-  // chains), a bech32 address yields P2WPKH. Callers must have already gated the
-  // address with isSpendableAddress — this must never receive a P2SH or witness
-  // v1 address, which it cannot construct and which would burn the output.
-  const txOuts: TxOut[] = outputs.map((o) => ({
-    valueSats: o.valueSats,
-    scriptPubKey: addressToScript(o.address),
-  }));
+  // chains), a bech32 address yields P2WPKH or P2TR. Callers must have already
+  // gated an address with isSpendableAddress. A script's address is not one of
+  // those: the chain cannot be told from it, so its caller, who knows the chain,
+  // hands the script over made (p2sh.ts lockFor).
+  const txOuts: TxOut[] = outputs.map((o) =>
+    'scriptPubKey' in o ? o : { valueSats: o.valueSats, scriptPubKey: addressToScript(o.address) },
+  );
 
   // Emit change only if it clears dust; otherwise it is absorbed into the fee.
   if (change > DUST_THRESHOLD_SATS) {
@@ -1218,7 +1219,8 @@ export function buildAndSignEvrTx(params: {
 export function buildAndSignAssetTransfer(params: {
   assetInputs: SignableUtxo[];
   evrInputs: SignableUtxo[];
-  assetOut: AssetTxOutput;
+  /** To an address, or with the script made already, the asset and amount in it. */
+  assetOut: AssetTxOutput | { scriptPubKey: Uint8Array };
   assetChange?: AssetTxOutput;
   evrChangeAddress: string;
   feeSats: bigint;
@@ -1246,15 +1248,17 @@ export function buildAndSignAssetTransfer(params: {
   const txOuts: TxOut[] = [];
 
   // Asset transfer output (value 0; the script carries the transfer).
-  const assetRecipientHash = addressToHash160(assetOut.address).hash;
   txOuts.push({
     valueSats: 0n,
-    scriptPubKey: buildTransferAssetScriptFromHash160(
-      assetRecipientHash,
-      assetOut.assetName,
-      assetOut.amountSats,
-      markerPrefix,
-    ),
+    scriptPubKey:
+      'scriptPubKey' in assetOut
+        ? assetOut.scriptPubKey
+        : buildTransferAssetScriptFromHash160(
+            addressToHash160(assetOut.address).hash,
+            assetOut.assetName,
+            assetOut.amountSats,
+            markerPrefix,
+          ),
   });
 
   // Optional asset change back to the sender (value 0; asset script output).

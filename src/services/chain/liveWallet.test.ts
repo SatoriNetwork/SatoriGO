@@ -1114,19 +1114,19 @@ describe('LiveWalletService', () => {
     expect(plan.built.rawHex).toContain(reverseHex(u1.tx_hash));
   });
 
-  it('rejects a P2SH / wrong-network recipient (would build an unspendable output)', async () => {
+  it('rejects a P2SH recipient on a chain other than Evrmore', async () => {
     const b58c = base58check(sha256);
-    // A valid-checksum mainnet P2SH address ('e…'): isValidAddress accepts it, but
-    // the builder only makes P2PKH outputs, so it MUST be rejected up front.
+    // A valid-checksum Ravencoin P2SH address ('r…'): isValidAddress accepts it, but
+    // Send pays no script address there, so it MUST be rejected up front.
     const p2shPayload = new Uint8Array(21);
-    p2shPayload[0] = EVRMORE_MAINNET.scriptHash & 0xff;
+    p2shPayload[0] = RAVENCOIN_MAINNET.scriptHash & 0xff;
     p2shPayload.set(new Uint8Array(20).fill(0x11), 1);
     const p2shAddress = b58c.encode(p2shPayload);
 
     const svc = new LiveWalletService(
       fakeClient([{ tx_hash: 'a'.repeat(64), tx_pos: 0, height: 1, value: 100_000_000 }]),
     );
-    await svc.import(VECTOR_MNEMONIC, 'pw');
+    await svc.import(VECTOR_MNEMONIC, 'pw', 'ravencoin-mainnet');
     await expect(svc.buildEvrSend(p2shAddress, 10_000_000n)).rejects.toThrow('unsupported-address-type');
   });
 

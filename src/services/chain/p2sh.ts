@@ -13,7 +13,14 @@ import { buildTransferAssetScriptFromHash160, readAssetAfterLock } from './asset
 import type { ChainNetwork } from './chainParams';
 import { electrumGetRawTx, electrumListUnspent } from './electrumClient';
 import type { ElectrumClient, ElectrumUtxo } from './electrumTypes';
-import { hash160, p2pkhScript, scriptToElectrumScripthash } from './keys';
+import {
+  addressToHash160,
+  hash160,
+  isSpendableAddress,
+  isValidAddress,
+  p2pkhScript,
+  scriptToElectrumScripthash,
+} from './keys';
 import {
   derEncodeSignature,
   legacySighash,
@@ -54,6 +61,26 @@ export function p2shAddress(redeemScript: Uint8Array, net: ChainNetwork): string
  *  fixed place, behind an ordinary address: sent to a script, it is lost. */
 export function holdsAssets(net: ChainNetwork): boolean {
   return net.assetMarkerPrefix === 'evr';
+}
+
+/** Whether the wallet can pay `address` on `net`: what the transaction builder makes from an address alone, and on
+ *  Evrmore a script's address too (a shared wallet's). No other chain pays one: an asset sent there would be lost. */
+export function canPay(address: string, net: ChainNetwork): boolean {
+  return isSpendableAddress(address, net) || (holdsAssets(net) && isValidAddress(address, net));
+}
+
+/** The output script that pays `address` on `net`, an ordinary one or a script's. */
+export function lockFor(address: string, net: ChainNetwork): Uint8Array {
+  let version: number;
+  let hash: Uint8Array;
+  try {
+    ({ version, hash } = addressToHash160(address));
+  } catch {
+    throw new Error('invalid-address');
+  }
+  if (version === net.pubKeyHash) return p2pkhScript(hash);
+  if (version === net.scriptHash) return scriptHashLock(hash);
+  throw new Error('invalid-address');
 }
 
 /** The script that sends an asset to what `lock` pays, an ordinary address's or a script's: what says "asset"

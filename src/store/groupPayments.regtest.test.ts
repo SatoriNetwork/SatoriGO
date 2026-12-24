@@ -30,6 +30,8 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
 import { EVRMORE_TESTNET as NET } from '../services/chain/chainParams';
 import { makeGroup, proposeSpend, reviewFromChain, signProposal, type ProposalRecord } from '../services/chain/multisig';
+import { addressToScript, pubkeyToAddress } from '../services/chain/keys';
+import type { ElectrumWalletDataProvider } from '../services/chain/electrumProvider';
 import { ELECTRUM_METHODS } from '../services/chain/network';
 import { p2shOutputScript, readP2shUtxos, txFromHex, verifyP2shSignature } from '../services/chain/p2sh';
 import { signatureLetters } from '../services/nostr/groupNotes';
@@ -42,7 +44,7 @@ import { closeTheNetwork } from '../test/closedNetwork';
 import { nodeElectrum, remembering } from '../test/nodeElectrum';
 import { openNote } from '../test/openNote';
 import { RELAYS } from '../test/realRelays';
-import { CLI, mine, node } from '../test/regtestNode';
+import { CLI, mine, node, send } from '../test/regtestNode';
 import type { Door } from '../test/relayDoors';
 import { timed } from '../test/timed';
 import type { GroupDraft, GroupPayment, GroupRef, Kept } from './groupPayments';
@@ -463,6 +465,66 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
     mine();
     expect(received(payee)).toBe(0.5);
     expect(node<string>('getrawtransaction', B.row(signed.id).txid!)).toMatch(/^[0-9a-f]+$/);
+  });
+
+  it("takes coin and an asset from a wallet's own Send, lists what was paid, and two members spend both", async () => {
+    const [i, j, k] = Array.from({ length: 3 }, person);
+    const saved = makeGroup(2, [i.hex, j.hex, k.hex], NET);
+    const of: GroupRef = { group: saved, neverPayInto: [] };
+    server.watch(p2shOutputScript(saved.script));
+
+    // A wallet of one key, holding coin and an asset: the app's own wallet, not the stand-in the phones above are given.
+    const privateKey = secp256k1.utils.randomPrivateKey();
+    const holder = pubkeyToAddress(secp256k1.getPublicKey(privateKey, true), NET);
+    server.watch(addressToScript(holder));
+    const asset = `SENDTOSHARED${Date.now() % 1_000_000_000}`;
+    node('issue', asset, 10);
+    mine();
+    node('transfer', asset, 10, holder);
+    node('sendtoaddress', holder, 3);
+    mine();
+    vi.resetModules();
+    (await import('../services/storage')).setStorageForTests(new MemoryStorageAdapter());
+    const { LiveWalletService } = await vi.importActual<typeof import('../services/chain/liveWallet')>('../services/chain/liveWallet');
+    const wallet = new LiveWalletService({
+      ...server.client,
+      async request<T>(method: string, params: unknown[] = []) {
+        if (method === ELECTRUM_METHODS.estimateFee) return node<number>('estimatefee', params[0]) as T;
+        // The history reads a transaction decoded, as a server gives the node's own decoding.
+        if (method === ELECTRUM_METHODS.txGet && params[1]) return node('getrawtransaction', params[0], 1) as T;
+        return server.client.request<T>(method, params);
+      },
+    });
+    await wallet.importPrivateKey(bytesToHex(privateKey), 'pw', 'testnet');
+
+    const coin = await wallet.buildEvrSend(saved.address, EVR);
+    expect(send(coin.built.rawHex)).toBe('accepted');
+    const moved = await wallet.buildAssetSend(saved.address, asset, 4n * EVR);
+    expect(send(moved.built.rawHex)).toBe('accepted');
+
+    // What Activity says of the two: the shared wallet's address is the one paid.
+    const history = await (wallet.getProvider() as ElectrumWalletDataProvider).getLiveTransactions(holder);
+    expect([coin, moved].map((plan) => history.find((t) => t.txid === plan.built.txid))).toMatchObject([
+      { direction: 'out', asset: 'EVR', counterparty: saved.address },
+      { direction: 'out', asset, amount: 4, counterparty: saved.address },
+    ]);
+
+    const A = await start(i, of);
+    expect(A.state().holds).toEqual({ coin: EVR, assets: { [asset]: 4n * EVR }, leftOut: [] });
+    const spend = async (payment: { to: string; amount: bigint; asset?: string }) => {
+      const id = await A.pay(payment);
+      const B = await start(j, of);
+      expect(await B.sign(B.state().draft(id)!)).toEqual({ ok: true, id, note: null });
+      await A.refresh();
+      expect(await A.send(id)).toEqual({ ok: true, id, note: null });
+      mine();
+      await A.refresh();
+    };
+    const payee = node('getnewaddress');
+    await spend({ to: payee, asset, amount: 4n * EVR });
+    expect(node<Record<string, number>>('listassetbalancesbyaddress', payee)).toEqual({ [asset]: 4 });
+    await spend({ to: payee, amount: EVR / 2n });
+    expect(received(payee)).toBe(0.5);
   });
 
   it('connected to nothing but the two relays it was given: no live relay, and nothing else', () => {

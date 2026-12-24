@@ -92,10 +92,9 @@
 //   but deliberately NOT consulted by address validation, because:
 //     1. scriptHash is only read by isValidAddress(), whose job is LENIENCY ("does
 //        this look like an address on this chain?"). The SEND path gates on
-//        isSpendableAddress(), which accepts P2PKH + P2WPKH ONLY and rejects every
-//        P2SH form outright — the builder cannot construct a P2SH output at all —
-//        so no recipient address can become an unspendable output either way. The
-//        omission cannot burn funds.
+//        canPay() (p2sh.ts), which pays a P2SH address on Evrmore alone and here
+//        refuses every one, so no recipient address can become an unspendable
+//        output either way. The omission cannot burn funds.
 //     2. Honouring 5 would make every BITCOIN P2SH address ('3…', identical
 //        version byte AND identical checksum algorithm) validate as a Litecoin
 //        address. Omitting it fails CLOSED and keeps that confusion out of the UI.
@@ -168,10 +167,9 @@
 //   address form at all. Failing closed is correct here for the same two reasons
 //   spelled out in the Litecoin block:
 //     1. isValidAddress() is the LENIENT "does this look like our address?" check;
-//        the SEND path gates on isSpendableAddress(), which accepts P2PKH (+
-//        P2WPKH where the chain has segwit) ONLY and rejects every P2SH outright,
-//        and the builder cannot construct a P2SH output at all. So omitting 5
-//        cannot make any recipient unspendable — it can only refuse one.
+//        the SEND path gates on canPay() (p2sh.ts), which pays a P2SH address on
+//        Evrmore alone and here rejects every one. So omitting 5 cannot make any
+//        recipient unspendable — it can only refuse one.
 //     2. Honouring 5 would make EVERY Bitcoin '3…' address validate as a
 //        WojakCoin address, inviting exactly the cross-chain mix-up the check
 //        exists to prevent.
@@ -236,10 +234,9 @@
 //   chain that owns the prefix.
 //   ACCEPTING IT STILL DOES NOT MAKE IT PAYABLE. `scriptHash` is read only by
 //   isValidAddress(), the LENIENT "does this look like an address on this chain?"
-//   check. The SEND path gates on isSpendableAddress(), which accepts P2PKH +
-//   P2WPKH ONLY and rejects EVERY P2SH form on EVERY chain — the builder cannot
-//   construct a P2SH output at all — so a '3…' recipient is refused here exactly as
-//   it is everywhere else. The difference is only that Bitcoin says "that is a
+//   check. The SEND path gates on canPay() (p2sh.ts), which pays a P2SH address
+//   on Evrmore alone, so a '3…' recipient is refused here exactly as it is on
+//   every other chain but that one. The difference is only that Bitcoin says "that is a
 //   Bitcoin address we cannot pay to" instead of "that is not our address".
 
 // DOGECOIN (DOGE) — dogecoin/dogecoin, verified 2026-08-15 against master.
@@ -289,9 +286,8 @@
 //   reject genuine Dogecoin addresses and buy nothing. The overlap that remains
 //   ('9…'/'A…' P2SH strings validating on both DOGE and BTGS) is leniency-only:
 //   isValidAddress() is the lenient "looks like ours" check, while the SEND path
-//   gates on isSpendableAddress(), which rejects EVERY P2SH form on EVERY chain —
-//   the builder cannot construct a P2SH output at all — so the ambiguity cannot
-//   misdirect funds. RESOLVED 2026-08-15: BTGS, as the
+//   gates on canPay() (p2sh.ts), which pays a P2SH address on Evrmore alone, so
+//   the ambiguity cannot misdirect funds. RESOLVED 2026-08-15: BTGS, as the
 //   borrower, now demotes ITS 22 to scriptHashLegacy exactly as WojakCoin
 //   demoted Bitcoin's 5, so the overlap is gone in the only direction that
 //   could mislead. Dogecoin is unchanged.
@@ -464,9 +460,9 @@
 //      as WojakCoin does with Bitcoin's 5 and BTGS with Dogecoin's 22), the
 //      verified value is recorded in `scriptHashLegacy` and `scriptHash` is the
 //      NO_ACCEPTED_P2SH sentinel. Safe for the same two reasons as there:
-//      isValidAddress() is leniency-only, and isSpendableAddress() refuses EVERY
-//      P2SH form on EVERY chain (the builder cannot construct a P2SH output at
-//      all), so a refused P2SH address can never become an unspendable output.
+//      isValidAddress() is leniency-only, and canPay() (p2sh.ts) pays no P2SH
+//      address outside Evrmore, so a refused P2SH address can never become an
+//      unspendable output.
 //      Net effect: a Neoxa P2SH address is reported "not a Neoxa address".
 //      Stricter than consensus, never more permissive. Ravencoin is unchanged.
 //
@@ -524,8 +520,8 @@ export type ChainId =
  * value still lives in `scriptHashLegacy`; see the WOJAKCOIN header block.
  *
  * Failing closed is safe: isValidAddress() is leniency-only, and the send path
- * gates on isSpendableAddress(), which rejects EVERY P2SH form on EVERY chain, so
- * a refused P2SH address can never become an unspendable output.
+ * gates on canPay() (p2sh.ts), which pays a P2SH address on Evrmore alone, so a
+ * refused P2SH address can never become an unspendable output.
  */
 export const NO_ACCEPTED_P2SH = -1;
 
@@ -549,8 +545,8 @@ export interface EvrmoreNetwork {
    *  address validation: a chain's historical prefix (Litecoin: 5 '3…' -> 50 'M…')
    *  or its only prefix when that value is ambiguous (WojakCoin: 5). Recorded so
    *  the verified value is not lost — see the LITECOIN / WOJAKCOIN header blocks
-   *  for the full reasoning (isValidAddress is leniency-only; isSpendableAddress
-   *  rejects EVERY P2SH so nothing can be burned; and 5 is Bitcoin's own P2SH
+   *  for the full reasoning (isValidAddress is leniency-only; canPay() pays no
+   *  P2SH outside Evrmore, so nothing can be burned; and 5 is Bitcoin's own P2SH
    *  prefix, so honouring it would let Bitcoin '3…' addresses pass as ours). */
   scriptHashLegacy?: number;
   /** base58check version byte for WIF private keys. */

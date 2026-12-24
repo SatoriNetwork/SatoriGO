@@ -6,7 +6,7 @@
 //
 // CHAIN SCOPING IS THE CALLER'S JOB (the rule): the screen hands in
 // wallets and contacts it has already filtered to the active chain
-// (walletsOnChain, isSpendableAddress / isValidMoneroAddress / the EVM check).
+// (walletsOnChain, canPay / isValidMoneroAddress / the EVM check).
 // These components only draw what they are given and fill the recipient.
 //
 // Test ids are `${testIdPrefix}-my-wallets`, `${testIdPrefix}-my-wallets-select`,

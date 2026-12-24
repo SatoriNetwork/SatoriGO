@@ -12,10 +12,11 @@ import { issueChainFor, issueOutputs, ownerTokenSpent, issueBurnSats, type Issue
 import { decodeAssetScript } from './assetScript';
 import { feePolicyFor, type ChainFeePolicy, type ChainNetwork } from './chainParams';
 import { assertFeeSane, clampFeeRate } from './feePolicy';
-import { addressToHash160, hash160, p2pkhScript } from './keys';
+import { hash160, p2pkhScript } from './keys';
 import { readIssue, type ReadIssue } from './multisigIssue';
 import {
   assetScriptFor,
+  lockFor,
   p2shAddress,
   p2shAssetScript,
   p2shOutputScript,
@@ -172,20 +173,6 @@ const EMPTY = new Uint8Array(0);
 /** Magic's id for a transaction: the double hash of its unsigned bytes. */
 function bodyId(unsignedHex: string): string {
   return bytesToHex(sha256(sha256(hexToBytes(unsignedHex))));
-}
-
-/** The output script that pays `address`, an ordinary one or a script's. */
-function lockFor(address: string, net: ChainNetwork): Uint8Array {
-  let version: number;
-  let hash: Uint8Array;
-  try {
-    ({ version, hash } = addressToHash160(address));
-  } catch {
-    throw new Error('invalid-address');
-  }
-  if (version === net.pubKeyHash) return p2pkhScript(hash);
-  if (version === net.scriptHash) return scriptHashLock(hash);
-  throw new Error('invalid-address');
 }
 
 /** The bytes `tx` will be once M members have signed every input. */
