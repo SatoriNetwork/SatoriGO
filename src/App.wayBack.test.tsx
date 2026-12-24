@@ -503,7 +503,22 @@ describe('the way back past a forgotten app password, from the locked screen', (
     await sight('visible');
     await sight('hidden');
     expect(screen.getByTestId('live-magic-import-summary')).toBeInTheDocument();
-    expect(phoneLockPassed()).toBe(true);
+    // Left after it: whoever presses "Continue" is asked.
+    expect(phoneLockPassed()).toBe(false);
+  }, 180_000);
+
+  it('asks the phone\'s lock before it opens them, once the app was left on the page after the run', async () => {
+    await boot();
+    await toPage();
+    await bring();
+    await sight('hidden');
+    await sight('visible');
+    hoisted.lock.mockClear();
+    await press('Continue');
+    await until(() => expect(state().phase).toBe('force-app-password'));
+    await press('Not now');
+    await until(() => expect(screen.getByTestId('live-address')).toBeInTheDocument());
+    expect(hoisted.lock).toHaveBeenCalledTimes(1);
   }, 180_000);
 
   it('does not list a damaged entry as coming back, and says a wallet may be missing', async () => {

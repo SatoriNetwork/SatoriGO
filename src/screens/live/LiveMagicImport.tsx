@@ -312,19 +312,20 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.kind]);
 
-  // Past the password, a screen that offers "Try again" stays when the app is left, and the phone's lock no
-  // longer counts as passed: whoever presses it next is asked. Looked at as the screen comes too, for a run
-  // that ended with nobody looking.
-  const retries = pastPassword && (view.kind === 'failed' || (view.kind === 'back' && view.end === 'failed'));
+  // Past the password, a screen that offers "Try again", and the page after the run with its "Continue", stay
+  // when the app is left, and the phone's lock no longer counts as passed: whoever presses there next is asked.
+  // Looked at as the screen comes too, for a run that ended with nobody looking.
+  const asksAgain =
+    pastPassword && (view.kind === 'failed' || (view.kind === 'back' && view.end === 'failed') || (view.kind === 'found' && view.finished));
   useEffect(() => {
-    if (!retries) return;
+    if (!asksAgain) return;
     const gone = () => {
       if (document.visibilityState === 'hidden') forgetPhoneLock();
     };
     gone();
     document.addEventListener('visibilitychange', gone);
     return () => document.removeEventListener('visibilitychange', gone);
-  }, [retries]);
+  }, [asksAgain]);
 
   if (view.kind === 'reading') {
     return (
