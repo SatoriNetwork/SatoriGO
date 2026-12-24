@@ -11,6 +11,7 @@ class LaunchRunTest {
     private var now = 50_000L
     private val posted = mutableListOf<Pair<Long, Runnable>>()
     private var taken = 0
+    private var last: LaunchRun? = null
 
     private fun run(still: Boolean = false) = LaunchRun(
         still,
@@ -18,9 +19,10 @@ class LaunchRunTest {
         later = { delay, what -> posted.add(now + delay to what) },
         cancel = { what -> posted.removeAll { it.second === what } },
         takeAway = { taken++ },
-    )
+    ).also { last = it }
 
-    private fun pass(ms: Long) {
+    /** Time passes with no frame drawn: the phone's thread is held, or the app is out of sight. */
+    private fun stall(ms: Long) {
         val end = now + ms
         while (true) {
             val next = posted.filter { it.first <= end }.minByOrNull { it.first } ?: break
@@ -29,6 +31,16 @@ class LaunchRunTest {
             next.second.run()
         }
         now = end
+    }
+
+    /** Time passes on a phone that draws: once a frame has been drawn, another every `every` ms. */
+    private fun pass(ms: Long, every: Long = 10) {
+        val end = now + ms
+        while (now < end) {
+            stall(minOf(every, end - now))
+            if (posted.isNotEmpty()) last?.frame()
+        }
+        stall(0)
     }
 
     private fun ms(seconds: Double) = Math.round(seconds * 1000)
@@ -126,9 +138,12 @@ class LaunchRunTest {
     fun itFadesFromWholeToNothing() {
         val run = run()
         run.frame()
-        assertEquals(1.0, run.opacity(D.LONGEST), 0.001)
-        assertEquals(0.5, run.opacity(D.LONGEST + D.FADE / 2), 0.001)
-        assertEquals(0.0, run.opacity(D.LONGEST + D.FADE), 0.001)
+        pass(most)
+        assertEquals(1.0, run.opacity(), 0.001)
+        stall(fade / 2)
+        assertEquals(0.5, run.opacity(), 0.001)
+        now += fade - fade / 2
+        assertEquals(0.0, run.opacity(), 0.001)
     }
 
     // Animations off: the still mark 0.5 s at the least, and no later at the most.
@@ -146,13 +161,101 @@ class LaunchRunTest {
         goneIn(most + fade)
     }
 
-    // What a dropped frame does: the next one is further on, and nothing lasts longer.
+    // Down to ten frames a second the drawing keeps the clock: a dropped frame is skipped, not slowed for.
     @Test
-    fun aFramesTimeIsTheClocksSinceTheFirst() {
+    fun framesAtTheirUsualPaceKeepTheClock() {
+        for (every in listOf(16L, 33L, 100L)) {
+            val run = run()
+            assertEquals(0.0, run.frame()!!, 0.0)
+            repeat(10) {
+                now += every
+                assertEquals((it + 1) * every / 1000.0, run.frame()!!, 1e-9)
+            }
+        }
+    }
+
+    // A phone whose first frames take seconds to reach the screen: nothing of the brush has gone by.
+    @Test
+    fun aFirstFrameFiveSecondsLateStillBeginsAtTheBrushsStart() {
         val run = run()
-        assertEquals(0.0, run.frame()!!, 0.0)
-        pass(1700)
-        assertEquals(1.7, run.frame()!!, 0.0)
+        run.frame()
+        stall(5000)
+        val next = run.frame()!!
+        assertEquals(0.1, next, 1e-9)
+        assertTrue(next < D.BRUSH_AT)
+    }
+
+    @Test
+    fun aStallMidWayMovesTheDrawingOnByOneStepAndNoMore() {
+        val run = run()
+        run.frame()
+        pass(800)
+        stall(2000)
+        assertEquals(0.9, run.frame()!!, 1e-9)
+        now += 16
+        assertEquals(0.916, run.frame()!!, 1e-9)
+    }
+
+    // The page is up while the thread was held: the mark is not sent away before its brush has been drawn.
+    @Test
+    fun aStallDoesNotCountToTheFloor() {
+        val run = run()
+        run.frame()
+        run.pageReady()
+        stall(3000)
+        assertEquals(0, taken)
+        // The first frame after it moves the drawing 100 ms, and the rest of the floor is still to come.
+        run.frame()
+        goneIn(floor + fade - 100)
+    }
+
+    @Test
+    fun theCapCountsFromTheFirstFrameOnTheScreen() {
+        val run = run()
+        run.frame()
+        stall(5000)
+        run.onScreen()
+        goneIn(most + fade)
+    }
+
+    @Test
+    fun beforeAnyFrameIsSaidToBeOnTheScreenItsCapStillHolds() {
+        run().frame()
+        stall(most + fade)
+        assertEquals(1, taken)
+    }
+
+    @Test
+    fun aFrameSaidToBeOnTheScreenOnceItIsLeavingChangesNothing() {
+        val run = run()
+        run.frame()
+        run.tap()
+        stall(100)
+        run.onScreen()
+        goneIn(fade - 100)
+    }
+
+    // Out of sight it draws nothing, so it never sees its floor drawn: the longest wait takes it away.
+    @Test
+    fun outOfSightItGoesAtTheLongest() {
+        val run = run()
+        run.frame()
+        run.pageReady()
+        stall(most + fade - 1)
+        assertEquals(0, taken)
+        stall(1)
+        assertEquals(1, taken)
+    }
+
+    // The fade is the clock's, however few frames are drawn in it: a touch is gone within it.
+    @Test
+    fun aStallDoesNotStretchTheFade() {
+        val run = run()
+        run.frame()
+        run.tap()
+        stall(fade)
+        assertEquals(1, taken)
+        assertNull(run.frame())
     }
 
     // Posted work waits out a phone's sleep, the clock does not: the first frame after sends it away.

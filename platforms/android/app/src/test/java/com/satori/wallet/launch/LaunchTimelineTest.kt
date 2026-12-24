@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.satori.wallet.launch.LaunchDrawing as D
 
-/** The launch animation at a time since its first drawn frame: LaunchView.swift's drawing. */
+/** The launch animation at a time of its drawing: LaunchView.swift's drawing. */
 class LaunchTimelineTest {
     private fun at(t: Double, still: Boolean = false) = LaunchTimeline.frame(t, still)
 

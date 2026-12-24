@@ -21,8 +21,8 @@ class LaunchFrame(
 )
 
 /**
- * LaunchView.swift's drawing as a function of the time since the first drawn frame, in seconds
- * ([LaunchDrawing] has its numbers): a dropped frame skips ahead and never slows it. No Android in it.
+ * LaunchView.swift's drawing as a function of the drawing's time in seconds ([LaunchRun] keeps it;
+ * [LaunchDrawing] has its numbers). No Android in it.
  */
 object LaunchTimeline {
     /** Android's splash screen paints one colour only, so the backdrop's light comes in: the one departure. */

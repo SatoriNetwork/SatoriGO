@@ -144,4 +144,6 @@ states listed there).
   screen before it is the plain dark colour, which is all it can paint, so the light behind the mark
   fades in over 0.3 s: the one place it differs from the iPhone's first frame. With animations turned
   off on the phone the mark stands still. The glow round the ink is drawn from Android 12. The phone's
-  lock, asked for a wallet with no password, comes once the animation is gone.
+  lock, asked for a wallet with no password, comes once the animation is gone. Its drawing moves by the
+  frames drawn, a tenth of a second at most each, so a phone slow to draw as the app opens sees the whole
+  brush, only slower; the longest it stays is counted from its first frame on the screen (Android 10 up).
