@@ -17,7 +17,7 @@ import { magicMakes, planMagicImport, runMagicImport, type MagicItem } from './m
 import { forgetSavedPasswords } from './biometricUnlock';
 import { LiveWalletService, type LiveWalletsStore } from './chain/liveWallet';
 import { readBackup } from './chain/backup';
-import { BITCOINGOLD_MAINNET, EVRMORE_MAINNET, NEOXA_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
+import { BITCOIN_BLAKE2B_MAINNET, BITCOIN_MAINNET, EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { encodeWif } from './chain/keys';
 import type { ElectrumClient } from './chain/electrumTypes';
 import { isVaultRecordV2 } from './chain/vault';
@@ -581,14 +581,14 @@ describe('the wallets that will not come back, which the page before the press n
   });
 
   it('tells one chain from another where one key has one address on both', async () => {
-    // Bitcoin Gold and Neoxa write the same version byte. A single key made up for this test.
+    // Bitcoin and Bitcoin BLAKE2b write one bc1 address for one key. A single key made up for this test.
     const secret = new Uint8Array(32).fill(5);
     const svc = new LiveWalletService(offline(), { storage: new MemoryStorageAdapter() });
-    await svc.importPrivateKey(encodeWif(secret, BITCOINGOLD_MAINNET, true), '', 'bitcoingold-mainnet', 'Gold');
-    await svc.importPrivateKey(encodeWif(secret, NEOXA_MAINNET, true), '', 'neoxa-mainnet', 'Neoxa');
-    const [gold, neoxa] = await svc.listWallets();
-    expect(neoxa.address).toBe(gold.address);
-    const held = { ...neoxa, appProtected: true };
-    expect(leftBehind([], [gold, held])).toEqual([held]);
+    await svc.importPrivateKey(encodeWif(secret, BITCOIN_MAINNET, true), '', 'bitcoin-mainnet', 'Bitcoin');
+    await svc.importPrivateKey(encodeWif(secret, BITCOIN_BLAKE2B_MAINNET, true), '', 'bitcoinblake2b-mainnet', 'BLAKE2b');
+    const [bitcoin, blake] = await svc.listWallets();
+    expect(blake.address).toBe(bitcoin.address);
+    const held = { ...blake, appProtected: true };
+    expect(leftBehind([], [bitcoin, held])).toEqual([held]);
   }, 120_000);
 });
