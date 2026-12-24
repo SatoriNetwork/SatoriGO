@@ -304,6 +304,36 @@ describe('the way back past a forgotten app password', () => {
     expect(rows(await phone.record()).filter(([, network]) => network === 'mainnet')).toContainEqual(['Savings again', 'mainnet', 3]);
   }, 120_000);
 
+  /** LETTER's words and the single key of their first address on `network`, a wallet of each on the phone:
+   *  the key under the app password, the words as `wordsStay` says. Answers what the old version kept. */
+  async function wordsAndTheirKey(wordsStay: boolean): Promise<MagicItem[]> {
+    const svc = service();
+    expect(await svc.unlockApp(FORGOTTEN)).toBe(true);
+    await svc.switchWallet(ids.Savings);
+    expect(await svc.unlock('')).toBe(true);
+    const key = encodeWif(svc.deriveKey(0).privateKey, EVRMORE_MAINNET, true);
+    await svc.importPrivateKey(key, '', 'mainnet', 'Its first key');
+    await svc.migratePasswordlessWallets();
+    if (wordsStay) {
+      // The words brought in again by hand, under no app password, and the locked ones taken off.
+      await svc.removeWallet(ids.Savings);
+      svc.lockApp();
+      await svc.import(LETTER, '', 'mainnet', 'Savings again');
+    }
+    svc.lockApp();
+    return planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([key]) }).items;
+  }
+
+  it.each([
+    ['locked too', false],
+    ['open, and staying', true],
+  ])('brings them back past a locked single key of the first address of words that are %s', async (_what, wordsStay) => {
+    const items = await wordsAndTheirKey(wordsStay);
+    expect((await run(service(), items)).end).toBe('done');
+    const after = await phone.record();
+    expect(after.setAside![0].wallets.map((w) => w.name)).toContain('Its first key');
+  }, 120_000);
+
   describe('writes nothing', () => {
     const untouched = async (before: string) => {
       phone.hook = () => undefined;
@@ -387,6 +417,25 @@ describe('the way back past a forgotten app password', () => {
       expect([end, results['words-0']]).toEqual(['failed', 'half']);
       expect(JSON.stringify(await phone.record())).toBe(before);
       expect(forgetSavedPasswords).not.toHaveBeenCalled();
+    }, 120_000);
+
+    it('where locked words could not be made and only the single key of their address comes', async () => {
+      // The key of the first Ravencoin address of LETTER’s words, which the old version held beside them.
+      const svc = service();
+      expect(await svc.unlockApp(FORGOTTEN)).toBe(true);
+      await svc.switchWallet(ids['Savings on Raven']);
+      expect(await svc.unlock('')).toBe(true);
+      const key = encodeWif(svc.deriveKey(0).privateKey, RAVENCOIN_MAINNET, true);
+      svc.lockApp();
+      const { items } = planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([key]) });
+      const before = JSON.stringify(await phone.record());
+      const real = LiveWalletService.prototype.import;
+      vi.spyOn(LiveWalletService.prototype, 'import').mockImplementation(function (this: LiveWalletService, ...args) {
+        return args[0] === LETTER && args[2] === 'ravencoin-mainnet' ? Promise.reject(new Error('no')) : real.apply(this, args);
+      });
+      const { end, results } = await run(service(), items);
+      expect([end, results['words-0'], results['wif-0']]).toEqual(['failed', 'half', 'moved']);
+      expect(JSON.stringify(await phone.record())).toBe(before);
     }, 120_000);
 
     it('where no key has an address', async () => {

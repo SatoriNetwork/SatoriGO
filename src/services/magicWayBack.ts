@@ -106,7 +106,11 @@ async function bringBack(
       // that could not be made is no reason to set the locked one aside.
       const now = record.wallets.map(said);
       const named = leftBehind(items, now);
-      if (lockedWithout(now, moved.map(said)).some((w) => !named.includes(w))) return false;
+      const coming = moved.map(said);
+      // Words have the key of their first address: where they will be, a locked single key of it is not missing.
+      const words = [...now.filter((w) => !w.appProtected), ...coming].filter((w) => w.kind === 'seed');
+      const theirKeys = words.map((w) => ({ ...w, kind: 'pk' as const }));
+      if (lockedWithout(now, [...coming, ...theirKeys]).some((w) => !named.includes(w))) return false;
       const locked = record.wallets.filter(isLocked);
       before = { order: record.wallets.map((w) => w.id), activeId: record.activeId, appKey: record.appKey };
       const taken = new Set([...record.wallets, ...(record.setAside ?? []).flatMap((a) => a.wallets)].map((w) => w.id));
