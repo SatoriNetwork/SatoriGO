@@ -9,10 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { MagicKeptAnswer } from '../../platform/types';
 
-const phone = vi.hoisted(() => ({ answer: { status: 'kept' } as MagicKeptAnswer, read: vi.fn(async () => ({ status: 'done' as const })) }));
+/** `first`: answers given once each, before `answer` is all it says. */
+const phone = vi.hoisted(() => ({
+  answer: { status: 'kept' } as MagicKeptAnswer,
+  first: [] as MagicKeptAnswer[],
+  read: vi.fn(async () => ({ status: 'done' as const })),
+}));
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
-  nativeMagicKeys: { kept: async () => phone.answer, read: phone.read, finish: async () => {} },
+  nativeMagicKeys: { kept: async () => phone.first.shift() ?? phone.answer, read: phone.read, finish: async () => {} },
 }));
 vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
@@ -145,4 +150,13 @@ describe('under "Forgot your password?"', () => {
       expect(text('live-recover-floor')).toContain(`With neither, ${FLOOR} ${where}.`);
     });
   }
+
+  // The words and the button under them go by one answer: asked apart, one could fail and the other not.
+  it('offers the third way wherever it counts it', async () => {
+    phone.answer = { status: 'kept' };
+    phone.first = [{ status: 'failed' }];
+    await show(<AppRecoverPanel onBack={() => {}} />);
+    expect(text('live-recover-floor')).toContain(`With none of these, ${FLOOR} another phone.`);
+    expect(screen.queryByTestId('live-recover-old-version')).not.toBeNull();
+  });
 });

@@ -1,5 +1,6 @@
-// The way past a forgotten app password, on the locked screen: only on a phone that says it still has the old
-// version's keys, and only behind the phone's own lock. The move's screen does the rest (LiveMagicImport).
+// The way past a forgotten app password, on the locked screen. That screen draws it only on a phone that says it
+// still has the old version's keys, and it goes on only past the phone's own lock. The move's screen does the rest
+// (LiveMagicImport).
 
 import { useState } from 'react';
 import { History } from 'lucide-react';
@@ -7,13 +8,11 @@ import { Button } from '../../components/Button';
 import { passPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { askOldVersionAgain } from '../../store/oldVersionAgain';
 import { useUnlockAtWork } from '../../store/unlockAtWork';
-import { BRING_AGAIN, useOldVersionKept } from './useOldVersionKept';
+import { BRING_AGAIN } from './useOldVersionKept';
 
 export function BringAgainPastPassword() {
-  const kept = useOldVersionKept({ sure: true });
   const atWork = useUnlockAtWork((s) => s.count > 0);
   const [refusal, setRefusal] = useState<string | null>(null);
-  if (!kept) return null;
 
   const press = async () => {
     setRefusal(null);

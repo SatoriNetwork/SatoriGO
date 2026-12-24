@@ -961,7 +961,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
   const [restoring, setRestoring] = useState(false);
   // Said until the phone answers that it never had it.
   const oldVersionKept = useOldVersionKept() !== false;
-  // Is the third way below there?
+  // Is the third way below there? It is drawn only where this says yes.
   const threeWays = useOldVersionKept({ sure: true });
 
   const submit = async () => {
@@ -1101,7 +1101,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
       >
         I have a backup file
       </Button>
-      <BringAgainPastPassword />
+      {threeWays && <BringAgainPastPassword />}
       {/* The honest floor. Everything above needs something the user made in
           advance; this is what is left when they did not. */}
       <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }} data-testid="live-recover-floor">
