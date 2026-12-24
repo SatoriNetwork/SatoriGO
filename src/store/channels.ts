@@ -1020,11 +1020,13 @@ export async function quoteFund(address: string, pay: Amounts): Promise<Quoted<F
 
 /**
  * Sends a draft's transaction as a send is sent: only when armed, only from the wallet and chain it
- * was drawn on, and disarmed after every try. `first` runs before anything leaves and can stop it.
+ * was drawn on, and disarmed after every try. `first` runs before anything leaves and can answer in its place. `hold`
+ * is LiveWalletService.broadcast's.
  */
 async function sendDrawn(
   draft: Reviewed & { rawHex: string; txid: string },
-  first: (me: Me) => Promise<Failed | null> = async () => null,
+  first: (me: Me) => Promise<Done | null> = async () => null,
+  { hold = true } = {},
 ): Promise<Done> {
   const svc = liveService();
   if (!svc.allowBroadcast) return no(NOT_ARMED);
@@ -1035,7 +1037,7 @@ async function sendDrawn(
     const stopped = await first(me);
     if (stopped) return stopped;
     try {
-      return { ok: true, txid: await svc.broadcast(draft.rawHex, draft.txid) };
+      return { ok: true, txid: await svc.broadcast(draft.rawHex, draft.txid, { hold }) };
     } catch (e) {
       return say(e, NOT_SENT);
     }
@@ -1400,6 +1402,9 @@ export async function quoteClaim(address: string): Promise<Quoted<ClaimDraft>> {
  * Sends a reviewed claim, if one drawn now brings the same: a payment made since it was reviewed would be void with it.
  * A relay that has fallen silent since is said in a review before it goes. Where the review said so already it goes, so
  * that a dead relay never stops a claim for good.
+ *
+ * One whose answer was lost is not held, as other sends are, to be handed over again before the wallet's next: that can be
+ * the claim of a larger payment on the same coins, and the smaller would go in its place. Pressed again, it is asked for.
  */
 export function claim(draft: ClaimDraft): Promise<Done> {
   return sendDrawn(draft, async (me) => {
@@ -1407,14 +1412,14 @@ export function claim(draft: ClaimDraft): Promise<Done> {
     const same = now.ok && sameAmounts(now.draft.paid, draft.paid);
     const unread = now.ok && !!now.draft.note && !draft.note;
     if (same && !unread) return null;
-    // Pressed again after its answer was lost, this claim may itself be what took the coins: then sending it says so.
+    // Pressed again after its answer was lost, this claim may itself be what took the coins.
     const isOut = await me.client.request(ELECTRUM_METHODS.txGet, [draft.txid]).then(() => true, () => false);
-    if (isOut) return null;
+    if (isOut) return { ok: true, txid: draft.txid };
     if (!now.ok) return now;
     if (same) return no(NOW_SILENT, true);
     const since = combined(now.draft.paid, draft.paid, -1n);
     return no([since.coin, ...Object.values(since.assets)].every((amount) => amount >= 0n) ? PAID_SINCE : CHANGED, true);
-  });
+  }, { hold: false });
 }
 
 export interface TakeBackDraft extends Reviewed {

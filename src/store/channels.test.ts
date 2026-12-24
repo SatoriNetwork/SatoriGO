@@ -3433,6 +3433,84 @@ describe('claiming', () => {
     });
   });
 
+  describe('MONEY: a claim that was handed over, its answer lost, and never arrived', () => {
+    const LOST = { ok: false, message: expect.stringMatching(/not known yet whether this was sent\. Press again to check\. It cannot be sent twice\./) };
+    /** Every transaction handed to the server from now on, taken or not; the first is lost on the way. */
+    function firstLost(): string[] {
+      const handed: string[] = [];
+      chain.onBroadcast = (rawHex) => {
+        handed.push(rawHex);
+        if (handed.length === 1) throw new Error('timeout');
+      };
+      return handed;
+    }
+    async function confirmed<D>(who: LiveWalletService, act: (draft: D) => Promise<unknown>, draft: D) {
+      as(who);
+      who.allowBroadcast = true;
+      const done = await act(draft);
+      expect(who.allowBroadcast).toBe(false);
+      return done;
+    }
+    /** 1 paid, and its claim lost on the way. */
+    async function oneLost() {
+      const address = await opened();
+      await paid(address, COIN);
+      await channelsOf(receiver);
+      const draft = await claimDrawn(address);
+      const handed = firstLost();
+      expect(await confirmed(receiver, claim, draft)).toEqual(LOST);
+      return { address, draft, handed };
+    }
+    /** The one who is paid opens a channel of its own: a payment like any other of the wallet's. */
+    async function sendDrawn() {
+      chain.give(lockOf(receiver), 5n * COIN);
+      as(receiver);
+      const quoted = await quoteOpen(keyOf(payer), 30, money(COIN));
+      if (!quoted.ok) throw new Error(quoted.message);
+      return quoted.draft;
+    }
+    const arrived = () => sumOf(chain.unspent(lockOf(receiver)));
+
+    it('and more paid since: the claim of all of it is what goes, never the lost one in its place', async () => {
+      const { address, draft, handed } = await oneLost();
+      expect(await paid(address, 4n * COIN)).toMatchObject({ ok: true, published: true });
+      expect(await confirmed(receiver, claim, draft)).toMatchObject({ ok: false, changed: true, message: expect.stringMatching(/^More was paid to you/) });
+      const anew = await claimDrawn(address);
+      expect(anew.paid).toEqual(money(5n * COIN));
+      expect(await confirmed(receiver, claim, anew)).toEqual({ ok: true, txid: anew.txid });
+      expect(handed).toEqual([draft.rawHex, anew.rawHex]);
+      expect(arrived()).toBe(5n * COIN);
+    });
+
+    it('and nothing since: pressed again the same goes, once', async () => {
+      const { draft, handed } = await oneLost();
+      expect(await confirmed(receiver, claim, draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(handed).toEqual([draft.rawHex, draft.rawHex]);
+      expect(arrived()).toBe(COIN);
+    });
+
+    it('is not handed over again by the next payment of the wallet, which goes at once', async () => {
+      const { draft, handed } = await oneLost();
+      const other = await sendDrawn();
+      expect(await confirmed(receiver, fund, other)).toEqual({ ok: true, txid: other.txid });
+      expect(handed).toEqual([draft.rawHex, other.rawHex]);
+    });
+
+    it('while a payment of the wallet whose answer was lost is still handed over before a claim, which waits for it', async () => {
+      const address = await opened();
+      await paid(address, COIN);
+      await channelsOf(receiver);
+      const other = await sendDrawn();
+      const handed = firstLost();
+      expect(await confirmed(receiver, fund, other)).toEqual(LOST);
+      const draft = await claimDrawn(address);
+      expect(await confirmed(receiver, claim, draft)).toMatchObject({ ok: false, message: expect.stringMatching(/^Your last transaction on Evrmore was sent\./) });
+      expect(handed).toEqual([other.rawHex, other.rawHex]);
+      expect(await confirmed(receiver, claim, draft)).toEqual({ ok: true, txid: draft.txid });
+      expect(handed.slice(2)).toEqual([draft.rawHex]);
+    });
+  });
+
   it('a claimed payment is still on the relays, and brings nothing back to claim', async () => {
     const address = await opened();
     await paid(address, COIN);
