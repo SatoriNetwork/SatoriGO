@@ -10,6 +10,20 @@ vi.mock('./chain/engine', async (importOriginal) => {
   return { ...actual, loadEvmModules: async () => await import('./chain/evm') };
 });
 
+/** Set, the next key derivation alone finds no memory. */
+const phone = vi.hoisted(() => ({ noMemoryOnce: false }));
+vi.mock('@noble/hashes/scrypt', async (original) => {
+  const actual = await original<typeof import('@noble/hashes/scrypt')>();
+  return {
+    ...actual,
+    scryptAsync: (...args: Parameters<typeof actual.scryptAsync>) => {
+      if (!phone.noMemoryOnce) return actual.scryptAsync(...args);
+      phone.noMemoryOnce = false;
+      return Promise.reject(new RangeError('Array buffer allocation failed'));
+    },
+  };
+});
+
 import {
   evmAddressOfKey,
   evmAddressOfWords,
@@ -29,6 +43,8 @@ import { deriveAddress, encodeWif, mnemonicToSeed, parsePrivateKey, privateKeyTo
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from './chain/chainParams';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from './storage';
 import { createVault, isVaultRecordV2 } from './chain/vault';
+import { deriveMasterKey, type AppKeyRecord } from './chain/appKey';
+import { bytesToBase64 } from './chain/base64';
 import type { ElectrumClient } from './chain/electrumTypes';
 
 // Phrases BIP39 publishes among its test vectors, never to be funded. The addresses written out here
@@ -626,6 +642,104 @@ describe('moving them into the real wallet service', () => {
     await runMagicImport(svc, items);
     expect((await svc.listWallets()).map((w) => w.name)).toEqual(left);
   }, 120_000);
+
+  describe('a wallet that does not open to its key gets a second one made beside it', () => {
+    const APP_PW = 'the app password';
+    const items = planMagicImport({ mnemonics: JSON.stringify([LETTER]) }).items;
+    type Vault = Record<string, unknown>;
+    type Stored = { appKey?: AppKeyRecord; wallets: { vault: Vault }[] };
+
+    /** Changes the one wallet there as it lies on the disk. */
+    async function spoil(change: (vault: Vault, store: Stored) => unknown) {
+      const store = structuredClone((await getStorage().get<Stored>('liveWallets'))!);
+      await change(store.wallets[0].vault, store);
+      await getStorage().set('liveWallets', store);
+    }
+    /** LETTER's wallet, moved under the app password. */
+    async function underAppPassword() {
+      const svc = new LiveWalletService(offline());
+      expect(await svc.setAppPassword(APP_PW)).toBe(true);
+      await svc.import(LETTER, '', 'mainnet', 'Broken');
+      expect(await svc.unlock('')).toBe(true);
+      expect((await svc.listWallets())[0].appProtected).toBe(true);
+    }
+    /** The wallet in use after the run is one it made, and opens to the key, the broken one still listed. */
+    async function expectSecondInUse(appPassword: boolean) {
+      const later = new LiveWalletService(offline());
+      const wallets = await later.listWallets();
+      expect(wallets.map((w) => w.name)).toEqual(['Broken', 'Wallet 1', 'Wallet 1 (Ravencoin)']);
+      const inUse = wallets.find((w) => w.active)!;
+      expect([inUse.name, inUse.appProtected === true]).toEqual(['Wallet 1', appPassword]);
+      if (appPassword) expect(await later.unlockApp(APP_PW)).toBe(true);
+      expect(await later.unlock('')).toBe(true);
+      expect(later.getAddress()).toBe(items[0].address);
+    }
+
+    it.each([
+      ['whose wrapped key is refused', (v: Vault) => (v.wrappedKey = 'A'.repeat(64))],
+      ['whose sealed words are refused', (v: Vault) => (v.ciphertext = 'A'.repeat(44))],
+      ['with a field missing', (v: Vault) => delete v.wrappedKey],
+      [
+        'whose wrap opens to the wrong length',
+        async (v: Vault, store: Stored) => {
+          const master = new Uint8Array(await deriveMasterKey(store.appKey!, APP_PW));
+          const key = await crypto.subtle.importKey('raw', master, { name: 'AES-GCM' }, false, ['encrypt']);
+          const iv = new Uint8Array(12);
+          v.wrapIv = bytesToBase64(iv);
+          v.wrappedKey = bytesToBase64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new Uint8Array(16))));
+        },
+      ],
+    ])('under the app password, one %s', async (_how, change) => {
+      await underAppPassword();
+      await spoil(change);
+      const svc = new LiveWalletService(offline());
+      expect(await svc.unlockApp(APP_PW)).toBe(true);
+      expect(await runMagicImport(svc, items)).toEqual({ 'words-0': 'moved' });
+      await expectSecondInUse(true);
+    }, 120_000);
+
+    it('under the app password, its record gone from the store', async () => {
+      await underAppPassword();
+      await spoil((_vault, store) => delete store.appKey);
+      expect(await runMagicImport(new LiveWalletService(offline()), items)).toEqual({ 'words-0': 'moved' });
+      await expectSecondInUse(false);
+    }, 120_000);
+
+    it.each([
+      ['with a field missing', (v: Vault) => delete v.iv],
+      ['whose salt is no base64', (v: Vault) => (v.salt = '!')],
+    ])('with no password, its record %s', async (_how, change) => {
+      await new LiveWalletService(offline()).import(LETTER, '', 'mainnet', 'Broken');
+      await spoil(change);
+      expect(await runMagicImport(new LiveWalletService(offline()), items)).toEqual({ 'words-0': 'moved' });
+      await expectSecondInUse(false);
+    }, 120_000);
+
+    it('takes away the one it just made under the app password that does not open from the disk', async () => {
+      // What is sealed under the app's key lands spoiled.
+      setStorageForTests(
+        new Spoiled((all) =>
+          all.filter((w) => isVaultRecordV2(w.vault as never)).forEach((w) => ((w.vault as { ciphertext: string }).ciphertext = 'A'.repeat(44))),
+        ),
+      );
+      const svc = new LiveWalletService(offline());
+      expect(await svc.setAppPassword(APP_PW)).toBe(true);
+      // The first look opens the copy with no password and moves it. A read that fails just after makes the
+      // second look, which opens what is on the disk.
+      vi.spyOn(svc, 'hasAppPassword').mockRejectedValueOnce(new Error('storage'));
+      expect(await runMagicImport(svc, items)).toEqual({ 'words-0': 'not-moved' });
+      expect(await svc.listWallets()).toEqual([]);
+    }, 120_000);
+
+    it('but none for want of memory while it looks at a good one, which the next run finds', async () => {
+      await runMagicImport(new LiveWalletService(offline()), items);
+      phone.noMemoryOnce = true;
+      expect(await runMagicImport(new LiveWalletService(offline()), items)).toEqual({ 'words-0': 'not-moved' });
+      expect(await addresses(new LiveWalletService(offline()))).toEqual(lettersTwo);
+      expect(await runMagicImport(new LiveWalletService(offline()), items)).toEqual({ 'words-0': 'already' });
+      expect(await addresses(new LiveWalletService(offline()))).toEqual(lettersTwo);
+    }, 120_000);
+  });
 
   describe('the wallet left open', () => {
     const two = () => planMagicImport({ mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([WIF]) }).items;

@@ -22,6 +22,7 @@ import { ripemd160 } from '@noble/hashes/ripemd160';
 import { sha256 } from '@noble/hashes/sha256';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex } from '@noble/hashes/utils';
+import { VaultShut } from './chain/appKey';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type ChainNetwork } from './chain/chainParams';
 import { EVM_NETWORK, type WalletFamily } from './chain/engine';
 import type { LiveNetworkId, LiveWalletService, WalletSummary } from './chain/liveWallet';
@@ -301,7 +302,12 @@ async function checked(svc: MagicTarget, id: string, item: MagicItem, shut: Set<
   const read = async () => (await svc.listWallets()).find((w) => w.id === id)!;
   lookAt(svc, id);
   if (hasOwnPassword(await read())) return true;
-  const opens = (await svc.unlock('')) && item.address !== null && sameAddress(svc.getAddress(), item.address);
+  // A vault that will not open to its key is an answer, as false is. Anything else thrown is no look at it.
+  const unlocked = await svc.unlock('').catch((err: unknown) => {
+    if (err instanceof VaultShut) return false;
+    throw err;
+  });
+  const opens = unlocked && item.address !== null && sameAddress(svc.getAddress(), item.address);
   if (!opens) {
     shut.add(id);
     return false;

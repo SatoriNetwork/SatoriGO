@@ -52,10 +52,10 @@ vi.mock('./engine', async (importOriginal) => {
 
 import { LiveWalletService, type WalletEntry } from './liveWallet';
 import { MemoryStorageAdapter, setStorageForTests, getStorage } from '../storage';
-import { deriveMasterKey, zeroKey, type AppKeyRecord } from './appKey';
+import { deriveMasterKey, PasswordRefused, zeroKey, type AppKeyRecord } from './appKey';
 import { makeLegacyV1AppKey } from '../../test/legacyAppKey';
 import { bytesToBase64 } from './base64';
-import { createVault, isVaultRecordV2, unlockVaultString, type VaultRecord } from './vault';
+import { createVault, isVaultRecordV2, unlockVaultString, type VaultRecord, type VaultRecordV2 } from './vault';
 import { deriveAddress, mnemonicToSeed } from './keys';
 import { EVRMORE_MAINNET } from './chainParams';
 import type { ElectrumClient } from './electrumTypes';
@@ -753,6 +753,21 @@ describe('app password: the per-wallet password of a migrated wallet', () => {
 // ---------------------------------------------------------------------------
 // 9. The master key never reaches storage
 // ---------------------------------------------------------------------------
+
+describe('app password: a vault its key refuses', () => {
+  it('is thrown by unlock() as what could not be opened, never as a refused password', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    await svc.import(VECTOR_MNEMONIC, WALLET_PW, 'mainnet', 'Wallet A');
+    await svc.setAppPassword(APP_PW);
+    await svc.unlock(WALLET_PW); // migrates
+    const store = snap(await readStore());
+    (store.wallets[0].vault as VaultRecordV2).wrappedKey = 'A'.repeat(64);
+    await storage.set('liveWallets', store);
+    const opened = svc.unlock(APP_PW);
+    await expect(opened).rejects.toThrow('Could not open this wallet. Try again.');
+    await expect(opened).rejects.not.toBeInstanceOf(PasswordRefused);
+  }, 120_000);
+});
 
 describe('app password: the master key is a memory-only secret', () => {
   it('nothing matching it (or the seed) is ever handed to the storage adapter', async () => {

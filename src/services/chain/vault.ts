@@ -207,6 +207,12 @@ export async function createVault(secret: string | Uint8Array, password: string)
   };
 }
 
+/** All that unlockVault takes from a record before it derives the key. THROWS on a record that is not one. */
+export function readVaultRecord(record: VaultRecord) {
+  validateRecord(record);
+  return { salt: base64ToBytes(record.salt), iv: base64ToBytes(record.iv), ciphertext: base64ToBytes(record.ciphertext) };
+}
+
 /**
  * Decrypt a vault record, returning the plaintext bytes.
  *
@@ -215,11 +221,7 @@ export async function createVault(secret: string | Uint8Array, password: string)
  * or a flipped ciphertext byte fails the check rather than producing garbage.
  */
 export async function unlockVault(record: VaultRecord, password: string): Promise<Uint8Array> {
-  validateRecord(record);
-
-  const salt = base64ToBytes(record.salt);
-  const iv = base64ToBytes(record.iv);
-  const ciphertext = base64ToBytes(record.ciphertext);
+  const { salt, iv, ciphertext } = readVaultRecord(record);
 
   const key = await deriveKey(password, salt, record.N, record.r, record.p);
   try {

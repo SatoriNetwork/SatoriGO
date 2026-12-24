@@ -308,6 +308,10 @@ async function scryptMaster(
  *  saved password on it (screens/live/useBiometricUnlock.ts), so every other failure stays what it was. */
 export class PasswordRefused extends Error {}
 
+/** A vault that no other try will open: its record is not one, its own key does not open it, or no record of
+ *  the app password is kept for it. Never a refused password, nor want of memory. */
+export class VaultShut extends Error {}
+
 /** `err` as it was, or PasswordRefused saying `message` where it is AES-GCM's answer to a key that is not the one. */
 export function asRefusal(err: unknown, message: string): unknown {
   return (err as { name?: unknown } | null)?.name === 'OperationError' ? new PasswordRefused(message) : err;

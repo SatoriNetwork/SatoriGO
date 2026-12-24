@@ -68,6 +68,7 @@ import {
   unlockVaultV2String,
   isVaultRecordV2,
   rewrapVaultV2,
+  readVaultRecord,
   type StoredVaultRecord,
   type VaultRecord,
   type VaultRecordV2,
@@ -84,6 +85,7 @@ import {
   masterKeyMatchesRecord,
   normalizeRecoveryCode,
   PasswordRefused,
+  VaultShut,
   recordHasRecovery,
   rewrapAppKeyRecord,
   sealRecoveryBlock,
@@ -2910,7 +2912,7 @@ export class LiveWalletService implements WalletEngine {
   private async masterKeyFor(store: LiveWalletsStore, password: string): Promise<Uint8Array> {
     const cached = await this.cachedMasterKeyFor(store);
     if (cached) return cached;
-    if (!store.appKey) throw new Error('No app password record.');
+    if (!store.appKey) throw new VaultShut(COULD_NOT_OPEN);
     const key = await deriveMasterKey(store.appKey, password);
     this.setMasterKey(key, store.appKey.salt);
     return key;
@@ -2931,15 +2933,25 @@ export class LiveWalletService implements WalletEngine {
   }
 
   /** The same for unlock(), which has to tell a refused password (null) from anything else that kept the
-   *  secret shut (thrown). */
+   *  secret shut (thrown: VaultShut where no other try will open it). */
   private async openEntrySecret(store: LiveWalletsStore, entry: WalletEntry, password: string): Promise<string | null> {
     try {
+      const shut = () => {
+        throw new VaultShut(COULD_NOT_OPEN);
+      };
       if (isVaultRecordV2(entry.vault)) {
-        return await unlockVaultV2String(entry.vault, await this.masterKeyFor(store, password));
+        const master = await this.masterKeyFor(store, password);
+        return await unlockVaultV2String(entry.vault, master).catch(shut);
+      }
+      try {
+        readVaultRecord(entry.vault);
+      } catch {
+        shut();
       }
       return await unlockVaultString(entry.vault, entry.passwordless ? NO_PASSWORD : password);
     } catch (err) {
       if (err instanceof PasswordRefused) return null;
+      if (err instanceof VaultShut) throw err;
       throw new Error(COULD_NOT_OPEN);
     }
   }
