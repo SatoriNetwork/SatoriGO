@@ -98,6 +98,31 @@ describe('words copied with commas or as a numbered list', () => {
 
   const each = (mark: (word: string, i: number) => string) => words.map(mark).join(' ');
 
+  // What stands around a number is no part of it.
+  it.each([
+    ['"(1)"', each((w, i) => `(${i + 1}) ${w}`)],
+    ['"#1"', each((w, i) => `#${i + 1} ${w}`)],
+    ['"[1]"', each((w, i) => `[${i + 1}] ${w}`)],
+    ['"1 -"', each((w, i) => `${i + 1} - ${w}`)],
+    ['"1-"', each((w, i) => `${i + 1}- ${w}`)],
+    ['"(1)" in two columns', [1, 7, 2, 8, 3, 9, 4, 10, 5, 11, 6, 12].map((n) => `(${n}) ${words[n - 1]}`).join('\n')],
+  ])('are read whatever stands around each number: %s', async (_, typed) => {
+    send(typed);
+    expect(await opened()).toBe(evrmoreAddressOfWords(WORDS_B));
+  });
+
+  // The keyboard has a row of numbers: a digit inside a word is a slip of spelling, not a number of a list.
+  it.each([
+    ['in a phrase with no numbers', `${abandon(11)} ab8lity`, 'ab8lity'],
+    ['in a numbered list', each((w, i) => `${i + 1}. ${i === 4 ? 'ab8lity' : w}`), 'ab8lity'],
+    ['at the end of each word', each((w, i) => `${w}${i + 1}`), 'legal1'],
+    ['where two columns ran together', words.slice(0, 6).map((w, i) => `${i + 1}. ${w}${i + 7}.${words[i + 6]}`).join('\n'), 'legal7.worth'],
+  ])('name the word that holds a digit: %s', (_, typed, wrong) => {
+    send(typed);
+    expect(line()).toBe(`"${wrong}" is not a recovery word. Check its spelling.`);
+    expect(liveService().isUnlocked()).toBe(false);
+  });
+
   it.each([
     ['a number twice', each((w, i) => `${i === 3 ? 3 : i + 1}. ${w}`)],
     ['a number missing', each((w, i) => `${i < 3 ? i + 1 : i + 2}. ${w}`)],
@@ -107,9 +132,8 @@ describe('words copied with commas or as a numbered list', () => {
     ['numbers from 0', each((w, i) => `${i}. ${w}`)],
     ['two words after one number', each((w, i) => (i % 2 ? w : `${i / 2 + 1}. ${w}`))],
     ['each number after its word', each((w, i) => `${w} ${i + 1}`)],
-    ['each number in brackets', each((w, i) => `(${i + 1}) ${w}`)],
-    ['a number stuck to a word', each((w, i) => `${w}${i + 1}`)],
-    ['two columns run together', words.slice(0, 6).map((w, i) => `${i + 1}. ${w}${i + 7}.${words[i + 6]}`).join('\n')],
+    ['a word with a digit where a number should be', each((w, i) => `${i < 11 ? `${i + 1}.` : 'ab12'} ${w}`)],
+    ['a number where its word should be', `${words.slice(0, 10).map((w, i) => `${i + 1}. ${w}`).join(' ')} 11. 12.`],
   ])('are refused when the numbers cannot be read, and no number is called a misspelt word: %s', (_, typed) => {
     send(typed);
     expect(line()).toBe(

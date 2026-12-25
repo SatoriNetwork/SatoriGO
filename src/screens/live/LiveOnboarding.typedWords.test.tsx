@@ -117,7 +117,7 @@ describe('recovery words with capitals and spare spaces', () => {
   });
 });
 
-describe('a numbered list on the 25-word Monero box', () => {
+describe('a list pasted into the 25-word Monero box', () => {
   const words = spendKeyToLegacyWords(new Uint8Array(32).fill(1));
   /** The box filled with `typed` and the form sent, with a height and a password. The wallet is not made. */
   function sendMonero(typed: string) {
@@ -136,6 +136,25 @@ describe('a numbered list on the 25-word Monero box', () => {
   it('is read in the order of its numbers', async () => {
     const rows = words.map((_, i) => (i % 2 ? 13 + (i - 1) / 2 : i / 2));
     const { sent, hint } = sendMonero(rows.map((n) => `${n + 1}. ${words[n]}`).join(' '));
+    expect(hint).toBe('25 words, checksum verified.');
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(words.join(' '), 100, undefined, 'PassWord123'));
+  });
+
+  const slipped = words.map((w, i) => (i === 3 ? 'ab8ey' : w));
+  it.each([
+    ['with no numbers', slipped.join(' ')],
+    ['in a numbered list', slipped.map((w, i) => `${i + 1}. ${w}`).join(' ')],
+  ])('names the word that holds a digit, not the checksum: %s', (_, typed) => {
+    const said = '"ab8ey" is not a recovery word. Check its spelling.';
+    const { sent, hint } = sendMonero(typed);
+    expect(hint).toBe(said);
+    expect(byId('live-xmr-import-words-error').textContent).toBe(said);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  // A comma list is read as on the phrase box, numbered or not.
+  it('with commas and no numbers is read as the words it holds', async () => {
+    const { sent, hint } = sendMonero(words.join(','));
     expect(hint).toBe('25 words, checksum verified.');
     await waitFor(() => expect(sent).toHaveBeenCalledWith(words.join(' '), 100, undefined, 'PassWord123'));
   });

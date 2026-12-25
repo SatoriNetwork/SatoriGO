@@ -26,7 +26,7 @@ import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
 import { ChainPicker, CHAIN_OPTIONS, type ChainChoice, type PickerChainId } from './ChainPicker';
 import { NEB_TARGET } from '../../store/nebChain';
 import { RestorePanel } from './LiveRecovery';
-import { NUMBERS_UNREAD, withoutListMarks } from './listedWords';
+import { notAWord, NUMBERS_UNREAD, withoutListMarks } from './listedWords';
 import { nativeMagicKeys } from '#platform-native';
 import { BRING_AGAIN, useOldVersionKept } from './useOldVersionKept';
 import { askOldVersionAgain } from '../../store/oldVersionAgain';
@@ -55,7 +55,7 @@ const BIP39_WORD_COUNTS = [12, 15, 18, 21, 24];
 function phraseMistake(words: string): string {
   if (!words) return 'Recovery phrase must be 12, 15, 18, 21 or 24 words.';
   const wrong = unknownWord(words);
-  if (wrong !== undefined) return `"${wrong}" is not a recovery word. Check its spelling.`;
+  if (wrong !== undefined) return notAWord(wrong);
   const count = words.split(' ').length;
   if (!BIP39_WORD_COUNTS.includes(count)) {
     return `That is ${count} ${count === 1 ? 'word' : 'words'}. A recovery phrase has 12, 15, 18, 21 or 24.`;
@@ -1049,7 +1049,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
       setPhraseError(NUMBERS_UNREAD);
       return;
     }
-    const trimmed = readPhrase(listed.replace(/[,;]/g, ' '));
+    const trimmed = readPhrase(listed);
     if (!validateMnemonic(trimmed)) {
       setPhraseError(phraseMistake(trimmed));
       return;

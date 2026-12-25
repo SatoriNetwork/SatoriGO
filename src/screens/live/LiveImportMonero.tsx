@@ -25,7 +25,7 @@ import { useSecureWindow } from '../../services/secureWindow';
 import { isValidLegacyMnemonic, normalizeLegacyWords, MoneroMnemonicError } from '../../services/chain/monero/mnemonic';
 import { MONERO_RELEASE_HEIGHT } from '../../services/chain/monero/rpc';
 import { localIsoDate, MONERO_GENESIS_DATE, restoreHeightFromDate } from '../../services/chain/monero/restoreDate';
-import { NUMBERS_UNREAD, withoutListMarks } from './listedWords';
+import { notAWord, NUMBERS_UNREAD, withoutListMarks } from './listedWords';
 
 interface LiveImportMoneroProps {
   onBack(): void;
@@ -35,6 +35,18 @@ interface LiveImportMoneroProps {
 }
 
 const LEGACY_MNEMONIC_WORD_COUNT = 25;
+
+/** The first of these words that is none of Monero's, lower-case. A word is read by its first three letters. */
+function unknownMoneroWord(text: string): string | undefined {
+  return text.toLowerCase().split(/\s+/).filter(Boolean).find((w) => {
+    try {
+      normalizeLegacyWords(w);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+}
 
 /** Live, word-by-word feedback as the user types: how many of the 25 slots
  *  are filled, and — once all 25 are — whether the checksum word (§3) agrees.
@@ -55,7 +67,8 @@ function mnemonicHint(raw: string): { text: string; ok: boolean } {
   if (isValidLegacyMnemonic(trimmed)) {
     return { text: '25 words, checksum verified.', ok: true };
   }
-  return { text: 'That checksum word does not match the other 24. Check for a typo.', ok: false };
+  const wrong = unknownMoneroWord(trimmed);
+  return { text: wrong !== undefined ? notAWord(wrong) : 'That checksum word does not match the other 24. Check for a typo.', ok: false };
 }
 
 export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) {
@@ -116,10 +129,13 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
     }
     const trimmedWords = listed.trim();
     if (!isValidLegacyMnemonic(trimmedWords)) {
+      const wrong = unknownMoneroWord(trimmedWords);
       setWordsError(
-        hint.text.includes('words.')
-          ? `Enter all ${LEGACY_MNEMONIC_WORD_COUNT} words.`
-          : 'This does not look like a valid 25-word Monero recovery phrase. Check the checksum (last) word.',
+        wrong !== undefined
+          ? notAWord(wrong)
+          : hint.text.includes('words.')
+            ? `Enter all ${LEGACY_MNEMONIC_WORD_COUNT} words.`
+            : 'This does not look like a valid 25-word Monero recovery phrase. Check the checksum (last) word.',
       );
       return;
     }
