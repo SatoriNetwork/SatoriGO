@@ -117,6 +117,39 @@ describe('recovery words with capitals and spare spaces', () => {
   });
 });
 
+describe('a numbered list on the 25-word Monero box', () => {
+  const words = spendKeyToLegacyWords(new Uint8Array(32).fill(1));
+  /** The box filled with `typed` and the form sent, with a height and a password. The wallet is not made. */
+  function sendMonero(typed: string) {
+    const sent = vi.spyOn(liveService(), 'importMoneroWallet').mockResolvedValue({ id: 'new' } as never);
+    render(<LiveImportMonero onBack={() => {}} onImported={() => {}} />);
+    type('live-xmr-import-words', typed);
+    type('live-xmr-import-height', '100');
+    type('live-xmr-import-password', 'PassWord123');
+    type('live-xmr-import-password-confirm', 'PassWord123');
+    const hint = byId('live-xmr-import-words-hint').textContent;
+    fireEvent.click(byId('live-xmr-import-submit'));
+    return { sent, hint };
+  }
+
+  // Two columns copied row by row: 1, 14, 2, 15, ... 25, 13.
+  it('is read in the order of its numbers', async () => {
+    const rows = words.map((_, i) => (i % 2 ? 13 + (i - 1) / 2 : i / 2));
+    const { sent, hint } = sendMonero(rows.map((n) => `${n + 1}. ${words[n]}`).join(' '));
+    expect(hint).toBe('25 words, checksum verified.');
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(words.join(' '), 100, undefined, 'PassWord123'));
+  });
+
+  it('is refused by its numbers when they cannot be read, not by a count of words', () => {
+    const said =
+      'The numbers here cannot be read as 1, 2, 3 and so on, one for each word. Type the words in order, without numbers.';
+    const { sent, hint } = sendMonero(words.map((w, i) => `${i === 3 ? 3 : i + 1}. ${w}`).join(' '));
+    expect(hint).toBe(said);
+    expect(byId('live-xmr-import-words-error').textContent).toBe(said);
+    expect(sent).not.toHaveBeenCalled();
+  });
+});
+
 describe('what the forms say', () => {
   const boxSays = () => byId('live-no-password').querySelector('strong')!.textContent;
 

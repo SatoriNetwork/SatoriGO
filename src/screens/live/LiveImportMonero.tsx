@@ -25,6 +25,7 @@ import { useSecureWindow } from '../../services/secureWindow';
 import { isValidLegacyMnemonic, normalizeLegacyWords, MoneroMnemonicError } from '../../services/chain/monero/mnemonic';
 import { MONERO_RELEASE_HEIGHT } from '../../services/chain/monero/rpc';
 import { localIsoDate, MONERO_GENESIS_DATE, restoreHeightFromDate } from '../../services/chain/monero/restoreDate';
+import { NUMBERS_UNREAD, withoutListMarks } from './listedWords';
 
 interface LiveImportMoneroProps {
   onBack(): void;
@@ -86,7 +87,8 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
   const [passwordError, setPasswordError] = useState('');
   useSecureWindow(); // 25 words are typed here
 
-  const hint = mnemonicHint(words);
+  const listed = withoutListMarks(words);
+  const hint = listed === null ? { text: NUMBERS_UNREAD, ok: false } : mnemonicHint(listed);
 
   const applyDate = (value: string) => {
     setDateText(value);
@@ -108,7 +110,11 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
     setWordsError('');
     setHeightError('');
 
-    const trimmedWords = words.trim();
+    if (listed === null) {
+      setWordsError(NUMBERS_UNREAD);
+      return;
+    }
+    const trimmedWords = listed.trim();
     if (!isValidLegacyMnemonic(trimmedWords)) {
       setWordsError(
         hint.text.includes('words.')
