@@ -148,6 +148,7 @@ function friendlyError(msg: string, rawAssetId: string, native: NativeTicker, ne
 }
 
 const NOT_CHECKED = 'This address could not be checked on this phone, so nothing was sent. Try again.';
+const isAmountRefusal = (error: string | null) => error === 'invalid-amount' || error === 'invalid-amount-precision';
 
 export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const buildSend = useLiveStore((s) => s.buildSend);
@@ -440,8 +441,15 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   const isOwnWallet = myWallets.some((w) => w.address === trimmedTo);
   const canSaveContact = isValidAddress(trimmedTo) && !alreadySaved && !isOwnWallet;
 
+  // A box's red words are from the last press: a change of that box takes them.
   const fillRecipient = (addr: string) => {
     setTo(addr);
+    setToError('');
+  };
+  const putAmount = (val: string) => {
+    setAmount(val);
+    setFieldError('');
+    if (isAmountRefusal(useLiveStore.getState().error)) useLiveStore.setState({ error: null });
   };
 
   // Quick-pick one of your own wallets: fills the recipient. The picked wallet is
@@ -449,14 +457,13 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
   // that would shift the layout, so it stays obvious even with many wallets.
   const pickMyWallet = (addr: string) => {
     fillRecipient(addr);
-    setToError('');
     setFieldError('');
   };
 
   // Quick-amount chips (MetaMask-style). Setting `amount` runs the normal
   // build/review path unchanged; typing resets the "Max" fee note.
   const setAmountManual = (val: string) => {
-    setAmount(val);
+    putAmount(val);
     setMaxUsed(false);
   };
 
@@ -467,14 +474,14 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
       balanceScale,
       assetDecimals,
     );
-    setAmount(floored > 0n ? formatAmount(floored, balanceScale) : '0');
+    putAmount(floored > 0n ? formatAmount(floored, balanceScale) : '0');
     setMaxUsed(false);
   };
 
   const fillMax = async () => {
     // Assets: send the full balance — the EVR fee is paid separately from EVR.
     if (isAsset) {
-      setAmount(availableBase > 0n ? formatAmount(availableBase, balanceScale) : '0');
+      putAmount(availableBase > 0n ? formatAmount(availableBase, balanceScale) : '0');
       setMaxUsed(false);
       return;
     }
@@ -485,7 +492,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
     try {
       const { maxDecimal, feeDecimal, maxText } = await estimateMaxEvr(effectiveRate);
       lastMaxRateRef.current = effectiveRate ?? null;
-      setAmount(maxDecimal > 0 ? maxText : '0');
+      putAmount(maxDecimal > 0 ? maxText : '0');
       if (maxDecimal > 0) {
         setMaxUsed(true);
         setMaxFeeEvr(feeDecimal);
@@ -513,7 +520,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
 
   // The store keeps raw error codes; map them for display on this screen.
   const mappedStoreError = storeError ? friendlyError(storeError, assetId, nativeTicker, activeNet) : null;
-  const amountRefused = storeError === 'invalid-amount' || storeError === 'invalid-amount-precision';
+  const amountRefused = isAmountRefusal(storeError);
 
   const handleBuild = (e: React.FormEvent) => {
     e.preventDefault();
@@ -879,7 +886,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             label="Recipient address"
             placeholder={`${activeNet.displayName} address`}
             value={to}
-            onChange={(e) => setTo(e.target.value)}
+            onChange={(e) => fillRecipient(e.target.value)}
             testId="live-send-to"
             onScan={fillRecipient}
             onError={setToError}

@@ -456,6 +456,25 @@ describe('LiveSendTao', () => {
         vi.unstubAllGlobals();
       }
     });
+
+    it('a typed change of Amount takes its red words', async () => {
+      hoisted.state.buildTaoSend.mockRejectedValue(new TaoSendError('bad-call', 'Enter an amount greater than 0.'));
+      renderScreen();
+      press(REAL, '0');
+      await waitFor(() => expect(under('live-tao-send-amount')).toBe('Enter an amount greater than 0.'));
+      fireEvent.change(box('live-tao-send-amount'), { target: { value: '1' } });
+      expect(under('live-tao-send-amount')).toBe('');
+      expect(red()).toEqual([false, false]);
+    });
+
+    it('a typed or pasted change of the address takes its red words', async () => {
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-tao-send-to')).toBe('Recipient address is required.'));
+      fireEvent.change(box('live-tao-send-to'), { target: { value: REAL } });
+      expect(under('live-tao-send-to')).toBe('');
+      expect(red()).toEqual([false, false]);
+    });
   });
 });
 

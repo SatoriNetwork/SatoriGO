@@ -163,12 +163,14 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
   const setAmountManual = (val: string) => {
     setAmount(val);
     setSweep(false);
+    setFieldError('');
   };
 
   const fillPct = (pct: number) => {
     const value = pctOf(availableZat, pct);
     setAmount(value > 0n ? zatToText(value) : '0');
     setSweep(false);
+    setFieldError('');
   };
 
   const toggleMax = () => {
@@ -541,7 +543,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
               label="Recipient address"
               placeholder="Zcash address (t1, t3 or tex1)"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => { setTo(e.target.value); setToError(''); }}
               testId="live-zec-send-to"
               onScan={fillRecipient}
               onError={setToError}

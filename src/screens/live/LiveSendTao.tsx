@@ -206,6 +206,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
   const setAmountManual = (val: string) => {
     setAmount(val);
     setSweep(false);
+    setFieldError('');
   };
 
   const handleBuild = async (e: React.FormEvent) => {
@@ -528,7 +529,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
               label="Recipient address"
               placeholder="Bittensor address (starts with 5)"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => { setTo(e.target.value); setToError(''); }}
               testId="live-tao-send-to"
               disabled={runtimeBlocked}
               onScan={fillRecipient}

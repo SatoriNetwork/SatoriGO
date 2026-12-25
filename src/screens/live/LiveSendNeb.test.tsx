@@ -219,6 +219,19 @@ describe('LiveSendNeb', () => {
     await waitFor(() => expect(hoisted.state.buildNebSend).toHaveBeenCalledWith({ to: TO, amount: '', sweep: true }));
   });
 
+  it('Max turned off, which changes Amount, takes its red words', async () => {
+    hoisted.state.buildNebSend.mockRejectedValue(new Error('refused'));
+    renderScreen();
+    fireEvent.click(screen.getByTestId('live-neb-send-max'));
+    fireEvent.change(screen.getByTestId('live-neb-send-to'), { target: { value: TO } });
+    fireEvent.click(screen.getByTestId('live-neb-send-submit'));
+    const amount = screen.getByTestId('live-neb-send-amount');
+    await waitFor(() => expect(amount).toHaveAttribute('aria-invalid', 'true'));
+    fireEvent.click(screen.getByTestId('live-neb-send-max'));
+    expect(amount).toHaveAttribute('aria-invalid', 'false');
+    expect(amount.closest('.field')?.querySelector('.error')).toBeNull();
+  });
+
   it('Max is disabled with nothing spendable', () => {
     hoisted.state.neb = { snapshot: { spendableTotal: 0n, maturingTotal: 100n, lock: { state: 'open' } }, pendingSend: null };
     renderScreen();

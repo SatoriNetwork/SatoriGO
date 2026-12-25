@@ -145,13 +145,13 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
   };
 
   const toggleMax = () => {
+    setFieldError('');
     if (sweep) {
       setSweep(false);
       return;
     }
     setSweep(true);
     setAmount('');
-    setFieldError('');
   };
 
   // 25 / 50 / 75 % of the spendable balance, in base units (exact, floored).

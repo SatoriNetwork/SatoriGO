@@ -580,20 +580,30 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
     !addressBook.some((c) => c.address.toLowerCase() === trimmedTo.toLowerCase()) &&
     !myWallets.some((w) => w.address.toLowerCase() === trimmedTo.toLowerCase());
 
+  // A box's red words are from the last press: a change of that box takes them, the plan's word on an address too.
+  const fillRecipient = (addr: string) => {
+    setTo(addr);
+    setToError('');
+    if (useLiveStore.getState().error === EVM_BAD_ADDRESS) useLiveStore.setState({ error: null });
+  };
+
   const fillPct = (pct: number) => {
     const value = (availableBase * BigInt(pct)) / 100n;
     setAmountText(value > 0n ? formatAmount(value, availableDecimals) : '0');
+    setFieldError('');
   };
 
   const fillMax = async () => {
     if (!isNativeAsset) {
       setAmountText(availableBase > 0n ? formatAmount(availableBase, availableDecimals) : '0');
+      setFieldError('');
       return;
     }
     setMaxLoading(true);
     try {
       const { maxText } = await estimateEvmMax(level, to.trim());
       setAmountText(maxText);
+      setFieldError('');
     } finally {
       setMaxLoading(false);
     }
@@ -656,9 +666,9 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
               label="Recipient address"
               placeholder="0x..."
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => fillRecipient(e.target.value)}
               testId="live-send-to"
-              onScan={setTo}
+              onScan={fillRecipient}
               onError={setToError}
               scanTestId="live-send-scan"
               error={toError || (storeError === EVM_BAD_ADDRESS ? storeError : undefined)}
@@ -670,13 +680,13 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
             <MyWalletsPicker
               wallets={myWallets}
               current={trimmedTo}
-              onPick={setTo}
+              onPick={fillRecipient}
               testIdPrefix="live-send"
               noun="accounts"
               shortLen={6}
               caseInsensitive
             />
-            <ContactsPicker contacts={contacts} onPick={setTo} testIdPrefix="live-send" shortLen={10} />
+            <ContactsPicker contacts={contacts} onPick={fillRecipient} testIdPrefix="live-send" shortLen={10} />
             <SaveContactPanel
               canSave={canSaveContact}
               recipient={trimmedTo}
@@ -687,7 +697,7 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
               label={`Amount (${shownSymbol})`}
               placeholder="0.00"
               value={amountText}
-              onChange={(e) => setAmountText(e.target.value)}
+              onChange={(e) => { setAmountText(e.target.value); setFieldError(''); }}
               testId="live-send-amount"
               error={
                 fieldError ||

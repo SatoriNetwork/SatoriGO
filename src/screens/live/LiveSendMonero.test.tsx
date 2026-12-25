@@ -467,5 +467,29 @@ describe('LiveSendMonero', () => {
         vi.unstubAllGlobals();
       }
     });
+
+    it('a change of Amount takes its red words: typed and each share', async () => {
+      moneroSendMock.build.mockRejectedValue(new MoneroSendError('invalid-amount', 'Enter an amount greater than 0.'));
+      renderScreen();
+      for (const change of [
+        () => fireEvent.change(box('live-xmr-send-amount'), { target: { value: '1' } }),
+        ...[25, 50, 75].map((pct) => () => fireEvent.click(box(`live-xmr-send-amt-${pct}`))),
+      ]) {
+        press(ADDR, '0');
+        await waitFor(() => expect(under('live-xmr-send-amount')).toBe('Enter an amount greater than 0.'));
+        change();
+        expect(under('live-xmr-send-amount')).toBe('');
+        expect(red()).toEqual([false, false]);
+      }
+    });
+
+    it('a typed or pasted change of the address takes its red words', async () => {
+      renderScreen();
+      press('', '1');
+      await waitFor(() => expect(under('live-xmr-send-to')).toBe('Recipient address is required.'));
+      fireEvent.change(box('live-xmr-send-to'), { target: { value: ADDR } });
+      expect(under('live-xmr-send-to')).toBe('');
+      expect(red()).toEqual([false, false]);
+    });
   });
 });

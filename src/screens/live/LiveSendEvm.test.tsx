@@ -62,9 +62,13 @@ vi.mock('../../services/chain/liveWallet', () => {
 // Bottom nav needs NavProvider context this screen doesn't set up; irrelevant here.
 vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
+/** The code the scanner reads; with none it will not start. */
+const camera = vi.hoisted(() => ({ scanned: '' }));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
+  nativeHaptic: () => {},
   nativeScanQr: async () => {
+    if (camera.scanned) return camera.scanned;
     throw new Error('The scanner could not start.');
   },
 }));
@@ -721,6 +725,83 @@ describe('LiveSendEvm: what is wrong is said at its box, for this press only', (
     press(RECIPIENT, '');
     expect(screen.queryByTestId('live-send-error')).toBeNull();
     expect(under('live-send-amount')).toBe('Enter an amount.');
+  });
+
+  const type = (testId: string, value: string) => fireEvent.change(box(testId), { target: { value } });
+  const tap = (testId: string) => act(async () => void fireEvent.click(box(testId)));
+  const BAD_SUM = 'Enter a valid EVM address: 0x followed by 40 hex characters (mixed case must carry a valid checksum).';
+
+  it('a change of Amount takes its red words: typed, each share and Max', async () => {
+    useLiveStore.setState({ estimateEvmMax: vi.fn(async () => ({ maxText: '2', feeText: '0.001' })) });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    for (const change of [
+      () => type('live-send-amount', '1.5'),
+      ...['25', '50', '75', 'max'].map((which) => () => tap(`live-amt-${which}`)),
+    ]) {
+      press(RECIPIENT, '0');
+      expect(under('live-send-amount')).toBe('Enter an amount greater than zero.');
+      await change();
+      expect(under('live-send-amount')).toBe('');
+      expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it('a change of the recipient takes its red words: typed or pasted, a picked account, a contact and a scan', async () => {
+    useLiveStore.setState({
+      wallets: [evmWallet('w1', WALLET_ADDRESS), evmWallet('w2', RECIPIENT, false)],
+      addressBook: [{ label: 'Exchange', address: RECIPIENT }],
+    });
+    camera.scanned = RECIPIENT;
+    vi.stubGlobal('__NATIVE__', true);
+    try {
+      render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+      for (const change of [
+        () => type('live-send-to', '0x12'),
+        () => tap('live-send-wallet-0'),
+        () => type('live-send-contacts', RECIPIENT),
+        () => tap('live-send-scan'),
+      ]) {
+        press('abc', '1');
+        expect(under('live-send-to')).toBe('Enter a valid EVM address: 0x followed by 40 hex characters.');
+        await change();
+        expect(under('live-send-to')).toBe('');
+        expect(box('live-send-to')).toHaveAttribute('aria-invalid', 'false');
+      }
+    } finally {
+      camera.scanned = '';
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("the plan's refusal of an address goes with a change of the address, not of the amount", async () => {
+    useLiveStore.setState({ quoteEvmSend: vi.fn(async () => { useLiveStore.setState({ error: BAD_SUM }); return null; }) });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    press(RECIPIENT, '1');
+    await waitFor(() => expect(under('live-send-to')).toBe(BAD_SUM));
+    type('live-send-amount', '2');
+    expect(under('live-send-to')).toBe(BAD_SUM);
+    type('live-send-to', '0x12');
+    expect(under('live-send-to')).toBe('');
+    expect(screen.queryByTestId('live-send-error')).toBeNull();
+  });
+
+  it("a change of one box leaves the other box's words and the banner's", async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    try {
+      render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+      press(RECIPIENT, '0');
+      type('live-send-to', 'abc');
+      expect(under('live-send-amount')).toBe('Enter an amount greater than zero.');
+      await tap('live-send-scan');
+      act(() => useLiveStore.setState({ error: 'Base is unreachable right now; the fee cannot be quoted.' }));
+      type('live-send-amount', '2');
+      expect(under('live-send-to')).toBe('The scanner could not start.');
+      expect(screen.getByTestId('live-send-error')).toBeInTheDocument();
+      type('live-send-to', RECIPIENT);
+      expect(screen.getByTestId('live-send-error')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

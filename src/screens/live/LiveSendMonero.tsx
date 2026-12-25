@@ -212,12 +212,14 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
   const setAmountManual = (val: string) => {
     setAmount(val);
     setSweep(false);
+    setFieldError('');
   };
 
   const fillPct = (pct: number) => {
     const value = pctOfUnlocked(unlockedPico, pct);
     setAmount(value > 0n ? piconeroToText(value) : '0');
     setSweep(false);
+    setFieldError('');
   };
 
   // Max is still a sweep (wallet2 picks the inputs and the exact fee), but the
@@ -589,7 +591,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
               label="Recipient address"
               placeholder="Monero address"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => { setTo(e.target.value); setToError(''); }}
               testId="live-xmr-send-to"
               onScan={fillRecipient}
               onError={setToError}

@@ -39,6 +39,8 @@ const h = vi.hoisted(() => ({
   oldReject: false,
   /** What estimateMaxEvr finds to be the most that can be sent. */
   maxSats: 0n,
+  /** The code the scanner reads; with none it will not start. */
+  scanned: '',
 }));
 
 vi.mock('#platform-native', async (original) => ({
@@ -49,7 +51,9 @@ vi.mock('#platform-native', async (original) => ({
       return { values: h.old, unreadable: [] };
     },
   },
+  nativeHaptic: () => {},
   nativeScanQr: async () => {
+    if (h.scanned) return h.scanned;
     throw new Error('The scanner could not start.');
   },
 }));
@@ -190,6 +194,7 @@ beforeEach(() => {
   h.old = {};
   h.oldReject = false;
   h.maxSats = 0n;
+  h.scanned = '';
 });
 
 afterEach(cleanup);
@@ -914,6 +919,89 @@ describe('LiveSend: what is wrong is said at its box, for this press only', () =
     fillAndSubmit('');
     expect(screen.queryByTestId('live-send-error')).toBeNull();
     expect(under('live-send-to')).toBe('Recipient address is required.');
+  });
+
+  const type = (testId: string, value: string) => fireEvent.change(box(testId), { target: { value } });
+  const tap = (testId: string) => act(async () => void fireEvent.click(box(testId)));
+  /** Every way the amount box is changed. */
+  const AMOUNT_CHANGES = [
+    () => type('live-send-amount', '1.5'),
+    ...['25', '50', '75', 'max'].map((which) => () => tap(`live-amt-${which}`)),
+  ];
+  const COMMA = 'Enter a valid amount, digits and one decimal point only.';
+
+  it('a change of Amount takes its own red words: typed, each share and Max', async () => {
+    h.maxSats = 100_000_000n;
+    await open();
+    for (const change of AMOUNT_CHANGES) {
+      fillAndSubmit(EVR_RECIPIENT, '1,5');
+      expect(under('live-send-amount')).toBe(COMMA);
+      await change();
+      expect(under('live-send-amount')).toBe('');
+      expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it("a change of Amount takes the build's refusal of it too, with no banner in its place", async () => {
+    h.maxSats = 100_000_000n;
+    useLiveStore.setState({ buildSend: vi.fn(async () => { useLiveStore.setState({ error: 'invalid-amount-precision' }); return null; }) });
+    await open();
+    const finer = 'That amount is finer than EVR allows. Reduce the number of decimals.';
+    for (const change of AMOUNT_CHANGES) {
+      fillAndSubmit(EVR_RECIPIENT, '2');
+      await waitFor(() => expect(under('live-send-amount')).toBe(finer));
+      type('live-send-to', 'another');
+      expect(under('live-send-amount')).toBe(finer);
+      await change();
+      expect(under('live-send-amount')).toBe('');
+      expect(screen.queryByTestId('live-send-error')).toBeNull();
+    }
+  });
+
+  it('a change of the recipient takes its red words: typed or pasted, a picked wallet, a contact and a scan', async () => {
+    const [first] = useLiveStore.getState().wallets;
+    useLiveStore.setState({
+      wallets: [first, { ...first, id: 'w2', name: 'Spare', active: false, address: EVR_RECIPIENT }],
+      addressBook: [{ label: 'EVR friend', address: EVR_RECIPIENT }],
+    });
+    h.scanned = EVR_RECIPIENT;
+    vi.stubGlobal('__NATIVE__', true);
+    try {
+      await open();
+      for (const change of [
+        () => type('live-send-to', 'Ef4'),
+        () => tap('live-send-wallet-0'),
+        () => type('live-send-contacts', EVR_RECIPIENT),
+        () => tap('live-send-scan'),
+      ]) {
+        fillAndSubmit('abc');
+        expect(under('live-send-to')).toBe('Invalid Evrmore address.');
+        await change();
+        expect(under('live-send-to')).toBe('');
+        expect(box('live-send-to')).toHaveAttribute('aria-invalid', 'false');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a change of one box leaves the other box's words and the banner's", async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    try {
+      await open();
+      fillAndSubmit(EVR_RECIPIENT, '1,5');
+      type('live-send-to', 'abc');
+      expect(under('live-send-amount')).toBe(COMMA);
+      await tap('live-send-scan');
+      act(() => useLiveStore.setState({ error: 'insufficient-funds' }));
+      type('live-send-amount', '2');
+      expect(under('live-send-to')).toBe('The scanner could not start.');
+      expect(screen.getByTestId('live-send-error')).toBeInTheDocument();
+      type('live-send-to', EVR_RECIPIENT);
+      expect(screen.getByTestId('live-send-error')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
