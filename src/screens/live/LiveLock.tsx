@@ -12,7 +12,7 @@ import { PasswordField } from '../../components/TextField';
 import { BrandLogo, TokenIcon } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { AccountAvatar } from '../../components/AccountAvatar';
-import { liveService, useLiveStore, chainDisplayName, nativeTickerFor } from '../../store/liveStore';
+import { liveService, useLiveStore, chainDisplayName, nativeTickerFor, openingPassword } from '../../store/liveStore';
 import { groupWallets, flattenGroups, shortAccountAddress, memberLabel, apartFromNamesake } from './walletGroups';
 import { walletKindTag } from './walletKindTag';
 
@@ -209,10 +209,11 @@ export function LiveLock(_props: LiveLockProps) {
   };
 
   // The biometric (useBiometricUnlock.ts), for the wallet whose password form is on
-  // screen: its slot is the password that opens it, the app's or its own.
+  // screen: its slot is the password that opens it, the app's or its own. None for a wallet with no password, the
+  // app password set or not: opening one moves it under that password, which the person is told and may decline.
   const biometricSlot =
     view === 'password' && activeWallet && !activeWallet.passwordless
-      ? passwordSlot(activeWallet.appProtected ? 'app' : { walletId: activeWallet.id })
+      ? passwordSlot(openingPassword(activeWallet, appPasswordSet) === 'app' ? 'app' : { walletId: activeWallet.id })
       : null;
   const biometric = useBiometricUnlock(biometricSlot, open);
 

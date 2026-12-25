@@ -4,7 +4,7 @@
  * The lock screens' fingerprint or face unlock: when the passwords saved for it are deleted. Only
  * when the phone says the saved one can never be read ("gone"), or it was refused as the password.
  * An unlock that fails for anything else (the vault's key store silent for a moment) deletes nothing,
- * on each of the three screens that offer it.
+ * on each of the three screens that offer it. And which saved password a wallet's lock asks for.
  *
  * The screens and the store are the real ones; the phone's biometric and the wallet service are stubbed.
  */
@@ -20,6 +20,8 @@ const phone = vi.hoisted(() => ({
   /** What an unlock does with any password. */
   unlock: (async () => false) as () => Promise<boolean>,
   asked: 0,
+  /** The slots the fingerprint was asked for. */
+  prompted: [] as string[],
 }));
 
 vi.mock('#platform-native', async (original) => ({
@@ -29,7 +31,10 @@ vi.mock('#platform-native', async (original) => ({
     kind: async () => 'fingerprint',
     save: async (slot: string, password: string) => void phone.saved.set(slot, password),
     has: async (slot: string) => phone.saved.has(slot),
-    read: async (slot: string) => (phone.refusal ? { value: null, outcome: phone.refusal } : { value: phone.saved.get(slot)! }),
+    read: async (slot: string) => {
+      phone.prompted.push(slot);
+      return phone.refusal ? { value: null, outcome: phone.refusal } : { value: phone.saved.get(slot)! };
+    },
     removeAll: async () => phone.saved.clear(),
   },
 }));
@@ -133,6 +138,7 @@ beforeEach(async () => {
   ]);
   phone.refusal = null;
   phone.asked = 0;
+  phone.prompted = [];
   useLiveStore.setState({ error: null });
 });
 afterEach(() => {
@@ -196,6 +202,17 @@ describe("the old version's screen, after the fingerprint gave the saved passwor
     expect(phone.saved.size).toBe(0);
     expect(button()).toBeNull();
     expect(screen.getByText('Incorrect password. Try again.')).toBeTruthy();
+  });
+});
+
+describe('the lock of a wallet with no password, once an app password is set', () => {
+  it("offers no fingerprint and asks for none: opening it moves it under the app's password, which the person may decline", async () => {
+    const wallet = { id: 'w1', name: 'My Evrmore', network: 'mainnet', createdAt: 1, active: true, kind: 'seed', passwordless: true };
+    useLiveStore.setState({ wallets: [wallet as WalletSummary], activeWalletId: 'w1', appPasswordSet: true });
+    render(<LiveLock />);
+    await settled();
+    expect(phone.prompted).toEqual([]);
+    expect(button()).toBeNull();
   });
 });
 
