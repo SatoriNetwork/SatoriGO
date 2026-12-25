@@ -636,6 +636,33 @@ describe('6. rows belong to one wallet and one chain', () => {
     expect(state()).toMatchObject({ myKey: OTHER[0].hex, rows: [{ address: theirs.address, balance: { coin: 3n * EVR } }], loading: false });
   });
 
+  it.each(['ends', 'fails'] as const)('a balance asked by a look that is over, and that %s late, leaves what a newer look read', async (how) => {
+    const group = makeGroup(2, [ANN, ME[0].hex], EVRMORE_MAINNET);
+    await getStorage().set(listKey(), [{ record: recordOf(2, [ANN, ME[0].hex]), from: 'here' }]);
+    chain.pay(group.script, 3n * EVR);
+
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    // The server has its answer of 3 and is slow to hand it over.
+    chain.after = () =>
+      held.then(() => {
+        if (how === 'fails') throw new Error('no answer');
+      });
+    const first = open();
+    await vi.waitFor(() => expect(chain.asked).toHaveLength(1));
+    chain.after = () => undefined;
+    chain.pay(group.script, 2n * EVR);
+    await state().refresh();
+    const newer = [{ address: group.address, balance: { coin: 5n * EVR } }];
+    expect(state().rows).toMatchObject(newer);
+    release();
+    await first;
+    // The old look draws nothing: what it left behind would show at the next draw.
+    await state().more();
+
+    expect(state().rows).toMatchObject(newer);
+  });
+
   it('what a person does with a row is written to the list it was drawn from', async () => {
     const theirs = recordOf(2, [ANN, ME[0].hex], ANN);
     relay.register(theirs);
