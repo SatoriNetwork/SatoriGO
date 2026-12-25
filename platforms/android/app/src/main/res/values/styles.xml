@@ -17,6 +17,22 @@
         <item name="android:background">@null</item>
     </style>
 
+    <!-- Android's own dialogs, among them the list a drop-down opens. One of these two is laid over
+         the activity's theme as the page says its own (DialogLook), and the next dialog made reads
+         it. The dark one names what AppTheme already has from Theme.Material, to lay it back. -->
+    <style name="DialogsDark" parent="">
+        <item name="android:alertDialogTheme">@android:style/ThemeOverlay.Material.Dialog.Alert</item>
+    </style>
+
+    <style name="DialogsLight" parent="">
+        <item name="android:alertDialogTheme">@style/LightDialog</item>
+    </style>
+
+    <!-- The app's accent, which the dark dialog takes from AppTheme. -->
+    <style name="LightDialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/satori_accent</item>
+    </style>
+
     <!-- The launch screen: the canvas colour alone. The launch animation is on the app's first frame
          (LaunchView), and brushes the mark there. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">

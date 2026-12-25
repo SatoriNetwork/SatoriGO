@@ -90,10 +90,12 @@ public class MainActivity extends BridgeActivity {
     }
 
     // What the page's theme asks of the status and navigation bars (PageThemePlugin): null until it
-    // has said, and again as another page starts to load.
+    // has said, and again as another page starts to load. Android's own dialogs go by it too: each
+    // is made of the theme the activity has at that moment.
     private BarsLook pageLook;
 
     public void pageSaid(BarsLook look) {
+        getTheme().applyStyle(DialogLook.of(look), true);
         pageLook = look;
         paintBars();
     }
