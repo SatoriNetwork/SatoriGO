@@ -45,7 +45,7 @@ import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
 import { Toggle } from '../../components/Toggle';
 import { saveTextFile } from '../../services/saveFile';
 import { figureText } from '../../services/chain/coinFigures';
-import { notNothing } from './rowFigure';
+import { notNothing, shownAmount } from './rowFigure';
 import type { SavedFile } from '../../platform/types';
 import {
   availableBiometry,
@@ -289,15 +289,16 @@ function csvEscape(field: string): string {
 
 /** Build a CSV document (header + one row per tx) from the live transactions.
  *  `noteOf` says what the list marks a row with, or ''. */
-export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: string, places = nativeDecimalsFor(), noteOf: (tx: LiveTransaction) => string = () => ''): string {
+export function buildTransactionsCsv(txs: LiveTransaction[], nativeTicker: string, places = nativeDecimalsFor(), noteOf: (tx: LiveTransaction) => string = () => '', family = activeFamily()): string {
   // Where a token moved, its contract: a copy of a name has the name alone in common.
   const tokens = txs.some((t) => t.contractAddress);
   const notes = txs.some(noteOf);
+  const figure = (amount: number) => notNothing(amount, figureText(amount, places));
   const rows = txs.map((t) => [
     new Date(t.timestamp).toISOString(),
     t.direction,
     t.asset,
-    notNothing(t.amount, figureText(t.amount, places)),
+    figure(shownAmount(t, family, nativeTicker)),
     figureText(t.feeEvr, places),
     t.status,
     t.blockHeight != null ? String(t.blockHeight) : '',

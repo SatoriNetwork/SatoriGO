@@ -4,14 +4,16 @@
  * Export history's figures are plain decimals to the coin's places: a person hands the file to an
  * accountant.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildTransactionsCsv } from './LiveSettings';
+import { LiveWalletService } from '../../services/chain/liveWallet';
+import type { WalletFamily } from '../../services/chain/engine';
 import type { LiveTransaction } from '../../services/chain/electrumProvider';
 
 /** The amount and fee columns of one row, on a coin of `places`. */
 function figures(amount: number, feeEvr: number, places: number): string[] {
   const tx: LiveTransaction = {
-    txid: 't1', asset: 'DOGE', direction: 'out', amount, feeEvr, status: 'confirmed', timestamp: 0, counterparty: '',
+    txid: 't1', asset: 'DOGE', direction: 'in', amount, feeEvr, status: 'confirmed', timestamp: 0, counterparty: '',
   };
   return buildTransactionsCsv([tx], 'DOGE', places).split('\r\n')[1].split(',').slice(3, 5);
 }
@@ -56,5 +58,62 @@ describe('the token in an exported history', () => {
 
   it('adds no column where no row is of a token', () => {
     expect(columns([tx])[0].at(-1)).toBe('counterparty');
+  });
+});
+
+// The file's amount is the one a payment's page says: adding it to the fee column counts the fee once.
+describe('the amount of a sent row in an exported history', () => {
+  /** The amount and fee columns of one row, sent unless said, of a `family` wallet whose coin is `coin`. */
+  function columns(family: WalletFamily | undefined, coin: string, over: Partial<LiveTransaction> = {}): string[] {
+    const tx: LiveTransaction = {
+      txid: 't1', asset: coin, direction: 'out', amount: 5.002486, feeEvr: 0.002486, status: 'confirmed', timestamp: 0,
+      counterparty: '', ...over,
+    };
+    return buildTransactionsCsv([tx], coin, 8, undefined, family).split('\r\n')[1].split(',').slice(3, 5);
+  }
+
+  it.each([
+    ['Evrmore', 'utxo', 'EVR'],
+    ['Ravencoin', 'utxo', 'RVN'],
+    ['the Bitcoin kind', 'utxo', 'BTC'],
+    ['Zcash', 'zcash', 'ZEC'],
+  ] as const)('on %s is what went to the receiver, the fee in its own column', (_chain, family, coin) => {
+    expect(columns(family, coin)).toEqual(['5', '0.002486']);
+  });
+
+  it('of a payment to oneself is 0, the fee in its column', () => {
+    expect(columns('utxo', 'EVR', { amount: 0.002486 })).toEqual(['0', '0.002486']);
+  });
+
+  it('is 0 there too where the row carries the leftovers of a float', () => {
+    expect(columns('utxo', 'EVR', { amount: 0.0024860000000000004 })).toEqual(['0', '0.002486']);
+  });
+
+  it('of an asset stays: the fee is in the coin', () => {
+    expect(columns('utxo', 'EVR', { asset: 'SATORIEVR', amount: 12 })).toEqual(['12', '0.002486']);
+  });
+
+  it('of a payment received has nothing taken off', () => {
+    expect(columns('utxo', 'EVR', { direction: 'in' })).toEqual(['5.002486', '0.002486']);
+  });
+
+  it('with no fee known stays as it is', () => {
+    expect(columns('zcash', 'ZEC', { feeEvr: 0 })).toEqual(['5.002486', '0']);
+  });
+
+  it.each([
+    ['evm', 'ETH'],
+    ['monero', 'XMR'],
+    ['substrate', 'TAO'],
+    ['neb', 'NEB'],
+  ] as const)('on %s (%s) stays: the fee is not inside it', (family, coin) => {
+    expect(columns(family, coin, { amount: 5 })).toEqual(['5', '0.002486']);
+  });
+
+  it('is read by the chain the wallet is on, as the Export button asks for it', () => {
+    expect(columns(undefined, 'EVR')).toEqual(['5', '0.002486']);
+    const family = vi.spyOn(LiveWalletService.prototype, 'activeWalletFamily').mockReturnValue('evm');
+    expect(columns(undefined, 'ETH')).toEqual(['5.002486', '0.002486']);
+    family.mockRestore();
   });
 });

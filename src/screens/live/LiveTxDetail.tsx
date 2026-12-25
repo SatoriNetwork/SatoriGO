@@ -17,8 +17,7 @@ import { stakingRowLabel, validatorName } from './stakingRowLabel';
 import { satoriClaimRowTitle } from '../../store/satoriRewards';
 import { displaySymbol } from '../../services/displaySymbol';
 import { markWord, notAPayment, rowMark, useFoldRule } from './foldedActivity';
-import { notNothing } from './rowFigure';
-import { addCoins } from '../../services/chain/coinFigures';
+import { notNothing, shownAmount } from './rowFigure';
 
 interface LiveTxDetailProps {
   txid: string;
@@ -122,13 +121,10 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
   }
 
   const incoming = tx.direction === 'in';
-  // On the Bitcoin kind and on Zcash a sent row of the coin is what left the wallet, the fee inside it, as
-  // the top and Activity say. "Amount" is what went to the other side: nought when it was this wallet, and
-  // then there is no such row. The other families keep the fee apart already.
-  const holdsFee =
-    !incoming && isNativeAssetId(tx.asset) && (activeFamily() === 'utxo' || activeFamily() === 'zcash');
-  const amount = holdsFee ? addCoins(tx.amount, -tx.feeEvr) : tx.amount;
-  const onlyFee = holdsFee && tx.feeEvr > 0 && amount === 0;
+  // "Amount" is what went to the other side (rowFigure.ts); the top and Activity say what left the wallet.
+  // Nought of a payment to oneself, and then there is no such row.
+  const amount = shownAmount(tx, activeFamily(), nativeTicker);
+  const onlyFee = amount === 0 && tx.amount > 0;
   // Somebody else's token log (foldedActivity.tsx): never "Sent" or "Received",
   // and no address offered to copy.
   const notOurs = notAPayment(tx, fold);
