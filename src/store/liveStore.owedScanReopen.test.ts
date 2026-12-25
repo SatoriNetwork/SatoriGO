@@ -19,6 +19,16 @@ const hoisted = vi.hoisted(() => ({
   outOfReach: false,
   /** The first Zcash address the gateway was asked about. */
   zecFirst: '',
+  /** A read the test holds and lets go later, by its method and script hash: held once. */
+  gates: new Map<string, Promise<void>>(),
+  /** What Zcash's look waits on, and what its next balance read does. */
+  zecLook: new Promise<void>(() => {}),
+  zecBalance: undefined as Promise<void> | undefined,
+  /** The Zcash addresses with history, and the one of them with coins on it. */
+  zecUsed: new Set<string>(),
+  zecLater: '',
+  /** The height the gateway gives: the look reads each address's history in spans up to it. */
+  zecTip: 3_000_000,
 }));
 
 vi.mock('../services/chain/electrumClient', async (original) => {
@@ -29,6 +39,11 @@ vi.mock('../services/chain/electrumClient', async (original) => {
       scriptedClient(async (method, params = []) => {
         if (hoisted.outOfReach) throw new Error('server out of reach');
         const [key] = params as [string];
+        const wait = hoisted.gates.get(`${method} ${key}`);
+        if (wait) {
+          hoisted.gates.delete(`${method} ${key}`);
+          await wait;
+        }
         if (method === 'blockchain.scripthash.get_history') {
           hoisted.asked.set(key, (hoisted.asked.get(key) ?? 0) + 1);
           if (hoisted.broken.has(key)) throw new Error('no answer');
@@ -61,19 +76,23 @@ vi.mock('../services/chain/zcash/rpc', async (original) => {
   return {
     ...(await original<typeof import('../services/chain/zcash/rpc')>()),
     zcashRpc: () => ({
-      info: async () => reach({ height: 3_000_000 }),
+      info: async () => reach({ height: hoisted.zecTip }),
       balance: async (addresses: string[]) => {
         hoisted.zecFirst ||= addresses[0];
-        return reach(addresses.includes(hoisted.zecFirst) ? 101_000_000n : 0n);
+        const held = hoisted.zecBalance;
+        hoisted.zecBalance = undefined;
+        await held;
+        const later = addresses.includes(hoisted.zecLater) ? 32_000_000_000n : 0n;
+        return reach((addresses.includes(hoisted.zecFirst) ? 101_000_000n : 0n) + later);
       },
       utxos: async () => reach({ utxos: [], truncated: false }),
       mempool: async () => reach([]),
       txs: async (address: string) => {
         if (!hoisted.outOfReach && address !== hoisted.zecFirst) {
           hoisted.zecWaiting++;
-          await new Promise(() => {});
+          await hoisted.zecLook;
         }
-        return reach({ txs: [], truncated: false, resumeFrom: null });
+        return reach({ txs: [], truncated: hoisted.zecUsed.has(address), resumeFrom: null });
       },
       tx: async () => reach(null),
     }),
@@ -83,6 +102,7 @@ vi.mock('../services/chain/zcash/rpc', async (original) => {
 import { isUnread } from '../screens/live/firstLoad';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type EvrmoreNetwork } from '../services/chain/chainParams';
 import { addressToScript, deriveAddress, mnemonicToSeed, scriptToElectrumScripthash } from '../services/chain/keys';
+import { zcashAddressAt, zcashKeysFromBip39 } from '../services/chain/zcash/keys';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { coherentUtxos } from '../test/prevout';
 import { APP_PW, openAndProtect } from '../test/protectedWallet';
@@ -95,14 +115,14 @@ const COIN = 100_000_000;
 const PART = 1.01 * COIN;
 const WHOLE = 321.01 * COIN;
 
-const addressOf = async (net: EvrmoreNetwork, index: number) =>
-  deriveAddress(await mnemonicToSeed(WORDS), net, 0, 0, index).address;
+const addressOf = async (net: EvrmoreNetwork, index: number, legacy = false) =>
+  deriveAddress(await mnemonicToSeed(WORDS), net, 0, 0, index, legacy).address;
 const scriptHashOf = (address: string) => scriptToElectrumScripthash(addressToScript(address));
 /** An address only the look reads. */
 const lookedAt = async (net: EvrmoreNetwork) => scriptHashOf(await addressOf(net, 10));
 
-async function fund(net: EvrmoreNetwork, index: number, value: number, txid: string) {
-  const address = await addressOf(net, index);
+async function fund(net: EvrmoreNetwork, index: number, value: number, txid: string, legacy = false) {
+  const address = await addressOf(net, index, legacy);
   const coin = coherentUtxos(
     [{ tx_hash: txid.repeat(64), tx_pos: 0, height: 1, value }],
     hoisted.raws,
@@ -115,6 +135,13 @@ async function fund(net: EvrmoreNetwork, index: number, value: number, txid: str
 async function fundBoth(net: EvrmoreNetwork) {
   await fund(net, 0, PART, 'a');
   await fund(net, 1, 320 * COIN, 'b');
+}
+
+/** A read held until it is let go. */
+function gate() {
+  let open = () => {};
+  const wait = new Promise<void>((resolve) => (open = resolve));
+  return { wait, open };
 }
 
 const started: { getState(): { lock(): void } }[] = [];
@@ -171,6 +198,12 @@ beforeEach(() => {
   hoisted.zecWaiting = 0;
   hoisted.outOfReach = false;
   hoisted.zecFirst = '';
+  hoisted.gates.clear();
+  hoisted.zecLook = new Promise(() => {});
+  hoisted.zecBalance = undefined;
+  hoisted.zecUsed.clear();
+  hoisted.zecLater = '';
+  hoisted.zecTip = 3_000_000;
   vi.stubGlobal('fetch', async () => {
     throw new Error('offline');
   });
@@ -224,6 +257,81 @@ describe('a balance read while the look is still owed', () => {
 
     expect(drawn).toEqual([]);
     expect(await loadBalanceCache('zec:mainnet', address)).toBeNull();
+  }, 90_000);
+
+  it('is not saved on Zcash where the look ends while it is out', async () => {
+    // The look finds history on the last address watched from the start, then coins on the one past it.
+    const keys = await zcashKeysFromBip39(WORDS);
+    hoisted.zecLater = zcashAddressAt(keys, 0, 20);
+    hoisted.zecUsed.add(zcashAddressAt(keys, 0, 19)).add(hoisted.zecLater);
+    hoisted.zecTip = 500_000; // one span of history: the paced look ends in seconds
+    const look = gate();
+    hoisted.zecLook = look.wait;
+    const { disk, app: first } = await install();
+    await first.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+    await opened(first);
+    expect(await first.getState().enableChain('zec:mainnet', PASSWORD)).toEqual({ ok: true });
+    await until(() => expect(hoisted.zecWaiting).toBeGreaterThan(0));
+    await until(() => expect(first.getState().lastSyncAt).not.toBeNull());
+    const { address } = first.getState();
+
+    const balance = gate();
+    hoisted.zecBalance = balance.wait;
+    const late = first.getState().refresh();
+    await until(() => expect(hoisted.zecBalance).toBeUndefined());
+    // The look ends, and all it found is read and saved. The older read comes back after that.
+    look.open();
+    await until(async () =>
+      expect((await loadBalanceCache('zec:mainnet', address))?.rows[0].amountBase).toBe(BigInt(WHOLE)),
+    );
+    balance.open();
+    await late;
+    await rest();
+
+    hoisted.outOfReach = true;
+    const again = await startApp(disk);
+    const drawn = totalsDrawn(again);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await until(() => expect(again.getState().offline).toBe(true));
+    await rest();
+
+    expect(drawn).toEqual([WHOLE]);
+  }, 90_000);
+
+  it('is not saved where the look has ended and what it found is not on screen yet', async () => {
+    // Coins on an old (BIP-44) address: the look writes it down together with its mark that it ended.
+    await fund(RAVENCOIN_MAINNET, 0, PART, 'a');
+    await fund(RAVENCOIN_MAINNET, 0, 320 * COIN, 'b', true);
+    const history = `blockchain.scripthash.get_history ${scriptHashOf(await addressOf(RAVENCOIN_MAINNET, 10, true))}`;
+    const look = gate();
+    hoisted.gates.set(history, look.wait);
+    const { disk, app: first } = await install();
+    await first.getState().importWallet(WORDS, PASSWORD, undefined, 'ravencoin-mainnet');
+    await until(() => expect(hoisted.gates.has(history)).toBe(false));
+    await until(() => expect(first.getState().lastSyncAt).not.toBeNull());
+
+    const unspent = `blockchain.scripthash.listunspent ${scriptHashOf(await addressOf(RAVENCOIN_MAINNET, 0))}`;
+    const balance = gate();
+    hoisted.gates.set(unspent, balance.wait);
+    const late = first.getState().refresh();
+    await until(() => expect(hoisted.gates.has(unspent)).toBe(false));
+    // The look ends, and the app is closed before the old address is on screen. The read comes back in between.
+    const { liveService } = await import('./liveStore');
+    vi.spyOn(liveService(), 'listAddresses').mockReturnValue(new Promise(() => {}));
+    look.open();
+    await until(() => expect(first.getState().addressScan.result?.complete).toBe(true));
+    balance.open();
+    await late;
+    await rest();
+
+    hoisted.outOfReach = true;
+    const again = await startApp(disk);
+    const drawn = totalsDrawn(again);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await until(() => expect(again.getState().offline).toBe(true));
+    await rest();
+
+    expect(drawn).toEqual([]);
   }, 90_000);
 });
 
