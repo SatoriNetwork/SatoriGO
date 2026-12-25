@@ -6,9 +6,12 @@ import { channelScript, timeoutOfDays, timeoutLength } from '../chain/channel';
 import { claimSoonFrom } from '../chain/channelClock';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import type { ElectrumClient } from '../chain/electrumTypes';
+import { evmChainByKey } from '../chain/evm/chains';
+import { createEvmRpcClient } from '../chain/evm/rpc';
 import { addressToElectrumScripthash, addressToScript, privateKeyToDerived } from '../chain/keys';
 import { p2shAddress, p2shOutputScript } from '../chain/p2sh';
 import { encodeNebAddress } from '../chain/neb/address';
+import { NebRpcError } from '../chain/neb/rpc';
 import { scriptToZcashAddress } from '../chain/zcash/address';
 import { parseZcashTx } from '../chain/zcash/tx';
 import { signatureLetters } from '../nostr/groupNotes';
@@ -1538,5 +1541,113 @@ describe('runCheck: a payment channel that pays you, with money to claim before 
     expect((await c.look()).told).toEqual([
       { id: c.account.key, walletId: 'w1', title: CHECK, text: 'Open Savings and claim anything paid to you, before the payer takes it back.', to: 'channels' },
     ]);
+  });
+});
+
+describe('runCheck: the gateway asks it to slow down', () => {
+  afterEach(() => vi.useRealTimers());
+  const CHAINS = ['base', 'bsc', 'ethereum', 'epix', 'avalanche', 'robinhood'];
+  const owner = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
+  const wallets = (count: number, chains = CHAINS) =>
+    chains.flatMap((chain) =>
+      Array.from({ length: count }, (_, i) => account({ key: `w${i + 1}:${chain}`, walletId: `w${i + 1}`, kind: 'evm', chain, addresses: [owner(i + 1)] })),
+    );
+
+  /** The gateway's allowance, counted in calls: `burst` at once, then `rate` a second, by the test's own clock. A
+   *  request past it is answered 429 and takes nothing. `status` answers for an account's question in its place. */
+  function gateway({ burst = 150, rate = 25, status = (_owner: string): number | undefined => undefined } = {}) {
+    const sent = { requests: 0, checks: 0, refused: 0 };
+    let left = burst;
+    let at = Date.now();
+    const fetchImpl = (async (url: string, init: { body: string }) => {
+      sent.requests++;
+      const body = JSON.parse(init.body);
+      const calls = [body].flat();
+      await new Promise((done) => setTimeout(done, 150));
+      const forced = Array.isArray(body) ? status(body[1].params[0]) : undefined;
+      left = Math.min(burst, left + ((Date.now() - at) / 1000) * rate);
+      at = Date.now();
+      if (forced || left < calls.length) {
+        if (!forced || forced === 429) sent.refused++;
+        return new Response('{"error":"rate limited: slow down and retry"}', { status: forced ?? 429 });
+      }
+      left -= calls.length;
+      const chainId = `0x${evmChainByKey(url.split('/')[4])!.chainId.toString(16)}`;
+      const answers = calls.map((c) => {
+        if (c.method === 'eth_chainId') sent.checks++;
+        const result = c.method === 'eth_chainId' ? chainId : c.method === 'eth_call' ? `0x${'0'.repeat(64)}` : c.method === 'eth_blockNumber' ? '0x64' : '0x0';
+        return { jsonrpc: '2.0', id: c.id, result };
+      });
+      return new Response(JSON.stringify(Array.isArray(body) ? answers : answers[0]));
+    }) as unknown as typeof fetch;
+    const evm: Servers['evm'] = async (key) => {
+      const chain = evmChainByKey(key)!;
+      return { chain, rpc: createEvmRpcClient(chain, { endpoints: [`https://gateway.test/evm/${key}/rpc`], fetchImpl }), indexer: null };
+    };
+    return { sent, from: servers(() => none(), { evm }) };
+  }
+
+  /** One look, to its end, and how long it took by the test's clock. */
+  async function look(accounts: WatchAccount[], from: Servers) {
+    const read: string[] = [];
+    const failed: string[] = [];
+    const start = Date.now();
+    let took = Infinity;
+    const going = runCheck(watchOf(accounts), {}, async (key, _alerts, _next, lost) => void (lost ? failed : read).push(key), { servers: from }).then(
+      () => (took = Date.now() - start),
+    );
+    await vi.runAllTimersAsync();
+    await going;
+    return { read, failed, took };
+  }
+
+  it.each([21, 42])('a wallet of %i accounts on 6 chains is read whole in one look', async (count) => {
+    vi.useFakeTimers();
+    const { sent, from } = gateway();
+    const { read, failed, took } = await look(wallets(count), from);
+    expect(sent.refused).toBeGreaterThan(0);
+    expect(new Set(read).size).toBe(count * CHAINS.length);
+    expect(failed).toEqual([]);
+    expect(took).toBeLessThan(270_000);
+    // Each chain's node was checked once, not once for each account.
+    expect(sent.checks).toBe(CHAINS.length);
+  });
+
+  it('an account refused for speed does not count towards the two silent ones that give a chain up', async () => {
+    vi.useFakeTimers();
+    let refusals = 3;
+    // The first is never answered; the second is told to slow down, through the node client's own two tries.
+    const { from } = gateway({ status: (who) => (who === owner(1) ? 500 : who === owner(2) && refusals-- > 0 ? 429 : undefined) });
+    const { read } = await look(wallets(3, ['base']), from);
+    expect(read).toEqual(['w3:base', 'w2:base']);
+  });
+
+  it('so is an account of another network that the gateway refuses: read later in the same look', async () => {
+    vi.useFakeTimers();
+    let refusals = 2;
+    const history = async () => {
+      if (refusals-- > 0) throw new NebRpcError('http', 'The NEB history is busy', { status: 429 });
+      return { tip: { height: 50 }, pending: [], entries: [], next: null };
+    };
+    const accounts = [1, 2].map((n) =>
+      account({ key: `n${n}:neb`, walletId: `n${n}`, kind: 'neb', chain: 'neb:mainnet', addresses: [encodeNebAddress(new Uint8Array(32).fill(n))] }),
+    );
+    const { read } = await look(accounts, servers(() => none(), { neb: () => ({ history }) as never }));
+    expect(read).toEqual(['n1:neb', 'n2:neb']);
+  });
+
+  it.each([
+    ['from the first question on', 0],
+    ['once each chain was checked', CHAINS.length],
+  ])('a gateway that refuses every time, %s, is given up after 20 seconds, not asked to the end of the run', async (_when, burst) => {
+    vi.useFakeTimers();
+    const { sent, from } = gateway({ burst, rate: 0 });
+    const { read, failed, took } = await look(wallets(21), from);
+    expect(read).toEqual([]);
+    // Refused is not tried: each of them goes first again the next time.
+    expect(failed).toEqual([]);
+    expect(took).toBeGreaterThanOrEqual(20_000);
+    expect(took).toBeLessThan(30_000);
+    expect(sent.requests).toBeLessThan(150);
   });
 });

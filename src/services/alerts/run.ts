@@ -2,7 +2,8 @@
 // worked out, and each account is reported as soon as it is read. Chains are read
 // side by side, so that one that is down or slow holds up no other. An account
 // that could not be read is told nothing: its state stays as it was, with when it
-// was tried. A run has an end: what it did not reach is where the next one begins.
+// was tried. One refused for speed is asked again later in the same run. A run has
+// an end: what it did not reach is where the next one begins.
 //
 // A shared wallet's payments are one more kind of account here, with its own
 // reader and words, and the payment channels that pay a wallet another. A
@@ -150,6 +151,26 @@ const RUN_MS = 270_000;
 const SAFE_EVERY_MS = 3 * 60 * 60_000;
 /** From one question to Safe's service to the next, at the least: it takes 2 a second from one internet address. */
 const SAFE_GAP_MS = 500;
+/** From a refusal for speed to the chain's next question. */
+const SLOWED_MS = 2_000;
+/** After this long of refusals with no account read, a run asks no more. */
+const REFUSING_MS = 20_000;
+
+/** The gateway's "slow down" (HTTP 429), which is not a server's silence. */
+function tooFast(err: unknown): boolean {
+  const e = err as { status?: number; message?: string } | undefined;
+  return e?.status === 429 || !!e?.message?.includes('HTTP 429');
+}
+
+/** A chain's client is made once in a run, so its node is checked once, not again for each account. */
+function once<T>(make: (chainKey: string) => Promise<T>): (chainKey: string) => Promise<T> {
+  const made = new Map<string, T>();
+  return async (chainKey) => {
+    const one = made.get(chainKey) ?? (await make(chainKey));
+    made.set(chainKey, one);
+    return one;
+  };
+}
 
 /** The shared wallet of an account, however many wallets here own it. */
 const sharedBy = (a: WatchAccount) => `${a.chain}:${a.addresses[0].toLowerCase()}`;
@@ -160,7 +181,8 @@ export async function runCheck(
   report: Report,
   opts: { shown?: Record<string, Shown>; servers?: Servers; accountMs?: number; runMs?: number } = {},
 ): Promise<void> {
-  const servers = opts.servers ?? liveServers;
+  const from = opts.servers ?? liveServers;
+  const servers: Servers = { ...from, evm: once((c) => from.evm(c)), node: once((c) => from.node(c)) };
   const end = Date.now() + (opts.runMs ?? RUN_MS);
   const accountMs = opts.accountMs ?? ACCOUNT_MS;
   // Safe's answers of this run, by shared wallet: its owners here share one ask.
@@ -178,8 +200,8 @@ export async function runCheck(
     });
 
   /** Reads one account and reports it, but for one there was no need to look at. False when its server gave no first
-   *  answer, nothing when there was nothing to ask it. */
-  const check = async (account: WatchAccount, budget: number): Promise<boolean | undefined> => {
+   *  answer, 'slow' when it was refused for speed, nothing when there was nothing to ask it. */
+  const check = async (account: WatchAccount, budget: number): Promise<boolean | 'slow' | undefined> => {
     // Left as it is until Safe may be asked, and holds no other account up.
     if (account.kind === 'safe' && askedLately(account)) return;
     // What the open app showed of the account is seen before anything is worked out.
@@ -223,15 +245,17 @@ export async function runCheck(
       if (!answer) return answered || undefined;
       const next = advance(before, answer.reading);
       await report(account.key, alertsFor(account, next.news, answer.words, watch.hideBalances), { ...next.state, at: Date.now(), asked });
-    } catch {
+    } catch (err) {
       // Not read: its state stays, and that it was tried is kept, so that the chain's
-      // others go before it. Not where the run's end cut its time short: that one
-      // still goes first. That Safe was asked is kept in either case.
-      const whole = budget === accountMs;
+      // others go before it. Not where the run's end cut its time short, or it was
+      // refused for speed: that one still goes first. That Safe was asked is kept in any case.
+      const slow = tooFast(err);
+      const whole = budget === accountMs && !slow;
       if (whole || asked !== undefined) {
         const next = { ...kept, ...before, asked: asked ?? kept?.asked, ...(whole && { tried: Date.now() }) };
         await report(account.key, [], next, true).catch(() => {});
       }
+      if (slow) return 'slow';
     } finally {
       clearTimeout(timer);
       stop.abort();
@@ -247,14 +271,25 @@ export async function runCheck(
   for (const a of [...watch.accounts].sort((a, b) => age(a) - age(b))) {
     chains.set(`${a.kind}:${a.chain}`, [...(chains.get(`${a.kind}:${a.chain}`) ?? []), a]);
   }
+  /** Since when the run has been refused for speed with no account read, on any chain. */
+  let refused: number | undefined;
   await Promise.all(
     [...chains.values()].map(async (accounts) => {
       /** How many accounts asked one after another got no answer. */
       let silent = 0;
+      // One refused for speed is put at the end of this line, and is come to again.
       for (const account of accounts) {
         const left = end - Date.now();
         if (left <= 0) return;
         const answered = await check(account, Math.min(accountMs, left));
+        if (answered === 'slow') {
+          refused ??= Date.now();
+          if (Date.now() - refused >= REFUSING_MS) return;
+          accounts.push(account);
+          await new Promise((done) => setTimeout(done, Math.min(SLOWED_MS, end - Date.now())));
+          continue;
+        }
+        if (answered) refused = undefined;
         if (answered !== undefined) silent = answered ? 0 : silent + 1;
         // One account's own question may fail every time, so one is not enough to
         // give the server up. After two it is not waited for again this run.

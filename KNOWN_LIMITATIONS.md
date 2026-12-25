@@ -729,6 +729,12 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     - A very big wallet on a slow server can take longer to read than one look
       has. What came in since the last look that got through is then told late,
       by the next one that does.
+    - The server takes only so many questions a second from one internet
+      connection, so a look at a wallet of many accounts goes more slowly: about
+      12 seconds for 21 accounts on the six EVM networks, and half a minute for
+      42. Its notices are not put off for that. Only where the server goes on
+      refusing for 20 seconds, as other use of the same connection can make it,
+      is what is left read by the next look.
 
 51. **Payment channels, in the Android app, need looking after.**
     - What was paid to you waits in the channel until you claim it. Claim it before
