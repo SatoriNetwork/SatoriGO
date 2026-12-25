@@ -30,6 +30,14 @@ const hoisted = vi.hoisted(() => ({
   asked: [] as Array<Array<{ method: string; params: unknown[] }>>,
   /** A page key the API refuses: that page cannot be read. */
   refuses: null as string | null,
+  /** The hash the node gives the next payment sent. */
+  sending: '',
+}));
+
+// No node here: a payment confirmed in the store is taken as broadcast.
+vi.mock('./evmSend', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./evmSend')>()),
+  broadcastEvmPlan: async () => ({ txid: hoisted.sending, nonce: 0n, rawHex: '0x' }),
 }));
 
 vi.mock('../services/chain/engine', async (importOriginal) => {
@@ -104,13 +112,14 @@ vi.mock('./evmBalances', () => ({
     complete: true,
   }),
   readEvmDiscoveredBalances: async () => ({ rows: [], complete: true }),
-  evmProviderFor: async () => null,
+  evmProviderFor: async () => (hoisted.sending ? { rpc: { batch: async () => [] } } : null),
 }));
 vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
 
 import { useLiveStore } from './liveStore';
 import { resetEvmIndexersForTests } from './evmHistory';
 import { loadEvmHistoryCache } from './evmHistoryCache';
+import type { EvmSendPlan } from './evmSend';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 import { ActivityPager } from '../components/ActivityPager';
 import { LiveSettings } from '../screens/live/LiveSettings';
@@ -258,6 +267,7 @@ beforeEach(() => {
   nextId = 1;
   hoisted.asked = [];
   hoisted.refuses = null;
+  hoisted.sending = '';
   setStorageForTests(new MemoryStorageAdapter());
   resetEvmIndexersForTests();
   open();
@@ -393,5 +403,50 @@ describe('an account with less than a page of history', () => {
     await useLiveStore.getState().loadOlderActivity();
     expect(listed()).toEqual(first);
     expect(lastPage()).toBe('whole');
+  });
+});
+
+/** A payment confirmed in the wallet: listed at once, from the plan, as pending. */
+async function send(id: number) {
+  hoisted.sending = txid(id);
+  useLiveStore.setState({
+    evmSend: {
+      chainKey: 'base',
+      from: ME,
+      to: OTHER,
+      asset: { kind: 'native', ticker: 'ETH', decimals: 18 },
+      amountBase: 10n ** 15n,
+      quote: { estimatedTotal: 10n ** 12n },
+    } as unknown as EvmSendPlan,
+  });
+  await useLiveStore.getState().confirmEvmSend();
+}
+
+const statuses = (id: number) => useLiveStore.getState().txs.filter((t) => t.txid === txid(id)).map((t) => t.status);
+
+describe('a payment just sent', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is gone at a refresh after its time if the source never lists it, and if it does is there once, as the source says', async () => {
+    hoisted.ledger = list('fromAddress', 'external', 3, 989_000, 1_000);
+    await refresh();
+    const before = listed();
+
+    await send(9001); // dropped: the source never has it
+    await send(9002);
+    await refresh();
+    expect(statuses(9001)).toEqual(['pending']);
+    expect(statuses(9002)).toEqual(['pending']);
+
+    hoisted.ledger = [...hoisted.ledger, { side: 'fromAddress', category: 'external', block: 989_500, id: 9002 }];
+    // Past the ten minutes a row nobody lists is kept.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await refresh();
+    expect(listed()).toEqual([txid(9002), ...before]);
+    expect(statuses(9002)).toEqual(['confirmed']);
+    expect(useLiveStore.getState().txs[0].blockHeight).toBe(989_500);
   });
 });
